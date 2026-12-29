@@ -234,7 +234,7 @@ mod tests {
         for (step, spent, was_heard) in [
             (answer(None), Spent::default(), true),
             // Its person said something meanwhile, and the step is done again.
-            (answer(Some(words)), Spent::default(), true),
+            (answer(Some(Box::new(words))), Spent::default(), true),
             (answer(None), all_its_time, true),
             (Step::Failed(failure), Spent::default(), true),
             (Step::Asked(asked), Spent::default(), false),
@@ -261,12 +261,12 @@ mod tests {
         let wish = WordsWish::new(true, None).ok();
         let heard = Step::Explained {
             text: "Each line is rounded by itself.".to_owned(),
-            said: Some(SaidToRun {
+            said: Some(Box::new(SaidToRun {
                 key: SendingKey::parse("w-1").unwrap(),
                 text: RunWords::parse("Name the files.").unwrap(),
                 pictures: WordPictures::default(),
                 wish: wish.clone(),
-            }),
+            })),
         };
         let mut now = before.clone();
         now.progress.run = now.progress.run.after(heard, Spent::default()).unwrap();

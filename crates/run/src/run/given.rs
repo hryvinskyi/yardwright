@@ -2,7 +2,7 @@
 
 use super::Run;
 use crate::pipeline::PipelineStep;
-use crate::prompts::{AskedFor, Given};
+use crate::prompts::{AskedFor, Given, HandingOver, LastAccount};
 
 impl Run {
     /// What its agent is given for the work of its state.
@@ -18,10 +18,23 @@ impl Run {
             exchange: self.exchange(),
             said: self.told(),
             word_pictures: None,
+            handing_over: self.untold.then(|| self.handing_over()),
             bringing: self.bringing(),
             template: None,
             views: &[],
             pictures: None,
+        }
+    }
+
+    /// What the run knows of its work so far that an agent in a new session does not. Which files are
+    /// changed and what was said of the change is not among it.
+    fn handing_over(&self) -> HandingOver<'_> {
+        HandingOver {
+            heard: self.heard(),
+            clarifications: self.clarifications(),
+            unread_answers: &self.unread_answers,
+            changed: None,
+            account: LastAccount::default(),
         }
     }
 

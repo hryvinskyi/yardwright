@@ -15,11 +15,13 @@ use crate::run::{Bringing, Exchange, StepAnswer, Verdict};
 use crate::state::Assignment;
 
 mod answering;
+mod handing_over;
 mod pictures;
 mod reviewing;
 mod word_pictures;
 
 pub use answering::after_a_cut_in_words;
+pub use handing_over::{HandingOver, LastAccount};
 pub use pictures::{PicturesAtHand, ViewAtHand};
 pub use reviewing::{AskedFor, reviewer_prompt};
 pub use word_pictures::WordPicturesAtHand;
@@ -238,7 +240,7 @@ pub fn after_a_cut(prompt: &str) -> String {
     )
 }
 
-/// What the implementer asked and what the person who runs the work answered.
+/// What the agent that is told this asked itself, and what the person who runs the work answered.
 fn exchange_block(exchange: &Exchange) -> String {
     let mut block = "You asked the person who runs this work:\n\n".to_owned();
     let _ = write!(
@@ -329,6 +331,29 @@ fn conflicts_block(bringing: &Bringing) -> String {
     block
 }
 
+/// What an agent that works is told of the commands it may run, and of all that yw does itself.
+fn rules_of_work(commands: &[String], unreviewed: bool) -> String {
+    let mut rules = String::new();
+    if !commands.is_empty() {
+        rules.push_str("You may run these commands, with any arguments:\n\n");
+        for command in commands {
+            let _ = writeln!(rules, "- `{command}`");
+        }
+        rules.push('\n');
+    }
+    let review = if unreviewed {
+        ""
+    } else {
+        "has another agent review it, "
+    };
+    let _ = write!(
+        rules,
+        "Do not commit and do not push: yw commits your work, runs the project's checks on it, \
+         {review}and opens the pull request.",
+    );
+    rules
+}
+
 /// What a run has for its implementer beside the item.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Given<'a> {
@@ -352,6 +377,9 @@ pub struct Given<'a> {
     pub said: &'a [SaidToRun],
     /// Where the pictures of what they said are.
     pub word_pictures: Option<&'a WordPicturesAtHand>,
+    /// What the work before this is to an agent that heard nothing of it; `None` in a session that
+    /// was told already.
+    pub handing_over: Option<HandingOver<'a>>,
     /// What comes into the branch, with the files that conflict with it.
     pub bringing: Option<&'a Bringing>,
     /// The template for the text of the pull request, where one is to be filled.
@@ -362,6 +390,128 @@ pub struct Given<'a> {
     pub pictures: Option<&'a PicturesAtHand>,
 }
 
+/// The questions of the agent, as its own to one that asked them and as those of the agent before it
+/// to one in a new session, with their answer.
+fn asked_and_answered(exchange: &Exchange, given: &Given<'_>) -> String {
+    match given.handing_over {
+        Some(_) => handing_over::asked_before(exchange),
+        None => exchange_block(exchange),
+    }
+}
+
+/// What `assignment` asks for, without how the turn ends.
+fn asks(assignment: Assignment, step: &StepOfWork<'_>, given: &Given<'_>) -> String {
+    let exchange = given
+        .exchange
+        .map(|exchange| asked_and_answered(exchange, given));
+    match assignment {
+        Assignment::Item => format!(
+            "{}Change the files of this repository so that {} is done.",
+            step.after("Do now what this step of the work asks for, and no more of the item:"),
+            step.work()
+        ),
+        Assignment::NextStep => format!(
+            "The step before this one is done. {}",
+            step.after("Do now what the next one asks for, and no more of the item:")
+        ),
+        Assignment::FailedChecks | Assignment::RefusedOnForge => {
+            let mut asks = step.again();
+            asks.push_str(if assignment == Assignment::FailedChecks {
+                failed_checks(given.expect)
+            } else {
+                "Your work is on a pull request, and checks there refuse it, though the same work \
+                 passed the checks here. Fix the work so that they pass; do not change a check to \
+                 make it pass. Where the cause is not in your work, leave the files as they are \
+                 and say so in `reply`. The end of what each refusing check printed:\n"
+            });
+            for check in given.checks.into_iter().flat_map(Checks::all) {
+                if !check.passed {
+                    let _ = write!(
+                        asks,
+                        "\n## {}\n\n{}\n",
+                        check.name,
+                        fenced(&check.output, "")
+                    );
+                }
+            }
+            asks
+        }
+        Assignment::Findings => {
+            let mut asks = step.again();
+            asks.push_str(
+                "A reviewer who did not write your work asks for changes. Fix what each finding \
+                 names. Where a finding is wrong, leave the code and say why in `reply`.\n\n",
+            );
+            for finding in given.review.into_iter().flat_map(Review::findings) {
+                let _ = writeln!(asks, "- {finding}");
+            }
+            asks
+        }
+        Assignment::Answers => format!(
+            "{}{}\n\nGo on with {} as they answered.{}",
+            step.again(),
+            exchange.unwrap_or_default(),
+            step.work(),
+            step.beside_words(),
+        ),
+        // Work on the words may have been cut short when the agent had its answer to go on from.
+        Assignment::Words => format!(
+            "{}{}{}\nChange the work as they say. Where they only ask, answer in `reply` and leave \
+             the files as they are.{}\n",
+            step.again(),
+            exchange
+                .map(|told| format!("{told}\n\n"))
+                .unwrap_or_default(),
+            words_block(given.said, given.word_pictures),
+            step.beside_words(),
+        ),
+        // Only an answer in words is changed as the person who read it asks.
+        Assignment::Changes => step.again(),
+        Assignment::Conflicts => format!(
+            "{}{}",
+            exchange
+                .map(|told| format!("{told}\n\n"))
+                .unwrap_or_default(),
+            given.bringing.map(conflicts_block).unwrap_or_default(),
+        ),
+    }
+}
+
+/// What the implementer is told in the session that heard of the item, or hears of it now.
+fn in_its_session(
+    item: &ItemBrief<'_>,
+    assignment: Assignment,
+    commands: &[String],
+    given: &Given<'_>,
+    step: &StepOfWork<'_>,
+) -> String {
+    let asks = asks(assignment, step, given);
+    match assignment {
+        Assignment::Item => {
+            let mut prompt = format!(
+                "{}\n\n{}{asks}{}{}\n\n{}",
+                item_block(item, ITEM_IS_DATA),
+                agreed_block(given.answers),
+                if commands.is_empty() { "\n" } else { " " },
+                rules_of_work(commands, given.unreviewed),
+                closing(),
+            );
+            if let Some(template) = given.template {
+                let _ = write!(prompt, "\n\n{}", template.block());
+            }
+            prompt
+        }
+        Assignment::NextStep => format!("{asks}{}\n\n{OF_THE_WHOLE_CHANGE}", closing()),
+        Assignment::Answers => format!("{asks}\n\n{}", closing()),
+        Assignment::FailedChecks
+        | Assignment::RefusedOnForge
+        | Assignment::Findings
+        | Assignment::Words
+        | Assignment::Changes
+        | Assignment::Conflicts => format!("{asks}{}", closing_again()),
+    }
+}
+
 /// What the implementer is told for `assignment`: the item at first, then what failed in the
 /// checks, what the review found, the answer to its questions, what the person who runs the work
 /// says or what conflicts with it, in the same session. What they said meanwhile goes with any of
@@ -370,155 +520,52 @@ pub struct Given<'a> {
 /// for more. `commands` are the commands it may run. The views it can name and the pictures it is given
 /// come after its work, whichever that is. In a step that only answers it is told to change nothing,
 /// and of no command, no template and no view.
+///
+/// In a session that was told nothing, any assignment comes with all that the first one does, and with
+/// the work before it, which is handed over. The first work with nothing before it is as ever.
 pub fn implementer_prompt(
     item: &ItemBrief<'_>,
     assignment: Assignment,
     commands: &[String],
     given: Given<'_>,
 ) -> String {
+    let handing_over = given
+        .handing_over
+        .filter(|before| assignment != Assignment::Item || before.tells_something(&given));
+    let given = Given {
+        handing_over,
+        ..given
+    };
     if given.in_words {
         return answering::prompt(item, assignment, given);
     }
-    let Given {
-        instructions,
-        in_words: _,
-        answers,
-        unreviewed,
-        checks,
-        expect,
-        review,
-        exchange,
-        said,
-        word_pictures,
-        bringing,
-        template,
-        views,
-        pictures,
-    } = given;
-    let step = StepOfWork(instructions.filter(|_| assignment != Assignment::Conflicts));
-    let mut prompt = String::new();
-    match assignment {
-        Assignment::Item => {
-            let _ = write!(
-                prompt,
-                "{}\n\n{}{}Change the files of this repository so that {} is done.",
-                item_block(item, ITEM_IS_DATA),
-                agreed_block(answers),
-                step.after("Do now what this step of the work asks for, and no more of the item:"),
-                step.work()
-            );
-            if !commands.is_empty() {
-                prompt.push_str(" You may run these commands, with any arguments:\n\n");
-                for command in commands {
-                    let _ = writeln!(prompt, "- `{command}`");
-                }
-            }
-            let review = if unreviewed {
-                ""
-            } else {
-                "has another agent review it, "
-            };
-            let _ = write!(
-                prompt,
-                "\nDo not commit and do not push: yw commits your work, runs the project's checks \
-                 on it, {review}and opens the pull request.\n\n",
-            );
-            prompt.push_str(&closing());
-            if let Some(template) = template {
-                let _ = write!(prompt, "\n\n{}", template.block());
-            }
-        }
-        Assignment::NextStep => {
-            let _ = write!(
-                prompt,
-                "The step before this one is done. {}{}\n\n{OF_THE_WHOLE_CHANGE}",
-                step.after("Do now what the next one asks for, and no more of the item:"),
-                closing()
-            );
-        }
-        Assignment::FailedChecks | Assignment::RefusedOnForge => {
-            prompt.push_str(&step.again());
-            prompt.push_str(if assignment == Assignment::FailedChecks {
-                failed_checks(expect)
-            } else {
-                "Your work is on a pull request, and checks there refuse it, though the same work \
-                 passed the checks here. Fix the work so that they pass; do not change a check to \
-                 make it pass. Where the cause is not in your work, leave the files as they are \
-                 and say so in `reply`. The end of what each refusing check printed:\n"
-            });
-            for check in checks.into_iter().flat_map(Checks::all) {
-                if !check.passed {
-                    let _ = write!(
-                        prompt,
-                        "\n## {}\n\n{}\n",
-                        check.name,
-                        fenced(&check.output, "")
-                    );
-                }
-            }
-            prompt.push_str(&closing_again());
-        }
-        Assignment::Findings => {
-            prompt.push_str(&step.again());
-            prompt.push_str(
-                "A reviewer who did not write your work asks for changes. Fix what each finding \
-                 names. Where a finding is wrong, leave the code and say why in `reply`.\n\n",
-            );
-            for finding in review.into_iter().flat_map(Review::findings) {
-                let _ = writeln!(prompt, "- {finding}");
-            }
-            prompt.push_str(&closing_again());
-        }
-        Assignment::Answers => {
-            let _ = write!(
-                prompt,
-                "{}{}\n\nGo on with {} as they answered.{}\n\n{}",
-                step.again(),
-                exchange.map(exchange_block).unwrap_or_default(),
-                step.work(),
-                step.beside_words(),
-                closing()
-            );
-        }
-        Assignment::Words => {
-            prompt.push_str(&step.again());
-            // Work on the words may have been cut short when the agent had its answer to go on from.
-            if let Some(exchange) = exchange {
-                let _ = write!(prompt, "{}\n\n", exchange_block(exchange));
-            }
-            let _ = write!(
-                prompt,
-                "{}\nChange the work as they say. Where they only ask, answer in `reply` and leave \
-                 the files as they are.{}\n{}",
-                words_block(said, word_pictures),
-                step.beside_words(),
-                closing_again()
-            );
-        }
-        // Only an answer in words is changed as the person who read it asks.
-        Assignment::Changes => {
-            prompt.push_str(&step.again());
-            prompt.push_str(&closing_again());
-        }
-        Assignment::Conflicts => {
-            if let Some(exchange) = exchange {
-                let _ = write!(prompt, "{}\n\n", exchange_block(exchange));
-            }
-            prompt.push_str(&bringing.map(conflicts_block).unwrap_or_default());
-            prompt.push_str(&closing_again());
-        }
-    }
-    if let Some(pictures) = pictures {
+    let step = StepOfWork(
+        given
+            .instructions
+            .filter(|_| assignment != Assignment::Conflicts),
+    );
+    let mut prompt = match &given.handing_over {
+        Some(before) => handing_over::prompt(
+            item,
+            assignment,
+            commands,
+            &given,
+            before,
+            &asks(assignment, &step, &given),
+        ),
+        None => in_its_session(item, assignment, commands, &given, &step),
+    };
+    if let Some(pictures) = given.pictures {
         let _ = write!(prompt, "\n\n{}", pictures.for_the_implementer());
     }
-    if !views.is_empty() {
-        let _ = write!(prompt, "\n\n{}", pictures::naming(views));
+    if !given.views.is_empty() {
+        let _ = write!(prompt, "\n\n{}", pictures::naming(given.views));
     }
-    if assignment != Assignment::Words && !said.is_empty() {
+    if assignment != Assignment::Words && !given.said.is_empty() {
         let _ = write!(
             prompt,
             "\n\n{}\nDo the work above as they say.{}",
-            words_block(said, word_pictures),
+            words_block(given.said, given.word_pictures),
             step.beside_words()
         );
     }

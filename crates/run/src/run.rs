@@ -3,6 +3,7 @@
 mod answers;
 mod given;
 mod place;
+mod words;
 mod workplace;
 
 use serde::{Deserialize, Serialize};
@@ -10,18 +11,19 @@ use thiserror::Error;
 
 use yw_domain::commit::CommitSha;
 use yw_domain::ids::ItemId;
-use yw_domain::item::SendingKey;
 use yw_domain::review::PrRef;
 use yw_domain::run::RunKey;
 use yw_domain::run::questions::Questions;
-use yw_domain::run::words::{SaidToRun, WordPicture};
+use yw_domain::run::wishes::WordsWish;
+use yw_domain::run::words::SaidToRun;
 
 use crate::limits::{Limit, Limits, Spent};
 use crate::outcome::{Checks, Decision, Review};
 use crate::state::{Assignment, Failure, State, Unfinished};
 
-pub use answers::{StepAnswer, Verdict};
+pub use answers::{StepAnswer, UnreadAnswer, Verdict};
 use place::{Following, OwnChecks};
+pub use words::GoesOnIn;
 pub use workplace::{Bringing, Conflict, Workplace};
 
 /// What happened to a run.
@@ -38,7 +40,7 @@ pub enum Step {
         /// The answer. One that says nothing is that of an agent which ended before its answer.
         text: String,
         /// What the person who runs it said meanwhile.
-        said: Option<SaidToRun>,
+        said: Option<Box<SaidToRun>>,
     },
     /// The agent did what the person who runs it said and changed nothing its pull request shows:
     /// they only asked.
@@ -166,6 +168,9 @@ pub struct Run {
     /// The latest answer of each step whose answer a person reads.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     step_answers: Vec<StepAnswer>,
+    /// The latest answer of each step that no person was given to read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    unread_answers: Vec<UnreadAnswer>,
     /// How many times the run asked its person: a question of the agent, or an approval.
     #[serde(default)]
     asked: u32,
@@ -187,6 +192,12 @@ pub struct Run {
     /// Whether the agent works because of what they said, and not of what a check or a review found.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     by_word: bool,
+    /// What they asked for together with their words, until it is done.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    wish: Option<WordsWish>,
+    /// Whether the session its agent goes on in was told nothing yet.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    untold: bool,
     /// What comes into its branch, until it is in or the work ends.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     bringing: Option<Bringing>,
@@ -231,6 +242,7 @@ impl Run {
             own_checks: None,
             review: None,
             step_answers: Vec::new(),
+            unread_answers: Vec::new(),
             asked: 0,
             exchange: None,
             clarifications: Vec::new(),
@@ -238,6 +250,8 @@ impl Run {
             heard: Vec::new(),
             unshown: 0,
             by_word: false,
+            wish: None,
+            untold: false,
             bringing: None,
             agent_in_flight: false,
             agent_head: None,
@@ -289,6 +303,10 @@ impl Run {
     /// conflicts: a person asked for it, so it uses no fix round until the agent leaves some of them.
     /// It hears what the person said along with them, since that may say how, so what it made of them
     /// is checked, reviewed and published as any change of its own, also when they only asked something.
+    ///
+    /// What they ask for together with their words waits as [`Run::wish`] until the machine did it. A
+    /// session that begins then was told nothing, and [`Run::given`] holds what it has to be told until
+    /// its agent came to an answer: one that ended before that is told all of it again.
     ///
     /// A command held up by something other than the work leaves the run in its state, with
     /// [`Run::held_up`] saying why, so the same work is done again once a person has it go on.
@@ -356,6 +374,8 @@ impl Run {
                 if *state == State::Preparing {
                     State::Implementing(Assignment::Conflicts)
                 } else {
+                    // The agent left some of them, and goes on with those in the session it told so in.
+                    next.untold = false;
                     next.back_to_the_agent(Assignment::Conflicts)
                 }
             }
@@ -368,7 +388,7 @@ impl Run {
                 next.pass_on()
             }
             (State::Implementing(_), Step::Explained { text, said }) if self.answers_in_words() => {
-                next.explained(text, said)
+                next.explained(text, said.map(|said| *said))
             }
             (state @ State::Implementing(assignment), Step::LeftAsItWas)
                 if *assignment != Assignment::Conflicts =>
@@ -406,7 +426,7 @@ impl Run {
                 })
             }
             (state @ (State::Preparing | State::Implementing(_)), Step::Told(said)) => {
-                next.told.push(said);
+                next.hear(Some(said));
                 state.clone()
             }
             (
@@ -548,32 +568,6 @@ impl Run {
         self.checked_head = None;
         self.own_checks = None;
         self.review = None;
-    }
-
-    /// Makes what a person said the next work. Why the work before it was left to them counts no
-    /// longer.
-    fn work_on(&mut self, said: Option<SaidToRun>) {
-        self.told.extend(said);
-        self.by_word = true;
-        self.unfinished = None;
-    }
-
-    /// Has what the pull request does not show of what a person said worked on again, unless the work
-    /// on it was sent back as often as it may be: how it goes on from there is for them to say.
-    fn leave_what_was_said(&mut self, why: &Unfinished) {
-        let unshown = std::mem::take(&mut self.unshown);
-        if *why != Unfinished::Failed(Failure::NoRoundsLeft) {
-            let shown = self.heard.len().saturating_sub(unshown);
-            let mut again = self.heard.split_off(shown);
-            again.append(&mut self.told);
-            self.told = again;
-        }
-    }
-
-    /// Whether the agent's work is done when it leaves the published work as it is: its person said
-    /// what to do, and may only have asked.
-    pub const fn may_leave_as_it_is(&self) -> bool {
-        self.by_word && self.published.is_some()
     }
 
     /// Whether the work of its state can be done now: it still works, and nothing holds it up.
@@ -752,51 +746,9 @@ impl Run {
         self.asked
     }
 
-    /// The questions the agent asked last and their answer, until it worked on them.
-    pub const fn exchange(&self) -> Option<&Exchange> {
-        self.exchange.as_ref()
-    }
-
     /// What comes into its branch now, with the conflicts its agent has to settle.
     pub const fn bringing(&self) -> Option<&Bringing> {
         self.bringing.as_ref()
-    }
-
-    /// What the person who runs it said and the agent has to work on, in order.
-    pub fn told(&self) -> &[SaidToRun] {
-        &self.told
-    }
-
-    /// What they said and the agent worked on, in order, for each independent review.
-    pub fn heard(&self) -> &[SaidToRun] {
-        &self.heard
-    }
-
-    /// The pictures that go with all they said, in the order of the words.
-    pub fn word_pictures(&self) -> impl Iterator<Item = &WordPicture> {
-        self.heard
-            .iter()
-            .chain(&self.told)
-            .flat_map(|said| said.pictures.all())
-    }
-
-    /// Whether the words sent under `key` are the run's already.
-    pub fn knows(&self, key: &SendingKey) -> bool {
-        self.told
-            .iter()
-            .chain(&self.heard)
-            .any(|said| said.key == *key)
-    }
-
-    fn record_what_was_heard(&mut self) {
-        self.clarifications.extend(self.exchange.take());
-        self.unshown += self.told.len();
-        self.heard.append(&mut self.told);
-    }
-
-    /// Questions answered during implementation, in order, for each independent review.
-    pub fn clarifications(&self) -> &[Exchange] {
-        &self.clarifications
     }
 
     /// Where it stands.

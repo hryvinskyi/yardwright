@@ -94,7 +94,7 @@ impl Rounds<'_> {
         let mut accounted = progress.run.clone();
         accounted.mark_agent_returned();
         accounted.record_stage_spent(spent);
-        let said = next_words(self.words, &accounted);
+        let said = next_words(self.words, &accounted).map(Box::new);
         if self.stop.load(Ordering::Relaxed) {
             return Step::Stopped;
         }
