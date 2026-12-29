@@ -5,6 +5,7 @@ use sqlx::sqlite::SqliteRow;
 
 use yw_app::ports::{RunStepRows, StepPage, StepsOf, StoreResult};
 use yw_domain::ids::ProjectId;
+use yw_domain::run::sessions::SessionNumber;
 use yw_domain::run::step::{RunStep, StepId, StepLine};
 use yw_domain::run::{HelperNews, HelperWord, RunKey};
 
@@ -17,7 +18,7 @@ const STEPS: &str = "run_steps";
 macro_rules! step_page {
     ($order:literal) => {
         concat!(
-            "SELECT seq, at, agent, body FROM run_steps \
+            "SELECT seq, at, agent, session, body FROM run_steps \
              WHERE project_id = ?1 AND run = ?2 \
              AND CASE WHEN ?3 IS NULL THEN agent IS NULL ELSE agent = ?3 OR helper = ?3 END \
              AND seq > ?4 AND (?5 IS NULL OR seq < ?5) \
@@ -28,13 +29,23 @@ macro_rules! step_page {
     };
 }
 
+fn session(f: &Fields<'_>) -> StoreResult<Option<SessionNumber>> {
+    let Some(number) = f.opt_number("session")? else {
+        return Ok(None);
+    };
+    let number = u32::try_from(number).map_err(|error| f.bad("session", error))?;
+    SessionNumber::new(number)
+        .map(Some)
+        .map_err(|error| f.bad("session", error))
+}
+
 fn step(row: &SqliteRow) -> StoreResult<RunStep> {
     let f = Fields::of(row, STEPS);
     Ok(RunStep {
         seq: f.number("seq")?,
         at: f.time("at")?,
         agent: f.opt_parse("agent", StepId::parse)?,
-        session: None,
+        session: session(&f)?,
         body: f.json("body")?,
     })
 }
@@ -65,8 +76,8 @@ impl RunStepRows for SqliteTx {
     ) -> StoreResult<()> {
         for step in steps {
             let statement = sqlx::query(
-                "INSERT INTO run_steps (project_id, run, seq, at, agent, helper, body) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                "INSERT INTO run_steps (project_id, run, seq, at, agent, helper, body, session) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             )
             .bind(int(project.get())?)
             .bind(run.as_str())
@@ -74,7 +85,8 @@ impl RunStepRows for SqliteTx {
             .bind(nanos(step.at)?)
             .bind(step.agent.as_ref().map(StepId::as_str))
             .bind(step.body.helper().map(StepId::as_str))
-            .bind(json(&step.body)?);
+            .bind(json(&step.body)?)
+            .bind(step.session.map(|number| i64::from(number.get())));
             self.run(statement).await?;
         }
         Ok(())

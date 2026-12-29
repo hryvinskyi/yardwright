@@ -819,6 +819,7 @@ checkpointed.
 | A member's note about a run of theirs | until they delete it or are removed. A snapshot taken before still holds it |
 | The story of a managed run's change: why it was made and what it brings | for good when every member may read it (`describe = true`); otherwise until its member is removed |
 | A picture that such a story shows | until the run tells a story without it; otherwise as long as what the run did, in the next row. The window then says that it is no longer kept |
+| What a managed run took, and the sessions of its agent | until its member is removed |
 | What a managed run did, step by step, and what it changed | 30 days after the run ended; 90 days after its last report when it never said that it ended; until its member is removed, when that comes first. In a project that moved to another server too |
 | What a member asked of their machine in the browser | until it is carried out or its member puts it away; when it came to nothing, 7 days after it was refused or could no longer be taken or answered for. In a project that moved to another server too |
 | A day's report of a member's machine | as long as the events of that day (90 days) |

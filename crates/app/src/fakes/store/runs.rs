@@ -210,6 +210,8 @@ impl RunRows for MemoryTx {
         for (key, run) in runs.iter_mut() {
             if key.0 == project && run.member == member {
                 run.report.story.take_if(|story| !story.shared);
+                run.report.spending = None;
+                run.report.sessions = None;
             }
         }
         Ok(())

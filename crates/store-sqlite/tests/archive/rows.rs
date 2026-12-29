@@ -129,7 +129,7 @@ INSERT INTO worktree_holds VALUES
 INSERT INTO runs VALUES
     ({p}, 'r-0123456789ab', ~11, 4, 'failed', 1, 2, 3, 4, 'The disk is full', 1102, 1103, 1104, 1, 2,
         1, 'fedcba9876543210fedcba9876543210', 'desktop',
-        '{"fixes":4}', '{"title":"Round the bill"}', '{"name":"bug"}', 3);
+        '{"fixes":4}', '{"title":"Round the bill"}', '{"name":"bug"}', 3, '{"current":1}');
 INSERT INTO run_marks VALUES
     ({p}, 'r-0123456789ab', 'The first try', 'Ask Bob about the fee.', 1, 3, 2);
 INSERT INTO run_listeners VALUES
@@ -140,7 +140,7 @@ INSERT INTO run_orders VALUES
     (~1, {p}, ~11, '0123456789abcdef0123456789abcdef', 'desktop', 'stop', NULL, 'r-0123456789ab',
         '[]', NULL, 1108, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
 INSERT INTO run_steps VALUES
-    ({p}, 'r-0123456789ab', 1, 1106, NULL, NULL, '{"kind":"lost"}');
+    ({p}, 'r-0123456789ab', 1, 1106, NULL, NULL, '{"kind":"lost"}', 1);
 INSERT INTO run_words VALUES
     ({p}, 'r-0123456789ab', 'w-1', 'Keep the old button.', 1109, NULL, NULL, 1110);
 INSERT INTO run_word_pictures VALUES

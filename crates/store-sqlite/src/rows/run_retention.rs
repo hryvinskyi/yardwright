@@ -88,7 +88,8 @@ pub(super) async fn delete_past(
     Ok(u64::try_from(runs.len()).unwrap_or(u64::MAX))
 }
 
-/// Deletes what `member` alone may read of their runs.
+/// Deletes what `member` alone may read of their runs, but for why each stopped, which stays with how it
+/// ended.
 pub(super) async fn delete_private_of(
     tx: &mut SqliteTx,
     project: ProjectId,
@@ -108,6 +109,7 @@ pub(super) async fn delete_private_of(
           AND json_extract(story, '$.shared') IS NOT 1)",
         "UPDATE runs SET story = NULL WHERE project_id = ?1 AND member_id = ?2 \
          AND json_extract(story, '$.shared') IS NOT 1",
+        "UPDATE runs SET spending = NULL, sessions = NULL WHERE project_id = ?1 AND member_id = ?2",
     ] {
         let gone = sqlx::query(gone)
             .bind(int(project.get())?)

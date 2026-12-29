@@ -39,9 +39,9 @@ pub trait RunRows: Send {
         past: &StepsPast,
         most: u32,
     ) -> StoreResult<u64>;
-    /// Deletes what `member` alone may read of their runs: the steps, what the runs changed, what was
-    /// said to them with every picture added for that, and each story that is not shared, with its
-    /// pictures.
+    /// Deletes what `member` alone may read of their runs: the steps, what the runs changed and took,
+    /// their sessions, what was said to them with every picture added for that, and each story that is
+    /// not shared, with its pictures. Why a run stopped stays with how it ended.
     async fn delete_run_steps_of(
         &mut self,
         project: ProjectId,

@@ -6,15 +6,21 @@ use super::*;
 
 use yw_app::ports::{StepPage, StepsOf};
 use yw_domain::item::SendingKey;
+use yw_domain::paths::RelPath;
 use yw_domain::report::MachineId;
 use yw_domain::retention::StepsPast;
+use yw_domain::run::agents::{AgentProgramName, AgentWord, ProfileName, RunAgent};
 use yw_domain::run::changes::{
     ChangeKind, ChangedFile, ChangedPath, ChangedSoFar, FilePatch, RunChanges,
 };
 use yw_domain::run::listener::RunMachine;
 use yw_domain::run::pipeline::{PipelineName, PipelinePlace};
+use yw_domain::run::sessions::{RunSession, RunSessions, SessionContext, SessionNumber};
 use yw_domain::run::spending::{Measure, RunSpending};
-use yw_domain::run::step::{HelperEnd, RunStep, RunStepBody, StepId, StepLine, StepText};
+use yw_domain::run::step::{
+    HelperEnd, Refusal, ReviewDecision, ReviewSaid, RunStep, RunStepBody, StepId, StepLine,
+    StepText,
+};
 use yw_domain::run::story::{PublishedStory, Story};
 use yw_domain::run::words::{KeptWords, RunWords, SaidToRun, WordPictures, WordsStand};
 use yw_domain::run::{
@@ -35,6 +41,40 @@ contract!(
 
 pub(super) fn key(text: &str) -> RunKey {
     RunKey::parse(text).unwrap()
+}
+
+/// Two sessions of a run, which works in the second: the first with nothing but what every session has,
+/// the second with every field set.
+fn sessions() -> RunSessions {
+    let second = SessionNumber::new(2).unwrap();
+    let program = AgentProgramName::parse("agent-one").unwrap();
+    let list = vec![
+        RunSession {
+            number: SessionNumber::FIRST,
+            agents: None,
+            agent: RunAgent {
+                program: program.clone(),
+                model: None,
+                effort: None,
+            },
+            began_at: at(3),
+            context: None,
+            shortened: 0,
+        },
+        RunSession {
+            number: second,
+            agents: Some(ProfileName::parse("fast").unwrap()),
+            agent: RunAgent {
+                program,
+                model: Some(AgentWord::parse("north-2").unwrap()),
+                effort: Some(AgentWord::parse("high").unwrap()),
+            },
+            began_at: at(5),
+            context: Some(SessionContext::new(410_000.into(), 1_000_000.into()).unwrap()),
+            shortened: 1,
+        },
+    ];
+    RunSessions::new(second, list).unwrap()
 }
 
 /// A run of Alice's over, with every field set, on `items` in that order.
@@ -88,7 +128,7 @@ pub(super) fn over(name: &str, items: &[ItemId], started: i64) -> KeptRun {
                 )
                 .unwrap(),
             ),
-            sessions: None,
+            sessions: Some(sessions()),
         },
         started_at: at(started),
         reported_at: at(started + 1),
@@ -225,13 +265,31 @@ async fn steps_are_read_a_page_at_a_time_from_either_end_and_a_helpers_apart(
         state: HelperEnd::Done,
         summary: Some(StepText::of("It is read")),
     };
+    let refused = RunStepBody::Answered {
+        call: StepId::parse("c-1").unwrap(),
+        failed: true,
+        exit: None,
+        refused: Some(Refusal::CanAllow),
+        output: StepText::of("Not allowed"),
+    };
+    let found = (RelPath::parse("src/bill.rs").unwrap(), 7, "Cents get lost");
+    let reviewed = RunStepBody::Said {
+        text: StepText::of("Not yet"),
+        review: Some(ReviewSaid::of(ReviewDecision::Revise, [found])),
+    };
     let steps = [
         said(1, None),
         step(2, None, started),
-        said(3, Some("h-1")),
+        RunStep {
+            session: Some(SessionNumber::FIRST),
+            ..step(3, Some("h-1"), refused)
+        },
         step(4, None, ended),
         said(5, Some("h-2")),
-        said(6, None),
+        RunStep {
+            session: Some(SessionNumber::new(2).unwrap()),
+            ..step(6, None, reviewed)
+        },
     ];
     let run = over("r-1", &[FIRST], 10);
     save_steps(&store, &run, &steps).await;
@@ -475,13 +533,17 @@ async fn steps_past_their_date_go_a_few_runs_at_a_time_and_their_runs_stay(store
     );
 }
 
-/// The runs of the project whose story is kept.
-async fn with_a_story(store: &Arc<dyn Store>, runs: &[KeptRun]) -> Vec<String> {
+/// The runs of the project whose report is kept with what `holds` looks for.
+async fn told_with(
+    store: &Arc<dyn Store>,
+    runs: &[KeptRun],
+    holds: fn(&RunReport) -> bool,
+) -> Vec<String> {
     let mut tx = store.read().await.unwrap();
     let mut found = Vec::new();
     for run in runs {
         let kept = tx.reported_run(A, &run.run).await.unwrap().unwrap();
-        if kept.report.story.is_some() {
+        if holds(&kept.report) {
             found.push(run.run.to_string());
         }
     }
@@ -514,7 +576,12 @@ async fn what_only_a_member_may_read_of_their_runs_goes_and_no_other_members(
     assert_eq!(shown_to(&store, &runs).await, ["r-bobs"]);
     assert_eq!(with_changes(&store, &runs).await, ["r-bobs"]);
     assert_eq!(
-        with_a_story(&store, &runs).await,
+        told_with(&store, &runs, |report| report.story.is_some()).await,
         ["r-alices-told-to-all", "r-bobs"]
     );
+    let took: fn(&RunReport) -> bool = |report| report.spending.is_some();
+    let talked: fn(&RunReport) -> bool = |report| report.sessions.is_some();
+    for theirs_alone in [took, talked] {
+        assert_eq!(told_with(&store, &runs, theirs_alone).await, ["r-bobs"]);
+    }
 }

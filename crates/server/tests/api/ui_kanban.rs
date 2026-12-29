@@ -387,8 +387,7 @@ async fn the_cards_a_window_and_the_page_of_an_item_name_its_labels_and_the_boar
 }
 
 #[tokio::test]
-async fn a_teammates_run_moves_the_card_and_why_it_stopped_where_it_works_and_what_it_took_is_theirs()
- {
+async fn a_teammates_run_moves_the_card_and_what_only_they_may_read_of_it_is_told_to_them_alone() {
     let desk = Desk::new().await;
     let world = &desk.world;
     let item = world.item(&desk.alice, None, "Round the bill").await;
@@ -408,6 +407,17 @@ async fn a_teammates_run_moves_the_card_and_why_it_stopped_where_it_works_and_wh
         "tokens": {"taken": 12, "partial": false},
         "fixes": {"taken": 1, "partial": false, "limit": 3},
     });
+    let sessions = json!({
+        "current": 2,
+        "list": [
+            {"number": 1, "program": "agent-one", "began_at": "2026-03-02T10:00:00Z"},
+            {
+                "number": 2, "agents": "fast", "program": "agent-one", "model": "north-2",
+                "effort": "high", "began_at": "2026-03-02T11:00:00Z",
+                "context": {"used": 410_000, "window": 1_000_000}, "shortened": 1,
+            },
+        ],
+    });
     let (bob, claimed_at) = (&desk.bob, &claimed.body["claim"]["claimed_at"]);
     let report = |seq: u64, state: &'static str, reason: Value| {
         let body = json!({
@@ -420,6 +430,7 @@ async fn a_teammates_run_moves_the_card_and_why_it_stopped_where_it_works_and_wh
             "reason": reason,
             "machine": machine,
             "spending": spending,
+            "sessions": sessions,
         });
         async move {
             let path = format!("/v1/runs/{run}");
@@ -456,12 +467,13 @@ async fn a_teammates_run_moves_the_card_and_why_it_stopped_where_it_works_and_wh
     let board = bobs.script(world, Method::GET, BOARD, None).await;
     let theirs = card(&board.body, item).unwrap();
     assert_eq!(theirs["run"]["machine"], machine, "{theirs}");
-    for (browser, mine, reason, steps, works_on, took) in [
+    for (browser, mine, reason, steps, works_on, took, talked_in) in [
         (
             &desk.browser,
             false,
             Value::Null,
             Value::Null,
+            &Value::Null,
             &Value::Null,
             &Value::Null,
         ),
@@ -472,6 +484,7 @@ async fn a_teammates_run_moves_the_card_and_why_it_stopped_where_it_works_and_wh
             json!("none"),
             &machine,
             &spending,
+            &sessions,
         ),
     ] {
         let read = browser.script(world, Method::GET, &window, None).await;
@@ -480,6 +493,7 @@ async fn a_teammates_run_moves_the_card_and_why_it_stopped_where_it_works_and_wh
         assert_eq!((&shown["mine"], &shown["reason"]), (&json!(mine), &reason));
         assert_eq!(shown["steps"], steps, "what is kept of it is theirs alone");
         assert_eq!((&shown["machine"], &shown["spending"]), (works_on, took));
+        assert_eq!(&shown["sessions"], talked_in);
         assert_eq!(shown["state"], "implementing");
     }
 }
