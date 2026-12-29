@@ -1,27 +1,29 @@
 // @ts-check
 /** Who works in the runs of a machine: its usual two agents, and the profiles that name others. */
 
+import { Fold } from './machine-fold.js';
+import { DOES, ROLES } from './machine-roles.js';
 import { UNKNOWN_PROGRAM } from './machine-setup.js';
 import { Group, Notes, PickSpot, TextSpot, idAt, told } from './machine-setup-fields.js';
 import {
-  ROLES, begunAgent, effortsOf, inProgram, limitOf, typedWith, withCopyOf, withNewProfile, withProfile, withoutProfile,
+  begunAgent, effortsOf, inProgram, limitOf, typedWith, withCopyOf, withNewProfile, withProfile, withoutProfile,
 } from './machine-setup-form.js';
 import { UNKNOWN, agentSaid, goneSaid, staySaid, toolsSaid } from './machine-setup-words.js';
 import { isFocusLost } from './focus-lost.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
 
 /** @typedef {import('./machine-setup-fields.js').Filling} Filling */
-/** @typedef {import('./machine-setup-form.js').Role} Role */
+/** @typedef {import('./machine-roles.js').Role} Role */
 /** @typedef {import('./machine-setup-form.js').TypedProfile} TypedProfile */
 /** @typedef {import('./machine-setup.js').FileAgent} FileAgent */
 
 /** The most profiles a machine names. */
 const MOST = 20;
 
-/** @type {Readonly<Record<Role, { does: string, usual: string, another: string }>>} */
+/** @type {Readonly<Record<Role, { usual: string, another: string }>>} */
 const WORDS = Object.freeze({
-  implementer: { does: 'Work', usual: 'The first one installed', another: 'Another agent does the work' },
-  reviewer: { does: 'Review', usual: 'Another one installed', another: 'Another agent reviews it' },
+  implementer: { usual: 'The first one installed', another: 'Another agent does the work' },
+  reviewer: { usual: 'Another one installed', another: 'Another agent reviews it' },
 });
 
 /** What an agent has that names no model, or not how much it reasons: what its program is set to. */
@@ -83,8 +85,8 @@ const UsualAgent = ({ filling, role }) => {
   const { form: { typed, standing }, type } = filling;
   return h(
     'div',
-    { class: 'setup__role', role: 'group', 'aria-label': WORDS[role].does, 'aria-describedby': told(filling, role)['aria-describedby'] },
-    h('p', { class: 'setup__does' }, WORDS[role].does),
+    { class: 'setup__role', role: 'group', 'aria-label': DOES[role], 'aria-describedby': told(filling, role)['aria-describedby'] },
+    h('p', { class: 'setup__does' }, DOES[role]),
     h(AgentFields, {
       filling,
       place: role,
@@ -105,7 +107,7 @@ const ProfileRole = ({ filling, profile, role }) => {
   const tools = toolsSaid(profile, role, setup);
   return h(
     'div',
-    { class: 'setup__role', role: 'group', 'aria-label': WORDS[role].does },
+    { class: 'setup__role', role: 'group', 'aria-label': DOES[role] },
     h(
       'label',
       { class: 'check' },
@@ -138,69 +140,45 @@ const ProfileRole = ({ filling, profile, role }) => {
   );
 };
 
-/** Whether something is said at a place of the profile. @param {Filling} filling @param {string} key */
-const isMarked = ({ says, refused }, key) => [...says.keys(), refused?.place ?? ''].some((place) => place === key || place.startsWith(`${key}.`));
-
 /**
- * A profile, which the person folds and unfolds. It unfolds by itself once something is said in it, and
- * never folds so: the person may be typing there.
+ * A profile.
  * @param {{ filling: Filling, profile: TypedProfile, isNew: boolean, copy: (() => void) | null, drop: () => void }} props
  *   `isNew` is whether the person began it here, and `copy` is none where there is no room for another
  */
-function Profile({ filling, profile, isNew, copy, drop }) {
+const Profile = ({ filling, profile, isNew, copy, drop }) => {
   const { key, name } = profile;
-  const { form: { standing }, refused } = filling;
-  const { programs } = standing;
-  const [isOpen, setOpen] = useState(isNew);
-  useLayoutEffect(() => {
-    if (isMarked(filling, key)) {
-      setOpen(true);
-    }
-  }, [standing, refused]);
-  const called = name.trim() === '' ? 'the new profile' : name;
+  const { standing } = filling.form;
+  const isNamed = name.trim() !== '';
+  const called = isNamed ? name : 'the new profile';
   return h(
-    'details',
+    Fold,
     {
-      class: 'setup__profile',
-      open: isOpen,
-      onToggle: (/** @type {Event} */ { currentTarget }) => {
-        if (currentTarget instanceof HTMLDetailsElement) {
-          setOpen(currentTarget.open);
-        }
-      },
+      filling,
+      place: key,
+      holds: [key],
+      standing,
+      isNew,
+      title: isNamed ? name : 'A new profile',
+      line: ROLES.map((role) => (profile[role] === null ? null : h('span', { key: role }, `${DOES[role]}: ${agentSaid(profile[role], standing.programs)}`))),
     },
-    h(
-      'summary',
-      { id: idAt(filling, key) },
-      h(
-        'span',
-        { class: 'setup__line' },
-        h('b', {}, name.trim() === '' ? 'A new profile' : name),
-        ROLES.map((role) => (profile[role] === null ? null : h('span', { key: role }, `${WORDS[role].does}: ${agentSaid(profile[role], programs)}`))),
-      ),
-    ),
+    h(TextSpot, {
+      filling,
+      place: `${key}.name`,
+      label: 'Name',
+      hint: 'Small letters, digits, - and _.',
+      value: name,
+      type: (next) => filling.type((now) => withProfile(now, key, { name: next })),
+    }),
+    ROLES.map((role) => h(ProfileRole, { filling, profile, role, key: role })),
+    h(Notes, { filling, place: key }),
     h(
       'div',
-      { class: 'setup__inside' },
-      h(TextSpot, {
-        filling,
-        place: `${key}.name`,
-        label: 'Name',
-        hint: 'Small letters, digits, - and _.',
-        value: name,
-        type: (next) => filling.type((now) => withProfile(now, key, { name: next })),
-      }),
-      ROLES.map((role) => h(ProfileRole, { filling, profile, role, key: role })),
-      h(Notes, { filling, place: key }),
-      h(
-        'div',
-        { class: 'acts' },
-        h('button', { type: 'button', class: 'btn btn--small', 'aria-label': `Copy ${called}`, disabled: copy === null, onClick: copy ?? undefined }, 'Copy'),
-        h('button', { type: 'button', class: 'btn btn--small', 'aria-label': `Delete ${called}`, onClick: drop }, 'Delete'),
-      ),
+      { class: 'acts' },
+      h('button', { type: 'button', class: 'btn btn--small', 'aria-label': `Copy ${called}`, disabled: copy === null, onClick: copy ?? undefined }, 'Copy'),
+      h('button', { type: 'button', class: 'btn btn--small', 'aria-label': `Delete ${called}`, onClick: drop }, 'Delete'),
     ),
   );
-}
+};
 
 /** @param {{ filling: Filling }} props */
 function ProfileList({ filling }) {

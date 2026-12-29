@@ -4,14 +4,15 @@
  * beside what a person typed. Pure.
  */
 
+import { ROLES } from './machine-roles.js';
 import { UNKNOWN_PROGRAM } from './machine-setup.js';
-import { ROLES, inFile, originOfRest, profileOf, textOf } from './machine-setup-form.js';
+import { inFile, originOfRest, profileOf, textOf } from './machine-setup-form.js';
 
 /** @typedef {import('./machine-setup.js').SetAgent} SetAgent */
 /** @typedef {import('./machine-setup.js').AgentRest} AgentRest */
 /** @typedef {import('./machine-setup.js').FileAgent} FileAgent */
 /** @typedef {import('./machine-setup.js').Setup} Setup */
-/** @typedef {import('./machine-setup-form.js').Role} Role */
+/** @typedef {import('./machine-roles.js').Role} Role */
 /** @typedef {import('./machine-setup-form.js').TypedProfile} TypedProfile */
 /** @typedef {import('./machine-setup.js').Base} Base */
 /** @typedef {import('./machine-setup.js').Program} Program */
@@ -112,7 +113,7 @@ function baseSaid(mine, its) {
  * @returns {ReadonlyMap<string, string>}
  */
 export function fileSays({ standing: { setup, programs, pipelines }, typed, hasMoved }) {
-  /** @param {string} place @param {import('./machine-setup-form.js').Role} role @param {FileAgent | null} mine @param {FileAgent | null} its @returns {Beside} */
+  /** @param {string} place @param {Role} role @param {FileAgent | null} mine @param {FileAgent | null} its @returns {Beside} */
   const agentBeside = (place, role, mine, its) => [place, mine, its, `${agentSaid(its, programs)}${restSaid(mine ?? setup[role], its)}`];
   /** @type {Beside[]} */
   const places = [

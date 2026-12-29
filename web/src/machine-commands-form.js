@@ -9,13 +9,15 @@
  */
 
 import { PARTS, ofEach } from './machine-commands.js';
+import { untouched, withLast } from './machine-rows.js';
+import { VARIABLE_NAME, bytesIn, faultOf } from './machine-typed-text.js';
 
 /** @typedef {import('./machine-commands.js').Part} Part */
 /** @typedef {import('./machine-commands.js').Words} Words */
 /** @typedef {import('./machine-commands.js').Standing} Standing */
 /** @typedef {import('./machine-commands.js').Fault} Fault */
 
-/** A row as it is typed; `was` is the row of the file it is made of, from 0, `null` for a new one. @typedef {Words & { key: string, was: number | null }} TypedRow */
+/** A row as it is typed. @typedef {import('./machine-rows.js').Row<Words>} TypedRow */
 
 /** What a person typed into each part; `null` for one that only the file changes. @typedef {Readonly<Record<Part, readonly TypedRow[] | null>>} TypedParts */
 
@@ -45,7 +47,7 @@ export const BOUNDS = Object.freeze({
   before_push: NAMED,
   clean_up: NAMED,
   commands: { isNamed: false, most: 50, bytes: 200, unfit: /\p{Cc}/u },
-  variables: { isNamed: false, most: 50, bytes: 100, unfit: /[^A-Za-z0-9_]|^[0-9]/ },
+  variables: { isNamed: false, most: 50, ...VARIABLE_NAME },
   copy: { isNamed: false, most: 50, bytes: 1024, unfit: null },
 });
 
@@ -58,17 +60,11 @@ export const isFull = (part, rows) => rows >= BOUNDS[part].most;
 /** Whether two rows say the same. @param {Words} one @param {Words} other */
 export const isSame = (one, other) => one.name === other.name && one.text === other.text;
 
-/** A key that no row of these has. @param {readonly TypedRow[]} rows */
-const nextKey = (rows) => `r${Math.max(0, ...rows.map(({ key }) => Number(key.slice(1)))) + 1}`;
-
-/** The rows with one more, last. @param {readonly TypedRow[]} rows @param {Omit<TypedRow, 'key'>} row @returns {readonly TypedRow[]} */
-export const withLast = (rows, row) => [...rows, { key: nextKey(rows), ...row }];
-
 /** What a part says that nothing was typed into. @param {readonly Words[] | null} rows @returns {readonly TypedRow[] | null} */
-export const untouched = (rows) => rows?.reduce((all, words, was) => withLast(all, { ...words, was }), /** @type {readonly TypedRow[]} */ ([])) ?? null;
+export const rowsIn = (rows) => (rows === null ? null : untouched(rows));
 
 /** @param {Standing} standing @returns {CommandsForm} */
-export const formOf = (standing) => ({ standing, typed: ofEach((part) => untouched(standing.parts[part])), hasMoved: false });
+export const formOf = (standing) => ({ standing, typed: ofEach((part) => rowsIn(standing.parts[part])), hasMoved: false });
 
 /** What was typed with the rows of one part changed. @param {TypedParts} typed @param {Part} part @param {(rows: readonly TypedRow[]) => readonly TypedRow[]} change @returns {TypedParts} */
 const inPart = (typed, part, change) => {
@@ -105,7 +101,7 @@ const asked = (rows) => rows.map(({ was, name, text }) => (name === null ? { was
 
 /** The parts in which something else is typed than the file says. @param {CommandsForm} form @returns {readonly { part: Part, rows: readonly TypedRow[] }[]} */
 const changed = ({ standing, typed }) => PARTS.flatMap((part) => {
-  const [rows, set] = [typed[part], untouched(standing.parts[part])];
+  const [rows, set] = [typed[part], rowsIn(standing.parts[part])];
   return rows === null || set === null || JSON.stringify(asked(rows)) === JSON.stringify(asked(set)) ? [] : [{ part, rows }];
 });
 
@@ -114,20 +110,6 @@ export const wantedOf = (form) => Object.fromEntries(changed(form).map(({ part, 
 
 /** @param {CommandsForm} form */
 export const asksNothing = (form) => changed(form).length === 0;
-
-/** What a text breaks by itself; `null` for one that can stand. @param {string} text @param {boolean} isLong @param {RegExp | null} unfit @returns {Fault | null} */
-const faultOf = (text, isLong, unfit) => {
-  if (/^\p{White_Space}*$/u.test(text)) {
-    return 'empty';
-  }
-  if (isLong) {
-    return 'long';
-  }
-  return unfit?.test(text) ? 'character' : null;
-};
-
-/** @param {string} text */
-const bytesIn = (text) => new TextEncoder().encode(text).length;
 
 /** Something that cannot be so: the place, the part it is in, and the rule it breaks. @typedef {{ place: string, part: Part, fault: Fault }} Stop */
 
@@ -150,7 +132,8 @@ function stopIn(part, rows) {
     const name = row.name === null ? null : faultOf(row.name, [...row.name].length > NAME_CHARS, /\p{Cc}/u);
     const text = faultOf(row.text, bytesIn(row.text) > bytes, unfit);
     const isTwice = before.some((one) => (row.name === null ? one.text === row.text : one.name === row.name));
-    const [ofName, ofText] = row.name === null ? [null, text ?? (isTwice ? 'twice' : null)] : [name ?? (isTwice ? 'twice' : null), text];
+    /** @type {readonly (Fault | null)[]} */
+    const [ofName = null, ofText = null] = row.name === null ? [null, text ?? (isTwice ? 'twice' : null)] : [name ?? (isTwice ? 'twice' : null), text];
     return [
       { place: `${part}.${row.key}.name`, part, fault: ofName },
       { place: `${part}.${row.key}.text`, part, fault: ofText },

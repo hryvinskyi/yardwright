@@ -70,10 +70,12 @@ export const told = (filling, place, hinted = false) => {
  *   placeholder?: string | undefined,
  *   isLong: boolean,
  *   isMono: boolean,
+ *   isFixed?: boolean,
  *   type: (value: string) => void,
- * }} props `named` are the attributes that tell of it what no label and no hint does
+ * }} props `named` are the attributes that tell of it what no label and no hint does, and `isFixed` is whether
+ *   the text can be read alone
  */
-export const TextBox = ({ filling, place, named = {}, hinted = false, value, placeholder, isLong, isMono, type }) => {
+export const TextBox = ({ filling, place, named = {}, hinted = false, value, placeholder, isLong, isMono, isFixed = false, type }) => {
   const { id, 'aria-describedby': notes, ...rest } = told(filling, place, hinted);
   const isHidden = hasHiddenSigns(value);
   return [
@@ -88,6 +90,7 @@ export const TextBox = ({ filling, place, named = {}, hinted = false, value, pla
       autocomplete: 'off',
       autocapitalize: 'none',
       spellcheck: false,
+      readOnly: isFixed,
       placeholder,
       value,
       onInput: (/** @type {Event} */ { currentTarget }) => {

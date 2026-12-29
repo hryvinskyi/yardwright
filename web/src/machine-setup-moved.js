@@ -4,11 +4,12 @@
  * file says now. Pure.
  */
 
-import { ROLES, asInFile, originOfRest, profileOf, restOf, trimmed, typedWith, untouched, withOne } from './machine-setup-form.js';
+import { ROLES } from './machine-roles.js';
+import { asInFile, originOfRest, profileOf, restOf, trimmed, typedWith, untouched, withOne } from './machine-setup-form.js';
 
 /** @typedef {import('./machine-setup.js').Setup} Setup */
 /** @typedef {import('./machine-setup.js').FileProfile} FileProfile */
-/** @typedef {import('./machine-setup-form.js').Role} Role */
+/** @typedef {import('./machine-roles.js').Role} Role */
 /** @typedef {import('./machine-setup-form.js').SetupForm} SetupForm */
 /** @typedef {import('./machine-setup-form.js').Typed} Typed */
 /** @typedef {import('./machine-setup-form.js').TypedProfile} TypedProfile */

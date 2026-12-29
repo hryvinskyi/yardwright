@@ -17,6 +17,7 @@ import { commandsDesk } from './machine-commands-desk.js';
 import { poolDesk } from './machine-pool-desk.js';
 import { sealing } from './machine-seal.js';
 import { setupDesk } from './machine-setup-desk.js';
+import { toolsDesk } from './machine-tools-desk.js';
 import { newKeyOf } from './new-key.js';
 import { PAGE_TIMER } from './page-timer.js';
 import { commandKeyOf } from './platform.js';
@@ -87,7 +88,8 @@ export function mountSettings(root, app, { window, subscribe, look, sends, edito
   const ofSealed = { sealed: gateway.sealed, sealing: sealingOf(window), codes: machineCodes(), ...ofMachines };
   const commands = commandsDesk(ofSealed);
   const pools = poolDesk({ ...ofSealed, hidden: () => document.hidden });
-  const ports = { look, sends, editors, alerts, texts, labels, setups, commands, pools, showHelp };
+  const tools = toolsDesk(ofSealed);
+  const ports = { look, sends, editors, alerts, texts, labels, setups, commands, pools, tools, showHelp };
   /** An answer can come after the teardown: it draws nothing then. */
   const draw = () => {
     if (stands) {
@@ -146,6 +148,7 @@ export function mountSettings(root, app, { window, subscribe, look, sends, edito
     setups.stop();
     commands.stop();
     pools.stop();
+    tools.stop();
     render(null, root);
   };
 }

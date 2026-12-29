@@ -5,7 +5,7 @@ import { Commands } from './machine-commands-fields.js';
 import { isNewToOlder, isShown } from './machine-commands-form.js';
 import { fileSays } from './machine-commands-moved.js';
 import { WITHOUT_FILE } from './machine-form-view.js';
-import { NotOpen, SealedForm, SealedWhy, obstacleOf, obstaclesOf } from './machine-sealed-view.js';
+import { LED_BY_AN_OLDER_YW, NotOpen, SealedForm, SealedWhy, obstacleOf, obstaclesOf } from './machine-sealed-view.js';
 import { h } from './preact.js';
 
 /** @typedef {import('./machine-commands-desk.js').CommandsDesk} CommandsDesk */
@@ -23,10 +23,7 @@ const IN_THE_WAY = Object.freeze({
     which: 'These runs compare the commands with those they began with:',
     becomes: 'A run at work that comes to publish with these commands in the file ends without a pull request: its work stays on its branch, and putting the commands back does not revive it. A run that was interrupted or waits for a person goes on once the commands are again what it began with.',
   },
-  led_by_an_older_yw: {
-    which: 'An older yw leads these runs, and it cannot read the file after this change:',
-    becomes: 'One that comes to publish with such a file ends without a pull request: its work stays on its branch.',
-  },
+  led_by_an_older_yw: LED_BY_AN_OLDER_YW,
 });
 
 /** The form. @param {{ id: string, listener: string, card: Extract<Card, { kind: 'form' }>, desk: CommandsDesk }} props */

@@ -7,6 +7,7 @@
  * keeps its key while others come and go, so a place of the form names it by that: `p3.reviewer.model`.
  */
 
+import { ROLES } from './machine-roles.js';
 import { UNKNOWN_PROGRAM } from './machine-setup.js';
 
 /** @typedef {import('./machine-setup.js').SetAgent} SetAgent */
@@ -18,10 +19,7 @@ import { UNKNOWN_PROGRAM } from './machine-setup.js';
 /** @typedef {import('./machine-setup.js').Standing} Standing */
 /** @typedef {import('./machine-setup.js').Program} Program */
 
-/** The two agents of a run. @typedef {'implementer' | 'reviewer'} Role */
-
-/** @type {readonly Role[]} */
-export const ROLES = Object.freeze(/** @type {const} */ (['implementer', 'reviewer']));
+/** @typedef {import('./machine-roles.js').Role} Role */
 
 /**
  * A profile as it is typed; `was` is the one of the file it is made of, `null` for a new one, and a role

@@ -1036,29 +1036,32 @@ to the machine.
 - **What a refusal says.** The server gets one sentence. Where the reason repeats what Git or `gh` printed or what
   `run.toml` holds, the sentence leaves that out, and the terminal in which `yw run listen` runs prints the whole reason.
 - **What it tells of your settings.** The names of the profiles in `run.toml` and, for each and for `[run]` itself, the
-  programs of both roles with their model and reasoning effort, or why no run can work with them. Where nobody would
-  review the work, it says that, and why when a reviewer is missing. A program that has to be kept apart from your own
-  setup is started to prove that it is, once a minute, and every 15 seconds while it is not. That takes 8 seconds at
-  most, and a listener told to stop meanwhile ends after it. With `bring_in_base` Git is asked for its version as
-  often. When the file cannot be used, the server hears only that, and the listener prints why. Of the
-  [pipelines](#give-runs-an-order-of-their-own) it tells the name and the title, without characters that no reader sees.
-  One that cannot be followed is told by its name alone, without what its file holds. Unless you open a form of the next
-  two points, the listener itself sends nothing else of `run.toml`. The reports of a run carry its limits: the time,
-  the cost, the tokens and the fix rounds it may take. Only you can read all this there. The listener reads the file
-  again every few seconds, so a change needs no restart.
+  programs of both roles with their model and reasoning effort, or why no run can work with them, which can name a [tool
+  server](#give-an-agent-variables-and-tool-servers). Where nobody would review the work, it says that, and why when a
+  reviewer is missing. A program that has to be kept apart from your own setup is started to prove that it is, once a
+  minute, and every 15 seconds while it is not. That takes 8 seconds at most, and a listener told to stop meanwhile ends
+  after it. With `bring_in_base` Git is asked for its version as often. When the file cannot be used, the server hears
+  only that, and the listener prints why. Of the [pipelines](#give-runs-an-order-of-their-own) it tells the name and the
+  title, without characters that no reader sees. One that cannot be followed is told by its name alone, without what its
+  file holds. Unless you open a form of the next two points, the listener itself sends nothing else of `run.toml`. The
+  reports of a run carry its limits: the time, the cost, the tokens and the fix rounds it may take. Only you can read
+  all this there. The listener reads the file again every few seconds, so a change needs no restart.
 - **What it tells and changes when you ask.** *Change…* at a machine in the web *Settings* asks the listener for the part
   of `run.toml` that can be changed there, and saving asks it to write that part
   (see [Change how runs work from the browser](#change-how-runs-work-from-the-browser)). The answer holds, for `[run]`
-  and every profile, the program, the model and the reasoning effort of both roles, and whether a time limit is set. It
-  holds the pipeline, the base, `branch_prefix`, `describe`, `[run.pull_request]` and the text of `pull_request.md`. It
-  also names the programs yw can run there and the runs whose open pull request has a description. A program the file
-  names and yw does not know is told only as unknown, and a base that is no branch only as set in the file. The checks,
-  the commands, the variables, the views and the limits are not in the answer.
+  and every profile, the program, the model and the reasoning effort of both roles, whether a time limit is set, and
+  whether the agent has variables and tool servers of its own. It holds the pipeline, the base, `branch_prefix`,
+  `describe`, `[run.pull_request]` and the text of `pull_request.md`. It also names the programs yw can run there and
+  the runs whose open pull request has a description. A program the file names and yw does not know is told only as
+  unknown, and a base that is no branch only as set in the file. The names and values of variables, the tool servers,
+  the checks, the commands, the views and the limits are not in the answer.
 - **What it tells and changes with its code.** Started with `--commands-from-browser`, the listener also shows and
-  changes the commands that runs execute and the pool of worktrees, for whoever types the code of its terminal into the
-  web *Settings* (see [Change the commands of runs from the browser](#change-the-commands-of-runs-from-the-browser) and
-  [Change the worktree pool from the browser](#change-the-worktree-pool-from-the-browser)). Both the ask and the
-  answer pass through the server sealed with that code, and it cannot open them.
+  changes the commands that runs execute, the variables and tool servers of agents, and the pool of worktrees, for
+  whoever types the code of its terminal into the web *Settings* (see [Change the commands of runs from the
+  browser](#change-the-commands-of-runs-from-the-browser), [Change what agents are given from the
+  browser](#change-what-agents-are-given-from-the-browser) and [Change the worktree pool from the
+  browser](#change-the-worktree-pool-from-the-browser)). Both the ask and the answer pass through the server sealed with
+  that code, and it cannot open them.
 - **What it reads out while you look.** While a page of yours shows the output of a run or where its files are, the
   server passes on what you ask of the run's machine: the list of what its programs printed, up to 256 KiB of one of
   them at a time, the paths of the run's worktrees, and that a worktree be opened for you or removed. The listener
@@ -1102,8 +1105,9 @@ While `yw run listen` runs in a checkout, its member changes these settings of i
 | *Work begins from* | `base`: another branch of the same remote, or of the checkout where it names no remote |
 | *Branches of runs begin with* | `branch_prefix` |
 
-The commands around the work, the variables and the copied files have [a form of their
-own](#change-the-commands-of-runs-from-the-browser), which asks for a code, and so has [the worktree
+Three more forms ask for a code: one for [the commands around the work, the variables passed on and the copied
+files](#change-the-commands-of-runs-from-the-browser), one for [the variables and tool servers of
+agents](#change-what-agents-are-given-from-the-browser) and one for [the worktree
 pool](#change-the-worktree-pool-from-the-browser). Everything else is changed in the file alone: the views, `[run.ci]`,
 `[run.labels]`, the limits, the timeouts, the remote of the base, and which label leads to which pipeline.
 
@@ -1112,6 +1116,12 @@ pool](#change-the-worktree-pool-from-the-browser). Everything else is changed in
 - **Time limits.** An agent of a profile that you rename or copy keeps the `timeout` the file sets for it. One that a
   profile begins to name in the form gets the `timeout` that `[run]` sets for the same role. The form says so at the
   agent. When a profile stops naming an agent, the `timeout` it sets for that agent is removed with it.
+- **Variables and tool servers.** `environment` and `tool_servers` go the way of the `timeout`: an agent of a profile
+  that you rename or copy keeps them, one that a profile begins to name gets those that `[run]` gives the same role, as
+  far as its program takes them, and they go when the profile stops naming the agent. The form says that they are there,
+  and never what they are.
+- **A program that takes no variables or no tool servers** is refused for an agent that has some. Take them out in
+  *Agent tools…* first, or name another program.
 - **Another program for `[run]`.** A profile that names a model and no program would ask the new program for that model.
   The form refuses the change at the model of the profile: name its program or another model there first.
 - **For which runs.** Those that begin next, also the ones you start in a terminal. A run at work and an interrupted one
@@ -1128,6 +1138,9 @@ pool](#change-the-worktree-pool-from-the-browser). Everything else is changed in
     stop them.
   - Nothing can be changed while yw 0.8.0 or older leads a run of the repository, since such a run ends at most of these
     changes. Wait until those runs are over, or stop them.
+  - An agent or a profile cannot be taken away while an agent of an unfinished run holds a
+    [variable](#a-run-that-already-began) that would go with it. The form says so at the agent or the profile, and names
+    the runs. Let them end, or take the variable out in *Agent tools…*, which can save it all the same.
 
   A run that only waits for you with its open pull request does not keep `describe` on. The form names it, since that run
   cannot be resumed until `describe` is on again.
@@ -1151,8 +1164,8 @@ yw run listen --commands-from-browser
 
 ```text
 Listening on alice-mac for widgets, as alice. Start, stop and resume runs from the board; press Ctrl-C to stop listening.
-The commands that runs execute on this machine and the pool of worktrees they work in can be read and changed in the browser with this code: 7KQ2-M9XD-RT4H-B3WP
-Type it in the web Settings, under My machines, where you change how runs work here. It is good until this listening ends. Whoever has it and your token changes what runs execute here, so give it to nobody.
+The commands that runs execute on this machine, what their agents are given and the pool of worktrees they work in can be read and changed in the browser with this code: 7KQ2-M9XD-RT4H-B3WP
+Type it in the web Settings, under My machines, where you change how runs work here. It is good until this listening ends. Whoever has it and your token changes what runs execute here and reads what their agents are given, passwords too, so give it to nobody.
 ```
 
 In the web *Settings*, under *My machines*, press *Commands…* at the machine, type the code and press *Open*. Small
@@ -1177,8 +1190,9 @@ tab. No list holds the same row twice.
   parts can be changed all the same.
 - **What stays in the file alone.** Whoever has the code does not reach the rest of `run.toml` with it either, such as
   the views, `[run.ci]`, `[run.labels]` and the limits. The commands that the steps of a
-  [pipeline](#give-runs-an-order-of-their-own) bring lie in the file of the pipeline and are in no form. Those of the
-  worktree pool have [a form of their own](#change-the-worktree-pool-from-the-browser), with the same code.
+  [pipeline](#give-runs-an-order-of-their-own) bring lie in the file of the pipeline and are in no form. The [variables
+  and tool servers of agents](#change-what-agents-are-given-from-the-browser) and the [worktree
+  pool](#change-the-worktree-pool-from-the-browser) have forms of their own, with the same code.
 - **What is written.** Only the parts you changed. A row you move takes the comments beside it, right above it and
   between its lines along, and a row you remove takes them away with it. When you remove the last row of *After the
   work* or of *Files copied into a run's tree*, `clean_up` or `copy` leaves the file too, with the comments beside it
@@ -1198,8 +1212,9 @@ tab. No list holds the same row twice.
 - The page keeps it in its memory alone. Reload the page, and it asks for the code again. When the listener was started
   again, the page asks for the new one.
 - `yw run listen --commands-from-browser` does not start when its output is not a terminal, as in a service, under
-  `nohup` or in a pipe. It exits with status 2 and says *The code that opens the commands and the worktrees of this
-  machine is shown in a terminal alone*. Without the option it starts there, and shows no commands in the browser.
+  `nohup` or in a pipe. It exits with status 2 and says *The code that opens the commands, the worktrees and what agents
+  are given on this machine is shown in a terminal alone*. Without the option it starts there, and shows no commands in
+  the browser.
 - To make a code worthless, end the listener and start it again.
 
 **When a run is in the way**, nothing is written at first. The form names the runs that are not over and would not end
@@ -1223,7 +1238,7 @@ runs that a change was saved despite.
 
 | The page says | What it means, and what to do |
 |---|---|
-| *The worktrees and the commands of this machine are changed in its files.* | The listener runs without `--commands-from-browser`. End it, and start it with the option. A yw that does not know the option is too old: run `yw self-update` first. |
+| *The worktrees, what the agents get and the commands of this machine are changed in its files.* | The listener runs without `--commands-from-browser`. End it, and start it with the option. A yw that does not know the option is too old: run `yw self-update` first. |
 | *This browser cannot seal what it sends from a page without HTTPS* | Open yw at an address that begins with `https://`, or at `localhost`. |
 | *This is no code.* | A code has 16 letters and digits, and never `0`, `1`, `I` or `O`. |
 | *Not this code.* | The terminal says it too, once a minute at most, and shows the right code again. |
@@ -1235,13 +1250,63 @@ runs that a change was saved despite.
 yw 0.9.0 and older refuses a `run.toml` with `copy` or `[[run.clean_up]]`. The form says so before you save the first of
 them: update every yw that works in the checkout first.
 
+#### Change what agents are given from the browser
+
+The [variables and tool servers of agents](#give-an-agent-variables-and-tool-servers) are changed in the browser with
+the same code as the commands. Start the listener as [above](#change-the-commands-of-runs-from-the-browser), with
+`--commands-from-browser`: without it there is no button for this. In the web *Settings*, under *My machines*, press
+*Agent tools…* at the machine, type the code and press *Open*. The form shows the values of the variables as plain text,
+passwords too. It changes these parts of the checkout's `.git/yw/run.toml`:
+
+| In the form | In `run.toml` | Bounds of the form |
+|---|---|---|
+| *Tool servers* | `[[run.tool_servers]]` | 10 servers |
+| *A program*: *Program* and *Arguments* | `command` and `arguments` | 20 arguments, one on each line |
+| *An address*: *Address* and *Headers* | `url` and `headers` | 10 headers, each with the name of a variable |
+| *What each agent gets*: the names and values | `environment` of the agent's profile | 30 variables for each agent, a value of 4,000 bytes at most |
+| *What each agent gets*: the ticks at *Tool servers* | `tool_servers` of the agent's profile | Only for an agent that does the work |
+
+A program, an argument, an address and the name of a header have 1,000 bytes each at most, the name of a variable 100
+bytes, and all of it together 64 KiB. The rules of [the settings themselves](#the-rules-of-these-settings) hold too.
+*Work* and *Review* stand for the agents of `[run]`. Below them is each profile with the agents it names. A role that a
+profile does not name has what the agent of `[run]` has.
+
+- **What the form does not show.** When the tool servers, or the variables of one agent, are beyond these bounds, the
+  form says that they *are more than this form holds*, and leaves them as they are. The rest can be changed all the
+  same. From an agent you can then take a tool server away, and give it none.
+- **An agent whose program takes neither.** The form says so at the agent, as in *takes no variables*. What the file
+  gives it all the same can only be removed.
+- **What is written.** Only what you changed; the comments and the order of the rest stay. When the last variable or
+  tool server goes, its key leaves the file too, so that an older yw can read it again. The listener prints a line that
+  names what was changed, `tool servers` or `variables of agents`, and never a name or a value.
+- **For which runs.** Those that begin next, also the ones you start in a terminal. A run that began before keeps its
+  variables and tool servers, but [reads the values anew](#a-run-that-already-began).
+
+**When a run is in the way**, nothing is written at first. The form names the runs and offers *Save anyway*:
+
+- *An agent of these runs has a variable that this change takes away.* A run at work ends and publishes as ever. One
+  that was interrupted or waits for you does not go on until the variable is back in the file, with any value.
+- *An older yw leads these runs.* A run at work that yw 0.9.0 or older leads cannot read the file once the first
+  variable or tool server is in it. When such a run comes to publish, it ends without a pull request, and its work stays
+  on its branch.
+
+Another value, one more variable and every change of the tool servers are in the way of no other run.
+
+| The page says | What it means, and what to do |
+|---|---|
+| *What .git/yw/run.toml says there cannot be used, or is more than this form holds.* | The terminal of the listener says which. A file that cannot be used is put right on the machine. One that gives agents more than 64 KiB is changed on the machine alone. |
+| *The yw that listens there is too old to change this from here.* | Run `yw self-update` on the machine, then start the listener again. |
+| *yw, git or the system goes by this variable, so no agent is given it.* | Its name is one of [those kept from agents](#the-rules-of-these-settings). Take another name. |
+| *Write the name of a variable here, not its value.* | A header names the variable that holds what is sent. Put the value into that variable. |
+| Anything else | As for [the commands](#change-the-commands-of-runs-from-the-browser). |
+
 #### Change the worktree pool from the browser
 
 The [pool of worktrees](../README.md#worktree-pools) that the checkout lends is made and changed in the browser with the
 same code as the commands. Start the listener as [above](#change-the-commands-of-runs-from-the-browser), with
 `--commands-from-browser`: without it there is no button for this. In the web *Settings*, under *My machines*, press
-*Worktrees…* at the machine, type the code and press *Open*. A code that opened one of the two forms opens the other as
-well, until you reload the page. The form changes the table `[worktrees]` of the checkout's `.git/yw/worktrees.toml`:
+*Worktrees…* at the machine, type the code and press *Open*. A code that opened one of the three forms opens the others
+as well, until you reload the page. The form changes the table `[worktrees]` of the checkout's `.git/yw/worktrees.toml`:
 
 | In the form | In `worktrees.toml` | What the form takes |
 |---|---|---|
@@ -1363,7 +1428,7 @@ them when you save, but `yw worktree upkeep` does. To remove one, in the checkou
 |---|---|
 | *What .git/yw/worktrees.toml says there cannot be used* | The form stays closed. The terminal says why, and so does `yw worktree list`. Put the file right on the machine, then press *Ask again*. |
 | *Not saved. The file there is a link* | `worktrees.toml` or `worktrees.toml.changes` is a link, and yw does not write through one. Change the pool on the machine. |
-| *Not saved. The machine could not make the change.* | The terminal says why. Beside a disk that takes nothing, it can be that the server did not say who holds the worktrees, or that some lines of the file end as on Windows and others do not. |
+| *Not saved. The machine could not make the change.* | The terminal says why. Beside a disk that takes nothing, it can be that the server did not say who holds the worktrees, that some lines of the file end as on Windows and others do not, or that the checkout names another project by now: start the listener again then. |
 | *Not ready: 1 of 3 worktrees. None is being prepared now.* | Look in the terminal, or run `yw worktree list`, for the reason. Put the command right in the form, or, when the reason lies elsewhere, run `yw worktree prepare <name>` once it is gone. With `--all` those that are ready are prepared again too. |
 | Anything else | As for [the commands](#change-the-commands-of-runs-from-the-browser). |
 
@@ -1374,11 +1439,12 @@ checkout, and have them bring their base in. They can also read all that the pro
 worktree opened for a run and removed again, which copies the files of `copy` and runs the commands of `[[run.prepare]]`
 and `[[run.clean_up]]`. They can read and change the settings that [the form *Change…*
 shows](#change-how-runs-work-from-the-browser), and such a change holds for every run you start after it, in a terminal
-too. To open the forms that show and change the commands of `run.toml` and the worktree pool, they need the code of the
-machine's terminal as well (see [What the code of the terminal protects](#what-the-code-of-the-terminal-protects)). Your
-yw token is enough to sign in there, and it lies in the credential store of every machine you ran `yw login` on. No
-other member can do it, an admin included, unless they have a token of yours. An admin can make a new token for you with
-`yw admin token rotate`, and whoever operates the server can change its database.
+too. To open the forms that show and change the commands of `run.toml`, the variables and tool servers of agents, and
+the worktree pool, they need the code of the machine's terminal as well (see [What the code of the terminal
+protects](#what-the-code-of-the-terminal-protects)). Your yw token is enough to sign in there, and it lies in the
+credential store of every machine you ran `yw login` on. No other member can do it, an admin included, unless they have
+a token of yours. An admin can make a new token for you with `yw admin token rotate`, and whoever operates the server
+can change its database.
 
 A request names only the item, a digest of what the item said to whoever asked, areas to add, the branch to start from,
 a profile, a pipeline, the checkout and the key of a run. The digest can only stop a start: an item that says something
@@ -1415,14 +1481,15 @@ against a program that reads your token and calls the server.
 
 What a run may do is decided on the machine, by `.git/yw/run.toml` and the settings of the agent's program (see
 [What an agent of a run may do](../README.md#what-an-agent-of-a-run-may-do)). Words said to a run change neither. Of the
-three forms only *Commands…* changes the checks and the commands an agent may run, and it asks for the code.
+four forms, *Commands…* changes the checks and the commands an agent may run, and *Agent tools…* the programs that are
+started for it as [tool servers](#what-a-tool-server-can-do). Both ask for the code.
 
 To limit what can happen:
 
 - run `yw run listen` only while you want runs from the browser, with `--at-once` as low as you need: it counts the runs
   of one project, so listeners of two projects allow twice as many;
-- give the listener `--commands-from-browser` only while you want to change commands or the worktree pool from the
-  browser;
+- give the listener `--commands-from-browser` only while you want to change commands, what agents are given or the
+  worktree pool from the browser;
 - keep `time` and `budget_usd` in `run.toml` at what one run may cost you: they hold for each run, not for all of them;
 - read the terminal: every request the machine took has a line there, and so has every change of `run.toml` and
   `worktrees.toml`;
@@ -1433,21 +1500,27 @@ To limit what can happen:
 
 #### What the code of the terminal protects
 
-The code of `yw run listen --commands-from-browser` keeps the forms *Commands…* and *Worktrees…* from whoever has your
-token and nothing more: somebody who got the token elsewhere, or a program of an agent that reads files and uses the
-network but writes nothing outside its tree. Without the code they can neither make a change of their own nor read what
-the forms show. What passes between the page and the machine is sealed, and shows only its time and its length.
+The code of `yw run listen --commands-from-browser` keeps the forms *Commands…*, *Agent tools…* and *Worktrees…* from
+whoever has your token and nothing more: somebody who got the token elsewhere, or a program of an agent that reads files
+and uses the network but writes nothing outside its tree. Without the code they can neither make a change of their own
+nor read what the forms show. What passes between the page and the machine is sealed, and shows only its time and its
+length.
 
-The commands are no secret all the same, so write no password or key into one:
+Whoever has both your sign-in and the code reads the value of every variable that `run.toml` gives an agent, passwords
+too. A password that stays in the terminal and is only named in `variables` is in no form.
+
+The commands and the tool servers are no secret all the same, so write no password or key into a command, an argument or
+an address:
 
 - The steps of a run show each command its agent ran, and the agent is told to run the checks and may run those of
-  `commands`. Whoever is signed in as you reads the steps, and the output of the programs of your runs too.
+  `commands`. The steps name the tool servers too, with what the agent asked of them and what they answered. Whoever is
+  signed in as you reads the steps, and the output of the programs of your runs too.
 - A program that reads the files of the machine can read `.git/yw/run.toml` and `.git/yw/worktrees.toml` there. The code
-  keeps it from changing the commands, not from reading them.
+  keeps it from changing what stands there, not from reading it, the values of variables included.
 
 The code does not protect from:
 
-- **A program that works with your rights**, such as a check, or a command an agent may run. It can write
+- **A program that works with your rights**, such as a check, a tool server, or a command an agent may run. It can write
   `.git/yw/run.toml` and `.git/yw/worktrees.toml` itself, without any code.
 - **Whoever operates the server.** The server sends the page into which you type the code, and can send another script
   with it. Type the code only at a server you trust with your machine.
@@ -1481,6 +1554,169 @@ and `YW_CHECKED_SHA`. Have it consult trusted records for that exact run and com
 a required result is absent, stale or unsuccessful. A successful command is only as reliable as its
 verifier. An independent process review, a documentation check and a journal entry each need their
 own evidence if required by the project.
+
+### Give an agent variables and tool servers
+
+An agent of a run gets [a fixed set of environment variables](../README.md#what-an-agent-of-a-run-may-do) and none of
+your own tool servers. When its work needs more, name that in `.git/yw/run.toml`: a variable for a program it runs, or a
+*tool server*, which gives it tools over the Model Context Protocol (MCP), for example to search a tracker. A tool
+server is a program on your machine or an address.
+
+1. Describe the tool servers, and give them to the agent in its profile. This is a whole file. Replace the example
+   program and address with your own:
+
+   ```toml
+   [run]
+   variables = ["DOCS_AUTHORIZATION"]
+
+   [[run.tool_servers]]
+   name = "tracker"
+   command = "/opt/widgets/bin/tracker-tools"
+   arguments = ["--read-only"]
+
+   [[run.tool_servers]]
+   name = "docs"
+   url = "https://tools.example.com/mcp"
+   headers = { Authorization = "DOCS_AUTHORIZATION" }
+
+   [run.implementer_profile]
+   environment = { LOG_LEVEL = "debug" }
+   tool_servers = ["tracker", "docs"]
+
+   [[run.checks]]
+   name = "tests"
+   command = "cargo test"
+   ```
+
+   The header `Authorization` is sent with what the variable `DOCS_AUTHORIZATION` holds. The file has the name of that
+   variable and not its value.
+2. Set the variable in the terminal in which you start `yw run` or `yw run listen`, before you start it. In bash
+   and zsh, `read -rs` waits for the token, does not show it and keeps it out of the history. Type the token and press
+   `Enter`:
+
+   ```sh
+   read -rs DOCS_TOKEN
+   ```
+
+   Then add the word that the address expects before it:
+
+   ```sh
+   export DOCS_AUTHORIZATION="Bearer $DOCS_TOKEN"
+   ```
+
+3. Make the file private, since a value in `environment` can be a password, and check the settings in that terminal, in
+   the checkout:
+
+   ```sh
+   chmod 600 "$(git rev-parse --git-common-dir)/yw/run.toml"
+   yw run preflight
+   ```
+
+   The first line says `Run settings verified (settings_valid)`, and the line of the `implementer` says `(verified)`
+   after the name of its program. When either says `blocked`, see [When an agent does not get
+   them](#when-an-agent-does-not-get-them). The preflight starts no tool server and calls no address.
+
+The next run has them. When its agent uses a tool, you see that in the steps of the run, under *What the agent does*.
+
+#### The rules of these settings
+
+| Setting | Rules |
+|---|---|
+| `name` of a server | Letters `A` to `Z` and `a` to `z`, digits, `-` and `_`; 40 characters at most, no two `_` in a row and none at the end. No two servers have the same name. |
+| `command` or `url` | Each server has exactly one of them. `arguments` go with a `command`, `headers` with a `url`. |
+| `command` | A program, started without a shell. A name alone is looked for on `PATH`, and a path that does not begin with `/` starts at the main checkout. |
+| `url` | Begins with `http://` or `https://`, and holds no name and no password. Without `https://` the headers are sent unencrypted. |
+| `headers` | The name of each header, and the variable whose whole value is sent in it. A word such as `Bearer` is therefore part of the value. |
+| `environment` | Names of letters, digits and `_`, no digit first, 100 bytes at most. Each value is a text in quotes on one line, and can be empty. |
+| `tool_servers` of a profile | Names of servers that the file describes, none twice, and only in an `implementer_profile`. |
+
+- **Nothing is replaced.** `${` in a program, an argument or an address is refused, and so is `~` at the beginning of a
+  program: write the whole path. The value of a variable is given to the agent as it stands.
+- **Variables that no agent is given**, in capitals or not:
+  - those of yw, git, ssh and the loader of programs, which begin with `YW_`, `DIBS_`, `GIT_`, `SSH_`, `LD_` or `DYLD_`;
+  - those a shell reads as it starts: `BASH_ENV` and `ENV`;
+  - those that say who and where you are: `HOME`, `PATH`, `USER`, `LOGNAME`, `SHELL`, `TMPDIR`, `TERM`, `LANG`,
+    `LC_ALL`, `LC_CTYPE`, `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`, `XDG_DATA_HOME` and `XDG_RUNTIME_DIR`.
+- **The variable of a header** comes from the `environment` of the agent or, when it is not there, from the terminal,
+  and then `variables` has to name it. A variable that the agent's program gets for itself, such as its own key, does
+  not count until you name it in one of the two: otherwise the address would be sent that key unasked.
+- **Profiles.** `[run.profiles.<name>.implementer_profile]` takes both keys, and its `reviewer_profile` takes
+  `environment`. A role that a profile names gets [nothing of what `[run]` gives
+  it](../README.md#name-agents-to-choose-from).
+- **A program with a setup of its own.** One that yw keeps apart from your own setup takes neither key, and a run whose
+  profile gives it one does not start. See [What an agent of a run may
+  do](../README.md#what-an-agent-of-a-run-may-do).
+- **An older yw** cannot read these keys: [update it first](#give-a-tree-the-files-git-does-not-keep).
+
+#### Who gets what
+
+| | The agent of this profile | The other agent | The preparation, the checks and the other commands |
+|---|---|---|---|
+| `environment` of a profile | Yes, in all its work | No | No |
+| `variables` of `[run]` | Yes, unless yw keeps its program apart | The same | Yes |
+| `tool_servers` | While it does the work, fix rounds included | No | No |
+
+- An agent that reviews, and one in a step that [only answers](#have-the-agent-answer-first), gets no tool server.
+- When a variable is set in more than one place, `environment` wins over the terminal, and what yw sets itself wins over
+  both.
+- Everything that the agent starts sees its variables: the commands it runs, yw's hooks, and a tool server that is a
+  program. A proxy that you set there is therefore the proxy of the hooks too.
+
+#### What a tool server can do
+
+**A tool server that is a program works as you, outside the limits of the agent.** It can do what you can: read and
+change your files, use the network, and run `git push`. yw's hooks see what the agent edits, not what the server writes.
+The agent calls every tool of a server it is given without a question to you. So give an agent only servers you trust,
+and those that only read where that is enough.
+
+A path such as `./bin/tracker-tools` means the file in the main checkout, never the one in the tree of the run, which
+the agent can write over. That holds for `command` alone. The program is started in the tree, so a relative path among
+the `arguments` leads into the tree: write whole paths there.
+
+#### Where the values are kept
+
+- **The value of a variable** is in `run.toml` when you write it into `environment`, and in the environment of the
+  agent. yw writes it neither into the records of the run nor onto a command line. It passes the yw server only
+  [sealed](#what-the-code-of-the-terminal-protects), when you open or save the form in the browser.
+- **What the agent or a server prints is another matter.** An agent that prints a variable, or a server whose answer
+  holds one, puts it into the output and the steps of the run, and the steps go to the yw server. The agent can also
+  pass it on to the provider of its program.
+- **A password** is better left in the terminal and named in `variables`, as in the file above: it is then in no file.
+  The checks and the other commands of the run get it too. In `environment` only the one agent gets it, but it lies in
+  `run.toml`.
+- **The names of the variables**, and the name, program, arguments, address and headers of each tool server, lie openly
+  in the records of the run on your machine. Write no password into them.
+
+#### A run that already began
+
+A run keeps the names of the variables and the tool servers it began with. One that you add or change later is for the
+runs that begin next.
+
+The *values* are read each time a process takes the run up: when it starts, on `yw run resume`, after your answer to a
+question, and when it goes back to work on its open pull request. So a new value reaches an interrupted run when it goes
+on, and a run at work not before then.
+
+When you remove a variable, a run at work ends and publishes as ever. One that was interrupted or waits for you does not
+go on until the variable is back in `environment`, with any value; only one that a header is sent with cannot be empty.
+The work of the run stays as it is meanwhile. To give up such a run, stop it with `yw run stop <run>`.
+
+`variables` under `[run]` is another setting: a change of that list, also of one name more for a header, stops [every
+unfinished run](#follow-the-checks-on-the-pull-request) from publishing or going on. Make it when no run is under way.
+
+#### When an agent does not get them
+
+`yw run preflight` says that something is wrong, and `yw --json run preflight` adds a code for each agent. The whole
+sentence comes from `yw run <item>`, which does not start then, and from `yw run listen`. When the file cannot be used,
+`yw run pipelines` prints the sentence too, and starts nothing.
+
+| What you see | What it is | What to do |
+|---|---|---|
+| `Run settings blocked (invalid_run_settings)` | The file breaks a rule. | Run `yw run pipelines`: it names the key, as in *run.implementer_profile: tool_servers names 'trackr': there is no tool server of this name*. |
+| The `implementer` is `(blocked)`, with the code `header_variable_missing`. A run says *The header Authorization of the tool server docs is sent with what the variable DOCS_AUTHORIZATION holds, and its agent has none or an empty one* | Nothing would be sent in the header. | Export the variable in this terminal and name it in `variables`, or set it in `environment`. An empty value in `environment` wins over the terminal: remove it. |
+| An agent is `(blocked)`, with the code `invalid_profile_options`. A run says *environment is unsupported by the selected program*, or the same of `tool_servers` | The program takes no variables or no tool servers. | Remove the key from the profile the message names, or choose another program there. |
+| *The run began with the variable LOG_LEVEL for its agent, and run.implementer_profile of run.toml does not have it any more; put it back there.* | The variable was removed after the run began. | Put it back into the table that is named, with any value, and resume the run. |
+| In the steps of the run, *Connect the tool server tracker* failed: *The tool server did not connect. The agent works on without its tools.* | For example, the program did not start, the address did not answer, or it refused the header. yw does not tell the reason, since that can hold a password. The run goes on. | Start the program by hand with the same arguments, or call the address. Put it right, and stop the run if it cannot do without the tools. |
+| The agent does not use a tool, and no step says that its server failed | The server may still have been connecting when the agent began: that is not told. | See what the [agent's program](hosts.md#running-a-host-unattended) does with a server that is slow to start. |
 
 ### Give a tree the files git does not keep
 
@@ -1522,8 +1758,8 @@ you gets the files that can be copied, its commands run, and it stays not ready 
 item. Copy only files whose values are made for tests, and never a secret of production.
 
 A run keeps the list it began with, so you can change `copy` while other runs work. yw 0.9.0 and older refuses a
-`run.toml` with `copy` or `[[run.clean_up]]`, and starts no run with it: update every yw that works in the checkout
-first.
+`run.toml` with `copy`, `[[run.clean_up]]`, `environment` or `tool_servers`, and starts no run with it: update every yw
+that works in the checkout first.
 
 #### What keeps the copied files out of the work
 
@@ -1739,13 +1975,15 @@ those of the start. While other runs work, you can change:
 
 - `[run.ci]` and the limits of a run;
 - `pipeline` and `[[run.pipelines]]`;
-- both agents with their profiles, and `[run.profiles]`: a run whose profile you deleted goes on with its agents;
+- both agents with their profiles, `[[run.tool_servers]]`, and `[run.profiles]`: a run whose profile you deleted goes on
+  with its agents. Only a variable that `environment` gave one of them has to
+  [stay in the file](#a-run-that-already-began);
 - `base`, `branch_prefix`, `[run.pull_request]` and the text of `pull_request.md`;
 - `copy` and `[[run.clean_up]]`;
 - `describe`, to turn it on.
 
-They keep what these said when they started. Once you turn `describe` off, a run that began with it does not go on until
-you turn it on again: its commits already bear the title of the item.
+They keep what these said when they started, except the values of variables in `environment`. Once you turn `describe`
+off, a run that began with it does not go on until you turn it on again: its commits already bear the title of the item.
 
 After a change of any other setting, a run at work that has not published yet ends without a pull request, and an
 interrupted one does not resume until you take the change back: `yw run resume` answers `run_policy_changed`. The
@@ -2325,9 +2563,10 @@ ownership evidence can remain. Check who holds it before starting a new run.
    in a row at most. Then the run fails with *the agent did not return a usable response*.
 2. For an interrupted run, take back every change of a setting that is not among those
    [you can change while runs work](#follow-the-checks-on-the-pull-request): for example of the checks, the commands or
-   the variables. Turn `describe` on again if you turned it off. The programs of its agents must still be installed.
-   Use `yw run resume <run>` from that checkout. Saved limits remain in force. A changed commit requires new checks and
-   review.
+   the variables. Turn `describe` on again if you turned it off. Put back each variable that `environment` gave an agent
+   of the run: its value can be [another one](#a-run-that-already-began), which holds from then on. The programs of its
+   agents must still be installed. Use `yw run resume <run>` from that checkout. Saved limits remain in force. A changed
+   commit requires new checks and review.
    If a capped turn lost its usage, further agent work stops. Inspect what survived before starting over.
 3. If publication is pending, check the exact repository, base, head branch and SHA. A recorded create
    request may already have reached GitHub. When the result is uncertain, resume checks for the PR

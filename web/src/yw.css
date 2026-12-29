@@ -1150,6 +1150,8 @@ button.ln:focus-visible { outline-offset: -2px; }
 .settings__form { display: grid; gap: 12px; min-width: 0; }
 .setup, .setup__group, .setup__role, .setup__inside { display: grid; min-width: 0; }
 .setup { gap: 20px; margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--line); }
+/* What the focus scrolls to comes out from under the heading of the page, with its label. */
+.setup :is(input, select, textarea, button, summary, [tabindex]) { scroll-margin-top: 88px; }
 .setup__group { gap: 12px; }
 .setup__group h4 { margin: 4px 0 0; font-size: 14px; font-weight: 600; }
 .setup__group > h4 + .hint { margin-top: -8px; }
@@ -1185,6 +1187,15 @@ button.ln:focus-visible { outline-offset: -2px; }
 .setup__words { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .setup__words .textarea { field-sizing: content; min-height: 34px; background: var(--surface); resize: none; overflow-wrap: anywhere; }
 .setup__moves { display: flex; gap: 4px; }
+.setup__pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 6px 8px; min-width: 0; }
+.setup__pair :is(.input, .textarea):read-only { color: var(--text-2); background: transparent; }
+.setup__servers { display: grid; gap: 28px; margin-bottom: 10px; list-style: none; }
+.setup__server { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
+.setup__named { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto; align-items: start; gap: 10px; }
+.setup__named > .btn--icon { margin-top: 26px; }
+.setup__agents { gap: 18px; }
+.setup__ticks { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-width: 0; }
+.setup__ticks .check { min-width: 0; font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
 /* The focus brings the buttons under it into sight too. */
 .setup__runs { display: grid; gap: 6px; scroll-margin-bottom: 64px; font-size: 13px; overflow-wrap: anywhere; }
 .settings__facts { display: grid; gap: 6px; width: 100%; font-size: 13px; overflow-wrap: anywhere; }
@@ -1198,7 +1209,11 @@ button.ln:focus-visible { outline-offset: -2px; }
   .setup__agent { grid-template-columns: minmax(0, 1fr); }
   .setup__inside { padding-left: 4px; }
   .setup__row { grid-template-columns: minmax(0, 1fr); }
+  .setup__row--pair { grid-template-columns: minmax(0, 1fr) auto; }
   .setup__moves { justify-content: flex-end; }
+  .setup__pair { grid-template-columns: minmax(0, 1fr); }
+  .setup__named { grid-template-columns: minmax(0, 1fr) auto; }
+  .setup__named > .btn--icon { grid-area: 1 / 2; }
 }
 /* End of screen: settings */
 
