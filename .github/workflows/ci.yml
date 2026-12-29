@@ -18,6 +18,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The ratchet measures a change from the commit where it left main.
+          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -51,6 +54,8 @@ jobs:
         run: cargo xtask layers
       - name: The keys, routes and codes that others rely on are the recorded ones
         run: cargo xtask surface --check
+      - name: No count that may only go down is raised, by the program the tests built
+        run: target/debug/yw ratchet --base origin/main
 
   client:
     name: client (${{ matrix.os }})
@@ -67,7 +72,7 @@ jobs:
         shell: bash
         run: >-
           cargo test -p yw-domain -p yw-client -p yw-agent-host -p 'yw-host-*' -p yw -p yw-run -p yw-run-local
-          -p yw-settings-text -p yw-secret -p yw-secret-host
+          -p yw-settings-text -p yw-secret -p yw-secret-host -p yw-ratchet
 
   secret-host:
     name: host process of yw secret (macOS 27)

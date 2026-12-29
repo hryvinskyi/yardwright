@@ -68,6 +68,9 @@ pub enum Invocation {
     /// Explore code locally without signing in to a server.
     #[command(flatten)]
     Code(CodeOperation),
+    /// Refuse a change that raises a count which may only go down, as `.yw-ratchet.toml` says: silenced
+    /// warnings, the entries of a baseline. Needs no server.
+    Ratchet(RatchetArgs),
     /// Answer an agent host's hook: read its input on standard input, print its reply. Always
     /// succeeds; a problem is a line in the reply, never a refusal.
     Hook(HookArgs),
@@ -81,6 +84,14 @@ pub enum Invocation {
     /// The commands that talk to the server.
     #[command(flatten)]
     Service(Command),
+}
+
+/// `yw ratchet`.
+#[derive(Debug, Args)]
+pub struct RatchetArgs {
+    /// Measure the change from the commit where it left this revision.
+    #[arg(long, default_value = "origin/HEAD", value_name = "REVISION")]
+    pub base: String,
 }
 
 /// `yw hook`.

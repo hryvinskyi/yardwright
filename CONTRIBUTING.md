@@ -50,6 +50,7 @@ scripts/check-clean.sh
 cargo xtask integrations --check
 cargo xtask layers
 cargo xtask surface --check
+cargo run -p yw -- ratchet --base origin/main
 npm --prefix web ci
 npm --prefix web run typecheck
 npm --prefix web test
@@ -72,6 +73,8 @@ npm --prefix web run e2e
   file, the routes of the API and the codes of its refusals. When it fails, read the lines it names. A line that goes
   away, or a key that becomes required, breaks a file or a program somebody has. Then run `cargo xtask surface` and commit
   the file with the change.
+- `yw ratchet` refuses a change that raises a count of `.yw-ratchet.toml`, by the rules of the commit the change starts
+  from. See [Keep a count from growing](docs/ratchet.md).
 - `tests/e2e/` runs the built `yw-server` and `yw` as separate processes on an ephemeral port with a temporary database
   and a home of their own for each member (races between two claimants, the guard's hooks, a project over two
   repositories). `web/e2e/` drives the pages in Chromium with Playwright against the same binary (`YW_SERVER_BIN`
@@ -87,7 +90,7 @@ npm --prefix web run e2e
 
 - `unsafe` code is forbidden. `unwrap`, `expect`, `panic!`, `todo!`, `unimplemented!` and `dbg!` are denied outside
   tests. `#[allow]`, `#[expect]`, `// @ts-*` comments and `eslint-disable` do not appear in source, and no check is
-  silenced to make a gate pass.
+  silenced to make a gate pass. `yw ratchet` holds this.
 - A `match` on an enum names every variant instead of `_`, so that a new variant shows every place that has to handle it.
   Where one variant of many matters, `if let`, `let … else` or `matches!` says so. A text is cut with `split_at`,
   `split_once`, `strip_prefix` or `get`, never by an index in brackets, which panics inside a letter. Clippy denies both

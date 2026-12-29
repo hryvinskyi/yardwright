@@ -11,6 +11,7 @@ a project can have yw write them to a GitHub board and read the board back.
 
 To find a symbol's callers or check which tests a change might affect, run `yw explore 'Transport::send'` or
 `yw impact` inside a Git checkout. The [local code graph](docs/code-graph.md) works without a server or a sign-in.
+So does `yw ratchet`, which [keeps a count from growing](docs/ratchet.md): silenced warnings, the entries of a baseline.
 
 > Status: early development. The interfaces may still change before a first stable release.
 

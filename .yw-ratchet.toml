@@ -1,0 +1,13 @@
+# What a change may lower and not raise. `yw ratchet` measures it; docs/ratchet.md says how.
+
+[[count]]
+name = "silenced Rust lints"
+files = ["**/*.rs"]
+match = '#!?\[(allow|expect)\(|cfg_attr\([^\]]*\b(allow|expect)\('
+instead = "Change the code so that the lint has nothing to report."
+
+[[count]]
+name = "silenced checks of the browser code"
+files = ["web/**/*.{js,ts}"]
+match = '@ts-(ignore|expect-error|nocheck)|eslint-disable'
+instead = "Change the type or the code so that the check has nothing to report."

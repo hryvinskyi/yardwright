@@ -112,6 +112,10 @@ fn main() -> ExitCode {
             old_names.to_person(printer);
             return finish(commands::code::run(command, &env, printer), printer);
         }
+        Invocation::Ratchet(args) => {
+            old_names.to_person(printer);
+            return finish(commands::ratchet::ratchet(&args, printer), printer);
+        }
         Invocation::Hook(hook) => {
             old_names.to_log();
             return commands::hook::hook(&hook.host, &hook.event, &env, started, by_older_name);

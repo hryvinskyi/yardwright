@@ -17,6 +17,7 @@ pub mod news;
 pub mod notes;
 pub mod notify;
 mod paging;
+pub mod ratchet;
 pub mod run;
 pub mod secret;
 mod secret_input;

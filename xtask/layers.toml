@@ -10,6 +10,7 @@ yw-run = ["yw-domain"]
 
 # Blocks that know nothing of yw.
 yw-code-graph = []
+yw-ratchet = []
 yw-settings-text = []
 
 # What the server reaches the outside through.
@@ -40,6 +41,7 @@ yw = [
     "yw-domain",
     "yw-host-claude-code",
     "yw-host-codex",
+    "yw-ratchet",
     "yw-run",
     "yw-run-local",
     "yw-secret",
