@@ -143,7 +143,7 @@ const fn field_words(field: ItemField) -> &'static str {
         ItemField::Module => "Module",
         ItemField::Environment => "Environment",
         ItemField::WorkType => "Work type",
-        ItemField::Summary => "Summary",
+        ItemField::Summary => "Description",
         ItemField::AreasHint => "Areas",
         ItemField::Parent => "Part of",
         ItemField::Labels => "Labels",

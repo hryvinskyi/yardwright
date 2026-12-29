@@ -5,9 +5,11 @@
  * and over the page's one event stream; a message posted while a conversation opens in place shows
  * once it is open; opening an unread conversation counts it read on the rail and in the list
  * without a reload; on the page answering a refused reply, a message that arrives live takes its
- * rendered form without a GET of the address the reply was posted to; a reference in a message
- * that arrives live becomes a link
- * without a reload while a half-written reply stays in the form; a recipient acknowledges an urgent
+ * rendered form without a GET of the address the reply was posted to; a message has its marks drawn
+ * when the page opens, when the conversation opens in place and when it arrives live, and is never
+ * wider than its panel; a reference in one that arrives live becomes a link without a reload while a
+ * half-written reply stays in the form;
+ * without scripts what was typed reads as typed; a recipient acknowledges an urgent
  * message, and one that arrives live; the author sees an acknowledgement arrive; an escalation
  * reads as from yw and leaves Now's Arbitrate card once acknowledged; a token the server does not
  * know is refused at sign-in; and the policy watch fails a page that breaks the policy.
@@ -16,14 +18,17 @@
 import {
   ackMessage,
   applySettings,
+  describeItem,
   escalateItem,
   importItems,
   postMessage,
   startThread,
   widgetsSettings,
+  writeNote,
 } from './yw-api.js';
 import { watchPolicy } from './csp-watch.js';
 import { expect, test } from './fixtures.js';
+import { holdBack } from './hold-back.js';
 import { expectSameDocument, markDocument } from './same-document.js';
 import { signIn } from './sign-in.js';
 
@@ -78,7 +83,7 @@ test('a reply posts, and a message posted meanwhile appears live over the one ev
   const threadId = await startThread(yw.url, yw.adminToken, {
     subject: 'Rounding rules',
     to: ['bob'],
-    body: 'May I touch round.rs?',
+    body: '- May I touch `round.rs`?',
   });
 
   await signIn(page, yw.url, yw.memberToken);
@@ -88,7 +93,7 @@ test('a reply posts, and a message posted meanwhile appears live over the one ev
   await page.locator('[data-region="list"]').getByRole('link', { name: 'Rounding rules' }).click();
   await expect(page).toHaveURL(`${yw.url}/ui/inbox/${threadId}`);
   await expect(page.locator('[data-inspector-heading]')).toHaveText('Rounding rules');
-  await expect(messages(page).getByText('May I touch round.rs?')).toBeVisible();
+  await expect(messages(page).locator('.msg__body li')).toHaveText('May I touch round.rs?');
   await expectSameDocument(page);
 
   await page.getByRole('textbox', { name: 'Message' }).fill('Yes, go ahead.');
@@ -238,32 +243,76 @@ test('Escape on a tick of the reply keeps the conversation open and what was typ
   await expectSameDocument(page);
 });
 
-test('a reference in a message that arrives live becomes a link, and a half-written reply stays', async ({
+test('a message is shown with its marks drawn, and one that arrives live too, before and after its reference is a link', async ({
   page,
   yw,
 }) => {
+  const code = `round(total); // ${'x'.repeat(300)}`;
   const threadId = await startThread(yw.url, yw.adminToken, {
     subject: 'Rounding rules',
     to: ['bob'],
-    body: 'Which ticket holds the rounding?',
+    body: `Which ticket **holds** it?\n- \`round.rs\`\n\n\`\`\`\n${code}\n\`\`\`\nSee [the rules](https://example.com/a).`,
   });
 
   await signIn(page, yw.url, yw.memberToken);
-  await page.goto(`${yw.url}/ui/inbox/${threadId}`);
+  const address = `${yw.url}/ui/inbox/${threadId}`;
+  await page.goto(address);
+  const opened = messages(page).locator('.msg__body');
+  await expect(opened).toHaveText(`Which ticket holds it?round.rs${code}See the rules.`);
+  await expect(opened.locator('li code')).toHaveText('round.rs');
+  await expect(opened.getByRole('group', { name: 'Code' })).toHaveText(code);
+  const rules = opened.getByRole('link', { name: 'the rules' });
+  await expect(rules).toHaveAttribute('target', '_blank');
+  await expect(rules).toHaveAttribute('rel', /\bnoopener\b/);
+  await expect(rules).toHaveCSS('text-decoration-line', 'underline');
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const over = await page.locator('[data-region="inspector"]').evaluate((panel) => panel.scrollWidth - panel.clientWidth);
+    expect(over, `at ${width} nothing is wider than the panel`).toBeLessThanOrEqual(0);
+  }
+
   const reply = page.getByRole('textbox', { name: 'Message' });
   await reply.fill('Half a sent');
   await markDocument(page);
-
-  const messageId = await postMessage(yw.url, yw.adminToken, threadId, 'It is gh:acme/widgets#7, see there.');
-  const live = page.locator(`#m-${messageId}`);
-  await expect(live.locator('.msg__body')).toHaveText('It is gh:acme/widgets#7, see there.');
-  await expect(live.getByRole('link', { name: 'gh:acme/widgets#7' })).toHaveAttribute(
+  const showRendered = await holdBack(page, address);
+  const messageId = await postMessage(yw.url, yw.adminToken, threadId, 'It is:\n- gh:acme/widgets#7, see `there`');
+  const live = page.locator(`#m-${messageId}`).locator('.msg__body');
+  await expect(live).toHaveText('It is:gh:acme/widgets#7, see there');
+  await expect(live.getByRole('link')).toHaveCount(0);
+  showRendered();
+  await expect(live.locator('li').getByRole('link', { name: 'gh:acme/widgets#7' })).toHaveAttribute(
     'href',
     'https://github.com/acme/widgets/issues/7',
   );
+  await expect(live).toHaveText('It is:gh:acme/widgets#7, see there');
   await expect(reply).toHaveValue('Half a sent');
   await expect(changed(page)).toBeHidden();
   await expectSameDocument(page);
+});
+
+test('without scripts a message, a description and a note read as typed, line by line', async ({ browser, yw }) => {
+  const typed = 'Round **once**:\n- the total\n- each `line`';
+  const [itemId] = await importItems(yw.url, yw.adminToken, [{ ref: 'gh:acme/widgets#5', title: 'Shared rates' }]);
+  if (itemId === undefined) {
+    throw new Error('the import created no item');
+  }
+  await describeItem(yw.url, yw.adminToken, itemId, typed);
+  await writeNote(yw.url, yw.adminToken, itemId, typed);
+  const threadId = await startThread(yw.url, yw.adminToken, { subject: 'Rounding rules', to: ['bob'], body: typed });
+
+  const page = await browser.newPage({ javaScriptEnabled: false });
+  try {
+    await signIn(page, yw.url, yw.memberToken);
+    await page.goto(`${yw.url}/ui/inbox/${threadId}`);
+    expect(await messages(page).locator('.msg__body').innerText()).toBe(typed);
+    await page.goto(`${yw.url}/ui/items/${itemId}`);
+    for (const name of ['Notes', 'Description']) {
+      const section = page.locator('.blk').filter({ has: page.getByRole('heading', { name }) });
+      expect(await section.innerText()).toContain(typed);
+    }
+  } finally {
+    await page.close();
+  }
 });
 
 test('a recipient acknowledges an urgent message, and one that arrives live', async ({ page, yw }) => {

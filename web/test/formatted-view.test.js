@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { drawn } from '../src/formatted-view.js';
+import { drawn, linkClass } from '../src/formatted-view.js';
 
 /** @typedef {import('../src/formatted.js').Block} Block */
 
@@ -69,3 +69,21 @@ test('the words of a link keep their marks', () => {
     children: ['the ', { tag: 'strong', attributes: {}, children: ['docs'] }],
   }]);
 });
+
+/** @type {import('../src/kanban-references.js').Link} */
+const TICKET = { href: '/ui/items/12', outside: false };
+/** @type {import('../src/kanban-references.js').Link} */
+const PAGE = { href: 'https://example.com/a', outside: true };
+
+/** @type {[string, import('../src/kanban-references.js').Link, readonly string[], boolean][]} */
+const LINKS = [
+  ['a reference the server found', TICKET, ['#12'], false],
+  ['an address shown as it is', PAGE, ['https://example.com/a'], false],
+  ['words a person gave an address', PAGE, ['docs'], true],
+];
+
+for (const [what, link, words, named] of LINKS) {
+  test(`${what} ${named ? 'stands out as a link' : 'is a link like any other'}`, () => {
+    assert.equal(linkClass(link, words, [{ text: '#12', link: TICKET }]), named ? 'lnk lnk--named' : 'lnk');
+  });
+}

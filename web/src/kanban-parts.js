@@ -8,7 +8,7 @@
 import { ageText } from './age-text.js';
 import { clockText } from './clock-text.js';
 import { formatted } from './formatted.js';
-import { drawn } from './formatted-view.js';
+import { drawn, linkClass } from './formatted-view.js';
 import { isPlainClick } from './inspect-input.js';
 import { spotAt } from './kanban-paths.js';
 import { runFacts, runLabel } from './kanban-runs.js';
@@ -150,19 +150,15 @@ export const Linked = ({ text, open }) => h(
 );
 
 /**
- * The blocks of a formatted text. Words that a person made a link stand out, because they name no address
- * and are no reference the server `found`. With no board to open an item over, every link opens apart, so
- * that a form the text stands in is not lost.
+ * The blocks of a formatted text; `found` is the text as the server linked it. With no board to open an
+ * item over, every link opens apart, so that a form the text stands in is not lost.
  * @param {readonly import('./formatted.js').Block[]} blocks
  * @param {Open | null} open
  * @param {import('./kanban-references.js').LinkedText} [found]
  */
 export const blocksOf = (blocks, open, found = []) => drawn(blocks, {
   node: (tag, attributes, children) => h(tag, attributes, ...children),
-  link: (link, children) => {
-    const isPlain = found.some((piece) => piece.link === link) || (children.length === 1 && children[0] === link.href);
-    return h(Anchor, { link, open, apart: open === null, class: isPlain ? 'lnk' : 'lnk lnk--named', children: [...children] });
-  },
+  link: (link, children) => h(Anchor, { link, open, apart: open === null, class: linkClass(link, children, found), children: [...children] }),
 });
 
 /**

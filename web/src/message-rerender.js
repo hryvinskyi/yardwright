@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * A message appended live is replaced by the form the server renders it in, with the references in
- * it linked: once the burst of messages settles, the page is asked for once more at the address it
+ * it linked and its marks drawn: once the burst of messages settles, the page is asked for once more at the address it
  * is read from (on a page answering a form, the screen's address rather than the one the form
  * posted to), one request at a time, and each message appended live is swapped for the element of
  * the same `id` in the answer. Nothing else is replaced, so a reply being written and the scroll
@@ -11,6 +11,7 @@
 
 import { answerStillWanted } from './answer-address.js';
 import { coalesce } from './coalesce.js';
+import { formatInPlace } from './formatted-in-place.js';
 import { localizeTime } from './local-times.js';
 import { anchorOf, messageOfAnchor } from './message-anchors.js';
 import { settle } from './rendered-messages.js';
@@ -110,6 +111,7 @@ export function createRerender({ root, signal, clock, fetchRegions, address }) {
       const next = incoming.get(id);
       if (current !== null && next !== undefined && root.contains(current)) {
         const copy = doc.importNode(next, true);
+        formatInPlace(copy);
         current.replaceWith(copy);
         copy.querySelectorAll('time[data-clock]').forEach((time) => localizeTime(time, now));
       }

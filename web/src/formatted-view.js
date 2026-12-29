@@ -18,6 +18,18 @@
  */
 
 /**
+ * The class of a link. Words that a person made a link stand out, because they name no address and are no
+ * reference the server `found`.
+ * @param {Link} link
+ * @param {readonly unknown[]} children what the link shows
+ * @param {import('./kanban-references.js').LinkedText} found the text as the server linked it
+ */
+export function linkClass(link, children, found) {
+  const isPlain = found.some((piece) => piece.link === link) || (children.length === 1 && children[0] === link.href);
+  return isPlain ? 'lnk' : 'lnk lnk--named';
+}
+
+/**
  * How each kind of a part of a line is drawn.
  * @type {{ [K in Span['kind']]: <Node>(span: Span & { kind: K }, drawing: Drawing<Node>) => Node | string }}
  */

@@ -2,8 +2,8 @@
 /**
  * Swaps a region of the page for the one of an answer while keeping the person's place: the new
  * region keeps the scroll position of the old one, and the focus that was inside the old one goes
- * back to the element of the new one that stands for it. Whoever holds an element of a region while
- * the region is swapped finds the one that stands for it now.
+ * back to the element of the new one that stands for it, scrolled as far as that one was. Whoever
+ * holds an element of a region while the region is swapped finds the one that stands for it now.
  */
 
 import { focusIndex } from './focus-return.js';
@@ -12,13 +12,21 @@ import { findRegion, swapRegion } from './region-on-page.js';
 /** What the heading of a region is: the page's, or the one of the object an inspector shows. */
 const HEADING = 'h1, [data-inspector-heading]';
 
+/** A block of code in a formatted text, which the keys reach to scroll it. */
+const CODE = 'pre[tabindex]';
+
 /**
  * What an element is recognised by.
  * @param {Element} element
  * @returns {import('./focus-return.js').Identity}
  */
 function identity(element) {
-  return { id: element.id, href: element.getAttribute('href') ?? '', heading: element.matches(HEADING) };
+  return {
+    id: element.id,
+    href: element.getAttribute('href') ?? '',
+    heading: element.matches(HEADING),
+    code: element.matches(CODE) ? element.textContent ?? '' : '',
+  };
 }
 
 /**
@@ -29,7 +37,7 @@ function identity(element) {
  * @returns {HTMLElement | null}
  */
 function counterpart(was, region) {
-  const candidates = Array.from(region.querySelectorAll(`[id], a[href], ${HEADING}`));
+  const candidates = Array.from(region.querySelectorAll(`[id], a[href], ${HEADING}, ${CODE}`));
   const target = candidates[focusIndex(identity(was), candidates.map(identity))];
   return target instanceof HTMLElement ? target : null;
 }
@@ -61,11 +69,14 @@ export function swapKeepingPlace(current, incoming) {
   const active = current.ownerDocument.activeElement;
   const was = active !== null && active !== current && current.contains(active) ? active : null;
   const { scrollTop, scrollLeft } = current;
+  const across = was?.scrollLeft ?? 0;
   const next = swapRegion(current, incoming);
   next.scrollTop = scrollTop;
   next.scrollLeft = scrollLeft;
-  if (was !== null) {
-    counterpart(was, next)?.focus({ preventScroll: true });
+  const target = was === null ? null : counterpart(was, next);
+  if (target !== null) {
+    target.focus({ preventScroll: true });
+    target.scrollLeft = across;
   }
   return next;
 }

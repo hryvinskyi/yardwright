@@ -191,7 +191,7 @@ async fn the_page_shows_every_field_of_the_item_and_the_claim_that_holds_it() {
             "Module billing",
             "Environment staging",
             "Work type code",
-            "Totals round the wrong way.",
+            "Description Totals round the wrong way.",
             "Claim Held by bob on bob-desk",
             "Created by alice",
         ],
@@ -214,7 +214,7 @@ async fn the_page_shows_every_field_of_the_item_and_the_claim_that_holds_it() {
             "Severity not set",
             "Module not set",
             "Claim Not claimed",
-            "Nobody wrote a summary.",
+            "Nobody described it yet.",
         ],
     );
 }
@@ -776,7 +776,7 @@ async fn a_change_of_a_long_summary_is_shown_by_the_starts_of_both_texts_and_sto
     let feed = desk.world.get(&desk.alice, "/v1/events").await;
     let last = feed.body["events"].as_array().unwrap().last().unwrap();
     assert_eq!(last["payload"]["changes"], starts);
-    let shown = format!("Summary: {} → {}", start("b"), start("a"));
+    let shown = format!("Description: {} → {}", start("b"), start("a"));
     assert_sees(&desk.page(item).await, &[&shown]);
 
     let mut tx = desk.world.store.read().await.unwrap();
