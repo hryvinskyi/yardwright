@@ -15,6 +15,7 @@ use thiserror::Error;
 use super::RunKey;
 use super::agents::{AgentProgramName, AgentWord, ProfileName};
 use super::pipeline::{MachinePipelines, PipelineName};
+use super::tree_files::{SoughtName, TreeFiles};
 use crate::ids::SetupAskId;
 use crate::item::SendingKey;
 use crate::radar::BranchName;
@@ -370,6 +371,12 @@ pub enum SetupWant {
         /// What it is.
         sealed: SealedText,
     },
+    /// To be told the names of its files.
+    Files {
+        /// What the names are to hold; `None` for all of them.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sought: Option<SoughtName>,
+    },
 }
 
 /// One thing a member asks of a checkout of theirs that listens.
@@ -398,6 +405,8 @@ pub enum SetupAnswer {
     /// It takes commands from the browser, and does nothing for what was sealed now: that does not open
     /// with its code, was answered too long ago, or is a change that the page gave up.
     NotOpened,
+    /// Files of the checkout.
+    Files(TreeFiles),
 }
 
 impl SetupWant {
@@ -407,17 +416,21 @@ impl SetupWant {
             SetupAnswer::Stands(_)
             | SetupAnswer::Closed(SetupClosed::NoFile | SetupClosed::Unusable) => match self {
                 Self::Read | Self::Change { .. } => true,
-                Self::Sealed { .. } => false,
+                Self::Sealed { .. } | Self::Files { .. } => false,
             },
             SetupAnswer::Refused(_) => match self {
                 Self::Change { .. } => true,
-                Self::Read | Self::Sealed { .. } => false,
+                Self::Read | Self::Sealed { .. } | Self::Files { .. } => false,
             },
             SetupAnswer::Closed(SetupClosed::Commands)
             | SetupAnswer::Sealed(_)
             | SetupAnswer::NotOpened => match self {
                 Self::Sealed { .. } => true,
-                Self::Read | Self::Change { .. } => false,
+                Self::Read | Self::Change { .. } | Self::Files { .. } => false,
+            },
+            SetupAnswer::Files(_) => match self {
+                Self::Files { .. } => true,
+                Self::Read | Self::Change { .. } | Self::Sealed { .. } => false,
             },
         }
     }

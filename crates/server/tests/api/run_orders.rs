@@ -119,7 +119,7 @@ fn listening() -> Value {
             },
         },
         "pipelines": {"plan": {"fit": "A plan first"}, "broken": "unfit"},
-        "takes_commands": true,
+        "takes_commands": true, "names_files": true,
     })
 }
 
@@ -168,7 +168,7 @@ async fn a_start_asked_in_the_browser_reaches_its_checkout_and_why_it_failed_com
     let listener = json!({
         "listener": CHECKOUT, "machine": MACHINE, "host": "alice-mac", "repository": "web",
         "room": 2, "resting": [RESTING], "lacks": ["forge_sign_in"], "shows_setup": false,
-        "takes_commands": true,
+        "takes_commands": true, "names_files": true,
         "agents": [
             {
                 "profile": null, "implementer": agent("example-1"),
@@ -249,7 +249,7 @@ async fn a_machine_that_names_no_pipelines_is_shown_with_none_and_is_asked_for_n
     let item = desk.world.item(&desk.alice, None, "Round the bill").await;
     let path = format!("/v1/run-listeners/{CHECKOUT}");
     let mut says_nothing = listening();
-    for unsaid in ["pipelines", "takes_commands"] {
+    for unsaid in ["pipelines", "takes_commands", "names_files"] {
         says_nothing.as_object_mut().unwrap().remove(unsaid);
     }
     let hears = async || {
@@ -265,6 +265,7 @@ async fn a_machine_that_names_no_pipelines_is_shown_with_none_and_is_asked_for_n
     let shown = &control["listeners"][0];
     assert_eq!(shown["pipelines"], json!([]));
     assert_eq!(shown["takes_commands"], false, "{shown}");
+    assert_eq!(shown["names_files"], false, "{shown}");
     let placed = desk.asks(desk.start(item).await).await;
     assert_eq!(placed.status, StatusCode::CREATED, "{}", placed.body);
     let given = hears().await["waiting"][0].clone();

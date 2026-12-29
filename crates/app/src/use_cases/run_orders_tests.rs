@@ -54,6 +54,7 @@ fn says(digit: char, host: &str) -> ListenInput {
         pipelines: None,
         shows_setup: true,
         takes_commands: false,
+        names_files: false,
     }
 }
 

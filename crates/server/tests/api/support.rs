@@ -3,6 +3,7 @@
 //! wakes the event streams and the composition of the outside channels included.
 
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::Router;
@@ -193,7 +194,7 @@ pub struct World {
     /// The tracker tokens the use cases read.
     pub credentials: Arc<dyn TrackerCredentials>,
     notifier: Arc<BroadcastNotifier>,
-    _dir: Arc<TempDir>,
+    dir: Arc<TempDir>,
 }
 
 /// The tracker tokens of a server that encrypts them under a key of 32 bytes `key` and checks
@@ -322,7 +323,7 @@ impl World {
             meaning: self.meaning.clone(),
             credentials,
             notifier: self.notifier.clone(),
-            _dir: self._dir.clone(),
+            dir: self.dir.clone(),
         }
     }
 
@@ -431,8 +432,13 @@ impl World {
             meaning,
             credentials,
             notifier,
-            _dir: Arc::new(dir),
+            dir: Arc::new(dir),
         }
+    }
+
+    /// A path in the directory of the database, whose file is `yw.db`.
+    pub fn path(&self, name: &str) -> PathBuf {
+        self.dir.path().join(name)
     }
 
     /// Runs one pass of the search indexer, as the server runs it after writes.

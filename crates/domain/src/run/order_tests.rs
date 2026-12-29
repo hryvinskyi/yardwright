@@ -206,6 +206,7 @@ fn listener(digit: &str, id: u128) -> RunListener {
         pipelines: None,
         shows_setup: false,
         takes_commands: false,
+        names_files: false,
         seen_at: PLACED,
     }
 }

@@ -42,7 +42,7 @@ impl Desk {
     async fn listens(&self, shows_setup: bool) -> Value {
         let mut listening = json!({
             "machine": {"id": "00000000000000000000000000000a11", "host": "alice-mac"},
-            "repository": "web", "room": 2, "resting": [],
+            "repository": "web", "room": 2, "resting": [], "names_files": true,
         });
         if shows_setup {
             listening["shows_setup"] = json!(true);
@@ -160,6 +160,15 @@ async fn a_field_that_breaks_a_rule_is_named_by_the_way_that_leads_to_it() {
         (json!({"want": "read", "key": "c-1"}), "key"),
         (json!({"want": "read", "seen": "b".repeat(64)}), "seen"),
         (json!({"want": "read", "sealed": SEALED}), "sealed"),
+        (json!({"want": "read", "sought": "ask"}), "sought"),
+        (change(|body| body["sought"] = json!("ask")), "sought"),
+        (
+            json!({"want": "sealed", "sealed": SEALED, "sought": "ask"}),
+            "sought",
+        ),
+        (json!({"want": "files", "sought": ""}), "sought"),
+        (json!({"want": "files", "key": "c-1"}), "key"),
+        (json!({"want": "files", "sealed": SEALED}), "sealed"),
         (change(|body| body["sealed"] = json!(SEALED)), "sealed"),
         (json!({"want": "sealed"}), "sealed"),
         (
@@ -202,6 +211,28 @@ async fn a_field_that_breaks_a_rule_is_named_by_the_way_that_leads_to_it() {
         assert_eq!(is_told, field.starts_with("wanted."), "{details}");
     }
     assert_eq!(desk.listens(true).await, json!([]));
+}
+
+#[tokio::test]
+async fn the_files_of_a_checkout_are_named_by_its_machine() {
+    let desk = Desk::new().await;
+    let asked = desk.asks(json!({"want": "files", "sought": "ask"})).await;
+    assert_eq!(asked.status, StatusCode::CREATED, "{}", asked.body);
+    let ask = &asked.body["ask"];
+    let given = json!([{"id": ask, "want": "files", "sought": "ask"}]);
+    assert_eq!(desk.listens(true).await, given);
+    let outside = json!({"files": {"names": ["../x"], "whole": true}});
+    let refused = desk.answers(ask, outside).await;
+    assert_error(
+        &refused,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "invalid_request",
+    );
+    assert_eq!(refused.body["error"]["details"]["field"], "answer");
+    let files = json!({"files": {"names": ["src/task.rs", "docs/a mask.md"], "whole": false}});
+    let taken = desk.answers(ask, files.clone()).await;
+    assert_eq!(taken.status, StatusCode::OK, "{}", taken.body);
+    assert_eq!(desk.reads(ask).await.body, json!({ "answer": files }));
 }
 
 #[tokio::test]

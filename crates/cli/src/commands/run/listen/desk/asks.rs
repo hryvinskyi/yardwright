@@ -18,18 +18,19 @@ impl Desk {
     /// read is told as one that is not there.
     ///
     /// # Errors
-    /// The list of the run's outputs cannot be read.
+    /// The list of the run's outputs cannot be read, or its files are asked for, which are not named here.
     pub fn answer(
         &mut self,
         ask: &GivenRunAsk,
         here: &Here,
     ) -> io::Result<(MachineAnswer, Option<TreeNews>)> {
         let run = &ask.run;
-        let news = match ask.want {
-            RunWant::Outputs { part } => return Ok((self.outputs(run, part, here)?, None)),
+        let news = match &ask.want {
+            RunWant::Outputs { part } => return Ok((self.outputs(run, *part, here)?, None)),
             RunWant::Trees => None,
             RunWant::OpenTree => self.openers.begin(run, TreeAim::Open, &self.runs),
             RunWant::CloseTree => self.openers.begin(run, TreeAim::Close, &self.runs),
+            RunWant::Files { .. } => return Err(io::Error::from(io::ErrorKind::Unsupported)),
         };
         let trees = self.openers.trees(run, &self.runs);
         Ok((MachineAnswer::Trees { trees }, news))

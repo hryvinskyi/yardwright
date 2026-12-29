@@ -1,6 +1,7 @@
 //! How the runs of a member's machine work, shown to that member in the browser and changed from
-//! there. It lies in a file on the machine, so a checkout that listens there is asked, and nothing of
-//! it is stored here. To everybody else, an admin included, the checkout does not exist.
+//! there, and which files a checkout of theirs has. Both lie on the machine, so a checkout that listens
+//! there is asked, and nothing of it is stored here. To everybody else, an admin included, the checkout
+//! does not exist.
 
 use std::sync::Arc;
 
@@ -60,9 +61,19 @@ impl RunSetups {
         let Some(listener) = listener.filter(|one| one.is_listening(now)) else {
             return Err(RunOrderRefused::NobodyListens { host: None }.into());
         };
-        if !listener.shows_setup {
-            let host = listener.machine.host;
-            return Err(RunOrderRefused::SetupUnsupported { host }.into());
+        let host = listener.machine.host;
+        let (is_able, too_old) = match &want {
+            SetupWant::Files { .. } => (
+                listener.names_files,
+                RunOrderRefused::FilesUnsupported { host },
+            ),
+            SetupWant::Read | SetupWant::Change { .. } | SetupWant::Sealed { .. } => (
+                listener.shows_setup,
+                RunOrderRefused::SetupUnsupported { host },
+            ),
+        };
+        if !is_able {
+            return Err(too_old.into());
         }
         let id = SetupAskId(self.ids.next());
         let asked = SetupAsked {

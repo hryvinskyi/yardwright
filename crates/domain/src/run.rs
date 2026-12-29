@@ -35,6 +35,7 @@ pub mod step;
 pub mod story;
 pub mod tools;
 pub mod tree;
+pub mod tree_files;
 pub mod turn;
 mod typed;
 pub mod view;
@@ -72,6 +73,8 @@ mod setup_tests;
 mod story_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tree_files_tests;
 #[cfg(test)]
 mod view_tests;
 #[cfg(test)]

@@ -64,6 +64,7 @@ impl Desk {
                         .await;
                 }
             },
+            SetupWant::Files { .. } => None,
         };
         told.map_or_else(|| None.into(), |told| told.map(Some))
     }

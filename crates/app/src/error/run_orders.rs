@@ -26,6 +26,14 @@ pub enum RunOrderRefused {
         /// The machine.
         host: HostName,
     },
+    /// The machine listens and cannot name its files.
+    #[error(
+        "the yw on {host} is too old to name the files there; update it and start yw run listen again"
+    )]
+    FilesUnsupported {
+        /// The machine.
+        host: HostName,
+    },
     /// The machine names no such profile, or names it no more.
     #[error("{host} names no profile {profile} for its agents, so no run was started")]
     ProfileUnknown {
@@ -98,6 +106,7 @@ impl RunOrderRefused {
         match self {
             Self::NobodyListens { .. } => "nobody_listens",
             Self::SetupUnsupported { .. } => "run_setup_unsupported",
+            Self::FilesUnsupported { .. } => "files_unsupported",
             Self::ProfileUnknown { .. } => "run_profile_unknown",
             Self::PipelineUnknown { .. } => "run_pipeline_unknown",
             Self::Open { .. } => "run_order_open",

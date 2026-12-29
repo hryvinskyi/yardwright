@@ -1,10 +1,16 @@
 //! What a member asks of the machine of a run: in the browser (`/ui/api/runs/{run}/asks`), given to the
 //! checkout that listens there (`/v1/run-listeners`) and answered by it (`/v1/runs/{run}/asks/{ask}`).
 
+use std::fs;
+use std::sync::Arc;
+
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
+use yw_app::use_cases::ExportProject;
 use yw_domain::member::Role;
+use yw_domain::project::ProjectSlug;
+use yw_store_sqlite::SqliteArchives;
 
 use crate::support::{Answer, Person, World, assert_error};
 use crate::ui_support::{Browser, sign_in};
@@ -12,6 +18,8 @@ use crate::ui_support::{Browser, sign_in};
 const LISTENER: &str = "/v1/run-listeners/0123456789abcdef0123456789abcdef";
 const MACHINE: &str = "00000000000000000000000000000a11";
 const RUN: &str = "r-0123456789ab";
+/// The key of a run that nobody reported.
+const UNREPORTED: &str = "r-ba9876543210";
 const ASKS: &str = "/ui/api/runs/r-0123456789ab/asks";
 
 /// Alice, whose machine listens and works on a run, with a browser.
@@ -42,15 +50,28 @@ impl Desk {
         desk
     }
 
+    /// What the machine of alice is asked of her runs, once its `yw` is one that names files.
+    async fn names_files(&self) -> Value {
+        self.hears(true).await["asks"].clone()
+    }
+
     /// What alice's machine is asked of her runs.
     async fn listens(&self) -> Value {
-        let listening = json!({
+        self.hears(false).await["asks"].clone()
+    }
+
+    /// Everything that alice's machine is told.
+    async fn hears(&self, names_files: bool) -> Value {
+        let mut listening = json!({
             "machine": {"id": MACHINE, "host": "alice-mac"},
             "repository": "web", "room": 2, "resting": [],
         });
+        if names_files {
+            listening["names_files"] = json!(true);
+        }
         let told = self.world.put(&self.alice, LISTENER, listening).await;
         assert_eq!(told.status, StatusCode::OK, "{}", told.body);
-        told.body["asks"].clone()
+        told.body
     }
 
     async fn asks(&self, browser: &Browser, body: Value) -> Answer {
@@ -148,6 +169,8 @@ async fn an_ask_and_an_answer_that_break_a_rule_are_refused_naming_the_field() {
             "part",
         ),
         (json!({"want": "open_tree", "part": first}), "part"),
+        (json!({"want": "files", "sought": ""}), "sought"),
+        (json!({"want": "outputs", "sought": "ask"}), "sought"),
     ] {
         assert_field(&asks(ask).await, field);
     }
@@ -165,6 +188,8 @@ async fn an_ask_and_an_answer_that_break_a_rule_are_refused_naming_the_field() {
     let nowhere = json!({"own": "widgets-runs/r-1", "opened": {"standing": "none", "why": null}});
     let answer = json!({ "trees": nowhere });
     assert_field(&desk.answers(&ask, answer).await, "trees");
+    let answer = json!({"files": {"names": ["src/a.rs", "../x"], "whole": true}});
+    assert_field(&desk.answers(&ask, answer).await, "files");
     assert_eq!(desk.reads(&ask).await.body, json!({"answer": null}));
 
     let nobody = desk.answers(&json!(7), json!({"outputs": []})).await;
@@ -176,9 +201,106 @@ async fn another_member_is_told_that_there_is_no_such_run() {
     let desk = Desk::new().await;
     let bob = desk.world.member(&desk.alice, "bob", Role::Admin).await;
     let browser = sign_in(&desk.world, &bob).await;
-    let asked = desk.asks(&browser, json!({"want": "outputs"})).await;
-    assert_error(&asked, StatusCode::NOT_FOUND, "not_found");
-    assert_eq!(desk.listens().await, json!([]));
+    desk.names_files().await;
+    for want in ["outputs", "files"] {
+        let ask = json!({ "want": want });
+        let hers = desk.asks(&browser, ask.clone()).await;
+        assert_error(&hers, StatusCode::NOT_FOUND, "not_found");
+        let nobodys = ASKS.replace(RUN, UNREPORTED);
+        let nobodys = browser.script(&desk.world, Method::POST, &nobodys, Some(ask));
+        let nobodys = nobodys.await;
+        assert_eq!(nobodys.status, hers.status);
+        let said = nobodys.body.to_string().replace(UNREPORTED, RUN);
+        assert_eq!(hers.body.to_string(), said);
+    }
+    assert_eq!(desk.names_files().await, json!([]));
+}
+
+#[tokio::test]
+async fn the_files_of_a_run_are_named_by_a_machine_whose_yw_can_and_an_older_one_is_not_asked() {
+    let desk = Desk::new().await;
+    let files = json!({"want": "files", "sought": "ask"});
+    let older = desk.asks(&desk.browser, files.clone()).await;
+    assert_error(&older, StatusCode::CONFLICT, "files_unsupported");
+
+    desk.names_files().await;
+    let asked = desk.asks(&desk.browser, files).await;
+    assert_eq!(asked.status, StatusCode::CREATED, "{}", asked.body);
+    let ask = &asked.body["ask"];
+    let given = json!([{"id": ask, "run": RUN, "want": "files", "sought": "ask"}]);
+    assert_eq!(desk.names_files().await, given);
+    let answer = json!({"files": {"names": ["src/task.rs", "docs/a mask.md"], "whole": false}});
+    let taken = desk.answers(ask, answer.clone()).await;
+    assert_eq!(taken.status, StatusCode::OK, "{}", taken.body);
+    assert_eq!(desk.reads(ask).await.body, json!({ "answer": answer }));
+}
+
+#[tokio::test]
+async fn a_token_asks_a_machine_for_nothing() {
+    let desk = Desk::new().await;
+    let nowhere = desk.world.get(&desk.alice, "/v1/nothing").await;
+    for path in [format!("/v1/runs/{RUN}/asks"), format!("{LISTENER}/asks")] {
+        let asked = desk
+            .world
+            .post(&desk.alice, &path, json!({"want": "files"}));
+        let asked = asked.await;
+        assert_eq!(asked.status, StatusCode::NOT_FOUND, "{path}");
+        assert_eq!(asked.body, nowhere.body, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn the_names_of_files_a_machine_told_are_in_neither_the_database_nor_an_export() {
+    let desk = Desk::new().await;
+    desk.names_files().await;
+    let files = |name: &str| json!({"files": {"names": [name], "whole": true}});
+    let want = json!({"want": "files", "sought": "sought-by-alice"});
+
+    let of_the_run = files("src/told-of-the-run.rs");
+    let asked = desk.asks(&desk.browser, want.clone()).await;
+    let taken = desk.answers(&asked.body["ask"], of_the_run.clone()).await;
+    assert_eq!(taken.status, StatusCode::OK, "{}", taken.body);
+    let read = desk.reads(&asked.body["ask"]).await;
+    assert_eq!(read.body, json!({ "answer": of_the_run }));
+
+    let of_the_checkout = json!({ "answer": files("src/told-of-the-checkout.rs") });
+    let asks = format!("{LISTENER}/asks").replace("/v1/", "/ui/api/");
+    let browser = async |method, path: &str, body| {
+        let script = desk.browser.script(&desk.world, method, path, body);
+        script.await.body
+    };
+    let ask = browser(Method::POST, &asks, Some(want)).await["ask"].clone();
+    let answers = format!("{LISTENER}/asks/{ask}");
+    let taken = desk
+        .world
+        .put(&desk.alice, &answers, of_the_checkout.clone());
+    assert_eq!(taken.await.status, StatusCode::OK);
+    let read = browser(Method::GET, &format!("{asks}/{ask}"), None).await;
+    assert_eq!(read, of_the_checkout);
+
+    let world = &desk.world;
+    let (database, exported) = (world.path("yw.db"), world.path("acme.yw"));
+    let mut stored = fs::read(&database).unwrap();
+    stored.extend(fs::read(world.path("yw.db-wal")).unwrap());
+    let archives = Arc::new(SqliteArchives::new(&database));
+    ExportProject::new(world.store.clone(), world.fakes.clock.clone(), archives)
+        .execute(&ProjectSlug::parse("acme").unwrap(), &exported, None)
+        .await
+        .unwrap();
+    for (place, bytes) in [
+        ("database", stored),
+        ("export", fs::read(exported).unwrap()),
+    ] {
+        let holds = |text: &str| {
+            bytes
+                .windows(text.len())
+                .any(|part| part == text.as_bytes())
+        };
+        assert!(holds("Round the bill"), "{place}");
+        for unheld in ["told-of-the-run", "told-of-the-checkout", "sought-by-alice"] {
+            assert!(!holds(unheld), "{unheld} is in the {place}");
+        }
+    }
 }
 
 fn assert_field(refused: &Answer, field: &str) {
