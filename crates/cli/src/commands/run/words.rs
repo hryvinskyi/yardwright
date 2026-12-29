@@ -17,6 +17,7 @@ use yw_client::api::NewRunWords;
 use yw_client::{Client, ClientError, ClientOptions};
 use yw_domain::item::SendingKey;
 use yw_domain::run::RunKey;
+use yw_domain::run::wishes::{ChosenAgents, TakesWithWords, WishKind, WishKinds, WordsWish};
 use yw_domain::run::words::{PictureKeys, RunWords, SaidToRun, WordPicture};
 use yw_run::Run;
 use yw_run_local::{WordPictureFiles, Words};
@@ -47,6 +48,9 @@ pub(super) struct ToSay<'a> {
     pub(super) pictures: &'a [PathBuf],
     /// Whether they take the place of what waits, whose pictures stay unless there are some here.
     pub(super) instead: bool,
+    /// What is asked for together with them, or nothing; `None` leaves what was asked for with the
+    /// words they take the place of.
+    pub(super) wish: Option<Option<WordsWish>>,
 }
 
 /// What the run was told, as a program reads it.
@@ -58,6 +62,10 @@ struct Told<'a> {
     /// place of may go with it.
     #[serde(skip_serializing_if = "<[_]>::is_empty")]
     pictures: &'a [WordPicture],
+    /// What is asked for with these words, also when it was asked for with those they took the place
+    /// of; absent when nothing is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    wish: Option<&'a WordsWish>,
 }
 
 /// Does what `telling` asks for with what the agent of run `key` hears, on whichever machine of the
@@ -66,8 +74,9 @@ struct Told<'a> {
 /// # Errors
 /// A [`Failure`] when there are no words or too many, when a picture is none the server could take,
 /// when nothing waits that could be replaced or taken back, when an agent of a run asks, when the
-/// server cannot be reached, or when it refuses them: the run is over, waits for an answer or has not
-/// heard what was said before.
+/// server cannot be reached or knows nothing of what is asked for with the words, or when it refuses
+/// them: the run is over, waits for an answer, has not heard what was said before or cannot do what is
+/// asked for.
 pub(super) async fn tell(
     key: &RunKey,
     telling: &Telling<'_>,
@@ -90,7 +99,10 @@ async fn say(key: &RunKey, to_say: &ToSay<'_>, ctx: &Context) -> Result<(), Fail
     let text = written(to_say.words)?;
     let pictures = ReadPictures::from(to_say.pictures)?;
     let connection = ctx.connect().await?;
-    let instead_of = if to_say.instead {
+    if let Some(Some(_)) = &to_say.wish {
+        require_sessions(&connection).await?;
+    }
+    let replaced = if to_say.instead {
         Some(waiting(&connection, key).await?)
     } else {
         None
@@ -98,8 +110,9 @@ async fn say(key: &RunKey, to_say: &ToSay<'_>, ctx: &Context) -> Result<(), Fail
     let said = NewRunWords {
         key: SendingKey::from_bytes(rand::rng().random()),
         text,
-        instead_of,
+        instead_of: replaced.as_ref().map(|said| said.key.clone()),
         pictures: pictures.named(),
+        wish: to_say.wish.clone(),
     };
     let sent = pictures.send(&connection, key).await?;
     if let Err(error) = connection.client.say_to_run(key, &said).await {
@@ -107,10 +120,15 @@ async fn say(key: &RunKey, to_say: &ToSay<'_>, ctx: &Context) -> Result<(), Fail
         pictures::take_back(&connection, key, named).await;
         return Err(connection.failed(error));
     }
+    let wish = match &said.wish {
+        Some(asked) => asked.as_ref(),
+        None => replaced.as_ref().and_then(|said| said.wish.as_ref()),
+    };
     let told = Told {
         run: key,
         key: &said.key,
         pictures: &sent,
+        wish,
     };
     ctx.printer.show(&told, || {
         let with = match sent.len() {
@@ -118,17 +136,47 @@ async fn say(key: &RunKey, to_say: &ToSay<'_>, ctx: &Context) -> Result<(), Fail
             1 => ", with a picture".to_owned(),
             count => format!(", with {count} pictures"),
         };
+        let how = wish.map(how).unwrap_or_default();
         format!(
-            "Told{with}. Run {key} hears it between two pieces of its work. When its pull request waits for you, have it go on: yw run resume {key}"
+            "Told{with}. Run {key} hears it between two pieces of its work{how}. When its pull request waits for you, have it go on: yw run resume {key}"
         )
     });
     Ok(())
 }
 
+/// How a run hears words that go with `wish`, as the end of a sentence.
+fn how(wish: &WordsWish) -> String {
+    let session = if wish.new_session() {
+        ", in a new session"
+    } else {
+        ""
+    };
+    let agents = match wish.agents() {
+        None => String::new(),
+        Some(ChosenAgents { profile: None }) => ", with the usual agent of its machine".to_owned(),
+        Some(ChosenAgents {
+            profile: Some(name),
+        }) => format!(", with the agent of the profile {name}"),
+    };
+    format!("{session}{agents}")
+}
+
+/// Refuses to ask anything of a run on a server that would drop it without a word.
+async fn require_sessions(connection: &Connection) -> Result<(), Failure> {
+    let supported = connection.client.run_sessions_supported().await;
+    if supported.map_err(|error| connection.failed(error))? {
+        return Ok(());
+    }
+    Err(Failure::refused(
+        "run_sessions_unsupported",
+        "Upgrade the yw server to one that can have a run begin a new session or change its agent. Nothing was said.",
+    ))
+}
+
 /// Takes back what waits for run `key`.
 async fn take_back(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
     let connection = ctx.connect().await?;
-    let waits = waiting(&connection, key).await?;
+    let waits = waiting(&connection, key).await?.key;
     let taken_back = connection.client.take_back_from_run(key, &waits).await;
     taken_back.map_err(|error| connection.failed(error))?;
     let done = serde_json::json!({ "run": key, "taken_back": waits });
@@ -137,11 +185,15 @@ async fn take_back(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
     Ok(())
 }
 
-/// The key of what waits for run `key`.
-async fn waiting(connection: &Connection, key: &RunKey) -> Result<SendingKey, Failure> {
-    let waits = connection.client.words_waiting_for(key).await;
+/// What waits for run `key`, whatever goes with it: it is only to be replaced or taken back.
+async fn waiting(connection: &Connection, key: &RunKey) -> Result<SaidToRun, Failure> {
+    let everything = TakesWithWords {
+        pictures: true,
+        wishes: WishKind::all().collect(),
+    };
+    let waits = connection.client.words_waiting_for(key, &everything).await;
     let waits = waits.map_err(|error| connection.failed(error))?;
-    waits.map(|said| said.key).ok_or_else(|| {
+    waits.ok_or_else(|| {
         Failure::refused(
             "run_words_heard",
             format!("Nothing you said to run {key} waits any more: it has heard it, or you took it back."),
@@ -166,6 +218,15 @@ fn written(words: &str) -> Result<RunWords, Failure> {
     RunWords::parse(words).map_err(|error| Failure::config("invalid_words", format!("{error}.")))
 }
 
+/// What the run on this machine takes with words. It can do no wish: words that go with one wait, as it
+/// would otherwise work on them without it.
+fn taken_here() -> TakesWithWords {
+    TakesWithWords {
+        pictures: true,
+        wishes: WishKinds::default(),
+    }
+}
+
 /// What waits for `run` and it does not know, left for its member to change until the run takes it. Its
 /// pictures are copied here, unless somebody asks for the run to `stop` meanwhile.
 ///
@@ -177,7 +238,8 @@ pub(super) async fn look(
     run: &Run,
     stop: &AtomicBool,
 ) -> Result<Option<SaidToRun>, Failure> {
-    let waits = connection.client.words_waiting_for(run.key());
+    let takes = taken_here();
+    let waits = connection.client.words_waiting_for(run.key(), &takes);
     let waits = answered(connection, waits).await?;
     pictured(connection, journal, run, waits, stop).await
 }
@@ -193,7 +255,8 @@ pub(super) async fn take(
     run: &Run,
     stop: &AtomicBool,
 ) -> Result<Option<SaidToRun>, Failure> {
-    let waits = connection.client.take_run_words(run.key());
+    let takes = taken_here();
+    let waits = connection.client.take_run_words(run.key(), &takes, None);
     let waits = answered(connection, waits).await?;
     pictured(connection, journal, run, waits, stop).await
 }
@@ -391,7 +454,8 @@ impl Asking {
         if self.is_over(until) {
             return Ok(None);
         }
-        let waits = within(self.client.words_waiting_for(&self.run)).await?;
+        let takes = taken_here();
+        let waits = within(self.client.words_waiting_for(&self.run, &takes)).await?;
         self.keep_only_with(waits.as_ref());
         let Some(waits) = waits else {
             return Ok(None);
@@ -400,7 +464,8 @@ impl Asking {
             return Ok(None);
         }
         // They may have said something else meanwhile.
-        let Some(taken) = within(self.client.take_run_words(&self.run)).await? else {
+        let taken = self.client.take_run_words(&self.run, &takes, None);
+        let Some(taken) = within(taken).await? else {
             return Ok(None);
         };
         self.had.extend_from_slice(taken.pictures.all());

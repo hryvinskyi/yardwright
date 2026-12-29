@@ -32,6 +32,8 @@ use crate::views::reply;
 struct Capabilities {
     /// Whether a run can claim work under a worktree of a member's pool.
     pool: bool,
+    /// Whether words to a run can ask for a new session of its agent, or for other agents.
+    sessions: bool,
 }
 
 /// What the server does for a managed run, asked before the run counts on it.
@@ -40,7 +42,11 @@ struct Capabilities {
 /// `forbidden` for an integration.
 pub async fn capabilities(Authed(actor): Authed) -> Result<Response, ApiError> {
     actor.require_person()?;
-    Ok(reply(StatusCode::OK, &Capabilities { pool: true }))
+    let capabilities = Capabilities {
+        pool: true,
+        sessions: true,
+    };
+    Ok(reply(StatusCode::OK, &capabilities))
 }
 
 /// The body of `PUT /v1/runs/{run}`.

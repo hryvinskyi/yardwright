@@ -5,9 +5,17 @@ use std::fs;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
+use serde_json::json;
+
+use yw_client::server_url::ServerUrl;
+use yw_client::token::Token;
+use yw_client::{Client, ClientOptions};
+use yw_domain::run::RunKey;
 use yw_domain::run::step::{RunStepBody, StepText};
+use yw_domain::run::wishes::WishKind;
 
 use super::super::diagnostics::{prepared_slot, prepared_slots};
+use super::super::run_reports::kept;
 use super::super::{Lab, git, text, tree};
 use super::{
     key_of_the_run, mend_the_base, mended_on_the_base, published, said, tell_of_the_button,
@@ -569,4 +577,40 @@ fn what_waits_is_said_anew_or_taken_back_by_its_person_and_by_no_agent() {
     let back = lab.yw(&["run", "tell", &key, "--take-back"]);
     assert!(back.status.success(), "{}", text(&back.stderr));
     assert!(resume(&lab, &key).contains("nothing to go on with"));
+}
+
+#[test]
+fn words_that_ask_for_what_this_yw_cannot_do_wait_and_are_not_worked_on_without_it() {
+    let lab = watched("", "");
+    let item = lab.item(98, "Skip refunds of zero");
+    let key = Lab::key(&lab.yw(&["run", &item]));
+    // The run was in the hands of another yw, which could do it.
+    let mut report = kept(&lab, &item, &key);
+    report.seq += 1;
+    report.sessions = report
+        .sessions
+        .map(|sessions| sessions.taking(WishKind::all().collect()));
+    let client = Client::new(
+        ServerUrl::parse(&lab.server.url()).unwrap(),
+        Token::parse(&lab.alice.token).unwrap(),
+        ClientOptions::default(),
+    )
+    .unwrap();
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(client.report_run(&RunKey::parse(&key).unwrap(), &report))
+        .unwrap();
+    let page = lab.server.browser(&lab.alice).unwrap();
+    let of_run = format!("/ui/api/runs/{key}");
+    let wish = json!({"new_session": true});
+    let said = json!({"key": "w-1", "text": "Start over.", "wish": wish});
+    page.put(&format!("{of_run}/words"), &said).unwrap();
+
+    assert!(resume(&lab, &key).contains("nothing to go on with"));
+    assert_eq!(lab.calls("implement"), 1);
+    let waits = page.read(&format!("{of_run}/steps")).unwrap()["words"].clone();
+    assert_eq!(waits["wish"], wish, "{waits}");
+    assert_eq!(waits["pictures_not_taken"], true, "{waits}");
 }

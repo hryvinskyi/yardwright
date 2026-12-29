@@ -3,6 +3,8 @@
 use thiserror::Error;
 
 use yw_domain::run::RunKey;
+use yw_domain::run::sessions::SessionNumber;
+use yw_domain::run::wishes::WishRefused;
 use yw_domain::run::words::WordsRefused;
 
 /// Why nothing was said to a run of the caller's.
@@ -36,6 +38,23 @@ pub enum RunWordsRefused {
         /// The run.
         run: RunKey,
     },
+    /// The run's machine does not say that it can do what is asked for with the words.
+    #[error(
+        "the yw that works on run {run} cannot start a new session or change the agent as you ask; update yw on the run's machine, or say it without that"
+    )]
+    NotUnderstood {
+        /// The run.
+        run: RunKey,
+    },
+    /// A new session is asked for, and the run can have no more of them.
+    #[error(
+        "run {run} has had {} sessions, the most a run has; say it without asking for a new one",
+        SessionNumber::MAX
+    )]
+    TooManySessions {
+        /// The run.
+        run: RunKey,
+    },
 }
 
 impl RunWordsRefused {
@@ -46,6 +65,8 @@ impl RunWordsRefused {
             Self::Asks { .. } => "run_asks",
             Self::Others { .. } => "run_words_wait",
             Self::Taken { .. } => "run_words_heard",
+            Self::NotUnderstood { .. } => "run_words_not_understood",
+            Self::TooManySessions { .. } => "too_many_sessions",
         }
     }
 
@@ -56,6 +77,14 @@ impl RunWordsRefused {
             WordsRefused::Asks => Self::Asks { run },
             WordsRefused::Others => Self::Others { run },
             WordsRefused::Taken => Self::Taken { run },
+        }
+    }
+
+    /// Why `run` is not asked for what somebody wanted of it together with their words.
+    pub(crate) const fn of_wish(refused: WishRefused, run: RunKey) -> Self {
+        match refused {
+            WishRefused::NotUnderstood => Self::NotUnderstood { run },
+            WishRefused::TooManySessions => Self::TooManySessions { run },
         }
     }
 }

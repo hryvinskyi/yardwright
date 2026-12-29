@@ -47,6 +47,9 @@ mod push;
 #[cfg(test)]
 mod report;
 #[cfg(test)]
+#[cfg(unix)]
+mod run_tell;
+#[cfg(test)]
 mod shell;
 #[cfg(test)]
 mod slots;

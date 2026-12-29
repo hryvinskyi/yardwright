@@ -7,15 +7,20 @@ use serde_json::json;
 
 use yw_domain::item::{FileName, SendingKey};
 use yw_domain::run::RunKey;
+use yw_domain::run::wishes::{TakesWithWords, WordsWish};
 use yw_domain::run::words::{PictureKeys, RunWords, SaidToRun, WordPicture};
 
 use super::{Client, Empty, Repeat};
 use crate::api::{FileRemoved, NewRunWords};
 use crate::error::ClientError;
 
-/// Says that the caller gives an agent the pictures too: the server keeps words with a picture back
-/// from one that does not say so.
-const WITH_PICTURES: [(&str, bool); 1] = [("pictures", true)];
+/// How whoever `takes` so much with words says so: the server keeps words back from one that does not
+/// take all that goes with them.
+fn asking(takes: &TakesWithWords) -> Vec<(&'static str, String)> {
+    let pictures = takes.pictures.then(|| ("pictures", true.to_string()));
+    let wishes = (!takes.wishes.is_empty()).then(|| ("wishes", takes.wishes.to_string()));
+    pictures.into_iter().chain(wishes).collect()
+}
 
 #[derive(Deserialize)]
 struct Waiting {
@@ -33,7 +38,9 @@ impl Client {
     ///
     /// # Errors
     /// [`ClientError::ServerTooOld`] from a server that keeps no words; `picture_gone` for pictures
-    /// that are not there or went with others; [`ClientError`].
+    /// that are not there or went with others; `run_words_not_understood` and `too_many_sessions` for a
+    /// wish the run cannot do; [`ClientError`]. A server that knows no sessions of runs drops the wish
+    /// without a word: ask [`Client::run_sessions_supported`] before.
     pub async fn say_to_run(&self, run: &RunKey, words: &NewRunWords) -> Result<(), ClientError> {
         #[derive(Serialize)]
         struct Said<'a> {
@@ -43,12 +50,15 @@ impl Client {
             instead_of: Option<&'a SendingKey>,
             #[serde(skip_serializing_if = "Option::is_none")]
             pictures: Option<&'a [SendingKey]>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            wish: Option<Option<&'a WordsWish>>,
         }
         let said = Said {
             key: &words.key,
             text: &words.text,
             instead_of: words.instead_of.as_ref(),
             pictures: words.pictures.as_ref().map(PictureKeys::all),
+            wish: words.wish.as_ref().map(Option::as_ref),
         };
         let request = self.about_words(Method::PUT, run, "");
         self.words_changed(request.json(&said)).await
@@ -70,26 +80,39 @@ impl Client {
     }
 
     /// `GET /v1/runs/{run}/words`: what was said to a run of this member's and it has not written
-    /// down, with the pictures that go with it. Reading it leaves it theirs to change.
+    /// down, for a caller that `takes` so much with it. Reading it leaves it theirs to change. Words
+    /// that go with more than the caller takes do not wait for it.
     ///
     /// # Errors
     /// As [`Client::say_to_run`].
-    pub async fn words_waiting_for(&self, run: &RunKey) -> Result<Option<SaidToRun>, ClientError> {
+    pub async fn words_waiting_for(
+        &self,
+        run: &RunKey,
+        takes: &TakesWithWords,
+    ) -> Result<Option<SaidToRun>, ClientError> {
         let request = self.about_words(Method::GET, run, "");
-        let answer = self.send(request.query(&WITH_PICTURES)).await;
+        let answer = self.send(request.query(&asking(takes))).await;
         let waiting: Waiting = self.newer_route(answer)?;
         Ok(waiting.words)
     }
 
     /// `POST /v1/runs/{run}/words/take`: what waits for a run of this member's, for the process at
-    /// its work: the same again until [`Client::run_wrote_down`] names it.
+    /// its work, which `takes` so much with it: the same again until [`Client::run_wrote_down`] names it.
+    /// Where it names the words it has `seen`, others that wait by now are not taken; a server that
+    /// knows no sessions of runs answers with those all the same.
     ///
     /// # Errors
     /// As [`Client::say_to_run`].
-    pub async fn take_run_words(&self, run: &RunKey) -> Result<Option<SaidToRun>, ClientError> {
+    pub async fn take_run_words(
+        &self,
+        run: &RunKey,
+        takes: &TakesWithWords,
+        seen: Option<&SendingKey>,
+    ) -> Result<Option<SaidToRun>, ClientError> {
         let request = self
             .about_words(Method::POST, run, "/take")
-            .query(&WITH_PICTURES);
+            .query(&asking(takes))
+            .query(&seen.map(|key| [("key", key.as_str())]));
         let answer = self.send_repeatable(request).await;
         let waiting: Waiting = self.newer_route(answer)?;
         Ok(waiting.words)

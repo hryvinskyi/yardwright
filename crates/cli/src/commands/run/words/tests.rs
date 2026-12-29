@@ -55,6 +55,7 @@ async fn the_server_hears_nothing_until_every_file_is_seen_to_be_a_picture_it_co
             words: "Put it there.",
             pictures: &pictures,
             instead: false,
+            wish: None,
         });
         let refused = tell(&run, &telling, &ctx).await.unwrap_err();
         assert_eq!(refused.code, code, "{}", refused.message);
@@ -66,6 +67,7 @@ async fn the_server_hears_nothing_until_every_file_is_seen_to_be_a_picture_it_co
         words: "Put it there.",
         pictures: &shots(WordPictures::MOST),
         instead: false,
+        wish: None,
     });
     tell(&run, &telling, &ctx).await.unwrap_err();
     assert_ne!(server.requests().len(), 0, "as many as may go are sent");

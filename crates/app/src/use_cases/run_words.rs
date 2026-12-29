@@ -7,7 +7,7 @@ use std::sync::Arc;
 use time::OffsetDateTime;
 
 use yw_domain::item::SendingKey;
-use yw_domain::run::wishes::{TakesWithWords, WishKinds};
+use yw_domain::run::wishes::{TakesWithWords, WordsWish, decide_wish};
 use yw_domain::run::words::{
     KeptWords, PictureKeys, RunWords, SaidToRun, WordPictures, WordsStand, decide_giving,
     decide_taking_back, decide_words, may_name_picture,
@@ -32,6 +32,9 @@ pub struct Saying {
     pub pictures: Option<PictureKeys>,
     /// The key of the words they replace.
     pub instead_of: Option<SendingKey>,
+    /// What is asked for together with them, or nothing; `None` leaves what was asked for with the
+    /// words they replace.
+    pub wish: Option<Option<WordsWish>>,
 }
 
 /// Keeps what is said to runs until they have it.
@@ -53,21 +56,23 @@ impl RunWordsKept {
 
     /// Keeps what the caller says to their run, in place of the words it names. The same sending
     /// repeated after a lost answer changes nothing. Words that replace others and tell of no pictures
-    /// go with those of the others: who adds to words that wait may know nothing of their pictures.
+    /// go with those of the others, and so it is with what was asked for: who adds to words that wait
+    /// may know nothing of either.
     ///
     /// # Errors
     /// [`AppError::Forbidden`] for an integration; [`AppError::NotFound`] for a run nobody reported
     /// and for another member's, in the same words; [`AppError::RunWords`] when the run is over,
     /// waits for an answer, has not heard what was said before, or has heard what was to be
-    /// replaced; [`AppError::WordPicture`] naming the pictures that are not there to go with these
-    /// words; [`AppError::ProjectMoved`] when the project moved to another server;
-    /// [`AppError::Store`] when the store fails.
+    /// replaced, and when it cannot do what would be asked for; [`AppError::WordPicture`] naming the
+    /// pictures that are not there to go with these words; [`AppError::ProjectMoved`] when the project
+    /// moved to another server; [`AppError::Store`] when the store fails.
     pub async fn say(&self, actor: &Actor, run: RunKey, saying: Saying) -> Result<(), AppError> {
         let Saying {
             key,
             text,
             pictures,
             instead_of,
+            wish,
         } = saying;
         let (mut work, kept) = self.own_run(actor, run).await?;
         let last = work.run_words(actor.project, &kept.run).await?;
@@ -81,13 +86,18 @@ impl RunWordsKept {
         let replaced = last
             .map(|last| last.said)
             .filter(|last| instead_of.as_ref() == Some(&last.key));
+        let wish = wish.unwrap_or_else(|| replaced.as_ref().and_then(|said| said.wish.clone()));
+        if let Some(wish) = &wish {
+            decide_wish(wish, kept.report.sessions.as_ref())
+                .map_err(|refused| RunWordsRefused::of_wish(refused, kept.run.clone()))?;
+        }
         let pictures = pictures_for(&mut work, &kept.run, pictures, replaced.as_ref()).await?;
         let words = KeptWords {
             said: SaidToRun {
                 key,
                 text,
                 pictures,
-                wish: None,
+                wish,
             },
             said_at: now,
             stand: WordsStand::Waiting,
@@ -126,10 +136,9 @@ impl RunWordsKept {
         Ok(())
     }
 
-    /// What waits to be heard by the caller's run, for a `yw` that `takes_pictures` or does not. It
-    /// stays the caller's to change and to take back. Words with pictures are answered to one that
-    /// takes them alone; to any other nothing waits, which is noted
-    /// ([`KeptWords::too_old_came_at`]).
+    /// What waits to be heard by the caller's run, for a `yw` that `takes` so much with words. It stays
+    /// the caller's to change and to take back. To one that does not take all that goes with the words
+    /// nothing waits, which is noted ([`KeptWords::too_old_came_at`]).
     ///
     /// # Errors
     /// Those of [`Self::hand_over`].
@@ -137,7 +146,7 @@ impl RunWordsKept {
         &self,
         actor: &Actor,
         run: RunKey,
-        takes_pictures: bool,
+        takes: &TakesWithWords,
     ) -> Result<Option<SaidToRun>, AppError> {
         actor.require_person()?;
         let mut work = Work::begin_reading_for(&*self.store, actor).await?;
@@ -146,17 +155,18 @@ impl RunWordsKept {
         let Some(words) = last.filter(KeptWords::wait) else {
             return Ok(None);
         };
-        let answer = decide_giving(&words, &takes(takes_pictures), self.clock.now());
+        let answer = decide_giving(&words, takes, self.clock.now());
         if answer.too_old_came_at != words.too_old_came_at {
             drop(work);
-            self.note_coming(actor, kept.run, takes_pictures).await?;
+            self.note_coming(actor, kept.run, takes).await?;
         }
         Ok(answer.are_given.then_some(words.said))
     }
 
     /// Gives what waits to the process at the work of the caller's run, which alone asks for it and
-    /// `takes_pictures` or does not. Until that says it has the words, it is given the same again.
-    /// Words that are kept from it, as in [`Self::waiting`], stay as free as they were.
+    /// `takes` so much with it. Until that says it has the words, it is given the same again. Where it
+    /// names the words it has `seen`, it is given those alone. Words that it is not given, those kept
+    /// from it as in [`Self::waiting`] among them, stay as free as they were.
     ///
     /// # Errors
     /// [`AppError::Forbidden`] for an integration; [`AppError::NotFound`] for a run nobody reported
@@ -166,15 +176,18 @@ impl RunWordsKept {
         &self,
         actor: &Actor,
         run: RunKey,
-        takes_pictures: bool,
+        takes: &TakesWithWords,
+        seen: Option<&SendingKey>,
     ) -> Result<Option<SaidToRun>, AppError> {
         let (mut work, kept) = self.own_run(actor, run).await?;
         let last = work.run_words(actor.project, &kept.run).await?;
-        let Some(mut words) = last.filter(KeptWords::wait) else {
+        let is_meant =
+            |words: &KeptWords| words.wait() && seen.is_none_or(|seen| *seen == words.said.key);
+        let Some(mut words) = last.filter(is_meant) else {
             return Ok(None);
         };
         let now = self.clock.now();
-        let answer = decide_giving(&words, &takes(takes_pictures), now);
+        let answer = decide_giving(&words, takes, now);
         if !answer.are_given {
             self.save_coming(work, &kept.run, words, answer.too_old_came_at)
                 .await?;
@@ -215,14 +228,14 @@ impl RunWordsKept {
         &self,
         actor: &Actor,
         run: RunKey,
-        takes_pictures: bool,
+        takes: &TakesWithWords,
     ) -> Result<(), AppError> {
         let (mut work, kept) = self.own_run(actor, run).await?;
         let last = work.run_words(actor.project, &kept.run).await?;
         let Some(words) = last.filter(KeptWords::wait) else {
             return Ok(());
         };
-        let answer = decide_giving(&words, &takes(takes_pictures), self.clock.now());
+        let answer = decide_giving(&words, takes, self.clock.now());
         self.save_coming(work, &kept.run, words, answer.too_old_came_at)
             .await
     }
@@ -253,14 +266,6 @@ impl RunWordsKept {
         let mut work = Work::begin_for(&*self.store, actor).await?;
         let kept = own_run(&mut work, actor, run).await?;
         Ok((work, kept))
-    }
-}
-
-/// What a `yw` takes with words that `takes_pictures` or does not: no wish, as none can say so.
-fn takes(takes_pictures: bool) -> TakesWithWords {
-    TakesWithWords {
-        pictures: takes_pictures,
-        wishes: WishKinds::default(),
     }
 }
 

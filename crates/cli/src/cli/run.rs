@@ -8,6 +8,7 @@ use yw_domain::item::ItemKey;
 use yw_domain::radar::BranchName;
 use yw_domain::run::agents::ProfileName;
 use yw_domain::run::pipeline::PipelineName;
+use yw_domain::run::wishes::{ChosenAgents, WordsWish};
 use yw_run::RunKey;
 use yw_run::output::OutputNumber;
 
@@ -167,15 +168,55 @@ pub enum RunAction {
         #[arg(required_unless_present = "take_back")]
         words: Option<String>,
         /// Say it in place of what you said before and the run has not heard; the pictures of that stay
-        /// unless you name others with `--picture`.
+        /// unless you name others with `--picture`, and so does the new session or the agent you asked
+        /// for, unless you ask for another or give `--as-now`.
         #[arg(long)]
         instead: bool,
         /// Show the agent this picture with your words (PNG, JPEG, GIF or WebP, at most 10 MB); give it
         /// again for each picture, up to 10.
         #[arg(long = "picture", value_name = "FILE")]
         pictures: Vec<PathBuf>,
+        #[command(flatten)]
+        wish: WishArgs,
         /// Take back what you said before and the run has not heard.
-        #[arg(long, conflicts_with_all = ["words", "instead", "pictures"])]
+        #[arg(long, conflicts_with_all = [
+            "words", "instead", "pictures", "new_session", "profile", "usual_agent", "as_now",
+        ])]
         take_back: bool,
     },
+}
+
+/// What `yw run tell` asks for together with the words. With `--instead` and none of these, what was
+/// asked for with the words before stays.
+#[derive(Debug, Args)]
+pub struct WishArgs {
+    /// Have the agent begin a new session, which does not remember the talk so far. It is told what the
+    /// work is and what was done.
+    #[arg(long)]
+    new_session: bool,
+    /// Have the agent of this profile go on with the work: a name under `run.profiles` in the run
+    /// settings. `yw run preflight` lists them.
+    #[arg(long, value_parser = ProfileName::parse, conflicts_with = "usual_agent")]
+    profile: Option<ProfileName>,
+    /// Have the usual agent of the run's machine go on with the work.
+    #[arg(long)]
+    usual_agent: bool,
+    /// With `--instead`: have the run go on as it does now, without the new session or the other agent
+    /// that you asked for before.
+    #[arg(long, requires = "instead", conflicts_with_all = ["new_session", "profile", "usual_agent"])]
+    as_now: bool,
+}
+
+impl WishArgs {
+    /// What is asked for, or nothing in place of what was; `None` when the command says nothing of it.
+    pub fn asked(self) -> Option<Option<WordsWish>> {
+        let chosen = |profile| ChosenAgents { profile };
+        let agents = if self.usual_agent {
+            Some(chosen(None))
+        } else {
+            self.profile.map(|profile| chosen(Some(profile)))
+        };
+        let wish = WordsWish::new(self.new_session, agents).ok();
+        wish.map(Some).or(self.as_now.then_some(None))
+    }
 }

@@ -1,14 +1,18 @@
 //! What a member says to the agent of a run of theirs, as the process at the run's work reads it.
 
 use serde_json::json;
+use time::OffsetDateTime;
 
 use yw_client::Client;
 use yw_client::api::{NewItem, NewRunWords};
 use yw_domain::item::{FileKind, SendingKey};
+use yw_domain::run::agents::{AgentProgramName, RunAgent};
+use yw_domain::run::sessions::RunSessions;
+use yw_domain::run::wishes::{TakesWithWords, WishKind, WordsWish};
 use yw_domain::run::words::{PictureKeys, WordPicture};
 use yw_domain::run::{RunItem, RunItems, RunKey, RunReport, RunStanding, RunState};
 
-use crate::support::{World, run};
+use crate::support::{World, client, run};
 
 const SHOT: &[u8] = b"\x89PNG\r\n\x1a\n\xff\0";
 
@@ -16,8 +20,14 @@ fn key(text: &str) -> SendingKey {
     SendingKey::parse(text).unwrap()
 }
 
-/// A run of this member's whose agent is at its work.
+/// A run of this member's whose agent is at its work, on a machine that can do every wish.
 fn reported(member: &Client) -> RunKey {
+    let agent = RunAgent {
+        program: AgentProgramName::parse("some-agent").unwrap(),
+        model: None,
+        effort: None,
+    };
+    let sessions = RunSessions::begun(None, agent, OffsetDateTime::UNIX_EPOCH);
     let new = NewItem::new(None, "Round the bill".parse().unwrap());
     let item = run(member.create_item(&new)).unwrap().item.id;
     let run_key = RunKey::parse("r-0123456789ab").unwrap();
@@ -39,7 +49,7 @@ fn reported(member: &Client) -> RunKey {
         spending: None,
         story: None,
         pipeline: None,
-        sessions: None,
+        sessions: Some(sessions.taking(WishKind::all().collect())),
     };
     run(member.report_run(&run_key, &report)).unwrap();
     run_key
@@ -53,6 +63,15 @@ fn words(sending: &str, instead_of: Option<&str>, pictures: Option<&[&str]>) -> 
         text: "Put it there.".parse().unwrap(),
         instead_of: instead_of.map(key),
         pictures: pictures.map(|keys| named(keys).unwrap()),
+        wish: None,
+    }
+}
+
+/// Whoever comes for words and gives an agent their pictures, and can do these wishes.
+fn taking(wishes: impl IntoIterator<Item = WishKind>) -> TakesWithWords {
+    TakesWithWords {
+        pictures: true,
+        wishes: wishes.into_iter().collect(),
     }
 }
 
@@ -68,11 +87,10 @@ fn a_run_is_given_words_with_their_pictures_and_what_each_picture_holds_until_it
     let says = json!({"key": "w-1", "text": "Put it there.", "pictures": ["p-1"]});
     page.put(&words, &says).unwrap();
 
-    let waits = run(bob.words_waiting_for(&key)).unwrap().unwrap();
-    assert_eq!(
-        run(bob.take_run_words(&key)).unwrap().as_ref(),
-        Some(&waits)
-    );
+    let shows = taking([]);
+    let waits = run(bob.words_waiting_for(&key, &shows)).unwrap().unwrap();
+    let taken = run(bob.take_run_words(&key, &shows, None)).unwrap();
+    assert_eq!(taken.as_ref(), Some(&waits));
     let [picture] = waits.pictures.all() else {
         panic!("{waits:?}");
     };
@@ -136,10 +154,65 @@ fn words_go_with_the_pictures_they_name_in_order_and_with_those_they_replace_whe
         (words("w-3", Some("w-2"), Some(&["p-3"])), &["p-3"]),
     ] {
         run(bob.say_to_run(&of_run, &said)).unwrap();
-        let waits = run(bob.words_waiting_for(&of_run)).unwrap().unwrap();
+        let waits = run(bob.words_waiting_for(&of_run, &taking([])));
+        let waits = waits.unwrap().unwrap();
         assert_eq!(waits.key, said.key);
         let pictures = waits.pictures.all().iter();
         let pictures: Vec<&str> = pictures.map(|picture| picture.key.as_str()).collect();
         assert_eq!(pictures, wait, "{}", said.key);
     }
+}
+
+#[test]
+fn a_wish_goes_with_words_and_those_that_replace_them_until_it_is_taken_away() {
+    let world = World::new();
+    let bob = world.client(&world.bob);
+    let of_run = reported(&bob);
+    let every = taking(WishKind::all());
+    let anew = WordsWish::new(true, None).unwrap();
+    for (said, wish, waits) in [
+        (
+            words("w-1", None, None),
+            Some(Some(anew.clone())),
+            Some(&anew),
+        ),
+        (words("w-2", Some("w-1"), None), None, Some(&anew)),
+        (words("w-3", Some("w-2"), None), Some(None), None),
+        (
+            words("w-4", Some("w-3"), None),
+            Some(Some(anew.clone())),
+            Some(&anew),
+        ),
+    ] {
+        let said = NewRunWords { wish, ..said };
+        run(bob.say_to_run(&of_run, &said)).unwrap();
+        let read = run(bob.words_waiting_for(&of_run, &every));
+        let read = read.unwrap().unwrap();
+        assert_eq!((&read.key, read.wish.as_ref()), (&said.key, waits));
+    }
+
+    let another = taking([WishKind::Agents]);
+    let looked = run(bob.words_waiting_for(&of_run, &another)).unwrap();
+    assert_eq!(looked, None);
+    for (takes, seen, is_given) in [
+        (&another, "w-4", false),
+        (&every, "w-3", false),
+        (&every, "w-4", true),
+    ] {
+        let taken = run(bob.take_run_words(&of_run, takes, Some(&key(seen))));
+        assert_eq!(taken.unwrap().is_some(), is_given, "{takes:?} saw {seen}");
+    }
+}
+
+#[test]
+fn a_server_that_says_nothing_of_the_sessions_of_runs_does_not_know_them() {
+    let world = World::new();
+    let bob = world.client(&world.bob);
+    assert!(run(bob.run_sessions_supported()).unwrap());
+    let route = "/v1/runs/capabilities";
+    world.server.omit_route_once("GET", route);
+    assert!(!run(bob.run_sessions_supported()).unwrap());
+    let older = yw_test_server::fixed_answer(200, "application/json", r#"{"pool":true}"#).unwrap();
+    let bob = client(&older, &world.bob.token);
+    assert!(!run(bob.run_sessions_supported()).unwrap());
 }

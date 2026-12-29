@@ -22,6 +22,7 @@ use yw_domain::run::step::{
     StepText,
 };
 use yw_domain::run::story::{PublishedStory, Story};
+use yw_domain::run::wishes::{ChosenAgents, WordsWish};
 use yw_domain::run::words::{KeptWords, RunWords, SaidToRun, WordPictures, WordsStand};
 use yw_domain::run::{
     ChecksTally, HelperWord, KeptRun, KeptSteps, RunItem, RunItems, RunKey, RunReason, RunReport,
@@ -447,16 +448,19 @@ async fn what_is_said_to_a_run_is_kept_whole_and_replaced_whole(store: Arc<dyn S
     speak_to(&store, &runs).await;
     let run = &runs[0].run;
     let mut tx = store.begin().await.unwrap();
-    for (stand, too_old_came_at) in [
-        (WordsStand::Asked(at(12)), None),
-        (WordsStand::Heard(at(13)), None),
-        (WordsStand::Waiting, Some(at(14))),
-        (WordsStand::Waiting, None),
+    let profile = ProfileName::parse("fast").ok();
+    let wish = WordsWish::new(true, Some(ChosenAgents { profile })).unwrap();
+    for (stand, too_old_came_at, wish) in [
+        (WordsStand::Asked(at(12)), None, Some(wish)),
+        (WordsStand::Heard(at(13)), None, None),
+        (WordsStand::Waiting, Some(at(14)), None),
+        (WordsStand::Waiting, None, None),
     ] {
-        let changed = KeptWords {
+        let mut changed = KeptWords {
             too_old_came_at,
             ..words("Keep it.\nAnd say why.", at(12), stand)
         };
+        changed.said.wish = wish;
         tx.save_run_words(A, run, &changed).await.unwrap();
         assert_eq!(tx.run_words(A, run).await.unwrap(), Some(changed));
     }

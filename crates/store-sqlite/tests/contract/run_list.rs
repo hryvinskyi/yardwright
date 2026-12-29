@@ -4,7 +4,7 @@ use super::runs::{key, over, save};
 use super::*;
 
 use yw_domain::run::listing::{NamedItem, RunBrief, RunLine};
-use yw_domain::run::marks::{RunMarks, RunName, RunNote, SessionNames};
+use yw_domain::run::marks::{RunMarks, RunName, RunNote};
 use yw_domain::run::turn::{RunStands, RunTurn};
 use yw_domain::run::{KeptRun, RunKey};
 
@@ -17,11 +17,11 @@ contract!(
     the_runs_shown_tell_where_they_stand,
 );
 
-/// Marks with every field set but the names of sessions.
+/// Marks with every field set.
 fn marks(name: &str) -> RunMarks {
     RunMarks {
         name: Some(RunName::parse(name).unwrap()),
-        session_names: SessionNames::default(),
+        session_names: serde_json::from_str(r#"{"1":"The rounding","2":"The fee"}"#).unwrap(),
         note: Some(RunNote::parse("Ask about the fee.\nThen merge.").unwrap()),
         pinned: true,
         archived_seq: Some(5),

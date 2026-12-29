@@ -28,7 +28,7 @@ macro_rules! lines_of {
         concat!(
             "SELECT r.run, r.member_id, r.state, r.held_up, r.turned_seq, r.started_at, \
              r.reported_at, m.name, COALESCE(m.pinned, 0) AS pinned, m.archived_seq, \
-             COALESCE(m.seen_seq, 0) AS seen_seq \
+             COALESCE(m.seen_seq, 0) AS seen_seq, m.session_names \
              FROM runs r LEFT JOIN run_marks m ON m.project_id = r.project_id AND m.run = r.run \
              WHERE r.project_id = ?1",
             $whose

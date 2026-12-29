@@ -11,6 +11,7 @@ use time::OffsetDateTime;
 use yw_app::ports::{StepPage, StepsOf};
 use yw_domain::item::SendingKey;
 use yw_domain::run::step::{HelperEnd, RunStep, StepId, StepLine};
+use yw_domain::run::wishes::WordsWish;
 use yw_domain::run::words::{KeptWords, RunWords, WordPictures};
 use yw_domain::run::{RunHelper, RunState};
 
@@ -98,7 +99,11 @@ struct WordsView {
     /// The pictures that go with it; absent when there are none.
     #[serde(skip_serializing_if = "WordPictures::is_empty")]
     pictures: WordPictures,
-    /// Whether it waits because the `yw` that came for it takes no pictures; absent when it does not.
+    /// What the viewer asked for together with it; absent when nothing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    wish: Option<WordsWish>,
+    /// Whether it waits because the `yw` that came for it does not take all that goes with it, its
+    /// pictures or its wish; absent when it does not.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pictures_not_taken: bool,
 }
@@ -109,6 +114,7 @@ impl WordsView {
         Self {
             taken: !words.are_free(state, now),
             pictures: words.said.pictures,
+            wish: words.said.wish,
             pictures_not_taken: words.too_old_came_at.is_some(),
             key: words.said.key,
             text: words.said.text,

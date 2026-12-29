@@ -9,7 +9,7 @@ use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::Response;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 
 use yw_app::paging::HistoryCursor;
 use yw_app::records::SourceKey;
@@ -30,8 +30,8 @@ use yw_domain::repo::RepoId;
 use crate::auth::Authed;
 use crate::error::ApiError;
 use crate::fields::{
-    hold_in_path, item_in_body, item_in_path, label_names, parse, parse_required, record_id_text,
-    required,
+    hold_in_path, item_in_body, item_in_path, label_names, nullable, parse, parse_required,
+    record_id_text, required,
 };
 use crate::http::AppState;
 use crate::routes::pages::{asked, fitted};
@@ -39,13 +39,6 @@ use crate::versions::ClientReads;
 use crate::views::items::{HistoryPageView, HoldView, LIST_ANSWER_LIMIT, LinkView};
 use crate::views::tracker::IssueView;
 use crate::views::{ItemView, reply};
-
-/// A field a body may set to `null`: absent is `None`, `null` is `Some(None)`.
-fn nullable<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
-    deserializer: D,
-) -> Result<Option<Option<T>>, D::Error> {
-    Option::<T>::deserialize(deserializer).map(Some)
-}
 
 /// The required reason of a change.
 fn reason(text: Option<&str>) -> Result<ChangeReason, ApiError> {

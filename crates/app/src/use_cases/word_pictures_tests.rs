@@ -2,6 +2,7 @@
 //! for a yw that takes none.
 
 use yw_domain::item::{FileName, FileRefused, SendingKey};
+use yw_domain::run::wishes::{TakesWithWords, WishKinds};
 use yw_domain::run::words::{PictureKeys, RunWords, WordPicture, WordPictures};
 use yw_domain::run::{RunItem, RunItems, RunKey, RunReport, RunStanding, RunState};
 
@@ -151,12 +152,18 @@ async fn a_yw_that_takes_no_pictures_gets_no_words_with_one_where_nothing_can_be
         text: RunWords::parse("Like this.").unwrap(),
         pictures: Some(PictureKeys::new(vec![key]).unwrap()),
         instead_of: None,
+        wish: None,
     };
     words.say(bob, run(), saying).await.unwrap();
     scene.env.move_away(None).await;
-    assert_eq!(words.waiting(bob, run(), false).await.unwrap(), None);
-    assert_eq!(words.hand_over(bob, run(), false).await.unwrap(), None);
-    let read = words.waiting(bob, run(), true).await.unwrap().unwrap();
+    let [older, newer] = [false, true].map(|pictures| TakesWithWords {
+        pictures,
+        wishes: WishKinds::default(),
+    });
+    assert_eq!(words.waiting(bob, run(), &older).await.unwrap(), None);
+    let given = words.hand_over(bob, run(), &older, None).await.unwrap();
+    assert_eq!(given, None);
+    let read = words.waiting(bob, run(), &newer).await.unwrap().unwrap();
     let shown = WordPictures::new(vec![made.picture]).unwrap();
     assert_eq!(read.pictures, shown);
 }

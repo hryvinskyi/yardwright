@@ -143,6 +143,8 @@ mod run_orders_tests;
 #[cfg(test)]
 mod run_pictures_tests;
 #[cfg(test)]
+mod run_words_tests;
+#[cfg(test)]
 mod sending_tests;
 #[cfg(test)]
 mod tell_qa_tests;

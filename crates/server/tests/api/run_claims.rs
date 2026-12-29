@@ -44,13 +44,13 @@ async fn claim(world: &World, who: &Person, session: u64, item: u64, run: &str) 
 }
 
 #[tokio::test]
-async fn a_signed_in_person_can_discover_pool_support() {
+async fn a_signed_in_person_can_discover_what_the_server_does_for_runs() {
     let world = World::new().await;
     let who = world.project("acme", "alice").await;
     let path = "/v1/runs/capabilities";
     let answer = world.get(&who, path).await;
     assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
-    assert_eq!(answer.body, json!({"pool": true}));
+    assert_eq!(answer.body, json!({"pool": true, "sessions": true}));
     let unauthenticated = world.call(Method::GET, path, None, None).await;
     assert_eq!(unauthenticated.status, StatusCode::UNAUTHORIZED);
 }

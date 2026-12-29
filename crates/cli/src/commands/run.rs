@@ -146,6 +146,7 @@ pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
             words,
             instead,
             pictures,
+            wish,
             take_back: _,
         }) => {
             let telling = match &words {
@@ -154,6 +155,7 @@ pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
                     words,
                     pictures: &pictures,
                     instead,
+                    wish: wish.asked(),
                 }),
             };
             words::tell(&run, &telling, ctx).await

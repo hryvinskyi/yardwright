@@ -10,7 +10,7 @@ use yw_domain::run::RunKey;
 use yw_domain::run::words::{KeptWords, RunWords, SaidToRun, WordPictures, WordsStand};
 
 use crate::SqliteTx;
-use crate::codec::{Fields, int, nanos, opt_nanos};
+use crate::codec::{Fields, int, json, nanos, opt_nanos};
 
 const WORDS: &str = "run_words";
 
@@ -27,7 +27,7 @@ fn bare_words(row: &SqliteRow) -> StoreResult<KeptWords> {
             key: f.parse("key", SendingKey::parse)?,
             text: f.parse("text", RunWords::parse)?,
             pictures: WordPictures::default(),
-            wish: None,
+            wish: f.opt_json("wish")?,
         },
         said_at: f.time("said_at")?,
         stand,
@@ -43,7 +43,7 @@ impl RunWordRows for SqliteTx {
         run: &RunKey,
     ) -> StoreResult<Option<KeptWords>> {
         let statement = sqlx::query(
-            "SELECT key, text, said_at, taken_at, heard_at, too_old_at FROM run_words \
+            "SELECT key, text, said_at, taken_at, heard_at, too_old_at, wish FROM run_words \
              WHERE project_id = ?1 AND run = ?2",
         )
         .bind(int(project.get())?)
@@ -70,11 +70,12 @@ impl RunWordRows for SqliteTx {
         };
         let statement = sqlx::query(
             "INSERT INTO run_words \
-             (project_id, run, key, text, said_at, taken_at, heard_at, too_old_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) \
+             (project_id, run, key, text, said_at, taken_at, heard_at, too_old_at, wish) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) \
              ON CONFLICT (project_id, run) DO UPDATE SET key = excluded.key, \
              text = excluded.text, said_at = excluded.said_at, taken_at = excluded.taken_at, \
-             heard_at = excluded.heard_at, too_old_at = excluded.too_old_at",
+             heard_at = excluded.heard_at, too_old_at = excluded.too_old_at, \
+             wish = excluded.wish",
         )
         .bind(int(project.get())?)
         .bind(run.as_str())
@@ -83,7 +84,8 @@ impl RunWordRows for SqliteTx {
         .bind(nanos(words.said_at)?)
         .bind(opt_nanos(taken_at)?)
         .bind(opt_nanos(heard_at)?)
-        .bind(opt_nanos(words.too_old_came_at)?);
+        .bind(opt_nanos(words.too_old_came_at)?)
+        .bind(words.said.wish.as_ref().map(json).transpose()?);
         self.run(statement).await?;
         self.name_pictures(project, run, &words.said).await
     }

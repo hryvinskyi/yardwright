@@ -34,7 +34,7 @@ pub(super) fn own_steps(before: Option<&Record>, now: &Record) -> Vec<ToldStep> 
             .map(|said| RunStepBody::Told {
                 text: StepText::of(said.text.as_str()),
                 pictures: said.pictures.clone(),
-                wish: None,
+                wish: said.wish.clone(),
             }),
     );
     if before.is_some_and(|before| before.progress.replies != now.progress.replies) {
@@ -114,6 +114,7 @@ mod tests {
     use yw_domain::run::pipeline::PipelineName;
     use yw_domain::run::questions::Questions;
     use yw_domain::run::step::{HelperEnd, RunStepBody, StepId, StepLine, StepText};
+    use yw_domain::run::wishes::WordsWish;
     use yw_domain::run::words::{RunWords, SaidToRun, WordPictures};
     use yw_run::{
         Decision, Failure, Finding, Review, Run, RunKey, Spent, Step, StepSink, ToldStep,
@@ -252,6 +253,30 @@ mod tests {
             );
             assert_eq!(told_replies(&now, &now), 0, "{stands:?}");
         }
+    }
+
+    #[test]
+    fn words_a_run_heard_are_told_with_what_was_asked_for_with_them() {
+        let before = answering(false);
+        let wish = WordsWish::new(true, None).ok();
+        let heard = Step::Explained {
+            text: "Each line is rounded by itself.".to_owned(),
+            said: Some(SaidToRun {
+                key: SendingKey::parse("w-1").unwrap(),
+                text: RunWords::parse("Name the files.").unwrap(),
+                pictures: WordPictures::default(),
+                wish: wish.clone(),
+            }),
+        };
+        let mut now = before.clone();
+        now.progress.run = now.progress.run.after(heard, Spent::default()).unwrap();
+        let told = RunStepBody::Told {
+            text: StepText::of("Name the files."),
+            pictures: WordPictures::default(),
+            wish,
+        };
+        let steps = own_steps(Some(&before), &now);
+        assert!(steps.iter().any(|step| step.body == told), "{steps:?}");
     }
 
     /// A review that decided `decision` and found as many things.
