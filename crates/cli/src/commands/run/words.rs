@@ -1,21 +1,27 @@
 //! What the member says to the agent of a run, asked of the server by the process at the run's work.
 //! That process waits on other programs most of the time, so a thread of its own does the asking.
 
+mod pictures;
+
+use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{Receiver, Sender, SyncSender, channel, sync_channel};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use rand::RngExt as _;
+use serde::Serialize;
 use tokio::sync::watch;
 
+use yw_client::api::NewRunWords;
 use yw_client::{Client, ClientError, ClientOptions};
 use yw_domain::item::SendingKey;
 use yw_domain::run::RunKey;
-use yw_domain::run::words::{RunWords, SaidToRun, WordPicture, WordPictures};
+use yw_domain::run::words::{PictureKeys, RunWords, SaidToRun, WordPicture};
 use yw_run::Run;
 use yw_run_local::{WordPictureFiles, Words};
 
+use self::pictures::ReadPictures;
 use super::binding::Binding;
 use super::journal::Journal;
 use super::word_pictures::{asked_to, bring};
@@ -27,21 +33,41 @@ const PATIENCE: Duration = Duration::from_secs(5);
 
 /// What the member wants of the words their run hears.
 pub(super) enum Telling<'a> {
-    /// Say these; `-` reads them from standard input.
-    Say(&'a str),
-    /// Say these in place of what waits.
-    Instead(&'a str),
+    /// Say something.
+    Say(ToSay<'a>),
     /// Take back what waits.
     TakeBack,
+}
+
+/// What a member says to their run.
+pub(super) struct ToSay<'a> {
+    /// The words; `-` reads them from standard input.
+    pub(super) words: &'a str,
+    /// The files of the pictures that go with them.
+    pub(super) pictures: &'a [PathBuf],
+    /// Whether they take the place of what waits, whose pictures stay unless there are some here.
+    pub(super) instead: bool,
+}
+
+/// What the run was told, as a program reads it.
+#[derive(Serialize)]
+struct Told<'a> {
+    run: &'a RunKey,
+    key: &'a SendingKey,
+    /// The pictures this sending named; absent when it named none, as those of the words it took the
+    /// place of may go with it.
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    pictures: &'a [WordPicture],
 }
 
 /// Does what `telling` asks for with what the agent of run `key` hears, on whichever machine of the
 /// member's it works.
 ///
 /// # Errors
-/// A [`Failure`] when there are no words or too many, when nothing waits that could be replaced or
-/// taken back, when an agent of a run asks, when the server cannot be reached, or when it refuses
-/// them: the run is over, waits for an answer or has not heard what was said before.
+/// A [`Failure`] when there are no words or too many, when a picture is none the server could take,
+/// when nothing waits that could be replaced or taken back, when an agent of a run asks, when the
+/// server cannot be reached, or when it refuses them: the run is over, waits for an answer or has not
+/// heard what was said before.
 pub(super) async fn tell(
     key: &RunKey,
     telling: &Telling<'_>,
@@ -53,53 +79,78 @@ pub(super) async fn tell(
             "This is an agent's work in a run. What a run is told comes from the person who runs it, so nothing was said.",
         ));
     }
-    let said = match telling {
-        Telling::Say(words) | Telling::Instead(words) => Some(said(words)?),
-        Telling::TakeBack => None,
-    };
+    match telling {
+        Telling::Say(to_say) => say(key, to_say, ctx).await,
+        Telling::TakeBack => take_back(key, ctx).await,
+    }
+}
+
+/// Says something to run `key`: its pictures go first, and do not stay when the words are not taken.
+async fn say(key: &RunKey, to_say: &ToSay<'_>, ctx: &Context) -> Result<(), Failure> {
+    let text = written(to_say.words)?;
+    let pictures = ReadPictures::from(to_say.pictures)?;
     let connection = ctx.connect().await?;
-    let client = &connection.client;
-    let waits = match telling {
-        Telling::Say(_) => None,
-        Telling::Instead(_) | Telling::TakeBack => {
-            let waits = client.words_waiting_for(key).await;
-            Some(waits.map_err(|error| connection.failed(error))?.ok_or_else(|| {
-                Failure::refused(
-                    "run_words_heard",
-                    format!("Nothing you said to run {key} waits any more: it has heard it, or you took it back."),
-                )
-            })?.key)
-        }
-    };
-    let (done, line) = if let Some(said) = said {
-        client
-            .say_to_run(key, &said, waits.as_ref())
-            .await
-            .map_err(|error| connection.failed(error))?;
-        (
-            serde_json::json!({ "run": key, "key": said.key }),
-            format!(
-                "Told. Run {key} hears it between two pieces of its work. When its pull request waits for you, have it go on: yw run resume {key}"
-            ),
-        )
+    let instead_of = if to_say.instead {
+        Some(waiting(&connection, key).await?)
     } else {
-        if let Some(waits) = &waits {
-            client
-                .take_back_from_run(key, waits)
-                .await
-                .map_err(|error| connection.failed(error))?;
-        }
-        (
-            serde_json::json!({ "run": key, "taken_back": waits }),
-            format!("Taken back. Run {key} does not hear it."),
-        )
+        None
     };
-    ctx.printer.show(&done, || line);
+    let said = NewRunWords {
+        key: SendingKey::from_bytes(rand::rng().random()),
+        text,
+        instead_of,
+        pictures: pictures.named(),
+    };
+    let sent = pictures.send(&connection, key).await?;
+    if let Err(error) = connection.client.say_to_run(key, &said).await {
+        let named = said.pictures.as_ref().map_or(&[][..], PictureKeys::all);
+        pictures::take_back(&connection, key, named).await;
+        return Err(connection.failed(error));
+    }
+    let told = Told {
+        run: key,
+        key: &said.key,
+        pictures: &sent,
+    };
+    ctx.printer.show(&told, || {
+        let with = match sent.len() {
+            0 => String::new(),
+            1 => ", with a picture".to_owned(),
+            count => format!(", with {count} pictures"),
+        };
+        format!(
+            "Told{with}. Run {key} hears it between two pieces of its work. When its pull request waits for you, have it go on: yw run resume {key}"
+        )
+    });
     Ok(())
 }
 
-/// `words` as they are sent, under a key of their own.
-fn said(words: &str) -> Result<SaidToRun, Failure> {
+/// Takes back what waits for run `key`.
+async fn take_back(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
+    let connection = ctx.connect().await?;
+    let waits = waiting(&connection, key).await?;
+    let taken_back = connection.client.take_back_from_run(key, &waits).await;
+    taken_back.map_err(|error| connection.failed(error))?;
+    let done = serde_json::json!({ "run": key, "taken_back": waits });
+    ctx.printer
+        .show(&done, || format!("Taken back. Run {key} does not hear it."));
+    Ok(())
+}
+
+/// The key of what waits for run `key`.
+async fn waiting(connection: &Connection, key: &RunKey) -> Result<SendingKey, Failure> {
+    let waits = connection.client.words_waiting_for(key).await;
+    let waits = waits.map_err(|error| connection.failed(error))?;
+    waits.map(|said| said.key).ok_or_else(|| {
+        Failure::refused(
+            "run_words_heard",
+            format!("Nothing you said to run {key} waits any more: it has heard it, or you took it back."),
+        )
+    })
+}
+
+/// `words` as they are said.
+fn written(words: &str) -> Result<RunWords, Failure> {
     let read;
     let words = if words == "-" {
         read = std::io::read_to_string(std::io::stdin().lock()).map_err(|_| {
@@ -112,13 +163,7 @@ fn said(words: &str) -> Result<SaidToRun, Failure> {
     } else {
         words
     };
-    let text = RunWords::parse(words)
-        .map_err(|error| Failure::config("invalid_words", format!("{error}.")))?;
-    Ok(SaidToRun {
-        key: SendingKey::from_bytes(rand::rng().random()),
-        text,
-        pictures: WordPictures::default(),
-    })
+    RunWords::parse(words).map_err(|error| Failure::config("invalid_words", format!("{error}.")))
 }
 
 /// What waits for `run` and it does not know, left for its member to change until the run takes it. Its
@@ -406,3 +451,6 @@ async fn within<T>(
         Err(_) => Err(None),
     }
 }
+
+#[cfg(test)]
+mod tests;

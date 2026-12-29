@@ -57,6 +57,24 @@ fn say(page: &Browser, key: &str, said: &Value) {
         .unwrap();
 }
 
+/// Another picture than [`SHOT`].
+const OTHER: &[u8] = b"\x89PNG\r\n\x1a\n\xff\x01";
+
+/// Puts a picture that holds `content` on the member's machine, and answers where.
+fn picture_file(lab: &Lab, name: &str, content: &[u8]) -> String {
+    let path = lab.root.path().join(name);
+    fs::write(&path, content).unwrap();
+    path.to_str().unwrap().to_owned()
+}
+
+/// What `yw run tell` with these arguments did, as it tells a program.
+#[track_caller]
+fn told(lab: &Lab, args: &[&str]) -> Value {
+    let told = lab.yw(&[&["run", "tell", "--json"], args].concat());
+    assert!(told.status.success(), "{}", text(&told.stderr));
+    serde_json::from_slice(&told.stdout).unwrap()
+}
+
 /// What the agent at its `call`-th `piece` of work, `implement` or `review`, saw of `picture`.
 fn seen(lab: &Lab, piece: &str, call: u32, picture: &str) -> Vec<u8> {
     fs::read(lab.bin.join(format!("{piece}-saw-{call}-{picture}.png"))).unwrap()
@@ -297,4 +315,93 @@ fn a_run_ends_without_waiting_for_a_picture_that_is_on_its_way() {
     drop(arrives);
     assert!(!copies(&lab, &key).exists());
     assert_eq!(lab.server.requests_to(&take(&key)), 0, "they wait on");
+}
+
+#[test]
+fn a_picture_told_from_the_terminal_is_what_the_agent_sees_and_stays_until_others_replace_it() {
+    let lab = watched("", "");
+    let item = lab.item(107, "Skip refunds of zero");
+    let run = Lab::key(&lab.yw(&["run", &item]));
+    let shot = picture_file(&lab, "cart total.png", SHOT);
+    let other = picture_file(&lab, "other.png", OTHER);
+    let key = |picture: &Value| picture["key"].as_str().unwrap().to_owned();
+
+    let first = told(&lab, &[&run, "Put it there.", "--picture", &shot]);
+    let sent = first["pictures"][0].clone();
+    let size = SHOT.len();
+    let shown = json!({"key": sent["key"], "name": "cart total.png", "kind": "png", "size": size});
+    assert_eq!(first["pictures"], json!([shown]), "{first}");
+    let instead = told(&lab, &[&run, "Put the total there.", "--instead"]);
+    assert!(instead.get("pictures").is_none(), "{instead}");
+    resume(&lab, &run);
+    let heard = prompt(&lab, 2);
+    assert!(heard.contains("Put the total there."), "{heard}");
+    assert_eq!(seen(&lab, "implement", 2, &key(&sent)), SHOT);
+
+    let before = told(&lab, &[&run, "And here.", "--picture", &shot]);
+    let instead = [
+        "run",
+        "tell",
+        &run,
+        "And there.",
+        "--instead",
+        "--picture",
+        &other,
+        "--picture",
+        &shot,
+    ];
+    let said = text(&lab.yw(&instead).stdout);
+    assert!(said.starts_with("Told, with 2 pictures. Run "), "{said}");
+    resume(&lab, &run);
+    let heard = prompt(&lab, 3);
+    assert!(!heard.contains(&key(&before["pictures"][0])), "{heard}");
+    let saw = heard
+        .lines()
+        .filter_map(|line| line.split_once("/word-pictures/")?.1.split_once(".png: "))
+        .map(|(picture, name)| (seen(&lab, "implement", 3, picture), name));
+    assert_eq!(
+        saw.collect::<Vec<_>>(),
+        [
+            (OTHER.to_vec(), "other.png"),
+            (SHOT.to_vec(), "cart total.png")
+        ],
+        "{heard}"
+    );
+}
+
+#[test]
+fn pictures_of_words_that_are_not_taken_do_not_stay_with_the_run() {
+    let lab = watched("", "");
+    fs::write(lab.bin.join("ask-implement"), "").unwrap();
+    let item = lab.item(108, "Skip refunds of zero");
+    let run = Lab::key(&lab.yw(&["run", &item]));
+    let page = page(&lab);
+    // Room for one more picture is left.
+    for n in 1..WordPictures::MOST_OF_RUN {
+        send(&page, &run, &format!("p-{n}"), "cart.png");
+    }
+    let shot = picture_file(&lab, "cart.png", SHOT);
+    let other = picture_file(&lab, "other.png", OTHER);
+    let refused = |pictures: &[&str], code: &str| {
+        let args = [&["run", "tell", "--json", &run, "Put it there."], pictures].concat();
+        let refused = lab.yw(&args);
+        assert!(!refused.status.success(), "{}", text(&refused.stdout));
+        let why: Value = serde_json::from_slice(&refused.stdout)
+            .unwrap_or_else(|_| panic!("{}", text(&refused.stderr)));
+        assert_eq!(why["error"]["code"], code, "{why}");
+        why["error"]["message"].as_str().unwrap().to_owned()
+    };
+    // The run's own process asked for words before.
+    let before = lab.server.requests_to(&words(&run));
+    let why = refused(
+        &["--picture", &shot, "--picture", &other],
+        "too_many_pictures",
+    );
+    assert!(why.starts_with(&format!("{other}: ")), "{why}");
+    let after = lab.server.requests_to(&words(&run));
+    assert_eq!(after, before, "nothing was said");
+
+    // The run takes a picture each time, so the one before it is gone.
+    refused(&["--picture", &shot], "run_asks");
+    refused(&["--picture", &other], "run_asks");
 }

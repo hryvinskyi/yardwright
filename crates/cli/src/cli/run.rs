@@ -158,7 +158,7 @@ pub enum RunAction {
         answer: String,
     },
     /// Tell a run's agent something while it works. It hears it between two pieces of its work, on
-    /// whichever of your machines that is.
+    /// whichever of your machines that is, and sees the pictures you add.
     Tell {
         /// The run's key.
         #[arg(value_parser = RunKey::parse)]
@@ -166,11 +166,16 @@ pub enum RunAction {
         /// What to tell it; `-` reads it from standard input.
         #[arg(required_unless_present = "take_back")]
         words: Option<String>,
-        /// Say it in place of what you said before and the run has not heard.
+        /// Say it in place of what you said before and the run has not heard; the pictures of that stay
+        /// unless you name others with `--picture`.
         #[arg(long)]
         instead: bool,
+        /// Show the agent this picture with your words (PNG, JPEG, GIF or WebP, at most 10 MB); give it
+        /// again for each picture, up to 10.
+        #[arg(long = "picture", value_name = "FILE")]
+        pictures: Vec<PathBuf>,
         /// Take back what you said before and the run has not heard.
-        #[arg(long, conflicts_with_all = ["words", "instead"])]
+        #[arg(long, conflicts_with_all = ["words", "instead", "pictures"])]
         take_back: bool,
     },
 }

@@ -2,21 +2,25 @@
 
 use serde_json::json;
 
-use yw_client::api::NewItem;
-use yw_domain::item::SendingKey;
+use yw_client::Client;
+use yw_client::api::{NewItem, NewRunWords};
+use yw_domain::item::{FileKind, SendingKey};
+use yw_domain::run::words::{PictureKeys, WordPicture};
 use yw_domain::run::{RunItem, RunItems, RunKey, RunReport, RunStanding, RunState};
 
 use crate::support::{World, run};
 
 const SHOT: &[u8] = b"\x89PNG\r\n\x1a\n\xff\0";
 
-#[test]
-fn a_run_is_given_words_with_their_pictures_and_what_each_picture_holds_until_it_is_gone() {
-    let world = World::new();
-    let bob = world.client(&world.bob);
+fn key(text: &str) -> SendingKey {
+    SendingKey::parse(text).unwrap()
+}
+
+/// A run of this member's whose agent is at its work.
+fn reported(member: &Client) -> RunKey {
     let new = NewItem::new(None, "Round the bill".parse().unwrap());
-    let item = run(bob.create_item(&new)).unwrap().item.id;
-    let key = RunKey::parse("r-0123456789ab").unwrap();
+    let item = run(member.create_item(&new)).unwrap().item.id;
+    let run_key = RunKey::parse("r-0123456789ab").unwrap();
     let report = RunReport {
         seq: 1,
         standing: RunStanding {
@@ -36,7 +40,26 @@ fn a_run_is_given_words_with_their_pictures_and_what_each_picture_holds_until_it
         story: None,
         pipeline: None,
     };
-    run(bob.report_run(&key, &report)).unwrap();
+    run(member.report_run(&run_key, &report)).unwrap();
+    run_key
+}
+
+/// What is said under `sending`, and which pictures go with it when any are named.
+fn words(sending: &str, instead_of: Option<&str>, pictures: Option<&[&str]>) -> NewRunWords {
+    let named = |keys: &[&str]| PictureKeys::new(keys.iter().map(|text| key(text)).collect());
+    NewRunWords {
+        key: key(sending),
+        text: "Put it there.".parse().unwrap(),
+        instead_of: instead_of.map(key),
+        pictures: pictures.map(|keys| named(keys).unwrap()),
+    }
+}
+
+#[test]
+fn a_run_is_given_words_with_their_pictures_and_what_each_picture_holds_until_it_is_gone() {
+    let world = World::new();
+    let bob = world.client(&world.bob);
+    let key = reported(&bob);
     let page = world.server.browser(&world.bob).unwrap();
     let words = format!("/ui/api/runs/{key}/words");
     page.put_file(&format!("{words}/pictures/p-1?name=cart.png"), SHOT)
@@ -59,4 +82,63 @@ fn a_run_is_given_words_with_their_pictures_and_what_each_picture_holds_until_it
     gone.key = SendingKey::parse("p-2").unwrap();
     let refused = run(bob.run_word_picture(&key, &gone)).unwrap_err();
     assert_eq!(refused.code(), "not_found");
+}
+
+#[test]
+fn a_picture_goes_ahead_under_its_name_and_comes_back_only_while_no_words_name_it() {
+    let world = World::new();
+    let bob = world.client(&world.bob);
+    let of_run = reported(&bob);
+    let name = "cart total.png".parse().unwrap();
+    let send = |picture: &str| {
+        let picture = key(picture);
+        run(bob.send_word_picture(&of_run, &picture, &name, SHOT.to_vec()))
+    };
+    let sent = send("p-1").unwrap();
+    let picture = WordPicture {
+        key: key("p-1"),
+        name: name.clone(),
+        kind: FileKind::Png,
+        size: SHOT.len().try_into().unwrap(),
+    };
+    assert_eq!(sent, picture);
+    assert_eq!(run(bob.run_word_picture(&of_run, &sent)).unwrap(), SHOT);
+
+    assert!(run(bob.take_back_word_picture(&of_run, &sent.key)).unwrap());
+    let gone = run(bob.run_word_picture(&of_run, &sent)).unwrap_err();
+    assert_eq!(gone.code(), "not_found");
+
+    send("p-2").unwrap();
+    run(bob.say_to_run(&of_run, &words("w-1", None, Some(&["p-2"])))).unwrap();
+    assert!(!run(bob.take_back_word_picture(&of_run, &key("p-2"))).unwrap());
+
+    let route = format!("/v1/runs/{of_run}/words/pictures/p-3");
+    world.server.omit_route_once("PUT", &route);
+    assert_eq!(send("p-3").unwrap_err().code(), "server_too_old");
+}
+
+#[test]
+fn words_go_with_the_pictures_they_name_in_order_and_with_those_they_replace_when_they_name_none() {
+    let world = World::new();
+    let bob = world.client(&world.bob);
+    let of_run = reported(&bob);
+    let name = "cart.png".parse().unwrap();
+    for picture in ["p-1", "p-2", "p-3"] {
+        run(bob.send_word_picture(&of_run, &key(picture), &name, SHOT.to_vec())).unwrap();
+    }
+    for (said, wait) in [
+        (
+            words("w-1", None, Some(&["p-2", "p-1"])),
+            ["p-2", "p-1"].as_slice(),
+        ),
+        (words("w-2", Some("w-1"), None), &["p-2", "p-1"]),
+        (words("w-3", Some("w-2"), Some(&["p-3"])), &["p-3"]),
+    ] {
+        run(bob.say_to_run(&of_run, &said)).unwrap();
+        let waits = run(bob.words_waiting_for(&of_run)).unwrap().unwrap();
+        assert_eq!(waits.key, said.key);
+        let pictures = waits.pictures.all().iter();
+        let pictures: Vec<&str> = pictures.map(|picture| picture.key.as_str()).collect();
+        assert_eq!(pictures, wait, "{}", said.key);
+    }
 }

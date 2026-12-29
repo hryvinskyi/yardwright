@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use clap::CommandFactory;
 
 use yw_domain::ids::ThreadId;
@@ -36,6 +38,25 @@ fn a_check_takes_paths_or_a_range_but_not_both() {
     assert!(Cli::try_parse_from(["yw", "check"]).is_err());
     assert!(Cli::try_parse_from(["yw", "check", "a.rs", "--git-range", "a..b"]).is_err());
     assert!(Cli::try_parse_from(["yw", "check", "a.rs", "--author", "me"]).is_err());
+}
+
+#[test]
+fn a_run_is_told_words_with_any_number_of_pictures_and_takes_back_none() {
+    let tell = |rest: &[&str]| {
+        let line = ["yw", "run", "tell", "r-0123456789ab"];
+        Cli::try_parse_from(line.iter().chain(rest).copied())
+    };
+    let told = tell(&["Put it there.", "--picture", "a.png", "--picture", "b.png"]).unwrap();
+    let Invocation::Service(Command::Run(args)) = told.command else {
+        panic!("no run is named");
+    };
+    let Some(RunAction::Tell { pictures, .. }) = args.action else {
+        panic!("nothing is told");
+    };
+    assert_eq!(pictures, [PathBuf::from("a.png"), PathBuf::from("b.png")]);
+    assert!(tell(&["--take-back"]).is_ok());
+    assert!(tell(&["--take-back", "--picture", "a.png"]).is_err());
+    assert!(tell(&["--picture", "a.png"]).is_err(), "it says nothing");
 }
 
 #[test]

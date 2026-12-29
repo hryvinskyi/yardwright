@@ -63,7 +63,7 @@ use crate::failure::Failure;
 /// The [`Failure`] that stopped it.
 #[cfg(unix)]
 pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
-    use self::words::Telling;
+    use self::words::{Telling, ToSay};
     use crate::cli::RunAction;
     match args.action {
         Some(RunAction::Preflight) => {
@@ -145,12 +145,16 @@ pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
             run,
             words,
             instead,
+            pictures,
             take_back: _,
         }) => {
             let telling = match &words {
                 None => Telling::TakeBack,
-                Some(words) if instead => Telling::Instead(words),
-                Some(words) => Telling::Say(words),
+                Some(words) => Telling::Say(ToSay {
+                    words,
+                    pictures: &pictures,
+                    instead,
+                }),
             };
             words::tell(&run, &telling, ctx).await
         }
