@@ -15,10 +15,15 @@ const CARETS = [
   ['@हिन्दी|', { at: 0, typed: 'हिन्दी' }],
   ['«@bu|»', { at: 1, typed: 'bu' }],
   ['@a @bu|', { at: 3, typed: 'bu' }],
-  ['alice@example|', null],
+  ['alice@example.com|', null],
   ['@bu|g', null],
   ['@bu g|', null],
-  ['@bu.|', null],
+  ['@bu.|', { at: 0, typed: 'bu.' }],
+  ['@crates/app|', { at: 0, typed: 'crates/app' }],
+  ['@asks.rs|', { at: 0, typed: 'asks.rs' }],
+  ['Ask @bu|.', { at: 4, typed: 'bu' }],
+  ['@crates|/app', null],
+  ['@asks|.rs', null],
   ['|@bu', null],
   ['bu|', null],
 ];
@@ -92,6 +97,14 @@ test('the list has four keys of its own, goes round, and leaves every other one 
   assert.equal(act('Tab', { shiftKey: true }), null);
   assert.equal(act('ArrowDown', { altKey: true }), null);
   assert.equal(act('Enter', { isComposing: true }), null);
+});
+
+test('while there is nothing to take, a key only puts the line away', () => {
+  const act = (/** @type {string} */ key) => keyAct({ ...PLAIN, key }, 0, 0);
+  assert.deepEqual(act('Escape'), { kind: 'put-away' });
+  for (const key of ['Enter', 'Tab', 'ArrowDown', 'ArrowUp']) {
+    assert.equal(act(key), null, key);
+  }
 });
 
 test('the list stands under the field, above it where there is more room, and over it where there is none', () => {

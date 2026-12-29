@@ -3,7 +3,7 @@
  * What a run took of what it may take, parsed, and the words for it: for the member who runs it alone.
  */
 
-import { lengthText } from './amount-text.js';
+import { compactText, lengthText } from './amount-text.js';
 import { count, flag, nullable, record } from './shape.js';
 
 /**
@@ -46,8 +46,6 @@ const MICROS = 1_000_000;
 /** Less than this in millionths of a dollar shows no cent. */
 const CENT = 10_000;
 
-const COMPACT = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
-
 /** @param {number} micros @returns {string} */
 const dollars = (micros) => `$${(micros / MICROS).toFixed(micros > 0 && micros < CENT ? 4 : 2)}`;
 
@@ -76,6 +74,6 @@ function measureWords({ taken, partial, limit }, write) {
 export const spendingWords = (spent) => [
   { name: 'Worked', words: measureWords(spent.time, time) },
   { name: 'Cost', words: measureWords(spent.cost, dollars) },
-  { name: 'Tokens', words: measureWords(spent.tokens, (tokens) => COMPACT.format(tokens)) },
+  { name: 'Tokens', words: measureWords(spent.tokens, compactText) },
   { name: 'Fix rounds', words: measureWords(spent.fixes, String) },
 ];

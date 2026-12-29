@@ -2,8 +2,8 @@
 
 use yw_run::{RunKey, State};
 
+use super::super::agent_copies;
 use super::super::agents::programs;
-use super::super::item_files;
 use super::super::journal::Journal;
 use super::super::order::Carrying;
 use super::super::settings::usable_file;
@@ -52,7 +52,7 @@ pub async fn resume(
     let journal = Journal::of(connection.state.runs(), key, principal(ctx));
     let _driving = lock_run(&connection, &journal, key).await?;
     let mut record = read(&journal, key)?;
-    item_files::clear(&journal, &record);
+    agent_copies::clear(&journal, &record);
     require_recorded_worktree(&record)?;
     if aim == Aim::BringInBase
         && (record.publication.is_none()
@@ -94,6 +94,8 @@ pub async fn resume(
                 Some(failure)
             }
         };
+        // Pictures were copied to see whether the run can work on what was said.
+        agent_copies::clear(&journal, &record);
         let tree_remains = if pooled(&record) {
             record.lease.is_some()
         } else {

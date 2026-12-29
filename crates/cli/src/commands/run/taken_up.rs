@@ -44,7 +44,8 @@ const TIME: Duration = Duration::from_secs(600);
 /// meanwhile.
 ///
 /// # Errors
-/// A [`Failure`] when the server does not say whether anything was said, or the run cannot work on:
+/// A [`Failure`] when the server does not say whether anything was said, when a picture that goes with
+/// it cannot be copied here, or when the run cannot work on:
 /// a limit is spent, its settings or its claim changed, its agent lacks a variable, somebody else pushed
 /// to its branch, or its branch cannot be brought back. What was said waits on.
 pub(super) async fn take_up(
@@ -61,10 +62,11 @@ pub(super) async fn take_up(
         return Ok(None);
     };
     let key = record.progress.run.key().clone();
-    if aim == Aim::GoOn
-        && record.progress.run.told().is_empty()
-        && look(connection, &record.progress.run).await?.is_none()
-    {
+    // What waits is taken with any work there is, so it is looked at whatever the aim.
+    let waits = look(connection, journal, &record.progress.run, stop).await?;
+    let is_work =
+        aim == Aim::BringInBase || waits.is_some() || !record.progress.run.told().is_empty();
+    if !is_work || stop.load(Ordering::Relaxed) {
         return Ok(None);
     }
     let deadline = Instant::now() + TIME;
@@ -145,7 +147,15 @@ pub(super) async fn take_up(
                 if aim == Aim::BringInBase && !has_base(brings.as_ref()) {
                     println!("The branch of run {key} holds its base as it is now.");
                 }
-                work_for(connection, &record.progress.run, place, brings).await
+                work_for(
+                    connection,
+                    journal,
+                    &record.progress.run,
+                    place,
+                    brings,
+                    stop,
+                )
+                .await
             }
             Err(error) => Err(not_brought_back(error)),
         },
@@ -222,11 +232,17 @@ fn coming(
 /// the branch before; none when there is nothing to do.
 async fn work_for(
     connection: &Connection,
+    journal: &Journal,
     run: &Run,
     place: yw_run::Workplace,
     brings: Option<Bringing>,
+    stop: &AtomicBool,
 ) -> Result<Option<TakenUp>, Failure> {
-    let said = take(connection, run).await?;
+    let said = take(connection, journal, run, stop).await?;
+    // Stopped, it may lack a picture of what was said, which waits on.
+    if stop.load(Ordering::Relaxed) {
+        return Ok(None);
+    }
     let is_work = said.is_some() || !run.told().is_empty() || has_base(brings.as_ref());
     Ok(is_work.then_some(TakenUp {
         place,

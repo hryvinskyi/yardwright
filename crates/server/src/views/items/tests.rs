@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 
 use time::macros::datetime;
 
+use yw_domain::area::QualifiedArea;
 use yw_domain::handle::Handle;
 use yw_domain::ids::{FileId, ItemId, NoteId};
 use yw_domain::item::{FileName, ItemStatus, Priority, Stage, Summary, Title};
@@ -129,6 +130,20 @@ fn an_item_answer_leaves_out_its_oldest_notes_and_only_as_many_as_it_must() {
 }
 
 #[test]
+fn a_long_summary_stays_whole_and_takes_no_room_from_the_notes() {
+    let mut brief = answer(notes(30, 1_000), Vec::new());
+    brief.fit(ITEM_ANSWER_LIMIT);
+    let mut long = answer(notes(30, 1_000), Vec::new());
+    let whole = Summary::parse(&format!("{}s", "\u{20000}\t".repeat(3_999))).unwrap();
+    long.context.summary = whole.clone();
+    long.fit(ITEM_ANSWER_LIMIT);
+
+    assert_eq!(long.context.summary, whole);
+    assert_eq!(long.context.notes.len(), brief.context.notes.len());
+    assert!(long.context.notes_left_out > 0, "the rest keeps its limit");
+}
+
+#[test]
 fn with_no_note_left_to_leave_out_the_oldest_evidence_goes_next() {
     let mut fitted = answer(notes(2, 1_000), evidence(12, 1_000));
     fitted.fit(ITEM_ANSWER_LIMIT);
@@ -217,7 +232,9 @@ fn the_labels_stay_whole_also_in_an_answer_that_is_too_long_with_them() {
     let names: Vec<String> = (10..30).map(|n| format!("{n}{}", long(38))).collect();
     let mut fitted = answer(Vec::new(), evidence(1, 100));
     fitted.item.title = Title::parse(&long(200)).unwrap();
-    fitted.context.summary = Summary::parse(&long(600)).unwrap();
+    fitted.item.areas_hint = (10..30)
+        .map(|n| QualifiedArea::parse(&format!("api:{n}{}", "a".repeat(62))).unwrap())
+        .collect();
     fitted.context.parent = related(1).pop().map(|parent| RelatedView {
         title: Title::parse(&long(200)).unwrap(),
         ..parent

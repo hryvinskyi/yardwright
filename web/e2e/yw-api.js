@@ -578,12 +578,12 @@ export async function askFromRun(baseUrl, token, item, run, text) {
 
 /** What the board asked of a machine, as the machine is told it. @typedef {{ id: number, kind: string, item?: number, areas?: string[], base?: string, profile?: string, pipeline?: string, run?: string }} Order */
 
-/** What a member asks of a run's machine while they look at the run. @typedef {{ id: number, run: string, want: string, part?: { number: number, place: 'end' | { before: number } | { after: number } } }} RunAsk */
+/** What a member asks of a run's machine while they look at the run. @typedef {{ id: number, run: string, want: string, sought?: string, part?: { number: number, place: 'end' | { before: number } | { after: number } } }} RunAsk */
 
 /**
- * What a member asks of how the runs of a checkout work: to be told, to have it changed, or something only the
- * machine can open.
- * @typedef {{ id: number, want: 'read' } | { id: number, want: 'change', key: string, seen: string, wanted: Record<string, any> } | { id: number, want: 'sealed', sealed: string }} SetupAsk
+ * What a member asks of a checkout: how its runs work, to have that changed, something only the machine can open,
+ * or the names of its files.
+ * @typedef {{ id: number, want: 'read' } | { id: number, want: 'change', key: string, seen: string, wanted: Record<string, any> } | { id: number, want: 'sealed', sealed: string } | { id: number, want: 'files', sought?: string }} SetupAsk
  */
 
 /**
@@ -593,7 +593,7 @@ export async function askFromRun(baseUrl, token, item, run, text) {
  * @param {string} token the member's token
  * @param {string} checkout
  * @param {Machine} machine
- * @param {{ room?: number, resting?: string[], repository?: string, lacks?: string[], agents?: Record<string, unknown>, pipelines?: Record<string, unknown>, shows_setup?: boolean, takes_commands?: boolean }} [over]
+ * @param {{ room?: number, resting?: string[], repository?: string, lacks?: string[], agents?: Record<string, unknown>, pipelines?: Record<string, unknown>, shows_setup?: boolean, takes_commands?: boolean, names_files?: boolean }} [over]
  * @returns {Promise<{ waiting: Order[], asks: RunAsk[], setupAsks: SetupAsk[] }>} what waits for that checkout, what
  *   is asked of the runs of that machine, and what of how its runs work
  */
@@ -688,7 +688,7 @@ export async function endOrder(baseUrl, token, order, checkout, refused = null) 
 
 /**
  * Where a run stands, as its machine reports it; what is left out reads as a first round at work.
- * @typedef {{ state: string, held_up?: boolean, round?: number, checks?: { passed: number, total: number }, pipeline?: { name: string, step: string, number: number, of: number }, reason?: string, machine?: Machine, spending?: Record<string, { taken: number, partial?: boolean, limit?: number }>, story?: RunStory }} RunStanding
+ * @typedef {{ state: string, held_up?: boolean, round?: number, checks?: { passed: number, total: number }, pipeline?: { name: string, step: string, number: number, of: number }, reason?: string, machine?: Machine, spending?: Record<string, { taken: number, partial?: boolean, limit?: number }>, sessions?: { current: number, list: readonly Record<string, unknown>[] }, story?: RunStory }} RunStanding
  */
 
 /**
@@ -796,9 +796,31 @@ export async function tellChanges(baseUrl, token, run, head, files, unnamed = 0)
  * @param {string} key the name of this sending
  * @param {string} text
  * @param {string} [insteadOf] the name under which what waits was sent, when this replaces it
+ * @param {readonly string[]} [pictures] the names of the pictures sent for it; left out, those of what it replaces go on
  */
-export async function sayToRun(baseUrl, token, run, key, text, insteadOf) {
-  await send(baseUrl, token, 'PUT', `/v1/runs/${run}/words`, { key, text, instead_of: insteadOf }, 200);
+export async function sayToRun(baseUrl, token, run, key, text, insteadOf, pictures) {
+  await send(baseUrl, token, 'PUT', `/v1/runs/${run}/words`, { key, text, instead_of: insteadOf, pictures }, 200);
+}
+
+/**
+ * Sends a picture for what is going to be said to a run.
+ * @param {string} baseUrl
+ * @param {string} token the bearer token of the member who runs it
+ * @param {string} run
+ * @param {string} key the name of this sending
+ * @param {string} name
+ * @param {Buffer} content
+ */
+export async function sendWordPicture(baseUrl, token, run, key, name, content) {
+  const response = await fetch(`${baseUrl}/v1/runs/${run}/words/pictures/${key}?${new URLSearchParams({ name })}`, {
+    method: 'PUT',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/octet-stream' },
+    body: new Uint8Array(content),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  if (response.status !== 201) {
+    throw new Error(`the picture ${name} was answered ${response.status}`);
+  }
 }
 
 /**
@@ -809,8 +831,20 @@ export async function sayToRun(baseUrl, token, run, key, text, insteadOf) {
  * @returns {Promise<{ key: string, text: string }>}
  */
 export async function takeWords(baseUrl, token, run) {
-  const body = await send(baseUrl, token, 'POST', `/v1/runs/${run}/words/take`, {}, 200);
+  const body = await send(baseUrl, token, 'POST', `/v1/runs/${run}/words/take?pictures=true`, {}, 200);
   return { key: textUnder(body, 'words', 'key'), text: textUnder(body, 'words', 'text') };
+}
+
+/**
+ * Asks for what a member said to their run as a yw does that takes no pictures.
+ * @param {string} baseUrl
+ * @param {string} token the bearer token of the member who runs it
+ * @param {string} run
+ * @returns {Promise<boolean>} whether it was given anything
+ */
+export async function oldYwComes(baseUrl, token, run) {
+  const body = await send(baseUrl, token, 'POST', `/v1/runs/${run}/words/take`, {}, 200);
+  return isRecord(body) && body.words !== null;
 }
 
 /**

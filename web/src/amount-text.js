@@ -1,5 +1,5 @@
 // @ts-check
-/** Amounts in words: how many there are of something, how long it took or goes on, and how large a text is. */
+/** Amounts in words: how many there are of something, exactly or roughly, how long it took or goes on, and how large a text is. */
 
 /**
  * `one` thing, or `n` of `many`.
@@ -9,6 +9,11 @@
  * @returns {string}
  */
 export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+const COMPACT = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
+
+/** Roughly how many: `812`, `200K`, `1.2M`. @param {number} n @returns {string} */
+export const compactText = (n) => COMPACT.format(n);
 
 const SECOND = 1000;
 const MINUTE = 60;

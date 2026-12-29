@@ -40,6 +40,9 @@ pub struct EditItemInput {
     pub work_type: Option<FieldEdit<String>>,
     /// The summary; an empty one takes the summary away.
     pub summary: Option<Summary>,
+    /// The summary the edit was made from, empty for none: an item that has another by now keeps
+    /// every field as it is.
+    pub only_from_summary: Option<Summary>,
     /// The item it is part of.
     pub parent: Option<FieldEdit<ItemId>>,
     /// The item it must be part of for `parent` to change: one that is part of another by now, or of
@@ -63,6 +66,7 @@ impl EditItemInput {
             environment: None,
             work_type: None,
             summary: None,
+            only_from_summary: None,
             parent: None,
             only_from_parent: None,
             labelling: Labelling::default(),
@@ -81,6 +85,7 @@ impl EditItemInput {
             environment: listed(self.environment, lists)?,
             work_type: listed(self.work_type, lists)?,
             summary: self.summary,
+            only_from_summary: self.only_from_summary,
             areas_hint: None,
             parent: self.parent,
             labels: None,
@@ -143,7 +148,8 @@ impl EditItem {
     ///
     /// # Errors
     /// [`AppError::Forbidden`] for an integration; [`AppError::Item`] for a name the project's list
-    /// does not hold; [`AppError::NotFound`] for an unknown item, the one it is to be part of
+    /// does not hold, and for an item whose summary is no longer the one the edit was made from;
+    /// [`AppError::NotFound`] for an unknown item, the one it is to be part of
     /// included; [`AppError::Parent`] when it may not be part of that one; [`AppError::Label`] for a
     /// label to put on it that the project does not have, and for labels that do not go together;
     /// [`AppError::Store`] when the store fails.
@@ -170,7 +176,7 @@ impl EditItem {
             may_be_part(&work.subtasks(actor.project).await?, id, parent)?;
         }
         changes.labels = Some(labelled(&mut work, Some(&item.state().labels), &labelling).await?);
-        let events = item.edit(changes, actor.member, reason, now);
+        let events = item.edit(changes, actor.member, reason)?;
         let changes = events
             .iter()
             .find_map(|event| match event {

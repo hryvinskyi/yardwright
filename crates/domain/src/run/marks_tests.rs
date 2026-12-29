@@ -1,9 +1,11 @@
 //! What its member keeps of a run, against where the run stands.
 
-use super::marks::{MarksChange, RunMarks, RunName, RunNotOver, RunNote};
+use super::agents::{AgentProgramName, RunAgent};
+use super::marks::{MarksChange, MarksRefused, RunMarks, RunName, RunNote, SessionNaming};
+use super::sessions::{RunSession, SessionNumber};
 use super::turn::{RunStands, RunTurn};
 use super::*;
-use crate::testing::{ALICE, at};
+use crate::testing::{ALICE, at, on_the_wire};
 
 fn standing(state: RunState, held_up: bool, round: u32) -> RunStanding {
     RunStanding {
@@ -38,6 +40,7 @@ fn after_reasons(
             spending: None,
             story: None,
             pipeline: None,
+            sessions: None,
         };
         let run = RunKey::parse("r-1").unwrap();
         kept = Some(KeptRun::reported(kept.as_ref(), run, ALICE, told, at(0)));
@@ -47,6 +50,46 @@ fn after_reasons(
 
 const fn turn(stands: RunStands, seq: u64) -> RunTurn {
     RunTurn { stands, seq }
+}
+
+/// The sessions of a run that had two.
+fn two_sessions() -> RunSessions {
+    let session = |number| RunSession {
+        number: SessionNumber::new(number).unwrap(),
+        agents: None,
+        agent: RunAgent {
+            program: AgentProgramName::parse("some-agent").unwrap(),
+            model: None,
+            effort: None,
+        },
+        began_at: at(0),
+        context: None,
+        shortened: 0,
+    };
+    RunSessions::new(SessionNumber::FIRST, vec![session(1), session(2)]).unwrap()
+}
+
+/// The change that calls the session `number` by this name, or by none.
+fn naming(number: u32, name: Option<&str>) -> MarksChange {
+    MarksChange {
+        session_name: Some(SessionNaming {
+            number: SessionNumber::new(number).unwrap(),
+            name: name.map(|name| RunName::parse(name).unwrap()),
+        }),
+        ..MarksChange::default()
+    }
+}
+
+/// The marks of a member who called the second session of their run so.
+fn second_called(name: &str) -> RunMarks {
+    let sessions = two_sessions();
+    RunMarks::default()
+        .changed(
+            naming(2, Some(name)),
+            turn(RunStands::Works, 0),
+            Some(&sessions),
+        )
+        .unwrap()
 }
 
 #[test]
@@ -148,12 +191,12 @@ fn a_run_that_is_over_is_put_away_until_it_goes_on() {
         ..MarksChange::default()
     };
     for goes_on in [Waits, Works] {
-        let refused = RunMarks::default().changed(put_away.clone(), turn(goes_on, 4));
-        assert_eq!(refused, Err(RunNotOver), "{goes_on:?}");
+        let refused = RunMarks::default().changed(put_away.clone(), turn(goes_on, 4), None);
+        assert_eq!(refused, Err(MarksRefused::NotOver), "{goes_on:?}");
     }
     for seq in [0, 4] {
         let marks = RunMarks::default()
-            .changed(put_away.clone(), turn(Over, seq))
+            .changed(put_away.clone(), turn(Over, seq), None)
             .unwrap();
         assert!(marks.is_archived(turn(Over, seq)));
         assert!(!marks.is_new(turn(Over, seq)), "{seq}");
@@ -163,30 +206,33 @@ fn a_run_that_is_over_is_put_away_until_it_goes_on() {
             archived: Some(false),
             ..MarksChange::default()
         };
-        let marks = marks.changed(brought_back, turn(Over, seq)).unwrap();
+        let marks = marks.changed(brought_back, turn(Over, seq), None).unwrap();
         assert!(!marks.is_archived(turn(Over, seq)));
     }
 }
 
 #[test]
 fn a_change_of_one_mark_leaves_the_others() {
-    let name = RunName::parse("Small fix").unwrap();
     let marks = RunMarks {
-        name: Some(name.clone()),
+        name: Some(RunName::parse("Small fix").unwrap()),
+        session_names: second_called("Another try").session_names,
         note: Some(RunNote::parse("ask bob").unwrap()),
         pinned: true,
         archived_seq: Some(2),
         seen_seq: 2,
     };
     let over = turn(RunStands::Over, 2);
-    let same = marks.clone().changed(MarksChange::default(), over).unwrap();
+    let same = marks
+        .clone()
+        .changed(MarksChange::default(), over, None)
+        .unwrap();
     assert_eq!(same, marks);
     let change = MarksChange {
         note: Some(None),
         pinned: Some(false),
         ..MarksChange::default()
     };
-    let changed = marks.clone().changed(change, over).unwrap();
+    let changed = marks.clone().changed(change, over, None).unwrap();
     let left = RunMarks {
         note: None,
         pinned: false,
@@ -209,4 +255,52 @@ fn a_name_is_one_line_that_shows_whole() {
         let name = RunName::parse(text).ok();
         assert_eq!(name.as_ref().map(RunName::as_str), kept, "{text:?}");
     }
+}
+
+#[test]
+fn a_session_the_run_names_has_the_name_its_member_gives_it_until_they_take_it_back() {
+    let sessions = two_sessions();
+    let works = turn(RunStands::Works, 0);
+    let named = second_called("Another try");
+    assert_eq!(
+        on_the_wire(&named.session_names),
+        serde_json::json!({ "2": "Another try" })
+    );
+    let first_too = named
+        .clone()
+        .changed(naming(1, Some("First try")), works, Some(&sessions))
+        .unwrap();
+    assert_eq!(
+        on_the_wire(&first_too.session_names),
+        serde_json::json!({ "1": "First try", "2": "Another try" })
+    );
+
+    for known in [Some(&sessions), None] {
+        let marks = named.clone();
+        let bare = marks.changed(naming(2, None), works, known).unwrap();
+        assert_eq!(bare, RunMarks::default());
+        let again = bare.changed(naming(2, None), works, known);
+        assert_eq!(again, Ok(RunMarks::default()), "there is none any more");
+    }
+
+    for (number, known) in [(3, Some(&sessions)), (1, None)] {
+        let refused = named
+            .clone()
+            .changed(naming(number, Some("Lost")), works, known);
+        assert_eq!(refused, Err(MarksRefused::UnknownSession), "{number}");
+    }
+}
+
+#[test]
+fn another_member_reads_the_name_of_a_run_and_not_those_of_its_sessions() {
+    let name = RunName::parse("Small fix").ok();
+    let marks = RunMarks {
+        name: name.clone(),
+        ..second_called("Another try")
+    };
+    let read = RunMarks {
+        name,
+        ..RunMarks::default()
+    };
+    assert_eq!(marks.as_read_by_others(), read);
 }

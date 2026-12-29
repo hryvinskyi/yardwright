@@ -28,7 +28,8 @@ use yw_domain::handle::Handle;
 use yw_domain::hot_rule::{HotRuleKind, Note, Recipe};
 use yw_domain::ids::{EventId, GrantId, ItemId, MemberId, MessageId, SessionId, ThreadId};
 use yw_domain::item::{
-    ExternalRef, ItemRepository, ItemState, ItemStatus, Priority, SourceId, SourceStatus, Title,
+    ExternalRef, FieldChange, ItemRepository, ItemState, ItemStatus, Priority, SourceId,
+    SourceStatus, Title,
 };
 use yw_domain::member::{DisplayName, ExternalLogin, Role};
 use yw_domain::message::{Body, Importance, Recipients, SessionLabel, Subject};
@@ -1154,7 +1155,8 @@ impl NoSessionAtWorkView {
     }
 }
 
-/// An event of the log: its id, time, kind and payload, the handles of the members the payload
+/// An event of the log: its id, time, kind and payload, in which a changed summary is given by the
+/// start of each text, the handles of the members the payload
 /// names, and for a follower who may read it the message a `message_posted` event announces.
 #[derive(Debug, Serialize)]
 pub struct EventView {
@@ -1176,10 +1178,15 @@ pub struct EventView {
 impl EventView {
     /// The view of an event of the log.
     pub fn of(named: NamedEvent) -> Self {
+        let mut kind = named.event.kind;
+        if let EventKind::ItemChanged(changed) = &mut kind {
+            let changes = std::mem::take(&mut changed.changes);
+            changed.changes = changes.into_iter().map(FieldChange::shown).collect();
+        }
         Self {
             id: named.event.id,
             at: named.event.at,
-            kind: named.event.kind,
+            kind,
             members: named.members,
             message: None,
         }

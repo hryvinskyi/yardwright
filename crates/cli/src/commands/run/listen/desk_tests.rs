@@ -2,8 +2,10 @@ use std::fs::{self, File};
 use std::os::unix::fs::symlink;
 use std::path::Path;
 
-use yw_client::api::RunOrderWork;
+use yw_client::api::{GivenRunAsk, RunOrderWork};
 use yw_client::private_file::Principal;
+use yw_domain::ids::RunAskId;
+use yw_domain::run::ask::RunWant;
 use yw_domain::run::order::ItemDigest;
 use yw_domain::session::CheckoutToken;
 use yw_domain::worktree::settings::PoolAnswer;
@@ -202,4 +204,24 @@ fn what_is_printed_of_the_worktrees_of_two_checkouts_is_kept_apart() {
     }
     let kept = fs::read_dir(state.path().join("run-orders")).unwrap();
     assert_eq!(kept.count(), 2);
+}
+
+/// Whoever asked waits for an answer, and is asked for again until there is one.
+#[tokio::test]
+async fn files_that_cannot_be_listed_are_told_as_a_list_without_a_name_that_is_not_whole() {
+    let state = tempfile::tempdir().unwrap();
+    let mut desk = desk(state.path());
+    let unlisted = serde_json::json!({"names": [], "whole": false});
+    let here = desk.files_here(None).await;
+    assert_eq!(serde_json::to_value(here).unwrap(), unlisted);
+
+    let ask = GivenRunAsk {
+        id: RunAskId(3),
+        run: RunKey::parse("r-00000000000b").unwrap(),
+        want: RunWant::Files { sought: None },
+    };
+    let here = desk.look();
+    let (answer, _) = desk.answer(&ask, &here).await.unwrap();
+    let answer = serde_json::to_value(answer).unwrap();
+    assert_eq!(answer, serde_json::json!({"files": unlisted}));
 }

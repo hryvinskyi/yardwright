@@ -46,6 +46,7 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  * @property {boolean} showsSetup whether it can be asked how its runs work, and to have them work otherwise
  * @property {boolean} takesCommands whether whoever has the code of its terminal reads and changes the
  *   commands of its runs
+ * @property {boolean} namesFiles whether it can be asked for the names of its files
  */
 
 /**
@@ -148,6 +149,7 @@ const machine = (value, path) => {
     pipelines: list(pipeline)(raw.pipelines, `${path}.pipelines`),
     showsSetup: flag(raw.shows_setup, `${path}.shows_setup`),
     takesCommands: flag(raw.takes_commands, `${path}.takes_commands`),
+    namesFiles: flag(raw.names_files, `${path}.names_files`),
   };
 };
 
@@ -200,6 +202,15 @@ export function tending({ machines }, { run, machine: works }) {
   }
   return there.some(({ resting }) => resting.includes(run)) ? 'resting' : 'carried';
 }
+
+/**
+ * Whether the commands of a run are changed from the browser: its machine listens, and takes that.
+ * @param {Control} control
+ * @param {Pick<RunTag, 'machine'>} run
+ * @returns {boolean}
+ */
+export const takesCommandsOf = ({ machines }, { machine: works }) =>
+  machines.some((one) => one.id === works?.id && one.takesCommands);
 
 /**
  * The cards, each run on them with what its machine says of it.

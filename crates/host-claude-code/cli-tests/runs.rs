@@ -62,7 +62,9 @@ mod work_recovery;
 /// `hang-review` the reviewer. The implementer writes the text of a file `writes-<n>` on its n-th call where there is
 /// one, and answers its reviewer with that of a file `replies-<n>`. What a file `prints-implement`
 /// or `prints-review` holds is printed first, as the events of the agent's work. The files its
-/// prompt names it reads, each into `<implement|review>-read-<name>`.
+/// prompt names it reads, each into `<implement|review>-read-<name>`. So it does with the pictures of
+/// its person's words, into `-saw-<n>-<name>`; `-copies-<n>` lists the folder they are in, and a file
+/// `<implement|review>-changed` says that it could write into one.
 const CLAUDE: &str = r#"#!/bin/sh
 if [ "$1" = --help ]; then echo '  --forward-subagent-text  Print what helpers say too'; exit 0; fi
 here=$(cd "$(dirname "$0")" && pwd)
@@ -74,6 +76,11 @@ cat > "$here/$what-prompt-$n"
 echo "$*" > "$here/$what-args-$n"
 files=$(sed -n 's/^<work-item-files folder="\(.*\)">$/\1/p' "$here/$what-prompt-$n")
 if [ -n "$files" ]; then for file in "$files"/*; do cat "$file" > "$here/$what-read-$(basename "$file")"; done; fi
+for picture in $(sed -n 's/^- \(.*\/word-pictures\/[^:]*\): .*$/\1/p' "$here/$what-prompt-$n"); do
+  cat "$picture" > "$here/$what-saw-$n-$(basename "$picture")"
+  ls "$(dirname "$picture")" > "$here/$what-copies-$n"
+  if (echo x >> "$picture") 2>/dev/null; then touch "$here/$what-changed"; fi
+done
 echo $what >> "$here/$(basename "$0")-calls"
 if [ -f "$here/prints-$what" ]; then cat "$here/prints-$what"; fi
 if [ -f "$here/crash-$what" ]; then rm "$here/crash-$what"; kill -9 $PPID; exit 1; fi

@@ -206,6 +206,7 @@ fn listener(digit: &str, id: u128) -> RunListener {
         pipelines: None,
         shows_setup: false,
         takes_commands: false,
+        names_files: false,
         seen_at: PLACED,
     }
 }
@@ -341,6 +342,7 @@ fn run(member: MemberId, state: RunState, claimed: Option<i64>) -> KeptRun {
             spending: None,
             story: None,
             pipeline: None,
+            sessions: None,
         },
         started_at: PLACED,
         reported_at: PLACED,

@@ -41,6 +41,7 @@ mod tracker;
 mod tracker_reads;
 mod tracker_writes;
 mod wide_asks;
+mod word_pictures;
 mod worktrees;
 
 pub use archive::{
@@ -105,6 +106,7 @@ pub use tracker_writes::{
     BoardCatalog, BoardField, BoardShape, IssueAt, NewIssue, Pacer, Tracker, TrackerError,
 };
 pub use wide_asks::WideAskRows;
+pub use word_pictures::{KeptWordPicture, WordPictureRows};
 pub use worktrees::WorktreeRows;
 
 use time::OffsetDateTime;

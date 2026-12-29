@@ -45,7 +45,7 @@ pub(in crate::ui) struct HistoryRow {
     pub changes: Vec<ChangeRow>,
 }
 
-/// A field an event changed, in text.
+/// A field an event changed, in text; of a summary, the start.
 #[derive(Debug, Serialize)]
 pub(in crate::ui) struct ChangeRow {
     /// The field's name.
@@ -85,6 +85,7 @@ impl HistoryRow {
             .and_then(|changes| serde_json::from_value::<Vec<FieldChange>>(changes.clone()).ok())
             .unwrap_or_default()
             .into_iter()
+            .map(FieldChange::shown)
             .map(|change| ChangeRow {
                 field: field_words(change.field),
                 before: change.before.unwrap_or_else(|| NOTHING.to_owned()),
@@ -142,7 +143,7 @@ const fn field_words(field: ItemField) -> &'static str {
         ItemField::Module => "Module",
         ItemField::Environment => "Environment",
         ItemField::WorkType => "Work type",
-        ItemField::Summary => "Summary",
+        ItemField::Summary => "Description",
         ItemField::AreasHint => "Areas",
         ItemField::Parent => "Part of",
         ItemField::Labels => "Labels",

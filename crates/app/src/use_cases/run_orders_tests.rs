@@ -54,6 +54,7 @@ fn says(digit: char, host: &str) -> ListenInput {
         pipelines: None,
         shows_setup: true,
         takes_commands: false,
+        names_files: false,
     }
 }
 
@@ -199,6 +200,7 @@ impl Scene {
             spending: None,
             story: None,
             pipeline: None,
+            sessions: None,
         };
         let runs = ReportedRuns::new(&self.env.deps);
         runs.report(&who.actor, key(run), report).await.unwrap();

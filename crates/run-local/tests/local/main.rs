@@ -20,6 +20,9 @@ mod copied_files;
 mod forge;
 #[cfg(test)]
 #[cfg(unix)]
+mod gone_back_trees;
+#[cfg(test)]
+#[cfg(unix)]
 mod launch;
 #[cfg(test)]
 #[cfg(unix)]
@@ -37,4 +40,10 @@ mod rounds;
 mod taken_back_trees;
 #[cfg(test)]
 #[cfg(unix)]
+mod tree_names;
+#[cfg(test)]
+#[cfg(unix)]
 mod trees;
+#[cfg(test)]
+#[cfg(unix)]
+mod word_pictures;

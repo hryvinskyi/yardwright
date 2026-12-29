@@ -92,16 +92,14 @@ test('a read given up by the page is no failure to show', async () => {
   await assert.rejects(gateway.board(given.signal), { name: 'AbortError' });
 });
 
-const TO = { item: 7, name: 'звіт за день.csv', key: 'k1', draft: true };
+const TO = /** @type {const} */ ({ method: 'PUT', path: '/runs/r-1/words/pictures/k1?name=a.png' });
 
-test('a file goes as its bytes, under its name and the token of the page', async () => {
+test('a file goes as its bytes, to its place and under the token of the page', async () => {
   const { gateway, sent } = door(json(201, { file: { id: 3 } }));
   const answer = await gateway.upload(TO, new Blob(['a;b']), new AbortController().signal);
   assert.deepEqual(answer, { kind: 'ok', body: { file: { id: 3 } } });
   const [{ url, init } = { url: '', init: {} }] = sent;
-  const { pathname, searchParams } = new URL(url, 'https://yw.example.com');
-  assert.equal(pathname, '/ui/api/items/7/files');
-  assert.deepEqual(Object.fromEntries(searchParams), { name: 'звіт за день.csv', key: 'k1', draft: 'true' });
+  assert.deepEqual([init.method, url], ['PUT', '/ui/api/runs/r-1/words/pictures/k1?name=a.png']);
   assert.equal(new Headers(init.headers).get('x-form-token'), 'form-token');
   assert.equal(new Headers(init.headers).get('content-type'), 'application/octet-stream');
   assert.equal(await new Response(init.body).text(), 'a;b');

@@ -5,8 +5,11 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{fs, io};
 
+use time::OffsetDateTime;
+
 use yw_domain::commit::CommitSha;
 use yw_domain::item::SendingKey;
+use yw_run::sessions::RunSessions;
 use yw_run::{ItemBrief, Run, Spent, State, Step, Workplace};
 
 use crate::checks::Checker;
@@ -18,6 +21,7 @@ use crate::publish::Publisher;
 use crate::settings::{CheckCommand, RunSettings};
 use crate::trees::Trees;
 use crate::views::ViewFiles;
+use crate::word_pictures::WordPictureFiles;
 use crate::words::{Words, next_words};
 
 mod checking;
@@ -85,11 +89,13 @@ impl Rounds<'_> {
     pub fn private_directories(&self, place: &Workplace) -> Vec<String> {
         let files = ItemFiles::beside(self.records);
         let views = ViewFiles::beside(self.records);
+        let word_pictures = WordPictureFiles::beside(self.records);
         [
             &place.tree,
             self.trees.checkout(),
             files.configured(),
             views.configured(),
+            word_pictures.configured(),
             self.records,
             self.home,
         ]
@@ -209,6 +215,7 @@ impl Rounds<'_> {
                         | Stage::Cleanup => None,
                     },
                 );
+                self.begin_first_session(&mut progress);
                 if progress.run.state().is_an_agents() {
                     progress.run.mark_agent_in_flight();
                 }
@@ -233,6 +240,20 @@ impl Rounds<'_> {
             checkpoint(&progress, None)?;
         }
         Ok(progress)
+    }
+
+    /// Notes the session that the implementer is about to begin, or to go on with where nobody noted
+    /// it yet. An agent whose names cannot be told has none that others are told of.
+    fn begin_first_session(&self, progress: &mut Progress) {
+        if progress.sessions.is_none() && matches!(progress.run.state(), State::Implementing(_)) {
+            let agent = self
+                .settings
+                .implementer_profile
+                .agent_in(self.implementer.program);
+            let agents = self.settings.profile.clone();
+            progress.sessions =
+                agent.map(|agent| RunSessions::begun(agents, agent, OffsetDateTime::now_utc()));
+        }
     }
 
     fn refresh_evidence(&self, run: &Run) -> Option<Step> {
@@ -286,7 +307,7 @@ impl Rounds<'_> {
             State::Checking | State::Rechecking => {
                 self.check(&place, &progress.run, &mut checked_head)
             }
-            State::Reviewing => self.review(item, &place, &progress, metric),
+            State::Reviewing => self.review(item, &place, &mut progress, metric),
             State::Publishing => self.publish(item, &place, &progress),
             State::WaitingForAnswer(_)
             | State::WaitingForCi(_)

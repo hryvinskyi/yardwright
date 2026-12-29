@@ -4,6 +4,7 @@
 use std::collections::BTreeSet;
 
 use yw_app::ports::IndexedText;
+use yw_domain::item::Summary;
 
 /// The most bytes of an item's notes the index keeps.
 pub const NOTES_BUDGET: usize = 4096;
@@ -32,12 +33,13 @@ pub(crate) fn indexed_text<'a>(
     }
 }
 
-/// The text an item's vector is made from: its title, and its summary when it has one.
+/// The text an item is compared by, by its words and by its vector: its title, and the start of its
+/// summary when it has one. A whole long summary holds half the words of nearly every title.
 pub(crate) fn meaning_text(text: &IndexedText) -> String {
     if text.summary.is_empty() {
         text.title.clone()
     } else {
-        format!("{}\n{}", text.title, text.summary)
+        format!("{}\n{}", text.title, Summary::start_of(&text.summary))
     }
 }
 

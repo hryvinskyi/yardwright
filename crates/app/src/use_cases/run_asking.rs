@@ -1,7 +1,7 @@
 //! What only the machine of a run knows or can do, asked by the run's member in the browser: what its
-//! programs printed, and where its work can be looked at. The member asks here, a checkout that
-//! listens on that machine is given the ask and answers it. To everybody else, an admin included, none
-//! of it exists.
+//! programs printed, where its work can be looked at, and which files that is in. The member asks here,
+//! a checkout that listens on that machine is given the ask and answers it. To everybody else, an admin
+//! included, none of it exists.
 
 use std::sync::Arc;
 
@@ -43,7 +43,8 @@ impl RunAsking {
     /// # Errors
     /// [`AppError::Forbidden`] for an integration; [`AppError::NotFound`] for a run nobody reported
     /// and for another member's, in the same words; [`AppError::RunOrder`] when no checkout listens
-    /// on the run's machine; [`AppError::Store`] when the store fails.
+    /// on the run's machine, and when none of those that do can name files that are asked for;
+    /// [`AppError::Store`] when the store fails.
     pub async fn ask(
         &self,
         actor: &Actor,
@@ -57,7 +58,13 @@ impl RunAsking {
         let heard = work.run_listeners_of(actor.project, actor.member).await?;
         drop(work);
         let there = Addressee::Machine(kept.report.machine);
-        let listener = there.listening(&heard, now)?.checkout.clone();
+        let listener = match &want {
+            RunWant::Files { .. } => there.naming_files(&heard, now)?,
+            RunWant::Outputs { .. } | RunWant::Trees | RunWant::OpenTree | RunWant::CloseTree => {
+                there.listening(&heard, now)?
+            }
+        };
+        let listener = listener.checkout.clone();
         let id = RunAskId(self.ids.next());
         let ask = RunAsk {
             id,

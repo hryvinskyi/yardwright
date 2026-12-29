@@ -8,6 +8,7 @@
 import { Machines, ToRun, WhichAgents, WhichPipeline } from './kanban-claim-agents.js';
 import { NOT_KNOWN } from './kanban-control.js';
 import { Field, Stops } from './kanban-form-parts.js';
+import { Formatted } from './kanban-parts.js';
 import { isReferenced, plain } from './kanban-references.js';
 import { UNCHOSEN, claimOf, outOfReach, settle, startOffer, startStops } from './kanban-start.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
@@ -138,7 +139,7 @@ const WhatItSays = ({ brief: { item } }) => (item === null ? null : h(
   h('h3', { id: BRIEF_ID }, 'What your agents will work by'),
   item.summary === null
     ? h('p', { class: 'hint' }, `Nobody described it yet, so they have its title${item.files.length === 0 ? '' : ' and its files'} only.`)
-    : h('p', { class: 'brief__text', tabIndex: 0 }, plain(item.summary)),
+    : h('div', { class: 'brief__text', tabIndex: 0 }, h(Formatted, { text: item.summary, open: null })),
   item.files.length === 0
     ? null
     : h('p', { class: 'brief__files' }, `They read its ${item.files.length === 1 ? 'file' : `${item.files.length} files`} too: `, item.files.map(({ id, name }, at) => [at === 0 ? '' : ', ', h('span', { class: 'brief__file', key: id }, name)])),

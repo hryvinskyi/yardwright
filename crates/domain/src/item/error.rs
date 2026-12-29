@@ -30,8 +30,13 @@ pub enum ItemError {
     #[error("a module, environment or work type is 1 to 40 lowercase letters, digits or dashes")]
     ListedName,
     /// The text is not a summary.
-    #[error("a summary is at most 600 characters, with no control characters but line breaks")]
+    #[error(
+        "a summary is at most 8000 characters, with no control characters but line breaks and tabs"
+    )]
     Summary,
+    /// The item's summary is not the one the change was made from.
+    #[error("the item's summary was changed after you opened it: read it again, then change it")]
+    SummaryEditedMeanwhile,
     /// The text is not a note.
     #[error("a note is 1 to 2000 characters, with no control characters but line breaks and tabs")]
     Note,
@@ -169,6 +174,7 @@ impl ItemError {
             },
             Self::ListedName => "invalid_name",
             Self::Summary => "invalid_summary",
+            Self::SummaryEditedMeanwhile => "item_edited_meanwhile",
             Self::Note => "invalid_note",
             Self::Reaction => "invalid_reaction",
             Self::FileName => "invalid_file_name",

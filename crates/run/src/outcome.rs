@@ -1,5 +1,7 @@
 //! What the checks and the reviewer say of the work.
 
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -81,6 +83,13 @@ pub struct Finding {
     pub line: u32,
     /// What fails there.
     pub problem: String,
+}
+
+/// The finding on a line of Markdown.
+impl fmt::Display for Finding {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "`{}:{}`: {}", self.file, self.line, self.problem.trim())
+    }
 }
 
 /// A reviewer's answer.

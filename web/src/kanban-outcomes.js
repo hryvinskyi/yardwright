@@ -198,15 +198,34 @@ export const unansweredText = (ask) => UNSEEN[ask] ?? LOOK_FIRST;
  */
 export const createdItem = (body) => parseId(record(record(body, '$').item, '$.item').id, '$.item.id');
 
-/** The refusal of a comment one of whose files the server does not keep for it any more. */
-export const FILE_GONE = 'file_gone';
+/**
+ * The files a refusal names as gone from the server, by its code: those of a comment, and the pictures of
+ * words to an agent.
+ * @type {Readonly<Record<string, (details: Readonly<Record<string, unknown>>) => readonly string[]>>}
+ */
+const GONE = Object.freeze({
+  file_gone: ({ files }) => list(parseId)(files ?? [], '$.files').map(String),
+  picture_gone: ({ pictures }) => list(text)(pictures ?? [], '$.pictures'),
+});
 
 /**
- * The files such a refusal names; none for any other.
- * @param {Readonly<Record<string, unknown>>} details the refusal's details
- * @returns {readonly number[]}
+ * The files that a refused form named and the server does not keep for it any more, by the names it knew
+ * them by; none for any other refusal.
+ * @param {{ code: string, details: Readonly<Record<string, unknown>> }} refusal
+ * @returns {readonly string[]}
  */
-export const goneIn = ({ files }) => (files === undefined ? [] : list(parseId)(files, '$.files'));
+export const goneIn = ({ code, details }) => (Object.hasOwn(GONE, code) ? GONE[code]?.(details) ?? [] : []);
+
+/**
+ * What a person reads when the page has not all of the gone pictures either, so that these cannot go again.
+ * @param {number} lacking how many it has not
+ */
+export const lackingText = (lacking) => (lacking === 1
+  ? 'The server does not have a picture of these words any more, so it is out of the form. Add it again, or send the words without it.'
+  : `The server does not have ${lacking} pictures of these words any more, so they are out of the form. Add them again, or send the words without them.`);
+
+/** What a person reads when the description they changed is not the one they began from any more. */
+export const DESCRIBED_MEANWHILE = 'The description was changed after you began. Read what it says now, then save again.';
 
 /** The refusal of a start whose item says something else than the person who asked read. */
 export const ITEM_CHANGED = 'run_item_changed';
@@ -224,10 +243,14 @@ const REFUSALS = Object.freeze({
     : `${String(holder)} holds ${String(area)}. Leave it out, or ask them to give it up.`),
   held: (details) => `${String(details.holder)} claimed it a moment ago.`,
   [ITEM_CHANGED]: () => 'Somebody changed the item after this form was opened. Read what it says now, then ask again.',
-  [FILE_GONE]: (details) => (goneIn(details).length > 1
+  file_gone: (details) => (goneIn({ code: 'file_gone', details }).length > 1
     ? 'The server does not have some of the files any more. Send the comment again, and they go with it.'
     : 'The server does not have one of the files any more. Send the comment again, and the file goes with it.'),
+  picture_gone: (details) => (goneIn({ code: 'picture_gone', details }).length > 1
+    ? 'The server does not have some of the pictures any more. Send the words again, and they go with them.'
+    : 'The server does not have one of the pictures any more. Send the words again, and the picture goes with them.'),
   note_edited_meanwhile: () => 'This comment was changed after you began. Read what it says now, then save again.',
+  item_edited_meanwhile: () => DESCRIBED_MEANWHILE,
   project_moved: () => 'This project moved to another server. Here it can only be read.',
 });
 

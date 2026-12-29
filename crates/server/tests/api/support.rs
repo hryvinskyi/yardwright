@@ -3,6 +3,7 @@
 //! wakes the event streams and the composition of the outside channels included.
 
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::Router;
@@ -25,6 +26,7 @@ use yw_app::public_url::PublicUrl;
 use yw_app::use_cases::{CreateMemberInput, InitProjectInput, NewMember, UseCases};
 use yw_app::{Actor, Dependencies};
 use yw_domain::handle::Handle;
+use yw_domain::item::AttachedFile;
 use yw_domain::member::{DisplayName, Role};
 use yw_domain::project::ProjectSlug;
 use yw_domain::settings::SettingsDocument;
@@ -192,7 +194,7 @@ pub struct World {
     /// The tracker tokens the use cases read.
     pub credentials: Arc<dyn TrackerCredentials>,
     notifier: Arc<BroadcastNotifier>,
-    _dir: Arc<TempDir>,
+    dir: Arc<TempDir>,
 }
 
 /// The tracker tokens of a server that encrypts them under a key of 32 bytes `key` and checks
@@ -295,6 +297,19 @@ impl World {
         world
     }
 
+    /// A world whose projects hold at most `limit` bytes of files each.
+    pub async fn with_files_limit(limit: u64) -> Self {
+        let mut world = Self::new().await;
+        let tracker = TrackerTokens::Off(TrackerOff::NoKey);
+        let mut wiring = world.wiring(&tracker, true);
+        wiring.files_limit = limit;
+        let (app, credentials, router) = wiring.wire();
+        world.app = app;
+        world.credentials = credentials;
+        world.router = router;
+        world
+    }
+
     /// The same database, clock and ids, wired again with the tracker tokens `tracker` says: a
     /// server restarted with another key, say.
     pub fn rewired(&self, tracker: TrackerTokens) -> Self {
@@ -308,7 +323,7 @@ impl World {
             meaning: self.meaning.clone(),
             credentials,
             notifier: self.notifier.clone(),
-            _dir: self._dir.clone(),
+            dir: self.dir.clone(),
         }
     }
 
@@ -328,6 +343,7 @@ impl World {
             tracker,
             connected,
             github: None,
+            files_limit: AttachedFile::MOST_IN_PROJECT,
         }
     }
 
@@ -404,6 +420,7 @@ impl World {
             tracker: &tracker,
             connected: true,
             github: None,
+            files_limit: AttachedFile::MOST_IN_PROJECT,
         }
         .wire();
         Self {
@@ -415,8 +432,13 @@ impl World {
             meaning,
             credentials,
             notifier,
-            _dir: Arc::new(dir),
+            dir: Arc::new(dir),
         }
+    }
+
+    /// A path in the directory of the database, whose file is `yw.db`.
+    pub fn path(&self, name: &str) -> PathBuf {
+        self.dir.path().join(name)
     }
 
     /// Runs one pass of the search indexer, as the server runs it after writes.
@@ -626,6 +648,7 @@ struct Wiring<'a> {
     tracker: &'a TrackerTokens,
     connected: bool,
     github: Option<Arc<GitHubTracker>>,
+    files_limit: u64,
 }
 
 impl Wiring<'_> {
@@ -652,6 +675,7 @@ impl Wiring<'_> {
             public_url: notify.public_url,
             tokens: self.tokens,
             tracker_tokens: self.tracker.clone(),
+            files_limit: self.files_limit,
             ..self.fakes.dependencies()
         };
         let deps = if let Some(github) = self.github {

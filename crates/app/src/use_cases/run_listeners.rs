@@ -51,6 +51,8 @@ pub struct ListenInput {
     pub shows_setup: bool,
     /// Whether it takes commands from its member's browser.
     pub takes_commands: bool,
+    /// Whether it names the files of its trees when its member asks.
+    pub names_files: bool,
 }
 
 /// What a listening checkout is told.
@@ -119,6 +121,7 @@ impl RunListeners {
             pipelines: input.pipelines,
             shows_setup: input.shows_setup,
             takes_commands: input.takes_commands,
+            names_files: input.names_files,
             seen_at: now,
         };
         let mut work = Work::begin_reading_for(&*self.store, actor).await?;

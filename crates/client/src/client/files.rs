@@ -5,8 +5,8 @@
 //!
 //! [`ClientOptions::for_files`]: super::ClientOptions::for_files
 
-use reqwest::Method;
 use reqwest::header::CONTENT_TYPE;
+use reqwest::{Method, RequestBuilder};
 use serde::de::IgnoredAny;
 
 use yw_domain::ids::{FileId, ItemId};
@@ -58,8 +58,21 @@ impl Client {
         file: &ItemFile,
     ) -> Result<Vec<u8>, ClientError> {
         let request = self.request(Method::GET, &format!("/v1/items/{item}/files/{}", file.id));
+        self.whole_body(request, file.size).await
+    }
+
+    /// What `request` reads, which is `size` bytes long.
+    ///
+    /// # Errors
+    /// [`ClientError::Unexpected`] for an answer of another length; [`ClientError::ServerTooOld`] from
+    /// a server without the route; [`ClientError`].
+    pub(super) async fn whole_body(
+        &self,
+        request: RequestBuilder,
+        size: u64,
+    ) -> Result<Vec<u8>, ClientError> {
         let answer = self.answered(request, Repeat::Read).await?;
-        let whole = u64::try_from(answer.body.len()) == Ok(file.size);
+        let whole = u64::try_from(answer.body.len()) == Ok(size);
         if answer.status == 200 && whole {
             return Ok(answer.body);
         }

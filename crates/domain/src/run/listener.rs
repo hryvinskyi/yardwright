@@ -131,6 +131,8 @@ pub struct RunListener {
     pub shows_setup: bool,
     /// Whether it takes commands from its member's browser. An older `yw` does not.
     pub takes_commands: bool,
+    /// Whether it names the files of its trees when its member asks. An older `yw` does not.
+    pub names_files: bool,
     /// When it was last heard.
     pub seen_at: OffsetDateTime,
 }
@@ -176,6 +178,7 @@ impl RunListener {
                 || self.pipelines != kept.pipelines
                 || self.shows_setup != kept.shows_setup
                 || self.takes_commands != kept.takes_commands
+                || self.names_files != kept.names_files
                 || self.seen_at - kept.seen_at > Self::TOLD_EVERY
         })
     }

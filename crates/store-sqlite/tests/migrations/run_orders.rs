@@ -77,7 +77,7 @@ async fn what_was_said_and_asked_before_pipelines_were_named_is_read_without_one
         panic!("{heard:?}");
     };
     assert_eq!(listener.pipelines, None);
-    assert!(!listener.shows_setup && !listener.takes_commands);
+    assert!(!listener.shows_setup && !listener.takes_commands && !listener.names_files);
     let kept = tx.run_orders_of(project, alice).await.unwrap();
     let [start] = &kept[..] else {
         panic!("{kept:?}");

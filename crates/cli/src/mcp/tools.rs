@@ -206,7 +206,7 @@ impl Tools {
     }
 
     #[tool(
-        description = "Find work items by their words and, when the server has a model, by their meaning: up to limit items (5 unless given, at most 10), best match first, each with its id, ref, title, status, stage and summary, in at most 16 KiB (shrunk: true when fewer fit). meaning says on or off: off means words alone matched. Use it before creating an item, and to find earlier work on a subject.",
+        description = "Find work items by their words and, when the server has a model, by their meaning: up to limit items (5 unless given, at most 10), best match first, each with its id, ref, title, status, stage and the start of its summary (600 characters; yw_item has all of it), in at most 16 KiB (shrunk: true when fewer fit). meaning says on or off: off means words alone matched. Use it before creating an item, and to find earlier work on a subject.",
         annotations(read_only_hint = true)
     )]
     async fn yw_search(&self, Parameters(input): Parameters<SearchInput>) -> CallToolResult {
@@ -224,7 +224,7 @@ impl Tools {
     }
 
     #[tool(
-        description = "Read one work item as you work on it: the item and its claim, and its context — stage, severity, module, environment, work type, labels, summary, holds (each with the id yw_lift takes), its pull requests with their state, the item it is part of (parent), its subtasks and how many are done (subtask_count), what it waits for and what it holds back, links to other items, footprints, the start of each piece of evidence, and its newest notes, newest first. The answer is cut to 8 KiB: it leaves out the oldest notes first, and each list says how many it left out (notes_left_out, …). Read it before you start on an item, and again before you hand it on.",
+        description = "Read one work item as you work on it: the item and its claim, and its context — stage, severity, module, environment, work type, labels, summary, holds (each with the id yw_lift takes), its pull requests with their state, the item it is part of (parent), its subtasks and how many are done (subtask_count), what it waits for and what it holds back, links to other items, footprints, the start of each piece of evidence, and its newest notes, newest first. The answer is cut to 8 KiB, not counting the summary, which is always whole: it leaves out the oldest notes first, and each list says how many it left out (notes_left_out, …). Read it before you start on an item, and again before you hand it on.",
         annotations(read_only_hint = true)
     )]
     async fn yw_item(&self, Parameters(input): Parameters<KeyInput>) -> CallToolResult {
@@ -233,7 +233,7 @@ impl Tools {
     }
 
     #[tool(
-        description = "Change a work item's fields, with a reason in one line: title, priority (0 to 4, lower is sooner), severity (S1 to S4), module, environment and work type (each one of the names the project's settings list; none takes the value away), summary (an empty one takes it away), parent (the item it is part of; none takes it out of that one), and its labels (add_labels and remove_labels; the others it has stay). A name off the project's list is refused with the names allowed, and nothing changes. It returns the item's fields and each field that changed, with its value before and after."
+        description = "Change a work item's fields, with a reason in one line: title, priority (0 to 4, lower is sooner), severity (S1 to S4), module, environment and work type (each one of the names the project's settings list; none takes the value away), summary (up to 8000 characters of Markdown, replaced whole; an empty one takes it away), parent (the item it is part of; none takes it out of that one), and its labels (add_labels and remove_labels; the others it has stay). A name off the project's list is refused with the names allowed, and nothing changes. It returns the item's fields and each field that changed, with its value before and after (of a summary, the first 600 characters of each)."
     )]
     async fn yw_edit(&self, Parameters(input): Parameters<EditInput>) -> CallToolResult {
         self.perform(|link| async move { link.edit(input).await })
@@ -330,7 +330,7 @@ impl Tools {
     }
 
     #[tool(
-        description = "Create a work item, or return the one its tracker reference (ref, such as gh:acme/api#42) already names. Without ref the item is local; give its title and, where you know them, summary, severity, module, environment, work_type, priority, repo, publish, labels (yw_labels lists the project's) and parent, the item it is part of. A local item is first compared with the open items: when some look like it, nothing is created and the error lists them in details.similar (id, ref, title, summary, status, stage), most alike first. Read each, then call yw_new again with the same fields and answers: one {item, kind} for every item listed, kind same (nothing is created; the answer is that item, outcome same), follow_up, sibling, twin or differs (other work: that pair is never asked about again). Every answer but same is stored as a link of the new item. An item that was found (created: false) stays as it was: parent and labels in the answer are what it had before, and yw_edit changes them. Use it when the work you are about to do is not listed yet; then claim it."
+        description = "Create a work item, or return the one its tracker reference (ref, such as gh:acme/api#42) already names. Without ref the item is local; give its title and, where you know them, summary, severity, module, environment, work_type, priority, repo, publish, labels (yw_labels lists the project's) and parent, the item it is part of. A local item is first compared with the open items: when some look like it, nothing is created and the error lists them in details.similar (id, ref, title, the start of the summary, status, stage), most alike first. Read each, then call yw_new again with the same fields and answers: one {item, kind} for every item listed, kind same (nothing is created; the answer is that item, outcome same), follow_up, sibling, twin or differs (other work: that pair is never asked about again). Every answer but same is stored as a link of the new item. An item that was found (created: false) stays as it was: parent and labels in the answer are what it had before, and yw_edit changes them. Use it when the work you are about to do is not listed yet; then claim it."
     )]
     async fn yw_new(&self, Parameters(input): Parameters<NewInput>) -> CallToolResult {
         self.perform(|link| async move { link.new_item(input).await })

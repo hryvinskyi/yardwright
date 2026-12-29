@@ -58,6 +58,7 @@ mod runs;
 mod saved_texts;
 mod subtasks;
 mod tracker_tokens;
+mod word_pictures;
 
 use arrival::Arriving;
 use files::StoredFile;

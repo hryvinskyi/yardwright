@@ -248,7 +248,7 @@ impl RunOrders {
     }
 }
 
-/// Whom an order is for.
+/// Whom an order is for, or an ask about a run.
 pub(super) enum Addressee {
     /// The checkout the member chose.
     Checkout(CheckoutToken),
@@ -262,18 +262,18 @@ impl Addressee {
     /// The refusal names the machine when one of them, or the run's reports, did.
     pub(super) fn listening<'a>(
         &self,
-        heard: &'a [RunListener],
+        heard: impl IntoIterator<Item = &'a RunListener>,
         now: OffsetDateTime,
     ) -> Result<&'a RunListener, RunOrderRefused> {
         let (chosen, host) = match self {
             Self::Checkout(checkout) => {
-                let chosen = heard.iter().find(|one| one.checkout == *checkout);
+                let chosen = heard.into_iter().find(|one| one.checkout == *checkout);
                 (chosen, chosen.map(|one| one.machine.host.clone()))
             }
             Self::Machine(machine) => {
                 let machine = machine.as_ref();
                 let there = heard
-                    .iter()
+                    .into_iter()
                     .filter(|one| machine.is_some_and(|machine| one.machine.id == machine.id));
                 (
                     there.max_by_key(|one| one.seen_at),
@@ -284,6 +284,21 @@ impl Addressee {
         chosen
             .filter(|one| one.is_listening(now))
             .ok_or(RunOrderRefused::NobodyListens { host })
+    }
+
+    /// As [`Self::listening`], of those alone that name files. When only others listen, the refusal says
+    /// that their `yw` is too old.
+    pub(super) fn naming_files<'a>(
+        &self,
+        heard: &'a [RunListener],
+        now: OffsetDateTime,
+    ) -> Result<&'a RunListener, RunOrderRefused> {
+        let able = heard.iter().filter(|one| one.names_files);
+        self.listening(able, now).or_else(|_| {
+            let older = self.listening(heard, now)?;
+            let host = older.machine.host.clone();
+            Err(RunOrderRefused::FilesUnsupported { host })
+        })
     }
 }
 

@@ -105,7 +105,7 @@ test('a quote is put under what is typed already and shown as a quote, and marku
 
   const answer = comment(sheet, 'Two things.');
   await expect(answer.locator('blockquote')).toHaveText('Is it <b>half</b> up?');
-  await expect(answer.locator('.msg__body')).toHaveText(['Two things.', 'Yes.']);
+  await expect(answer.locator('.msg__body > p')).toHaveText(['Two things.', 'Yes.']);
 });
 
 test('a comment changed or deleted in another tab keeps what is typed here and overwrites nothing', async ({ page, yw }) => {

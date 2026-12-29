@@ -1,5 +1,7 @@
+use super::agents::{AgentProgramName, RunAgent};
 use super::listener::RunMachine;
 use super::pipeline::{PipelineName, PipelinePlace};
+use super::sessions::{RunSession, RunSessions, SessionNumber};
 use super::spending::Amount;
 use super::story::{PublishedStory, Story};
 use super::*;
@@ -41,6 +43,7 @@ fn report(seq: u64) -> RunReport {
         spending: None,
         story: None,
         pipeline: None,
+        sessions: None,
     }
 }
 
@@ -64,6 +67,23 @@ fn alice_mac() -> RunMachine {
         id: MachineId::from_bits(1),
         host: HostName::parse("alice-mac").unwrap(),
     }
+}
+
+/// The one session of a run whose program shortened the talk `shortened` times.
+fn sessions(shortened: u32) -> RunSessions {
+    let only = RunSession {
+        number: SessionNumber::FIRST,
+        agents: None,
+        agent: RunAgent {
+            program: AgentProgramName::parse("Agent One").unwrap(),
+            model: None,
+            effort: None,
+        },
+        began_at: at(0),
+        context: None,
+        shortened,
+    };
+    RunSessions::new(SessionNumber::FIRST, vec![only]).unwrap()
 }
 
 /// A run of `member` that claimed the item `claimed` minutes after the fixed instant.
@@ -212,10 +232,11 @@ fn a_later_report_moves_the_run_when_others_see_it_differ() {
     for (index, change) in seen.into_iter().enumerate() {
         assert_eq!(moved(change), Reported::Taken { moved: true }, "{index}");
     }
-    let unseen: [fn(&mut RunReport); 3] = [
+    let unseen: [fn(&mut RunReport); 4] = [
         |next| next.reason = RunReason::of("the disk is full"),
         |next| next.machine = Some(alice_mac()),
         |next| next.spending = Some(RunSpending::default()),
+        |next| next.sessions = Some(sessions(1)),
     ];
     for (index, change) in unseen.into_iter().enumerate() {
         assert_eq!(moved(change), Reported::Taken { moved: false }, "{index}");
@@ -285,12 +306,14 @@ fn a_story_is_told_to_another_member_only_when_it_is_shared() {
 }
 
 #[test]
-fn the_machine_a_run_works_on_and_what_it_took_are_told_to_its_own_member_alone() {
+fn the_machine_the_spending_and_the_sessions_of_a_run_are_told_to_its_own_member_alone() {
     let mut run = kept("r-1", ALICE, 0, 0, None);
     run.report.machine = Some(alice_mac());
     run.report.spending = Some(RunSpending::default());
+    run.report.sessions = Some(sessions(0));
     let theirs = run.clone().as_read_by(BOB).report;
     assert_eq!((theirs.machine, theirs.spending), (None, None));
+    assert_eq!(theirs.sessions, None);
     assert_eq!(run.clone().as_read_by(ALICE).report, run.report);
 }
 
@@ -305,8 +328,8 @@ fn an_amount_no_browser_holds_exactly_is_the_largest_it_does() {
 fn a_report_is_read_and_written_without_the_fields_it_has_nothing_to_say_in() {
     let written = serde_json::to_value(report(1)).unwrap();
     assert_eq!(
-        ["machine", "spending", "story", "pipeline"].map(|field| written.get(field)),
-        [None; 4]
+        ["machine", "spending", "story", "pipeline", "sessions"].map(|field| written.get(field)),
+        [None; 5]
     );
     assert_eq!(
         serde_json::from_value::<RunReport>(written).unwrap(),

@@ -410,6 +410,12 @@ pub fn router(
             "/v1/runs/{run}/pictures/{sha256}",
             put(routes::run_pictures::send),
         )
+        .route(
+            "/v1/runs/{run}/words/pictures/{key}",
+            get(routes::word_pictures::open)
+                .put(routes::word_pictures::send)
+                .delete(routes::word_pictures::remove),
+        )
         .merge(ui::files::routes(state.clone()));
     within(options.timeout, api)
         .merge(within(options.files.timeout, files))

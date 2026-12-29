@@ -4,16 +4,21 @@
  * runs it goes there from the item and sees new steps without a reload; what they opened stays open;
  * a failed command says so while folded. What the run took stands above. The steps of a helper have
  * an address of their own. What is read keeps its place when older steps come before it and new ones
- * after it. The person goes between their own words, and from a file in a step to all the run changed
- * in it. The steps of an earlier run are still there, and a teammate is told whose run it is and
- * shown none.
+ * after it. In a short window the whole session scrolls, so that a step is seen there too. How large the
+ * talk of the agent is stands above, and among the steps what it was refused and what a reviewer found.
+ * Pictures go to the agent with the person's words. The person goes between their own words, and from a
+ * file in a step to all the run changed in it. The steps of an earlier run are still there, and a
+ * teammate is told whose run it is and shown none.
  */
 
 import { expect, test } from './fixtures.js';
+import { DOT, give } from './give-files.js';
+import { MACHINE } from './run-machine.js';
 import { expectSameDocument, markDocument } from './same-document.js';
+import { takesCommands } from './sealed-machine.js';
 import { TITLES, seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
-import { claimFrom, heardWords, releaseItem, runOn, sayToRun, sendSteps, startRun, takeWords, tellChanges } from './yw-api.js';
+import { claimFrom, heardWords, oldYwComes, releaseItem, runOn, sayToRun, sendSteps, sendWordPicture, startRun, takeWords, tellChanges } from './yw-api.js';
 
 const RUN = 'r-0123456789ab';
 
@@ -69,6 +74,48 @@ test('the member who runs it sees what the agent does as it does it, and what th
   await expect(page.locator('.nowline')).toContainText('cargo clippy');
   await expect(steps(page)).toContainText('expected 3, was 2');
   await expectSameDocument(page);
+});
+
+test('the person sees how large the talk is, what the agent was refused and where to allow it, and what a reviewer found', async ({ page, yw }) => {
+  const seeded = await seedWidgets(yw);
+  const machine = await takesCommands(yw.url, yw.adminToken);
+  const report = await startRun(yw.url, yw.adminToken, seeded.queued, 'alice-laptop', RUN);
+  const talk = { number: 1, program: 'Some Agent', began_at: '2026-03-02T09:05:00Z', context: { used: 410_000, window: 1_000_000 }, shortened: 1 };
+  await report({ state: 'implementing', machine: MACHINE, spending: SPENDING, sessions: { current: 1, list: [talk] } });
+  await tellChanges(yw.url, yw.adminToken, RUN, '4ead'.repeat(10), [{ path: 'src/round.rs', kind: 'changed', added: 1, removed: 1, patch: { text: '@@ -1 +1 @@\n-old\n+new\n' } }]);
+  await sendSteps(yw.url, yw.adminToken, RUN, 1, [STARTED, { ...ran('c-1', './tool fetch'), input: { start: './tool fetch --all' } }]);
+
+  await signIn(page, yw.url, yw.adminToken);
+  await page.goto(`${yw.url}/ui/kanban/items/${seeded.queued}/runs/${RUN}`);
+  await expect(page.locator('.session__spent')).toHaveText(/Fix rounds\s*1 of 3\s*Context\s*41% of 1M tokens, shortened once$/);
+  const refused = steps(page).locator('.entry').filter({ hasText: './tool fetch' });
+  await expect(refused).toContainText('running');
+  await expect(refused).not.toContainText('--all');
+
+  const text = '<b>Round</b> it **once**.\n  See [the rule](https://example.com/rule).';
+  await sendSteps(yw.url, yw.adminToken, RUN, 3, [
+    { kind: 'answered', call: 'c-1', failed: true, exit: null, refused: 'can_allow', output: { start: 'This command needs an approval' } },
+    { ...said('All of it for a page that knows no reviews'), review: { decision: 'revise', findings: [{ path: 'src/round.rs', line: 12, text: { start: text } }], left_out: 3 } },
+  ]);
+  const review = steps(page).locator('.entry').filter({ hasText: 'Review' });
+  const areShown = async () => {
+    await expect(refused.locator('summary')).toContainText('Not allowed');
+    await expect(refused).toContainText('Nobody can allow one action while the agent works.');
+    await expect(refused).toContainText('This command needs an approval');
+    await expect(review).toContainText('Asked for changes');
+    await expect(review.getByRole('listitem')).toHaveText(`src/round.rs:12${text}`, { useInnerText: false });
+    await expect(review.getByRole('link')).toHaveText(['src/round.rs']);
+    await expect(review).toContainText('3 more are not kept here.');
+    await expect(steps(page)).not.toContainText('All of it for a page that knows no reviews');
+  };
+  await areShown();
+  await page.reload();
+  await areShown();
+
+  await refused.getByRole('link', { name: '“Commands…”' }).click();
+  await expect(page).toHaveURL(`${yw.url}/ui/settings#settings-machines`);
+  await expect(page.getByRole('button', { name: 'Change the commands on alice-laptop · api' })).toBeInViewport();
+  await machine.stop();
 });
 
 test('a change shows its lines, a long output what is missing from it, and an agent that broke off what it left', async ({ page, yw }) => {
@@ -127,6 +174,22 @@ test('a helper’s steps have an address, and lead back to its agent and to the 
   await page.getByRole('link', { name: 'Back to the item' }).click();
   await expect(page).toHaveURL(`${yw.url}/ui/kanban/items/${seeded.queued}`);
   await expect(page.getByRole('heading', { name: TITLES.queued })).toBeFocused();
+});
+
+test('in a short window the whole session scrolls, and a step is seen there', async ({ page, yw }) => {
+  const seeded = await seedWidgets(yw);
+  const report = await startRun(yw.url, yw.adminToken, seeded.queued, 'alice-laptop', RUN);
+  await report({ state: 'implementing', spending: SPENDING });
+  await sendSteps(yw.url, yw.adminToken, RUN, 1, Array.from({ length: 30 }, (_, at) => said(`Step number ${at + 1}.`)));
+
+  await page.setViewportSize({ width: 720, height: 450 });
+  await signIn(page, yw.url, yw.adminToken);
+  await page.goto(`${yw.url}/ui/kanban/items/${seeded.queued}/runs/${RUN}`);
+  await expect(steps(page)).toContainText('Step number 30.');
+  // A script also scrolls what a person cannot, so the wheel does it.
+  await page.getByRole('heading', { name: TITLES.queued }).hover();
+  await page.mouse.wheel(0, 2000);
+  await expect(steps(page).getByText('Step number 30.')).toBeInViewport({ ratio: 1 });
 });
 
 test('what is read keeps its place when older steps come before it and new ones after it', async ({ page, yw }) => {
@@ -304,6 +367,86 @@ test('a change that is being typed outlives a server that does not answer, and o
   await report({ state: 'waiting_for_answer' });
   await tell.getByRole('button', { name: 'Take it back' }).click();
   await expect(tell).toHaveCount(0);
+});
+
+/** Whether a picture came. @param {import('@playwright/test').Locator} picture */
+const isDrawn = (picture) => picture.evaluate((image) => image instanceof HTMLImageElement && image.naturalWidth > 0);
+
+test('pictures go to the agent with words and not without them, and are there after a reload', async ({ page, yw }) => {
+  const seeded = await seedWidgets(yw);
+  const report = await startRun(yw.url, yw.adminToken, seeded.queued, 'alice-laptop', RUN);
+  await report({ state: 'implementing' });
+  await sendSteps(yw.url, yw.adminToken, RUN, 1, [STARTED]);
+  await signIn(page, yw.url, yw.adminToken);
+  await page.goto(`${yw.url}/ui/kanban/items/${seeded.queued}/runs/${RUN}`);
+  const tell = page.getByRole('group', { name: 'Tell the agent' });
+  const field = tell.getByRole('textbox', { name: 'Tell the agent something' });
+  const rows = tell.locator('.pending li');
+  expect(await give(field, 'paste', { files: ['cart.png'] })).toBe(true);
+  await expect(rows).toHaveText([/cart\.png.*waits to be sent/]);
+
+  await field.press('ControlOrMeta+Enter');
+  expect(await field.evaluate((area) => area instanceof HTMLTextAreaElement && area.validity.valueMissing)).toBe(true);
+  await expect(field).toBeFocused();
+  await expect(rows).toHaveText([/cart\.png.*waits to be sent/]);
+
+  await tell.locator('input[type="file"]').setInputFiles({ name: 'total.png', mimeType: 'image/png', buffer: Buffer.from('no picture') });
+  await field.fill('Like this.');
+  await tell.getByRole('button', { name: 'Tell it' }).click();
+  await expect(tell.getByRole('alert')).toContainText('total.png did not reach the server, so nothing is sent.');
+  await expect(rows).toHaveText([/cart\.png/, /total\.png.*not a PNG, JPEG, GIF or WebP picture/]);
+  await expect(field).toHaveValue('Like this.');
+
+  await tell.getByRole('button', { name: 'Take total.png away' }).click();
+  await tell.getByRole('button', { name: 'Tell it' }).click();
+  await expect(tell.getByRole('button', { name: 'Change it' })).toBeVisible();
+  await page.reload();
+  await expect(tell).toContainText('Like this.');
+  await expect.poll(() => isDrawn(tell.getByRole('img', { name: 'cart.png' }))).toBe(true);
+  await expect(tell.getByRole('img')).toHaveCount(1);
+
+  await sendSteps(yw.url, yw.adminToken, RUN, 2, [
+    { kind: 'told', text: { start: 'Like this.' }, pictures: [{ key: 'p-0', name: 'gone.png', kind: 'png', size: 9 }] },
+  ]);
+  await expect(steps(page).locator('.entry').filter({ hasText: 'You said' }), 'one that is not kept any more is named').toContainText('gone.png');
+});
+
+test('a picture is taken out of words that wait only once that is saved, and an old yw is what they wait for until then', async ({ page, yw }) => {
+  const seeded = await seedWidgets(yw);
+  const report = await startRun(yw.url, yw.adminToken, seeded.queued, 'alice-laptop', RUN);
+  await report({ state: 'implementing' });
+  await sendSteps(yw.url, yw.adminToken, RUN, 1, [STARTED]);
+  await sendWordPicture(yw.url, yw.adminToken, RUN, 'p-1', 'cart.png', DOT);
+  await sayToRun(yw.url, yw.adminToken, RUN, 'w-1', 'Like this.', undefined, ['p-1']);
+  expect(await oldYwComes(yw.url, yw.adminToken, RUN)).toBe(false);
+
+  await signIn(page, yw.url, yw.adminToken);
+  await page.goto(`${yw.url}/ui/kanban/items/${seeded.queued}/runs/${RUN}`);
+  const tell = page.getByRole('group', { name: 'Tell the agent' });
+  const picture = tell.getByRole('img', { name: 'cart.png' });
+  await expect(tell).toContainText('too old to take pictures, so the agent has not heard this.');
+  await expect(tell).toContainText('yw self-update');
+
+  const change = tell.getByRole('button', { name: 'Change it' });
+  const takeAway = tell.getByRole('button', { name: 'Take cart.png away' });
+  await change.click();
+  await takeAway.click();
+  await expect(takeAway).toHaveCount(0);
+  await sendSteps(yw.url, yw.adminToken, RUN, 2, [said('I go on')]);
+  await expect(steps(page)).toContainText('I go on');
+  await expect(takeAway, 'the picture stays out while the page reads what is new').toHaveCount(0);
+  await page.reload();
+  await expect(tell.getByRole('button', { name: 'Save' }), 'the change goes on where it was left').toBeVisible();
+  await expect(takeAway).toHaveCount(0);
+  await tell.getByRole('button', { name: 'Cancel' }).click();
+  await expect.poll(() => isDrawn(picture)).toBe(true);
+
+  await change.click();
+  await takeAway.click();
+  await tell.getByRole('button', { name: 'Save' }).click();
+  await expect(tell).toContainText('The agent hears it when it is done with what it does now.');
+  await expect(tell).toContainText('Like this.');
+  await expect(picture).toHaveCount(0);
 });
 
 test('the person goes between their own words in a long talk', async ({ page, yw }) => {

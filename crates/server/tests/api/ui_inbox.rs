@@ -578,7 +578,7 @@ async fn the_inspector_links_a_message_carries_what_its_live_view_needs_and_mark
         "{shown}"
     );
     assert!(
-        shown.contains(r#"<p class="msg__body">see <a class="lnk" href="https://github.com/acme/widgets/issues/42" target="_blank" rel="noopener noreferrer">gh:acme/widgets#42</a> &#60;script&#62;</p>"#),
+        shown.contains(r#"<div class="fmt msg__body" data-formatted>see <a class="lnk" href="https://github.com/acme/widgets/issues/42" target="_blank" rel="noopener noreferrer">gh:acme/widgets#42</a> &#60;script&#62;</div>"#),
         "{shown}"
     );
     assert!(!page.text.contains("<script>"), "{}", page.text);

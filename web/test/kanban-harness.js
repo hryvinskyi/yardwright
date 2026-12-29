@@ -7,10 +7,32 @@ import { board } from './kanban-sample.js';
 /** @template T @typedef {import('../src/kanban-gateway.js').ReadOutcome<T>} ReadOutcome */
 /** @typedef {import('../src/kanban-gateway.js').ChangeOutcome} ChangeOutcome */
 
-/** @typedef {import('../src/kanban-gateway.js').Upload} Upload */
+/**
+ * A file as the server is sent it: one of an item, or a picture for the words to a run.
+ * @typedef {{ item?: number, draft?: boolean, run?: string, name: string, key: string }} SentFile
+ */
 
-/** The answer to a file the server took, which numbers it by its key. @param {Upload} to @returns {ChangeOutcome} */
-export const stored = ({ key }) => ({ kind: 'ok', body: { file: { id: 100 + Number(key) }, existing: false } });
+/** @param {import('../src/kanban-gateway.js').Upload} to @returns {SentFile} */
+function fileSent({ path }) {
+  const { pathname, searchParams } = new URL(path, 'https://yw.example.com');
+  const [, kind, of = '', ...rest] = pathname.split('/');
+  const name = searchParams.get('name') ?? '';
+  return kind === 'runs'
+    ? { run: of, name, key: rest.at(-1) ?? '' }
+    : { item: Number(of), name, key: searchParams.get('key') ?? '', draft: searchParams.get('draft') === 'true' };
+}
+
+/**
+ * The answer to a file the server took: that of an item it numbers by its key, a picture for words keeps its key.
+ * @param {SentFile} to
+ * @returns {ChangeOutcome}
+ */
+export const stored = ({ run, key, name }) => ({
+  kind: 'ok',
+  body: run === undefined
+    ? { file: { id: 100 + Number(key) }, existing: false }
+    : { picture: { key, name, kind: 'png', size: 1 } },
+});
 
 /** Lets every settled promise run its handlers. */
 export const settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -42,7 +64,7 @@ export function tab() {
  * @param {{
  *   href?: string,
  *   change?: ChangeOutcome | Promise<ChangeOutcome> | (() => ChangeOutcome | Promise<ChangeOutcome>),
- *   upload?: (to: Upload) => ChangeOutcome | Promise<ChangeOutcome>,
+ *   upload?: (to: SentFile) => ChangeOutcome | Promise<ChangeOutcome>,
  *   storage?: () => import('../src/tab-keep.js').Texts,
  *   keysAfter?: number,
  *   opensFiles?: () => boolean,
@@ -60,7 +82,7 @@ export function harness({ href = 'https://yw.example.com/ui/kanban', change = { 
   const items = [];
   /** @type {import('../src/kanban-gateway.js').Change[]} */
   const sent = [];
-  /** The files sent, in order. @type {Upload[]} */
+  /** The files sent, in order. @type {SentFile[]} */
   const uploaded = [];
   let keys = keysAfter;
   /** The runs whose steps were asked for, with the helper. @type {string[]} */
@@ -104,13 +126,15 @@ export function harness({ href = 'https://yw.example.com/ui/kanban', change = { 
       answer: () => new Promise(() => {}),
       setup: () => new Promise(() => {}),
       sealed: () => new Promise(() => {}),
+      files: () => new Promise(() => {}),
       send: async (one) => {
         sent.push(one);
         return typeof change === 'function' ? change() : change;
       },
       upload: async (to) => {
-        uploaded.push(to);
-        return upload(to);
+        const file = fileSent(to);
+        uploaded.push(file);
+        return upload(file);
       },
       savedTexts: async () => ({ kind: 'failed' }),
       labels: async () => ({ kind: 'failed' }),

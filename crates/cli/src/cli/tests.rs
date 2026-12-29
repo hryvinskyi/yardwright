@@ -1,4 +1,7 @@
+use std::path::PathBuf;
+
 use clap::CommandFactory;
+use serde_json::json;
 
 use yw_domain::ids::ThreadId;
 use yw_domain::radar::BranchName;
@@ -36,6 +39,72 @@ fn a_check_takes_paths_or_a_range_but_not_both() {
     assert!(Cli::try_parse_from(["yw", "check"]).is_err());
     assert!(Cli::try_parse_from(["yw", "check", "a.rs", "--git-range", "a..b"]).is_err());
     assert!(Cli::try_parse_from(["yw", "check", "a.rs", "--author", "me"]).is_err());
+}
+
+/// `yw run tell` a run, and `rest`.
+fn tell(rest: &[&str]) -> Result<RunAction, clap::Error> {
+    let line = ["yw", "run", "tell", "r-0123456789ab"];
+    let told = Cli::try_parse_from(line.iter().chain(rest).copied())?;
+    let Invocation::Service(Command::Run(args)) = told.command else {
+        panic!("no run is named");
+    };
+    Ok(args.action.unwrap())
+}
+
+#[test]
+fn a_run_is_told_words_with_any_number_of_pictures_and_takes_back_none() {
+    let told = tell(&["Put it there.", "--picture", "a.png", "--picture", "b.png"]).unwrap();
+    let RunAction::Tell { pictures, .. } = told else {
+        panic!("nothing is told");
+    };
+    assert_eq!(pictures, [PathBuf::from("a.png"), PathBuf::from("b.png")]);
+    assert!(tell(&["--take-back"]).is_ok());
+    assert!(tell(&["--take-back", "--picture", "a.png"]).is_err());
+    assert!(tell(&["--picture", "a.png"]).is_err(), "it says nothing");
+}
+
+#[test]
+fn words_ask_for_a_new_session_or_other_agents_or_take_that_away_or_say_nothing_of_it() {
+    let asked = |rest: &[&str]| {
+        let RunAction::Tell { wish, .. } = tell(&[&["Go on."], rest].concat()).unwrap() else {
+            panic!("nothing is told");
+        };
+        match wish.asked() {
+            None => json!(null),
+            Some(None) => json!("none"),
+            Some(Some(wish)) => json!(wish),
+        }
+    };
+    for (rest, expected) in [
+        (&[][..], json!(null)),
+        (&["--instead"], json!(null)),
+        (&["--new-session"], json!({"new_session": true})),
+        (
+            &["--profile", "fast"],
+            json!({"agents": {"profile": "fast"}}),
+        ),
+        (&["--usual-agent"], json!({"agents": {"profile": null}})),
+        (
+            &["--instead", "--new-session", "--usual-agent"],
+            json!({"new_session": true, "agents": {"profile": null}}),
+        ),
+        (&["--instead", "--as-now"], json!("none")),
+    ] {
+        assert_eq!(asked(rest), expected, "{rest:?}");
+    }
+    for refused in [
+        &["Go on.", "--profile", "fast", "--usual-agent"][..],
+        &["Go on.", "--as-now"],
+        &["Go on.", "--instead", "--as-now", "--new-session"],
+        &["Go on.", "--instead", "--as-now", "--profile", "fast"],
+        &["Go on.", "--instead", "--as-now", "--usual-agent"],
+        &["--take-back", "--new-session"],
+        &["--take-back", "--profile", "fast"],
+        &["--take-back", "--usual-agent"],
+        &["--take-back", "--as-now"],
+    ] {
+        assert!(tell(refused).is_err(), "{refused:?}");
+    }
 }
 
 #[test]

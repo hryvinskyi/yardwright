@@ -21,13 +21,17 @@ use crate::supervise::{CaptureError, NEVER, capture};
 mod brought_back;
 mod brought_in;
 mod cleared;
+mod compared;
 mod copied;
 #[cfg(test)]
 mod copied_tests;
 mod elsewhere;
 mod found_before;
+mod gone_back;
 mod kept_out;
 mod known_to_git;
+mod names;
+mod obstacles;
 mod opened;
 mod placed;
 mod published;
@@ -38,6 +42,9 @@ mod taken_back;
 pub use brought_back::{Standing, branch_at};
 use copied::the_first;
 pub use copied::{CopyError, NotCopied, Unfit};
+pub use gone_back::GoneBack;
+pub use names::named_files;
+pub use obstacles::Obstacle;
 pub use opened::Closed;
 pub use remade_merges::remakes_merges;
 pub(crate) use remotes::is_no_branch;
@@ -117,6 +124,34 @@ pub enum TreeError {
         /// The commit.
         commit: CommitSha,
     },
+    /// The files of a commit were not brought into the tree, since something there would be lost or is
+    /// not moved by git.
+    #[error("the files cannot be brought back: {}", the_first(.0, "; "))]
+    InTheWay(Vec<Obstacle>),
+    /// The files of a commit were brought into the tree, and these are not as the commit has them.
+    #[error(
+        "once the files had been brought back, these were not as their commit has them: {}",
+        the_first(.0, ", ")
+    )]
+    NotAsCommitted(Vec<String>),
+    /// The files of a commit were not all brought into the tree, and those from before were not brought
+    /// back there either.
+    #[error(
+        "{why}. What was there before could not be put back: {error}. The files are in {} as they were \
+         left, and the commit {commit} holds the work from before",
+        files.display()
+    )]
+    NotUndone {
+        /// The tree.
+        files: PathBuf,
+        /// The commit with all the work that was in the tree before.
+        commit: CommitSha,
+        /// Why the files did not come.
+        why: Box<TreeError>,
+        /// Why those from before did not come back.
+        #[source]
+        error: Box<TreeError>,
+    },
     /// Git said something in a way that is not understood here.
     #[error("git did not say {0} in a way that can be read")]
     Unreadable(&'static str),
@@ -145,6 +180,11 @@ impl TreeError {
             }
             Self::NotBeside(NotBeside::NoBranch(_)) => "there is no branch by that name",
             Self::Conflict(_) => "the work conflicts with the base",
+            Self::InTheWay(_) => "something stands in the way of the files that would come back",
+            Self::NotAsCommitted(_) => "the files did not come back as their commit has them",
+            Self::NotUndone { .. } => {
+                "the files came back in part, and those from before could not be put back"
+            }
             Self::NoNameLeft(_) => "the run's branch names are already taken",
             Self::WorkChanged(reason) => reason,
             Self::Unreadable(_) => "git's answer could not be read",

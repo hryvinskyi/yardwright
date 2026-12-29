@@ -4,6 +4,8 @@
 //! holds and how it ended, and keeps the run's journal.
 
 #[cfg(unix)]
+mod agent_copies;
+#[cfg(unix)]
 mod agents;
 pub(crate) mod binding;
 #[cfg(unix)]
@@ -43,6 +45,8 @@ mod setup;
 mod steps;
 pub(crate) mod unfinished_copies;
 #[cfg(unix)]
+mod word_pictures;
+#[cfg(unix)]
 mod wording;
 #[cfg(unix)]
 mod words;
@@ -59,7 +63,7 @@ use crate::failure::Failure;
 /// The [`Failure`] that stopped it.
 #[cfg(unix)]
 pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
-    use self::words::Telling;
+    use self::words::{Telling, ToSay};
     use crate::cli::RunAction;
     match args.action {
         Some(RunAction::Preflight) => {
@@ -141,12 +145,18 @@ pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
             run,
             words,
             instead,
+            pictures,
+            wish,
             take_back: _,
         }) => {
             let telling = match &words {
                 None => Telling::TakeBack,
-                Some(words) if instead => Telling::Instead(words),
-                Some(words) => Telling::Say(words),
+                Some(words) => Telling::Say(ToSay {
+                    words,
+                    pictures: &pictures,
+                    instead,
+                    wish: wish.asked(),
+                }),
             };
             words::tell(&run, &telling, ctx).await
         }

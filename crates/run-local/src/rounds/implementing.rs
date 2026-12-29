@@ -64,6 +64,7 @@ impl Rounds<'_> {
                 .agent_head()
                 .and_then(|head| self.pictures_at_hand(progress, head)),
         };
+        let word_pictures = self.word_pictures_at_hand(run);
         let prompt = implementer_prompt(
             item,
             assignment,
@@ -72,6 +73,7 @@ impl Rounds<'_> {
                 template,
                 views: &views,
                 pictures: pictures.as_ref(),
+                word_pictures: Some(&word_pictures),
                 ..run.given()
             },
         );
@@ -96,7 +98,7 @@ impl Rounds<'_> {
             },
             budget: run.limits().budget_left(run.spent()),
             profile: &self.settings.implementer_profile,
-            readable: &readable(item, pictures.as_ref()),
+            readable: &readable(item, pictures.as_ref(), &word_pictures),
         };
         if let Err(error) = fs::remove_file(self.records.join(HOOKS_SEEN))
             && error.kind() != io::ErrorKind::NotFound
@@ -115,6 +117,8 @@ impl Rounds<'_> {
             ),
             Err(why) => return (broken(why), Spent::default()),
         };
+        progress.measure(&launched.outcome);
+        let run = &progress.run;
         let (answer, spent) = agent_outcome(launched, metric);
         match self.trees.head(place) {
             Ok(head) if run.agent_head() == Some(&head) => {}

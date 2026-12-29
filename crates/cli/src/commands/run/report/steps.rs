@@ -175,6 +175,7 @@ mod tests {
                 agent: None,
                 body: RunStepBody::Said {
                     text: StepText::of(&"a".repeat(StepText::MAX_BYTES)),
+                    review: None,
                 },
             });
         }

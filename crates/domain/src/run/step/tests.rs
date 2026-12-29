@@ -1,4 +1,9 @@
 use super::*;
+use crate::item::{FileKind, FileName, SendingKey};
+use crate::paths::RelPath;
+use crate::run::sessions::SessionNumber;
+use crate::run::wishes::{ChosenAgents, WordsWish};
+use crate::run::words::{WordPicture, WordPictures};
 use crate::testing::at;
 
 /// `count` numbered lines.
@@ -88,10 +93,12 @@ fn a_step_travels_as_one_object_that_names_its_kind() {
         seq: 12,
         at: at(0),
         agent: Some(StepId::parse("a2ead943").unwrap()),
+        session: None,
         body: RunStepBody::Answered {
             call: StepId::parse("c-1").unwrap(),
             failed: true,
             exit: Some(3),
+            refused: None,
             output: StepText::of("total is wrong"),
         },
     };
@@ -117,10 +124,167 @@ fn a_step_travels_as_one_object_that_names_its_kind() {
     .unwrap();
     assert_eq!(lost.body, RunStepBody::Lost);
 
-    let told: RunStep = serde_json::from_str(
-        r#"{"seq":14,"at":"2026-03-01T10:00:00Z","agent":null,"kind":"told","text":{"start":"Keep it."}}"#,
-    )
-    .unwrap();
-    let text = StepText::of("Keep it.");
-    assert_eq!(told.body, RunStepBody::Told { text });
+    let bare = r#"{"seq":14,"at":"2026-03-01T10:00:00Z","agent":null,"kind":"told","text":{"start":"Keep it."}}"#;
+    let told: RunStep = serde_json::from_str(bare).unwrap();
+    let body = RunStepBody::Told {
+        text: StepText::of("Keep it."),
+        pictures: WordPictures::default(),
+        wish: None,
+    };
+    assert_eq!(told.body, body);
+    assert_eq!(serde_json::to_string(&told).unwrap(), bare);
+
+    let bare = r#"{"seq":15,"at":"2026-03-01T10:00:00Z","agent":null,"kind":"said","text":{"start":"Done."}}"#;
+    let said: RunStep = serde_json::from_str(bare).unwrap();
+    assert_eq!(serde_json::to_string(&said).unwrap(), bare);
+}
+
+/// What is told of a step beside the fields every one of its kind has.
+#[test]
+fn a_step_travels_with_its_session_what_refused_its_call_what_was_wished_and_what_a_review_found() {
+    for (name, refusal) in [
+        ("can_allow", Refusal::CanAllow),
+        ("never", Refusal::Never),
+        ("unknown", Refusal::Unknown),
+    ] {
+        let told = format!(
+            r#"{{"seq":12,"at":"2026-03-01T10:00:00Z","agent":null,"session":2,"kind":"answered","call":"c-1","failed":true,"exit":null,"refused":"{name}","output":{{"start":"Not allowed."}}}}"#
+        );
+        let step: RunStep = serde_json::from_str(&told).unwrap();
+        assert!(
+            matches!(step.body, RunStepBody::Answered { refused, .. } if refused == Some(refusal)),
+            "{name}"
+        );
+        assert_eq!(serde_json::to_string(&step).unwrap(), told);
+    }
+
+    let told = r#"{"seq":13,"at":"2026-03-01T10:00:00Z","agent":null,"kind":"said","text":{"start":"Two things."},"review":{"decision":"revise","findings":[{"path":"src/refund.rs","line":12,"text":{"start":"The fee is kept."}}],"left_out":3}}"#;
+    let step: RunStep = serde_json::from_str(told).unwrap();
+    assert_eq!(serde_json::to_string(&step).unwrap(), told);
+
+    let told = r#"{"seq":14,"at":"2026-03-01T10:00:00Z","agent":null,"kind":"told","text":{"start":"Try anew."},"wish":{"new_session":true,"agents":{"profile":null}}}"#;
+    let step: RunStep = serde_json::from_str(told).unwrap();
+    let usual = ChosenAgents { profile: None };
+    assert!(
+        matches!(&step.body, RunStepBody::Told { wish, .. } if *wish == WordsWish::new(true, Some(usual)).ok())
+    );
+    assert_eq!(serde_json::to_string(&step).unwrap(), told);
+
+    let nothing = ReviewSaid::of(ReviewDecision::Approve, []);
+    assert_eq!(
+        serde_json::to_value(nothing).unwrap(),
+        serde_json::json!({ "decision": "approve", "findings": [] })
+    );
+}
+
+#[test]
+fn a_step_that_names_no_session_is_of_the_first() {
+    let of = |session| RunStep {
+        seq: 1,
+        at: at(0),
+        agent: None,
+        session,
+        body: RunStepBody::Lost,
+    };
+    let second = SessionNumber::new(2).unwrap();
+    assert_eq!(of(None).in_session(), SessionNumber::FIRST);
+    assert_eq!(of(Some(second)).in_session(), second);
+}
+
+/// What a review found at line 7 of a file whose path is 8 bytes long, each finding a text of so many
+/// bytes.
+fn review(texts: &[usize]) -> ReviewSaid {
+    let path = RelPath::parse("src/a.rs").unwrap();
+    let texts: Vec<String> = texts.iter().map(|&length| "a".repeat(length)).collect();
+    let found = texts.iter().map(|text| (path.clone(), 7, text.as_str()));
+    ReviewSaid::of(ReviewDecision::Revise, found)
+}
+
+#[test]
+fn a_review_keeps_its_first_findings_and_counts_those_it_has_no_room_for() {
+    const EIGHTH: usize = 2048 - "src/a.rs".len();
+    let one_too_long = [vec![EIGHTH; 7], vec![EIGHTH + 1, 1]].concat();
+    for (texts, kept, left_out) in [
+        (vec![1; 100], 100, 0),
+        (vec![1; 101], 100, 1),
+        (vec![EIGHTH; 8], 8, 0),
+        (one_too_long, 7, 2),
+    ] {
+        let review = review(&texts);
+        let told = (review.findings().len(), review.left_out());
+        assert_eq!(told, (kept, left_out), "of {}", texts.len());
+        let sent = serde_json::to_value(&review).unwrap();
+        assert_eq!(serde_json::from_value::<ReviewSaid>(sent).unwrap(), review);
+    }
+}
+
+#[test]
+fn a_finding_keeps_the_first_2_kib_of_its_text_and_a_line_that_exists() {
+    for (length, left_out) in [(2048, 0), (2049, 1)] {
+        let review = review(&[length]);
+        let text = review.findings()[0].text();
+        assert_eq!((text.start().len(), text.left_out()), (2048, left_out));
+    }
+
+    let path = RelPath::parse("src/refund.rs").unwrap();
+    let whole_file = ReviewSaid::of(ReviewDecision::Revise, [(path, 0, "No test runs it.")]);
+    assert_eq!(whole_file.findings()[0].line(), 1);
+}
+
+#[test]
+fn a_review_from_elsewhere_keeps_to_the_same_bounds() {
+    let read = |line: u32, texts: &[usize]| {
+        let finding = |&length: &usize| serde_json::json!({ "path": "src/a.rs", "line": line, "text": { "start": "a".repeat(length) } });
+        let findings: Vec<_> = texts.iter().map(finding).collect();
+        serde_json::from_value::<ReviewSaid>(
+            serde_json::json!({ "decision": "revise", "findings": findings }),
+        )
+    };
+    assert!(read(1, &[2048]).is_ok());
+    for (line, texts) in [
+        (0, vec![1]),
+        (1, vec![2049]),
+        (1, vec![1; 101]),
+        (1, vec![2041; 8]),
+    ] {
+        let count = texts.len();
+        assert!(read(line, &texts).is_err(), "{count} at line {line}");
+    }
+}
+
+#[test]
+fn a_step_weighs_what_is_told_of_its_pictures_and_what_a_review_found() {
+    let step = |body| RunStep {
+        seq: 14,
+        at: at(0),
+        agent: None,
+        session: None,
+        body,
+    };
+    let told = |pictures| {
+        step(RunStepBody::Told {
+            text: StepText::of("Keep it."),
+            pictures: WordPictures::new(pictures).unwrap(),
+            wish: None,
+        })
+    };
+    let picture = |key: &str| WordPicture {
+        key: SendingKey::parse(key).unwrap(),
+        name: FileName::parse("cart.png").unwrap(),
+        kind: FileKind::Png,
+        size: 640,
+    };
+    let named = told(vec![picture("p-1"), picture("p-22")]).weight();
+    let names = 2 * "cart.png".len() + "p-1".len() + "p-22".len();
+    assert_eq!(named - told(Vec::new()).weight(), bytes(names));
+
+    let said = |review| {
+        step(RunStepBody::Said {
+            text: StepText::of("Two things."),
+            review,
+        })
+    };
+    let found = said(Some(review(&[10, 20]))).weight();
+    let findings = 2 * "src/a.rs".len() + 10 + 20;
+    assert_eq!(found - said(None).weight(), bytes(findings));
 }

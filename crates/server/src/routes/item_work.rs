@@ -9,7 +9,7 @@ use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::Response;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 
 use yw_app::paging::HistoryCursor;
 use yw_app::records::SourceKey;
@@ -30,8 +30,8 @@ use yw_domain::repo::RepoId;
 use crate::auth::Authed;
 use crate::error::ApiError;
 use crate::fields::{
-    hold_in_path, item_in_body, item_in_path, label_names, parse, parse_required, record_id_text,
-    required,
+    hold_in_path, item_in_body, item_in_path, label_names, nullable, parse, parse_required,
+    record_id_text, required,
 };
 use crate::http::AppState;
 use crate::routes::pages::{asked, fitted};
@@ -39,13 +39,6 @@ use crate::versions::ClientReads;
 use crate::views::items::{HistoryPageView, HoldView, LIST_ANSWER_LIMIT, LinkView};
 use crate::views::tracker::IssueView;
 use crate::views::{ItemView, reply};
-
-/// A field a body may set to `null`: absent is `None`, `null` is `Some(None)`.
-fn nullable<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
-    deserializer: D,
-) -> Result<Option<Option<T>>, D::Error> {
-    Option::<T>::deserialize(deserializer).map(Some)
-}
 
 /// The required reason of a change.
 fn reason(text: Option<&str>) -> Result<ChangeReason, ApiError> {
@@ -77,8 +70,10 @@ pub(super) fn sending_key(
 
 /// The body of `PATCH /v1/items/{id}`. A listed field set to `null` loses its value, and a `parent`
 /// set to `null` takes the item out of what it is part of; with `only_from_parent`, `parent` changes
-/// only while the item is part of that one. Labels are put on it and taken off it by their names, so
-/// two members who label it at the same time keep what each of them did.
+/// only while the item is part of that one. With `only_from_summary`, the summary the change was
+/// made from, an item that has another by now keeps every field as it is. Labels are put on it and
+/// taken off it by their names, so two members who label it at the same time keep what each of them
+/// did.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EditBody {
@@ -93,6 +88,7 @@ pub struct EditBody {
     #[serde(default, deserialize_with = "nullable")]
     work_type: Option<Option<String>>,
     summary: Option<String>,
+    only_from_summary: Option<String>,
     #[serde(default, deserialize_with = "nullable")]
     parent: Option<Option<u64>>,
     only_from_parent: Option<u64>,
@@ -147,7 +143,8 @@ impl EditedView {
 }
 
 /// Changes the item's fields, for a reason: `200` with the item and each field that changed, its
-/// value before and after. A listed field takes only a name the project's settings list for it.
+/// value before and after, of a summary the start of each. A listed field takes only a name the
+/// project's settings list for it.
 ///
 /// # Errors
 /// `forbidden` for an integration; `invalid_json` for a field the body does not take;
@@ -155,6 +152,7 @@ impl EditedView {
 /// `unknown_environment` or `unknown_work_type` naming the allowed names, and `unknown_label` naming
 /// the project's labels for one to put on it that is not among them; `own_parent` for an item
 /// made part of itself and `parent_cycle` (`409`) for one made part of its own subtask;
+/// `item_edited_meanwhile` (`409`) for one whose summary is no longer `only_from_summary`;
 /// `not_found`.
 pub async fn edit(
     State(state): State<AppState>,
@@ -194,6 +192,11 @@ pub async fn edit(
         .as_deref()
         .map(|text| parse("summary", text, Summary::parse))
         .transpose()?;
+    input.only_from_summary = body
+        .only_from_summary
+        .as_deref()
+        .map(|text| parse("only_from_summary", text, Summary::parse))
+        .transpose()?;
     input.parent = body
         .parent
         .map(|parent| {
@@ -219,7 +222,7 @@ pub async fn edit(
         StatusCode::OK,
         &EditedAnswer {
             item: EditedView::of(item),
-            changes,
+            changes: changes.into_iter().map(FieldChange::shown).collect(),
         },
     ))
 }

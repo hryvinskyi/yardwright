@@ -128,6 +128,7 @@ mod unlink_items;
 mod upsert_items;
 mod what_follows;
 mod wide_asks;
+mod word_pictures;
 mod worktrees;
 mod writing;
 
@@ -142,11 +143,15 @@ mod run_orders_tests;
 #[cfg(test)]
 mod run_pictures_tests;
 #[cfg(test)]
+mod run_words_tests;
+#[cfg(test)]
 mod sending_tests;
 #[cfg(test)]
 mod tell_qa_tests;
 #[cfg(test)]
 pub(crate) mod testing;
+#[cfg(test)]
+mod word_pictures_tests;
 
 pub use crate::publishing::IssueState;
 pub use ack::{AckMessage, Acknowledged};
@@ -269,7 +274,7 @@ pub use run_questions::{QuestionChannel, RunAnswer, RunQuestion, RunQuestions};
 pub use run_reviewers::{ReviewersSaid, RunReviewers};
 pub use run_setups::RunSetups;
 pub use run_steps::{RunFeed, RunSteps, StepsTaken};
-pub use run_words::RunWordsKept;
+pub use run_words::{RunWordsKept, Saying};
 pub use saved_texts::SavedTexts;
 pub use sent_status::{RecipientStatus, SentStatus, SentStatusView};
 pub use set_stage::{SetStage, SetStageInput, StageSet};
@@ -304,6 +309,7 @@ pub use unacked::{Unacked, UnackedMessage};
 pub use unlink_items::{UnlinkItems, UnlinkItemsInput};
 pub use upsert_items::{UpsertItems, UpsertReport};
 pub use wide_asks::Announced;
+pub use word_pictures::{NewWordPicture, WordPictureMade, WordPicturesKept};
 pub use worktrees::{
     BeatWorktrees, BeatWorktreesInput, BoardHold, EndSession, ForceReleaseWorktree,
     ForceReleaseWorktreeInput, ForcedWorktrees, HeldWorktree, OwnPool, ReleaseWorktree,
@@ -378,6 +384,8 @@ pub struct UseCases {
     pub list_runs: ListRuns,
     /// See [`RunWordsKept`].
     pub run_words: RunWordsKept,
+    /// See [`WordPicturesKept`].
+    pub word_pictures: WordPicturesKept,
     /// See [`RunListeners`].
     pub run_listeners: RunListeners,
     /// See [`RunOrders`].
@@ -635,6 +643,7 @@ impl UseCases {
             run_marking: RunMarking::new(deps),
             list_runs: ListRuns::new(deps),
             run_words: RunWordsKept::new(deps),
+            word_pictures: WordPicturesKept::new(deps),
             run_listeners: RunListeners::new(deps, asks.clone(), setup_asks.clone()),
             run_orders: RunOrders::new(deps),
             run_asking: RunAsking::new(deps, asks),

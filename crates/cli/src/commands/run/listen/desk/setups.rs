@@ -1,4 +1,4 @@
-//! What members ask of how the runs of this repository work here.
+//! What members ask of the checkout: how the runs of this repository work here, and the names of its files.
 
 use std::time::Instant;
 
@@ -15,9 +15,9 @@ use super::project_runs::ProjectRuns;
 use crate::context::{Connection, Context};
 
 impl Desk {
-    /// Tells how runs work here, or has them work in another way from now on. There is no answer when
-    /// nothing can be said now, and still there can be news of what was done. What is sealed is for
-    /// `sealed_asks`, which a listener has that takes commands.
+    /// Tells how runs work here, has them work in another way from now on, or names the files of the
+    /// checkout. There is no answer when nothing can be said now, and still there can be news of what was
+    /// done. What is sealed is for `sealed_asks`, which a listener has that takes commands.
     pub async fn setup(
         &mut self,
         want: SetupWant,
@@ -48,6 +48,9 @@ impl Desk {
                         .await;
                 }
             },
+            SetupWant::Files { sought } => {
+                Some(SetupAnswer::Files(self.files_here(sought).await).into())
+            }
         };
         told.map_or_else(|| None.into(), |told| told.map(Some))
     }

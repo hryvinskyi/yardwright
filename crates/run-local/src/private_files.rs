@@ -1,6 +1,7 @@
 //! A folder of files beside a run's records and outside its tree, so that no commit takes them. Whoever
 //! holds the folder may read them and is kept from changing them by mistake.
 
+use std::collections::BTreeSet;
 use std::fs::{self, DirBuilder, OpenOptions, Permissions};
 use std::io::{self, Write as _};
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
@@ -63,7 +64,7 @@ impl PrivateFiles {
     }
 
     /// Removes the file `name`; one that is not there is no failure.
-    pub(crate) fn take_out(&self, name: &str) -> io::Result<()> {
+    pub(crate) fn take_out(&self, name: impl AsRef<Path>) -> io::Result<()> {
         let taken =
             fs::set_permissions(&self.folder, Permissions::from_mode(0o700)).and_then(|()| {
                 let taken = fs::remove_file(self.folder.join(name));
@@ -71,6 +72,28 @@ impl PrivateFiles {
                 taken
             });
         unless_gone(taken)
+    }
+
+    /// Removes every file whose name is not among `names`, and the folder too when there are no names;
+    /// none there is no failure.
+    pub(crate) fn keep_only(&self, names: &BTreeSet<String>) -> io::Result<()> {
+        if names.is_empty() {
+            return self.remove();
+        }
+        let listed = match fs::read_dir(&self.folder) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            listed => listed?,
+        };
+        // The folder is listed whole first: what a listing shows while files go is not said.
+        let there: Vec<_> = listed
+            .map(|file| Ok(file?.file_name()))
+            .collect::<io::Result<_>>()?;
+        for name in there {
+            if !names.iter().any(|kept| name == **kept) {
+                self.take_out(&name)?;
+            }
+        }
+        Ok(())
     }
 
     /// Removes the folder with every file in it; none there is no failure.

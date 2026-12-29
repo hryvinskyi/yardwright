@@ -21,9 +21,16 @@ import { marksPath } from './run-marks.js';
  */
 
 /**
- * The item a request is about: its id, its short name, and, for an edit, its fields as the form
- * was opened with them.
- * @typedef {{ id: number, label: string, fields?: import('./kanban-item.js').Fields }} Subject
+ * The item a request is about.
+ * @typedef {object} Subject
+ * @property {number} id
+ * @property {string} label its short name
+ * @property {import('./kanban-item.js').Fields} [fields] for an edit, its fields as the form was opened
+ *   with them
+ * @property {string} [summaryBegunFrom] for an edit, the description its person began from or read since, as
+ *   it is stored: trimmed as a form's words are, one that begins with a mark only the browser takes for a
+ *   blank would never be the stored one again. `''` when the item had none; the one in `fields` when it is
+ *   not named.
  */
 
 /** An open item that looks like the one being created. @typedef {{ id: number, title: string }} Similar */
@@ -37,6 +44,9 @@ import { marksPath } from './run-marks.js';
 
 /** The start of the name of the field that answers how an item relates to a similar one. */
 export const ANSWER = 'answer-';
+
+/** The most a description holds, as a field counts it: never more than the server takes. */
+export const LONGEST_DESCRIPTION = 8000;
 
 /**
  * The optional fields of an item, by their name in a form and in a request, that hold a value.
@@ -207,11 +217,19 @@ const CHANGES = Object.freeze({
       ...answered(similar.map((item) => [String(item.id), filled.text(`${ANSWER}${item.id}`)])),
     },
   }),
-  edit: (subject, filled) => {
-    const changes = subject.fields === undefined ? {} : edited(filled, subject.fields);
+  edit: ({ id, fields, summaryBegunFrom = fields?.summary ?? '' }, filled) => {
+    const changes = fields === undefined ? {} : edited(filled, { ...fields, summary: summaryBegunFrom });
     return Object.keys(changes).length === 0
       ? null
-      : { method: 'PATCH', path: `/items/${subject.id}`, body: { ...changes, reason: filled.text('reason') } };
+      : {
+        method: 'PATCH',
+        path: `/items/${id}`,
+        body: {
+          ...changes,
+          ...('summary' in changes ? { only_from_summary: summaryBegunFrom } : {}),
+          reason: filled.text('reason'),
+        },
+      };
   },
   note: ({ id }, filled) => ({
     makes: true,
@@ -259,8 +277,12 @@ const CHANGES = Object.freeze({
   resume: ofRun('resume'),
   'bring-in-base': ofRun('bring_in_base'),
   withdraw: (_, filled) => ({ method: 'DELETE', path: `/run-orders/${filled.text('order')}` }),
-  tell: (subject, filled) => ({ makes: true, ...saidToRun(subject, filled) }),
+  tell: (subject, filled) => {
+    const { body, ...change } = saidToRun(subject, filled);
+    return { makes: true, ...change, body: { ...body, pictures: filled.all('picture') } };
+  },
   // It names its key itself: a message without an answer goes again under the same one after a reload too.
+  // It says nothing of pictures, so those of the words it is added to stay with them.
   remark: (subject, filled) => {
     const { body, ...change } = saidToRun(subject, filled);
     return { ...change, body: { ...body, key: filled.text('key') } };
@@ -332,14 +354,6 @@ const CHANGES = Object.freeze({
       path: `/items/${filled.text('from')}/links?${new URLSearchParams({ to: filled.text('to'), kind: filled.text('kind'), reason: filled.text('reason') })}`,
     }),
 });
-
-/**
- * Takes back a file that was sent for something not written yet.
- * @param {number} item
- * @param {number} file
- * @returns {Change}
- */
-export const discardOf = (item, file) => ({ method: 'DELETE', path: `/items/${item}/files/${file}?draft=true` });
 
 /**
  * The change a filled form makes; `null` when it changes nothing.

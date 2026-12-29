@@ -59,6 +59,8 @@ impl AgentProgram for Script {
             session: None,
             cost: None,
             tokens: None,
+            context: None,
+            shortened: 0,
             said: if exit.success {
                 Said::Done(Report {
                     summary: exit.stdout.clone(),
@@ -325,7 +327,7 @@ struct Heard<'a> {
 
 impl StepSink for Heard<'_> {
     fn told(&self, step: ToldStep) {
-        if let RunStepBody::Said { text } = step.body {
+        if let RunStepBody::Said { text, .. } = step.body {
             fs::write(self.tree.join(text.start()), "").unwrap();
             self.said.lock().unwrap().push(text.start().to_owned());
         }
@@ -341,6 +343,7 @@ impl StepReader for Lines {
             agent: None,
             body: RunStepBody::Said {
                 text: StepText::of(line),
+                review: None,
             },
         }]
     }

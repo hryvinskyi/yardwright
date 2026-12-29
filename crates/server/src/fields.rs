@@ -4,8 +4,8 @@
 use std::collections::BTreeSet;
 use std::fmt::Display;
 
-use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -50,6 +50,16 @@ pub fn parse<T, E: Display>(
     parse: impl FnOnce(&str) -> Result<T, E>,
 ) -> Result<T, ApiError> {
     parse(text).map_err(|reason| ApiError::invalid_field(field, &reason))
+}
+
+/// A field a body may set to `null`: absent is `None`, `null` is `Some(None)`.
+///
+/// # Errors
+/// Those of reading a `T`.
+pub fn nullable<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    deserializer: D,
+) -> Result<Option<Option<T>>, D::Error> {
+    Option::<T>::deserialize(deserializer).map(Some)
 }
 
 /// The field's JSON read as a `T`, or the refusal naming the field and `rule`, the shape it is to have.

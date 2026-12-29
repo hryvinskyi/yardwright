@@ -137,7 +137,9 @@ mod tests {
     use time::Duration;
 
     use yw_domain::handle::Handle;
+    use yw_domain::item::{FileKind, FileName, SendingKey};
     use yw_domain::run::step::RunStepBody;
+    use yw_domain::run::words::WordPicture;
     use yw_domain::run::{RunItem, RunItems, RunReport, RunStanding, RunState};
 
     use super::*;
@@ -170,6 +172,7 @@ mod tests {
             spending: None,
             story: None,
             pipeline: None,
+            sessions: None,
         };
         let bob = &env.bob.actor;
         let runs = ReportedRuns::new(&env.deps);
@@ -178,6 +181,7 @@ mod tests {
             seq: 1,
             at: env.deps.clock.now(),
             agent: None,
+            session: None,
             body: RunStepBody::Lost,
         };
         let steps = RunSteps::new(&env.deps);
@@ -207,6 +211,7 @@ mod tests {
             seq,
             at: env.deps.clock.now(),
             agent: None,
+            session: None,
             body: RunStepBody::Lost,
         };
         let others = (2..=last).map(lost).collect();
@@ -244,6 +249,42 @@ mod tests {
         env.advance(Duration::days(31));
         Prune::new(&env.deps).execute().await.unwrap();
         assert_eq!(kept(&env).await, (0, 1));
+    }
+
+    /// Bob adds the picture `p-<number>` for his run and names it in no words.
+    async fn add_a_picture(env: &Env, number: u32) {
+        let picture = WordPicture {
+            key: SendingKey::parse(&format!("p-{number}")).unwrap(),
+            name: FileName::parse("cart.png").unwrap(),
+            kind: FileKind::Png,
+            size: 3,
+        };
+        let (project, now) = (env.project, env.deps.clock.now());
+        let mut tx = env.deps.store.begin().await.unwrap();
+        tx.insert_word_picture(project, &key(), &picture, now, vec![1, 2, 3])
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn pictures_no_words_named_go_after_a_day_from_a_project_that_moved_away_too() {
+        let env = run_with_a_step(RunState::Implementing).await;
+        for number in 0..12 {
+            add_a_picture(&env, number).await;
+        }
+        env.advance(Duration::hours(24));
+        add_a_picture(&env, 12).await;
+        env.advance(Duration::seconds(1));
+        env.move_away(None).await;
+        let report = Prune::new(&env.deps).execute().await.unwrap();
+        assert!(report.failed.is_empty(), "{:?}", report.failed);
+        let mut tx = env.deps.store.read().await.unwrap();
+        let young = SendingKey::parse("p-12").unwrap();
+        let kept = tx.word_picture(env.project, &key(), &young).await.unwrap();
+        assert!(kept.is_some());
+        let count = tx.count_word_pictures(env.project, &key()).await.unwrap();
+        assert_eq!(count, 1);
     }
 
     #[tokio::test]

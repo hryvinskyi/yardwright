@@ -7,10 +7,11 @@ use serde::{Deserialize, Serialize};
 use super::RunKey;
 use super::output::{OutputPart, RunOutputs, WantedOutput};
 use super::tree::RunTrees;
+use super::tree_files::{SoughtName, TreeFiles};
 use crate::ids::RunAskId;
 
 /// What is asked.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "want", rename_all = "snake_case")]
 pub enum RunWant {
     /// To be told what the programs of the run printed. The list of outputs is always told.
@@ -24,6 +25,12 @@ pub enum RunWant {
     OpenTree,
     /// To have that tree removed.
     CloseTree,
+    /// To be told the names of the files its work is in.
+    Files {
+        /// What the names are to hold; `None` for all of them.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sought: Option<SoughtName>,
+    },
 }
 
 /// One thing a member asks.
@@ -53,6 +60,11 @@ pub enum MachineAnswer {
         /// Where the run's work can be looked at.
         trees: RunTrees,
     },
+    /// The files.
+    Files {
+        /// Those of the tree the run works in.
+        files: TreeFiles,
+    },
 }
 
 impl RunWant {
@@ -63,6 +75,7 @@ impl RunWant {
             Self::Trees | Self::OpenTree | Self::CloseTree => {
                 matches!(answer, MachineAnswer::Trees { .. })
             }
+            Self::Files { .. } => matches!(answer, MachineAnswer::Files { .. }),
         }
     }
 }

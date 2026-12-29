@@ -64,6 +64,7 @@ use super::subtasks::SubtaskRows;
 use super::threads::{AckRows, ClaimThreadRows, RaisedRows, ThreadRows};
 use super::tracker::TrackerTokenRows;
 use super::wide_asks::WideAskRows;
+use super::word_pictures::WordPictureRows;
 use super::worktrees::WorktreeRows;
 
 /// Why the store failed. The text is for logs; people are told only that the request failed.
@@ -136,6 +137,7 @@ pub trait Tx:
     + RunListRows
     + RunStepRows
     + RunWordRows
+    + WordPictureRows
     + RunChangeRows
     + RunPictureRows
     + RunOrderRows

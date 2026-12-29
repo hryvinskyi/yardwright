@@ -31,12 +31,13 @@ async function comment({ kanban, boards }) {
   await sending;
 }
 
-test('the words of a comment, of a new item and those to somebody outlive a reload, until they are sent or put away', async () => {
+test('the words of a comment, of an item and those to somebody outlive a reload, until they are sent or put away', async () => {
   const kept = tab();
   const first = await opened(kept);
   first.kanban.keep('note', 1, TYPED);
   first.kanban.keep('tell', 1, [['text', 'Round it up']], 'r-1');
   first.kanban.keep('edit-note', 1, [['text', 'It rounds up'], ['only_from', 'It rounds']], '5');
+  first.kanban.keep('edit', 1, [['summary', 'It is rounded']]);
   first.kanban.keep('hold', 1, [['until', 'me'], ['text', 'Wait for the rates']]);
   first.kanban.keep('new', null, [['title', 'Weigh a parcel'], ['summary', '']], 'part 1');
   first.kanban.keep('new', null, [['title', ''], ['summary', 'It is weighed']]);
@@ -46,6 +47,7 @@ test('the words of a comment, of a new item and those to somebody outlive a relo
   assert.deepEqual(second.kanban.draft('note', 1), TYPED);
   assert.deepEqual(second.kanban.draft('tell', 1, 'r-1'), [['text', 'Round it up']]);
   assert.deepEqual(second.kanban.draft('edit-note', 1, '5'), [['text', 'It rounds up'], ['only_from', 'It rounds']]);
+  assert.deepEqual(second.kanban.draft('edit', 1), [['summary', 'It is rounded']]);
   assert.deepEqual(second.kanban.draft('hold', 1), [], 'the words of any other form last as long as the page');
   assert.match(second.kanban.left('note', 1), /not sent yet/);
   assert.match(second.kanban.left('edit-note', 1, '5'), /not saved yet/);

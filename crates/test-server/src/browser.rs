@@ -34,7 +34,7 @@ struct Sent<'a> {
     cookie: Option<&'a str>,
     form_token: Option<&'a str>,
     /// The body and its content type.
-    body: Option<(&'a str, String)>,
+    body: Option<(&'a str, Vec<u8>)>,
 }
 
 impl TestServer {
@@ -82,8 +82,35 @@ impl Browser {
     /// # Errors
     /// When the server refuses or its answer is not JSON.
     pub fn change(&self, path: &str, body: &Value) -> Setup<Value> {
-        let body = ("application/json", body.to_string());
+        let body = ("application/json", body.to_string().into_bytes());
         self.done(self.send("POST", path, Some(body))?)
+    }
+
+    /// Puts `body` at `path` of the pages' own API, and answers what the server did with it.
+    ///
+    /// # Errors
+    /// When the server refuses or its answer is not JSON.
+    pub fn put(&self, path: &str, body: &Value) -> Setup<Value> {
+        let body = ("application/json", body.to_string().into_bytes());
+        self.done(self.send("PUT", path, Some(body))?)
+    }
+
+    /// Puts a file that holds `content` at `path` of the pages' own API, and answers what the server
+    /// did with it.
+    ///
+    /// # Errors
+    /// When the server refuses or its answer is not JSON.
+    pub fn put_file(&self, path: &str, content: &[u8]) -> Setup<Value> {
+        let body = ("application/octet-stream", content.to_vec());
+        self.done(self.send("PUT", path, Some(body))?)
+    }
+
+    /// Takes away what is at `path` of the pages' own API.
+    ///
+    /// # Errors
+    /// When the server refuses.
+    pub fn take_away(&self, path: &str) -> Setup<()> {
+        accepted(&self.send("DELETE", path, None)?)
     }
 
     /// Submits the form at `path` with these fields.
@@ -99,7 +126,7 @@ impl Browser {
         accepted(&answer)
     }
 
-    fn send(&self, method: &str, path: &str, body: Option<(&str, String)>) -> Setup<Answer> {
+    fn send(&self, method: &str, path: &str, body: Option<(&str, Vec<u8>)>) -> Setup<Answer> {
         let sent = Sent {
             cookie: Some(&self.cookie),
             form_token: Some(&self.form_token),
@@ -148,7 +175,7 @@ fn accepted(answer: &Answer) -> Setup<()> {
 }
 
 /// The fields as a form sends them, with its content type.
-fn form(fields: &[(&str, &str)]) -> (&'static str, String) {
+fn form(fields: &[(&str, &str)]) -> (&'static str, Vec<u8>) {
     let escaped = |text: &str| -> String {
         text.bytes()
             .map(|byte| match byte {
@@ -163,7 +190,10 @@ fn form(fields: &[(&str, &str)]) -> (&'static str, String) {
         .iter()
         .map(|(name, value)| format!("{}={}", escaped(name), escaped(value)))
         .collect();
-    ("application/x-www-form-urlencoded", pairs.join("&"))
+    (
+        "application/x-www-form-urlencoded",
+        pairs.join("&").into_bytes(),
+    )
 }
 
 fn request(address: SocketAddr, method: &str, path: &str, sent: &Sent<'_>) -> Setup<Answer> {
@@ -177,18 +207,18 @@ fn request(address: SocketAddr, method: &str, path: &str, sent: &Sent<'_>) -> Se
     let body = match &sent.body {
         Some((kind, body)) => {
             text.push_str(&format!("Content-Type: {kind}\r\n"));
-            body.as_str()
+            body.as_slice()
         }
-        None => "",
+        None => &[],
     };
-    text.push_str(&format!("Content-Length: {}\r\n\r\n{body}", body.len()));
+    text.push_str(&format!("Content-Length: {}\r\n\r\n", body.len()));
 
     let mut stream = TcpStream::connect(address).map_err(failed("the server is reached"))?;
     stream
         .set_read_timeout(Some(PATIENCE))
         .map_err(failed("a time limit"))?;
     stream
-        .write_all(text.as_bytes())
+        .write_all(&[text.as_bytes(), body].concat())
         .map_err(failed("the request is sent"))?;
     let mut answer = Vec::new();
     stream

@@ -1,5 +1,5 @@
 //! The files of a run's item for its agents: listed when the run starts, copied before its item is
-//! claimed, copied again where a copy is missing when the run goes on, and removed once it is over.
+//! claimed, and copied again where a copy is missing when the run goes on.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -147,16 +147,4 @@ pub(super) fn at_hand(journal: &Journal, record: &Record) -> Result<Option<Files
         folder: folder.map_err(|error| uncopied(&error))?,
         names: record.files.iter().map(name_of).collect(),
     }))
-}
-
-/// Removes the copies of a run that is over. Copies that cannot be removed now are removed when the
-/// run is looked at the next time.
-pub(super) fn clear(journal: &Journal, record: &Record) {
-    if record.progress.run.state().is_open() {
-        return;
-    }
-    if let Err(error) = ItemFiles::beside(&journal.records()).remove() {
-        tracing::debug!(%error, "the copies of an item's files could not be removed");
-        journal.note("item_files_left");
-    }
 }

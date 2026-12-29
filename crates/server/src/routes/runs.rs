@@ -9,7 +9,9 @@ use axum::response::Response;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use yw_domain::run::agents::{AgentProgramName, AgentWord, ProfileName};
 use yw_domain::run::pipeline::{PipelineName, PipelinePlace};
+use yw_domain::run::sessions::{RunSessions, SessionNumber};
 use yw_domain::run::spending::{Amount, Measure, RunSpending};
 use yw_domain::run::story::{PublishedStory, Story};
 use yw_domain::run::view::{Picture, PictureDigest, PngSize, ShownView, ViewName};
@@ -30,6 +32,8 @@ use crate::views::reply;
 struct Capabilities {
     /// Whether a run can claim work under a worktree of a member's pool.
     pool: bool,
+    /// Whether words to a run can ask for a new session of its agent, or for other agents.
+    sessions: bool,
 }
 
 /// What the server does for a managed run, asked before the run counts on it.
@@ -38,7 +42,11 @@ struct Capabilities {
 /// `forbidden` for an integration.
 pub async fn capabilities(Authed(actor): Authed) -> Result<Response, ApiError> {
     actor.require_person()?;
-    Ok(reply(StatusCode::OK, &Capabilities { pool: true }))
+    let capabilities = Capabilities {
+        pool: true,
+        sessions: true,
+    };
+    Ok(reply(StatusCode::OK, &capabilities))
 }
 
 /// The body of `PUT /v1/runs/{run}`.
@@ -55,6 +63,7 @@ pub struct ReportBody {
     spending: Option<SpendingBody>,
     story: Option<Value>,
     pipeline: Option<Value>,
+    sessions: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -170,6 +179,24 @@ fn pipeline(told: Value) -> Result<PipelinePlace, ApiError> {
     shaped("pipeline", told, &rule)
 }
 
+/// The sessions under `sessions` of the body.
+fn sessions(told: Value) -> Result<RunSessions, ApiError> {
+    let rule = format!(
+        "it has a 'list' of 1 to {} sessions, their 'number' counted from 1 with none missing, and \
+         'current', the number of the one the run works in; each has the 'program' of its agent, one \
+         line of 1 to {} characters, and the time it 'began_at', in RFC 3339; it may have a 'model' \
+         and an 'effort', 1 to {} letters, digits and '-', '.', '_', '/', ':' each, and 'agents', the \
+         name of a profile, 1 to {} lowercase letters, digits, '-' and '_', all three beginning with \
+         a letter or a digit; and a 'context', the tokens 'used' and those its 'window' holds, 1 at \
+         least, and how many times it was 'shortened'",
+        SessionNumber::MAX,
+        AgentProgramName::MAX_CHARS,
+        AgentWord::MAX_CHARS,
+        ProfileName::MAX_CHARS,
+    );
+    shaped("sessions", told, &rule)
+}
+
 impl ReportBody {
     fn report(self) -> Result<RunReport, ApiError> {
         let seq = required("seq", self.seq)?;
@@ -203,6 +230,7 @@ impl ReportBody {
             spending: self.spending.map(SpendingBody::spending).transpose()?,
             story: self.story.map(story).transpose()?,
             pipeline: self.pipeline.map(pipeline).transpose()?,
+            sessions: self.sessions.map(sessions).transpose()?,
         })
     }
 }

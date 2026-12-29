@@ -77,7 +77,7 @@ fn is_over(record: &Record) -> bool {
 }
 
 /// The tree the run itself has now.
-fn own_tree(record: &Record) -> Option<PathBuf> {
+pub(in crate::commands::run) fn own_tree(record: &Record) -> Option<PathBuf> {
     let path = if pooled(record) {
         record.lease.as_ref().map(|lease| lease.path.clone())
     } else {

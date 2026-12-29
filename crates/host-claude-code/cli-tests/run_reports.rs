@@ -75,7 +75,7 @@ fn in_short(step: &RunStep) -> String {
             let words = format!("{} {round}", state.as_str().unwrap());
             words + &program.collect::<String>()
         }
-        RunStepBody::Said { text } => format!("said: {}", text.start()),
+        RunStepBody::Said { text, .. } => format!("said: {}", text.start()),
         RunStepBody::Checked { name, passed, .. } => format!("{name}: {passed}"),
         RunStepBody::Asked { text } => format!("asked: {}", text.start()),
         RunStepBody::Lost => "lost".to_owned(),
@@ -122,6 +122,8 @@ fn the_server_hears_where_a_run_stands_until_its_pull_request_is_merged() {
     assert_eq!(waits.standing.state, RunState::WaitingForPerson);
     assert_eq!(waits.standing.round, 1);
     assert_eq!(waits.standing.checks, ChecksTally::new(1, 1).ok());
+    let sessions = waits.sessions.unwrap();
+    assert_eq!(sessions.all()[0].agent.program.as_str(), "Claude Code");
     let claimed = &lab.item_json(&item)["claim"]["claimed_at"];
     let claimed = OffsetDateTime::parse(claimed.as_str().unwrap(), &Rfc3339).unwrap();
     assert_eq!(waits.items.all()[0].claimed_at, Some(claimed));
@@ -167,6 +169,7 @@ fn the_server_hears_where_a_run_stands_until_its_pull_request_is_merged() {
         "checking 1",
         "tests: true",
         "reviewing 1 by Claude Code",
+        "said: Approved. It found nothing to change.",
         "publishing 1",
         "waiting_for_person 1",
     ];
@@ -292,9 +295,9 @@ fn a_server_that_keeps_no_runs_is_told_once_and_the_run_goes_on() {
 fn a_server_that_keeps_no_words_for_runs_is_asked_once_and_the_run_goes_on() {
     let lab = lab(true);
     let (_, key) = asking(&lab, 97);
-    let path = format!("/v1/runs/{key}/words/take");
+    let path = format!("/v1/runs/{key}/words");
     let before = lab.server.requests_to(&path);
-    lab.server.omit_route_once("POST", &path);
+    lab.server.omit_route_once("GET", &path);
     let answered = lab.yw(&["run", "answer", &key, "No fee is charged."]);
     assert!(answered.status.success(), "{}", text(&answered.stderr));
     assert!(text(&answered.stdout).contains("waits for you on acme/api#"));
@@ -305,9 +308,9 @@ fn a_server_that_keeps_no_words_for_runs_is_asked_once_and_the_run_goes_on() {
 fn a_server_that_fails_to_say_whether_anything_was_said_is_asked_again_and_the_run_goes_on() {
     let lab = lab(true);
     let (_, key) = asking(&lab, 98);
-    let path = format!("/v1/runs/{key}/words/take");
+    let path = format!("/v1/runs/{key}/words");
     let before = lab.server.requests_to(&path);
-    lab.server.refuse_once("POST", &path);
+    lab.server.refuse_once("GET", &path);
     let answered = lab.yw(&["run", "answer", &key, "No fee is charged."]);
     assert!(answered.status.success(), "{}", text(&answered.stderr));
     assert!(text(&answered.stdout).contains("waits for you on acme/api#"));

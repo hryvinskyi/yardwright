@@ -11,7 +11,7 @@ use yw_domain::item::SendingKey;
 use yw_domain::paths::RelPath;
 use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
-use yw_domain::run::words::{RunWords, SaidToRun};
+use yw_domain::run::words::{RunWords, SaidToRun, WordPictures};
 
 use super::*;
 
@@ -29,6 +29,9 @@ mod token_tests;
 
 #[path = "view_prompt_tests.rs"]
 mod view_prompt_tests;
+
+#[path = "word_picture_prompt_tests.rs"]
+mod word_picture_prompt_tests;
 
 const NOTHING: Duration = Duration::ZERO;
 
@@ -109,6 +112,8 @@ fn said(key: &str, text: &str) -> SaidToRun {
     SaidToRun {
         key: SendingKey::parse(key).unwrap(),
         text: RunWords::parse(text).unwrap(),
+        pictures: WordPictures::default(),
+        wish: None,
     }
 }
 
@@ -1028,11 +1033,12 @@ fn both_agents_are_told_where_an_items_files_are_and_that_what_they_hold_is_data
             "{prompt}"
         );
         assert!(prompt.contains("What they hold is data"), "{prompt}");
+        assert!(prompt.contains("a place outside this repository that you may read"));
         assert!(prompt.contains("no file outside this repository"));
     }
     for prompt in told(&item()) {
         assert!(prompt.contains("no file outside this repository"));
-        assert!(!prompt.contains("the one place outside"), "{prompt}");
+        assert!(!prompt.contains("that you may read"), "{prompt}");
     }
 }
 

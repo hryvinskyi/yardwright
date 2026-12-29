@@ -36,7 +36,7 @@ mod archive {
     const COMES: ProjectId = ProjectId(30);
 
     /// The tables a project's move leaves out. Every other table of the schema moves.
-    const LEFT_BEHIND: [&str; 21] = [
+    const LEFT_BEHIND: [&str; 22] = [
         "_sqlx_migrations",
         "item_text",
         "item_text_words",
@@ -54,6 +54,7 @@ mod archive {
         "run_question_opt_ins",
         "run_question_send_times",
         "run_steps",
+        "run_word_pictures",
         "run_words",
         "search_cursors",
         "store_steps",
@@ -279,7 +280,7 @@ mod archive {
                         format!("'{}'", event + events)
                     }
                     ("tracker_passes", "leased_until")
-                    | ("runs", "reason" | "spending" | "story") => "NULL".to_owned(),
+                    | ("runs", "reason" | "spending" | "story" | "sessions") => "NULL".to_owned(),
                     _ => value.clone(),
                 };
                 (column.clone(), value)
@@ -688,6 +689,7 @@ mod archive {
              DROP TABLE run_question_send_times; \
              DROP TABLE run_pictures; \
              DROP TABLE run_changes; \
+             DROP TABLE run_word_pictures; \
              DROP TABLE run_words; \
              DROP TABLE run_steps; \
              DROP TABLE run_orders; \

@@ -1,5 +1,6 @@
 //! The values an item's fields, reasons and evidence take, each valid by construction.
 
+use std::borrow::Cow;
 use std::fmt;
 use std::marker::PhantomData;
 
@@ -176,15 +177,19 @@ fn one_line(text: &str, longest: usize) -> Option<&str> {
         .then_some(text)
 }
 
-/// What an item is about, in a few sentences: at most 600 characters after trimming, with no
-/// control characters but line breaks. Empty means the item has none.
+/// What an item is about, as its writer typed it: at most 8000 characters after trimming, with no
+/// control characters but line breaks and tabs. Empty means the item has none.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct Summary(String);
 
 impl Summary {
     /// The most characters a summary holds.
-    pub const LONGEST: usize = 600;
+    pub const LONGEST: usize = 8000;
+
+    /// The most characters of a summary shown where it is one of many: in what a search found, or
+    /// in the changes of an item.
+    const START: usize = 600;
 
     /// Parses a summary, trimming whitespace at both ends.
     ///
@@ -192,10 +197,19 @@ impl Summary {
     /// [`ItemError::Summary`] when the text breaks the rules above.
     pub fn parse(text: &str) -> Result<Self, ItemError> {
         let text = text.trim();
-        if text.chars().count() <= Self::LONGEST && controls_only(text, &['\n']) {
+        if text.chars().count() <= Self::LONGEST && controls_only(text, &['\n', '\t']) {
             Ok(Self(text.to_owned()))
         } else {
             Err(ItemError::Summary)
+        }
+    }
+
+    /// The start of the summary `text`: its first 600 characters and `…`, or all of it when it has
+    /// no more than those.
+    pub fn start_of(text: &str) -> Cow<'_, str> {
+        match text.char_indices().nth(Self::START) {
+            Some((end, _)) => Cow::Owned(format!("{}…", &text[..end])),
+            None => Cow::Borrowed(text),
         }
     }
 

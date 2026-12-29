@@ -125,6 +125,23 @@ fn record_of(new: Run, place: Workplace, checkout: &str, steps: Vec<Step>, safe:
     .unwrap()
 }
 
+/// The same record of a run that had two sessions and works in the one numbered `current`, which takes
+/// `used` of 200 tokens.
+pub(super) fn in_session(mut record: Record, current: u32, used: u64) -> Record {
+    let session = |number: u32| {
+        let mut session = json!({
+            "number": number, "program": "Some Agent", "began_at": "2026-01-02T03:04:05Z",
+        });
+        if number == current {
+            session["context"] = json!({"used": used, "window": 200});
+        }
+        session
+    };
+    let sessions = json!({"current": current, "list": [session(1), session(2)]});
+    record.progress.sessions = serde_json::from_value(sessions).unwrap();
+    record
+}
+
 /// The end of the checks, each with one of `results`.
 pub(super) fn checked(results: &[bool]) -> Step {
     let check = |passed: &bool| Check {

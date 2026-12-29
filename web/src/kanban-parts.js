@@ -1,15 +1,18 @@
 // @ts-check
 /**
  * The small pieces the board's views are built from: a link, a ticket, a person, an area, a text
- * with its references, a time, an icon and a tag. They print what they are given and decide nothing.
+ * with its references or with its marks too, a time, an icon and a tag. They print what they are given
+ * and decide nothing.
  */
 
 import { ageText } from './age-text.js';
 import { clockText } from './clock-text.js';
+import { formatted } from './formatted.js';
+import { drawn, linkClass } from './formatted-view.js';
 import { isPlainClick } from './inspect-input.js';
 import { spotAt } from './kanban-paths.js';
 import { runFacts, runLabel } from './kanban-runs.js';
-import { h } from './preact.js';
+import { h, useMemo } from './preact.js';
 
 /** @typedef {import('./preact.js').ComponentChildren} Children */
 
@@ -38,6 +41,11 @@ const ICONS = Object.freeze({
   play: 'M5 3.5v9l7-4.5z',
   pause: 'M5.5 3.5v9M10.5 3.5v9',
   clip: 'M12.500 7.500 7.800 12.200a2.700 2.700 0 0 1-3.800-3.800l5-5a1.800 1.800 0 0 1 2.600 2.600l-4.800 4.700a.9.9 0 0 1-1.300-1.300l4.300-4.200',
+  bold: 'M5 3h3.8a2.4 2.4 0 0 1 0 4.8H5zM5 7.8h4.4a2.6 2.6 0 0 1 0 5.2H5z',
+  italic: 'M7 3h5M4 13h5M9.5 3l-3 10',
+  code: 'M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5',
+  list: 'M6.5 4.5h7M6.5 8h7M6.5 11.5h7M3 4.5h.01M3 8h.01M3 11.5h.01',
+  numbered: 'M7.5 4.5h6M7.5 11.5h6M2.5 3.5l1.2-.7v3.7M2.3 10.3a1.2 1.2 0 0 1 2.3.4c0 .9-2.3 1.6-2.3 2.6h2.4',
 });
 
 /** @typedef {keyof typeof ICONS} IconName */
@@ -64,23 +72,25 @@ export const Icon = ({ name }) => h(
 export const Hidden = ({ children }) => h('span', { class: 'visually-hidden' }, children);
 
 /**
- * A link: one that leads outside this service opens in a new tab, and one to the window of an item
- * opens it over the board, or is followed like any other where there is no board to open it over.
+ * A link: one that leads outside this service opens in a new tab, as does any that is to open `apart`,
+ * and one to the window of an item opens it over the board, or is followed like any other where there is
+ * no board to open it over.
  * @param {{
  *   link: import('./kanban-references.js').Link,
  *   open: Open | null,
  *   class?: string,
  *   title?: string,
+ *   apart?: boolean,
  *   'aria-current'?: 'true',
  *   children: Children,
  * }} props
  */
-export function Anchor({ link, open, children, ...rest }) {
+export function Anchor({ link, open, apart = false, children, ...rest }) {
   const spot = spotAt(link.href);
   return h('a', {
     ...rest,
     href: link.href,
-    ...(link.outside ? { target: '_blank', rel: 'noopener noreferrer' } : {}),
+    ...(link.outside || apart ? { target: '_blank', rel: 'noopener noreferrer' } : {}),
     onClick: (/** @type {MouseEvent} */ event) => {
       if (open !== null && spot !== null && isPlainClick(event)) {
         event.preventDefault();
@@ -143,6 +153,27 @@ export const Linked = ({ text, open }) => h(
     ? piece.text
     : h(Anchor, { link: piece.link, open, class: 'lnk', children: piece.text }))),
 );
+
+/**
+ * The blocks of a formatted text; `found` is the text as the server linked it. With no board to open an
+ * item over, every link opens apart, so that a form the text stands in is not lost.
+ * @param {readonly import('./formatted.js').Block[]} blocks
+ * @param {Open | null} open
+ * @param {import('./kanban-references.js').LinkedText} [found]
+ */
+export const blocksOf = (blocks, open, found = []) => drawn(blocks, {
+  node: (tag, attributes, children) => h(tag, attributes, ...children),
+  link: (link, children) => h(Anchor, { link, open, apart: open === null, class: linkClass(link, children, found), children: [...children] }),
+});
+
+/**
+ * A text somebody typed, with its marks drawn and its references as links.
+ * @param {{ text: import('./kanban-references.js').LinkedText, open: Open | null, class?: string }} props
+ */
+export function Formatted({ text, open, class: kind = '' }) {
+  const { blocks } = useMemo(() => formatted(text), [text]);
+  return h('div', { class: `fmt ${kind}`.trimEnd() }, ...blocksOf(blocks, open, text));
+}
 
 /**
  * A moment in the viewer's own zone; `age` adds how long ago it was.

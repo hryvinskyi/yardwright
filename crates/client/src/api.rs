@@ -24,6 +24,7 @@ mod notes;
 mod notify;
 mod project;
 mod run_orders;
+mod run_words;
 mod runs;
 mod sessions;
 mod slots;
@@ -79,6 +80,7 @@ pub use run_orders::{
     EndRunOrder, GivenRunAsk, GivenRunOrder, GivenSetupAsk, ListenRequest, RunOrderWork,
     RunOrdersGiven, TakeRunOrder,
 };
+pub use run_words::NewRunWords;
 pub use runs::{
     RunNoteKind, RunQuestion, RunQuestions, RunReportTaken, RunReviewAcknowledged, RunReviewEnd,
     RunReviewIdentity, RunReviewRequest, RunSettled, RunSettlementRequest, RunStepsTaken,

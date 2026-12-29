@@ -114,7 +114,7 @@ fn as_compared(path: &Path) -> PathBuf {
 }
 
 /// How git begins the line of a submodule when it lists an index.
-const SUBMODULE: &[u8] = b"160000 ";
+pub(super) const SUBMODULE: &[u8] = b"160000 ";
 
 /// What the index of `tree` names.
 pub(super) struct Index<'a> {

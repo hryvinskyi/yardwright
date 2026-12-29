@@ -70,6 +70,8 @@ struct ListenerView {
     shows_setup: bool,
     /// Whether it takes commands from the member's browser.
     takes_commands: bool,
+    /// Whether it names the files of its trees when the member asks.
+    names_files: bool,
 }
 
 /// Agents a run can be started with.
@@ -188,6 +190,7 @@ impl ListenerView {
             pipelines: listener.pipelines.map_or_else(Vec::new, PipelineView::all),
             shows_setup: listener.shows_setup,
             takes_commands: listener.takes_commands,
+            names_files: listener.names_files,
         }
     }
 }

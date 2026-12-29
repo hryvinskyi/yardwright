@@ -11,7 +11,8 @@ use time::OffsetDateTime;
 use yw_app::ports::{StepPage, StepsOf};
 use yw_domain::item::SendingKey;
 use yw_domain::run::step::{HelperEnd, RunStep, StepId, StepLine};
-use yw_domain::run::words::{KeptWords, RunWords};
+use yw_domain::run::wishes::WordsWish;
+use yw_domain::run::words::{KeptWords, RunWords, WordPictures};
 use yw_domain::run::{RunHelper, RunState};
 
 use crate::auth::Authed;
@@ -95,6 +96,16 @@ struct WordsView {
     said_at: OffsetDateTime,
     /// Whether the run is writing it down now, when it can no longer be changed.
     taken: bool,
+    /// The pictures that go with it; absent when there are none.
+    #[serde(skip_serializing_if = "WordPictures::is_empty")]
+    pictures: WordPictures,
+    /// What the viewer asked for together with it; absent when nothing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    wish: Option<WordsWish>,
+    /// Whether it waits because the `yw` that came for it does not take all that goes with it, its
+    /// pictures or its wish; absent when it does not.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pictures_not_taken: bool,
 }
 
 impl WordsView {
@@ -102,6 +113,9 @@ impl WordsView {
     fn of(words: KeptWords, state: RunState, now: OffsetDateTime) -> Self {
         Self {
             taken: !words.are_free(state, now),
+            pictures: words.said.pictures,
+            wish: words.said.wish,
+            pictures_not_taken: words.too_old_came_at.is_some(),
             key: words.said.key,
             text: words.said.text,
             said_at: words.said_at,

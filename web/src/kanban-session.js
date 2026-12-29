@@ -6,6 +6,7 @@
 
 import { nameOn } from './agents-crew.js';
 import { ChangesView, PLAINLY } from './kanban-changes-view.js';
+import { contextWords } from './kanban-context.js';
 import { tending } from './kanban-control.js';
 import { Crew, StateMark, helperStateOf } from './kanban-crew.js';
 import { named } from './kanban-machine-view.js';
@@ -55,12 +56,22 @@ function Views({ kanban, item, session, files }) {
   );
 }
 
-/** What the run took of what it may take. @param {{ spending: import('./kanban-spending.js').Spending }} props */
-const Spent = ({ spending }) => h(
-  'dl',
-  { class: 'session__spent' },
-  spendingWords(spending).map(({ name, words }) => h('div', { key: name }, h('dt', {}, name), h('dd', {}, words))),
-);
+/**
+ * What the run took of what it may take, and how large the session of its agent is.
+ * @param {{ run: import('./kanban-item.js').Run }} props
+ */
+function Spent({ run }) {
+  const context = contextWords(run);
+  const told = [
+    ...(run.spending === null ? [] : spendingWords(run.spending)),
+    ...(context === null ? [] : [{ name: 'Context', words: context }]),
+  ];
+  return told.length === 0 ? null : h(
+    'dl',
+    { class: 'session__spent' },
+    told.map(({ name, words }) => h('div', { key: name }, h('dt', {}, name), h('dd', {}, words))),
+  );
+}
 
 /** @param {{ title: Children, text: Children }} props */
 const Instead = ({ title, text }) => h('div', { class: 'notice-page' }, h('h2', { tabIndex: -1 }, title), h('p', {}, text));
@@ -173,7 +184,7 @@ export function SessionView({ kanban, state, item, session, desk, clock, now }) 
         helper === null ? h(RunLine, { run: run.standing, tended }) : [h(StateMark, { state: helperStateOf(helper.end, working) }), h('span', { class: 'faint' }, `Helper · ${helper.role}`)],
         h('span', { class: 'faint' }, h('span', { class: 'mono' }, run.run), ' · started ', h(When, { at: run.started, now }), run.ended === null ? null : [' · ended ', h(When, { at: run.ended, now })]),
       ),
-      helper === null && run.spending !== null ? h(Spent, { spending: run.spending }) : null,
+      helper === null ? h(Spent, { run }) : null,
       run.mine ? h(
         'div',
         { class: 'session__ways' },

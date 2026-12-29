@@ -1,12 +1,12 @@
 // @ts-check
 /**
- * The entry point of every page: records the viewer's offset, localizes the page's times and keeps
- * the page drawn as the person chose; on a page drawn in the frame (its `.app` element), it also makes
- * the rail a menu on narrow screens and folds it on wide ones, serves the copy buttons and the keys of
- * every page, keeps the screen's regions current from the page's one event stream, swaps the inspector
+ * The entry point of every page: records the viewer's offset, localizes the page's times, formats its
+ * texts and keeps the page drawn as the person chose; on a page drawn in the frame (its `.app` element),
+ * it also makes the rail a menu on narrow screens and folds it on wide ones, serves the copy buttons and
+ * the keys of every page, keeps the screen's regions current from the page's one event stream, swaps the inspector
  * in place, opens the search palette, marks the news a person opens as read, has a form of choices ask
- * for the words it lacks, lists the person's saved texts where they write and keeps each conversation
- * live on that same stream. The board, the office of the agents and the settings, on the pages that have
+ * for the words it lacks, lists the person's saved texts, and the files their machines name, where they
+ * write and keeps each conversation live on that same stream. The board, the office of the agents and the settings, on the pages that have
  * one, draw and refresh themselves, and the board moves through its own addresses in place of the
  * inspector. Each region swapped in is localized, its copy buttons shown, the rail's menu state applied,
  * and the conversation in it mounted, while the one of the region it replaced is torn down. Whatever
@@ -18,6 +18,7 @@
 import { browserAlerts } from './browser-alerts.js';
 import { mountCopy } from './copy.js';
 import { editorChoice } from './editors.js';
+import { formatInPlace } from './formatted-in-place.js';
 import { mountInspector } from './inspector.js';
 import { mountKeyLabels } from './key-labels.js';
 import { localizeTimes, rememberZone } from './local-times.js';
@@ -29,6 +30,7 @@ import { mountOwnWords } from './own-words.js';
 import { pageCommands } from './page-commands.js';
 import { mountPageKeys } from './page-keys.js';
 import { pageNotices } from './page-notices.js';
+import { PAGE_TIMER } from './page-timer.js';
 import { mountPalette } from './palette.js';
 import { commandKeyOf } from './platform.js';
 import { questionNotifications } from './question-notifications.js';
@@ -124,6 +126,51 @@ async function readTexts(app) {
     console.error('yw: the saved texts could not be read', error);
     return { kind: 'failed' };
   }
+}
+
+/**
+ * The files the person's machines name. What asks for them is loaded once somebody calls one.
+ * @param {HTMLElement} app
+ * @param {() => void} onSignedOut
+ * @param {() => void} onChange
+ * @returns {import('./text-offer.js').FilesDesk}
+ */
+function namedFiles(app, onSignedOut, onChange) {
+  /** @type {import('./machine-files.js').MachineFiles | null} */
+  let desk = null;
+  let isLoading = false;
+  const load = async () => {
+    isLoading = true;
+    try {
+      const [{ machineFiles }, { kanbanGateway }] = await Promise.all([import('./machine-files.js'), import('./kanban-gateway.js')]);
+      const { control, send, files } = kanbanGateway(doorOf(app.dataset));
+      desk = machineFiles({
+        control,
+        send,
+        files,
+        timer: PAGE_TIMER,
+        now: () => clock.now().getTime(),
+        hidden: () => app.ownerDocument.hidden,
+        onChange,
+        onSignedOut,
+      });
+      onChange();
+    } catch (error) {
+      console.error('yw: the files of the machines could not be looked up', error);
+    } finally {
+      isLoading = false;
+    }
+  };
+  return {
+    seek(whose, typed, isNew) {
+      if (desk !== null) {
+        desk.seek(whose, typed, isNew);
+      } else if (isNew && !isLoading) {
+        load();
+      }
+    },
+    offered: (whose, typed) => desk?.offered(whose, typed) ?? null,
+  };
 }
 
 /**
@@ -250,12 +297,17 @@ function startScreen(app, look) {
   });
   mountConversations(doc);
   mountOwnWords(doc);
-  mountTextOffer(doc, savedTexts({ read: () => readTexts(app), now: () => clock.now().getTime(), onSignedOut: signedOut }));
+  mountTextOffer(
+    doc,
+    savedTexts({ read: () => readTexts(app), now: () => clock.now().getTime(), onSignedOut: signedOut }),
+    (onChange) => namedFiles(app, signedOut, onChange),
+  );
 }
 
 function start() {
   rememberZone(document, clock);
   localizeTimes(document, clock);
+  formatInPlace(document);
   const look = pageLook(window);
   const app = document.querySelector('.app');
   if (app instanceof HTMLElement) {

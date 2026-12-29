@@ -217,7 +217,7 @@ async fn hand_subtasks_over(
         };
         let reason = ChangeReason::parse(&format!("#{dropped} is the same work as #{into}."))?;
         let mut item = work.aggregate(part).await?;
-        let events = item.edit(changes, by, reason, now);
+        let events = item.edit(changes, by, reason)?;
         work.save_item(&item, now, events).await?;
     }
     Ok(())

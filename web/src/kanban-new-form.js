@@ -4,6 +4,7 @@
  * like it, once the server names them. It says when the project opens an issue for it by itself.
  */
 
+import { filesIn } from './files-place.js';
 import { ChosenFiles, PickFiles } from './kanban-attach-view.js';
 import { awaitsLabel, withoutAwaited } from './kanban-awaited-labels.js';
 import { filledWith } from './kanban-filled.js';
@@ -12,8 +13,9 @@ import { Choice, Field, FilesStay, Publish, Sorting, Stops } from './kanban-form
 import { LabelsField } from './kanban-label-picker.js';
 import { copyOf, copyPicked, parentPicked } from './kanban-new-item.js';
 import { opensIssue } from './kanban-publishing.js';
-import { ANSWER } from './kanban-requests.js';
+import { ANSWER, LONGEST_DESCRIPTION } from './kanban-requests.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
+import { LongText } from './writing-bar.js';
 
 /** How an item can relate to a similar one, in words. */
 const RELATIONS = Object.freeze([
@@ -130,6 +132,7 @@ function NewItem({ kanban, board: { choices }, board, pick, draft, similar, atta
   const parent = kept.text('parent') || parentPicked(pick);
   useLayoutEffect(() => title.current?.focus(), []);
   const [severity, setSeverity] = useState(kept.text('severity'));
+  const [repository, setRepository] = useState(kept.text('repo'));
   const [publish, setPublish] = useState(kept.text('publish') !== '');
   const opens = choices.tracker === null ? null : because(choices.tracker, severity);
   return [
@@ -149,16 +152,14 @@ function NewItem({ kanban, board: { choices }, board, pick, draft, similar, atta
       }),
     }),
     similar.length === 0 ? null : h(Relations, { board, similar, kept }),
-    h(Field, {
+    h(LongText, {
       id: 'kb-summary',
+      name: 'summary',
       label: 'What has to be true when it is done',
-      children: h('textarea', {
-        class: 'textarea',
-        id: 'kb-summary',
-        name: 'summary',
-        rows: 4,
-        defaultValue: kept.text('summary'),
-      }),
+      rows: 4,
+      value: kept.text('summary'),
+      maxLength: LONGEST_DESCRIPTION,
+      files: filesIn(repository === '' ? [] : [repository], null),
     }),
     h(NewFiles, { attaching, left: copyPicked(pick) === null ? 0 : brief.item?.files.length ?? 0 }),
     h(Sorting, {
@@ -181,6 +182,7 @@ function NewItem({ kanban, board: { choices }, board, pick, draft, similar, atta
         names: choices.repositories,
         value: kept.text('repo'),
         none: 'Not known yet',
+        onPick: setRepository,
       })
       : null,
     choices.tracker === null

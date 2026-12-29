@@ -2,9 +2,11 @@
 
 use serde::{Deserialize, Serialize};
 
+use yw_run::sessions::RunSessions;
 use yw_run::{AgentSession, Report, Run};
 
 use super::named::{CaptionedView, known_views};
+use crate::launch::Outcome;
 use crate::settings::ViewCommand;
 use crate::views::Pictures;
 
@@ -15,6 +17,10 @@ pub struct Progress {
     pub run: Run,
     /// The implementer's session, which every fix round goes on with.
     pub session: Option<AgentSession>,
+    /// The sessions of the run, as its person is told of them; `None` until its own agent is first
+    /// started, in a run whose agents an older yw started, and where no report can name the agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sessions: Option<RunSessions>,
     /// The line it last named the whole change by.
     #[serde(default)]
     pub title: String,
@@ -36,6 +42,9 @@ pub struct Progress {
     /// words of the one before.
     #[serde(default)]
     pub replies: u32,
+    /// How many reviews of its work were taken. A review can repeat the one before word for word.
+    #[serde(default)]
+    pub reviews: u32,
     /// Whether the implementer was given a template for the text of pull requests, which it fills
     /// with its summary; `None` in a journal from before that was written down, and until the first
     /// round.
@@ -54,6 +63,13 @@ pub struct Progress {
 }
 
 impl Progress {
+    /// Takes over what the implementer's program told of its session, whatever comes of the work.
+    pub(super) fn measure(&mut self, outcome: &Outcome) {
+        if let (Some(sessions), Some(answer)) = (&mut self.sessions, outcome.answer()) {
+            sessions.measure(answer.context, answer.shortened);
+        }
+    }
+
     /// Takes what `report` says to those who run the work, whatever becomes of the rest of it.
     pub(super) fn hear(&mut self, report: &Report) {
         self.reply.clone_from(&report.reply);

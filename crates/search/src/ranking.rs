@@ -55,8 +55,8 @@ pub(crate) async fn rank(
 /// The items of the project in `scope`, other than those `excluded`, that are similar to the probe,
 /// best first, each with its score. Sharing a word is not enough. With the probe's vector, an item
 /// is similar only when its vector is close ([`crate::MIN_COSINE`]); the text list then only orders
-/// those items, and adds none. Without one, an item is similar when its title and summary hold
-/// half the probe's words ([`shares_enough_words`]).
+/// those items, and adds none. Without one, an item is similar when its title and the start
+/// of its summary hold half the probe's words ([`shares_enough_words`]).
 pub(crate) async fn rank_similar(
     tx: &mut dyn Tx,
     project: ProjectId,

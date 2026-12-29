@@ -24,6 +24,15 @@ pub struct StepAnswer {
     pub verdict: Option<Verdict>,
 }
 
+/// What a step of a run said that no person was given to read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnreadAnswer {
+    /// The step.
+    pub step: PipelineName,
+    /// What it says.
+    pub text: String,
+}
+
 /// What a person says of an answer they were asked to approve.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -36,7 +45,7 @@ pub enum Verdict {
 
 impl Run {
     /// The latest answer of each step whose answer a person reads, in the order of the steps. What a
-    /// step said that more work of the agent follows at once is known to the agent alone.
+    /// step said that more work of the agent follows at once is not among them.
     pub fn step_answers(&self) -> &[StepAnswer] {
         &self.step_answers
     }
@@ -60,22 +69,24 @@ impl Run {
     /// meanwhile.
     pub(super) fn explained(&mut self, text: String, said: Option<SaidToRun>) -> State {
         if text.trim().is_empty() {
-            self.told.extend(said);
+            self.hear(said);
             return self.cut_off();
         }
         self.cuts = 0;
         self.by_word = false;
         self.record_what_was_heard();
         if !self.is_read_next() {
-            self.told.extend(said);
+            self.hear(said);
+            self.keep_unread(text);
             return self.pass_on();
         }
         // A person reads the answer to what they said, unless no agent can start on that any more.
         if said.is_some() && self.limit_before_agent().is_none() {
             self.work_on(said);
+            self.keep_unread(text);
             return State::Implementing(Assignment::Words);
         }
-        self.told.extend(said);
+        self.hear(said);
         self.keep_answer(text);
         self.pass_on()
     }
@@ -115,6 +126,7 @@ impl Run {
         let Some(step) = self.step_now().map(|step| step.name.clone()) else {
             return;
         };
+        self.unread_answers.retain(|answer| answer.step != step);
         let given = self.step_answers.last().map_or(0, |answer| answer.number);
         self.step_answers.retain(|answer| answer.step != step);
         self.step_answers.push(StepAnswer {
@@ -123,5 +135,15 @@ impl Run {
             text,
             verdict: None,
         });
+    }
+
+    /// Keeps `text` as the latest answer of the step the run stands on that no person is given to read.
+    /// The agent goes on from it, and one in a new session knows it from here alone.
+    fn keep_unread(&mut self, text: String) {
+        let Some(step) = self.step_now().map(|step| step.name.clone()) else {
+            return;
+        };
+        self.unread_answers.retain(|answer| answer.step != step);
+        self.unread_answers.push(UnreadAnswer { step, text });
     }
 }

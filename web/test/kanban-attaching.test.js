@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { MOST_BYTES, NOTHING_CHOSEN, pastedFiles, sizeText, withPicked } from '../src/kanban-attaching.js';
+import { MOST_BYTES, NOTHING_CHOSEN, flawOfPicture, pastedFiles, sizeText, withPicked } from '../src/kanban-attaching.js';
 
 /** @param {string} name @param {number} [size] @returns {import('../src/kanban-attaching.js').Picked} */
 const picked = (name, size = 3) => ({ name, content: /** @type {Blob} */ ({ size }) });
@@ -28,6 +28,14 @@ test('a place takes files up to its number, counting those chosen before', () =>
   const { files, leftOut } = withPicked(one, [picked('b.png'), picked('c.png'), picked('d.png')], rules);
   assert.deepEqual(files.map(({ name }) => name), ['a.png', 'b.png']);
   assert.equal(leftOut, '2 files are the most here, so c.png, d.png stayed out.');
+});
+
+test('a picture is one of the kinds an agent is shown; where the browser names no kind, the server looks', () => {
+  const kinds = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', '', 'image/svg+xml'];
+  /** @param {string} type @param {string} [content] */
+  const flaw = (type, content = 'x') => flawOfPicture({ name: 'cart', content: new Blob([content], { type }) });
+  assert.deepEqual(kinds.map((type) => flaw(type)), [null, null, null, null, null, 'is no PNG, JPEG, GIF or WebP']);
+  assert.equal(flaw('image/png', ''), 'is empty');
 });
 
 /** @type {[number, string][]} */

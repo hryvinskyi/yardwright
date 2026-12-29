@@ -1,6 +1,7 @@
 // @ts-check
 /**
- * The paths of the board and of the windows over it: which item one shows, and what of a run of that.
+ * The paths of the board and of the windows over it: which item one shows, and what of a run of that; and the
+ * address of a picture that such a window shows.
  */
 
 /** The board's own path. */
@@ -23,6 +24,13 @@ const SESSION = /^([^/]+)(?:\/runs\/([^/]+)(?:\/agents\/([^/]+)|\/(changes|outpu
  * What the window of an item shows: the item itself, or what a run of it did.
  * @typedef {{ item: number, session: Session | null }} Spot
  */
+
+/**
+ * The address of a picture that a member showed the agent of a run.
+ * @param {string} run
+ * @param {string} key the name of the picture in the run
+ */
+export const wordPicturePath = (run, key) => `/ui/runs/${encodeURIComponent(run)}/words/pictures/${encodeURIComponent(key)}`;
 
 /** @param {string | undefined} part of a path @returns {string | null} */
 function named(part) {

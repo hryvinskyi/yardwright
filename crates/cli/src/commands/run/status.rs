@@ -6,7 +6,7 @@ use tokio::sync::OnceCell;
 use yw_client::credentials::CredentialKey;
 use yw_client::state::StateDir;
 
-use super::super::item_files;
+use super::super::agent_copies;
 use super::super::journal::Journal;
 use super::super::journal::envelope::{NewerRun, Unread};
 use super::super::journal::record::Record;
@@ -119,7 +119,7 @@ pub async fn status(ctx: &Context) -> Result<(), Failure> {
         };
         if journal.driver().is_none() {
             current.interrupt_stage();
-            item_files::clear(journal, &current);
+            agent_copies::clear(journal, &current);
             printed::delete_old(journal, &current);
         }
         let waits = waits_for_a_review(&current);

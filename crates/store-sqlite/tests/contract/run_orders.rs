@@ -94,6 +94,7 @@ fn listener(member: MemberId, digit: &str, seen: i64) -> RunListener {
         pipelines: Some(pipelines()),
         shows_setup: true,
         takes_commands: true,
+        names_files: false,
         seen_at: at(seen),
     }
 }
@@ -176,6 +177,7 @@ async fn seed_run(store: &Arc<dyn Store>) {
             spending: None,
             story: None,
             pipeline: None,
+            sessions: None,
         },
         started_at: at(1),
         reported_at: at(1),
@@ -229,6 +231,7 @@ async fn a_listener_is_one_per_checkout_of_a_member_and_is_replaced_whole(store:
         pipelines: None,
         shows_setup: false,
         takes_commands: false,
+        names_files: true,
         seen_at: at(30),
         ..first.clone()
     };

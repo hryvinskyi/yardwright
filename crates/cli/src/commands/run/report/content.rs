@@ -35,8 +35,9 @@ pub(in crate::commands::run) fn is_unheard(journal: &Journal, record: &Record) -
 }
 
 /// The next report of the run, when it says anything `last` did not. The server waits for the same
-/// pictures until it answers this one. What the run took goes with it and is no news alone. The
-/// machine alone is no news of a run that is over: nobody asks anything more of it there.
+/// pictures until it answers this one. What the run took goes with it and is no news alone; how
+/// large its session is changes once a turn of its agent, and is. The machine alone is no news of a
+/// run that is over: nobody asks anything more of it there.
 pub(super) fn news(
     last: Option<&LastReport>,
     record: &Record,
@@ -99,6 +100,7 @@ pub(super) fn report(record: &Record, seq: u64, machine: Option<&RunMachine>) ->
         spending: Some(spending(record)),
         story: record.published_story(),
         pipeline: run.place_in_pipeline(),
+        sessions: record.progress.sessions.clone(),
     })
 }
 
@@ -146,7 +148,7 @@ mod tests {
     use yw_run::{Failure, Money, RunKey, Spent, Step};
 
     use crate::commands::run::journal::record::tests::{attempt, found};
-    use crate::commands::run::sample::{checked, record};
+    use crate::commands::run::sample::{checked, in_session, record};
 
     use super::super::pictures::tests::{journal_in, showing, taken};
     use super::*;
@@ -252,6 +254,23 @@ mod tests {
                 "an agent at work kept nothing back yet"
             );
         }
+    }
+
+    #[test]
+    fn how_large_a_session_grew_is_news_by_itself_and_that_none_was_kept_is_no_news() {
+        let told = news(None, &in_session(record(vec![], true), 2, 40), None).unwrap();
+        let grown = news(Some(&told), &in_session(record(vec![], true), 2, 50), None).unwrap();
+        let sessions = grown.report.sessions.unwrap();
+        assert_eq!((sessions.current().get(), sessions.all().len()), (2, 2));
+        let used = sessions.all()[1].context.map(|context| context.used());
+        assert_eq!(used, Some(Amount::from(50)));
+
+        // A yw that kept no sessions told of this one before it ended.
+        let broken = Step::Failed(Failure::Broken("the disk is full".to_owned()));
+        let over = record(vec![broken], true);
+        let told = news(None, &over, None).unwrap();
+        assert_eq!(told.report.sessions, None);
+        assert!(news(Some(&told), &over, None).is_none());
     }
 
     #[test]

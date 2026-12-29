@@ -19,6 +19,8 @@ mod migrations {
     mod run_orders;
     #[path = "run_question_deliveries.rs"]
     mod run_question_deliveries;
+    #[path = "run_words.rs"]
+    mod run_words;
 
     use std::path::{Path, PathBuf};
 

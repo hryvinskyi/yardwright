@@ -10,8 +10,9 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use time::Duration;
 
-use yw_domain::run::agents::AgentWord;
+use yw_domain::run::agents::{AgentProgramName, AgentWord, RunAgent};
 use yw_domain::run::questions::Questions;
+use yw_domain::run::sessions::SessionContext;
 use yw_domain::run::tools::{AgentVariable, ToolServer};
 
 use crate::limits::Money;
@@ -200,6 +201,17 @@ impl AgentProfile {
         Ok(())
     }
 
+    /// The agent of these options in `program`, as others are told of it; `None` when they cannot be
+    /// told its names.
+    pub fn agent_in(&self, program: &dyn AgentKind) -> Option<RunAgent> {
+        let word = |word: Option<&String>| word.map(|word| AgentWord::parse(word)).transpose();
+        Some(RunAgent {
+            program: AgentProgramName::parse(program.name()).ok()?,
+            model: word(self.model.as_ref()).ok()?,
+            effort: word(self.reasoning_effort.as_ref()).ok()?,
+        })
+    }
+
     /// Validates the options and checks effort against the program's accepted levels.
     ///
     /// # Errors
@@ -345,6 +357,10 @@ pub struct Answer {
     pub cost: Option<Money>,
     /// The command's input and output tokens, with cached input included once.
     pub tokens: Option<u64>,
+    /// How large its session is once the command ended; none when the program does not say.
+    pub context: Option<SessionContext>,
+    /// How many times the program shortened the session during the command to make room.
+    pub shortened: u32,
     /// What it said.
     pub said: Said,
 }

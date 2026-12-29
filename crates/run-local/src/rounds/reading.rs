@@ -5,8 +5,8 @@ use std::sync::atomic::Ordering;
 
 use yw_domain::commit::CommitSha;
 use yw_run::{
-    Assignment, ItemBrief, Order, Spent, Step, Work, Workplace, after_a_cut_in_words, answer_of,
-    implementer_prompt,
+    Assignment, Given, ItemBrief, Order, Spent, Step, Work, Workplace, after_a_cut_in_words,
+    answer_of, implementer_prompt,
 };
 
 use super::ends::{agent_outcome, broken, time_left, tree_failure};
@@ -31,7 +31,12 @@ impl Rounds<'_> {
             Ok(at) => at,
             Err(error) => return (tree_failure(error), Spent::default()),
         };
-        let prompt = implementer_prompt(item, assignment, &[], run.given());
+        let word_pictures = self.word_pictures_at_hand(run);
+        let given = Given {
+            word_pictures: Some(&word_pictures),
+            ..run.given()
+        };
+        let prompt = implementer_prompt(item, assignment, &[], given);
         let prompt = if run.was_cut_off() {
             after_a_cut_in_words(&prompt)
         } else {
@@ -44,7 +49,7 @@ impl Rounds<'_> {
             },
             budget: run.limits().budget_left(run.spent()),
             profile: &self.settings.implementer_profile,
-            readable: &readable(item, None),
+            readable: &readable(item, None, &word_pictures),
         };
         let launched = match self.records_of(run) {
             Ok(records) => self.agents.launch(
@@ -55,6 +60,8 @@ impl Rounds<'_> {
             ),
             Err(why) => return (broken(why), Spent::default()),
         };
+        progress.measure(&launched.outcome);
+        let run = &progress.run;
         let (answer, spent) = agent_outcome(launched, metric);
         let step = run.step_now().map_or("", |step| step.name.as_str());
         let changed = format!("the agent changed files in step '{step}', which only answers");
@@ -87,7 +94,7 @@ impl Rounds<'_> {
         let mut accounted = progress.run.clone();
         accounted.mark_agent_returned();
         accounted.record_stage_spent(spent);
-        let said = next_words(self.words, &accounted);
+        let said = next_words(self.words, &accounted).map(Box::new);
         if self.stop.load(Ordering::Relaxed) {
             return Step::Stopped;
         }

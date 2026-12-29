@@ -13,7 +13,7 @@ import { Evidence, Facts, History, Pulls } from './kanban-item-facts.js';
 import { EditForm } from './kanban-item-forms.js';
 import { CardMenu } from './kanban-menu.js';
 import { nextSteps, recordsPulls } from './kanban-next-steps.js';
-import { Anchor, Block, Icon, Linked } from './kanban-parts.js';
+import { Anchor, Block, Formatted, Icon, Linked } from './kanban-parts.js';
 import { Relations, Waits } from './kanban-relations-view.js';
 import { Runs } from './kanban-run-view.js';
 import { ItemStory } from './kanban-story-view.js';
@@ -103,7 +103,9 @@ export function ItemBody(props) {
           action: writable && open
             ? h('button', { ref: editButton, type: 'button', class: 'mini', onClick: () => setEditing(true) }, 'Edit')
             : null,
-          children: h('p', { class: 'prose' }, item.summary === null ? 'Nobody described it yet.' : h(Linked, { text: item.summary, open: kanban.open })),
+          children: item.summary === null
+            ? h('p', { class: 'prose' }, 'Nobody described it yet.')
+            : h(Formatted, { text: item.summary, open: kanban.open, class: 'prose' }),
         }),
       h(Files, { kanban, item, attaching, writable, now }),
       h(Relations, { kanban, item, writable, open }),

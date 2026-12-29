@@ -52,10 +52,10 @@ export const UNCHOSEN = Object.freeze({ who: null, machine: null, profile: null,
 
 /**
  * The repositories of areas.
- * @param {readonly string[]} areas
+ * @param {readonly string[]} areas by their full names
  * @returns {readonly string[]}
  */
-const repositoriesOf = (areas) => [...new Set(areas.map((area) => area.split(':')[0] ?? ''))];
+export const repositoriesOf = (areas) => [...new Set(areas.map((area) => area.split(':')[0] ?? ''))];
 
 /**
  * Where the work is: in the repositories of the areas the item names, or, when it names none, of those

@@ -13,7 +13,9 @@ use tokio::time::{Instant, timeout_at};
 use yw_app::{Actor, AppError};
 use yw_domain::ids::ProjectId;
 use yw_domain::item::{AttachedFile, FileKind};
+use yw_domain::run::RunKey;
 use yw_domain::run::view::PictureDigest;
+use yw_domain::run::words::WordPicture;
 
 use crate::error::ApiError;
 use crate::file_traffic::{FileTraffic, Place};
@@ -52,6 +54,16 @@ impl Served {
             name: None,
             kind: FileKind::Png,
             tag: format!("\"{project}-{sha256}\""),
+        }
+    }
+
+    /// A picture a member added to what they say to a run in the project. Its key names it in that run
+    /// alone, so its tag names the run too.
+    pub fn word_picture(project: ProjectId, run: &RunKey, picture: &WordPicture) -> Self {
+        Self {
+            name: Some(picture.name.as_str().to_owned()),
+            kind: picture.kind,
+            tag: format!("\"{project}-{run}-{}\"", picture.key),
         }
     }
 }

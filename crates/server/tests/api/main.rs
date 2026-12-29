@@ -132,4 +132,6 @@ mod versions;
 #[cfg(test)]
 mod wide;
 #[cfg(test)]
+mod word_pictures;
+#[cfg(test)]
 mod worktrees;

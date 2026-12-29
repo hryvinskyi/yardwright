@@ -53,6 +53,8 @@ pub struct ListenBody {
     shows_setup: bool,
     #[serde(default)]
     takes_commands: bool,
+    #[serde(default)]
+    names_files: bool,
 }
 
 impl ListenBody {
@@ -87,6 +89,7 @@ impl ListenBody {
             pipelines,
             shows_setup: self.shows_setup,
             takes_commands: self.takes_commands,
+            names_files: self.names_files,
         })
     }
 }

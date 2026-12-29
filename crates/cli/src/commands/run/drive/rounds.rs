@@ -6,13 +6,15 @@ use std::sync::atomic::Ordering;
 
 use yw_run::{ItemBrief, Spent, State, Step};
 use yw_run_local::{
-    Agent, Agents, Checker, Environment, GhForge, Publisher, Rounds, Stage, StageEvent, StageResult,
+    Agent, Agents, Checker, Environment, GhForge, Publisher, Rounds, Stage, StageEvent,
+    StageResult, WordPictureFiles,
 };
 
 use super::super::super::agents::run_variable;
 use super::super::super::item_files;
 use super::super::super::journal::record::Record;
 use super::super::super::order::{Refusal, places};
+use super::super::super::word_pictures;
 use super::super::super::words::SaidOnServer;
 use super::super::crew::Crew;
 use super::super::policy::{
@@ -224,6 +226,13 @@ impl AtWork<'_> {
         };
         let files = if record.progress.run.goes_on() {
             item_files::bring(connection, journal, record, stop).await?;
+            let run = &record.progress.run;
+            let copies = WordPictureFiles::beside(&records);
+            copies
+                .keep_only(run.word_pictures())
+                .map_err(|error| word_pictures::unwritable(&error))?;
+            let (client, stopped) = (&connection.client, word_pictures::asked_to(stop));
+            word_pictures::bring(client, &key, &copies, run.word_pictures(), stopped).await?;
             // Asked to stop meanwhile, it does no work, and may lack some of them.
             if stop.load(Ordering::Relaxed) {
                 None

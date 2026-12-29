@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { parseControl, tending } from '../src/kanban-control.js';
+import { parseControl, takesCommandsOf, tending } from '../src/kanban-control.js';
 import { orderLine, orderOn } from '../src/kanban-orders.js';
 import { runAsk } from '../src/kanban-run-ask.js';
 import { ContractError } from '../src/shape.js';
@@ -25,6 +25,7 @@ const LISTENER = {
   pipelines: [{ name: 'bug', title: null, why: 'It does not fit.' }, { name: 'plan', title: 'A plan first', why: null }],
   shows_setup: true,
   takes_commands: false,
+  names_files: true,
 };
 const PLACED = {
   id: 6, kind: 'start', item: 5, run: null, listener: LISTENER.listener, host: 'alice-mac', standing: 'waiting', why: null, placed_at: '2026-03-02T09:00:00Z',
@@ -42,6 +43,7 @@ test('what the server says of the machines and of what they were asked is read, 
       pipelines: [{ name: 'bug', title: null, why: 'It does not fit.' }, { name: 'plan', title: 'A plan first', why: null }],
       showsSetup: true,
       takesCommands: false,
+      namesFiles: true,
     }],
     orders: [{
       id: 6, kind: 'start', item: 5, run: null, listener: LISTENER.listener, host: 'alice-mac', standing: 'waiting', why: null,
@@ -59,6 +61,13 @@ test('what the server says of the machines and of what they were asked is read, 
   for (const [body, path] of broken) {
     assert.throws(() => parseControl(body), (error) => error instanceof ContractError && error.message.includes(path), path);
   }
+});
+
+test('the commands of a run are changed from here only where its own machine takes that', () => {
+  const works = run();
+  const another = { id: '00000000000000000000000000000b0b', listener: 'b0b00000b0b00000b0b00000b0b00000' };
+  assert.equal(takesCommandsOf(known([machine({ ...another, takesCommands: false }), machine()]), works), true);
+  assert.equal(takesCommandsOf(known([machine(another), machine({ takesCommands: false })]), works), false);
 });
 
 const HEARD = known([machine()]);

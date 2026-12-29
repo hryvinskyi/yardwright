@@ -1,5 +1,5 @@
 //! What members ask of their machines while they look at a page, and what those answer. Both are kept in
-//! memory and for a moment: an answer holds whatever a program printed, a path of that machine or how
+//! memory and for a moment: an answer holds whatever a program printed, paths of that machine or how
 //! its runs are set up, so none of it reaches the database or a copy of it, and a page whose ask is
 //! gone asks again.
 

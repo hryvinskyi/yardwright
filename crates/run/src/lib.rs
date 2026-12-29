@@ -34,8 +34,9 @@ pub use limits::{Limit, Limits, LimitsError, Money, Spent};
 pub use outcome::{Check, Checks, ChecksError, Decision, Finding, Review, ReviewError};
 pub use pipeline::{Does, Expect, Judges, Pipeline, PipelineError, PipelineStep, StepCommand};
 pub use prompts::{
-    AskedFor, FilesAtHand, Given, ItemBrief, PicturesAtHand, Template, ViewAtHand, after_a_cut,
-    after_a_cut_in_words, implementer_prompt, reviewer_prompt,
+    AskedFor, FilesAtHand, Given, HandingOver, ItemBrief, LastAccount, PicturesAtHand, Template,
+    ViewAtHand, WordPicturesAtHand, after_a_cut, after_a_cut_in_words, implementer_prompt,
+    reviewer_prompt,
 };
 pub use publication::{
     Account, Layout, Looks, PublicationAttempt, PublicationPhase, PublicationTarget, SaidView,
@@ -44,12 +45,13 @@ pub use publication::{
 };
 pub use report::{IMPLEMENT_SCHEMA, NamedView, Report, ReportUnreadable, read_report};
 pub use run::{
-    Bringing, Conflict, Exchange, Run, Step, StepAnswer, StepRefused, TakenUp, Verdict, Workplace,
+    Bringing, Conflict, Exchange, GoesOnIn, Run, Step, StepAnswer, StepRefused, TakenUp,
+    UnreadAnswer, Verdict, Workplace,
 };
 pub use state::{Assignment, Failure, State, Unfinished};
 pub use steps::{Silent, StepReader, StepSink, ToldStep};
 pub use yw_domain::run::questions::{Question, Questions, QuestionsError};
-pub use yw_domain::run::{RunKey, RunKeyError, output, step, tools};
+pub use yw_domain::run::{RunKey, RunKeyError, output, sessions, step, tools};
 
 #[cfg(test)]
 mod tests;

@@ -29,15 +29,18 @@ pub mod order;
 pub mod output;
 pub mod pipeline;
 pub mod questions;
+pub mod sessions;
 pub mod setup;
 pub mod spending;
 pub mod step;
 pub mod story;
 pub mod tools;
 pub mod tree;
+pub mod tree_files;
 pub mod turn;
 mod typed;
 pub mod view;
+pub mod wishes;
 pub mod words;
 
 pub use helpers::{HelperNews, HelperWord, RunHelper};
@@ -45,6 +48,7 @@ pub use kept::{KeptRun, run_of_claim};
 pub use kept_steps::KeptSteps;
 use listener::RunMachine;
 use pipeline::PipelinePlace;
+use sessions::RunSessions;
 use spending::RunSpending;
 use story::PublishedStory;
 
@@ -67,13 +71,19 @@ mod pipeline_tests;
 #[cfg(test)]
 mod questions_tests;
 #[cfg(test)]
+mod sessions_tests;
+#[cfg(test)]
 mod setup_tests;
 #[cfg(test)]
 mod story_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tree_files_tests;
+#[cfg(test)]
 mod view_tests;
+#[cfg(test)]
+mod wishes_tests;
 #[cfg(test)]
 mod words_tests;
 
@@ -426,6 +436,10 @@ pub struct RunReport {
     /// run that follows the usual order and from a yw that does not tell it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pipeline: Option<PipelinePlace>,
+    /// The sessions it had, for the person who runs it alone; `None` from a yw that does not tell
+    /// them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sessions: Option<RunSessions>,
 }
 
 impl RunReport {

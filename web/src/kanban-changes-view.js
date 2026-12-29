@@ -174,6 +174,7 @@ function Read({ kanban, item, run, feed, changes, reviewers, status, claim, writ
     open: kanban.remarks.open(run.run),
     box: kanban.remarks,
     run: run.run,
+    machine: run.machine?.id ?? null,
   };
   const seen = filesLike(changes.files, find);
   const elsewhere = shownOf(writing, ({ path }) => !paths.includes(path));

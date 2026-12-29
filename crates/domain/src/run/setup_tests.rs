@@ -3,6 +3,7 @@
 use serde_json::json;
 
 use super::setup::*;
+use super::tree_files::TreeFiles;
 use crate::item::SendingKey;
 
 fn agent(program: &str, model: Option<&str>) -> AgentDraft {
@@ -203,34 +204,40 @@ fn a_machine_answers_what_it_was_asked() {
         seen: SetupDigest::parse(&"a".repeat(64)).unwrap(),
         wanted: Box::new(draft().parse().unwrap()),
     };
+    let files = TreeFiles::new(Vec::new(), true).unwrap();
     let asked = [
         SetupWant::Read,
         change,
         SetupWant::Sealed { sealed: sealed() },
+        SetupWant::Files { sought: None },
     ];
     for (answer, answers) in [
-        (standing(), [true, true, false]),
+        (standing(), [true, true, false, false]),
         (
             SetupAnswer::Closed(SetupClosed::NoFile),
-            [true, true, false],
+            [true, true, false, false],
         ),
         (
             SetupAnswer::Closed(SetupClosed::Unusable),
-            [true, true, false],
+            [true, true, false, false],
         ),
         (
             SetupAnswer::Closed(SetupClosed::Commands),
-            [false, false, true],
+            [false, false, true, false],
         ),
         (
             SetupAnswer::Refused(SetupRefusal::Linked),
-            [false, true, false],
+            [false, true, false, false],
         ),
-        (SetupAnswer::Sealed(sealed()), [false, false, true]),
-        (SetupAnswer::NotOpened, [false, false, true]),
+        (SetupAnswer::Sealed(sealed()), [false, false, true, false]),
+        (SetupAnswer::NotOpened, [false, false, true, false]),
+        (SetupAnswer::Files(files), [false, false, false, true]),
     ] {
         let taken = asked.each_ref().map(|want| want.is_answered_by(&answer));
-        assert_eq!(taken, answers, "{answer:?} to a read, a change, a sealed");
+        assert_eq!(
+            taken, answers,
+            "{answer:?} to a read, a change, a sealed, files"
+        );
     }
 }
 

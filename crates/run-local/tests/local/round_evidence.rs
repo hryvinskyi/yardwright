@@ -124,7 +124,7 @@ fn a_stop_at_evidence_collection_takes_precedence_over_a_changed_tree() {
         Duration::from_secs(1),
         Arc::clone(&stop),
     );
-    let (step, _) = before_publication(
+    let stopped = before_publication(
         &checker,
         &bench.trees,
         &settings,
@@ -133,5 +133,5 @@ fn a_stop_at_evidence_collection_takes_precedence_over_a_changed_tree() {
         &stop,
     )
     .unwrap_err();
-    assert_eq!(step, Step::Stopped);
+    assert_eq!(stopped.0, Step::Stopped);
 }

@@ -201,3 +201,93 @@ test('a form cancelled while it is on its way loses its files only when it is re
     assert.deepEqual(all.kanban.attaching('new', null).choice.files, []);
   }
 });
+
+const RUN = 'r-1';
+
+/**
+ * A board on which words are said to the agent of a run.
+ * @param {Parameters<typeof showing>[1]} [given]
+ */
+async function withRun(given) {
+  const all = await withItem(given);
+  const pictures = (beside = 0) => all.kanban.attaching('tell', 7, RUN, beside);
+  /** @param {string} text @param {[string, string][]} [more] what the form holds beside the words */
+  const tell = async (text, more = []) => {
+    /** @type {[string, string][]} */
+    const entries = [['run', RUN], ...more, ['text', text]];
+    all.kanban.keep('tell', 7, entries, RUN);
+    const sending = all.kanban.send('tell', NOTE, filledWith(entries), [], RUN);
+    await all.readBack();
+    return sending;
+  };
+  const chosen = () => pictures().choice.files.map(({ name, standing }) => `${name} ${standing}`);
+  return { ...all, pictures, tell, chosen };
+}
+
+test('words to an agent go once the server has their pictures, and name them after those they keep', async () => {
+  const { uploaded, sent, pictures, tell, chosen } = await withRun();
+  pictures(1).add(picked('кошик & чек.png', 'b.png'));
+  assert.equal((await tell('Like this', [['instead_of', 'w-1'], ['picture', 'p-9']])).kind, 'done');
+  assert.deepEqual(uploaded, [{ run: RUN, name: 'кошик & чек.png', key: '1' }, { run: RUN, name: 'b.png', key: '2' }]);
+  assert.deepEqual(sent, [{
+    method: 'PUT', path: '/runs/r-1/words', body: { text: 'Like this', instead_of: 'w-1', pictures: ['p-9', '1', '2'], key: '3' },
+  }]);
+  assert.deepEqual(chosen(), []);
+});
+
+test('words to an agent wait for a picture that got no answer, and are told once with it once however often they are sent', async () => {
+  const lost = { picture: true, words: true };
+  const { uploaded, sent, pictures, tell, chosen } = await withRun({
+    upload: (to) => (lost.picture ? { kind: 'unknown' } : stored(to)),
+    change: () => (lost.words ? { kind: 'unknown' } : { kind: 'ok', body: {} }),
+  });
+  pictures().add(picked('a.png'));
+  const held = await tell('Like this');
+  assert.equal(held.kind === 'refused' && held.why, 'a.png did not reach the server, so nothing is sent.');
+  assert.deepEqual([sent, chosen()], [[], ['a.png refused']]);
+
+  lost.picture = false;
+  await tell('Like this');
+  lost.words = false;
+  assert.equal((await tell('Like this')).kind, 'done');
+  assert.deepEqual(uploaded.map(({ key }) => key), ['1', '1'], 'the server has it after the second sending');
+  assert.deepEqual(sent.map(({ body }) => [body?.key, body?.pictures]), [['2', ['1']], ['2', ['1']]]);
+});
+
+test('a picture taken out of the form goes off the server, and one that waiting words have stays there', async () => {
+  const { kanban, sent, pictures, tell } = await withRun({ upload: (to) => (to.name === 'b.png' ? refused('No room.') : stored(to)) });
+  pictures(1).add(picked('a.png', 'b.png'));
+  await tell('Like this', [['instead_of', 'w-1'], ['picture', 'p-9']]);
+  kanban.forget('tell', 7, RUN);
+  await settle();
+  assert.deepEqual(sent, [{ method: 'DELETE', path: '/runs/r-1/words/pictures/1' }]);
+});
+
+test('a picture the server has no longer goes again as a new one, and one the page has not either is named as lacking', async () => {
+  const { uploaded, pictures, tell, chosen } = await withRun({
+    change: { kind: 'refused', code: 'picture_gone', message: 'Gone.', details: { pictures: ['1', 'p-9'] } },
+  });
+  pictures(1).add(picked('a.png', 'b.png'));
+  const answer = await tell('Like this', [['instead_of', 'w-1'], ['picture', 'p-9']]);
+  assert.deepEqual(chosen(), ['a.png waits', 'b.png sent']);
+  assert.ok(answer.kind === 'refused');
+  assert.deepEqual(answer.lacking, ['p-9']);
+  assert.match(answer.why, /does not have a picture of these words any more/);
+  uploaded.length = 0;
+  const again = await tell('Like this');
+  assert.deepEqual(uploaded.map(({ name, key }) => [name, key === '1']), [['a.png', false]]);
+  assert.ok(again.kind === 'refused');
+  assert.deepEqual(again.lacking, ['1', 'p-9'], 'neither is chosen under that key now');
+});
+
+test('words to an agent take pictures up to ten with those they have, and a form that names no files takes none', async () => {
+  const { kanban, pictures, chosen } = await withRun();
+  pictures(9).add([{ name: 'notes.txt', content: new Blob(['x'], { type: 'text/plain' }) }, ...picked('a.png', 'b.png')]);
+  assert.deepEqual(chosen(), ['a.png waits']);
+  assert.equal(pictures().choice.leftOut, 'notes.txt is no PNG, JPEG, GIF or WebP. 10 files are the most here, so b.png stayed out.');
+
+  const edit = kanban.attaching('edit', 7);
+  edit.add(picked('a.png'));
+  assert.equal(edit.paste({ text: '', files: [new File(['x'], 'a.png', { type: 'image/png' })] }), false);
+  assert.deepEqual(kanban.attaching('edit', 7).choice.files, []);
+});

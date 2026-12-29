@@ -228,6 +228,7 @@ impl Listener<'_> {
             pipelines: told.pipelines,
             shows_setup: true,
             takes_commands: self.sealed_asks.is_some(),
+            names_files: true,
         };
         self.asked = true;
         let asked = self
@@ -295,7 +296,7 @@ impl Listener<'_> {
     /// Answers what the member asks of a run while they look at it. What cannot be read is asked for again
     /// for as long as the member waits.
     async fn show(&mut self, ask: &GivenRunAsk, here: &Here) -> Result<(), Failure> {
-        let answer = match self.desk.answer(ask, here) {
+        let answer = match self.desk.answer(ask, here).await {
             Ok((answer, news)) => {
                 if let Some(news) = news {
                     self.say_tree_news(&ask.run, &news);
@@ -312,8 +313,8 @@ impl Listener<'_> {
             .await
     }
 
-    /// Answers what the member asks of how runs work here, and has them work in another way when that is
-    /// what is asked. Asked for again as the answer was lost, a change is made once.
+    /// Answers what the member asks of this checkout: how runs work here, to have them work in another way,
+    /// or the names of its files. Asked for again as the answer was lost, a change is made once.
     async fn set_up(&mut self, ask: GivenSetupAsk, here: &Here) -> Result<(), Failure> {
         let asks = self.sealed_asks.as_mut();
         let told = self

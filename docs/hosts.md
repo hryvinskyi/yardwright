@@ -497,6 +497,9 @@ the command that made it.
 | Success | exit `0` and `is_error: false` | exit `0` and a `turn.completed` event |
 | Failure | exit `1` and `is_error: true`; `terminal_reason` says which | exit `1` and a `turn.failed` event |
 | Cost | `total_cost_usd`, also when the budget ran out | none; `turn.completed` counts tokens |
+| The size of the session | the `usage` of its messages, and `contextWindow` in the last `result` event | none |
+| The session was shortened | a `system` event of subtype `compact_boundary` | none |
+| Why a tool was refused | a `system` event of subtype `permission_denied` | none |
 | Budget | `--max-budget-usd`, passed by the cost of the request that reaches it | none |
 | The session's id | chosen with `--session-id`, or `session_id` of the answer | `thread_id` of the first event; it cannot be chosen |
 | Going on | `--resume <id>` | `codex exec resume <id>` |
@@ -514,6 +517,19 @@ the command that made it.
 - **Claude Code's cost is the whole session's, its budget one command's.** After `--resume`, `total_cost_usd` and
   `modelUsage` include what the session spent before, while `usage` and the limit of `--max-budget-usd` count from the
   new command on. A caller that adds costs up takes the difference.
+- **Claude Code tells how large its session is, in two places** (2.1.358). The agent's last message counts what it read:
+  `input_tokens`, `cache_creation_input_tokens` and `cache_read_input_tokens` of its `usage` add up to the size, which
+  leaves out what that message itself added. The window is `contextWindow` in the `modelUsage` of the last `result` event,
+  under the model that the message names, by its key or its `canonicalModel`. A subagent's messages carry a
+  `parent_tool_use_id` and count for nothing here, and its model can have a window of its own. yw reports no size when
+  there is no `result` event, when the message's model is not in it or is there twice with different windows, or when
+  the session was shortened after the last message. Codex counts the tokens of the whole command, which is not the size
+  of its session.
+- **Claude Code shortens a long session by itself**, and tells so with `compact_boundary` (2.1.358). Its
+  `compact_metadata` says how many tokens the session held (`pre_tokens`) and how many are left (`post_tokens`, which
+  Claude Code's documentation does not name, so it can be missing). yw keeps this as a step of the run, and counts the
+  times. The recorded one, `shortened.jsonl`, was asked for with `/compact`; one that Claude Code makes by itself is
+  documented as the same event with `trigger: "auto"`, and was not observed.
 - **A schema holds for an agent that works too.** Given `--json-schema`, Claude Code edits files and runs commands as
   without one, and ends with `structured_output` in the schema's form, a refused tool included (`report.json`,
   `asked.json`, `refused.json`). yw asks its implementer this way for a title, why the change is made, what it brings, a
@@ -525,7 +541,13 @@ the command that made it.
   and compares the tree after such a step all the same. With a new version of a host, try it again: begin a session
   that may write, go on with it under the rights to read, and ask it to create a file and to change one.
 - **A refused tool is not a failure.** Either host tells its agent and goes on, and exits `0`. Claude Code lists what it
-  refused in `permission_denials`; Codex shows a command of status `failed`.
+  refused in `permission_denials`; Codex shows a command of status `failed`, as for any command that failed.
+- **Claude Code says why it refused a tool, in an event before the answer** (2.1.358): `permission_denied`, with a
+  `decision_reason_type`. `asyncAgent` is a call that needed a permission nobody was there to give; `rule` and
+  `subcommandResults` are one that a rule forbids, without saying whether the rule is yw's or the person's. yw takes a
+  `git push` or a `gh` command that a rule forbids for one no setting allows, any other shell command that waited for a
+  permission for one the person can allow, and says of the rest only that it was refused. A call that a hook refused has no
+  such event: its answer begins with `PreToolUse:<tool> hook error:`, and does not say whose hook it was.
 - **A variable of the starting process reaches the hooks and the shell** of both hosts, in a resumed session too.
 - **Claude Code waits for the tool servers it is started with.** With `-p` and `--mcp-config` it gives them [30 seconds
   to connect](https://code.claude.com/docs/en/headless) before its first turn, and then works without those that did
@@ -560,7 +582,8 @@ the command that made it.
 In a review, and in a step that [only answers](operations.md#have-the-agent-answer-first), either host has no way to
 write. How far it can read differs:
 
-- **Claude Code** reads the tree and, when the item has files, the folder of their copies. A review also reads the
+- **Claude Code** reads the tree and the folders that yw names to it: that of the copies of the item's files, when it
+  has some, and that of the copies of the pictures the person sent with their words to the run. A review also reads the
   folder of the run's [pictures](operations.md#show-what-a-change-looks-like), when the work named a view that has one.
   It refuses any other file (2.1.358, `--permission-mode dontAsk`), unless your own Claude Code settings allow reading
   it.
@@ -594,7 +617,15 @@ write. How far it can read differs:
    `crates/cli/src/hosts.rs`. It carries out three kinds of `Work`: `Implement` changes the tree, `Answer` reads it in
    the implementer's session, and `Review` reads it in a session of its own. `steps` returns what reads the steps of a
    run out of what the program prints; without it the browser shows none of the agent's. `optional` names the options
-   that older versions of the program do not have.
+   that older versions of the program do not have. Three things are told only when the program tells them, and are never
+   guessed:
+   - **How large the session is.** `context` of the `Answer`: the tokens the session holds and those its model can hold.
+     Without it the page says *not told by its program*.
+   - **How often the session was shortened.** `shortened` of the `Answer`: the times in this command alone, 0 when the
+     program does not say.
+   - **Why a call was refused.** `refused` of the step that answers the call: `CanAllow` when the person can allow it
+     beforehand, `Never` when no setting can, `Unknown` when the program refused it and does not say why. Without it the
+     page shows the call as one that failed.
 6. Register it: one entry in `crates/cli/src/hosts.rs`. Nothing else in yw changes — not the domain, the server,
    the store or the client; the server stores a session's `agent` label and never interprets it.
 7. Package it under `integrations/<host>/`: the host's hook and MCP configuration, and a `workflow.toml` naming the

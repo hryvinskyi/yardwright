@@ -1,21 +1,29 @@
 //! The contract of the runs members' machines report: one per key in a project, kept whole and
 //! replaced whole, found by the items it works on.
 
+use super::word_pictures::{keep_picture, picture};
 use super::*;
 
 use yw_app::ports::{StepPage, StepsOf};
 use yw_domain::item::SendingKey;
+use yw_domain::paths::RelPath;
 use yw_domain::report::MachineId;
 use yw_domain::retention::StepsPast;
+use yw_domain::run::agents::{AgentProgramName, AgentWord, ProfileName, RunAgent};
 use yw_domain::run::changes::{
     ChangeKind, ChangedFile, ChangedPath, ChangedSoFar, FilePatch, RunChanges,
 };
 use yw_domain::run::listener::RunMachine;
 use yw_domain::run::pipeline::{PipelineName, PipelinePlace};
+use yw_domain::run::sessions::{RunSession, RunSessions, SessionContext, SessionNumber};
 use yw_domain::run::spending::{Measure, RunSpending};
-use yw_domain::run::step::{HelperEnd, RunStep, RunStepBody, StepId, StepLine, StepText};
+use yw_domain::run::step::{
+    HelperEnd, Refusal, ReviewDecision, ReviewSaid, RunStep, RunStepBody, StepId, StepLine,
+    StepText,
+};
 use yw_domain::run::story::{PublishedStory, Story};
-use yw_domain::run::words::{KeptWords, RunWords, SaidToRun, WordsStand};
+use yw_domain::run::wishes::{ChosenAgents, WordsWish};
+use yw_domain::run::words::{KeptWords, RunWords, SaidToRun, WordPictures, WordsStand};
 use yw_domain::run::{
     ChecksTally, HelperWord, KeptRun, KeptSteps, RunItem, RunItems, RunKey, RunReason, RunReport,
     RunStanding, RunState,
@@ -34,6 +42,40 @@ contract!(
 
 pub(super) fn key(text: &str) -> RunKey {
     RunKey::parse(text).unwrap()
+}
+
+/// Two sessions of a run, which works in the second: the first with nothing but what every session has,
+/// the second with every field set.
+fn sessions() -> RunSessions {
+    let second = SessionNumber::new(2).unwrap();
+    let program = AgentProgramName::parse("agent-one").unwrap();
+    let list = vec![
+        RunSession {
+            number: SessionNumber::FIRST,
+            agents: None,
+            agent: RunAgent {
+                program: program.clone(),
+                model: None,
+                effort: None,
+            },
+            began_at: at(3),
+            context: None,
+            shortened: 0,
+        },
+        RunSession {
+            number: second,
+            agents: Some(ProfileName::parse("fast").unwrap()),
+            agent: RunAgent {
+                program,
+                model: Some(AgentWord::parse("north-2").unwrap()),
+                effort: Some(AgentWord::parse("high").unwrap()),
+            },
+            began_at: at(5),
+            context: Some(SessionContext::new(410_000.into(), 1_000_000.into()).unwrap()),
+            shortened: 1,
+        },
+    ];
+    RunSessions::new(second, list).unwrap()
 }
 
 /// A run of Alice's over, with every field set, on `items` in that order.
@@ -87,6 +129,7 @@ pub(super) fn over(name: &str, items: &[ItemId], started: i64) -> KeptRun {
                 )
                 .unwrap(),
             ),
+            sessions: Some(sessions()),
         },
         started_at: at(started),
         reported_at: at(started + 1),
@@ -141,6 +184,7 @@ async fn a_run_is_kept_whole_and_replaced_whole(store: Arc<dyn Store>) {
             spending: None,
             story: None,
             pipeline: None,
+            sessions: None,
         },
         ended_at: None,
         ..first
@@ -188,13 +232,14 @@ fn step(seq: u64, agent: Option<&str>, body: RunStepBody) -> RunStep {
         seq,
         at: at(100),
         agent: agent.map(|agent| StepId::parse(agent).unwrap()),
+        session: None,
         body,
     }
 }
 
 fn said(seq: u64, agent: Option<&str>) -> RunStep {
     let text = StepText::of("Rounded the bill");
-    step(seq, agent, RunStepBody::Said { text })
+    step(seq, agent, RunStepBody::Said { text, review: None })
 }
 
 /// Keeps the run with these steps of it.
@@ -221,13 +266,31 @@ async fn steps_are_read_a_page_at_a_time_from_either_end_and_a_helpers_apart(
         state: HelperEnd::Done,
         summary: Some(StepText::of("It is read")),
     };
+    let refused = RunStepBody::Answered {
+        call: StepId::parse("c-1").unwrap(),
+        failed: true,
+        exit: None,
+        refused: Some(Refusal::CanAllow),
+        output: StepText::of("Not allowed"),
+    };
+    let found = (RelPath::parse("src/bill.rs").unwrap(), 7, "Cents get lost");
+    let reviewed = RunStepBody::Said {
+        text: StepText::of("Not yet"),
+        review: Some(ReviewSaid::of(ReviewDecision::Revise, [found])),
+    };
     let steps = [
         said(1, None),
         step(2, None, started),
-        said(3, Some("h-1")),
+        RunStep {
+            session: Some(SessionNumber::FIRST),
+            ..step(3, Some("h-1"), refused)
+        },
         step(4, None, ended),
         said(5, Some("h-2")),
-        said(6, None),
+        RunStep {
+            session: Some(SessionNumber::new(2).unwrap()),
+            ..step(6, None, reviewed)
+        },
     ];
     let run = over("r-1", &[FIRST], 10);
     save_steps(&store, &run, &steps).await;
@@ -258,9 +321,12 @@ fn words(text: &str, said_at: OffsetDateTime, stand: WordsStand) -> KeptWords {
         said: SaidToRun {
             key: SendingKey::parse("w-1").unwrap(),
             text: RunWords::parse(text).unwrap(),
+            pictures: WordPictures::default(),
+            wish: None,
         },
         said_at,
         stand,
+        too_old_came_at: None,
     }
 }
 
@@ -280,6 +346,27 @@ async fn spoken_to(store: &Arc<dyn Store>, runs: &[KeptRun]) -> Vec<String> {
     let mut found = Vec::new();
     for run in runs {
         if tx.run_words(A, &run.run).await.unwrap().is_some() {
+            found.push(run.run.to_string());
+        }
+    }
+    found
+}
+
+/// Keeps a picture that no words name for each of `runs`.
+async fn show_to(store: &Arc<dyn Store>, runs: &[KeptRun]) {
+    let mut tx = store.begin().await.unwrap();
+    for run in runs {
+        keep_picture(tx.as_mut(), &run.run, &picture("p-1", 3), 11).await;
+    }
+    tx.commit().await.unwrap();
+}
+
+/// The runs of the project with a picture for their agent.
+async fn shown_to(store: &Arc<dyn Store>, runs: &[KeptRun]) -> Vec<String> {
+    let mut tx = store.read().await.unwrap();
+    let mut found = Vec::new();
+    for run in runs {
+        if tx.count_word_pictures(A, &run.run).await.unwrap() > 0 {
             found.push(run.run.to_string());
         }
     }
@@ -361,12 +448,19 @@ async fn what_is_said_to_a_run_is_kept_whole_and_replaced_whole(store: Arc<dyn S
     speak_to(&store, &runs).await;
     let run = &runs[0].run;
     let mut tx = store.begin().await.unwrap();
-    for stand in [
-        WordsStand::Asked(at(12)),
-        WordsStand::Heard(at(13)),
-        WordsStand::Waiting,
+    let profile = ProfileName::parse("fast").ok();
+    let wish = WordsWish::new(true, Some(ChosenAgents { profile })).unwrap();
+    for (stand, too_old_came_at, wish) in [
+        (WordsStand::Asked(at(12)), None, Some(wish)),
+        (WordsStand::Heard(at(13)), None, None),
+        (WordsStand::Waiting, Some(at(14)), None),
+        (WordsStand::Waiting, None, None),
     ] {
-        let changed = words("Keep it.\nAnd say why.", at(12), stand);
+        let mut changed = KeptWords {
+            too_old_came_at,
+            ..words("Keep it.\nAnd say why.", at(12), stand)
+        };
+        changed.said.wish = wish;
         tx.save_run_words(A, run, &changed).await.unwrap();
         assert_eq!(tx.run_words(A, run).await.unwrap(), Some(changed));
     }
@@ -409,6 +503,7 @@ async fn steps_past_their_date_go_a_few_runs_at_a_time_and_their_runs_stay(store
         save_steps(&store, run, &[said(1, None)]).await;
     }
     speak_to(&store, &runs).await;
+    show_to(&store, &runs).await;
     change_by(&store, &runs).await;
     let past = StepsPast {
         ended: at(40),
@@ -434,18 +529,26 @@ async fn steps_past_their_date_go_a_few_runs_at_a_time_and_their_runs_stay(store
         ["r-ended-lately", "r-silent-lately", "r-spoken-to-lately"]
     );
     assert_eq!(
+        shown_to(&store, &runs).await,
+        ["r-ended-lately", "r-silent-lately"]
+    );
+    assert_eq!(
         with_changes(&store, &runs).await,
         ["r-ended-lately", "r-silent-lately"]
     );
 }
 
-/// The runs of the project whose story is kept.
-async fn with_a_story(store: &Arc<dyn Store>, runs: &[KeptRun]) -> Vec<String> {
+/// The runs of the project whose report is kept with what `holds` looks for.
+async fn told_with(
+    store: &Arc<dyn Store>,
+    runs: &[KeptRun],
+    holds: fn(&RunReport) -> bool,
+) -> Vec<String> {
     let mut tx = store.read().await.unwrap();
     let mut found = Vec::new();
     for run in runs {
         let kept = tx.reported_run(A, &run.run).await.unwrap().unwrap();
-        if kept.report.story.is_some() {
+        if holds(&kept.report) {
             found.push(run.run.to_string());
         }
     }
@@ -468,15 +571,22 @@ async fn what_only_a_member_may_read_of_their_runs_goes_and_no_other_members(
         save_steps(&store, run, &[said(1, None)]).await;
     }
     speak_to(&store, &runs).await;
+    show_to(&store, &runs).await;
     change_by(&store, &runs).await;
     let mut tx = store.begin().await.unwrap();
     tx.delete_run_steps_of(A, ALICE).await.unwrap();
     tx.commit().await.unwrap();
     assert_eq!(with_steps(&store, &runs).await, ["r-bobs"]);
     assert_eq!(spoken_to(&store, &runs).await, ["r-bobs"]);
+    assert_eq!(shown_to(&store, &runs).await, ["r-bobs"]);
     assert_eq!(with_changes(&store, &runs).await, ["r-bobs"]);
     assert_eq!(
-        with_a_story(&store, &runs).await,
+        told_with(&store, &runs, |report| report.story.is_some()).await,
         ["r-alices-told-to-all", "r-bobs"]
     );
+    let took: fn(&RunReport) -> bool = |report| report.spending.is_some();
+    let talked: fn(&RunReport) -> bool = |report| report.sessions.is_some();
+    for theirs_alone in [took, talked] {
+        assert_eq!(told_with(&store, &runs, theirs_alone).await, ["r-bobs"]);
+    }
 }

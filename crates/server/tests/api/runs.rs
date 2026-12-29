@@ -114,6 +114,19 @@ async fn a_report_that_breaks_a_rule_is_refused_naming_the_field() {
             ),
             "pipeline",
         ),
+        (
+            RUN,
+            with(
+                "sessions",
+                json!({
+                    "current": 2,
+                    "list": [{
+                        "number": 1, "program": "agent-one", "began_at": "2026-03-02T10:00:00Z",
+                    }],
+                }),
+            ),
+            "sessions",
+        ),
     ] {
         let answer = world.put(&alice, path, body).await;
         assert_error(&answer, StatusCode::UNPROCESSABLE_ENTITY, "invalid_request");
@@ -146,7 +159,7 @@ async fn read(world: &World, browser: &Browser, query: &str) -> (StatusCode, Vec
 }
 
 #[tokio::test]
-async fn steps_are_taken_once_and_in_order() {
+async fn steps_are_taken_once_and_in_order_and_read_as_the_machine_told_them() {
     let world = World::new().await;
     let alice = world.project("acme", "alice").await;
     let item = world.item(&alice, None, "Round the bill").await;
@@ -178,6 +191,30 @@ async fn steps_are_taken_once_and_in_order() {
         (ok, vec![1, 2, 3])
     );
     assert_eq!(read(&world, &browser, "?after=53").await, (ok, vec![54]));
+
+    let told = json!([
+        {
+            "seq": 55, "at": "2026-03-02T10:00:00Z", "agent": null, "session": 1,
+            "kind": "answered", "call": "c-1", "failed": true, "exit": null,
+            "refused": "can_allow", "output": {"start": "Not allowed"},
+        },
+        {
+            "seq": 56, "at": "2026-03-02T10:00:00Z", "agent": null, "session": 2,
+            "kind": "said", "text": {"start": "Not yet"},
+            "review": {
+                "decision": "revise",
+                "findings": [
+                    {"path": "src/bill.rs", "line": 7, "text": {"start": "Cents get lost"}},
+                ],
+                "left_out": 2,
+            },
+        },
+    ]);
+    let answer = world.post(&alice, &path, json!({ "steps": told })).await;
+    assert_eq!(answer.body, json!({"after": 56, "full": false}));
+    let last = "/ui/api/runs/r-0123456789ab/steps?after=54";
+    let page = browser.script(&world, Method::GET, last, None).await;
+    assert_eq!(page.body["steps"], told);
 }
 
 #[tokio::test]

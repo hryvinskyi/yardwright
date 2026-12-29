@@ -1,17 +1,21 @@
 // @ts-check
 /**
- * The saved text a person calls by its name while they write: `@` and the first letters of the name.
- * What of a field is such a name, which texts it can mean and whether they fit in the field, what a key
- * does to their list, and where the list stands. Pure, so a test reaches it without a page.
+ * The saved text a person calls by its name while they write: `@` and the first letters of the name, which
+ * can go on as a path does. What of a field is such a name, which texts it can mean and whether they fit in
+ * the field, what a key does to their list, and where the list stands. Pure, so a test reaches it without a
+ * page.
  */
 
 import { isComposing } from './key-name.js';
 import { nameAsKept } from './saved-texts.js';
 
-/** What the names of texts are made of. */
-const OF_NAME = String.raw`[\p{Alphabetic}\p{N}\p{M}_-]`;
-const NAME = new RegExp(`^${OF_NAME}*$`, 'u');
-const GOES_ON = new RegExp(`^${OF_NAME}`, 'u');
+/** What a word of a name is made of. */
+const OF_WORD = String.raw`[\p{Alphabetic}\p{N}\p{M}_-]`;
+/** What joins the words of a path: a name can have it anywhere, at its end while the path is being typed. */
+const JOINT = '[./]';
+const NAME = new RegExp(`^(?:${OF_WORD}|${JOINT})*$`, 'u');
+/** After the caret a joint carries the name on only with a word behind it: without one it ends a sentence. */
+const GOES_ON = new RegExp(`^${JOINT}*${OF_WORD}`, 'u');
 
 /** What an `@` that calls a text stands after, where it does not begin the field. An address has a letter there. */
 const BEFORE = /[\s([{<"'«“„‘‹`]/;
@@ -110,7 +114,8 @@ const ACTS = {
 
 /**
  * What a key does to a list of `count` texts with the one at `index` marked; `null` for a key that is
- * the field's, as every key held with another one and every key that composes a letter is.
+ * the field's, as every key held with another one and every key that composes a letter is. While there is
+ * no text the only key of the list is the one that puts it away.
  * @param {Pick<KeyboardEvent, 'key' | 'keyCode' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'isComposing'>} event
  * @param {number} index
  * @param {number} count
@@ -118,6 +123,9 @@ const ACTS = {
  */
 export function keyAct(event, index, count) {
   if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || isComposing(event)) {
+    return null;
+  }
+  if (count === 0 && event.key !== 'Escape') {
     return null;
   }
   return Object.hasOwn(ACTS, event.key) ? ACTS[event.key]?.(index, count) ?? null : null;

@@ -14,7 +14,6 @@
 
 use std::path::Path;
 
-use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use yw_run::tools::{ServerIs, ToolServer};
@@ -24,52 +23,12 @@ use yw_run::{
 };
 
 use crate::ClaudeCode;
+use crate::closing::{Closing, times_shortened};
+use crate::refusals::{never_allowed, rule_for};
 use crate::steps::{Steps, tools_of};
-
-/// What an agent is never allowed, whatever the person's settings allow.
-const REFUSED: [&str; 4] = [
-    "Bash(git push)",
-    "Bash(git push *)",
-    "Bash(git * push *)",
-    "Bash(gh *)",
-];
 
 /// The options that say more of the work: without the first, what a helper says is not printed.
 const OPTIONAL: [&str; 1] = ["--forward-subagent-text"];
-
-/// The kind of the line that closes the work.
-const CLOSED: &str = "result";
-
-/// The line Claude Code prints at its end. Fields nothing here reads are ignored.
-#[derive(Deserialize)]
-struct Printed {
-    is_error: bool,
-    session_id: Option<String>,
-    total_cost_usd: Option<f64>,
-    usage: Option<Value>,
-    terminal_reason: Option<String>,
-    result: Option<String>,
-    structured_output: Option<Value>,
-    #[serde(default)]
-    errors: Vec<String>,
-}
-
-#[derive(Deserialize)]
-struct Usage {
-    input_tokens: u64,
-    cache_creation_input_tokens: u64,
-    cache_read_input_tokens: u64,
-    output_tokens: u64,
-}
-
-impl Usage {
-    fn total(&self) -> Option<u64> {
-        self.input_tokens
-            .checked_add(self.cache_creation_input_tokens)?
-            .checked_add(self.cache_read_input_tokens)?
-            .checked_add(self.output_tokens)
-    }
-}
 
 impl AgentKind for ClaudeCode {
     fn name(&self) -> &'static str {
@@ -152,7 +111,9 @@ impl AgentProgram for ClaudeCode {
             Work::Implement { .. } => {
                 add(&["--permission-mode", "acceptEdits", "--json-schema", schema]);
                 add(&["--disallowedTools"]);
-                add(&REFUSED);
+                for rule in never_allowed() {
+                    add(&[&rule]);
+                }
             }
             Work::Answer { .. } | Work::Review => add(&[
                 "--permission-mode",
@@ -186,64 +147,58 @@ impl AgentProgram for ClaudeCode {
     }
 
     fn reported_model(&self, exit: &Exit) -> Option<String> {
-        let closing = closing(&exit.stdout)?;
-        let models = closing.get("modelUsage")?.as_object()?;
-        if models.len() != 1 {
-            return None;
-        }
-        models.keys().next().cloned()
+        Closing::of(&exit.stdout)?.model()
     }
 
     fn read(&self, order: &Order<'_>, exit: &Exit) -> Answer {
-        let printed = closing(&exit.stdout).and_then(|line| serde_json::from_value(line).ok());
-        let Some::<Printed>(mut printed) = printed else {
+        let shortened = times_shortened(&exit.stdout);
+        let Some(closing) = Closing::of(&exit.stdout) else {
             return Answer {
                 session: None,
                 cost: None,
                 tokens: None,
+                context: None,
+                shortened,
                 said: Said::Broken(match first_line(&exit.stderr) {
                     Some(line) => format!("Claude Code ended without an answer: {line}"),
                     None => "Claude Code ended without an answer".to_owned(),
                 }),
             };
         };
-        let tokens = printed
-            .usage
-            .take()
-            .and_then(|usage| serde_json::from_value::<Usage>(usage).ok())
-            .and_then(|usage| usage.total());
-        let whole = printed.total_cost_usd.map(Money::from_dollars);
+        let whole = closing.cost();
         let before = order
             .work
             .session()
             .and_then(|session| session.cost)
             .unwrap_or_default();
         Answer {
-            session: printed
+            session: closing
                 .session_id
                 .clone()
                 .map(|id| AgentSession { id, cost: whole }),
             cost: whole.map(|whole| whole.less(before)),
-            tokens,
-            said: said(order, exit, printed),
+            tokens: closing.tokens(),
+            context: closing.context(&exit.stdout),
+            shortened,
+            said: said(order, exit, closing),
         }
     }
 }
 
-/// What the printed object says of the work.
-fn said(order: &Order<'_>, exit: &Exit, printed: Printed) -> Said {
-    if printed.terminal_reason.as_deref() == Some("budget_exhausted") {
+/// What the closing line says of the work.
+fn said(order: &Order<'_>, exit: &Exit, closing: Closing) -> Said {
+    if closing.terminal_reason.as_deref() == Some("budget_exhausted") {
         return Said::OutOfBudget;
     }
-    if printed.is_error || !exit.success {
-        let why = printed
+    if closing.is_error || !exit.success {
+        let why = closing
             .result
-            .or_else(|| printed.errors.into_iter().next())
+            .or_else(|| closing.errors.into_iter().next())
             .unwrap_or_else(|| "it gave no reason".to_owned());
         return Said::Broken(format!("Claude Code stopped with an error: {why}"));
     }
     match order.work {
-        Work::Implement { .. } | Work::Answer { .. } => match printed.structured_output {
+        Work::Implement { .. } | Work::Answer { .. } => match closing.structured_output {
             None => {
                 Said::Broken("Claude Code ended its work without the closing answer".to_owned())
             }
@@ -252,7 +207,7 @@ fn said(order: &Order<'_>, exit: &Exit, printed: Printed) -> Said {
                 Err(error) => Said::Broken(error.to_string()),
             },
         },
-        Work::Review => match printed.structured_output {
+        Work::Review => match closing.structured_output {
             None => Said::Broken("Claude Code ended its review without a verdict".to_owned()),
             Some(answer) => match read_review(&answer.to_string()) {
                 Ok(review) => Said::Reviewed(review),
@@ -271,7 +226,7 @@ fn allowed(order: &Order<'_>) -> Vec<String> {
     };
     let commands = commands.iter();
     let commands =
-        commands.flat_map(|command| [format!("Bash({command})"), format!("Bash({command} *)")]);
+        commands.flat_map(|command| [rule_for(command), rule_for(&format!("{command} *"))]);
     let servers = order.work.tool_servers().iter();
     let servers = servers.map(|server| tools_of(&server.name));
     let readable = order.readable.iter().map(|folder| may_read(folder));
@@ -307,15 +262,6 @@ fn described(servers: &[ToolServer]) -> Value {
 /// slash in a rule.
 fn may_read(folder: &Path) -> String {
     format!("Read(/{}/**)", folder.display())
-}
-
-/// The line that closes the work, the last one of its kind.
-fn closing(stdout: &str) -> Option<Value> {
-    stdout
-        .lines()
-        .rev()
-        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-        .find(|line| line.get("type").and_then(Value::as_str) == Some(CLOSED))
 }
 
 /// The first line of `text` that says something.

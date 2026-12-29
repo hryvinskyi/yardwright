@@ -14,22 +14,40 @@ use crate::api::{
 };
 use crate::error::ClientError;
 
+/// What a server does for runs.
+#[derive(Default, Deserialize)]
+struct Capabilities {
+    pool: bool,
+    /// One that says nothing of it does not know the sessions of runs.
+    #[serde(default)]
+    sessions: bool,
+}
+
 impl Client {
     /// Whether this server supports claiming with a managed run's worktree hold.
     /// # Errors
     /// [`ClientError`] when the server could not answer the capability check.
     pub async fn run_pool_supported(&self) -> Result<bool, ClientError> {
-        #[derive(Deserialize)]
-        struct Capabilities {
-            pool: bool,
-        }
+        Ok(self.run_capabilities().await?.pool)
+    }
+
+    /// Whether this server takes a wish for a new session, or for other agents, with the words to a run.
+    ///
+    /// # Errors
+    /// [`ClientError`] when the server could not answer the capability check.
+    pub async fn run_sessions_supported(&self) -> Result<bool, ClientError> {
+        Ok(self.run_capabilities().await?.sessions)
+    }
+
+    /// `GET /v1/runs/capabilities`: what the server does for runs, which is nothing for one without
+    /// that address.
+    async fn run_capabilities(&self) -> Result<Capabilities, ClientError> {
         let answer = self
-            .send::<Capabilities>(self.request(Method::GET, "/v1/runs/capabilities"))
+            .send(self.request(Method::GET, "/v1/runs/capabilities"))
             .await;
         match self.newer_route(answer) {
-            Ok(capabilities) => Ok(capabilities.pool),
-            Err(ClientError::ServerTooOld { .. }) => Ok(false),
-            Err(error) => Err(error),
+            Err(ClientError::ServerTooOld { .. }) => Ok(Capabilities::default()),
+            answer => answer,
         }
     }
 

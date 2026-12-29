@@ -7,6 +7,15 @@ use super::*;
 #[path = "answer_prompt_tests.rs"]
 mod answer_prompt_tests;
 
+#[path = "run/answers_tests.rs"]
+mod answers_tests;
+
+#[path = "handing_over_tests.rs"]
+mod handing_over_tests;
+
+#[path = "run/words_tests.rs"]
+mod words_tests;
+
 const PLAN: &str = "Skip refunds of zero in src/refund.rs.";
 const CHANGE: &str = "Approve, but skip the cache";
 
@@ -62,7 +71,7 @@ fn explained(text: &str) -> Step {
 fn explained_while_told() -> Step {
     Step::Explained {
         text: PLAN.to_owned(),
-        said: Some(meanwhile()),
+        said: Some(Box::new(meanwhile())),
     }
 }
 
@@ -278,7 +287,7 @@ fn words_said_during_an_answer_that_an_agent_goes_on_from_are_told_with_the_next
 fn an_answer_that_says_nothing_is_a_cut_and_the_next_work_starts_with_none() {
     let blank = || Step::Explained {
         text: " \n".to_owned(),
-        said: Some(meanwhile()),
+        said: Some(Box::new(meanwhile())),
     };
     let plan = pipeline(vec![
         ("plan", answers("Say how.")),

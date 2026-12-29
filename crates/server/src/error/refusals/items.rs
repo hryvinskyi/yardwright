@@ -17,6 +17,7 @@ pub(super) fn item_status(refused: &ItemError) -> StatusCode {
         | ItemError::EvidenceNotAccepted { .. }
         | ItemError::QaNotAccepted { .. }
         | ItemError::HoldAlreadyMet { .. }
+        | ItemError::SummaryEditedMeanwhile
         | ItemError::LinkStays => StatusCode::CONFLICT,
         ItemError::StageMismatch { .. } => StatusCode::INTERNAL_SERVER_ERROR,
         ItemError::Severity

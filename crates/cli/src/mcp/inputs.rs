@@ -179,7 +179,7 @@ pub struct NewInput {
     pub reference: Option<String>,
     /// The title, up to 200 characters.
     pub title: String,
-    /// What the item is about, in a few sentences (up to 600 characters).
+    /// What the item is about, in Markdown (up to 8000 characters).
     #[serde(default)]
     pub summary: Option<String>,
     /// The severity, S1 to S4.

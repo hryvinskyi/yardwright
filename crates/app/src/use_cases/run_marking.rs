@@ -1,12 +1,11 @@
-//! What a member keeps of a run of theirs: its name, their note about it, whether it stays at the top of
-//! their runs or is put away, and how much of it they saw.
+//! What a member keeps of a run of theirs: its name and those of its sessions, their note about it, whether
+//! it stays at the top of their runs or is put away, and how much of it they saw.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use yw_domain::run::RunKey;
-use yw_domain::run::marks::{MarksChange, RunMarks, RunNotOver};
-use yw_domain::run::turn::RunTurn;
+use yw_domain::run::marks::{MarksChange, MarksRefused, RunMarks};
+use yw_domain::run::{KeptRun, RunKey};
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -33,25 +32,28 @@ impl RunMarking {
     ///
     /// # Errors
     /// [`AppError::Forbidden`] for an integration; [`AppError::NotFound`] for a run nobody reported and
-    /// for another member's, in the same words; [`AppError::RunNotOver`] when a run that goes on was to
-    /// be put away; [`AppError::ProjectMoved`] when the project moved to another server;
-    /// [`AppError::Store`] when the store fails.
+    /// for another member's, in the same words; [`AppError::RunMarks`] when a run that goes on was to be
+    /// put away, or a session that the run does not name was to be called something;
+    /// [`AppError::ProjectMoved`] when the project moved to another server; [`AppError::Store`] when the
+    /// store fails.
     pub async fn change(
         &self,
         actor: &Actor,
         run: RunKey,
         change: MarksChange,
     ) -> Result<(), AppError> {
-        self.mark(actor, run, |marks, turn| marks.changed(change, turn))
-            .await
+        self.mark(actor, run, |marks, kept| {
+            marks.changed(change, kept.turn(), kept.report.sessions.as_ref())
+        })
+        .await
     }
 
     /// Notes that the caller saw their run as it stood at the turn `shown`.
     ///
     /// # Errors
-    /// Those of [`Self::change`], but for [`AppError::RunNotOver`].
+    /// Those of [`Self::change`], but for [`AppError::RunMarks`].
     pub async fn see(&self, actor: &Actor, run: RunKey, shown: u64) -> Result<(), AppError> {
-        self.mark(actor, run, |marks, turn| Ok(marks.seen(shown, turn)))
+        self.mark(actor, run, |marks, kept| Ok(marks.seen(shown, kept.turn())))
             .await
     }
 
@@ -59,7 +61,7 @@ impl RunMarking {
         &self,
         actor: &Actor,
         run: RunKey,
-        decide: impl FnOnce(RunMarks, RunTurn) -> Result<RunMarks, RunNotOver> + Send,
+        decide: impl FnOnce(RunMarks, &KeptRun) -> Result<RunMarks, MarksRefused> + Send,
     ) -> Result<(), AppError> {
         actor.require_person()?;
         let mut work = Work::begin_for(&*self.store, actor).await?;
@@ -67,7 +69,7 @@ impl RunMarking {
         let named = BTreeSet::from([kept.run.clone()]);
         let mut marked = work.run_marks(actor.project, &named).await?;
         let before = marked.remove(&kept.run).unwrap_or_default();
-        let after = decide(before.clone(), kept.turn())?;
+        let after = decide(before.clone(), &kept)?;
         if after == before {
             return Ok(());
         }
@@ -80,7 +82,7 @@ impl RunMarking {
 #[cfg(test)]
 mod tests {
     use yw_domain::handle::Handle;
-    use yw_domain::run::marks::{RunName, RunNote};
+    use yw_domain::run::marks::{RunName, RunNote, SessionNames};
     use yw_domain::run::{RunItem, RunItems, RunReport, RunStanding, RunState};
 
     use super::*;
@@ -112,6 +114,7 @@ mod tests {
             spending: None,
             story: None,
             pipeline: None,
+            sessions: None,
         };
         let runs = ReportedRuns::new(&env.deps);
         runs.report(&env.bob.actor, key(), report).await.unwrap();
@@ -158,6 +161,7 @@ mod tests {
         marking.see(bob, key(), 3).await.unwrap();
         let whole = RunMarks {
             name: Some(RunName::parse("Half up").unwrap()),
+            session_names: SessionNames::default(),
             note: Some(RunNote::parse("Ask about the fee.").unwrap()),
             pinned: false,
             archived_seq: Some(3),

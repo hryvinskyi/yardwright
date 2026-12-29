@@ -87,3 +87,31 @@ async fn a_machine_whose_yw_shows_no_setup_is_named_as_too_old() {
     assert_eq!(code, "run_setup_unsupported");
     assert!(said.contains("alice-mac"), "{said}");
 }
+
+#[tokio::test]
+async fn a_checkout_is_asked_for_files_when_it_names_them_whether_or_not_it_shows_its_setup() {
+    let scene = Scene::new().await;
+    let alice = &scene.env.alice;
+    let files = SetupWant::Files { sought: None };
+    for (names_files, wanted, why) in [
+        (true, SetupWant::Read, "run_setup_unsupported"),
+        (false, files.clone(), "files_unsupported"),
+    ] {
+        let said = ListenInput {
+            shows_setup: !names_files,
+            names_files,
+            ..says('a', "alice-mac")
+        };
+        scene.listeners.listen(&alice.actor, said).await.unwrap();
+        let asks = async |want| scene.setups.ask(&alice.actor, checkout('a'), want).await;
+        let (code, told) = refusal(asks(wanted).await);
+        assert_eq!(code, why);
+        assert!(told.contains("alice-mac"), "{told}");
+        let able = if names_files {
+            files.clone()
+        } else {
+            SetupWant::Read
+        };
+        asks(able).await.unwrap();
+    }
+}

@@ -65,7 +65,8 @@ async fn a_search_answers_the_items_found_with_their_state_and_summary_matched_b
 }
 
 #[tokio::test]
-async fn without_a_model_a_search_says_meaning_is_off_and_keeps_to_sixteen_kibibytes() {
+async fn without_a_model_a_search_says_meaning_is_off_and_shows_the_starts_of_summaries_in_sixteen_kibibytes()
+ {
     let world = World::new().await;
     let alice = world.project("acme", "alice").await;
     for n in 0..12 {
@@ -74,7 +75,7 @@ async fn without_a_model_a_search_says_meaning_is_off_and_keeps_to_sixteen_kibib
             .post(
                 &alice,
                 "/v1/items",
-                json!({"title": title, "summary": "€".repeat(600)}),
+                json!({"title": title, "summary": "€".repeat(8000)}),
             )
             .await;
         assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
@@ -87,7 +88,8 @@ async fn without_a_model_a_search_says_meaning_is_off_and_keeps_to_sixteen_kibib
     assert_eq!(found.body["meaning"], "off");
     assert_eq!(found.body["shrunk"], true);
     let items = found.body["items"].as_array().unwrap();
-    assert!(!items.is_empty() && items.len() < 10, "{}", items.len());
+    assert!(items.len() > 1 && items.len() < 10, "{}", items.len());
+    assert_eq!(items[0]["summary"], format!("{}…", "€".repeat(600)));
     assert!(serde_json::to_vec(&found.body).unwrap().len() <= LIST_LIMIT);
 }
 

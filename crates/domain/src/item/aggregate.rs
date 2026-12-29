@@ -121,6 +121,31 @@ pub struct FieldChange {
     pub after: Option<String>,
 }
 
+impl FieldChange {
+    /// The change as it is shown: of a summary, which may be long, the start of each text; of any
+    /// other field, both values whole.
+    #[must_use]
+    pub fn shown(self) -> Self {
+        let start = |text: String| Summary::start_of(&text).into_owned();
+        match self.field {
+            ItemField::Summary => Self {
+                field: self.field,
+                before: self.before.map(start),
+                after: self.after.map(start),
+            },
+            ItemField::Title
+            | ItemField::Priority
+            | ItemField::Severity
+            | ItemField::Module
+            | ItemField::Environment
+            | ItemField::WorkType
+            | ItemField::AreasHint
+            | ItemField::Parent
+            | ItemField::Labels => self,
+        }
+    }
+}
+
 /// What to do with a field that may have no value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FieldEdit<T> {
@@ -157,6 +182,9 @@ pub struct ItemChanges {
     pub work_type: Option<FieldEdit<WorkType>>,
     /// The summary.
     pub summary: Option<Summary>,
+    /// The summary the change was made from, empty for none: an item that has another by now is not
+    /// changed at all.
+    pub only_from_summary: Option<Summary>,
     /// The areas hint.
     pub areas_hint: Option<BTreeSet<QualifiedArea>>,
     /// The item it is part of, which [`may_be_part`](super::may_be_part) decided it may be.
@@ -232,14 +260,23 @@ impl Item {
     /// Changes the fields `changes` names to the values it gives. Every field whose value
     /// differs is recorded in one change, with its value before and after; a change that alters
     /// nothing records nothing.
+    ///
+    /// # Errors
+    /// [`ItemError::SummaryEditedMeanwhile`] when the item's summary is neither the one the change
+    /// was made from nor already the one it asks for.
     pub fn edit(
         &mut self,
         changes: ItemChanges,
         by: MemberId,
         reason: ChangeReason,
-        _now: OffsetDateTime,
-    ) -> Vec<EventKind> {
+    ) -> Result<Vec<EventKind>, ItemError> {
         let state = &mut self.state;
+        if let Some(read) = &changes.only_from_summary
+            && *read != state.summary
+            && changes.summary.as_ref() != Some(&state.summary)
+        {
+            return Err(ItemError::SummaryEditedMeanwhile);
+        }
         let mut recorded = Vec::new();
         if let Some(title) = changes.title {
             swap(
@@ -332,14 +369,14 @@ impl Item {
             );
         }
         if recorded.is_empty() {
-            return Vec::new();
+            return Ok(Vec::new());
         }
-        vec![EventKind::ItemChanged(ItemChanged {
+        Ok(vec![EventKind::ItemChanged(ItemChanged {
             item: state.id,
             by,
             reason,
             changes: recorded,
-        })]
+        })])
     }
 
     /// Moves the item between two neighbours of the queue. Only its own rank changes.

@@ -19,7 +19,7 @@ fn asks(browser: &Browser) -> String {
 }
 
 /// What the machine answers to `ask`.
-fn answer(browser: &Browser, ask: &Value) -> Value {
+pub(super) fn answer(browser: &Browser, ask: &Value) -> Value {
     let path = asks(browser);
     let asked = browser.change(&path, ask).unwrap();
     let path = format!("{path}/{}", asked["ask"]);

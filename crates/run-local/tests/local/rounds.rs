@@ -1,26 +1,31 @@
 //! A run's rounds with scripts in place of the agents and of `gh`, and real git and checks.
 
 use std::cell::{Cell, RefCell};
+use std::ffi::OsString;
 use std::fs;
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use time::OffsetDateTime;
+
 use yw_domain::commit::CommitSha;
 use yw_domain::ids::ItemId;
-use yw_domain::item::SendingKey;
+use yw_domain::item::{FileKind, FileName, SendingKey};
 use yw_domain::review::PrRef;
-use yw_domain::run::words::{RunWords, SaidToRun};
+use yw_domain::run::words::{RunWords, SaidToRun, WordPicture, WordPictures};
+use yw_run::sessions::{SessionContext, SessionNumber};
 use yw_run::{
-    AgentKind, AgentProgram, AgentSession, Answer, Exit, Failure, FilesAtHand, Invocation,
-    ItemBrief, Limits, Money, Order, Pipeline, Report, Run, Said, Spent, State, Step, TakenUp,
-    Work, read_report, read_review,
+    AgentIsolation, AgentIsolationError, AgentKind, AgentProgram, AgentSession, Answer, Exit,
+    Failure, FilesAtHand, Invocation, ItemBrief, Limits, Money, Order, Pipeline, Report, Run, Said,
+    Spent, State, Step, TakenUp, Work, read_report, read_review,
 };
 use yw_run_local::{
     Agent, AgentEnvironments, Agents, CheckCommand, Checker, Environment, HOOKS_SEEN, Pictures,
-    Progress, Publisher, Rounds, RunFile, RunSettings, Words,
+    Progress, Publisher, Rounds, RunFile, RunSettings, WordPictureFiles, Words,
 };
 
 use crate::publish::{GH, fixture_forge};
@@ -49,8 +54,14 @@ mod views;
 /// answers what the script printed: as a review when it was asked for one. Each call costs a thousandth
 /// of a dollar.
 struct Scripted {
+    name: &'static str,
     log: PathBuf,
     script: String,
+    /// What it tells of its session after each call: how much of 200 tokens that takes, and how many
+    /// times it was shortened. It tells nothing after a call that has none here.
+    sizes: Vec<(Option<u64>, u32)>,
+    /// Whether it is kept apart from the person's own setup.
+    kept_apart: bool,
 }
 
 impl Scripted {
@@ -70,7 +81,13 @@ impl Scripted {
             log.display(),
             proof.display()
         );
-        Self { log, script }
+        Self {
+            name: "The scripted agent",
+            log,
+            script,
+            sizes: Vec::new(),
+            kept_apart: false,
+        }
     }
 
     fn calls(&self) -> u32 {
@@ -112,7 +129,7 @@ impl Scripted {
 
 impl AgentKind for Scripted {
     fn name(&self) -> &'static str {
-        "The scripted agent"
+        self.name
     }
 
     fn command(&self) -> &'static str {
@@ -123,6 +140,20 @@ impl AgentKind for Scripted {
 impl AgentProgram for Scripted {
     fn variables(&self) -> &'static [&'static str] {
         &[]
+    }
+
+    fn isolation(
+        &self,
+        _directory: &Path,
+        lookup: &dyn Fn(&str) -> Option<OsString>,
+        _timeout: Duration,
+    ) -> Result<Option<AgentIsolation>, AgentIsolationError> {
+        Ok(self.kept_apart.then(|| AgentIsolation {
+            program: "/bin/sh".into(),
+            identity: "apart".to_owned(),
+            environment: vec![("PATH".to_owned(), lookup("PATH").unwrap())],
+            unchanged: Box::new(|| Ok(())),
+        }))
     }
 
     fn invocation(&self, order: &Order<'_>, _options: &[&'static str]) -> Invocation {
@@ -169,6 +200,8 @@ impl AgentProgram for Scripted {
                     })
                 }),
         };
+        let told = usize::try_from(self.calls() - 1).unwrap();
+        let (used, shortened) = self.sizes.get(told).copied().unwrap_or_default();
         Answer {
             session: Some(AgentSession {
                 id: "s-1".to_owned(),
@@ -176,6 +209,8 @@ impl AgentProgram for Scripted {
             }),
             cost: Some(Money::from_micros(1000)),
             tokens: None,
+            context: used.map(|used| SessionContext::new(used.into(), 200.into()).unwrap()),
+            shortened,
             said,
         }
     }
@@ -204,9 +239,15 @@ struct Desk {
 
 impl Desk {
     fn says_at(&self, state: State, text: &str) {
+        self.says_with(state, text, WordPictures::default());
+    }
+
+    fn says_with(&self, state: State, text: &str, pictures: WordPictures) {
         let said = SaidToRun {
             key: SendingKey::parse("w-1").unwrap(),
             text: RunWords::parse(text).unwrap(),
+            pictures,
+            wish: None,
         };
         self.says.replace(Some((state, said)));
     }
@@ -382,6 +423,24 @@ impl Factory {
             .unwrap()
     }
 
+    /// A picture for the words of its person, whose copy is on this machine: the picture, and where
+    /// an agent finds the copy.
+    fn copied_picture(&self) -> (WordPictures, PathBuf) {
+        let picture = WordPicture {
+            key: SendingKey::parse("p-1").unwrap(),
+            name: FileName::parse("cart.png").unwrap(),
+            kind: FileKind::Png,
+            size: 3,
+        };
+        let copies = WordPictureFiles::beside(&self.bench.dir.path().join("records"));
+        copies.put(&picture, b"one").unwrap();
+        let copy = copies.file(&picture).unwrap();
+        // The test's own directory is deleted with the copy in it.
+        let folder = copies.folder().unwrap();
+        fs::set_permissions(folder, fs::Permissions::from_mode(0o700)).unwrap();
+        (WordPictures::new(vec![picture]).unwrap(), copy)
+    }
+
     fn body(&self) -> Option<String> {
         fs::read_to_string(self.gh.with_file_name("body")).ok()
     }
@@ -413,6 +472,7 @@ fn not_begun(run: Run) -> Progress {
     Progress {
         run,
         session: None,
+        sessions: None,
         title: String::new(),
         why: String::new(),
         changes: Vec::new(),
@@ -420,6 +480,7 @@ fn not_begun(run: Run) -> Progress {
         assumptions: Vec::new(),
         reply: String::new(),
         replies: 0,
+        reviews: 0,
         by_template: None,
         pictures: Pictures::default(),
         views: Vec::new(),
@@ -600,6 +661,8 @@ fn a_question_on_a_published_run_is_answered_in_a_tree_made_ready_again_and_chan
     let why = SaidToRun {
         key: SendingKey::parse("w-1").unwrap(),
         text: RunWords::parse("Why is the button gone?").unwrap(),
+        pictures: WordPictures::default(),
+        wish: None,
     };
     progress.run = progress
         .run
@@ -657,6 +720,40 @@ fn what_a_person_says_is_worked_on_once_before_the_review_which_is_told_of_it() 
 }
 
 #[test]
+fn a_picture_of_what_a_person_said_can_be_looked_at_by_both_agents_in_every_round_from_then_on() {
+    let works = format!("{RIGHT_THEN_THE_BUTTON}\n");
+    let factory = Factory::new(&works, &format!("1) {REVISE}\n{APPROVE}"), 1);
+    let (pictures, copy) = factory.copied_picture();
+    factory
+        .desk
+        .says_with(State::Reviewing, "Put it there.", pictures);
+    let progress = factory.work();
+    assert_eq!(*progress.run.state(), published());
+    let (implementer, reviewer) = (&factory.implementer, &factory.reviewer);
+    assert_eq!((implementer.calls(), reviewer.calls()), (3, 2));
+
+    let named = format!("- {}: cart.png\n", copy.display());
+    for prompt in [
+        implementer.prompt(2),
+        reviewer.prompt(1),
+        reviewer.prompt(2),
+    ] {
+        assert_eq!(prompt.matches(&named).count(), 1, "{prompt}");
+    }
+    let folder = copy.parent().unwrap().to_string_lossy();
+    assert_eq!(implementer.readable(1), "", "nothing was said yet");
+    for readable in [
+        implementer.readable(2),
+        // The session still knows the picture, though this round is about the review.
+        implementer.readable(3),
+        reviewer.readable(1),
+        reviewer.readable(2),
+    ] {
+        assert_eq!(readable, folder);
+    }
+}
+
+#[test]
 fn an_agent_that_breaks_off_goes_on_in_its_session_with_what_it_had_changed() {
     let factory = Factory::new(
         &format!(
@@ -688,7 +785,7 @@ fn work_the_reviewer_sends_back_is_fixed_then_reviewed_again() {
     let progress = factory.work();
     assert_eq!(*progress.run.state(), published());
     assert_eq!(progress.run.fixes(), 1);
-    assert_eq!(factory.reviewer.calls(), 2);
+    assert_eq!((factory.reviewer.calls(), progress.reviews), (2, 2));
     assert_eq!(factory.implementer.session(2), "s-1");
     assert!(
         factory
@@ -817,6 +914,7 @@ fn a_review_in_the_wrong_shape_is_no_approval() {
     let factory = Factory::new(RIGHT, "*) echo 'Looks good to me.' ;;", 2);
     let progress = factory.work();
     assert_eq!(*progress.run.state(), State::Failed(Failure::AgentFailed));
+    assert_eq!(progress.reviews, 0);
     assert_eq!(factory.body(), None);
 }
 
@@ -887,4 +985,100 @@ fn work_done_without_yws_hooks_ends_the_run_saying_how_to_give_them() {
         ))
     );
     assert_eq!(factory.reviewer.calls(), 0);
+}
+
+/// How much the session a run works in takes, and how many times it was shortened.
+fn size(progress: &Progress) -> (Option<u64>, u32) {
+    let sessions = progress.sessions.as_ref().unwrap();
+    let mut all = sessions.all().iter();
+    let session = all
+        .find(|session| session.number == sessions.current())
+        .unwrap();
+    let used = session.context.map(|context| context.used().into());
+    (used, session.shortened)
+}
+
+#[test]
+fn a_session_is_written_down_before_its_agent_starts_and_grows_with_that_agents_turns_alone() {
+    let mut factory = Factory::new(&format!("1) echo '{BROKE_OFF}' ;;\n{RIGHT}"), APPROVE, 0);
+    factory.implementer.sizes = vec![(Some(40), 0), (Some(50), 1)];
+    factory.reviewer.sizes = vec![(Some(90), 7)];
+    factory.settings.profile = Some("fast".parse().unwrap());
+    factory.settings.implementer_profile.model = Some("one-large".to_owned());
+    let mut told = Vec::new();
+    let progress = factory.work_with(|progress| {
+        let now = (factory.implementer.calls(), size(progress));
+        if told.last() != Some(&now) {
+            told.push(now);
+        }
+    });
+    assert_eq!(*progress.run.state(), published());
+    let grown = [(0, (None, 0)), (1, (Some(40), 0)), (2, (Some(50), 1))];
+    assert_eq!(told, grown);
+    let mut session = serde_json::to_value(progress.sessions).unwrap()["list"][0].take();
+    assert!(session["began_at"].take().is_string());
+    assert_eq!(
+        session,
+        serde_json::json!({
+            "number": 1, "agents": "fast", "program": "The scripted agent", "model": "one-large",
+            "began_at": null, "context": {"used": 50, "window": 200}, "shortened": 1,
+        })
+    );
+}
+
+#[test]
+fn a_session_is_measured_though_its_run_refuses_what_came_of_the_turn() {
+    let commits = "*) git add -A; git -c core.hooksPath=/dev/null commit -q --allow-empty -m Mine; echo 'Done.' ;;";
+    for (script, kept_apart) in [(commits, false), (RIGHT, true)] {
+        let mut factory = Factory::new(script, APPROVE, 0);
+        factory.implementer.sizes = vec![(Some(40), 1)];
+        // One that is kept apart is refused where yw's hooks left no sign.
+        factory.implementer.kept_apart = kept_apart;
+        factory.hooks = !kept_apart;
+        let progress = factory.work();
+        let state = progress.run.state();
+        assert!(
+            matches!(state, State::Failed(Failure::WorkChanged(_))),
+            "{state:?}"
+        );
+        assert_eq!(size(&progress), (Some(40), 1), "{state:?}");
+    }
+}
+
+#[test]
+fn a_run_begun_by_a_yw_that_kept_no_sessions_gets_its_first_when_its_own_agent_starts_again() {
+    let mut factory = Factory::new(RIGHT, &format!("1) {REVISE}\n{APPROVE}"), 1);
+    factory.stop_at = Some(State::Reviewing);
+    let mut older = None;
+    factory.work_with(|progress| {
+        if *progress.run.state() == State::Reviewing {
+            older = Some(serde_json::to_value(progress).unwrap());
+        }
+    });
+    let mut older = older.unwrap();
+    assert!(older.as_object_mut().unwrap().remove("sessions").is_some());
+    let older: Progress = serde_json::from_value(older).unwrap();
+    assert_eq!(older.session.as_ref().unwrap().id, "s-1");
+
+    factory.stop_at = None;
+    let resumed = OffsetDateTime::now_utc();
+    let progress = factory.go_on(older, |progress| {
+        if *progress.run.state() == State::Reviewing && factory.reviewer.calls() == 0 {
+            assert_eq!(progress.sessions, None, "a review begins none");
+        }
+    });
+    assert_eq!(*progress.run.state(), published());
+    assert_eq!(factory.implementer.session(2), "s-1");
+    let sessions = progress.sessions.unwrap();
+    assert_eq!(sessions.current(), SessionNumber::FIRST);
+    assert!(sessions.all()[0].began_at >= resumed);
+}
+
+#[test]
+fn a_run_whose_agent_no_report_can_name_works_on_and_tells_of_no_session() {
+    let mut factory = Factory::new(RIGHT, APPROVE, 0);
+    factory.implementer.name = "The scripted agent by a name that is too long";
+    let progress = factory.work();
+    assert_eq!(*progress.run.state(), published());
+    assert_eq!(progress.sessions, None);
 }
