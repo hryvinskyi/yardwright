@@ -43,6 +43,7 @@ fn listening() -> ListenRequest {
         pipelines: None,
         shows_setup: true,
         takes_commands: true,
+        names_files: true,
     }
 }
 
@@ -212,15 +213,16 @@ fn what_this_client_cannot_read_of_what_is_asked_is_left_out_and_the_rest_is_giv
 }
 
 #[test]
-fn a_listener_says_that_it_takes_commands_only_when_it_does() {
-    let said = |takes_commands| {
+fn a_listener_says_that_it_takes_commands_and_names_files_only_when_it_does() {
+    let said = |takes_commands, names_files| {
         let listening = ListenRequest {
             takes_commands,
+            names_files,
             ..listening()
         };
         let said = serde_json::to_value(listening).unwrap();
-        said.get("takes_commands").cloned()
+        ["takes_commands", "names_files"].map(|what| said.get(what).cloned())
     };
-    assert_eq!(said(true), Some(true.into()));
-    assert_eq!(said(false), None);
+    assert_eq!(said(true, false), [Some(true.into()), None]);
+    assert_eq!(said(false, true), [None, Some(true.into())]);
 }

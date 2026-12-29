@@ -18,6 +18,8 @@ use yw_test_server::Browser;
 use super::checks::append;
 use super::*;
 
+#[path = "named_files.rs"]
+mod named_files;
 #[path = "opened_trees.rs"]
 mod opened_trees;
 #[path = "outputs.rs"]

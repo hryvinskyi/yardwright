@@ -40,6 +40,9 @@ mod rounds;
 mod taken_back_trees;
 #[cfg(test)]
 #[cfg(unix)]
+mod tree_names;
+#[cfg(test)]
+#[cfg(unix)]
 mod trees;
 #[cfg(test)]
 #[cfg(unix)]

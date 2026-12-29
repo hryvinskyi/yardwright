@@ -50,6 +50,14 @@ impl TreeFiles {
         }
         Ok(Self { names, whole })
     }
+
+    /// What is told of files that cannot be listed: no name, and that this is not all.
+    pub const fn unlisted() -> Self {
+        Self {
+            names: Vec::new(),
+            whole: false,
+        }
+    }
 }
 
 /// A list as it travels, before its bounds are looked at.

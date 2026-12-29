@@ -70,7 +70,7 @@ pub use setup::{Catalogue, MachineProgram, SetupFile};
 pub use tools_file::{ToolsFile, ToolsUnread};
 pub use trees::{
     Closed, CopyError, GoneBack, NotBeside, NotCopied, Obstacle, Remotes, Saved, Standing,
-    TreeError, Trees, Unfit, branch_at, remakes_merges,
+    TreeError, Trees, Unfit, branch_at, named_files, remakes_merges,
 };
 pub use verification::{LabelFacts, VerificationError, run_label_verifier, verify_label_proof};
 pub use views::{Pictures, Side, ViewFiles};

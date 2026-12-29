@@ -44,6 +44,9 @@ pub struct ListenRequest {
     /// Whether it takes commands from its member's browser.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub takes_commands: bool,
+    /// Whether it names the files of its trees when its member asks.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub names_files: bool,
 }
 
 /// What a listening checkout is told. An order or an ask this client cannot read is left out of it,

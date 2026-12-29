@@ -1,4 +1,5 @@
-//! What members ask of the runs on this machine beside orders: their outputs and their trees.
+//! What members ask of the runs on this machine beside orders: their outputs, their trees and the names
+//! of their files.
 
 use std::io;
 
@@ -18,8 +19,8 @@ impl Desk {
     /// read is told as one that is not there.
     ///
     /// # Errors
-    /// The list of the run's outputs cannot be read, or its files are asked for, which are not named here.
-    pub fn answer(
+    /// The list of the run's outputs cannot be read.
+    pub async fn answer(
         &mut self,
         ask: &GivenRunAsk,
         here: &Here,
@@ -30,7 +31,10 @@ impl Desk {
             RunWant::Trees => None,
             RunWant::OpenTree => self.openers.begin(run, TreeAim::Open, &self.runs),
             RunWant::CloseTree => self.openers.begin(run, TreeAim::Close, &self.runs),
-            RunWant::Files { .. } => return Err(io::Error::from(io::ErrorKind::Unsupported)),
+            RunWant::Files { sought } => {
+                let files = self.files_of(run, sought.clone()).await;
+                return Ok((MachineAnswer::Files { files }, None));
+            }
         };
         let trees = self.openers.trees(run, &self.runs);
         Ok((MachineAnswer::Trees { trees }, news))
