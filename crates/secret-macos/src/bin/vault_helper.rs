@@ -1,7 +1,16 @@
 //! Keeps a vault in a keychain file and opens it again, for the tests that run this program under
 //! different signatures. It holds made-up values only.
 
-#![cfg_attr(not(test), deny(clippy::string_slice, clippy::wildcard_enum_match_arm))]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::string_slice,
+        clippy::wildcard_enum_match_arm,
+        clippy::cast_possible_truncation,
+        clippy::cast_possible_wrap,
+        clippy::cast_sign_loss
+    )
+)]
 
 fn main() -> std::process::ExitCode {
     helper::main()

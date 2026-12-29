@@ -3,7 +3,16 @@
 //! what the client remembers on this machine between runs, and the verified replacement of the
 //! installed binary by a newer release.
 
-#![cfg_attr(not(test), deny(clippy::string_slice, clippy::wildcard_enum_match_arm))]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::string_slice,
+        clippy::wildcard_enum_match_arm,
+        clippy::cast_possible_truncation,
+        clippy::cast_possible_wrap,
+        clippy::cast_sign_loss
+    )
+)]
 
 pub mod api;
 pub mod branch;

@@ -8,7 +8,16 @@
 //! - `surface` renders `docs/surface.txt`: the keys, routes and codes that others rely on;
 //! - `surface --check` fails, naming the lines, when the code has other ones than that file.
 
-#![cfg_attr(not(test), deny(clippy::string_slice, clippy::wildcard_enum_match_arm))]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::string_slice,
+        clippy::wildcard_enum_match_arm,
+        clippy::cast_possible_truncation,
+        clippy::cast_possible_wrap,
+        clippy::cast_sign_loss
+    )
+)]
 
 mod integrations;
 mod layers;

@@ -9,7 +9,16 @@
 //! limits, and what an agent's program is asked and answers. It starts nothing and reads no clock;
 //! whoever drives a run tells it what happened and what that took, and it answers where the run stands.
 
-#![cfg_attr(not(test), deny(clippy::string_slice, clippy::wildcard_enum_match_arm))]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::string_slice,
+        clippy::wildcard_enum_match_arm,
+        clippy::cast_possible_truncation,
+        clippy::cast_possible_wrap,
+        clippy::cast_sign_loss
+    )
+)]
 
 mod agent;
 mod answer;

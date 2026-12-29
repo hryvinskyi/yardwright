@@ -32,7 +32,16 @@
 //! **The session** is named to a shell command by a variable and to the tool server in each call's
 //! `_meta`, both with the id the hooks are given. The tool server's environment names none.
 
-#![cfg_attr(not(test), deny(clippy::string_slice, clippy::wildcard_enum_match_arm))]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::string_slice,
+        clippy::wildcard_enum_match_arm,
+        clippy::cast_possible_truncation,
+        clippy::cast_possible_wrap,
+        clippy::cast_sign_loss
+    )
+)]
 
 mod event;
 mod input;

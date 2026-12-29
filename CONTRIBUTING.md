@@ -95,8 +95,9 @@ npm --prefix web run e2e
   silenced to make a gate pass. `yw ratchet` holds this.
 - A `match` on an enum names every variant instead of `_`, so that a new variant shows every place that has to handle it.
   Where one variant of many matters, `if let`, `let … else` or `matches!` says so. A text is cut with `split_at`,
-  `split_once`, `strip_prefix` or `get`, never by an index in brackets, which panics inside a letter. Clippy denies both
-  outside tests, and each crate root turns the two lints on; a new crate does the same.
+  `split_once`, `strip_prefix` or `get`, never by an index in brackets, which panics inside a letter. A number that may
+  not fit where it goes is converted with `try_from`, not with `as`, which cuts it without a word. Clippy denies the
+  three outside tests, and each crate root turns the lints on; a new crate does the same.
 - Errors are a `thiserror` enum per crate. The server maps them to `{ "error": { "code", "message" } }` with a stable
   snake_case `code` and an English sentence for the person reading it: never an internal error's text, a SQL message,
   a path or a type name. Details go to the log.

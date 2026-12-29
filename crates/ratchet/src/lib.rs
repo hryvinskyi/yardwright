@@ -5,7 +5,16 @@
 //! from, and by the rules of that commit, so that no change makes room for itself: what it removes from
 //! the rules still holds for it, and what it adds to them holds at once.
 
-#![cfg_attr(not(test), deny(clippy::string_slice, clippy::wildcard_enum_match_arm))]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::string_slice,
+        clippy::wildcard_enum_match_arm,
+        clippy::cast_possible_truncation,
+        clippy::cast_possible_wrap,
+        clippy::cast_sign_loss
+    )
+)]
 
 mod git;
 mod rules;

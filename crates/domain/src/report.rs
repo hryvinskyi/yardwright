@@ -482,14 +482,14 @@ pub enum HeartbeatReportsError {
 
 impl HeartbeatReports {
     /// The most days one heartbeat reports: the week a machine keeps.
-    pub const MAX: usize = 7;
+    pub const MAX: u8 = 7;
 
     /// The reports of `machine`, in the order given.
     ///
     /// # Errors
     /// [`HeartbeatReportsError`] for more than [`HeartbeatReports::MAX`] days, or one day twice.
     pub fn new(machine: MachineId, days: Vec<DayReport>) -> Result<Self, HeartbeatReportsError> {
-        if days.len() > Self::MAX {
+        if days.len() > usize::from(Self::MAX) {
             return Err(HeartbeatReportsError::TooMany);
         }
         let distinct: std::collections::BTreeSet<ReportDay> =
