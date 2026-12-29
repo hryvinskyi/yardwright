@@ -116,7 +116,19 @@ const ADDRESSES = [
   ['words that name another host give way to the address', '[**https://example.com**](https://example.org/a)', 'link{https://example.org/a|https://example.org/a}'],
   ['words that name another host without a scheme give way too', '[www.example.com](https://example.org/a)', 'link{https://example.org/a|https://example.org/a}'],
   ['words that hide another host behind a sign give way too', '[\u200bhttps://example.com](https://example.org/a)', 'link{https://example.org/a|https://example.org/a}'],
+  ['words that name another host after other words give way too', '[See https://example.com/a](https://example.org/a)', 'link{https://example.org/a|https://example.org/a}'],
+  ['words that name another host by its path alone give way too', '[(example.com/acme/web)](https://example.org/a)', 'link{https://example.org/a|https://example.org/a}'],
+  ['a scheme that lacks its slashes, or has them turned, names a host all the same', '[https:example.com](https://example.org/a)[http:\\example.com](https://example.org/b)', 'link{https://example.org/a|https://example.org/a}link{https://example.org/b|https://example.org/b}'],
+  ['words that name another host after slashes alone, or after another scheme, give way too', '[//example.com/a](https://example.org/a)[ftp://example.com](https://example.org/b)', 'link{https://example.org/a|https://example.org/a}link{https://example.org/b|https://example.org/b}'],
+  ['a sign before a host and a port after it hide neither', '[-example.com:8080/a](https://example.org/a)', 'link{https://example.org/a|https://example.org/a}'],
+  ['words that hide another host behind a sign inside its name give way too', '[example\u200b.com/acme](https://example.org/a)', 'link{https://example.org/a|https://example.org/a}'],
+  ['words that name the same host and then another give way too', '[https://example.org and https://example.com](https://example.org/a)', 'link{https://example.org/a|https://example.org/a}'],
+  ['words read from right to left give way to the address', '[moc\u202e.elpmaxe](https://example.org/a)', 'link{https://example.org/a|https://example.org/a}'],
+  ['words read from left to right against their letters give way too', '[\u202dexample](https://example.org/a)', 'link{https://example.org/a|https://example.org/a}'],
   ['words that name the same host stay', '[https://EXAMPLE.com](https://example.com/a)', 'link{https://example.com/a|https://EXAMPLE.com}'],
+  ['the same host among other words stays', '[See https://example.com, or example.com/c.](https://example.com/a)', 'link{https://example.com/a|See https://example.com, or example.com/c.}'],
+  ['the paths and names of files are no hosts', '[src/main.rs, docs/v1.2/a and README.md](https://example.com/a)', 'link{https://example.com/a|src/main.rs, docs/v1.2/a and README.md}'],
+  ['a scheme without a name after it and slashes inside a path name no host', '[From http: to https:. See docs//a.md and //main/a](https://example.com/a)', 'link{https://example.com/a|From http: to https:. See docs//a.md and //main/a}'],
 ];
 
 for (const [rule, typed, spans] of ADDRESSES) {
@@ -236,6 +248,7 @@ const LONG = [
   ['backquotes, each run longer than the last', plain(Array.from({ length: 630 }, (_, at) => `a${'`'.repeat(at)}`).join(''))],
   ['links in the address of the last', plain(filled('[a](https://example.com/'))],
   ['links in the address of the last, closed in the end', plain(`${filled('[a](https://[')}${filled(')')}`)],
+  ['words of a link that could each begin the name of a host', plain(`[${filled('a.')} ${filled('./')}](https://example.com)`)],
   ['addresses the server found, in marks that never close', Array.from({ length: 8000 }, () => [...plain('*['), web('https://example.com/a*`')]).flat()],
 ];
 

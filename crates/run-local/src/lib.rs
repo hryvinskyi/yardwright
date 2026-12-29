@@ -1,6 +1,8 @@
 //! What a run does on the machine it runs on: it makes a tree, starts agents in it, runs the
 //! project's checks on their work, publishes it, and reads the settings that say how. For macOS and Linux: it ends an agent by signals and
 //! by the system's list of processes, so the crate is empty elsewhere.
+
+#![cfg_attr(not(test), deny(clippy::string_slice, clippy::wildcard_enum_match_arm))]
 #![cfg(unix)]
 
 mod branch_name;

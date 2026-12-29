@@ -129,9 +129,12 @@ async fn link_loaded(
 ) -> Result<(Link, Option<ItemId>), AppError> {
     let project = work.project_id();
     let events = from.link(to, kind, by, now)?;
-    let dropped = events.iter().find_map(|event| match event {
-        EventKind::ItemDropped(dropped) => Some((dropped.item, dropped.into)),
-        _ => None,
+    let dropped = events.iter().find_map(|event| {
+        if let EventKind::ItemDropped(dropped) = event {
+            Some((dropped.item, dropped.into))
+        } else {
+            None
+        }
     });
     let link = Link {
         from: from.state().id,

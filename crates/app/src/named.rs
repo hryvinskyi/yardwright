@@ -581,15 +581,16 @@ impl Names {
         touched_refs: Vec<Option<ExternalRef>>,
         waiting_ref: Option<ExternalRef>,
     ) -> Result<NamedVerdict, AppError> {
-        let waiting = match &verdict.verdict {
-            Verdict::HeldBy {
-                reason:
-                    HeldReason::AskHolder {
-                        waiting: Some(waiting),
-                    },
-                ..
-            } => Some((self.handle(waiting.member)?, waiting_ref)),
-            _ => None,
+        let waiting = if let Verdict::HeldBy {
+            reason: HeldReason::AskHolder {
+                waiting: Some(waiting),
+            },
+            ..
+        } = &verdict.verdict
+        {
+            Some((self.handle(waiting.member)?, waiting_ref))
+        } else {
+            None
         };
         let (member, touched_by) = match &verdict.verdict {
             Verdict::HeldBy { member, .. } => (Some(self.handle(*member)?), Vec::new()),

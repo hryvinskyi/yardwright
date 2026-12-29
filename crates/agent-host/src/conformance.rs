@@ -438,7 +438,7 @@ fn strings<'v>(value: &'v Value, into: &mut Vec<&'v str>) {
                 strings(value, into);
             }
         }
-        _ => {}
+        Value::Null | Value::Bool(_) | Value::Number(_) => {}
     }
 }
 
@@ -448,7 +448,7 @@ fn carries(value: &Value, needle: &str) -> bool {
         Value::String(text) => text.contains(needle),
         Value::Array(values) => values.iter().any(|value| carries(value, needle)),
         Value::Object(fields) => fields.values().any(|value| carries(value, needle)),
-        _ => false,
+        Value::Null | Value::Bool(_) | Value::Number(_) => false,
     }
 }
 

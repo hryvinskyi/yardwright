@@ -9,6 +9,8 @@
 //! called. A board's shape is kept for an hour and read again when a name yw writes is missing
 //! from it.
 
+#![cfg_attr(not(test), deny(clippy::string_slice, clippy::wildcard_enum_match_arm))]
+
 mod board;
 mod classify;
 mod forge;

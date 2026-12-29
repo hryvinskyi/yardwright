@@ -9,6 +9,7 @@ use axum::http::{Method, Request, StatusCode, header};
 use futures_util::StreamExt;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
+use time::Duration;
 
 use yw_domain::item::AttachedFile;
 use yw_domain::member::Role;
@@ -191,6 +192,25 @@ async fn a_picture_whose_answer_was_lost_is_kept_once_and_given_to_the_run_with_
     let unchanged = desk.open(&picture_of(RUN, "p-1"), Some(&tag)).await;
     assert_eq!(unchanged.status(), StatusCode::NOT_MODIFIED);
     assert!(bytes(unchanged).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_picture_under_the_key_of_one_taken_back_is_not_taken_for_that_one() {
+    let desk = Desk::new().await;
+    desk.adds(&["p-1"]).await;
+    let path = picture_of(RUN, "p-1");
+    let first = desk.open(&path, None).await;
+    let tag = first.headers()[header::ETAG].to_str().unwrap();
+    let removed = desk.world.delete(&desk.bob, &path).await;
+    assert_eq!(removed.body, json!({"removed": true}));
+    desk.world.fakes.clock.advance(Duration::seconds(1));
+    let another = shot(65);
+    let sent = format!("{path}?name=p-1.png");
+    let sent = desk.send(&desk.bob, &sent, another.clone()).await;
+    assert_eq!(sent.status, StatusCode::CREATED, "{}", sent.body);
+    let read = desk.open(&path, Some(tag)).await;
+    assert_eq!(read.status(), StatusCode::OK);
+    assert_eq!(bytes(read).await, another);
 }
 
 #[tokio::test]

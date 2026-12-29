@@ -281,19 +281,24 @@ export function stopOf({ standing: { setup }, typed: raw }) {
 export const placeOf = ({ profiles }, field) => field.replace(/^profiles\.(\d+)/, (whole, index) => profiles[Number(index)]?.key ?? whole);
 
 /**
- * How much an agent can be told to reason, from the least: what its program can be told, or, where
- * that is not known, what all those can that the machine chooses among.
- * @param {readonly Program[]} programs
- * @param {string} named the program of the agent
- * @param {string} [usual] the program that a profile leaves the role when it names none
- * @returns {readonly string[]}
+ * The words of an agent's program, in their order, or, where that is not known, those that all the programs
+ * have which the machine chooses among, in the order of the first.
+ * @param {(program: Program) => readonly string[]} wordsIn
+ * @returns {(programs: readonly Program[], named: string, usual?: string) => readonly string[]} `named` is the
+ *   program of the agent, and `usual` the one that a profile leaves the role when it names none
  */
-export function effortsOf(programs, named, usual = '') {
+const sharedBy = (wordsIn) => (programs, named, usual = '') => {
   const id = named === '' ? usual : named;
   const isOpen = id === '' || id === UNKNOWN_PROGRAM;
-  const [first = [], ...others] = programs.filter((one) => (isOpen ? !one.isExplicit : one.id === id)).map(({ efforts }) => efforts);
-  return first.filter((level) => others.every((efforts) => efforts.includes(level)));
-}
+  const [first = [], ...others] = programs.filter((one) => (isOpen ? !one.isExplicit : one.id === id)).map(wordsIn);
+  return first.filter((word) => others.every((has) => has.includes(word)));
+};
+
+/** How much an agent can be told to reason, from the least. */
+export const effortsOf = sharedBy(({ efforts }) => efforts);
+
+/** The models to offer for an agent. It can be told any other as well. */
+export const modelsOf = sharedBy(({ models }) => models);
 
 /**
  * An agent told to work in another program: a model is one of its program, and so is how much it reasons

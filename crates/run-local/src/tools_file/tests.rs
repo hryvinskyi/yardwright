@@ -23,6 +23,7 @@ fn machine() -> Catalogue {
             id: ProgramId::parse(id).unwrap(),
             name: name.parse().unwrap(),
             efforts: Vec::new(),
+            models: Vec::new(),
             is_explicit: !takes,
         },
         takes: Takes {

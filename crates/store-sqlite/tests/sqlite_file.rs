@@ -63,6 +63,18 @@ mod sqlite_file {
     }
 
     #[tokio::test]
+    async fn a_writer_that_waits_too_long_for_another_is_told_the_store_is_busy() {
+        let (_dir, path) = file();
+        let store = SqliteStore::open(&path).await.unwrap();
+        let writer = store.begin().await.unwrap();
+        let refused = store.begin().await.err();
+        assert!(matches!(refused, Some(StoreError::Busy)), "{refused:?}");
+        drop(writer);
+        assert!(store.begin().await.is_ok(), "the lock is free again");
+        store.close().await;
+    }
+
+    #[tokio::test]
     async fn the_schema_is_created_in_an_empty_file_and_kept_on_the_next_open() {
         let (_dir, path) = file();
         let store = SqliteStore::open(&path).await.unwrap();

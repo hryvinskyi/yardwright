@@ -5,13 +5,15 @@
  * out of this service or is no link, and no line makes the reading slow. Pure: it draws nothing.
  */
 
+import { beginsAsAddress, isWebAddress, misleads, withoutEnding } from './web-addresses.js';
+
 /** @typedef {import('./kanban-references.js').Link} Link */
 
 /**
  * A part of a line of words.
  * @typedef {{ kind: 'text', text: string }
  *   | { kind: 'link', link: Link, spans: readonly Span[] }
- *   | { kind: Mark, spans: readonly Span[] }} Span
+ *   | { [M in Mark]: { kind: M, spans: readonly Span[] } }[Mark]} Span
  */
 
 /** @typedef {'strong' | 'emphasis' | 'struck' | 'code'} Mark */
@@ -33,12 +35,6 @@ const KIND_OF = Object.freeze({ '*': 'emphasis', '**': 'strong', '~~': 'struck' 
 
 /** The marks each run of signs may stand for, the inner one first. Any other run is no mark. @type {ReadonlyMap<string, readonly Sign[]>} */
 const MARKS_OF = new Map([['*', ['*']], ['**', ['**']], ['***', ['**', '*']], ['~~', ['~~']]]);
-
-/** What an address gives back to the sentence when it ends, as the server has it. */
-const ENDINGS = new Set('.,;:!?\'"');
-const BRACKETS = Object.freeze([['(', ')'], ['[', ']'], ['{', '}']]);
-
-const WEB = /^https?:\/\//i;
 
 /** @param {string | undefined} character */
 const isInk = (character) => character !== undefined && /\S/.test(character);
@@ -66,31 +62,6 @@ function covered(text, ranges) {
 const edgesOf = (pairs) => pairs
   .flatMap((pair) => [{ ...pair.open, pair, opens: true }, { ...pair.close, pair, opens: false }])
   .sort((one, other) => one.from - other.from);
-
-/**
- * Whether an address may be a link: a web address, without spaces, that a browser can read.
- * @param {string} address
- */
-const isWebAddress = (address) => WEB.test(address) && !/\s|\]\(/.test(address) && URL.canParse(address);
-
-/**
- * An address without what belongs to the sentence around it.
- * @param {string} address
- * @returns {string}
- */
-function withoutEnding(address) {
-  const spare = new Map(BRACKETS.map(([open = '', close = '']) => [close, address.split(close).length - address.split(open).length]));
-  let end = address.length;
-  for (;;) {
-    const last = address.charAt(end - 1);
-    const unopened = spare.get(last) ?? 0;
-    if (!ENDINGS.has(last) && unopened <= 0) {
-      return address.slice(0, end);
-    }
-    spare.set(last, unopened - 1);
-    end -= 1;
-  }
-}
 
 /**
  * The code in a line of words. It holds no other mark, so it is found first.
@@ -270,7 +241,7 @@ function marksIn(open, links, addresses) {
 }
 
 /** Whether the words the server linked are the address itself. @param {Found} found */
-const isAddress = ({ words }) => WEB.test(words);
+const isAddress = ({ words }) => beginsAsAddress(words);
 
 /**
  * The parts of what the server linked that may be links. It takes an address up to the next space, so
@@ -332,21 +303,6 @@ function linkOf(text, found) {
 
 /** @param {readonly Span[]} spans @returns {string} */
 const wordsOf = (spans) => spans.map((span) => (span.kind === 'text' ? span.text : wordsOf(span.spans))).join('');
-
-/**
- * Whether the words of a link begin with an address of another host than the one it leads to. A sign
- * before that address, which may be one that nobody sees, does not hide it.
- * @param {string} words
- * @param {string} address
- */
-function misleads(words, address) {
-  const [, named] = /^[^\p{L}\p{N}]*((?:https?:\/\/|www\.)\S*)/iu.exec(words) ?? [];
-  if (named === undefined) {
-    return false;
-  }
-  const claimed = WEB.test(named) ? named : `https://${named}`;
-  return !URL.canParse(claimed) || new URL(claimed).host !== new URL(address).host;
-}
 
 /** @param {Pair} pair @param {readonly Span[]} spans @returns {Span} */
 function spanOf(pair, spans) {

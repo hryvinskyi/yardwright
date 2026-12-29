@@ -9,6 +9,7 @@
 //! linked with. So every crate with a program that links this one prints, for macOS, in its build script
 //! `cargo::rustc-link-arg=-Wl,-rpath,/usr/lib/swift`. Without it the program does not start.
 
+#![cfg_attr(not(test), deny(clippy::string_slice, clippy::wildcard_enum_match_arm))]
 #![cfg(target_os = "macos")]
 
 mod approval_window;

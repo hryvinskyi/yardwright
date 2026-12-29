@@ -1,6 +1,8 @@
 //! `yw-secretd`, the host process of `yw secret`. It takes no argument and reads no environment
 //! variable: whoever starts a process chooses those, and a program of the same user can start this one.
 
+#![cfg_attr(not(test), deny(clippy::string_slice, clippy::wildcard_enum_match_arm))]
+
 use std::io::{self, Write};
 use std::process::ExitCode;
 

@@ -344,7 +344,19 @@ impl Lines {
             RunStepBody::HelperEnded { helper, .. } => {
                 self.helpers.remove(helper);
             }
-            _ => {}
+            RunStepBody::Entered { .. }
+            | RunStepBody::Said { .. }
+            | RunStepBody::Thought { .. }
+            | RunStepBody::Planned { .. }
+            | RunStepBody::Called { .. }
+            | RunStepBody::Answered { .. }
+            | RunStepBody::Edited { .. }
+            | RunStepBody::Checked { .. }
+            | RunStepBody::Asked { .. }
+            | RunStepBody::Told { .. }
+            | RunStepBody::NotReviewed { .. }
+            | RunStepBody::CutOff
+            | RunStepBody::Lost => {}
         }
     }
 

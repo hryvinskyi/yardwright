@@ -6,7 +6,7 @@ import { DOES, ROLES } from './machine-roles.js';
 import { UNKNOWN_PROGRAM } from './machine-setup.js';
 import { Group, Notes, PickSpot, TextSpot, idAt, told } from './machine-setup-fields.js';
 import {
-  begunAgent, effortsOf, inProgram, limitOf, typedWith, withCopyOf, withNewProfile, withProfile, withoutProfile,
+  begunAgent, effortsOf, inProgram, limitOf, modelsOf, typedWith, withCopyOf, withNewProfile, withProfile, withoutProfile,
 } from './machine-setup-form.js';
 import { UNKNOWN, agentSaid, goneSaid, staySaid, toolsSaid } from './machine-setup-words.js';
 import { isFocusLost } from './focus-lost.js';
@@ -64,7 +64,15 @@ const AgentFields = ({ filling, place, agent, none, usual, limit, tools, type })
         lost: (value) => (value === UNKNOWN_PROGRAM ? UNKNOWN : value),
         pick: (program) => type(inProgram(agent, program, programs, usual)),
       }),
-      h(TextSpot, { filling, place: `${place}.model`, label: 'Model', value: agent.model, placeholder: OWN, type: (model) => type({ ...agent, model }) }),
+      h(TextSpot, {
+        filling,
+        place: `${place}.model`,
+        label: 'Model',
+        value: agent.model,
+        placeholder: OWN,
+        offers: modelsOf(programs, agent.program, usual),
+        type: (model) => type({ ...agent, model }),
+      }),
       h(PickSpot, {
         filling,
         place: `${place}.effort`,

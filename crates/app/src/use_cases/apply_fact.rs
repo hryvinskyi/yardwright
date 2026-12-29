@@ -105,12 +105,12 @@ pub(crate) async fn lift_by_deployment(
             commit: deployment.commit.clone(),
             contents: deployment,
         });
-        applied
-            .lifted
-            .extend(events.iter().filter_map(|event| match event {
-                EventKind::HoldLifted(lifted) => Some((lifted.item, lifted.hold)),
-                _ => None,
-            }));
+        applied.lifted.extend(events.iter().filter_map(|event| {
+            let EventKind::HoldLifted(lifted) = event else {
+                return None;
+            };
+            Some((lifted.item, lifted.hold))
+        }));
         if !events.is_empty() {
             work.save_item(&item, now, events).await?;
         }

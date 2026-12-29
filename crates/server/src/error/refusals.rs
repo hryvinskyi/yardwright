@@ -11,6 +11,7 @@ use time::format_description::well_known::Rfc3339;
 
 use yw_app::error::Duplicate;
 use yw_app::named::Refusal;
+use yw_app::ports::StoreError;
 use yw_app::{
     AppError, LabelRefused, RunOrderRefused, RunPictureRefused, SavedTextRefused,
     TrackerTokenRefused, WordPictureRefused,
@@ -242,9 +243,12 @@ pub(super) fn status_of(error: &AppError) -> StatusCode {
         AppError::TrackerToken(refused) => tracker_token_status(refused),
         AppError::Tracker(refused) => tracker_status(refused),
         AppError::PublishedThenRefused { refusal, .. } => status_of(refusal),
-        AppError::StoredSettings(_) | AppError::TokenSeal(_) | AppError::Store(_) => {
-            StatusCode::INTERNAL_SERVER_ERROR
-        }
+        AppError::Store(StoreError::Busy) => StatusCode::SERVICE_UNAVAILABLE,
+        AppError::StoredSettings(_)
+        | AppError::TokenSeal(_)
+        | AppError::Store(
+            StoreError::Duplicate | StoreError::Corrupt { .. } | StoreError::Backend(_),
+        ) => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }
 
@@ -464,7 +468,60 @@ pub(super) fn details_of(error: &AppError) -> Map<String, Value> {
         AppError::Worktree(WorktreeRefused::NamedTwice { worktree }) => {
             details.put("worktree", worktree);
         }
-        _ => {}
+        AppError::Unauthorized
+        | AppError::Forbidden
+        | AppError::NotFound(_)
+        | AppError::Duplicate(_)
+        | AppError::NotARecipient(_)
+        | AppError::NotAuthor
+        | AppError::Ack(_)
+        | AppError::Delivery(DeliveryRefused::NotRecipient | DeliveryRefused::OfferGone)
+        | AppError::Claim(Refusal { .. })
+        | AppError::RunAnswerIncomplete
+        | AppError::RunNoteChanged
+        | AppError::RunSessionMismatch
+        | AppError::RunOrder(_)
+        | AppError::RunWords(_)
+        | AppError::RunMarks(_)
+        | AppError::RunPicture(_)
+        | AppError::SavedText(_)
+        | AppError::RunWorktreeRequired
+        | AppError::Takeover(Refusal { .. })
+        | AppError::HolderOnly(Refusal { .. })
+        | AppError::ForceRelease(_)
+        | AppError::Review(Refusal { .. })
+        | AppError::RunReviewChanged
+        | AppError::RunMergePending
+        | AppError::DropPr(Refusal { .. })
+        | AppError::Slot(Refusal { .. })
+        | AppError::Beat(Refusal { .. })
+        | AppError::Worktree(WorktreeRefused::NoNames | WorktreeRefused::NotHeld)
+        | AppError::Grant(GrantRefused::SelfGrant | GrantRefused::GranteeHasNoClaim)
+        | AppError::Revoke(_)
+        | AppError::AskGrant(_)
+        | AppError::Dependency(_)
+        | AppError::Parent(_)
+        | AppError::Note(_)
+        | AppError::File(FileRefused::NotYours)
+        | AppError::Item(_)
+        | AppError::Batch(BatchRefused::CompleteWithoutSource)
+        | AppError::Area(AreaLookupError::Malformed { .. } | AreaLookupError::NotFound { .. })
+        | AppError::Wide(_)
+        | AppError::Settings(_)
+        | AppError::Recipients(_)
+        | AppError::Escalation(_)
+        | AppError::ProjectMoved { to: None }
+        | AppError::SelfRemoval
+        | AppError::ChannelUnavailable
+        | AppError::ChannelUnreachable
+        | AppError::ChannelAddressInvalid(_)
+        | AppError::ConfirmExpired
+        | AppError::ConfirmExhausted
+        | AppError::NothingToConfirm
+        | AppError::StoredSettings(_)
+        | AppError::TrackerToken(_)
+        | AppError::TokenSeal(_)
+        | AppError::Store(_) => {}
     }
     details.0
 }
@@ -760,6 +817,11 @@ mod tests {
                 },
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "invalid_request",
+            ),
+            (
+                AppError::Store(StoreError::Busy),
+                StatusCode::SERVICE_UNAVAILABLE,
+                "store_busy",
             ),
         ];
         for (error, status, code) in cases {

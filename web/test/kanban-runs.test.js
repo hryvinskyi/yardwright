@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { canGoOn, hasAgentAtWork, isAtWork, runFacts, runLabel, standing as parseStanding } from '../src/kanban-runs.js';
+import { canGoOn, hasAgentAtWork, isAtWork, isDriven, runFacts, runLabel, standing as parseStanding } from '../src/kanban-runs.js';
 import { standing } from './kanban-sample.js';
 
 test('the checks that sent work back are told until they run again', () => {
@@ -43,4 +43,13 @@ test('a run that answered is read, says so and is over: nothing works on it and 
   assert.equal(runLabel(answered, 'resting').words, 'Answered');
   assert.equal(isAtWork(answered), false);
   assert.equal(canGoOn({ standing: answered, tended: 'resting' }, true), false);
+});
+
+test('a process is at a run unless it waits for a person, is held up, or its machine says that none is', () => {
+  assert.equal(isDriven(standing(), 'unknown'), true);
+  assert.equal(isDriven(standing({ state: 'waiting_for_ci' }), 'carried'), true);
+  assert.equal(isDriven(standing(), 'resting'), false);
+  assert.equal(isDriven(standing({ heldUp: true }), 'carried'), false);
+  assert.equal(isDriven(standing({ state: 'waiting_for_answer' }), 'carried'), false);
+  assert.equal(isDriven(standing({ state: 'merged' }), 'unknown'), false);
 });

@@ -353,14 +353,7 @@ fn reactions_to(
 
 /// The first [`EVIDENCE_HEAD`] bytes of `text` at most, cut before a character they would split.
 fn head(text: &str) -> &str {
-    if text.len() <= EVIDENCE_HEAD {
-        return text;
-    }
-    let mut end = EVIDENCE_HEAD;
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    &text[..end]
+    text.split_at(text.floor_char_boundary(EVIDENCE_HEAD)).0
 }
 
 #[cfg(test)]

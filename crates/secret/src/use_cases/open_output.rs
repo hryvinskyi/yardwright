@@ -50,7 +50,9 @@ impl OpenOutput {
                 .read(run, document.output_key())
                 .map_err(|error| match error {
                     OutputStoreError::Absent => SecretError::UnknownOutput(run),
-                    error => SecretError::Output(error),
+                    error @ (OutputStoreError::Unreadable | OutputStoreError::Unavailable(_)) => {
+                        SecretError::Output(error)
+                    }
                 })?;
 
         let reason = format!("show the private output of the run {run}");

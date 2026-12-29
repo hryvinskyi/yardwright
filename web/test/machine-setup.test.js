@@ -28,9 +28,9 @@ test('what a machine tells of how its runs work is read, and what of it can be c
       },
       digest: 'a'.repeat(64),
       programs: [
-        { id: 'alpha', name: 'Alpha', efforts: ['low', 'high', 'most'], isExplicit: false },
-        { id: 'beta', name: 'Beta', efforts: ['low', 'high'], isExplicit: false },
-        { id: 'delta', name: 'Delta', efforts: ['low'], isExplicit: true },
+        { id: 'alpha', name: 'Alpha', efforts: ['low', 'high', 'most'], models: ['example-model', 'example-quick'], isExplicit: false },
+        { id: 'beta', name: 'Beta', efforts: ['low', 'high'], models: [], isExplicit: false },
+        { id: 'delta', name: 'Delta', efforts: ['low'], models: [], isExplicit: true },
       ],
       pipelines: [{ name: 'feature', title: 'Feature' }, { name: 'quick', title: 'No review' }],
       described: ['r-0123456789ab'],

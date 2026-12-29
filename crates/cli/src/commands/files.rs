@@ -370,12 +370,14 @@ fn local_name(name: &FileName) -> String {
 /// Writes a file that is not there yet, whole or not at all.
 fn write_new(path: &Path, content: &[u8]) -> Result<(), Failure> {
     let shown = path.display();
-    let mut file = fs::File::create_new(path).map_err(|error| match error.kind() {
-        io::ErrorKind::AlreadyExists => Failure::config(
+    let mut file = fs::File::create_new(path).map_err(|error| {
+        if error.kind() != io::ErrorKind::AlreadyExists {
+            return unwritable(path, &error);
+        }
+        Failure::config(
             "file_exists",
             format!("{shown} is there already and stays as it is; name another path with --to."),
-        ),
-        _ => unwritable(path, &error),
+        )
     })?;
     file.write_all(content).map_err(|error| {
         if let Err(left) = fs::remove_file(path) {

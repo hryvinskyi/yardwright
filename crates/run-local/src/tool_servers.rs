@@ -25,7 +25,8 @@ enum WhyNoPath {
     #[error(
         "no directory that PATH names by its whole path has its program, and a relative or empty part of \
          PATH leads into the tree of the run, where its agent can write; put the program into a directory \
-         that PATH names by its whole path, or write the whole path of the program into `command`"
+         that PATH names by its whole path or, for a new run, write the whole path of the program into \
+         `command`"
     )]
     InTree,
 }

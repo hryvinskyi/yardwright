@@ -11,7 +11,7 @@
 
 /**
  * @template {StepBody['kind']} K
- * @typedef {Extract<StepBody, { kind: K }>} Body
+ * @typedef {{ [P in K]: { kind: P } & Extract<StepBody, { kind: P }> }[K]} Body
  */
 
 /**
@@ -59,6 +59,12 @@
  * @property {number} seq the number of the step it began with, which names it for good
  * @property {Date} at
  * @property {What} what
+ */
+
+/**
+ * What a person reads, of one kind.
+ * @template {What['kind']} K
+ * @typedef {{ [P in K]: { kind: P } & Extract<What, { kind: P }> }[K]} WhatOf
  */
 
 /** @typedef {Extract<What, { kind: 'call' }>} Call */
@@ -175,11 +181,9 @@ function reading(helper) {
 
   return {
     entries,
-    /** @template {StepBody['kind']} K @param {Step & { body: Body<K> }} step */
+    /** @template {StepBody['kind']} K @param {Omit<Step, 'body'> & { body: Body<K> }} step */
     take: (step) => {
-      /** @type {(body: Body<K>, step: Step) => void} */
-      const take = read[/** @type {K} */ (step.body.kind)];
-      take(step.body, step);
+      read[step.body.kind](step.body, step);
     },
   };
 }

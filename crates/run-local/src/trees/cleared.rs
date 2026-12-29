@@ -187,14 +187,20 @@ fn clear_place(tree: &Path, path: &Path, held: &Held) -> io::Result<()> {
     held.clear_around(&place, &standing)
 }
 
+/// Whether `error` says that nothing stands where something was looked for.
+pub(super) fn is_absence(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+    )
+}
+
 /// What stands at `place` itself, which may be a link.
 pub(super) fn standing_at(place: &Path) -> io::Result<Option<Metadata>> {
     match fs::symlink_metadata(place) {
         Ok(standing) => Ok(Some(standing)),
-        Err(error) => match error.kind() {
-            io::ErrorKind::NotFound | io::ErrorKind::NotADirectory => Ok(None),
-            _ => Err(error),
-        },
+        Err(error) if is_absence(&error) => Ok(None),
+        Err(error) => Err(error),
     }
 }
 

@@ -119,7 +119,18 @@ fn program(state: RunState, record: &Record) -> Option<StepLine> {
     match state {
         RunState::Implementing => StepLine::of(&policy.implementer),
         RunState::Reviewing => StepLine::of(&policy.reviewer),
-        _ => None,
+        RunState::Preparing
+        | RunState::Checking
+        | RunState::Rechecking
+        | RunState::Publishing
+        | RunState::WaitingForCi
+        | RunState::WaitingForAnswer
+        | RunState::WaitingForPerson
+        | RunState::Merged
+        | RunState::Rejected
+        | RunState::Answered
+        | RunState::Failed
+        | RunState::Stopped => None,
     }
 }
 

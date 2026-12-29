@@ -177,7 +177,23 @@ impl StageResult {
             Step::Explained { text, .. } if text.trim().is_empty() => Self::AgentFailed,
             Step::HeldUp(_) => Self::HeldUp,
             Step::Stopped => Self::Stopped,
-            _ => Self::Passed,
+            Step::Assigned(_)
+            | Step::Prepared(_)
+            | Step::Implemented
+            | Step::Explained { .. }
+            | Step::LeftAsItWas
+            | Step::Answered(_)
+            | Step::Told(_)
+            | Step::TakenUp(_)
+            | Step::LookOver(_)
+            | Step::BroughtIn
+            | Step::Checked(_)
+            | Step::Reviewed(_)
+            | Step::Published(_)
+            | Step::AwaitsCi
+            | Step::Unanswered
+            | Step::Merged
+            | Step::Closed => Self::Passed,
         }
     }
 

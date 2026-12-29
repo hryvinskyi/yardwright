@@ -139,9 +139,11 @@ impl<'a> Items<'a> {
         let found = self.find(search.load_refs(true))?;
         Ok(found
             .into_iter()
-            .filter_map(|item| match item {
-                SearchResult::Ref(Reference::KeychainItem(item)) => Some(item),
-                _ => None,
+            .filter_map(|item| {
+                let SearchResult::Ref(Reference::KeychainItem(item)) = item else {
+                    return None;
+                };
+                Some(item)
             })
             .collect())
     }

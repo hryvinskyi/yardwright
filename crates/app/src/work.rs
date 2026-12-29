@@ -384,13 +384,15 @@ impl Met {
         if let Some((item, _)) = kind.completion() {
             return Some(Self::Completed(item));
         }
-        match kind {
-            EventKind::PrMerged(merged) => Some(Self::Merged(merged.item, merged.pr.clone())),
-            EventKind::ItemDropped(dropped) if dropped.into.is_none() => {
-                Some(Self::Dropped(dropped.item))
-            }
-            _ => None,
+        if let EventKind::PrMerged(merged) = kind {
+            return Some(Self::Merged(merged.item, merged.pr.clone()));
         }
+        if let EventKind::ItemDropped(dropped) = kind
+            && dropped.into.is_none()
+        {
+            return Some(Self::Dropped(dropped.item));
+        }
+        None
     }
 
     /// The item it is about.

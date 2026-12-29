@@ -208,7 +208,7 @@ impl Summary {
     /// no more than those.
     pub fn start_of(text: &str) -> Cow<'_, str> {
         match text.char_indices().nth(Self::START) {
-            Some((end, _)) => Cow::Owned(format!("{}…", &text[..end])),
+            Some((end, _)) => Cow::Owned(format!("{}…", text.split_at(end).0)),
             None => Cow::Borrowed(text),
         }
     }

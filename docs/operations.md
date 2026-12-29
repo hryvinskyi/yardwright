@@ -1729,12 +1729,14 @@ A run keeps the names of the variables and the tool servers it began with. One t
 runs that begin next. [Another agent that you have go on](../README.md#follow-stop-and-pick-up-runs) with a run brings
 its own.
 
-The *values* are read when the agent is to work: when the run starts, after your answer to a question, on `yw run
-resume`, and when you have it work on its open pull request again. They stay the same until the run waits for your answer
-or ends, also while the agent mends what the checks on the pull request refused. So a new value reaches an interrupted
-run when it goes on, and a run at work after your next answer, also when the same process waited for it, as with
-`--wait-for-answers`. When you resume a run that only waits for those checks, the values are read when the checks send
-the work back.
+The *values* stay the same while the run works, also when its agent mends what the checks on the pull request refused.
+They are read again after your answer to a question, on `yw run resume`, and when you have a run go on with its open pull
+request. A run that you resume while it waits for those checks reads them once its agent has work: a check refused the
+commit, or you told the run something.
+
+A new value in `environment` is found at each of these moments. One that you export in the terminal reaches only a `yw`
+that you start after that. When a `yw` already waits there for your answer, stop it with `Ctrl-C`, export the variable
+and start `yw run watch <run>`: the run waits meanwhile. A `yw run listen` has to be started again too.
 
 When you remove a variable, a run at work ends and publishes as ever. One that was interrupted or waits for you does not
 go on until the variable is back in `environment`, with any value. Only a variable that is sent in a header cannot be
@@ -1747,10 +1749,10 @@ server that is a program, or that is sent no header, can change or go: the run k
 
 The work of the run stays as it is meanwhile. To give up such a run, stop it with `yw run stop <run>`.
 
-A run that is just starting reads the file once more before it begins. When a variable, a server or the value of a
-header is missing by then, the run does not begin and answers `run_policy_changed`. Put back what the agent is to have,
-and start the run again. It works by the file as it is then: it names a header whose variable has no value, but not a
-variable or a server that is gone.
+A run that is just starting reads the file once more before it begins. When a variable, a server that is sent a
+header, or the value of a header is missing by then, the run does not begin and answers `run_policy_changed`. Put back
+what the agent is to have, and start the run again. It works by the file as it is then: it names a header whose variable
+has no value, but not a variable or a server that is gone.
 
 `variables` under `[run]` is another setting: a change of that list, also of one name more for a header, stops [every
 unfinished run](#follow-the-checks-on-the-pull-request) from publishing or going on. Make it when no run is under way.

@@ -71,9 +71,9 @@ pub(super) fn sending_key(
 /// The body of `PATCH /v1/items/{id}`. A listed field set to `null` loses its value, and a `parent`
 /// set to `null` takes the item out of what it is part of; with `only_from_parent`, `parent` changes
 /// only while the item is part of that one. With `only_from_summary`, the summary the change was
-/// made from, an item that has another by now keeps every field as it is. Labels are put on it and
-/// taken off it by their names, so two members who label it at the same time keep what each of them
-/// did.
+/// made from, an item that has another by now keeps every field as it is, unless that is already the one
+/// the change asks for. Labels are put on it and taken off it by their names, so two members who label
+/// it at the same time keep what each of them did.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EditBody {
@@ -152,8 +152,8 @@ impl EditedView {
 /// `unknown_environment` or `unknown_work_type` naming the allowed names, and `unknown_label` naming
 /// the project's labels for one to put on it that is not among them; `own_parent` for an item
 /// made part of itself and `parent_cycle` (`409`) for one made part of its own subtask;
-/// `item_edited_meanwhile` (`409`) for one whose summary is no longer `only_from_summary`;
-/// `not_found`.
+/// `item_edited_meanwhile` (`409`) for one whose summary is neither `only_from_summary` nor
+/// already the one asked for; `not_found`.
 pub async fn edit(
     State(state): State<AppState>,
     Authed(actor): Authed,

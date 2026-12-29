@@ -7,6 +7,7 @@
 
 import { formatted } from './formatted.js';
 import { drawn, linkClass } from './formatted-view.js';
+import { withAddresses } from './web-addresses.js';
 
 /** @typedef {import('./kanban-references.js').LinkedText} LinkedText */
 
@@ -17,7 +18,8 @@ const ASKS = 'data-formatted';
 const isLink = (node) => node.nodeName === 'A' && /** @type {Element} */ (node).matches('a.lnk[href]');
 
 /**
- * The text an element holds, by its pieces; `null` when it holds more than words and links.
+ * The text an element holds, by its pieces; `null` when it holds more than words and links. A web address is
+ * a link also where the server printed the text without links, so that no mark takes signs out of it.
  * @param {Element} box
  * @returns {LinkedText | null}
  */
@@ -29,7 +31,7 @@ function piecesIn(box) {
     if (isLink(node)) {
       pieces.push({ text, link: { href: node.getAttribute('href') ?? '', outside: node.getAttribute('target') === '_blank' } });
     } else if (node.nodeName === '#text') {
-      pieces.push({ text, link: null });
+      pieces.push(...withAddresses(text));
     } else {
       return null;
     }

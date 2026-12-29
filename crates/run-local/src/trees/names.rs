@@ -161,11 +161,11 @@ impl Looking<'_> {
         ended.ok().map(|(status, _)| status)
     }
 
-    /// The path that git printed, when it holds what is sought. None for one that is no text on one line,
-    /// which would break the text it is put into, and for one that is no path of a repository.
+    /// The path that git printed, when it holds what is sought. None for one that is no text or that no
+    /// person is offered ([`TreeFiles::may_name`]), and for one that is no path of a repository.
     fn fitting(&self, path: &[u8]) -> Option<RelPath> {
         let path = str::from_utf8(path).ok()?;
-        if path.contains(char::is_control) {
+        if !TreeFiles::may_name(path) {
             return None;
         }
         let sought = self.sought.as_ref();

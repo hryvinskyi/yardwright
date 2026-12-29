@@ -117,8 +117,8 @@ pub async fn serve_word_picture(
     asked: &HeaderMap,
 ) -> Result<Response, ApiError> {
     let pictures = &state.app.word_pictures;
-    let picture = pictures.find(actor, &run, &key).await?;
-    let served = Served::word_picture(actor.project, &run, &picture);
+    let kept = pictures.find(actor, &run, &key).await?;
+    let served = Served::word_picture(actor.project, &run, &kept);
     let content = pictures.read(actor, &run, &key);
     serve(&state.files, actor, &served, asked, content).await
 }

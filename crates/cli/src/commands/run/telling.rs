@@ -200,7 +200,7 @@ fn line_with(record: &Record, advice: &str) -> String {
                 PendingCode::LegacyEvidenceMissing => {
                     " (settlement needs the original claim and checked commit evidence; review the pull request and work item manually)"
                 }
-                _ => " (publication pending)",
+                PendingCode::PublicationIncomplete | PendingCode::ForgeRetry | PendingCode::ForgeRefused => " (publication pending)",
             }
             .to_owned()
         });
@@ -311,7 +311,20 @@ pub(super) fn at_rest(record: &Record) -> String {
     let run = &record.progress.run;
     match run.state() {
         State::Answered => format!("Run {} {}{}", run.key(), describe(record), advice(record)),
-        state => format!("Run {} is {}", run.key(), state.name()),
+        state @ (State::Preparing
+        | State::Implementing(_)
+        | State::Checking
+        | State::Reviewing
+        | State::Publishing
+        | State::Rechecking
+        | State::LookingOver
+        | State::WaitingForAnswer(_)
+        | State::WaitingForCi(_)
+        | State::WaitingForPerson(_)
+        | State::Merged(_)
+        | State::Rejected(_)
+        | State::Failed(_)
+        | State::Stopped) => format!("Run {} is {}", run.key(), state.name()),
     }
 }
 

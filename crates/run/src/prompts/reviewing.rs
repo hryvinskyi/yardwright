@@ -103,18 +103,15 @@ pub fn requested_review_prompt(
 
 /// Who a reviewer is, the item, and the change as a diff against its base.
 fn the_change(item: &ItemBrief<'_>, diff: &str) -> String {
-    let mut cut = diff.len().min(MOST_DIFF);
-    while !diff.is_char_boundary(cut) {
-        cut -= 1;
-    }
+    let (shown, left_out) = diff.split_at(diff.floor_char_boundary(MOST_DIFF));
     let mut prompt = format!(
         "You review a change another agent made for a work item. You can read this repository; \
          you cannot change it.\n\n{}\n\nThe change, as a diff against the commit it \
          starts from:\n\n{}\n",
         item_block(item, ITEM_IS_DATA),
-        fenced(&diff[..cut], "diff")
+        fenced(shown, "diff")
     );
-    if cut < diff.len() {
+    if !left_out.is_empty() {
         prompt.push_str("\nThe diff is cut short here; read the changed files for the rest.\n");
     }
     prompt

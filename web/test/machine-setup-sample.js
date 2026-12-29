@@ -31,7 +31,7 @@ export const stands = (over = {}, beside = {}) => ({
   setup: setup(over),
   digest: 'a'.repeat(64),
   programs: [
-    { id: 'alpha', name: 'Alpha', efforts: ['low', 'high', 'most'], is_explicit: false },
+    { id: 'alpha', name: 'Alpha', efforts: ['low', 'high', 'most'], models: ['example-model', 'example-quick'], is_explicit: false },
     { id: 'beta', name: 'Beta', efforts: ['low', 'high'], is_explicit: false },
     { id: 'delta', name: 'Delta', efforts: ['low'], is_explicit: true },
   ],

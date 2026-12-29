@@ -90,6 +90,12 @@ pub(super) fn standing(record: Option<&Record>) -> Standing {
         Standing::Asks if !record.told => Standing::Unasked,
         // Its item is still to be handed over, which any process can go on with.
         Standing::Over if record.hands_over() => Standing::Works,
-        standing => standing,
+        standing @ (Standing::Works
+        | Standing::HeldUp
+        | Standing::Asks
+        | Standing::Unasked
+        | Standing::Waits
+        | Standing::Over
+        | Standing::Unreadable) => standing,
     }
 }

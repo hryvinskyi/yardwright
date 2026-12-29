@@ -342,11 +342,12 @@ impl Run {
         next.held_up = None;
         next.spent = self.spent().plus(spent);
         next.agent_in_flight = false;
-        let step = match step {
-            Step::LookOver(look) => return next.asked_to_look(*look),
-            step if self.review_request().is_some() => return next.looked_on(step),
-            step => step,
-        };
+        if let Step::LookOver(look) = step {
+            return next.asked_to_look(*look);
+        }
+        if self.review_request().is_some() {
+            return next.looked_on(step);
+        }
         next.state = match (&self.state, step) {
             (State::Preparing, Step::Assigned(workplace)) if self.workplace.is_none() => {
                 next.workplace = Some(workplace);
@@ -559,7 +560,19 @@ impl Run {
             let unfinished = match &next.state {
                 State::Failed(failure) => Some(Unfinished::Failed(failure.clone())),
                 State::Stopped => Some(Unfinished::Stopped),
-                _ => None,
+                State::Preparing
+                | State::Implementing(_)
+                | State::Checking
+                | State::Reviewing
+                | State::Publishing
+                | State::Rechecking
+                | State::LookingOver
+                | State::WaitingForAnswer(_)
+                | State::WaitingForCi(_)
+                | State::WaitingForPerson(_)
+                | State::Merged(_)
+                | State::Rejected(_)
+                | State::Answered => None,
             };
             if let Some(why) = unfinished {
                 next.state = State::WaitingForPerson(pr.clone());
@@ -753,13 +766,24 @@ impl Run {
     /// Why its work could not go on, whether or not a pull request is open; none once that is
     /// merged or closed.
     pub const fn failure(&self) -> Option<&Failure> {
-        match (&self.state, &self.unfinished) {
-            (State::Failed(failure), _)
-            | (
-                State::WaitingForPerson(_) | State::WaitingForCi(_),
-                Some(Unfinished::Failed(failure)),
-            ) => Some(failure),
-            _ => None,
+        match &self.state {
+            State::Failed(failure) => Some(failure),
+            State::WaitingForPerson(_) | State::WaitingForCi(_) => match &self.unfinished {
+                Some(Unfinished::Failed(failure)) => Some(failure),
+                Some(Unfinished::Stopped) | None => None,
+            },
+            State::Preparing
+            | State::Implementing(_)
+            | State::Checking
+            | State::Reviewing
+            | State::Publishing
+            | State::Rechecking
+            | State::LookingOver
+            | State::WaitingForAnswer(_)
+            | State::Merged(_)
+            | State::Rejected(_)
+            | State::Answered
+            | State::Stopped => None,
         }
     }
 

@@ -294,24 +294,6 @@ export const putOffWords = (putOff, { key, wish }, room) => (putOff?.key === key
   ? PUT_OFF[putOff.why](wish)
   : null);
 
-/** Several things, of which one is meant. @param {readonly string[]} parts */
-const anyOf = (parts) => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} or ${parts.at(-1)}`);
-
-/**
- * Why words wait for a newer yw, by what goes with them, and what to do.
- * @param {Pick<WaitingWords, 'pictures' | 'wish'>} words
- * @returns {string}
- */
-export function oldYwWords({ pictures, wish: { newSession, agents } }) {
-  const hasPictures = pictures.length > 0;
-  const lacks = [...(hasPictures ? ['take pictures'] : []), ...(newSession ? ['start a new session'] : []), ...(agents === null ? [] : ['change the agent'])];
-  const change = [
-    ...(hasPictures ? ['take the picture away'] : []),
-    ...(newSession || agents !== null ? ['go on with the same agent in the same session'] : []),
-  ].join(' and ');
-  return `The yw that runs this is too old to ${anyOf(lacks)}, so the agent has not heard this. Update it there, or change this and ${change}.`;
-}
-
 /** From which part of its window on, in hundredths, a session is nearly full. */
 const NEARLY_FULL = 80;
 

@@ -554,7 +554,9 @@ pub(crate) fn lexical(path: &Path) -> PathBuf {
             Component::ParentDir => {
                 out.pop();
             }
-            other => out.push(other.as_os_str()),
+            other @ (Component::Prefix(_) | Component::RootDir | Component::Normal(_)) => {
+                out.push(other.as_os_str())
+            }
         }
     }
     out
@@ -573,7 +575,10 @@ fn strip_root(root: &Path, path: &Path) -> Option<Vec<String>> {
     path_parts
         .map(|component| match component {
             Component::Normal(part) => part.to_str().map(str::to_owned),
-            _ => None,
+            Component::Prefix(_)
+            | Component::RootDir
+            | Component::CurDir
+            | Component::ParentDir => None,
         })
         .collect()
 }

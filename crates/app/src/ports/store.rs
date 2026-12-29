@@ -79,6 +79,10 @@ pub enum StoreError {
         /// Which record, and what is wrong with it.
         what: String,
     },
+    /// Another change held the store for longer than the adapter waits. The transaction that failed
+    /// so kept nothing.
+    #[error("the store is busy with another change")]
+    Busy,
     /// The store failed or could not be reached.
     #[error("the store failed")]
     Backend(#[source] Box<dyn std::error::Error + Send + Sync>),
@@ -93,8 +97,7 @@ pub trait Store: Send + Sync {
     /// Opens a transaction that writes exclusively from its start.
     ///
     /// While another transaction is open it waits for the write lock, but only for a bounded time
-    /// the adapter sets; when that runs out it fails with
-    /// [`StoreError::Backend`]. A use case that decides and writes opens this one, even for what it
+    /// the adapter sets; when that runs out it fails with [`StoreError::Busy`]. A use case that decides and writes opens this one, even for what it
     /// only reads.
     async fn begin(&self) -> StoreResult<Box<dyn Tx>>;
 

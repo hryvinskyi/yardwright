@@ -508,22 +508,24 @@ struct Asking {
     leaving: watch::Receiver<bool>,
 }
 
+/// Gives whoever asked what was `seen`. They may have gone on without it, and are given it the next time.
+fn hand(answer: &SyncSender<Seen>, seen: Seen) {
+    if answer.send(seen).is_err() {
+        tracing::debug!("whoever asked what is said to the run went on without it");
+    }
+}
+
 impl Asking {
     /// Answers each question in turn, until nobody asks any more or the server turns out to keep
     /// nothing for runs.
     async fn answer(mut self, asked: &Receiver<Question>) {
         for question in asked {
-            // Whoever asked may have gone on without what was seen, and is given it the next time.
             let heard = match question {
                 Question::Waiting(Asked { until, answer }) => {
-                    self.waiting(until).await.map(|seen| {
-                        let _ = answer.send(seen);
-                    })
+                    self.waiting(until).await.map(|seen| hand(&answer, seen))
                 }
                 Question::Take(key, Asked { until, answer }) => {
-                    self.take(&key, until).await.map(|seen| {
-                        let _ = answer.send(seen);
-                    })
+                    self.take(&key, until).await.map(|seen| hand(&answer, seen))
                 }
                 Question::WrittenDown(key) => {
                     within(self.client.run_wrote_down(&self.run, &key)).await

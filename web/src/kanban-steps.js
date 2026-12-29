@@ -242,7 +242,11 @@ const BODIES = {
   lost: () => ({ kind: 'lost' }),
 };
 
-const KINDS = /** @type {StepBody['kind'][]} */ (Object.keys(BODIES));
+/** @type {readonly StepBody['kind'][]} */
+const KINDS = [
+  'entered', 'said', 'thought', 'planned', 'called', 'answered', 'edited', 'helper_started', 'helper_ended', 'checked',
+  'asked', 'told', 'cut_off', 'lost',
+];
 
 /** @type {import('./shape.js').Parse<Step>} */
 const step = (value, path) => {

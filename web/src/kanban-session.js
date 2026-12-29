@@ -140,7 +140,7 @@ export function RunPartView({ kanban, state, item, part, desk, clock, now }) {
         now,
       }),
       canTell
-        ? h(Tell, { key: `tell ${part.run}`, kanban, item, run, words: feed.words, claim, now, control, advised })
+        ? h(Tell, { key: `tell ${part.run}`, kanban, item, run, tended, words: feed.words, claim, now, control, advised })
         : null,
       isHeardElsewhere ? h(HeardElsewhere, { kanban, item: item.id, run }) : null,
     ]),

@@ -17,8 +17,10 @@ import { spansIn } from './formatted-words.js';
 /**
  * A block of a text. `first` is the number a list begins with, `null` when its items have points;
  * `checked` is `null` for an item without a box.
- * @typedef {{ kind: 'paragraph' | 'heading', spans: readonly Span[] }
- *   | { kind: 'code' | 'table', text: string }
+ * @typedef {{ kind: 'paragraph', spans: readonly Span[] }
+ *   | { kind: 'heading', spans: readonly Span[] }
+ *   | { kind: 'code', text: string }
+ *   | { kind: 'table', text: string }
  *   | { kind: 'list', first: number | null, items: readonly { checked: boolean | null, blocks: readonly Block[] }[] }
  *   | { kind: 'quote', blocks: readonly Block[] }} Block
  */

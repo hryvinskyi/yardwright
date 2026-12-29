@@ -5186,6 +5186,7 @@ version = "0.9.0"
 dependencies = [
  "serde",
  "serde_json",
+ "syn 3.0.9",
  "tempfile",
  "thiserror 2.0.27",
  "toml",
@@ -5250,6 +5251,7 @@ dependencies = [
  "yw-fake-endpoints",
  "yw-host-claude-code",
  "yw-host-codex",
+ "yw-ratchet",
  "yw-run",
  "yw-run-local",
  "yw-secret",
@@ -5321,6 +5323,7 @@ dependencies = [
  "windows-native-keyring-store",
  "windows-permissions",
  "yw-domain",
+ "yw-fake-endpoints",
  "yw-settings-text",
  "yw-test-server",
  "zeroize",
@@ -5437,6 +5440,18 @@ dependencies = [
  "yw-app",
  "yw-domain",
  "yw-fake-endpoints",
+]
+
+[[package]]
+name = "yw-ratchet"
+version = "0.9.0"
+dependencies = [
+ "globset",
+ "regex",
+ "serde",
+ "tempfile",
+ "thiserror 2.0.27",
+ "toml",
 ]
 
 [[package]]

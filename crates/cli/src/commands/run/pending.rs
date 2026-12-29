@@ -75,7 +75,11 @@ impl PendingNotice {
                 }
                 notice
             }
-            _ => Self::new(fallback),
+            ForgeError::NotRun { .. }
+            | ForgeError::OutOfTime(_)
+            | ForgeError::NotDispatched(_)
+            | ForgeError::Retargeted(_)
+            | ForgeError::Unreadable { .. } => Self::new(fallback),
         }
     }
 

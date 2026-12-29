@@ -50,6 +50,7 @@ apple-native-keyring-store = { version = "1.0.2", features = ["keychain"] }
 dbus-secret-service-keyring-store = { version = "1.0.1", features = ["crypto-rust", "vendored"] }
 
 [dev-dependencies]
+yw-fake-endpoints = { path = "../fake-endpoints" }
 yw-test-server = { path = "../test-server" }
 minisign = "0.10.0"
 tokio = { version = "1.54.0", features = ["rt"] }

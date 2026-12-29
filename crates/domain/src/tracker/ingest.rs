@@ -73,8 +73,7 @@ pub fn marked_item(
     if !filers.iter().any(|filer| filer.is_same_as(author)) {
         return None;
     }
-    body.match_indices(MARKER_START).find_map(|(at, _)| {
-        let rest = &body[at + MARKER_START.len()..];
+    body.split(MARKER_START).skip(1).find_map(|rest| {
         let (id, _) = rest.split_once(" -->")?;
         id.parse::<u64>().ok().map(ItemId)
     })

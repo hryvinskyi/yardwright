@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { filledWith } from '../src/kanban-filled.js';
-import { chosenFor, heldOf, isChangeOf, isKeptFromOldYw, isSaid, notAmong, picturesOf, roomOfWords, roomToSay, startOf, typedBeside } from '../src/kanban-words.js';
+import { chosenFor, heldOf, isChangeOf, isKeptFromOldYw, isSaid, notAmong, oldYwText, picturesOf, roomOfWords, roomToSay, startOf, typedBeside } from '../src/kanban-words.js';
 import { wishEntries } from '../src/kanban-tell-wish.js';
 import { NO_WISH } from '../src/kanban-wishes.js';
 import { standing } from './kanban-sample.js';
@@ -131,6 +131,46 @@ test('words are said to wait for a newer yw while that still helps', () => {
   assert.deepEqual(rooms.filter((one) => isKeptFromOldYw(one, { picturesNotTaken: true })), ['waits', 'held', 'rests']);
   assert.equal(isKeptFromOldYw('waits', { picturesNotTaken: false }), false);
 });
+
+test('words that wait for a newer yw name all of what goes with them, and how to do without it', () => {
+  const chosen = { profile: 'fast' };
+  /** @param {Partial<import('../src/kanban-wishes.js').Wish>} asked @param {readonly import('../src/kanban-steps.js').WordPicture[]} pictures */
+  const says = (asked, pictures) => {
+    const told = oldYwText({ pictures, wish: { ...NO_WISH, ...asked } }, 'rests', { key: 'r-3f9c0a1b2d4e', isDriven: false });
+    return /too old to (.*?), so .*say it again (.*)\.$/.exec(told)?.slice(1);
+  };
+  assert.deepEqual(says({}, [CART]), ['take pictures', 'without the picture']);
+  assert.deepEqual(says({ newSession: true }, []), ['start a new session', 'without the new session']);
+  assert.deepEqual(says({ agents: chosen }, []), ['have another agent go on', 'without the other agent']);
+  assert.deepEqual(
+    says({ newSession: true, agents: chosen }, [CART]),
+    ['take pictures, start a new session or have another agent go on', 'without the picture, the new session and the other agent'],
+  );
+});
+
+/** @type {[string, readonly import('../src/kanban-steps.js').WordPicture[], import('../src/kanban-words.js').RoomOfWords, boolean, { picture: boolean, when: string | undefined }][]} */
+const OLD_YW = [
+  ['a picture, of a run at work', [CART], 'waits', true, { picture: true, when: 'Once the pull request waits for you' }],
+  ['a picture, of a run that no process is at', [CART], 'rests', false, { picture: true, when: undefined }],
+  ['a picture, of an agent that waits for an answer', [CART], 'held', false, { picture: true, when: 'before you answer' }],
+  ['no picture, of a run at work', [], 'waits', true, { picture: false, when: 'Once the pull request waits for you' }],
+  ['no picture, of a run that no process is at', [], 'rests', false, { picture: false, when: undefined }],
+];
+
+for (const [what, pictures, room, isDriven, tells] of OLD_YW) {
+  test(`words that wait for a newer yw, with ${what}, tell only what holds for them`, () => {
+    const wish = { ...NO_WISH, newSession: pictures.length === 0 };
+    const says = oldYwText({ pictures, wish }, room, { key: 'r-3f9c0a1b2d4e', isDriven });
+    assert.match(says, /too old/);
+    const when = /Once the pull request waits for you|before you answer/.exec(says)?.[0];
+    assert.deepEqual({ picture: /picture/.test(says), when }, tells);
+    assert.match(says, /take (it|this) back/);
+    assert.doesNotMatch(says, /\bchange/i, 'a change keeps what else was asked for, and is refused before the answer');
+    assert.doesNotMatch(says, /\bstop/i, 'a run without a pull request would end for good');
+    const waitsAgain = says.includes('yw run watch r-3f9c0a1b2d4e');
+    assert.equal(waitsAgain, says.includes('Ctrl-C'), 'who ends the yw that waits for the answer starts another');
+  });
+}
 
 test('a picture chosen for a change before a reload was never sent, so the change goes on without it', () => {
   const change = form('Like this.', 'w-1', ['p-1', 'p-2']);

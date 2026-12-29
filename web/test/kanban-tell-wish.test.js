@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { currentSession } from '../src/kanban-context.js';
 import { filledWith } from '../src/kanban-filled.js';
-import { choiceOf, isNewSessionAdvised, oldYwWords, putOffWords, startWish, wishEntries, wishIn } from '../src/kanban-tell-wish.js';
+import { choiceOf, isNewSessionAdvised, putOffWords, startWish, wishEntries, wishIn } from '../src/kanban-tell-wish.js';
 import { NO_WISH, runWishes, wishWords } from '../src/kanban-wishes.js';
 import { MAC, known, machine, pair } from './kanban-sample.js';
 
@@ -186,16 +186,6 @@ test('words are said to be put off only when they are the ones the machine saw, 
   assert.deepEqual(rooms.filter((room) => putOffWords(putOff('no_agents'), words, room) !== null), ['waits', 'rests']);
   assert.equal(putOffWords(putOff('no_agents'), { ...words, key: 'w-2' }, 'waits'), null);
   assert.equal(putOffWords(null, words, 'waits'), null);
-});
-
-test('words that wait for a newer yw say which of what goes with them the old one does not take', () => {
-  const pictures = [{ key: 'p-1', name: 'cart.png', size: 9 }];
-  /** @param {Wish} wish @param {readonly import('../src/kanban-steps.js').WordPicture[]} shown */
-  const says = (wish, shown) => /too old to (.*?), so/.exec(oldYwWords({ wish, pictures: shown }))?.[1];
-  assert.equal(says(NO_WISH, pictures), 'take pictures');
-  assert.equal(says(ANEW, []), 'start a new session');
-  assert.equal(says(asks('fast'), []), 'change the agent');
-  assert.equal(says(asks('fast', true), pictures), 'take pictures, start a new session or change the agent');
 });
 
 /** @type {[string, object, object, import('../src/kanban-words.js').Room, boolean][]} */

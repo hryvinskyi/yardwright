@@ -183,7 +183,7 @@ pub struct ItemChanges {
     /// The summary.
     pub summary: Option<Summary>,
     /// The summary the change was made from, empty for none: an item that has another by now is not
-    /// changed at all.
+    /// changed at all, unless that is already the one the change asks for.
     pub only_from_summary: Option<Summary>,
     /// The areas hint.
     pub areas_hint: Option<BTreeSet<QualifiedArea>>,

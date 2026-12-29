@@ -4,6 +4,7 @@
 
 mod checking;
 mod editing;
+mod models;
 mod reading;
 mod rest;
 #[cfg(test)]
@@ -16,8 +17,8 @@ use yw_domain::radar::BranchName;
 use yw_domain::run::agents::ProfileName;
 use yw_domain::run::pipeline::MachinePipelines;
 use yw_domain::run::setup::{
-    OfferedProgram, OwnTemplate, RunRole, RunSetup, SetAgent, SetBase, SetProgram, SetupDigest,
-    WantedAgent, WantedRole, WantedSetup,
+    OfferedProgram, OwnTemplate, ReportedModel, RunRole, RunSetup, SetAgent, SetBase, SetProgram,
+    SetupDigest, WantedAgent, WantedRole, WantedSetup,
 };
 use yw_domain::run::tools::{AgentPlace, FileGives};
 use yw_run::Takes;
@@ -66,7 +67,7 @@ impl Catalogue {
 /// A program of a machine, with what no page is told of it.
 #[derive(Debug, Clone)]
 pub struct MachineProgram {
-    /// It as a page is told of it.
+    /// It as a page is told of it, but for its models: those depend on the setup and on the runs.
     pub offered: OfferedProgram,
     /// What an agent in it can be given.
     pub takes: Takes,
@@ -147,6 +148,16 @@ impl SetupFile {
     /// What it has for the agents of runs that go on by it.
     pub const fn gives(&self) -> &FileGives {
         &self.gives
+    }
+
+    /// The programs of the `catalogue` with the models that are known for each: those that this setup names
+    /// for the agents that work in it, and then those `reported` in runs.
+    pub fn programs(
+        &self,
+        catalogue: &Catalogue,
+        reported: &[ReportedModel],
+    ) -> Vec<OfferedProgram> {
+        models::with_models(&self.setup, catalogue, reported)
     }
 
     /// What tells whether it is still this one.

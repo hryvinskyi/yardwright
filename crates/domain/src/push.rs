@@ -315,11 +315,12 @@ impl GitFacts {
                     .strip_prefix("url.")?
                     .strip_suffix(".insteadof")
                     .or_else(|| key.strip_prefix("url.")?.strip_suffix(".pushinsteadof"))?;
-                named.starts_with(prefix.as_str()).then_some((base, prefix))
+                let rest = named.strip_prefix(prefix.as_str())?;
+                Some((base, prefix.len(), rest))
             })
-            .max_by_key(|(_, prefix)| prefix.len());
+            .max_by_key(|(_, length, _)| *length);
         match rewrite {
-            Some((base, prefix)) => format!("{base}{}", &named[prefix.len()..]),
+            Some((base, _, rest)) => format!("{base}{rest}"),
             None => named.to_owned(),
         }
     }

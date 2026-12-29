@@ -33,6 +33,8 @@ mod at_work;
 mod changing;
 mod commands;
 mod made;
+#[cfg(test)]
+mod models_tests;
 mod pool;
 mod tools;
 mod turn;
@@ -342,6 +344,7 @@ fn offered(id: &str, program: &dyn AgentKind, is_explicit: bool) -> Option<Offer
         efforts: efforts
             .filter_map(|level| AgentWord::parse(level).ok())
             .collect(),
+        models: Vec::new(),
         is_explicit,
     })
 }
@@ -355,7 +358,7 @@ fn standing(found: Found, runs: &AtWork) -> StandingSetup {
     StandingSetup {
         setup: file.setup().clone(),
         digest: file.digest().clone(),
-        programs: catalogue.offered().cloned().collect(),
+        programs: file.programs(&catalogue, &runs.reported),
         pipelines: catalogue.pipelines,
         described: runs.described.clone(),
         made: made.into_keys(),

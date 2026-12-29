@@ -7,6 +7,17 @@
 
 /** @typedef {import('./formatted.js').Block} Block */
 /** @typedef {import('./formatted.js').Span} Span */
+
+/**
+ * @template {Span['kind']} K
+ * @typedef {{ [P in K]: { kind: P } & Extract<Span, { kind: P }> }[K]} SpanOf
+ */
+
+/**
+ * @template {Block['kind']} K
+ * @typedef {{ [P in K]: { kind: P } & Extract<Block, { kind: P }> }[K]} BlockOf
+ */
+
 /** @typedef {import('./kanban-references.js').Link} Link */
 
 /**
@@ -31,7 +42,7 @@ export function linkClass(link, children, found) {
 
 /**
  * How each kind of a part of a line is drawn.
- * @type {{ [K in Span['kind']]: <Node>(span: Span & { kind: K }, drawing: Drawing<Node>) => Node | string }}
+ * @type {{ [K in Span['kind']]: <Node>(span: SpanOf<K>, drawing: Drawing<Node>) => Node | string }}
  */
 const SPANS = {
   text: ({ text }) => text,
@@ -45,11 +56,11 @@ const SPANS = {
 /**
  * @template {Span['kind']} K
  * @template Node
- * @param {Span & { kind: K }} span
+ * @param {SpanOf<K>} span
  * @param {Drawing<Node>} drawing
  * @returns {Node | string}
  */
-const spanNode = (span, drawing) => SPANS[/** @type {K} */ (span.kind)](span, drawing);
+const spanNode = (span, drawing) => SPANS[span.kind](span, drawing);
 
 /**
  * @template Node
@@ -78,7 +89,7 @@ const box = (checked, { node }) => node('span', { class: `fmt__box${checked ? ' 
 
 /**
  * How each kind of block is drawn.
- * @type {{ [K in Block['kind']]: <Node>(block: Block & { kind: K }, drawing: Drawing<Node>) => Node }}
+ * @type {{ [K in Block['kind']]: <Node>(block: BlockOf<K>, drawing: Drawing<Node>) => Node }}
  */
 const BLOCKS = {
   paragraph: ({ spans }, drawing) => drawing.node('p', {}, inline(spans, drawing)),
@@ -99,11 +110,11 @@ const BLOCKS = {
 /**
  * @template {Block['kind']} K
  * @template Node
- * @param {Block & { kind: K }} block
+ * @param {BlockOf<K>} block
  * @param {Drawing<Node>} drawing
  * @returns {Node}
  */
-const blockNode = (block, drawing) => BLOCKS[/** @type {K} */ (block.kind)](block, drawing);
+const blockNode = (block, drawing) => BLOCKS[block.kind](block, drawing);
 
 /**
  * The nodes of a formatted text, in their order.

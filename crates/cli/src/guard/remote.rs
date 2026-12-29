@@ -230,7 +230,7 @@ const SHORT_CHARS: usize = 8;
 pub fn short_name(key: &yw_agent_host::SessionKey) -> String {
     let id = key.as_str();
     if begins_with_its_time(id) {
-        return id[id.len() - SHORT_CHARS..].to_owned();
+        return id.split_at(id.len() - SHORT_CHARS).1.to_owned();
     }
     let mut short: String = id
         .chars()

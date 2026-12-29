@@ -1,16 +1,23 @@
 //! The runs of the project on this machine, by what is written of each and by what the listener saw.
 
+use std::cmp::Reverse;
 use std::collections::BTreeSet;
 
 use yw_client::git_dirs::GitDirs;
+use yw_domain::run::agents::{AgentProgramName, AgentWord};
+use yw_domain::run::setup::ReportedModel;
 use yw_domain::run::tools::HeldByRun;
 use yw_run::RunKey;
+use yw_run_local::Stage;
 
-use super::super::super::journal::record::Record;
+use super::super::super::journal::record::{Policy, Record};
 use super::super::super::setup::{AtWork, OpenRuns};
 use super::super::super::work::is_reviewed;
 use super::super::decide::{Here, Standing};
 use super::super::runs::{Runs, standing, written};
+
+/// How many runs are read for the models that were reported in them: those written last.
+const MOST_READ: usize = 50;
 
 /// The runs of the project on this machine. They are read when they are looked for; what is said beside
 /// them is as it was when the listener last looked at the machine.
@@ -41,11 +48,23 @@ impl ProjectRuns {
         journals
             .filter(|journal| !self.over.contains(journal.key()))
             .filter_map(|journal| Some((journal.key().clone(), written(&journal)?)))
-            .filter(|(_, record)| {
-                let here = GitDirs::at(&record.checkout);
-                let is_here = here.is_some_and(|here| here.same_repository(dirs));
-                is_here && standing(Some(record)) != Standing::Over
-            })
+            .filter(|(_, record)| is_of(record, dirs) && standing(Some(record)) != Standing::Over)
+    }
+
+    /// The models that programs reported in the runs of the repository of `dirs`, the latest first. A run
+    /// that cannot be read is left out.
+    fn reported(&self, dirs: &GitDirs) -> Vec<ReportedModel> {
+        let journals = self.runs.all().into_iter();
+        let mut written_at: Vec<_> = journals
+            .filter_map(|journal| Some((journal.last_written()?, journal)))
+            .collect();
+        written_at.sort_by_key(|(at, _)| Reverse(*at));
+        written_at.truncate(MOST_READ);
+        let records = written_at
+            .iter()
+            .filter_map(|(_, journal)| written(journal));
+        let records = records.filter(|record| is_of(record, dirs));
+        records.flat_map(|record| reported_in(&record)).collect()
     }
 
     /// Whether a process is at `run` or on its way to it. One that began since the listener looked has
@@ -56,7 +75,10 @@ impl ProjectRuns {
 
     /// Those that a change of how runs work concerns.
     pub(super) fn at_work(&self, dirs: &GitDirs) -> AtWork {
-        let mut found = AtWork::default();
+        let mut found = AtWork {
+            reported: self.reported(dirs),
+            ..AtWork::default()
+        };
         for (run, record) in self.open(dirs) {
             let is_driven = self.is_driven(&run);
             if is_driven && !record.keeps_its_own {
@@ -98,6 +120,46 @@ impl ProjectRuns {
     }
 }
 
+/// Whether a run works for the repository of `dirs`.
+fn is_of(record: &Record, dirs: &GitDirs) -> bool {
+    let here = GitDirs::at(&record.checkout);
+    here.is_some_and(|here| here.same_repository(dirs))
+}
+
+/// The models that the programs of a run reported, the latest first; none where nothing written of it says
+/// which programs it works with.
+fn reported_in(record: &Record) -> Vec<ReportedModel> {
+    let Some(policy) = &record.policy else {
+        return Vec::new();
+    };
+    let stages = record.stages.iter().rev();
+    let models = stages.filter_map(|stage| {
+        let program = program_at(stage.stage, policy)?;
+        Some(ReportedModel {
+            program: AgentProgramName::parse(program).ok()?,
+            model: AgentWord::parse(stage.reported_model.as_deref()?).ok()?,
+        })
+    });
+    models.collect()
+}
+
+/// The program whose agent works at `stage`; `None` where none does.
+fn program_at(stage: Stage, policy: &Policy) -> Option<&str> {
+    match stage {
+        Stage::Implementing => Some(&policy.implementer),
+        Stage::Reviewing => Some(&policy.reviewer),
+        Stage::Workspace
+        | Stage::Preparing
+        | Stage::Checking
+        | Stage::Rechecking
+        | Stage::BeforePush
+        | Stage::Publishing
+        | Stage::Ci
+        | Stage::Rescuing
+        | Stage::Cleanup => None,
+    }
+}
+
 /// What the agents of a run began with; `None` where nothing written of it says that.
 fn held(record: &Record) -> Option<HeldByRun> {
     let policy = record.policy.as_ref()?;
@@ -105,45 +167,5 @@ fn held(record: &Record) -> Option<HeldByRun> {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::fs;
-    use std::path::PathBuf;
-
-    use yw_client::private_file::Principal;
-
-    use super::super::super::super::sample::record;
-    use super::*;
-
-    #[test]
-    fn a_run_that_began_since_the_machine_was_looked_at_counts_as_one_at_work() {
-        let dir = tempfile::tempdir().unwrap();
-        let checkout = dir.path().join("widgets");
-        fs::create_dir_all(checkout.join(".git")).unwrap();
-        let dirs = GitDirs::at(&checkout).unwrap();
-        let principal = Principal::from_env(&|_| None);
-        let runs = Runs::new(dir.path().join("runs"), principal, PathBuf::from("yw"));
-        // An older yw wrote it down, which marks nothing.
-        let mut written = record(Vec::new(), true);
-        written.checkout = checkout;
-        let run = written.progress.run.key().clone();
-        runs.journal(&run).write(&written).unwrap();
-        let led_by_an_older_yw = |known: BTreeSet<RunKey>| {
-            let project = ProjectRuns {
-                runs: runs.clone(),
-                over: BTreeSet::new(),
-                known,
-                driven: BTreeSet::new(),
-            };
-            let open = project.unfinished(&dirs);
-            [
-                project.at_work(&dirs).led_by_an_older_yw,
-                open.led_by_an_older_yw,
-                open.agents.led_by_an_older_yw,
-            ]
-        };
-        let new = BTreeSet::from([run]);
-        let in_every_way = [new.clone(), new.clone(), new.clone()];
-        assert_eq!(led_by_an_older_yw(BTreeSet::new()), in_every_way);
-        assert_eq!(led_by_an_older_yw(new), <[BTreeSet<_>; 3]>::default());
-    }
-}
+#[path = "project_runs_tests.rs"]
+mod tests;

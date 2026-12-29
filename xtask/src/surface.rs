@@ -1,0 +1,258 @@
+//! What people and programs outside this repository rely on, read out of the code.
+//!
+//! [`FILE`] lists the keys of the files a person writes, the routes of the API and the codes of its
+//! refusals. It is rendered from the declarations themselves, so a change to one of them is a change to
+//! that file, and nobody makes it without seeing that somebody else's program may stop working.
+
+mod keys;
+mod refusals;
+mod routes;
+mod source;
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use thiserror::Error;
+
+use keys::{Form, Words};
+use source::Source;
+
+/// The rendered file, relative to the repository's root.
+pub const FILE: &str = "docs/surface.txt";
+
+const HEADER: &str = "\
+What people and programs outside this repository rely on. It is rendered from the code by
+`cargo xtask surface` and is not edited by hand. A line that goes away, or a key that becomes required,
+breaks a file or a program somebody has.
+";
+
+/// Why the surface could not be read out of the code.
+#[derive(Debug, Error)]
+pub enum SurfaceError {
+    /// A file could not be read or written.
+    #[error("{}: {error}", path.display())]
+    File {
+        /// The file.
+        path: PathBuf,
+        /// What the system said.
+        #[source]
+        error: io::Error,
+    },
+    /// A file is not Rust.
+    #[error("{}: {error}", path.display())]
+    NotRust {
+        /// The file.
+        path: PathBuf,
+        /// What the parser said.
+        #[source]
+        error: syn::Error,
+    },
+    /// The code has no such declaration where it is looked for.
+    #[error(
+        "there is no {0} where the surface is read from; say in xtask/src/surface.rs where it is"
+    )]
+    Missing(String),
+    /// Two declarations have the name.
+    #[error("there are two declarations of {0} where the surface is read from")]
+    Twice(String),
+    /// A declaration is written in a way that is not read here.
+    #[error(
+        "{0} is written in a way that cargo xtask surface does not read; teach it in xtask/src/surface/"
+    )]
+    Unread(String),
+}
+
+/// One line that the code and the file do not both have.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Error)]
+pub enum Change {
+    /// The code no longer has it.
+    #[error("gone from {part}: {line}")]
+    Gone {
+        /// The part of the surface.
+        part: String,
+        /// The line.
+        line: String,
+    },
+    /// The file does not have it.
+    #[error("new in {part}: {line}")]
+    New {
+        /// The part of the surface.
+        part: String,
+        /// The line.
+        line: String,
+    },
+}
+
+/// One part of the surface: its title and its lines.
+struct Part {
+    title: &'static str,
+    lines: BTreeSet<String>,
+}
+
+/// Renders the surface into [`FILE`] and answers what changed in it.
+///
+/// # Errors
+/// [`SurfaceError`] when the code cannot be read or the file cannot be written.
+pub fn write(root: &Path) -> Result<Vec<Change>, SurfaceError> {
+    let (found, rendered) = compare(root)?;
+    let path = root.join(FILE);
+    fs::write(&path, rendered).map_err(|error| SurfaceError::File { path, error })?;
+    Ok(found)
+}
+
+/// How the code and [`FILE`] differ.
+///
+/// # Errors
+/// [`SurfaceError`] when the code or the file cannot be read.
+pub fn changes(root: &Path) -> Result<Vec<Change>, SurfaceError> {
+    Ok(compare(root)?.0)
+}
+
+fn compare(root: &Path) -> Result<(Vec<Change>, String), SurfaceError> {
+    let rendered = render(&read(root)?);
+    let path = root.join(FILE);
+    let held = match fs::read_to_string(&path) {
+        Ok(held) => held,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(SurfaceError::File { path, error }),
+    };
+    Ok((between(&held, &rendered), rendered))
+}
+
+fn read(root: &Path) -> Result<Vec<Part>, SurfaceError> {
+    let settings = Source::read(
+        root,
+        &[
+            "crates/run-local/src/settings.rs",
+            "crates/run-local/src/settings",
+        ],
+    )?;
+    let pipelines = Source::read(
+        root,
+        &[
+            "crates/run-local/src/pipelines.rs",
+            "crates/run/src/pipeline.rs",
+        ],
+    )?;
+    let refused = Source::read(
+        root,
+        &["crates/app/src", "crates/domain/src", "crates/search/src"],
+    )?;
+    let server = Source::read(root, &["crates/server/src"])?;
+
+    let mut pipeline = keys::keys(
+        &pipelines,
+        &[
+            Form::new("", "Described"),
+            Form::new("steps[].", "StepFields"),
+        ],
+        &Words::from([("steps[].does", pipelines.texts_of("Does"))]),
+    )?;
+    let contract = pipelines.number_of("Pipeline", "CONTRACT")?;
+    pipeline.insert(format!("contract = {contract} (required)"));
+
+    let mut codes = refusals::codes(&refused, &["AppError", "SearchError"])?;
+    codes.extend(refusals::codes_of_answers(&server)?);
+    Ok(vec![
+        Part {
+            title: "run.toml",
+            lines: keys::keys(
+                &settings,
+                &[
+                    Form::new("", "File"),
+                    Form::new("run.pipelines[].", "LabelledPipeline"),
+                ],
+                &Words::new(),
+            )?,
+        },
+        Part {
+            title: "the file of a pipeline",
+            lines: pipeline,
+        },
+        Part {
+            title: "the routes of the API",
+            lines: routes::routes(&server)?,
+        },
+        Part {
+            title: "the codes of refusals",
+            lines: codes,
+        },
+    ])
+}
+
+fn render(parts: &[Part]) -> String {
+    let mut text = HEADER.to_owned();
+    for part in parts {
+        text.push_str(&format!("\n[{}]\n", part.title));
+        for line in &part.lines {
+            text.push_str(line);
+            text.push('\n');
+        }
+    }
+    text
+}
+
+/// The lines that only one of the two texts has, each with the part it is in.
+fn between(held: &str, rendered: &str) -> Vec<Change> {
+    let (held, rendered) = (lines(held), lines(rendered));
+    let gone = held.difference(&rendered).cloned();
+    let new = rendered.difference(&held).cloned();
+    gone.map(|(part, line)| Change::Gone { part, line })
+        .chain(new.map(|(part, line)| Change::New { part, line }))
+        .collect()
+}
+
+/// The lines of a rendered text, each with the part it is in. What stands before the first part is of
+/// none.
+fn lines(text: &str) -> BTreeSet<(String, String)> {
+    let mut part = "the introduction".to_owned();
+    let mut lines = BTreeSet::new();
+    for line in text.lines().filter(|line| !line.is_empty()) {
+        match line
+            .strip_prefix('[')
+            .and_then(|rest| rest.strip_suffix(']'))
+        {
+            Some(title) => part = title.to_owned(),
+            None => {
+                lines.insert((part.clone(), line.to_owned()));
+            }
+        }
+    }
+    lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_that_went_and_one_that_came_are_each_named_with_their_part() {
+        let part = |title, lines: &[&str]| Part {
+            title,
+            lines: lines.iter().map(|line| (*line).to_owned()).collect(),
+        };
+        let held = render(&[
+            part("files", &["name", "size"]),
+            part("codes", &["name", "held"]),
+        ]);
+        let now = render(&[
+            part("files", &["name", "size (required)"]),
+            part("codes", &["held"]),
+        ]);
+        let told: Vec<String> = between(&held, &now)
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        assert_eq!(
+            told,
+            [
+                "gone from codes: name",
+                "gone from files: size",
+                "new in files: size (required)",
+            ]
+        );
+        assert_eq!(between(&held, &held), []);
+    }
+}

@@ -87,6 +87,36 @@ export function roomOfWords({ standing, ended }, { taken }, claim) {
  */
 export const isKeptFromOldYw = (room, { picturesNotTaken }) => picturesNotTaken && room !== 'taken' && !isTooLate(room);
 
+/** Things in one sentence, the last of them after `word`. @param {readonly string[]} parts @param {'or' | 'and'} word */
+const listed = (parts, word) => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} ${word} ${parts.at(-1)}`);
+
+/**
+ * What to do about words that wait for a newer yw. A process keeps the yw it began with, also after an
+ * update, and to stop a run that has no pull request yet ends it: a run at work hears the words once it did
+ * its part and goes on in a new process. Words that were changed keep what else was asked for with them, so
+ * a way without the update is to say them anew. A yw that waits for an answer in a terminal and is ended
+ * leaves nobody there to go on with it, until another waits.
+ * @param {Pick<WaitingWords, 'pictures' | 'wish'>} words
+ * @param {RoomOfWords} room
+ * @param {{ key: string, isDriven: boolean }} run its key, and whether a process is at it
+ * @returns {string}
+ */
+export function oldYwText({ pictures, wish: { newSession, agents } }, room, { key, isDriven }) {
+  const lacks = [
+    ...(pictures.length > 0 ? [{ does: 'take pictures', part: 'the picture' }] : []),
+    ...(newSession ? [{ does: 'start a new session', part: 'the new session' }] : []),
+    ...(agents === null ? [] : [{ does: 'have another agent go on', part: 'the other agent' }]),
+  ];
+  const why = `The yw that runs this is too old to ${listed(lacks.map(({ does }) => does), 'or')}, so the agent has not heard this.`;
+  const anew = `say it again without ${listed(lacks.map(({ part }) => part), 'and')}`;
+  if (room === 'held') {
+    return `${why} It waits for your answer first. Update yw there before you answer, and it hears this after the answer. If yw waits for the answer in a terminal, end that yw with Ctrl-C before the update, and start yw run watch ${key} there after it. You can also take this back.`;
+  }
+  return isDriven
+    ? `${why} The run stays on that yw until this piece of its work is over. Update yw there. Once the pull request waits for you, have it go on, and the agent hears this. You can also take this back and ${anew}.`
+    : `${why} Update it there, or take this back and ${anew}.`;
+}
+
 /**
  * The names of the pictures that stand in a form, as the server knows them: those of the words it changes
  * that were left in it, and those chosen in it, `null` for one the server does not have yet.

@@ -138,7 +138,7 @@ impl<'a> Written<'a> {
     /// As much of the text as there is room for, in a fence, and a note where that is not all of it;
     /// `None` when there is room for none.
     fn block(&self) -> Option<String> {
-        let kept = &self.text[..self.kept];
+        let (kept, _) = self.text.split_at(self.kept);
         if kept.is_empty() {
             return None;
         }

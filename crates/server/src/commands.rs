@@ -153,7 +153,11 @@ async fn serve_until_stopped(config: Config, notices: &Notices) -> Result<(), Fa
             ServeError::Channel(_) | ServeError::TokenKey(_) | ServeError::GitHub(_) => {
                 Failed::Config(error.to_string())
             }
-            _ => {
+            ServeError::Held(_)
+            | ServeError::Lock(_)
+            | ServeError::Database(_)
+            | ServeError::Bind(_)
+            | ServeError::Serve(_) => {
                 tracing::error!(error = ?error, "the server stopped");
                 Failed::Refused(error.to_string())
             }
@@ -193,20 +197,23 @@ async fn migrate(database: &Path) -> Result<(), Failed> {
 /// import is looked at, so one that cannot be used is refused before the database is opened or
 /// made; no other command reads a key.
 async fn admin(command: AdminCommand, config: &Config) -> Result<(), Failed> {
-    let keys = match &command {
-        AdminCommand::Project(ProjectCommand::Import(args)) => {
-            let keys = ImportKeys::load(config.token_key.as_deref(), args)?;
-            project::refuse_no_export(&args.file)?;
-            keys
-        }
-        _ => ImportKeys::default(),
+    let keys = if let AdminCommand::Project(ProjectCommand::Import(args)) = &command {
+        let keys = ImportKeys::load(config.token_key.as_deref(), args)?;
+        project::refuse_no_export(&args.file)?;
+        keys
+    } else {
+        ImportKeys::default()
     };
     let store = match &command {
         AdminCommand::Init(_) => open(&config.database).await?,
         AdminCommand::Project(ProjectCommand::Import(_)) => {
             open_for_import(&config.database).await?
         }
-        _ => open_existing(&config.database).await?,
+        AdminCommand::Member(_)
+        | AdminCommand::Token(_)
+        | AdminCommand::Thread(_)
+        | AdminCommand::Project(_)
+        | AdminCommand::Snapshot => open_existing(&config.database).await?,
     };
     let done = admin_on(command, config, keys, &store).await;
     store.close().await;

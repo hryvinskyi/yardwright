@@ -16,7 +16,7 @@ impl<'a> Place<'a> {
         match item {
             Item::Table(table) => Some(Self::Table(table)),
             Item::Value(Value::InlineTable(table)) => Some(Self::Inline(table)),
-            _ => None,
+            Item::None | Item::Value(_) | Item::ArrayOfTables(_) => None,
         }
     }
 

@@ -52,6 +52,8 @@
 //! Claude Code to decide exactly as it would without yw. Claude Code reads exit status `2` as a
 //! block, so no reply uses it.
 
+#![cfg_attr(not(test), deny(clippy::string_slice, clippy::wildcard_enum_match_arm))]
+
 pub mod channel;
 mod closing;
 mod event;

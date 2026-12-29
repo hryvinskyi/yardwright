@@ -106,15 +106,17 @@ pub fn token_from_gh(runner: &impl CommandRunner) -> Result<TrackerSecret, Failu
     };
     let ran = runner
         .run("gh", &["auth", "token"])
-        .map_err(|error| match error.kind() {
-            io::ErrorKind::NotFound => Failure::config(
-                "gh_missing",
-                "gh is not installed here; install it, or run yw tracker token set < <file holding the token>.",
-            ),
-            _ => Failure::config(
+        .map_err(|error| {
+            if error.kind() == io::ErrorKind::NotFound {
+                return Failure::config(
+                    "gh_missing",
+                    "gh is not installed here; install it, or run yw tracker token set < <file holding the token>.",
+                );
+            }
+            Failure::config(
                 "gh_failed",
                 "gh could not be run; run yw tracker token set < <file holding the token> instead.",
-            ),
+            )
         })?;
     if !ran.success {
         return Err(not_signed_in());

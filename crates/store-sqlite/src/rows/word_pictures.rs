@@ -105,7 +105,7 @@ impl WordPictureRows for SqliteTx {
         key: &SendingKey,
     ) -> StoreResult<Option<KeptWordPicture>> {
         let statement = sqlx::query(
-            "SELECT key, name, kind, size, words FROM run_word_pictures \
+            "SELECT key, name, kind, size, words, at FROM run_word_pictures \
              WHERE project_id = ?1 AND run = ?2 AND key = ?3",
         )
         .bind(int(project.get())?)
@@ -113,9 +113,11 @@ impl WordPictureRows for SqliteTx {
         .bind(key.as_str());
         let row = self.optional(statement).await?;
         row.map(|row| {
+            let f = Fields::of(&row, PICTURES);
             Ok(KeptWordPicture {
                 picture: picture(&row)?,
-                words: Fields::of(&row, PICTURES).opt_parse("words", SendingKey::parse)?,
+                words: f.opt_parse("words", SendingKey::parse)?,
+                added_at: f.time("at")?,
             })
         })
         .transpose()

@@ -60,9 +60,10 @@ export const UNKNOWN_PROGRAM = '?';
  */
 
 /**
- * A program that can be chosen, with how much it can be told to reason. `isExplicit`: a run works in it
- * only where it is named; else the machine can choose it as well.
- * @typedef {{ id: string, name: string, efforts: readonly string[], isExplicit: boolean }} Program
+ * A program that can be chosen, with how much it can be told to reason and the models that the machine knows
+ * for it, which are not all it can work with. `isExplicit`: a run works in it only where it is named; else the
+ * machine can choose it as well.
+ * @typedef {{ id: string, name: string, efforts: readonly string[], models: readonly string[], isExplicit: boolean }} Program
  */
 
 /**
@@ -171,6 +172,7 @@ const program = (value, path) => {
     id: text(raw.id, `${path}.id`),
     name: text(raw.name, `${path}.name`),
     efforts: list(text)(raw.efforts, `${path}.efforts`),
+    models: nullable(list(text))(raw.models, `${path}.models`) ?? [],
     isExplicit: flag(raw.is_explicit, `${path}.is_explicit`),
   };
 };

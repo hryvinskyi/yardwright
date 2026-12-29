@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  asksNothing, begunAgent, branchOf, effortsOf, formOf, inProgram, isNewToOlder, leftWithout, limitOf, placeOf, placesOf, stopOf, typedWith, wantedOf, withBranch, withCopyOf,
+  asksNothing, begunAgent, branchOf, effortsOf, formOf, inProgram, isNewToOlder, leftWithout, limitOf, modelsOf, placeOf, placesOf, stopOf, typedWith, wantedOf, withBranch, withCopyOf,
   withNewProfile, withProfile, withoutProfile,
 } from '../src/machine-setup-form.js';
 import { movedTo } from '../src/machine-setup-moved.js';
@@ -400,6 +400,19 @@ test('an agent is offered the reasoning of its program, and of every one the mac
   assert.deepEqual(effortsOf(programs, 'delta'), ['low']);
   assert.deepEqual(effortsOf(programs, ''), ['low', 'high']);
   assert.deepEqual(effortsOf(programs, '?'), ['low', 'high']);
+});
+
+test('an agent is offered the models of its program, and those that every one the machine can choose has where none is named', () => {
+  const [alpha, beta, delta] = standing().programs;
+  assert.ok(alpha !== undefined && beta !== undefined && delta !== undefined);
+  const programs = [
+    { ...alpha, models: ['example-model', 'example-quick', 'example-large'] },
+    { ...beta, models: ['example-large', 'example-other', 'example-model'] },
+    { ...delta, models: ['example-apart'] },
+  ];
+  assert.deepEqual(modelsOf(programs, 'beta'), ['example-large', 'example-other', 'example-model']);
+  assert.deepEqual(modelsOf(programs, '', 'delta'), ['example-apart']);
+  assert.deepEqual(modelsOf(programs, ''), ['example-model', 'example-large']);
 });
 
 test('an agent put to another program keeps no model, and its reasoning only where the other can be told it', () => {

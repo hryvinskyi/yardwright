@@ -113,9 +113,10 @@ pub(super) async fn follow(
     checkpoint(journal, record)?;
     let answer = answer(journal, record, watch, &target, &pull).await?;
     let ended = matches!(answer, Answer::Ended);
-    let told = match &answer {
-        Answer::Told(said) => Some(said.key.clone()),
-        _ => None,
+    let told = if let Answer::Told(said) = &answer {
+        Some(said.key.clone())
+    } else {
+        None
     };
     let (outcome, step, result) = match answer {
         Answer::Judged(checks) if checks.passed() => (

@@ -302,6 +302,10 @@ pub(super) fn dirs_named(command: &str) -> Vec<String> {
 /// The directories named by git's options before its subcommand.
 fn git_dirs<'w>(mut words: impl Iterator<Item = &'w str>, dirs: &mut Vec<String>) {
     while let Some(word) = words.next() {
+        if let Some(dir) = word.strip_prefix("--work-tree=") {
+            dirs.push(dir.to_owned());
+            continue;
+        }
         match word {
             "-C" | "--work-tree" => {
                 if let Some(dir) = words.next() {
@@ -310,9 +314,6 @@ fn git_dirs<'w>(mut words: impl Iterator<Item = &'w str>, dirs: &mut Vec<String>
             }
             "-c" | "--git-dir" | "--namespace" | "--config-env" => {
                 words.next();
-            }
-            option if option.starts_with("--work-tree=") => {
-                dirs.push(option["--work-tree=".len()..].to_owned());
             }
             option if option.starts_with('-') => {}
             _ => return,

@@ -530,12 +530,12 @@ fn parse_columns(document: &ColumnsDocument) -> Result<Columns, TrackerSettingsE
     let column = |key: &'static str, text: &Option<String>| {
         text.as_deref()
             .map(|text| {
-                ColumnName::parse(text).map_err(|error| match error {
-                    TrackerValueError::DoneColumn => TrackerSettingsError::DoneColumn { key },
-                    _ => TrackerSettingsError::Column {
-                        key,
-                        text: text.to_owned(),
-                    },
+                ColumnName::parse(text).map_err(|error| {
+                    if error == TrackerValueError::DoneColumn {
+                        return TrackerSettingsError::DoneColumn { key };
+                    }
+                    let text = text.to_owned();
+                    TrackerSettingsError::Column { key, text }
                 })
             })
             .transpose()

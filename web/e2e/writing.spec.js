@@ -183,7 +183,7 @@ test('marks that do not fit change nothing and say by how much, and marks of a t
 
 test('a description is looked at as it is shown once it is saved, and the text comes back as it was left', async ({ page, yw }) => {
   const { queued } = await seedWidgets(yw);
-  const text = ['', '## Rows', 'They are **exact**, see [docs](https://example.com/a).', '', '- one', '  - and its lines', '', '```', 'round(total);', '```', ''].join('\n');
+  const text = ['', '## Rows', 'They are **exact**, see [docs](https://example.com/a).', 'Rates: https://example.com/a*b*c.', '', '- one', '  - and its lines', '', '```', 'round(total);', '```', ''].join('\n');
   await openItem(page, yw, queued);
   const sheet = windowOf(page, 'widgets#3');
   const form = await editForm(sheet);
@@ -202,6 +202,7 @@ test('a description is looked at as it is shown once it is saved, and the text c
   const looked = form.getByRole('group', { name: 'Preview' });
   await expect(looked.locator('strong')).toHaveText('exact');
   await expect(looked.getByRole('link', { name: 'docs' })).toHaveAttribute('target', '_blank');
+  await expect(looked.getByRole('link', { name: 'https://example.com/a*b*c', exact: true })).toHaveAttribute('href', 'https://example.com/a*b*c');
   expect(await looked.boundingBox(), 'nothing moves').toEqual(size);
   await expect(field).toBeHidden();
   await expect(mark(form, 'Bold')).toBeDisabled();

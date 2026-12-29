@@ -23,6 +23,7 @@ import { mountInspector } from './inspector.js';
 import { mountKeyLabels } from './key-labels.js';
 import { localizeTimes, rememberZone } from './local-times.js';
 import { pageLook } from './look.js';
+import { namedFiles } from './named-files.js';
 import { newsReadNotice } from './news-read-notice.js';
 import { mountNewsReading } from './news-reading.js';
 import { createOffers } from './offers.js';
@@ -30,7 +31,6 @@ import { mountOwnWords } from './own-words.js';
 import { pageCommands } from './page-commands.js';
 import { mountPageKeys } from './page-keys.js';
 import { pageNotices } from './page-notices.js';
-import { PAGE_TIMER } from './page-timer.js';
 import { mountPalette } from './palette.js';
 import { commandKeyOf } from './platform.js';
 import { questionNotifications } from './question-notifications.js';
@@ -47,12 +47,12 @@ import { mountSignOut } from './sign-out.js';
 import { catchingUp } from './stream-catch-up.js';
 import { mountTextOffer } from './text-offer.js';
 import { mount as mountThread } from './thread-view.js';
-import { isLocalPath } from './view-config.js';
+import { isLocalPath, required } from './view-config.js';
 
 /**
  * Fetching the regions of a page of this service, telling an answer that lands on the sign-in page
  * at `loginPath`, or that was drawn for another than `member`, as an ended session.
- * @param {{ loginPath: string | undefined, member: string | undefined }} shown
+ * @param {{ loginPath: string | undefined, member: string }} shown
  * @returns {import('./region-answer.js').FetchRegions}
  */
 const regionsOfPages = (shown) => (url, names, options = {}) => fetchRegions(url, names, { ...options, ...shown });
@@ -129,51 +129,6 @@ async function readTexts(app) {
 }
 
 /**
- * The files the person's machines name. What asks for them is loaded once somebody calls one.
- * @param {HTMLElement} app
- * @param {() => void} onSignedOut
- * @param {() => void} onChange
- * @returns {import('./text-offer.js').FilesDesk}
- */
-function namedFiles(app, onSignedOut, onChange) {
-  /** @type {import('./machine-files.js').MachineFiles | null} */
-  let desk = null;
-  let isLoading = false;
-  const load = async () => {
-    isLoading = true;
-    try {
-      const [{ machineFiles }, { kanbanGateway }] = await Promise.all([import('./machine-files.js'), import('./kanban-gateway.js')]);
-      const { control, send, files } = kanbanGateway(doorOf(app.dataset));
-      desk = machineFiles({
-        control,
-        send,
-        files,
-        timer: PAGE_TIMER,
-        now: () => clock.now().getTime(),
-        hidden: () => app.ownerDocument.hidden,
-        onChange,
-        onSignedOut,
-      });
-      onChange();
-    } catch (error) {
-      console.error('yw: the files of the machines could not be looked up', error);
-    } finally {
-      isLoading = false;
-    }
-  };
-  return {
-    seek(whose, typed, isNew) {
-      if (desk !== null) {
-        desk.seek(whose, typed, isNew);
-      } else if (isNew && !isLoading) {
-        load();
-      }
-    },
-    offered: (whose, typed) => desk?.offered(whose, typed) ?? null,
-  };
-}
-
-/**
  * Wires the live behaviour of a page drawn in the frame.
  * @param {HTMLElement} app the `.app` element
  * @param {import('./look.js').PageLook} look
@@ -182,7 +137,7 @@ function namedFiles(app, onSignedOut, onChange) {
 function startScreen(app, look) {
   const doc = app.ownerDocument;
   const login = loginPathOf(app.dataset.loginUrl);
-  const pages = regionsOfPages({ loginPath: login, member: app.dataset.member });
+  const pages = regionsOfPages({ loginPath: login, member: required(app.dataset, 'member') });
   const signedOut = pageNotices(doc).showEnded;
   const address = pageAddress(app, window.location);
   if (login !== undefined) {
@@ -300,7 +255,7 @@ function startScreen(app, look) {
   mountTextOffer(
     doc,
     savedTexts({ read: () => readTexts(app), now: () => clock.now().getTime(), onSignedOut: signedOut }),
-    (onChange) => namedFiles(app, signedOut, onChange),
+    (onChange) => namedFiles(app, { clock, onChange, onSignedOut: signedOut }),
   );
 }
 

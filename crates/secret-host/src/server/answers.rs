@@ -23,13 +23,14 @@ pub(super) fn failed(code: ErrorCode, message: &str) -> Answer {
 
 /// What the one who asked is told of `error`: its own sentence, and nothing of what caused it.
 pub(super) fn problem(error: &SecretError) -> Problem {
-    let message = match error {
-        SecretError::Journal(error) => too_large(error).unwrap_or_else(|| error.to_string()),
-        error => error.to_string(),
+    let of_the_journal = if let SecretError::Journal(error) = error {
+        too_large(error)
+    } else {
+        None
     };
     Problem {
         code: code(error),
-        message,
+        message: of_the_journal.unwrap_or_else(|| error.to_string()),
     }
 }
 
@@ -69,16 +70,17 @@ fn code(error: &SecretError) -> ErrorCode {
 /// The one failure the person has to do something about that only its path tells: nothing runs until
 /// the file is gone.
 fn too_large(error: &JournalUnavailable) -> Option<String> {
-    match error.0.downcast_ref::<HostError>()? {
-        HostError::Refused {
-            path,
-            fault: Fault::TooMuch,
-        } => Some(format!(
-            "the journal has grown too large, and nothing runs until you move it away: {}",
-            shown(&path.to_string_lossy())
-        )),
-        _ => None,
-    }
+    let HostError::Refused {
+        path,
+        fault: Fault::TooMuch,
+    } = error.0.downcast_ref::<HostError>()?
+    else {
+        return None;
+    };
+    Some(format!(
+        "the journal has grown too large, and nothing runs until you move it away: {}",
+        shown(&path.to_string_lossy())
+    ))
 }
 
 /// Whether `error` is of the host process itself, and not an answer of the person or a mistake in the

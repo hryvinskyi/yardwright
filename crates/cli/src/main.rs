@@ -17,6 +17,8 @@
 //! that needs it later in the run; once the program has added itself under its own name, that file
 //! is the one added.
 
+#![cfg_attr(not(test), deny(clippy::string_slice, clippy::wildcard_enum_match_arm))]
+
 mod cli;
 mod commands;
 mod context;
@@ -109,6 +111,10 @@ fn main() -> ExitCode {
         Invocation::Code(command) => {
             old_names.to_person(printer);
             return finish(commands::code::run(command, &env, printer), printer);
+        }
+        Invocation::Ratchet(args) => {
+            old_names.to_person(printer);
+            return finish(commands::ratchet::ratchet(&args, printer), printer);
         }
         Invocation::Hook(hook) => {
             old_names.to_log();

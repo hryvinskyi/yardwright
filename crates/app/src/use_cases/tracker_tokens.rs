@@ -230,7 +230,10 @@ impl SetTrackerToken {
             .await
             .map_err(|error| match error {
                 StoreError::Duplicate => TrackerTokenRefused::LoginTaken { login }.into(),
-                other => AppError::Store(other),
+                other
+                @ (StoreError::Corrupt { .. } | StoreError::Busy | StoreError::Backend(_)) => {
+                    AppError::Store(other)
+                }
             })?;
         outbox::requeue_waiting(&mut *work, actor.project, actor.member, stored.set_at).await?;
         work.commit_quietly().await?;
@@ -437,9 +440,10 @@ const fn refused_sentence(reason: RefusedReason) -> &'static str {
 
 /// A failure while marking or telling, as the credentials port reports it.
 fn credentials_error(error: AppError) -> CredentialsError {
-    match error {
-        AppError::Store(error) => CredentialsError::Store(error),
-        other => CredentialsError::Telling(Box::new(other)),
+    if let AppError::Store(error) = error {
+        CredentialsError::Store(error)
+    } else {
+        CredentialsError::Telling(Box::new(error))
     }
 }
 

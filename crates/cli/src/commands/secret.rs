@@ -366,7 +366,27 @@ fn failed(problem: &Problem) -> Failure {
     let message = text::problem(problem);
     match problem.code {
         ErrorCode::OtherProtocol => Failure::unreachable(code, message),
-        _ => Failure::refused(code, message),
+        ErrorCode::Refused
+        | ErrorCode::TimedOut
+        | ErrorCode::Withdrawn
+        | ErrorCode::PersonUnavailable
+        | ErrorCode::Busy
+        | ErrorCode::UnknownSecret
+        | ErrorCode::UnknownRule
+        | ErrorCode::UnknownOutput
+        | ErrorCode::UnreadableOutput
+        | ErrorCode::CannotBind
+        | ErrorCode::Changed
+        | ErrorCode::NotStarted
+        | ErrorCode::VaultLost
+        | ErrorCode::VaultLocked
+        | ErrorCode::VaultRefused
+        | ErrorCode::VaultDamaged
+        | ErrorCode::VaultUnavailable
+        | ErrorCode::JournalUnavailable
+        | ErrorCode::Malformed
+        | ErrorCode::TooLong
+        | ErrorCode::Internal => Failure::refused(code, message),
     }
 }
 

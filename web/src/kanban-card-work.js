@@ -13,6 +13,7 @@ import {
 import { ownRun } from './kanban-whose.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
+/** @typedef {import('./kanban-cards.js').Reason} Reason */
 
 /**
  * The holds of a card a person may lift: all but the question of a run at work on it.
@@ -199,9 +200,13 @@ export const OVER = { state: 'stopped', heldUp: false, round: 1, checks: null, p
 export const claimPage = (card) => ({ href: `/ui/claims/${card.id}`, outside: false });
 
 /**
+ * @template {Reason['kind']} K
+ * @typedef {{ [P in K]: { kind: P } & Extract<Reason, { kind: P }> }[K]} ReasonOf
+ */
+
+/**
  * What each kind of reason says, after the words "It".
- * @type {{ [K in import('./kanban-cards.js').Reason['kind']]:
- *   (reason: Extract<import('./kanban-cards.js').Reason, { kind: K }>) => string }}
+ * @type {{ [K in Reason['kind']]: (reason: ReasonOf<K>) => string }}
  */
 const SAYS = {
   hold: ({ hold, question }) => {
@@ -220,15 +225,11 @@ const SAYS = {
 
 /**
  * What a reason says, after the word "It".
- * @template {import('./kanban-cards.js').Reason['kind']} K
- * @param {Extract<import('./kanban-cards.js').Reason, { kind: K }>} reason
+ * @template {Reason['kind']} K
+ * @param {ReasonOf<K>} reason
  * @returns {string}
  */
-export const reasonText = (reason) => {
-  /** @type {(reason: Extract<import('./kanban-cards.js').Reason, { kind: K }>) => string} */
-  const says = SAYS[/** @type {K} */ (reason.kind)];
-  return says(reason);
-};
+export const reasonText = (reason) => SAYS[reason.kind](reason);
 
 /**
  * Whether an item nobody holds can be claimed: it is ready, or it only waits for areas that a claim

@@ -37,8 +37,9 @@ members `alice` and `bob`.
   and without the change of a parent in the others.
 - **Retries.** The `yw` command line, run by a person, gives each sending of a request 5 seconds to connect and 20
   seconds in all, so a request sent once more may take up to 40 seconds. Two kinds of request are sent once more. A read
-  (`GET`) is, when its connection timed out opening or was reset. The changes in the list below are, only when the
-  connection timed out opening, so that nothing reached the server:
+  (`GET`) is, when its connection timed out opening or was reset, or when the answer is `503 store_busy`. The changes in
+  the list below are, only when the first sending changed nothing: the connection timed out opening, or the answer is
+  `503 store_busy`:
   - registering a session, applying the settings, and revoking a token;
   - acknowledging a message, following an item or ending that, and marking news as read;
   - creating an item named by a reference, narrowing a claim, moving an item's stage, recording what a check came to,
@@ -48,7 +49,7 @@ members `alice` and `bob`.
   - filing a comment or a label for the tracker, removing your tracker token or a notification channel, removing a file,
     and saying which lent worktrees are in use.
 
-  A file may take 130 seconds, and is sent once more in both cases: its `key` has the server answer with the file the
+  A file may take 130 seconds, and is sent once more in all three cases: its `key` has the server answer with the file the
   first sending stored. So is a note with files, which `yw note --attach` sends with a `key`. For these two, `existing`
   says that a sending before this one made it, which may be the first one of the same command. A picture for the words to
   a run is sent in the same way: its `key` stands in the address, and `200` in place of `201` says that it was there.
@@ -136,7 +137,7 @@ cause of an internal failure and answers `internal`.
 | `426` | `client_too_old` (details: `min_client`) |
 | `429` | `too_many_attempts` (details: `retry_after`), `importance_limited` (`limit`, `frees_at`), `code_too_soon` (`retry_at`) |
 | `500` | `internal`, `stage_mismatch` (an item whose stage and status disagree in the store) |
-| `503` | `timeout`, `too_many_streams`, `too_many_uploads`, `too_many_downloads`, `tracker_unavailable` (`until` while the caller's token is paused) |
+| `503` | `store_busy` (another change held the database for 5 seconds, and the change asked for was not made: send it again), `timeout`, `too_many_streams`, `too_many_uploads`, `too_many_downloads`, `tracker_unavailable` (`until` while the caller's token is paused) |
 
 ## Routes
 
@@ -1726,7 +1727,8 @@ words: send it again under a new key.
 | `503 too_many_uploads` | No turn came within 10 seconds. The turns are shared with the files of items. |
 
 `GET` at the same address, without `name`, answers what the picture holds, under the headers of a
-[file](#files-of-an-item), and is `too_many_downloads` when no turn came. `DELETE` takes back a picture that no words
+[file](#files-of-an-item), and is `too_many_downloads` when no turn came. Another picture sent under the key of one that
+is gone has another `ETag`. `DELETE` takes back a picture that no words
 name and answers `{ "removed": true }`, or `false` when there is none or words name it.
 
 All eight are `not_found` for another member's run, an admin's request included.
@@ -1849,6 +1851,8 @@ The answer to `files` has this shape:
 ```
 
 `names` are paths in the repository, the ones to offer first at the beginning: 5,000 at most, and 256 KiB together.
+Leave out a file whose name has a control character, a line separator, a mark that turns the text round or any other
+character that is not seen, emoji with U+FE0F or U+200D included: a list with such a name is refused.
 `whole` is `false` when there are more than these. No name with `whole` `true` says that nothing fits, and no name with
 `whole` `false` that the machine could not make the list.
 
@@ -3813,7 +3817,7 @@ with the same browser since, it is answered `401`, and the page says that its se
 | `GET /ui/api/runs` | The managed runs, those that are over too. `whose` is `mine` (when it is left out) or `all`. `show` is `waits` (for a person: for an answer, for a decision on the pull request, or held up), `works`, `over` or `archived` (the viewer's own that they put away, also with `whose=all`); left out, it shows every run but those. `sort` is `changed` (the last report first, when it is left out), `started` (the last one first) or `name`; the runs the viewer pinned come first in each. `q` is 1 to 200 characters that the run's name or key, or the title, the reference or the `#` and id of an item it works on has, in capitals or not. `limit` is 1 to 500, 50 when it is left out. `runs`: each with its key (`run`), `holder`, whether it is the viewer's (`mine`), its `name` (or `null`), `state`, `held_up`, `round`, `checks` and `pipeline` as on a card, the first `item` it works on (`id`, `ticket`, `title`) and how many `more_items`, `started_at`, `reported_at` and, for a run of the viewer, `marks`: `pinned`, `archived`, `new` (it began to wait for them, or was over, after they last looked) and `turned`, the number of the report since which that is so; `null` for another member's. `more` says whether there are others, `new` how many of the viewer's own runs are new, whatever was asked for, and `writable` is `false` in a project that moved. A value that breaks its rule is `invalid_request`. |
 | `PATCH /ui/api/runs/{run}` | Changes what the viewer keeps of a run of theirs; what the body leaves out stays: `name` (one line of 1 to 80 characters, which every member reads), `note` (up to 4,000 characters, which only the viewer reads), `session_names` (names of sessions of the run by their numbers, `{ "2": "Another try" }`, each one line of 1 to 80 characters, which only the viewer reads), `pinned` and `archived`. An empty `name` or `note` takes it away, and so does an empty name of a session. Sessions that `session_names` leaves out keep their names. Answers `{}`. A run that is in the archive and goes on is out of it by itself. Refusals: `run_not_over` for `archived` on a run that is not over, `run_session_unknown` for the name of a session that the run does not have, `not_found` for another member's run, `invalid_request`. A refused change changes nothing. |
 | `PUT /ui/api/runs/{run}/seen` | Says that the viewer saw their run: `{ "turned": 7 }`, the number from its `marks`. A run that turned to them again since stays `new`. Answers `{}`; another member's run is `not_found`. |
-| `GET /ui/api/runs/{run}/steps` | What a run of the viewer did: its latest 100 steps, or those `after` or `before` a number (both at once, or a number above 9223372036854775807, are `invalid_request`), of the run's own agent or of the helper `agent` names. `session` narrows them to one session of the run, by its number, also together with `agent`; `more` and `helpers` are then of that session alone. A number outside 1 to 100 is `invalid_request`, and a session the run does not have has no steps. `more` says whether there are others on that side, `helpers` lists every helper by the name `agent` takes (`helper`), with its `role`, its `title`, how it ended (`end`, `null` until then) and `left`, `true` when its agent went on in another session before that was told, else left out, `ended` whether the run is over, `full` whether it did more than is kept, `removed` whether its steps are gone, `words` what the viewer said to the agent and the run has not written down, or `null`: `key`, `text`, `said_at`, `taken`, which is `true` while it can no longer be changed, `pictures`, those that go with it, left out when there are none, `wish`, what the viewer asked for with it, left out when nothing, and `pictures_not_taken`, `true` when it waits because the yw that came for it does not take its pictures or does not do what its `wish` asks for, else left out; and `changed` how many times the run told what it changed, or `null` when nothing is kept of it: another number means that `GET /ui/api/runs/{run}/changes` has something new. Another member's run is `not_found`. |
+| `GET /ui/api/runs/{run}/steps` | What a run of the viewer did: its latest 100 steps, or those `after` or `before` a number (both at once, or a number above 9223372036854775807, are `invalid_request`), of the run's own agent or of the helper `agent` names. `session` narrows them to one session of the run, by its number, also together with `agent`; `more` and `helpers` are then of that session alone. A number outside 1 to 100 is `invalid_request`, and a session the run does not have has no steps. `more` says whether there are others on that side, `helpers` lists every helper by the name `agent` takes (`helper`), with its `role`, its `title`, how it ended (`end`, `null` until then) and `left`, `true` when its agent went on in another session before that was told, else left out, `ended` whether the run is over, `full` whether it did more than is kept, `removed` whether its steps are gone, `words` what the viewer said to the agent and the run has not written down, or `null`: `key`, `text`, `said_at`, `taken`, which is `true` while it can no longer be changed, `pictures`, those that go with it, left out when there are none, `wish`, what the viewer asked for with it, left out when nothing, and `pictures_not_taken`, `true` when it waits because the yw that came for it does not take all that goes with it, its pictures or what its `wish` asks for, else left out; and `changed` how many times the run told what it changed, or `null` when nothing is kept of it: another number means that `GET /ui/api/runs/{run}/changes` has something new. Another member's run is `not_found`. |
 | `GET /ui/api/runs/{run}/changes` | What a run of the viewer changed, as its machine sent it (`changes`), or `null` when nothing is kept of it. Another member's run is `not_found`. |
 | `GET /ui/api/runs/{run}/reviewers` | What reviewers said at the lines of the open pull request of a run of the viewer, read from GitHub at each call with the token of the project's `reader`. `status` is `said`; `no_pull` when the run has none open; `not_read` when the project's `tracker` table does not name the repository, or the reader has no token yw can use; or `unanswered`: GitHub did not answer in 8 seconds, it told the token to wait, or fewer than 1,000 requests are left to the `reader`, which are for the server's own passes. `pr` names the pull request, or is `null`. `talks`: the conversations, the oldest first, each with `path`, `side` (`old` or `now`), `line` (where it stood when the conversation began, once the line is gone; `null` for one about the whole file), the `quote` of the line as it was then, whether it is `settled`, and its `comments`: `author` (`null` for an account that is gone), `text`, whether it was `cut`, `at` and `url`. `more` says whether GitHub has others. Another member's run is `not_found`. |
 | `PUT /ui/api/runs/{run}/words`, `DELETE /ui/api/runs/{run}/words`, `PUT` and `DELETE /ui/api/runs/{run}/words/pictures/{key}` | What the same route under `/v1` answers. |

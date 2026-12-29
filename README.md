@@ -11,6 +11,7 @@ a project can have yw write them to a GitHub board and read the board back.
 
 To find a symbol's callers or check which tests a change might affect, run `yw explore 'Transport::send'` or
 `yw impact` inside a Git checkout. The [local code graph](docs/code-graph.md) works without a server or a sign-in.
+So does `yw ratchet`, which [keeps a count from growing](docs/ratchet.md): silenced warnings, the entries of a baseline.
 
 > Status: early development. The interfaces may still change before a first stable release.
 
@@ -983,7 +984,8 @@ yw run reconcile r-3f9c0a1b2d4e                 # check configured issue label e
   separate QA evidence still needs that evidence before its tracker closes an issue.
 - **Ctrl-C, `SIGTERM` or `SIGHUP`** to `yw run` stop the run as `yw run stop` does. `yw run` ends once its agent or
   check has ended: an agent that does not end within 10 seconds of being asked is killed with every process it started.
-  Another signal meanwhile changes nothing.
+  Another signal meanwhile changes nothing. While `yw run --wait-for-answers` or `yw run watch` waits for your answer,
+  the signal ends only the waiting: the run stays as it is, and `yw run watch <run>` waits for the answer again.
 - **After a crash**, `yw run resume <run>` uses the journal to match the remote branch, base and checked commit.
   When GitHub may have received a create request, yw looks for the result across open and closed pull requests.
   An uncertain result stays pending. Check GitHub before taking any manual action.
@@ -1688,7 +1690,8 @@ drawn in one frame:
 - **Marks**: a description, a comment and what you tell an agent can hold marks. Type them, or use the buttons over the
   field: *Bold*, *Italic*, *Code*, *List* and *Numbered list*. `⌘B` and `⌘I` (`Ctrl+B` and `Ctrl+I` elsewhere) do the
   same as the first two. Pressed on text that has the marks, they take them off. *Preview* beside *Write* shows a
-  description as others will read it. The pages draw these marks, also in messages and in what agents write:
+  description as others will read it; a reference like `#12` becomes a link once the description is saved. The pages
+  draw these marks, also in messages and in what agents write:
 
   | You type | The page shows |
   |---|---|

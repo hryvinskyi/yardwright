@@ -214,16 +214,17 @@ impl From<Metadata> for Stamp {
 
 /// What the system's answer means for a file that was to be used.
 fn problem(error: &io::Error) -> FileProblem {
-    let leads_nowhere = [Errno::ELOOP, Errno::ENAMETOOLONG, Errno::EINVAL];
-    match error.kind() {
-        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory => FileProblem::Missing,
-        _ if leads_nowhere
-            .iter()
-            .any(|known| error.raw_os_error() == Some(*known as i32)) =>
-        {
-            FileProblem::Missing
-        }
-        _ => FileProblem::Unreadable,
+    let is_absent = matches!(
+        error.kind(),
+        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+    );
+    let leads_nowhere = [Errno::ELOOP, Errno::ENAMETOOLONG, Errno::EINVAL]
+        .iter()
+        .any(|known| error.raw_os_error() == Some(*known as i32));
+    if is_absent || leads_nowhere {
+        FileProblem::Missing
+    } else {
+        FileProblem::Unreadable
     }
 }
 

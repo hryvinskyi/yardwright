@@ -9,7 +9,7 @@ mod wanted;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use thiserror::Error;
 
 use super::RunKey;
@@ -285,8 +285,51 @@ pub struct OfferedProgram {
     pub name: AgentProgramName,
     /// How much it can be told to reason, from the least; empty when it cannot be told.
     pub efforts: Vec<AgentWord>,
+    /// The models that the machine knows for it, as [`Self::models_of`] keeps them. The program can
+    /// work with others too.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "known_models"
+    )]
+    pub models: Vec<AgentWord>,
     /// Whether a run works in it only where it is named; else the machine can choose it as well.
     pub is_explicit: bool,
+}
+
+impl OfferedProgram {
+    /// The most models that are told of a program.
+    pub const MOST_MODELS: usize = 20;
+
+    /// The first of these `names`, each once. A text that names no model is left out: the names are a help
+    /// to whoever fills in a form, and nothing depends on them.
+    pub fn models_of(names: impl IntoIterator<Item = impl AsRef<str>>) -> Vec<AgentWord> {
+        let mut models = Vec::new();
+        for name in names {
+            if models.len() == Self::MOST_MODELS {
+                break;
+            }
+            if let Ok(model) = AgentWord::parse(name.as_ref())
+                && !models.contains(&model)
+            {
+                models.push(model);
+            }
+        }
+        models
+    }
+}
+
+fn known_models<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<AgentWord>, D::Error> {
+    Vec::<String>::deserialize(from).map(OfferedProgram::models_of)
+}
+
+/// A model that a program said it worked with in a run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReportedModel {
+    /// The program.
+    pub program: AgentProgramName,
+    /// The model.
+    pub model: AgentWord,
 }
 
 /// The setup of a machine as it stands, with what a person needs to change it.

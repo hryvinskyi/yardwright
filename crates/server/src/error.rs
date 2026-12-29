@@ -186,6 +186,9 @@ impl ApiError {
             tracing::error!(code = error.code(), error = ?error, "a request failed");
             return Self::internal();
         }
+        if matches!(error, AppError::Store(_)) {
+            tracing::warn!(code = error.code(), error = ?error, "a request was not carried out");
+        }
         let mut answer = Self::new(status, error.code(), &error.to_string());
         answer.details = details_of(&error);
         answer

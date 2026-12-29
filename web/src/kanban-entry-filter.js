@@ -9,6 +9,11 @@
 /** @typedef {import('./kanban-entries.js').What} What */
 /** @typedef {import('./kanban-steps.js').StepText} StepText */
 
+/**
+ * @template {What['kind']} K
+ * @typedef {import('./kanban-entries.js').WhatOf<K>} WhatOf
+ */
+
 /** What a person can ask to see of a run. @typedef {'all' | 'messages' | 'commands' | 'files' | 'helpers'} Group */
 
 /** @type {Readonly<Record<import('./kanban-steps.js').ToolKind, Group | null>>} */
@@ -50,7 +55,7 @@ const wordsOfEdit = ({ path, diff }) => [path, ...wordsOf(diff)];
 
 /**
  * The words each kind of entry is found by.
- * @type {{ [K in What['kind']]: (what: Extract<What, { kind: K }>) => string[] }}
+ * @type {{ [K in What['kind']]: (what: WhatOf<K>) => string[] }}
  */
 const WORDS = {
   state: () => [],
@@ -72,14 +77,12 @@ const WORDS = {
 
 /**
  * @template {What['kind']} K
- * @param {Extract<What, { kind: K }>} what
+ * @param {WhatOf<K>} what
  * @param {string} words in lower case
  * @returns {boolean}
  */
 function holds(what, words) {
-  /** @type {(what: Extract<What, { kind: K }>) => string[]} */
-  const said = WORDS[/** @type {K} */ (what.kind)];
-  return said(what).some((text) => text.toLowerCase().includes(words));
+  return WORDS[what.kind](what).some((text) => text.toLowerCase().includes(words));
 }
 
 /**

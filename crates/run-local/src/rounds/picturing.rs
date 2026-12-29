@@ -24,7 +24,31 @@ fn shown_by(step: &Step, run: &Run, proven: Option<&CommitSha>) -> Option<(Side,
         Step::Checked(checks) if checks.passed() && run.judges_last_work() => {
             proven.map(|commit| (Side::After, commit.clone()))
         }
-        _ => None,
+        Step::Assigned(_)
+        | Step::Prepared(_)
+        | Step::Implemented
+        | Step::Explained { .. }
+        | Step::LeftAsItWas
+        | Step::CutOff
+        | Step::Asked(_)
+        | Step::Answered(_)
+        | Step::Told(_)
+        | Step::TakenUp(_)
+        | Step::LookOver(_)
+        | Step::BroughtIn
+        | Step::Conflicts(_)
+        | Step::Checked(_)
+        | Step::Reviewed(_)
+        | Step::Recheck
+        | Step::Rebased(_)
+        | Step::Published(_)
+        | Step::AwaitsCi
+        | Step::Unanswered
+        | Step::Merged
+        | Step::Closed
+        | Step::HeldUp(_)
+        | Step::Failed(_)
+        | Step::Stopped => None,
     }
 }
 

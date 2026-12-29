@@ -758,18 +758,21 @@ impl PathVerdictView {
                     | HeldReason::AwaitingAck
                     | HeldReason::AwaitingHandover { .. } => None,
                 },
-                waiting: match (&reason, named.waiting) {
-                    (
-                        HeldReason::AskHolder {
-                            waiting: Some(waiting),
-                        },
-                        Some((holder, item_ref)),
-                    ) => Some(Box::new(HolderView {
-                        holder,
-                        item: waiting.item,
-                        item_ref,
-                    })),
-                    _ => None,
+                waiting: match &reason {
+                    HeldReason::AskHolder { waiting } => {
+                        let waiting = waiting.as_ref().zip(named.waiting);
+                        waiting.map(|(waiting, (holder, item_ref))| {
+                            Box::new(HolderView {
+                                holder,
+                                item: waiting.item,
+                                item_ref,
+                            })
+                        })
+                    }
+                    HeldReason::InReview { .. }
+                    | HeldReason::AwaitingAck
+                    | HeldReason::AwaitingHandover { .. }
+                    | HeldReason::AskHandover { .. } => None,
                 },
                 escalates_at: match &reason {
                     HeldReason::AwaitingHandover { escalates_at } => *escalates_at,

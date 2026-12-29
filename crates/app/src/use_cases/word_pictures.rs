@@ -11,7 +11,7 @@ use super::run_steps::own_run;
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, Missing, RunWordsRefused, WordPictureRefused};
-use crate::ports::{Clock, EventNotifier, Store, StoreError};
+use crate::ports::{Clock, EventNotifier, KeptWordPicture, Store, StoreError};
 use crate::work::Work;
 
 /// The picture a member sends, without what it holds.
@@ -148,12 +148,12 @@ impl WordPicturesKept {
         actor: &Actor,
         run: &RunKey,
         key: &SendingKey,
-    ) -> Result<WordPicture, AppError> {
+    ) -> Result<KeptWordPicture, AppError> {
         actor.require_person()?;
         let mut work = Work::begin_reading_for(&*self.store, actor).await?;
         own_run(&mut work, actor, run.clone()).await?;
         let kept = work.word_picture(actor.project, run, key).await?;
-        kept.map(|kept| kept.picture).ok_or_else(|| missing(key))
+        kept.ok_or_else(|| missing(key))
     }
 
     /// What the picture holds.

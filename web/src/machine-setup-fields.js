@@ -107,8 +107,16 @@ export const TextBox = ({ filling, place, named = {}, hinted = false, value, pla
 
 /** @typedef {{ filling: Beside, place: string, label: string, hint?: string }} Spot */
 
-/** A line of text. @param {Spot & { value: string, placeholder?: string, type: (value: string) => void }} props */
-export const TextSpot = ({ filling, place, label, hint, value, placeholder, type }) => h(Field, {
+/**
+ * A line of text.
+ * @param {Spot & {
+ *   value: string,
+ *   placeholder?: string,
+ *   offers?: readonly string[],
+ *   type: (value: string) => void,
+ * }} props `offers` are texts to pick from, beside which any other can be typed
+ */
+export const TextSpot = ({ filling, place, label, hint, value, placeholder, offers = [], type }) => h(Field, {
   id: idAt(filling, place),
   label,
   hint,
@@ -121,12 +129,14 @@ export const TextSpot = ({ filling, place, label, hint, value, placeholder, type
       spellcheck: false,
       value,
       placeholder,
+      list: offers.length === 0 ? undefined : `${idAt(filling, place)}-offers`,
       onInput: (/** @type {Event} */ { currentTarget }) => {
         if (currentTarget instanceof HTMLInputElement) {
           type(currentTarget.value);
         }
       },
     }),
+    offers.length === 0 ? null : h('datalist', { id: `${idAt(filling, place)}-offers` }, offers.map((one) => h('option', { key: one, value: one }))),
     h(Notes, { filling, place }),
   ],
 });

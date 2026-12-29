@@ -11,6 +11,7 @@ import { isComposing, keyName } from './key-name.js';
 import { commandKeyOf, onMac } from './platform.js';
 import { h, useLayoutEffect, useMemo, useRef, useState } from './preact.js';
 import { putIn } from './put-in.js';
+import { withAddresses } from './web-addresses.js';
 import { MARKS } from './writing.js';
 
 /** @typedef {keyof typeof MARKS} Mark */
@@ -126,10 +127,14 @@ export function WritingBar({ field, disabled = false }) {
   );
 }
 
-/** A text that is not saved yet, as it is shown once it is. @param {{ text: string }} props */
+/**
+ * A text that is not saved yet, as it is shown once it is. Its web addresses are links here too; a reference
+ * such as `#12` becomes one once it is saved, because only the server knows what it names.
+ * @param {{ text: string }} props
+ */
 function Preview({ text }) {
   const words = text.trim();
-  const pieces = useMemo(() => [{ text: words, link: null }], [words]);
+  const pieces = useMemo(() => withAddresses(words), [words]);
   return h(
     'div',
     { class: 'draft__shown', role: 'group', 'aria-label': 'Preview', tabIndex: 0 },

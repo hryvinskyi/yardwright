@@ -73,15 +73,17 @@ impl EditVerdicts {
             } else {
                 None
             };
-            let waiting_ref = match &verdict.verdict {
-                Verdict::HeldBy {
-                    reason:
-                        edit::HeldReason::AskHolder {
-                            waiting: Some(waiting),
-                        },
-                    ..
-                } => item_ref(work, waiting.item).await?,
-                _ => None,
+            let waiting_ref = if let Verdict::HeldBy {
+                reason:
+                    edit::HeldReason::AskHolder {
+                        waiting: Some(waiting),
+                    },
+                ..
+            } = &verdict.verdict
+            {
+                item_ref(work, waiting.item).await?
+            } else {
+                None
             };
             let mut touched_refs = Vec::new();
             if let Verdict::AllowedWithNote { touched_by, .. } = &verdict.verdict {

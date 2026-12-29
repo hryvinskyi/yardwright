@@ -101,16 +101,18 @@ impl Server {
                     fails = false;
                     self.receive(stream);
                 }
-                Err(error) => match error.kind() {
-                    ErrorKind::WouldBlock => fails = false,
-                    ErrorKind::Interrupted | ErrorKind::ConnectionAborted => {}
-                    _ => {
-                        if !fails {
-                            self.log.problem("taking a connection", &error);
-                        }
-                        fails = true;
+                Err(error) if error.kind() == ErrorKind::WouldBlock => fails = false,
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        ErrorKind::Interrupted | ErrorKind::ConnectionAborted
+                    ) => {}
+                Err(error) => {
+                    if !fails {
+                        self.log.problem("taking a connection", &error);
                     }
-                },
+                    fails = true;
+                }
             }
         }
     }

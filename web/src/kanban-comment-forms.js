@@ -1,10 +1,12 @@
 // @ts-check
 /**
- * The forms of a comment's own author: changing it, where it stands, and the question before it is
- * deleted.
+ * The forms of a comment: writing one, and, for its own author, changing it where it stands and the question
+ * before it is deleted.
  */
 
+import { ChosenFiles, PickFiles, useDropZone } from './kanban-attach-view.js';
 import { filledWith } from './kanban-filled.js';
+import { FilesStay, Publish } from './kanban-form-parts.js';
 import { Left, Lock, Refusal, entriesOf, useSending } from './kanban-form-sending.js';
 import { filesOfItem } from './kanban-item-files.js';
 import { Formatted, Hidden } from './kanban-parts.js';
@@ -19,6 +21,84 @@ import { WritingBar } from './writing-bar.js';
  * @param {{ text: import('./kanban-references.js').LinkedText, open: import('./kanban-parts.js').Open }} props
  */
 export const CommentText = ({ text, open }) => h(Formatted, { text, open, class: 'msg__body' });
+
+/**
+ * Writing a comment on an item. The field is ready for the next one once a comment is made; only the
+ * comment it was ticked for goes to the issue too.
+ * @param {{
+ *   kanban: import('./kanban-store.js').Kanban,
+ *   board: import('./kanban-cards.js').Board,
+ *   item: import('./kanban-item.js').Item,
+ *   field: import('./preact.js').RefObject<HTMLTextAreaElement | null>,
+ * }} props `field` is where it is typed, which a quote is put into from outside the form
+ */
+export function NoteForm({ kanban, board, item, field }) {
+  const form = useRef(/** @type {HTMLFormElement | null} */ (null));
+  const button = useRef(/** @type {HTMLButtonElement | null} */ (null));
+  const attaching = kanban.attaching('note', item.id);
+  const { over, takes } = useDropZone(attaching);
+  const [draft] = useState(() => filledWith(kanban.draft('note', item.id)));
+  const [publish, setPublish] = useState(draft.text('publish') !== '');
+  const { busy, why, left, onTyped, onSubmit } = useSending(
+    { kanban, ask: 'note', subject: { id: item.id, label: item.ticket.label } },
+    (focused) => {
+      setPublish(false);
+      if (field.current !== null) {
+        field.current.value = '';
+        if (focused) {
+          field.current.focus();
+        }
+      }
+    },
+  );
+  return h(
+    'form',
+    {
+      class: `reply${over ? ' is-over' : ''}`,
+      ref: form,
+      ...takes,
+      onSubmit,
+      onInput: () => {
+        if (form.current !== null) {
+          kanban.keep('note', item.id, entriesOf(form.current));
+          onTyped();
+        }
+      },
+    },
+    h(Lock, {
+      busy,
+      children: [
+        h('textarea', {
+          ref: field,
+          class: 'textarea',
+          name: 'text',
+          rows: 2,
+          required: true,
+          'aria-label': 'Write a comment',
+          'data-sends': true,
+          ...filesOfItem(item),
+          placeholder: 'Write a comment',
+          defaultValue: draft.text('text'),
+        }),
+        board.choices.tracker !== null && item.published !== null
+          ? h(Publish, { words: 'Post it on the issue too', ticked: publish, onTick: setPublish })
+          : null,
+      ],
+    }),
+    h(ChosenFiles, { attaching, button }),
+    h(FilesStay, { goes: publish, files: attaching.choice.files }),
+    h(Left, { words: left }),
+    h(Refusal, { why }),
+    h(
+      'div',
+      { class: 'acts' },
+      h('button', { type: 'submit', class: 'btn', disabled: busy }, 'Comment'),
+      h(WritingBar, { field, disabled: busy }),
+      h(PickFiles, { attaching, words: 'Attach files', button }),
+      h('span', { class: 'faint' }, 'Agents read comments too. Leave out passwords.'),
+    ),
+  );
+}
 
 /**
  * Changing a comment. It is changed from the text that stood there when the person began to type: when
