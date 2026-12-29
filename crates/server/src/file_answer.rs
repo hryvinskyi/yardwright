@@ -10,12 +10,12 @@ use axum::response::{IntoResponse, Response};
 use tokio::sync::mpsc;
 use tokio::time::{Instant, timeout_at};
 
+use yw_app::ports::KeptWordPicture;
 use yw_app::{Actor, AppError};
 use yw_domain::ids::ProjectId;
 use yw_domain::item::{AttachedFile, FileKind};
 use yw_domain::run::RunKey;
 use yw_domain::run::view::PictureDigest;
-use yw_domain::run::words::WordPicture;
 
 use crate::error::ApiError;
 use crate::file_traffic::{FileTraffic, Place};
@@ -33,7 +33,7 @@ pub struct Served {
     /// name given here would replace.
     name: Option<String>,
     kind: FileKind,
-    /// The tag of the content, which never changes under it.
+    /// The tag of the content: whatever else is served at the same address, at any time, has another.
     tag: String,
 }
 
@@ -58,12 +58,15 @@ impl Served {
     }
 
     /// A picture a member added to what they say to a run in the project. Its key names it in that run
-    /// alone, so its tag names the run too.
-    pub fn word_picture(project: ProjectId, run: &RunKey, picture: &WordPicture) -> Self {
+    /// alone, and can name another picture once this one is gone, so its tag names the run and the
+    /// moment it was added too.
+    pub fn word_picture(project: ProjectId, run: &RunKey, kept: &KeptWordPicture) -> Self {
+        let picture = &kept.picture;
+        let added_at = kept.added_at.unix_timestamp_nanos();
         Self {
             name: Some(picture.name.as_str().to_owned()),
             kind: picture.kind,
-            tag: format!("\"{project}-{run}-{}\"", picture.key),
+            tag: format!("\"{project}-{run}-{}-{added_at}\"", picture.key),
         }
     }
 }

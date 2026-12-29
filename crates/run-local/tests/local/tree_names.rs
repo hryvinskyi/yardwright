@@ -113,10 +113,11 @@ fn files_that_git_tracks_and_new_ones_are_named_once_and_none_that_is_gone_ignor
 }
 
 #[test]
-fn a_name_is_told_as_it_is_unless_it_is_no_text_on_one_line_or_no_path_of_a_repository() {
+fn a_name_is_told_as_it_is_unless_it_hides_something_or_is_no_path_of_a_repository() {
     let dir = &Bench::new().remote;
-    let kept = ["<b>.md", "`x`.md", "а ї.md", "два слова.md"];
-    for name in kept.iter().chain(&["two\nlines.md", "back\\slash.md"]) {
+    let kept = ["<b>.md", "`x`.md", "fees.rs", "а ї.md", "два слова.md"];
+    let left_out = ["fees\u{e0061}.rs", "two\nlines.md", "back\\slash.md"];
+    for name in kept.iter().chain(&left_out) {
         write(dir, name);
     }
     tracked_without_a_file(dir, &[b"no\xfftext.md"]);

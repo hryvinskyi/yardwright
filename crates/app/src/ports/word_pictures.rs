@@ -17,6 +17,8 @@ pub struct KeptWordPicture {
     pub picture: WordPicture,
     /// The key of the words it goes with; `None` while none name it.
     pub words: Option<SendingKey>,
+    /// When it was added. Its key can name another picture once it is gone, added at another time.
+    pub added_at: OffsetDateTime,
 }
 
 /// The pictures for the agents of the project's runs, one of a key for each run. Words come to have

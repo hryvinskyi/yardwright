@@ -114,9 +114,10 @@ impl HistoryRow {
 /// What an event did, in words. What a check found is part of it: the words alone say only how it ended.
 fn label_of(named: &NamedEvent) -> String {
     let words = named.event.kind.words(&named.members);
-    match &named.event.kind {
-        EventKind::QaTold(told) => format!("{words}: {}", told.summary),
-        _ => words,
+    if let EventKind::QaTold(told) = &named.event.kind {
+        format!("{words}: {}", told.summary)
+    } else {
+        words
     }
 }
 

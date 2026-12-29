@@ -889,8 +889,8 @@ yw run status                                   # one line per run of this proje
 yw run log r-3f9c0a1b2d4e                       # why and what it changed, what it did, and what its programs printed
 yw run log r-3f9c0a1b2d4e --output 4            # all that one of them printed, by its number in that list
 yw run tree r-3f9c0a1b2d4e                      # where its work can be looked at; --close removes what was opened
-yw run stop r-3f9c0a1b2d4e                      # end its agent or check
-yw run resume r-3f9c0a1b2d4e                    # go on with a run that stopped before it was done, where it stopped
+yw run stop r-3f9c0a1b2d4e                      # end its agent or check; a run without a pull request ends for good
+yw run resume r-3f9c0a1b2d4e                    # go on with a run where it stood: its process died, something held it up, or its pull request waits for you
 yw run answer r-3f9c0a1b2d4e "No fee."          # answer what its agent asked, and go on
 yw run tell r-3f9c0a1b2d4e "Keep the button."   # tell its agent something while it works, from any machine of yours
 yw run tell r-3f9c0a1b2d4e --instead "Keep it." # say this in place of what it has not heard yet; --take-back takes that back
@@ -1435,7 +1435,7 @@ yw run 12 --pipeline plan                       # the same with the steps of a p
 yw run status                                   # the runs of this project on this machine; settles merged and closed pull requests
 yw run log <run> [--output 4]                   # what a run did, or all that one of its programs printed
 yw run tree <run> [--close]                     # where its work can be looked at; opens a worktree, or removes it
-yw run stop <run>                               # end its agent or check; `yw run resume <run>` has it go on
+yw run stop <run>                               # end its agent or check; a run without a pull request ends for good
 yw run answer <run> "No fee."                   # answer what a run's agent asked, and go on with the run
 yw run tell <run> "Keep the button."            # tell a run's agent something while it works; `-` reads it from standard input
 yw run tell <run> "Like this." --picture a.png  # with a picture, 10 at most
@@ -1648,7 +1648,8 @@ drawn in one frame:
 - **Marks**: a description, a comment and what you tell an agent can hold marks. Type them, or use the buttons over the
   field: *Bold*, *Italic*, *Code*, *List* and *Numbered list*. `⌘B` and `⌘I` (`Ctrl+B` and `Ctrl+I` elsewhere) do the
   same as the first two. Pressed on text that has the marks, they take them off. *Preview* beside *Write* shows a
-  description as others will read it. The pages draw these marks, also in messages and in what agents write:
+  description as others will read it; a reference like `#12` becomes a link once the description is saved. The pages
+  draw these marks, also in messages and in what agents write:
 
   | You type | The page shows |
   |---|---|

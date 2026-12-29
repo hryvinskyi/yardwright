@@ -86,7 +86,8 @@ pub enum RunAction {
         #[arg(value_parser = RunKey::parse)]
         run: RunKey,
     },
-    /// Go on with a run that stopped before it was done, where it stopped.
+    /// Go on with a run where it stood: its process died, something held it up, or its pull request waits
+    /// for you.
     Resume {
         /// The run's key.
         #[arg(value_parser = RunKey::parse)]
@@ -105,7 +106,8 @@ pub enum RunAction {
         #[arg(long, hide = true)]
         order: Option<PathBuf>,
     },
-    /// Stop an agent or check. Save edits before stopping if the tree is still being assigned.
+    /// Stop an agent or check. A run without a pull request ends for good.
+    /// Save edits before stopping if the tree is still being assigned.
     /// Only claims the run can prove it acquired are released. Check the item afterward.
     Stop {
         /// The run's key.

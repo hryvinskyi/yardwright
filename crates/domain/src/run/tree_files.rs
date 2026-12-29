@@ -6,7 +6,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use thiserror::Error;
 
 use crate::paths::RelPath;
-use crate::text::{has_control, string_value};
+use crate::text::{has_control, hides_or_breaks, string_value};
 
 /// Files of one tree, by name, in the order the machine offers them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -26,6 +26,9 @@ pub enum TreeFilesError {
     /// Together they are too long.
     #[error("the names of a list of files take 262144 bytes at most together")]
     TooLong,
+    /// One of them is not seen as it is.
+    #[error("a list of files holds no name with characters that are not seen or that break a line")]
+    Unseen,
 }
 
 impl TreeFiles {
@@ -35,11 +38,18 @@ impl TreeFiles {
     /// The most its names take together, in bytes.
     pub const MAX_BYTES: usize = 256 * 1024;
 
+    /// Whether a person may be offered the file at `path`: they see its name as it is, with nothing in
+    /// it that is hidden, turns the text round or breaks the line. A name with an emoji that U+FE0F or
+    /// U+200D is a part of is not offered either, as neither character is seen.
+    pub fn may_name(path: &str) -> bool {
+        !has_control(path) && !path.contains(hides_or_breaks)
+    }
+
     /// The list of these names; `whole` when no file that fits what was asked is missing.
     ///
     /// # Errors
-    /// [`TreeFilesError`] when there are more names than [`Self::MAX_NAMES`], or more of them than
-    /// [`Self::MAX_BYTES`].
+    /// [`TreeFilesError`] when there are more names than [`Self::MAX_NAMES`], when they take
+    /// more than [`Self::MAX_BYTES`], or when one of them is not to be offered ([`Self::may_name`]).
     pub fn new(names: Vec<RelPath>, whole: bool) -> Result<Self, TreeFilesError> {
         if names.len() > Self::MAX_NAMES {
             return Err(TreeFilesError::TooMany);
@@ -47,6 +57,9 @@ impl TreeFiles {
         let bytes: usize = names.iter().map(|name| name.as_str().len()).sum();
         if bytes > Self::MAX_BYTES {
             return Err(TreeFilesError::TooLong);
+        }
+        if !names.iter().all(|name| Self::may_name(name.as_str())) {
+            return Err(TreeFilesError::Unseen);
         }
         Ok(Self { names, whole })
     }
@@ -60,7 +73,7 @@ impl TreeFiles {
     }
 }
 
-/// A list as it travels, before its bounds are looked at.
+/// A list as it travels, before its rules are looked at.
 #[derive(Deserialize)]
 struct ToldFiles {
     names: Vec<RelPath>,

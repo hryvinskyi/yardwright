@@ -41,7 +41,7 @@ pub struct EditItemInput {
     /// The summary; an empty one takes the summary away.
     pub summary: Option<Summary>,
     /// The summary the edit was made from, empty for none: an item that has another by now keeps
-    /// every field as it is.
+    /// every field as it is, unless that is already the one the change asks for.
     pub only_from_summary: Option<Summary>,
     /// The item it is part of.
     pub parent: Option<FieldEdit<ItemId>>,
@@ -148,7 +148,8 @@ impl EditItem {
     ///
     /// # Errors
     /// [`AppError::Forbidden`] for an integration; [`AppError::Item`] for a name the project's list
-    /// does not hold, and for an item whose summary is no longer the one the edit was made from;
+    /// does not hold, and for an item whose summary is neither the one the edit was made from
+    /// nor already the one it asks for;
     /// [`AppError::NotFound`] for an unknown item, the one it is to be part of
     /// included; [`AppError::Parent`] when it may not be part of that one; [`AppError::Label`] for a
     /// label to put on it that the project does not have, and for labels that do not go together;
@@ -179,9 +180,12 @@ impl EditItem {
         let events = item.edit(changes, actor.member, reason)?;
         let changes = events
             .iter()
-            .find_map(|event| match event {
-                EventKind::ItemChanged(changed) => Some(changed.changes.clone()),
-                _ => None,
+            .find_map(|event| {
+                if let EventKind::ItemChanged(changed) = event {
+                    Some(changed.changes.clone())
+                } else {
+                    None
+                }
             })
             .unwrap_or_default();
         work.save_item(&item, now, events).await?;

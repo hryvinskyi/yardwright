@@ -163,6 +163,7 @@ impl WordPictureRows for MemoryTx {
         Ok(stored.map(|stored| KeptWordPicture {
             picture: stored.picture.clone(),
             words: stored.words().cloned(),
+            added_at: stored.added_at,
         }))
     }
 

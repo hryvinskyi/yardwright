@@ -108,8 +108,11 @@ impl Prune {
         let cutoffs = Cutoffs::at(now);
         for project in served_here {
             match self.prune_drafts(project, &cutoffs).await {
-                Err(error) if !error.is_project_moved() => report.failed.push((project, error)),
-                Ok(()) | Err(_) => {}
+                Ok(()) => {}
+                Err(error) if error.is_project_moved() => {
+                    tracing::debug!(%project, "the project moved, so the files of its unwritten notes stay");
+                }
+                Err(error) => report.failed.push((project, error)),
             }
             match self.prune(project, &cutoffs).await {
                 Ok(counts) => {
@@ -117,7 +120,9 @@ impl Prune {
                         report.pruned.push((project, counts));
                     }
                 }
-                Err(error) if error.is_project_moved() => {}
+                Err(error) if error.is_project_moved() => {
+                    tracing::debug!(%project, "the project moved, so what is past its date stays");
+                }
                 Err(error) => report.failed.push((project, error)),
             }
         }

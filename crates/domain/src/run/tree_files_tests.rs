@@ -25,6 +25,22 @@ fn a_list_of_files_is_refused_beyond_5000_names_and_beyond_256_kib_of_them() {
 }
 
 #[test]
+fn a_file_is_offered_only_when_its_name_is_seen_as_it_is() {
+    assert!(TreeFiles::may_name("нотатки/a b.md"));
+    for name in [
+        "two\nlines.rs",
+        "fees\u{2028}.rs",
+        "fees\u{202e}sr.exe",
+        "fees\u{e0061}.rs",
+    ] {
+        assert!(!TreeFiles::may_name(name), "{name:?}");
+    }
+    let names = ["fees.rs", "fees\u{e0061}.rs"].map(|name| RelPath::parse(name).unwrap());
+    let refused = TreeFiles::new(names.to_vec(), true);
+    assert_eq!(refused, Err(TreeFilesError::Unseen));
+}
+
+#[test]
 fn a_list_that_is_read_keeps_the_order_and_the_word_of_the_machine_and_the_same_bounds() {
     let told = json!({"names": ["src/z.rs", "нотатки/a b.md"], "whole": false});
     let read: TreeFiles = from_value(told.clone()).unwrap();
@@ -42,6 +58,7 @@ fn why_a_list_was_not_read_repeats_nothing_of_it() {
         json!({"names": "plans/secret.md", "whole": true}),
         json!({"names": ["../plans/secret.md"], "whole": true}),
         json!({"names": [], "whole": "plans/secret.md"}),
+        json!({"names": ["plans/secret\u{202e}.md"], "whole": true}),
     ] {
         let why = from_value::<TreeFiles>(unread.clone()).unwrap_err();
         assert!(!why.to_string().contains("secret"), "{why} of {unread}");

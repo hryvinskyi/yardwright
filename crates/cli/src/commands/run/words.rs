@@ -430,8 +430,10 @@ impl Asking {
         for question in asked {
             let heard = match question {
                 Question::Waiting { until, answer } => self.waiting(until).await.map(|said| {
-                    // Whoever asked may have gone on without it, and is given it the next time.
-                    let _ = answer.send(said);
+                    // The words are not lost: the next question is answered with them.
+                    if answer.send(said).is_err() {
+                        tracing::debug!("whoever asked what is said to the run went on without it");
+                    }
                 }),
                 Question::WrittenDown(key) => {
                     within(self.client.run_wrote_down(&self.run, &key)).await

@@ -1096,9 +1096,10 @@ to the machine.
 - **After a restart of the machine** start `yw run listen` again. It goes on with no run by itself: a run that nothing
   works on says so on its card, and *Have it go on…* resumes it.
 - **An update of yw** (`yw self-update`) takes effect for the next process it begins. The listener itself stays on the
-  old version until you start it again, and so does a run at work until it is stopped and resumed. When you say something
-  with a picture to a run whose yw takes no pictures, the words wait and the page says why. After the update, stop the run
-  if it is at work, and `yw run resume <run>` hears them.
+  old version until you start it again, and a run at work until its process ends. When you say something with a picture
+  to a run whose yw takes no pictures, the words wait and the page says why. After the update, let the run go on until its
+  pull request waits for you: `yw run resume <run>` then hears them. Do not stop it for that before it has a pull request:
+  a stop ends such a run for good, and it never hears them.
 
 #### Change how runs work from the browser
 
