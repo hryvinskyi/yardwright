@@ -111,6 +111,9 @@ pub(super) fn left_waiting(key: &RunKey, put_off: &PutOff) -> String {
             "the agent you chose cannot work here now; yw run preflight may say what it lacks"
         }
         WhyPutOff::TooManySessions => "the run has as many sessions as a run can have",
+        WhyPutOff::BranchesApart => {
+            "its work here and what its pull request shows went apart, and the run has to go on before a review"
+        }
         WhyPutOff::Other => "this machine cannot do what you ask for",
     };
     format!(

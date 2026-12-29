@@ -17,7 +17,10 @@ mod review;
 #[cfg(test)]
 mod tests;
 
-pub use review::{ReviewDecision, ReviewFinding, ReviewFindingError, ReviewSaid, ReviewSaidError};
+pub use review::{
+    NoReview, OnRequest, ReviewDecision, ReviewFinding, ReviewFindingError, ReviewSaid,
+    ReviewSaidError,
+};
 
 /// The name a program gives to a call or to a helper of its agent.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -507,6 +510,11 @@ pub enum RunStepBody {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         wish: Option<WordsWish>,
     },
+    /// A review that its person asked for ended without a decision.
+    NotReviewed {
+        /// Why.
+        why: NoReview,
+    },
     /// The agent ended before its answer, and the run starts it again.
     CutOff,
     /// Steps before this one were lost: the process that wrote them down ended early.
@@ -562,6 +570,7 @@ impl RunStepBody {
             | Self::Checked { .. }
             | Self::Asked { .. }
             | Self::Told { .. }
+            | Self::NotReviewed { .. }
             | Self::CutOff
             | Self::Lost => None,
         }
@@ -571,7 +580,7 @@ impl RunStepBody {
     fn held(&self) -> usize {
         let some = |text: &Option<StepText>| text.as_ref().map_or(0, StepText::held);
         match self {
-            Self::Entered { .. } | Self::CutOff | Self::Lost => 0,
+            Self::Entered { .. } | Self::NotReviewed { .. } | Self::CutOff | Self::Lost => 0,
             Self::Said { text, review } => {
                 text.held() + review.as_ref().map_or(0, ReviewSaid::held)
             }

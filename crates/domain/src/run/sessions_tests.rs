@@ -214,6 +214,7 @@ fn a_machine_tells_what_it_can_do_with_words_and_which_ones_it_put_off() {
         ("no_agents", WhyPutOff::NoAgents),
         ("not_ready", WhyPutOff::NotReady),
         ("too_many_sessions", WhyPutOff::TooManySessions),
+        ("branches_apart", WhyPutOff::BranchesApart),
         ("other", WhyPutOff::Other),
     ] {
         let put_off = PutOff {

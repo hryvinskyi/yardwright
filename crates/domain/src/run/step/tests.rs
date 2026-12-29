@@ -172,9 +172,37 @@ fn a_step_travels_with_its_session_what_refused_its_call_what_was_wished_and_wha
 
     let nothing = ReviewSaid::of(ReviewDecision::Approve, []);
     assert_eq!(
-        serde_json::to_value(nothing).unwrap(),
+        serde_json::to_value(&nothing).unwrap(),
         serde_json::json!({ "decision": "approve", "findings": [] })
     );
+    for unshown in [true, false] {
+        let review = nothing.clone().on_request(OnRequest { unshown });
+        let sent = serde_json::to_value(&review).unwrap();
+        assert_eq!(
+            sent["on_request"],
+            serde_json::json!({ "unshown": unshown })
+        );
+        assert_eq!(serde_json::from_value::<ReviewSaid>(sent).unwrap(), review);
+    }
+}
+
+#[test]
+fn a_review_that_ended_without_a_decision_travels_with_its_reason() {
+    for (code, why) in [
+        ("stopped", NoReview::Stopped),
+        ("limit", NoReview::Limit),
+        ("work_changed", NoReview::WorkChanged),
+        ("failed", NoReview::Failed),
+        ("a_reason_of_a_newer_yw", NoReview::Failed),
+    ] {
+        let told = format!(
+            r#"{{"seq":15,"at":"2026-03-01T10:00:00Z","agent":null,"kind":"not_reviewed","why":"{code}"}}"#
+        );
+        let step: RunStep = serde_json::from_str(&told).unwrap();
+        assert_eq!(step.body, RunStepBody::NotReviewed { why }, "{code}");
+        let again = serde_json::to_string(&step).unwrap();
+        assert_eq!(serde_json::from_str::<RunStep>(&again).unwrap(), step);
+    }
 }
 
 #[test]

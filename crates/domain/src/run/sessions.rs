@@ -184,6 +184,9 @@ pub enum WhyPutOff {
     NotReady,
     /// The run has as many sessions as it can have.
     TooManySessions,
+    /// A review is asked for, and the run has work beside what its pull request shows, which the run has
+    /// to bring together first.
+    BranchesApart,
     /// A reason not known here, which a newer yw may tell.
     #[serde(other)]
     Other,
