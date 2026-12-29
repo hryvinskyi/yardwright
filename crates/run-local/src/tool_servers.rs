@@ -24,8 +24,8 @@ enum WhyNoPath {
     Unusable(ToolsFault),
     #[error(
         "no directory that PATH names by its whole path has its program, and a relative or empty part of \
-         PATH leads into the tree of the run, where its agent can write; take that part out of PATH, or put \
-         the program into one of the others"
+         PATH leads into the tree of the run, where its agent can write; put the program into a directory \
+         that PATH names by its whole path, or write the whole path of the program into `command`"
     )]
     InTree,
 }
