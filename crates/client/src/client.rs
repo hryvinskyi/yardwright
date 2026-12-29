@@ -75,10 +75,11 @@ pub struct ClientOptions {
     pub stream_backoff: Duration,
     /// The longest wait before the event stream reconnects.
     pub stream_backoff_max: Duration,
-    /// Whether a request is sent once more when its connection is lost: a `GET`, or a route
-    /// documented as one whose repeat changes nothing, when its connection could not be opened in
-    /// time; a `GET` or a change that names itself by a key when its connection was reset.
-    pub retry_lost_connection: bool,
+    /// Whether a request is sent once more: a `GET`, a change that names itself by a key, or a
+    /// route documented as one whose repeat changes nothing, when its connection could not be
+    /// opened in time or the server's store was busy; the first two also when their connection was
+    /// reset.
+    pub sends_once_more: bool,
 }
 
 impl Default for ClientOptions {
@@ -91,7 +92,7 @@ impl Default for ClientOptions {
             stream_silence: Duration::from_secs(60),
             stream_backoff: Duration::from_secs(1),
             stream_backoff_max: Duration::from_secs(30),
-            retry_lost_connection: false,
+            sends_once_more: false,
         }
     }
 }
@@ -99,13 +100,12 @@ impl Default for ClientOptions {
 impl ClientOptions {
     /// The limits of a command a person runs and watches: 5 s to connect and 20 s in all for each
     /// sending, longer than the server's own 10 s limit on a request, and a request sent once more
-    /// when its connection is lost as [`ClientOptions::retry_lost_connection`] says, so that one
-    /// request may take up to 40 s.
+    /// as [`ClientOptions::sends_once_more`] says, so that one request may take up to 40 s.
     pub fn for_person() -> Self {
         Self {
             connect_timeout: Duration::from_secs(5),
             timeout: Duration::from_secs(20),
-            retry_lost_connection: true,
+            sends_once_more: true,
             ..Self::default()
         }
     }
@@ -275,8 +275,8 @@ impl Client {
         })
     }
 
-    /// The answer to a request, which is sent once more when its connection is lost and `repeat`
-    /// lets it.
+    /// The answer to a request, which is sent once more when its connection is lost or the server's
+    /// store was busy, and `repeat` lets it.
     async fn answered(
         &self,
         request: RequestBuilder,
@@ -288,19 +288,19 @@ impl Client {
         } else {
             repeat
         };
-        let spare = if self.options.retry_lost_connection {
+        let spare = if self.options.sends_once_more {
             request.try_clone()
         } else {
             None
         };
-        match (self.attempt(request).await, spare) {
-            (Err(error), Some(spare))
-                if lost(&error).is_some_and(|lost| sends_again(lost, repeat)) =>
-            {
-                tracing::debug!(error = %error, "the connection was lost; sending the request once more");
+        let sent = self.attempt(request).await;
+        let again = lost(&sent).filter(|lost| sends_again(*lost, repeat));
+        match (again, spare) {
+            (Some(lost), Some(spare)) => {
+                tracing::debug!(?lost, "sending the request once more");
                 self.attempt(spare).await
             }
-            (answer, _) => answer,
+            (Some(_), None) | (None, _) => sent,
         }
         .map_err(|error| self.failed(&error))
     }
@@ -367,7 +367,7 @@ mod tests {
         let options = ClientOptions::default();
         assert_eq!(options.connect_timeout, Duration::from_secs(2));
         assert_eq!(options.timeout, Duration::from_secs(5));
-        assert!(!options.retry_lost_connection);
+        assert!(!options.sends_once_more);
         assert!(USER_AGENT.starts_with("yw/"));
         assert_eq!(USER_AGENT, format!("yw/{}", env!("CARGO_PKG_VERSION")));
     }
@@ -377,7 +377,7 @@ mod tests {
         let person = ClientOptions::for_person();
         assert_eq!(person.connect_timeout, Duration::from_secs(5));
         assert_eq!(person.timeout, Duration::from_secs(20));
-        assert!(person.retry_lost_connection);
+        assert!(person.sends_once_more);
         let machine = ClientOptions::default();
         assert_eq!(person.stream_silence, machine.stream_silence);
         assert_eq!(person.stream_backoff, machine.stream_backoff);

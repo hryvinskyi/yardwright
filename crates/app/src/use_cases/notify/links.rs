@@ -191,7 +191,10 @@ impl TakeChannelLinks {
                 Err(error) => {
                     tracing::warn!(code = error.code(), "could not record a question reply");
                     report.failed += 1;
-                    if matches!(error, AppError::Store(StoreError::Backend(_))) {
+                    if matches!(
+                        error,
+                        AppError::Store(StoreError::Busy | StoreError::Backend(_))
+                    ) {
                         return false;
                     }
                     if matches!(error, AppError::RunNoteChanged) {

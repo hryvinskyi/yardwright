@@ -29,17 +29,28 @@ pub enum MaintenanceError {
     Checkpoint(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
-/// A database failure as the port reports it: a broken uniqueness rule is a duplicate, everything
-/// else a failure of the backend.
+/// SQLite's primary result code for a lock that did not come free in time.
+const SQLITE_BUSY: u32 = 5;
+
+/// A database failure as the port reports it: a broken uniqueness rule is a duplicate, a lock that
+/// did not come free in time a busy store, everything else a failure of the backend.
 pub(crate) fn store_error(error: sqlx::Error) -> StoreError {
-    let duplicate = error
-        .as_database_error()
-        .is_some_and(|database| database.is_unique_violation());
-    if duplicate {
+    let Some(database) = error.as_database_error() else {
+        return StoreError::Backend(Box::new(error));
+    };
+    if database.is_unique_violation() {
         StoreError::Duplicate
+    } else if database.code().is_some_and(|code| is_busy(&code)) {
+        StoreError::Busy
     } else {
         StoreError::Backend(Box::new(error))
     }
+}
+
+/// Whether an extended result code is one of a busy database: its low byte is the primary code.
+fn is_busy(code: &str) -> bool {
+    code.parse::<u32>()
+        .is_ok_and(|code| code & 0xff == SQLITE_BUSY)
 }
 
 /// A value the store cannot keep or a row it cannot read: what is wrong, for the logs.

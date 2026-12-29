@@ -16,6 +16,7 @@ use yw_client::{Client, ClientError, ClientOptions};
 use yw_domain::ids::{EventId, FileId, ItemId, NoteId};
 use yw_domain::item::{ExternalRef, LinkKind, Reaction, SendingKey};
 use yw_domain::label::{LabelFilter, LabelName};
+use yw_fake_endpoints::{FakeHttp, HttpAnswer};
 
 use crate::support::{World, client, run};
 
@@ -215,6 +216,39 @@ fn a_reset_under_a_change_is_reported_as_the_failure_it_is_and_never_sent_again(
             .any(|path| path.ends_with("/claim/narrow")),
         "{:?}",
         world.server.request_paths()
+    );
+}
+
+#[test]
+fn a_change_a_busy_store_refused_is_sent_once_more_when_its_repeat_changes_nothing() {
+    let busy = HttpAnswer::new(
+        503,
+        r#"{"error":{"code":"store_busy","message":"Try again."}}"#,
+    );
+    let read = BTreeSet::from([EventId(7)]);
+
+    let server = FakeHttp::start(HttpAnswer::new(200, "{}")).unwrap();
+    server.then_answer(busy.clone());
+    run(person_client(&server.url(), "yw_token").read_news(&read)).unwrap();
+    assert_eq!(server.requests().len(), 2);
+
+    let server = FakeHttp::start(busy).unwrap();
+    let person = person_client(&server.url(), "yw_token");
+    let error = run(person.read_news(&read)).unwrap_err();
+    assert_eq!(error.code(), "store_busy");
+    assert_eq!(
+        server.requests().len(),
+        2,
+        "sent once more, not until it works"
+    );
+
+    let unnamed = NewItem::new(None, "Rounding".parse().unwrap());
+    let error = run(person.create_item(&unnamed)).unwrap_err();
+    assert_eq!(error.code(), "store_busy");
+    assert_eq!(
+        server.requests().len(),
+        3,
+        "a repeat could make a second item"
     );
 }
 

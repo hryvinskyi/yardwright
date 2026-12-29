@@ -346,6 +346,13 @@ pub(crate) fn decode<T: DeserializeOwned>(response: Response<'_>) -> Result<T, C
     })
 }
 
+/// The stable code of a refusal in the server's error shape; `None` for any other body.
+pub(crate) fn refusal_code(body: &[u8]) -> Option<String> {
+    serde_json::from_slice::<ErrorBody>(body)
+        .ok()
+        .map(|body| body.error.code)
+}
+
 fn is_json(content_type: Option<&str>) -> bool {
     content_type
         .and_then(|value| value.split(';').next())

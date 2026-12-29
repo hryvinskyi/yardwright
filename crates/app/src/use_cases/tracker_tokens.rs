@@ -230,7 +230,8 @@ impl SetTrackerToken {
             .await
             .map_err(|error| match error {
                 StoreError::Duplicate => TrackerTokenRefused::LoginTaken { login }.into(),
-                other @ (StoreError::Corrupt { .. } | StoreError::Backend(_)) => {
+                other
+                @ (StoreError::Corrupt { .. } | StoreError::Busy | StoreError::Backend(_)) => {
                     AppError::Store(other)
                 }
             })?;

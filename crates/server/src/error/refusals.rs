@@ -11,6 +11,7 @@ use time::format_description::well_known::Rfc3339;
 
 use yw_app::error::Duplicate;
 use yw_app::named::Refusal;
+use yw_app::ports::StoreError;
 use yw_app::{
     AppError, LabelRefused, RunOrderRefused, RunPictureRefused, SavedTextRefused,
     TrackerTokenRefused, WordPictureRefused,
@@ -242,9 +243,12 @@ pub(super) fn status_of(error: &AppError) -> StatusCode {
         AppError::TrackerToken(refused) => tracker_token_status(refused),
         AppError::Tracker(refused) => tracker_status(refused),
         AppError::PublishedThenRefused { refusal, .. } => status_of(refusal),
-        AppError::StoredSettings(_) | AppError::TokenSeal(_) | AppError::Store(_) => {
-            StatusCode::INTERNAL_SERVER_ERROR
-        }
+        AppError::Store(StoreError::Busy) => StatusCode::SERVICE_UNAVAILABLE,
+        AppError::StoredSettings(_)
+        | AppError::TokenSeal(_)
+        | AppError::Store(
+            StoreError::Duplicate | StoreError::Corrupt { .. } | StoreError::Backend(_),
+        ) => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }
 
@@ -813,6 +817,11 @@ mod tests {
                 },
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "invalid_request",
+            ),
+            (
+                AppError::Store(StoreError::Busy),
+                StatusCode::SERVICE_UNAVAILABLE,
+                "store_busy",
             ),
         ];
         for (error, status, code) in cases {

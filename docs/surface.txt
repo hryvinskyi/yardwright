@@ -370,6 +370,7 @@ similar_items_need_answers
 slot_not_held
 stage_mismatch
 stale
+store_busy
 taken_over
 text_name_taken
 texts_full

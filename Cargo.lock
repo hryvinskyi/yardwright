@@ -5323,6 +5323,7 @@ dependencies = [
  "windows-native-keyring-store",
  "windows-permissions",
  "yw-domain",
+ "yw-fake-endpoints",
  "yw-settings-text",
  "yw-test-server",
  "zeroize",

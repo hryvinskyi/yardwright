@@ -37,8 +37,9 @@ members `alice` and `bob`.
   and without the change of a parent in the others.
 - **Retries.** The `yw` command line, run by a person, gives each sending of a request 5 seconds to connect and 20
   seconds in all, so a request sent once more may take up to 40 seconds. Two kinds of request are sent once more. A read
-  (`GET`) is, when its connection timed out opening or was reset. The changes in the list below are, only when the
-  connection timed out opening, so that nothing reached the server:
+  (`GET`) is, when its connection timed out opening or was reset, or when the answer is `503 store_busy`. The changes in
+  the list below are, only when the first sending changed nothing: the connection timed out opening, or the answer is
+  `503 store_busy`:
   - registering a session, applying the settings, and revoking a token;
   - acknowledging a message, following an item or ending that, and marking news as read;
   - creating an item named by a reference, narrowing a claim, moving an item's stage, recording what a check came to,
@@ -48,7 +49,7 @@ members `alice` and `bob`.
   - filing a comment or a label for the tracker, removing your tracker token or a notification channel, removing a file,
     and saying which lent worktrees are in use.
 
-  A file may take 130 seconds, and is sent once more in both cases: its `key` has the server answer with the file the
+  A file may take 130 seconds, and is sent once more in all three cases: its `key` has the server answer with the file the
   first sending stored. So is a note with files, which `yw note --attach` sends with a `key`. For these two, `existing`
   says that a sending before this one made it, which may be the first one of the same command. A picture for the words to
   a run is sent in the same way: its `key` stands in the address, and `200` in place of `201` says that it was there.
@@ -136,7 +137,7 @@ cause of an internal failure and answers `internal`.
 | `426` | `client_too_old` (details: `min_client`) |
 | `429` | `too_many_attempts` (details: `retry_after`), `importance_limited` (`limit`, `frees_at`), `code_too_soon` (`retry_at`) |
 | `500` | `internal`, `stage_mismatch` (an item whose stage and status disagree in the store) |
-| `503` | `timeout`, `too_many_streams`, `too_many_uploads`, `too_many_downloads`, `tracker_unavailable` (`until` while the caller's token is paused) |
+| `503` | `store_busy` (another change held the database for 5 seconds, and the change asked for was not made: send it again), `timeout`, `too_many_streams`, `too_many_uploads`, `too_many_downloads`, `tracker_unavailable` (`until` while the caller's token is paused) |
 
 ## Routes
 

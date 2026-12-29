@@ -579,7 +579,12 @@ impl AppError {
             Self::TrackerToken(refused) => refused.code(),
             Self::Tracker(refused) => refused.code(),
             Self::PublishedThenRefused { refusal, .. } => refusal.code(),
-            Self::StoredSettings(_) | Self::TokenSeal(_) | Self::Store(_) => "internal",
+            Self::Store(StoreError::Busy) => "store_busy",
+            Self::StoredSettings(_)
+            | Self::TokenSeal(_)
+            | Self::Store(
+                StoreError::Duplicate | StoreError::Corrupt { .. } | StoreError::Backend(_),
+            ) => "internal",
         }
     }
 }

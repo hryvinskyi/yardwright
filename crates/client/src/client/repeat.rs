@@ -1,13 +1,21 @@
-//! Which requests are sent once more after their connection was lost.
+//! Which requests are sent once more after a sending the server did not carry out, or whose answer
+//! was lost.
 
 use std::error::Error as _;
 
-/// How a request's connection was lost.
+use crate::error::refusal_code;
+
+use super::Answer;
+
+/// Why a sending has to be done over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Lost {
-    /// It could not be opened in time: nothing was sent.
+    /// Its connection could not be opened in time: nothing was sent.
     Unopened,
-    /// It was reset before the answer was read whole: the server may have acted on the request.
+    /// The server's store was busy with other changes: the request changed nothing.
+    Busy,
+    /// Its connection was reset before the answer was read whole: the server may have acted on the
+    /// request.
     Reset,
 }
 
@@ -25,19 +33,31 @@ pub(super) enum Repeat {
     Once,
 }
 
-/// Whether a request is sent again after its connection was lost. A read and a change that names
-/// itself by a key always are. A repeatable change is sent again only when nothing was sent, so that its answer never reports
-/// as unchanged what the lost sending changed. Any other change never is.
+/// Whether a request is sent again. A read and a change that names itself by a key always are. A
+/// repeatable change is sent again only when the first sending changed nothing, so that its answer
+/// never reports as unchanged what the lost sending changed. Any other change never is.
 pub(super) fn sends_again(lost: Lost, repeat: Repeat) -> bool {
     match (lost, repeat) {
-        (_, Repeat::Read | Repeat::Keyed) | (Lost::Unopened, Repeat::Repeatable) => true,
+        (_, Repeat::Read | Repeat::Keyed) | (Lost::Unopened | Lost::Busy, Repeat::Repeatable) => {
+            true
+        }
         (Lost::Reset, Repeat::Repeatable) | (_, Repeat::Once) => false,
+    }
+}
+
+/// Why a sending has to be done over, when it has to.
+pub(super) fn lost(sent: &Result<Answer, reqwest::Error>) -> Option<Lost> {
+    match sent {
+        Ok(answer) => (answer.status == 503
+            && refusal_code(&answer.body).as_deref() == Some("store_busy"))
+        .then_some(Lost::Busy),
+        Err(error) => lost_connection(error),
     }
 }
 
 /// How the connection of a failed request was lost, when it was: not opened within the connect
 /// limit, or reset before the answer was read whole.
-pub(super) fn lost(error: &reqwest::Error) -> Option<Lost> {
+fn lost_connection(error: &reqwest::Error) -> Option<Lost> {
     if error.is_connect() && error.is_timeout() {
         return Some(Lost::Unopened);
     }
@@ -61,10 +81,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_read_is_sent_again_after_any_lost_connection_and_a_change_only_when_nothing_was_sent() {
+    fn a_read_is_sent_again_after_any_loss_and_a_change_only_when_the_first_changed_nothing() {
         assert!(sends_again(Lost::Unopened, Repeat::Read));
         assert!(sends_again(Lost::Reset, Repeat::Read));
         assert!(sends_again(Lost::Unopened, Repeat::Repeatable));
+        assert!(sends_again(Lost::Busy, Repeat::Repeatable));
+        assert!(!sends_again(Lost::Busy, Repeat::Once));
         assert!(
             !sends_again(Lost::Reset, Repeat::Repeatable),
             "a reset may follow the change: its repeat would answer that nothing changed"
