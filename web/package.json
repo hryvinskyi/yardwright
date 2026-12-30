@@ -6,6 +6,7 @@
     "test": "node --test 'test/**/*.test.js'",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "e2e": "playwright test",
+    "guide:pictures": "playwright test -c guide-pictures.config.js",
     "vendor": "node vendor/build.js"
   },
   "devDependencies": {

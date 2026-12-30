@@ -1,8 +1,9 @@
 //! The texts that ship with the server, drawn from their Markdown.
 //!
-//! Headings of four levels, paragraphs, lists of one level, blocks of code, and inside a line code, bold
-//! and links. Anything else, HTML above all, stays the text it is. A link leads to an `https` address, to
-//! a page of this server or to another text of the same folder; one that leads elsewhere stays text too.
+//! Headings of four levels, paragraphs, lists of one level, blocks of code, and inside a line code, bold,
+//! links and pictures. Anything else, HTML above all, stays the text it is. A link leads to an `https`
+//! address, to a page of this server or to another text of the same folder, and a picture is a file of that
+//! folder; one from elsewhere stays text too.
 //! What a member wrote is never drawn here: its marks have a parser of their own in the browser.
 
 use askama::filters::{Html, escape};
@@ -38,26 +39,45 @@ enum Block {
     Code(String),
 }
 
-/// The page that shows a file of the folder a text is in, by the file's name; `None` when none does.
-pub type PageOf = fn(&str) -> Option<String>;
+/// What a text can name beside the addresses of the web: the other files of its folder.
+pub struct Folder {
+    /// The page that shows a text, by the name of its file.
+    pub page_of: fn(&str) -> Option<String>,
+    /// The picture that a file holds.
+    pub picture_of: fn(&str) -> Option<Picture>,
+}
+
+impl Folder {
+    /// The folder of a text that names no file beside it.
+    pub const EMPTY: Self = Self {
+        page_of: |_| None,
+        picture_of: |_| None,
+    };
+}
+
+/// A picture of the pages in both themes, by the addresses it is served at.
+pub struct Picture {
+    pub light: String,
+    pub dark: String,
+}
 
 /// `text` as HTML. A heading of the second level can be linked to, by the name GitHub gives it.
-pub fn html(text: &str, page_of: PageOf) -> String {
+pub fn html(text: &str, folder: &Folder) -> String {
     let mut out = String::new();
     for block in blocks(text) {
         match block {
             Block::Heading(2, words) => {
-                let (name, inner) = (anchor(&words), marked(&words, page_of));
+                let (name, inner) = (anchor(&words), marked(&words, folder));
                 out.push_str(&format!(r#"<h2 id="{name}">{inner}</h2>"#));
             }
             Block::Heading(level, words) => {
-                element(&mut out, &format!("h{level}"), &marked(&words, page_of));
+                element(&mut out, &format!("h{level}"), &marked(&words, folder));
             }
-            Block::Paragraph(words) => element(&mut out, "p", &marked(&words, page_of)),
+            Block::Paragraph(words) => element(&mut out, "p", &marked(&words, folder)),
             Block::List(list, items) => {
                 let mut inner = String::new();
                 for item in &items {
-                    element(&mut inner, "li", &marked(item, page_of));
+                    element(&mut inner, "li", &marked(item, folder));
                 }
                 element(&mut out, list.tag(), &inner);
             }
@@ -156,13 +176,13 @@ fn anchor(words: &str) -> String {
 }
 
 /// `words` with their marks drawn.
-fn marked(words: &str, page_of: PageOf) -> String {
+fn marked(words: &str, folder: &Folder) -> String {
     let mut out = String::new();
     let mut rest = words;
-    while let Some(at) = rest.find(['`', '*', '[']) {
+    while let Some(at) = rest.find(['`', '*', '!', '[']) {
         let (before, from_mark) = rest.split_at(at);
         out.push_str(&escaped(before));
-        if let Some((drawn, after)) = mark(from_mark, page_of) {
+        if let Some((drawn, after)) = mark(from_mark, folder) {
             out.push_str(&drawn);
             rest = after;
         } else {
@@ -176,7 +196,7 @@ fn marked(words: &str, page_of: PageOf) -> String {
 }
 
 /// The mark that `text` begins with, drawn, and what stands after it; `None` when it is a mere letter.
-fn mark(text: &str, page_of: PageOf) -> Option<(String, &str)> {
+fn mark<'a>(text: &'a str, folder: &Folder) -> Option<(String, &'a str)> {
     let mut out = String::new();
     if let Some(inner) = text.strip_prefix('`') {
         let (code, after) = inner.split_once('`')?;
@@ -185,7 +205,24 @@ fn mark(text: &str, page_of: PageOf) -> Option<(String, &str)> {
     }
     if let Some(inner) = text.strip_prefix("**") {
         let (bold, after) = inner.split_once("**")?;
-        element(&mut out, "strong", &marked(bold, page_of));
+        element(&mut out, "strong", &marked(bold, folder));
+        return Some((out, after));
+    }
+    if let Some(inner) = text.strip_prefix("![") {
+        let (words, after) = inner.split_once("](")?;
+        let (file, after) = after.split_once(')')?;
+        let Some(Picture { light, dark }) = (folder.picture_of)(file) else {
+            return Some((escaped(&format!("![{words}]({file})")), after));
+        };
+        out.push_str(r#"<span class="guide-shot">"#);
+        for (theme, address) in [("light", light), ("dark", dark)] {
+            out.push_str(&format!(
+                r#"<img class="guide-shot__{theme}" src="{}" alt="{}" width="736" height="460" loading="lazy">"#,
+                escaped(&address),
+                escaped(words)
+            ));
+        }
+        out.push_str("</span>");
         return Some((out, after));
     }
     let (words, after) = text.strip_prefix('[')?.split_once("](")?;
@@ -202,9 +239,9 @@ fn mark(text: &str, page_of: PageOf) -> Option<(String, &str)> {
             Some((file, part)) => (file, format!("#{part}")),
             None => (address, String::new()),
         };
-        (escaped(&(page_of(file)? + &part)), "")
+        (escaped(&((folder.page_of)(file)? + &part)), "")
     };
-    let words = marked(words, page_of);
+    let words = marked(words, folder);
     Some((
         format!(r#"<a href="{address}"{outside}>{words}</a>"#),
         after,
@@ -225,10 +262,18 @@ fn escaped(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::{Folder, Picture};
     fn html(text: &str) -> String {
-        super::html(text, |file| {
-            (file == "board.md").then(|| "/ui/help/board".to_owned())
-        })
+        let folder = Folder {
+            page_of: |file| (file == "board.md").then(|| "/ui/help/board".to_owned()),
+            picture_of: |file| {
+                (file == "card.webp").then(|| Picture {
+                    light: "/light.webp".to_owned(),
+                    dark: "/dark.webp".to_owned(),
+                })
+            },
+        };
+        super::html(text, &folder)
     }
 
     #[test]
@@ -266,6 +311,17 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_of_the_folder_is_there_for_both_themes_with_its_words() {
+        assert_eq!(
+            html("![A \"card\"](card.webp)"),
+            concat!(
+                r#"<p><span class="guide-shot"><img class="guide-shot__light" src="/light.webp" alt="A &#34;card&#34;" width="736" height="460" loading="lazy">"#,
+                r#"<img class="guide-shot__dark" src="/dark.webp" alt="A &#34;card&#34;" width="736" height="460" loading="lazy"></span></p>"#
+            )
+        );
+    }
+
+    #[test]
     fn a_heading_is_linked_to_by_its_words() {
         assert_eq!(
             html("## My machine doesn't listen, `yw` says"),
@@ -288,6 +344,10 @@ mod tests {
             ("[x](http://example.com)", "[x](http://example.com)"),
             ("[x](//example.com/ui/)", "[x](//example.com/ui/)"),
             ("[x](../secret.md)", "[x](../secret.md)"),
+            (
+                "![x](https://example.com/x.png)!",
+                "![x](https://example.com/x.png)!",
+            ),
             (
                 r#"[x](/ui/" onclick="a)"#,
                 r#"<a href="/ui/&#34; onclick=&#34;a">x</a>"#,

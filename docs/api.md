@@ -4174,7 +4174,7 @@ gives an admin the form that keeps it.
 | `GET /ui/events/stream` | The project's log as server-sent events, as `GET /v1/events/stream` sends it to the signed-in member. |
 | `GET /ui/session` | `204` while the session lives, `401` once it ended. |
 | `/ui/api/…` | What the scripts of the pages read and change the project through, described below. |
-| `GET /ui/static/{hash}/{name}` | A file of the bundle: the stylesheet, the scripts and the fonts. Only the current `hash` serves; the file is cached for a year. |
+| `GET /ui/static/{hash}/{name}` | A file of the bundle: the stylesheet, the scripts, the fonts and the pictures of the help. Only the current `hash` serves; the file is cached for a year. |
 
 The old addresses stay and lead to the screens that took their place, whether or not a session exists. All answer `308`:
 `GET /ui/board` to `/ui/claims` (a `member` in its query becomes `who`; its other parameters are dropped),

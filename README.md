@@ -1935,7 +1935,8 @@ drawn in one frame:
   [what their agents are given](docs/operations.md#change-what-agents-are-given-from-the-browser).
 - **What is new** (`/ui/new`): what each release of yw brought, from 0.9.0 on, and what to do when you upgrade. The
   same text is in [`CHANGELOG.md`](CHANGELOG.md). *Settings*, under *Release*, says which one your server runs.
-- **Help** (`/ui/help`): short pages on how to do things here, which read as well in [`docs/guide`](docs/guide/README.md).
+- **Help** (`/ui/help`): six short pages on how to do things here, with pictures in the colours you see the pages in. They
+  read as well in [`docs/guide`](docs/guide/README.md).
   It stands above *Settings* in the rail, and pages that have nothing to show yet lead to it.
 - **Keys**: `?` shows the keys of the page you are on. `g` and then a letter goes to a screen: `g` `k` to Kanban, `g` `i`
   to Inbox. No such key acts while you write in a field. A keyboard set to another alphabet works too: a letter counts by

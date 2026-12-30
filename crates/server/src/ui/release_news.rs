@@ -11,7 +11,7 @@ use axum::response::Response;
 
 use crate::error::ApiError;
 use crate::http::AppState;
-use crate::ui::markdown;
+use crate::ui::markdown::{self, Folder};
 use crate::ui::render::html;
 use crate::ui::screen::Screen;
 use crate::ui::session::PageSession;
@@ -21,7 +21,8 @@ use crate::ui::signed_page;
 const CHANGELOG: &str = include_str!("../../../../CHANGELOG.md");
 
 /// What the releases brought, drawn once.
-static RELEASES: LazyLock<String> = LazyLock::new(|| markdown::html(released(CHANGELOG), |_| None));
+static RELEASES: LazyLock<String> =
+    LazyLock::new(|| markdown::html(released(CHANGELOG), &Folder::EMPTY));
 
 /// The page of the releases.
 #[derive(Template)]

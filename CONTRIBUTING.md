@@ -121,6 +121,17 @@ npm --prefix web run e2e
   `npm --prefix web run vendor` and committed, because the server's image is built without Node. CI fails when the file
   is not what the package builds.
 
+### The help of the pages
+
+`docs/guide/*.md` is the help at `/ui/help`, built into the server. Its reader uses the pages in a browser: name each
+button as the page does, and change the text with the page it describes. When a picture shows a screen you changed, draw
+the pictures again and look at them:
+
+```sh
+cargo build -p yw-server
+npm --prefix web run guide:pictures   # writes docs/guide/images
+```
+
 ### Environment variables
 
 Edition 2024 makes `std::env::set_var` an `unsafe fn`, so no code or test sets environment variables in-process. Every

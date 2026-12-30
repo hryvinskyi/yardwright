@@ -378,6 +378,14 @@ kbd { margin-left: auto; padding: 0 5px; border: 1px solid var(--line-2); border
 .help__pages a { display: block; padding: 6px 10px; border-radius: 7px; color: var(--text-2); font-weight: 500; }
 .help__pages a:hover { background: var(--line); color: var(--text); }
 .help__pages a[aria-current] { background: var(--sunk); color: var(--text); }
+.guide-shot { display: block; aspect-ratio: 8 / 5; border: 1px solid var(--line); border-radius: 10px; background: var(--sunk); overflow: hidden; }
+.guide-shot__light, .guide-shot__dark { width: 100%; height: 100%; object-fit: cover; }
+.guide-shot__light, [data-theme="dark"] .guide-shot__dark { display: block; }
+.guide-shot__dark, [data-theme="dark"] .guide-shot__light { display: none; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .guide-shot__light { display: none; }
+  :root:not([data-theme="light"]) .guide-shot__dark { display: block; }
+}
 .doc pre { padding: 10px 12px; border-radius: 8px; background: var(--sunk); overflow-x: auto; }
 .hello h1 { font-size: 28px; font-weight: 600; letter-spacing: -.02em; }
 .hello p { margin-top: 4px; color: var(--text-2); }

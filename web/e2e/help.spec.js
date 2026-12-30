@@ -2,7 +2,8 @@
 /**
  * The help, in a real browser: a person whose board is empty gets from there to the page about starting a
  * run by the keyboard alone, reads all of it on a phone too, and goes on to the other pages. The list of the
- * keys leads there as well, and what happens in the project leaves the page they read as it is.
+ * keys leads there as well, and what happens in the project leaves the page they read as it is. A picture is
+ * the one in the colours that the person sees the pages in.
  */
 
 import { expect, test } from './fixtures.js';
@@ -47,6 +48,25 @@ test('an empty board leads to how a run starts, and the page is read by the keyb
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(`${yw.url}/ui/help`);
   await expect(article(page).getByRole('link', { name: 'Start and stop a run' })).toBeVisible();
+});
+
+test('a picture is the one in the colours the person sees, those of the system or those they chose', async ({ page, context, yw }) => {
+  await signIn(page, yw.url, yw.memberToken);
+  const picture = article(page).getByRole('img', { name: /^The form that claims an item/ });
+  /** @param {'light' | 'dark'} colours */
+  const shows = async (colours) => {
+    await page.goto(`${yw.url}/ui/help/runs`);
+    await expect(picture).toHaveAttribute('src', new RegExp(`/claim-${colours}\\.webp$`));
+    await picture.scrollIntoViewIfNeeded();
+    await expect.poll(() => picture.evaluate((one) => one instanceof HTMLImageElement && one.naturalWidth)).toBe(1472);
+  };
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await shows('dark');
+  await context.addCookies([{ name: 'yw_theme', value: 'light', url: `${yw.url}/ui/` }]);
+  await shows('light');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await context.addCookies([{ name: 'yw_theme', value: 'dark', url: `${yw.url}/ui/` }]);
+  await shows('dark');
 });
 
 test('the list of the keys leads to the help', async ({ page, yw }) => {

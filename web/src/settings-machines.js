@@ -209,7 +209,10 @@ export function Machines({ known: { status, machines }, desks }) {
     },
     read === null ? null : h('p', { role: 'status' }, read),
     status === 'shown' && shown.length === 0
-      ? h('p', {}, 'None of your machines listens.', h(ToRun, { remedy: { words: 'To have one listen, run in its checkout:', command: LISTEN } }))
+      ? [
+        h('p', {}, 'None of your machines listens.', h(ToRun, { remedy: { words: 'To have one listen, run in its checkout:', command: LISTEN } })),
+        h('p', {}, h('a', { class: 'lnk lnk--help', href: '/ui/help/machines' }, 'How a machine listens')),
+      ]
       : null,
     h('ul', { class: 'settings__machines' }, shown.map((machine) => h(MachineCard, {
       key: machine.listener,

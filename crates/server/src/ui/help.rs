@@ -11,7 +11,8 @@ use axum::response::Response;
 
 use crate::error::ApiError;
 use crate::http::AppState;
-use crate::ui::markdown;
+use crate::ui::assets::{BUNDLE, BUNDLE_HASH};
+use crate::ui::markdown::{self, Folder, Picture};
 use crate::ui::render::html;
 use crate::ui::screen::Screen;
 use crate::ui::session::{PageSession, UiSession};
@@ -22,7 +23,20 @@ use crate::ui::signed_page;
 const CONTENTS: &str = include_str!("../../../../docs/guide/README.md");
 
 /// The other pages, in the order they are offered: the name of the file without its ending, and its text.
-const TEXTS: [(&str, &str); 1] = [("runs", include_str!("../../../../docs/guide/runs.md"))];
+const TEXTS: [(&str, &str); 6] = [
+    ("board", include_str!("../../../../docs/guide/board.md")),
+    ("runs", include_str!("../../../../docs/guide/runs.md")),
+    (
+        "questions",
+        include_str!("../../../../docs/guide/questions.md"),
+    ),
+    ("review", include_str!("../../../../docs/guide/review.md")),
+    (
+        "machines",
+        include_str!("../../../../docs/guide/machines.md"),
+    ),
+    ("trouble", include_str!("../../../../docs/guide/trouble.md")),
+];
 
 /// A page of the help.
 struct Guide {
@@ -44,9 +58,30 @@ impl Guide {
         let (title, body) = text.split_once('\n').unwrap_or((text, ""));
         Self {
             title: title.trim_start_matches("# "),
-            body: markdown::html(body, page_of),
+            body: markdown::html(body, &GUIDE_FOLDER),
         }
     }
+}
+
+/// What the texts of the guide name.
+const GUIDE_FOLDER: Folder = Folder {
+    page_of,
+    picture_of,
+};
+
+/// The picture `file` of the guide, by the name of the one in light colours; `None` unless the server has
+/// it in dark colours too.
+fn picture_of(file: &str) -> Option<Picture> {
+    let light = file.strip_prefix("images/")?;
+    let dark = format!("{}-dark.webp", light.strip_suffix("-light.webp")?);
+    let address = |wanted: &str| {
+        let is_there = BUNDLE.iter().any(|(name, _)| *name == wanted);
+        is_there.then(|| format!("/ui/static/{BUNDLE_HASH}/{wanted}"))
+    };
+    Some(Picture {
+        light: address(light)?,
+        dark: address(&dark)?,
+    })
 }
 
 /// The address of the page that shows `file` of the guide.
@@ -150,7 +185,7 @@ mod tests {
     }
 
     #[test]
-    fn no_link_of_the_help_is_left_as_text() {
+    fn a_link_and_a_picture_of_the_help_are_there() {
         let all = PAGES.iter().map(|(_, guide)| guide);
         for guide in all.chain([&*CONTENTS_DRAWN]) {
             assert!(
@@ -159,6 +194,19 @@ mod tests {
                 guide.title,
                 guide.body
             );
+            for link in guide.body.split(r#"href="/ui/help/"#).skip(1) {
+                let to = link.split_once('"').unwrap().0;
+                let Some((page, heading)) = to.split_once('#') else {
+                    continue;
+                };
+                let (_, found) = PAGES.iter().find(|(name, _)| *name == page).unwrap();
+                let marked = format!(r#"<h2 id="{heading}">"#);
+                assert!(
+                    found.body.contains(&marked),
+                    "{} leads to {to}",
+                    guide.title
+                );
+            }
         }
     }
 }
