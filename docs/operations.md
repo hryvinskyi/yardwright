@@ -3638,7 +3638,8 @@ imported cannot move back onto a server that kept its old copy, since that serve
 
 A project whose [deletion](#delete-a-project) was asked for on the first server is still to be deleted after that. The
 command then says when it is erased and that `yw-server admin project keep widgets` keeps it. Run that before you
-delete the file: until then the file may be the only copy that stays.
+delete the file: until then the file may be the only copy that stays. When the erasing has begun, the command is
+refused. Keep the file then, unless another server imported it.
 
 A snapshot of the first server taken before the export holds the project as it was then, so restoring one makes the
 project writable there again. Export it once more after such a restore, and delete that file.

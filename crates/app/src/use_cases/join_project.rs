@@ -36,8 +36,7 @@ pub struct ShownInvitation {
     pub expires_at: OffsetDateTime,
 }
 
-/// Somebody who joins. Only an admin says which tracker login is a member's: whoever joins could name
-/// another person's.
+/// Somebody who joins. They name no tracker login, because they could name another person's.
 #[derive(Debug)]
 pub struct JoinInput {
     /// What the others address them by.

@@ -102,8 +102,9 @@ impl RunListeners {
     ///
     /// # Errors
     /// [`AppError::Forbidden`] for an integration; [`AppError::Unauthorized`] when the caller is no
-    /// longer a member; [`AppError::ProjectMoved`] or [`AppError::ProjectEnds`] when there is news of a
-    /// project that takes no changes; [`AppError::Store`] when the store fails.
+    /// longer a member; [`AppError::ProjectMoved`] or [`AppError::ProjectEnds`] while the project takes no
+    /// changes, whether there is news or not, so that an answer always means that it takes them;
+    /// [`AppError::Store`] when the store fails.
     pub async fn listen(
         &self,
         actor: &Actor,
@@ -129,6 +130,7 @@ impl RunListeners {
             seen_at: now,
         };
         let mut work = Work::begin_reading_for(&*self.store, actor).await?;
+        work.require_here().await?;
         let kept = work.run_listeners_of(project, member).await?;
         let setup_asks = self
             .setup_asks

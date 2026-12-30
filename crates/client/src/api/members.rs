@@ -91,6 +91,9 @@ pub struct MemberRemoved {
     pub tokens_revoked: u64,
     /// How many browser sessions ended.
     pub ui_sessions_ended: u64,
+    /// How many of their open invitations were withdrawn; 0 from a server that does not say.
+    #[serde(default)]
+    pub invitations_withdrawn: u64,
 }
 
 /// A token, named by its prefix.

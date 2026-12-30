@@ -102,7 +102,8 @@ pub(super) struct RoleAnswer {
 }
 
 /// Gives the person with this handle `role`, `admin` or `member`, and answers them as they are then.
-/// `was` is the role the caller saw them have.
+/// `was` is the role the caller saw them have. Asking for the role they have already changes nothing,
+/// whatever `was` says.
 ///
 /// # Errors
 /// `forbidden` unless the caller is an admin; `invalid_request` for a missing or invalid field;

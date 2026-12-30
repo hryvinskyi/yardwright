@@ -3800,8 +3800,9 @@ already holds one of them keeps it.
 
 `PATCH /v1/admin/members/{handle}`, body `{ "role": "admin", "was": "member" }`, gives a person another role, which
 holds from their next request on, and answers `{ "member": member, "invitations_withdrawn": 0 }`. When an admin becomes
-a member, their open invitations are withdrawn, and `invitations_withdrawn` says how many. Refusals, all `409`:
-`role_changed_meanwhile` when their role is not `was`, with the one they have in `now`; `last_admin` for the only admin;
+a member, their open invitations are withdrawn, and `invitations_withdrawn` says how many. Asking for the role they have
+already changes nothing and is answered alike, whatever `was` says. Refusals, all `409`: `role_changed_meanwhile` when
+their role is neither the one asked for nor `was`, with the one they have in `now`; `last_admin` for the only admin;
 `role_fixed` for an integration.
 
 `GET /v1/admin/members/{handle}/holdings` answers what a removal would end:

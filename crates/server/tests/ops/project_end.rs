@@ -124,6 +124,26 @@ async fn a_project_whose_time_ran_out_is_kept_on_the_file_before_a_server_starts
     assert_eq!(ends(&place).await, None);
 }
 
+#[tokio::test]
+async fn reopening_a_project_whose_time_ran_out_says_that_only_keeping_it_opens_it_to_anybody() {
+    let place = Place::new();
+    init(&place.database());
+    let file = place.path("widgets.yw");
+    let export = ["export", "widgets", "--to", file.to_str().unwrap()];
+    assert_said(&project(&place, &export), &["another file"]);
+    project(&place, &["delete", "widgets"]);
+    let_its_time_run_out(&place).await;
+    let reopened = project(&place, &["reopen", "widgets"]);
+    assert_said(
+        &reopened,
+        &[
+            "its time ran out",
+            "nobody can open it",
+            "yw-server admin project keep widgets",
+        ],
+    );
+}
+
 #[test]
 fn the_operator_gives_a_project_a_name_and_a_colour_and_changes_one_without_the_other() {
     let place = Place::new();

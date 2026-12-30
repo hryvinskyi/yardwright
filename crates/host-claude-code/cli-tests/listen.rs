@@ -1232,8 +1232,6 @@ fn listening_outlives_a_deletion_that_is_taken_back() {
     browser
         .change("/ui/api/project/end", &json!({"slug": "acme"}))
         .unwrap();
-    // It is refused once the server writes down again that it listens.
-    lab.server.advance(time::Duration::seconds(16));
     listener.says("is to be deleted");
     let kept = lab.yw(&["admin", "project", "keep"]);
     assert!(kept.status.success(), "{}", text(&kept.stderr));

@@ -9,7 +9,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use yw_app::AppError;
-use yw_app::ports::{ArchiveError, TokenSealer};
+use yw_app::ports::{ArchiveError, Clock, TokenSealer};
 use yw_app::use_cases::{
     ChangeProjectInput, ExportProject, Exported, ImportError, ImportProject, Imported,
     ReopenProject, UseCases,
@@ -183,8 +183,8 @@ async fn import(args: ProjectImportArgs, keys: ImportKeys, database: &Path) -> R
     Ok(())
 }
 
-/// Serves a project here again, says when it is erased if it was to be deleted before it moved, and
-/// warns of the files it was exported to.
+/// Serves a project here again, says what is left of its time if it is to be deleted, and warns of the
+/// files it was exported to.
 async fn reopen(args: ProjectReopenArgs, store: Arc<SqliteStore>) -> Result<(), Failed> {
     let project = &args.project;
     let ends = ReopenProject::new(store)
@@ -195,13 +195,28 @@ async fn reopen(args: ProjectReopenArgs, store: Arc<SqliteStore>) -> Result<(), 
         None => {
             println!("The project '{project}' is served here again, and its members can change it.")
         }
-        Some(ends) => println!(
-            "The project '{project}' is served here again, and is still to be deleted: on {} it is erased, and until then it can only be read. To keep it, run yw-server admin project keep {project}.",
-            utc_minute(ends.at)
-        ),
+        Some(ends) => {
+            let at = utc_minute(ends.at);
+            let left = if ends.is_over(SystemClock.now()) {
+                format!(
+                    "its time ran out on {at}, so nobody can open it, and the next daily pass erases it"
+                )
+            } else {
+                format!("on {at} it is erased, and until then it can only be read")
+            };
+            println!(
+                "The project '{project}' is served here again, and is still to be deleted: {left}. To keep it, run yw-server admin project keep {project}."
+            );
+        }
     }
+    let delete = match ends {
+        None => "Delete them.",
+        Some(_) => {
+            "Delete them once the project is kept: until then they may be the only copy that stays."
+        }
+    };
     println!(
-        "The files it was exported to must not be imported any more: two servers would then each change a board of their own for the same work. Delete them."
+        "The files it was exported to must not be imported any more: two servers would then each change a board of their own for the same work. {delete}"
     );
     Ok(())
 }

@@ -92,7 +92,13 @@ impl Advised for ImportError {
 
 impl Advised for ReopenError {
     fn advice(&self) -> Option<String> {
-        None
+        match self {
+            Self::BeingErased(_) => Some(
+                "keep the file it was exported to, which is the only whole copy unless another server imported it"
+                    .to_owned(),
+            ),
+            Self::NoProject(_) | Self::NotMoved(_) | Self::Store(_) => None,
+        }
     }
 }
 

@@ -482,6 +482,7 @@ fn a_reopened_project_is_written_again_and_its_file_is_not_to_be_imported_any_mo
         "still to be deleted",
         keep,
         "must not be imported any more",
+        "Delete them once the project is kept",
     ];
     assert_said(&reopened, &said);
     let (status, refused) = create_item(&server, &alice, "Round the totals");

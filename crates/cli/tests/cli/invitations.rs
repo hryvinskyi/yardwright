@@ -34,6 +34,22 @@ fn the_link_an_admin_is_given_lets_one_person_join_with_the_role_it_names() {
 }
 
 #[test]
+fn removing_an_admin_says_how_many_of_their_invitations_went_with_them() {
+    let setup = Setup::new();
+    let made = setup.run("alice", &["admin", "invite", "--role", "admin"]);
+    let carol = setup.server.join(text(&made.stdout).trim_end(), "carol");
+    let carol = carol.unwrap();
+    assert_eq!(status(&setup.login(&carol, &carol.token)), 0);
+    assert_eq!(status(&setup.run("carol", &["admin", "invite"])), 0);
+    let removed = setup.run("alice", &["admin", "member", "remove", "carol"]);
+    let said = text(&removed.stdout);
+    assert!(
+        said.contains("1 open invitation(s) of theirs were withdrawn."),
+        "{said}"
+    );
+}
+
+#[test]
 fn an_invitation_goes_by_mail_where_the_server_sends_mail() {
     let setup = Setup::with_channels();
     let asked = ["admin", "invite", "--email", "erin@example.com"];

@@ -107,6 +107,13 @@ fn removed_text(removed: &MemberRemoved) -> String {
         "Removed {} from the project: {} token(s) revoked, {} browser session(s) ended. Their messages stay.",
         removed.member.handle, removed.tokens_revoked, removed.ui_sessions_ended
     );
+    if removed.invitations_withdrawn > 0 {
+        let _ = write!(
+            text,
+            "\n{} open invitation(s) of theirs were withdrawn.",
+            removed.invitations_withdrawn
+        );
+    }
     if !removed.released.is_empty() {
         let items: Vec<String> = removed
             .released

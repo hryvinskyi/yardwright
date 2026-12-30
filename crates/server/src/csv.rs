@@ -20,8 +20,8 @@ pub enum Cell<'a> {
 }
 
 /// The characters a spreadsheet program takes for the start of a formula, the wide forms of an East
-/// Asian keyboard among them, and the two it skips before one.
-const FORMULA_STARTS: [char; 10] = ['=', '+', '-', '@', '＝', '＋', '－', '＠', '\t', '\r'];
+/// Asian keyboard among them.
+const FORMULA_STARTS: [char; 8] = ['=', '+', '-', '@', '＝', '＋', '－', '＠'];
 
 /// The cells as one row with the end of its line.
 pub fn row<'a>(cells: impl IntoIterator<Item = Cell<'a>>) -> String {
@@ -40,7 +40,8 @@ impl<'a> Cell<'a> {
 }
 
 /// What ends a cell or a row besides a comma in a program that is set to another separator, as many
-/// are where the comma stands in numbers. Such a program does not see the quotes around a text.
+/// are where the comma stands in numbers. Such a program does not see the quotes around a text. A
+/// program may also skip a tab or a line's end that a cell begins with.
 const OTHER_ENDS: [char; 4] = [';', '\t', '\r', '\n'];
 
 /// The text with a `'` before each part of it that a spreadsheet program would run, at its start or
@@ -89,8 +90,9 @@ mod tests {
             ("＋1", "'＋1"),
             ("－1", "'－1"),
             ("＠SUM(A1)", "'＠SUM(A1)"),
-            ("\t1", "\"'\t1\""),
-            ("\r1", "\"'\r1\""),
+            ("\t=1+1", "\"\t'=1+1\""),
+            ("\r=1+1", "\"\r'=1+1\""),
+            ("Steps:\n\tmake", "\"Steps:\n\tmake\""),
             ("  =1+1", "'  =1+1"),
             ("\n=1+1", "\"\n'=1+1\""),
             ("=\"a\",1", "\"'=\"\"a\"\",1\""),
