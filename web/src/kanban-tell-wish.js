@@ -52,6 +52,8 @@ import { APART, MOST_SESSIONS, UNKNOWN_WHY, isOfBack } from './kanban-wishes.js'
  * @property {string} leftOut why something that was chosen is not asked for; `''` when all of it is
  */
 
+/** A part of the choices: which session, or which agents. @typedef {'session' | 'agents'} ChoicePart */
+
 const FULL = `This run has had ${MOST_SESSIONS} sessions, the most it can have`;
 
 /**

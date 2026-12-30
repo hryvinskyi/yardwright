@@ -7,13 +7,15 @@
 import { filesOfRun } from './files-place.js';
 import { ChosenFiles, KeptFiles, PickFiles, useDropZone } from './kanban-attach-view.js';
 import { PICTURE_KINDS } from './kanban-attaching.js';
-import { filledWith } from './kanban-filled.js';
+import { filledWith, placeOfRunPicked } from './kanban-filled.js';
 import { Left, Lock, Refusal, entriesOf, useSending } from './kanban-form-sending.js';
 import { withFindings } from './kanban-findings.js';
 import { startWish } from './kanban-tell-wish.js';
 import { WishButton, WishChoices, useWish } from './kanban-tell-wish-view.js';
+import { placeNamed } from './kanban-turns.js';
 import { LONGEST, aloneText, heldOf, picturesOf, startOf } from './kanban-words.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
+import { tellOffer } from './tell-commands.js';
 import { WritingBar } from './writing-bar.js';
 
 /** @typedef {import('./kanban-item.js').Run} Run */
@@ -67,9 +69,12 @@ const GOES_BACK = 'goes_back';
  * back with says nothing of that, so the run still does.
  * @param {TellProps & Asking & Handing & {
  *   instead: WaitingWords | null, close: (() => void) | null, askReview: (() => void) | null,
- * }} props `askReview` asks for a review; `null` while none can be asked for
+ *   back: import('./kanban-back.js').BackAsk | null, steps: readonly import('./kanban-steps.js').Step[], now: Date,
+ *   offerActions: import('./command-offer.js').FieldCommands['offer'],
+ * }} props `askReview` asks for a review; `null` while none can be asked for. `back` says from where the run
+ *   can go back, and `steps` are those that are read
  */
-export function Write({ instead, close, control, advised, handed, onTaken, askReview, ...props }) {
+export function Write({ instead, close, control, advised, handed, onTaken, askReview, back, steps, now, offerActions, ...props }) {
   const { kanban, item, run } = props;
   const form = useRef(/** @type {HTMLFormElement | null} */ (null));
   const field = useRef(/** @type {HTMLTextAreaElement | null} */ (null));
@@ -99,7 +104,7 @@ export function Write({ instead, close, control, advised, handed, onTaken, askRe
     setHeld((before) => before.filter((key) => !out.includes(key)));
     onTyped();
   };
-  const { entries, choice, turn, ...asking } = useWish({
+  const { entries, choice, turn, show, ...asking } = useWish({
     ground: { run, control, areas: item.areas.map(({ full }) => full) },
     begun: begun.wish,
     advised,
@@ -125,6 +130,19 @@ export function Write({ instead, close, control, advised, handed, onTaken, askRe
   };
   const attaching = { ...chosen, add: keptWith(chosen.add), paste: keptWith(chosen.paste), take: keptWith(chosen.take) };
   const { over, takes } = useDropZone(attaching);
+  useLayoutEffect(() => offerActions(() => [{
+    field: field.current,
+    offered: (typed) => tellOffer(typed, {
+      choice: isBack ? null : choice,
+      back,
+      run,
+      steps,
+      now,
+      choose: show,
+      askReview,
+      goBack: (place) => kanban.ask('go-back', item.id, placeOfRunPicked(run.run, placeNamed(place))),
+    }),
+  }]));
   useLayoutEffect(() => {
     if (lacking.some((key) => held.includes(key))) {
       takeOut(lacking);
@@ -183,6 +201,7 @@ export function Write({ instead, close, control, advised, handed, onTaken, askRe
           'aria-describedby': 'kb-tell-hint',
           defaultValue: begun.text,
           'data-sends': true,
+          'data-actions': true,
           ...filesOfRun(run.run, run.machine?.id ?? null),
         }),
       ],

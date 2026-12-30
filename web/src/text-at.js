@@ -41,17 +41,19 @@ export function nameAt(value, caret) {
 
 /**
  * The names at the carets of a page's fields, but for one whose list was put away: it stays so until its
- * `@` is gone, or a list was put away elsewhere.
+ * sign is gone, or a list was put away elsewhere.
+ * @param {string} [sign] the character a name begins with
+ * @param {typeof nameAt} [at] which name ends at a caret
  */
-export function namesTyped() {
+export function namesTyped(sign = '@', at = nameAt) {
   /** @type {{ field: Typed, at: number } | null} */
   let away = null;
   /** @param {Typed} field */
-  const under = (field) => (field.selectionStart === field.selectionEnd ? nameAt(field.value, field.selectionStart) : null);
+  const under = (field) => (field.selectionStart === field.selectionEnd ? at(field.value, field.selectionStart) : null);
   return {
     /** @param {Typed} field @returns {TypedName | null} */
     of(field) {
-      if (away !== null && away.field.value.charAt(away.at) !== '@') {
+      if (away !== null && away.field.value.charAt(away.at) !== sign) {
         away = null;
       }
       const name = under(field);
@@ -66,7 +68,7 @@ export function namesTyped() {
       }
     },
 
-    /** A new `@` was typed at the caret: a list put away there was that of the one before. @param {Typed} field */
+    /** A new sign was typed at the caret: a list put away there was that of the one before. @param {Typed} field */
     begun(field) {
       if (away?.field === field && away.at === under(field)?.at) {
         away = null;

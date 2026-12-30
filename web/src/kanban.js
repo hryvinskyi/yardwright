@@ -39,6 +39,7 @@ const AGES_MS = 60_000;
  * @property {import('./editors.js').EditorChoice} editors
  * @property {import('./offers.js').Offers<import('./key-help-view.js').KeyGroup>} keyHelp
  * @property {import('./offers.js').Offers<import('./palette-commands.js').Command>} commands
+ * @property {import('./command-offer.js').FieldCommands['offer']} offerActions
  * @property {() => void} onSignedOut
  */
 
@@ -50,7 +51,7 @@ const AGES_MS = 60_000;
  * @returns {() => void}
  * @throws {import('./shape.js').ContractError} when the page lacks the board's configuration
  */
-export function mountKanban(root, app, { clock, subscribe, window, alerts, editors, keyHelp, commands, onSignedOut }) {
+export function mountKanban(root, app, { clock, subscribe, window, alerts, editors, keyHelp, commands, offerActions, onSignedOut }) {
   const { stream, kinds } = parseScreenConfig(app.dataset);
   const { document, history, location, navigator } = window;
   const door = doorOf(app.dataset);
@@ -94,6 +95,7 @@ export function mountKanban(root, app, { clock, subscribe, window, alerts, edito
     commandKey: commandKeyOf(window),
     keyHelp,
     commands,
+    offerActions,
   };
   const controller = new AbortController();
   const { signal } = controller;

@@ -3,21 +3,23 @@
  * The entry point of every page: records the viewer's offset, localizes the page's times, formats its
  * texts and keeps the page drawn as the person chose; on a page drawn in the frame (its `.app` element),
  * it also makes the rail a menu on narrow screens and folds it on wide ones, serves the copy buttons and
- * the keys of every page, keeps the screen's regions current from the page's one event stream, swaps the inspector
- * in place, opens the search palette, marks the news a person opens as read, has a form of choices ask
- * for the words it lacks, lists the person's saved texts, and the files their machines name, where they
- * write and keeps each conversation live on that same stream. The board, the office of the agents and the settings, on the pages that have
- * one, draw and refresh themselves, and the board moves through its own addresses in place of the
- * inspector. Each region swapped in is localized, its copy buttons shown, the rail's menu state applied,
- * and the conversation in it mounted, while the one of the region it replaced is torn down. Whatever
- * finds the session ended shows the page's session-ended notice, whose link has the person come back once
- * they signed in. The form to sign out notes who asked for it, so that what they typed and did not send
- * goes once they are signed out.
+ * the keys of every page, keeps the screen's regions current from the page's one event stream, swaps the
+ * inspector in place, opens the search palette, marks the news a person opens as read, has a form of
+ * choices ask for the words it lacks, lists the person's saved texts, the files their machines name and
+ * what they can do where they write, and keeps each conversation live on that same stream. The board, the
+ * office of the agents and the settings, on the pages that have one, draw and refresh themselves, and the
+ * board moves through its own addresses in place of the inspector. Each region swapped in is localized, its
+ * copy buttons shown, the rail's menu state applied, and the conversation in it mounted, while the one of
+ * the region it replaced is torn down. Whatever finds the session ended shows the page's session-ended
+ * notice, whose link has the person come back once they signed in. The form to sign out notes who asked for
+ * it, so that what they typed and did not send goes once they are signed out.
  */
 
 import { browserAlerts } from './browser-alerts.js';
+import { fieldCommands } from './command-offer.js';
 import { mountCopy } from './copy.js';
 import { editorChoice } from './editors.js';
+import { mountFieldOffer } from './field-offer.js';
 import { formatInPlace } from './formatted-in-place.js';
 import { mountInspector } from './inspector.js';
 import { mountKeyLabels } from './key-labels.js';
@@ -45,7 +47,7 @@ import { sendKey } from './send-key.js';
 import { mountSignInLinks } from './sign-in-link.js';
 import { mountSignOut } from './sign-out.js';
 import { catchingUp } from './stream-catch-up.js';
-import { mountTextOffer } from './text-offer.js';
+import { textSource } from './text-offer.js';
 import { mount as mountThread } from './thread-view.js';
 import { isLocalPath, required } from './view-config.js';
 
@@ -151,6 +153,7 @@ function startScreen(app, look) {
   const keyHelp = createOffers();
   /** @type {import('./offers.js').Offers<import('./palette-commands.js').Command>} */
   const commands = createOffers();
+  const actions = fieldCommands();
   const showHelp = () => {
     import('./key-help-view.js')
       .then(({ showKeys }) => showKeys(doc, keyHelp.all()))
@@ -214,7 +217,7 @@ function startScreen(app, look) {
   const newsRead = newsReadNotice(window, screen.refresh);
   /** What draws and refreshes itself, by the element it is drawn in. @type {Readonly<Record<string, (element: HTMLElement) => void>>} */
   const ownScreens = {
-    '[data-kanban]': (board) => startBoard(board, app, { subscribe, alerts, editors: editorChoice(window), keyHelp, commands, onSignedOut: signedOut }),
+    '[data-kanban]': (board) => startBoard(board, app, { subscribe, alerts, editors: editorChoice(window), keyHelp, commands, offerActions: actions.offer, onSignedOut: signedOut }),
     '[data-agents]': (office) => startOffice(office, app, subscribe, look, signedOut),
     '[data-settings]': (settings) => startSettings(settings, app, { subscribe, look, sends, editors: editorChoice(window), alerts, showHelp, onSignedOut: signedOut }),
   };
@@ -252,11 +255,15 @@ function startScreen(app, look) {
   });
   mountConversations(doc);
   mountOwnWords(doc);
-  mountTextOffer(
-    doc,
-    savedTexts({ read: () => readTexts(app), now: () => clock.now().getTime(), onSignedOut: signedOut }),
-    (onChange) => namedFiles(app, { clock, onChange, onSignedOut: signedOut }),
-  );
+  mountFieldOffer(doc, (desk) => [
+    actions.source(desk),
+    textSource(
+      doc,
+      savedTexts({ read: () => readTexts(app), now: () => clock.now().getTime(), onSignedOut: signedOut }),
+      (onChange) => namedFiles(app, { clock, onChange, onSignedOut: signedOut }),
+      desk,
+    ),
+  ]);
 }
 
 function start() {

@@ -52,6 +52,9 @@ export function mountPageKeys(app, { help, commandKey, sendsWith, showHelp, open
           { keys: [`${commandKey} B`], words: 'Bold' },
           { keys: [`${commandKey} I`], words: 'Italic' },
         ]),
+        ...(doc.querySelector('[data-actions]') === null ? [] : [
+          { keys: ['/'], words: 'Choose what to do with the run, at the beginning of your words to an agent' },
+        ]),
       ],
     }]),
     { title: 'Go to', rows: goLinks(app).map(({ letter, name }) => ({ keys: [LEAD, letter], words: name })) },

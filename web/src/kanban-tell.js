@@ -158,10 +158,11 @@ const Unsent = ({ text, wish, pictures, why, putAway }) => [
  *   words: WaitingWords | null, claim: import('./kanban-whose.js').RunClaim, tended: import('./kanban-runs.js').Tended,
  *   review: import('./kanban-review-request.js').ReviewAsk | null, askReview: () => void,
  *   goingBack: import('./kanban-back.js').BackAsk | null, steps: readonly import('./kanban-steps.js').Step[], now: Date,
+ *   offerActions: import('./command-offer.js').FieldCommands['offer'],
  * }} props `review` is whether `askReview` can be called now, `goingBack` whether the run can go back, and
  *   `steps` those that are read
  */
-export function Tell({ words, claim, tended, now, control, advised, review, askReview, goingBack, steps, handed, onTaken, ...props }) {
+export function Tell({ words, claim, tended, now, control, advised, review, askReview, goingBack, steps, offerActions, handed, onTaken, ...props }) {
   const { kanban, item, run } = props;
   const { done, sending } = kanban.progress('tell', item.id, run.run);
   const undone = kanban.progress('untell', item.id, run.run).done;
@@ -238,7 +239,7 @@ export function Tell({ words, claim, tended, now, control, advised, review, askR
     'div',
     { class: 'tell', ref: box, tabIndex: -1, role: 'group', 'aria-label': 'Tell the agent' },
     writes
-      ? h(Write, { key: `write ${done}`, ...props, control, advised, handed, onTaken, askReview: review?.kind === 'can' ? askReview : null, instead: isChanging ? words : null, close: isChanging ? close : null })
+      ? h(Write, { key: `write ${done}`, ...props, control, advised, handed, onTaken, askReview: review?.kind === 'can' ? askReview : null, back: goingBack, steps, now, offerActions, instead: isChanging ? words : null, close: isChanging ? close : null })
       : [
         waiting === null ? null : h(Waiting, { key: waiting.words.key, ...props, ...waiting, tended, steps, change: () => setChanging({ words: waiting.words, turn: done }), now }),
         unsent === null ? null : h(Unsent, { key: 'unsent', ...unsent, putAway }),

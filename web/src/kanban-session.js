@@ -38,7 +38,13 @@ import { h, useRef, useState } from './preact.js';
 /** @typedef {import('./kanban-item.js').Item} Item */
 /** @typedef {import('./kanban-store.js').Kanban} Kanban */
 
-/** What the window does beside the board. @typedef {{ editor: import('./editors.js').Editor | null, copy: (text: string, said: string) => void }} Desk */
+/**
+ * What the window does beside the board.
+ * @typedef {object} Desk
+ * @property {import('./editors.js').Editor | null} editor
+ * @property {(text: string, said: string) => void} copy
+ * @property {import('./command-offer.js').FieldCommands['offer']} offerActions
+ */
 
 /** The part with the trees of the run, as the button that opens it names it. */
 const FILES = 'kb-files-on';
@@ -155,7 +161,7 @@ export function RunPartView({ kanban, state, item, part, desk, clock, now }) {
       canTell ? [
         h(FindingsBar, { key: 'findings', kanban, item: item.id, run: run.run, words, picks, hand: setHanded }),
         h(Tell, {
-          key: `tell ${part.run}`, kanban, item, run, tended, words, claim, now, control, advised, review, askReview, goingBack, steps: feed.steps, handed, onTaken: () => setHanded(null),
+          key: `tell ${part.run}`, kanban, item, run, tended, words, claim, now, control, advised, review, askReview, goingBack, steps: feed.steps, offerActions: desk.offerActions, handed, onTaken: () => setHanded(null),
         }),
       ] : null,
       isHeardElsewhere ? h(HeardElsewhere, { kanban, item: item.id, run }) : null,
