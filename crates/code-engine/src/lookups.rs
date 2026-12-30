@@ -228,17 +228,21 @@ impl<'a, R: GraphReader + ?Sized> Lookups<'a, R> {
         Ok(self.ask([used])?.mentions(name, most)?)
     }
 
-    pub fn bindings(&self, reference: ReferenceId) -> Result<Vec<Binding>, EngineError> {
-        Ok(self.ask([Used::Bindings])?.bindings_from(reference)?)
+    /// What builds say of one reference.
+    pub fn bindings(&self, row: &ReferenceRow) -> Result<Vec<Binding>, EngineError> {
+        let used = Used::Bindings(row.file.path.clone());
+        Ok(self.ask([used])?.bindings_from(row.id())?)
     }
 
+    /// The bindings to a declaration, of whatever files. Nothing says which files those are, so no
+    /// resolution may rest on them.
     pub fn bindings_to(
         &self,
         target: SymbolId,
         after: Option<ReferenceId>,
         most: usize,
     ) -> Result<Page<Binding>, EngineError> {
-        let reader = self.ask([Used::Bindings])?;
+        let reader = self.ask([])?;
         Ok(reader.bindings_to(target, after, most)?)
     }
 

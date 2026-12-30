@@ -227,15 +227,33 @@ impl Uses {
 
 /// Whether a reference may still lead to something that none of its targets is.
 fn leaves_open(resolution: &Resolution) -> bool {
-    let is_told_apart = |reason: GapReason| {
-        matches!(
-            reason,
-            GapReason::SeveralTargets | GapReason::Conditional | GapReason::ConflictingEvidence
-        )
-    };
+    let leads_here = !resolution.targets.is_empty();
     let leads_out = !resolution.outside.is_empty();
-    resolution.gaps.iter().any(|gap| {
-        let is_outside = leads_out && gap.reason == GapReason::ExternalPackage;
-        !(is_outside || (is_told_apart(gap.reason) && !resolution.targets.is_empty()))
+    resolution.gaps.iter().any(|gap| match gap.reason {
+        // Those that disagree each name what they mean.
+        GapReason::ConflictingEvidence => false,
+        GapReason::SeveralTargets | GapReason::Conditional => !leads_here,
+        GapReason::ExternalPackage => !leads_out,
+        GapReason::UnknownLanguage
+        | GapReason::GrammarError
+        | GapReason::FileTooLarge
+        | GapReason::TooManyFacts
+        | GapReason::TermTooLarge
+        | GapReason::MacroCall
+        | GapReason::DynamicName
+        | GapReason::DynamicRegistration
+        | GapReason::UnknownReceiver
+        | GapReason::UnresolvedName
+        | GapReason::TypeCycle
+        | GapReason::NoSemanticIndex
+        | GapReason::AdapterMissing
+        | GapReason::AdapterFailed
+        | GapReason::AdapterSilent
+        | GapReason::VersionUnknown
+        | GapReason::BaseMoved
+        | GapReason::NoSnapshot
+        | GapReason::TextUnavailable
+        | GapReason::Restricted
+        | GapReason::Other => true,
     })
 }

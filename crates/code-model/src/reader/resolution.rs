@@ -21,8 +21,8 @@ pub struct Resolution {
     /// What it leads to in packages whose code is not in the repository.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub outside: Vec<OutsideTarget>,
-    /// What was not known on the way. For a target outside there is a gap too, for the person who
-    /// reads the answer.
+    /// What was not known on the way. A target outside that only the text names has a gap too, since
+    /// its code was not read; for one that a build names there is none.
     pub gaps: Vec<Gap>,
     /// What the resolution rests on. It holds until one of these changes.
     pub used: BTreeSet<Used>,
@@ -46,13 +46,15 @@ pub struct OutsideTarget {
     pub ecosystem: Ecosystem,
     /// The name of the package.
     pub package: String,
-    /// The module that the name is looked for in, as the file of the reference states it.
-    pub module: ModuleRef,
+    /// The module that the name is looked for in, as the file of the reference states it; none when
+    /// nothing states one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub module: Option<ModuleRef>,
     /// The name of the declaration.
     pub name: String,
-    /// The versions of the package that the lock file holds.
+    /// The versions of the package that the lock file holds, or that builds say they read.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub locked: Vec<String>,
+    pub versions: Vec<String>,
 }
 
 /// One thing that a resolution asked for, whether or not there was anything.
@@ -69,8 +71,8 @@ pub enum Used {
     Subtypes(String),
     /// The packages and their dependencies.
     Packages,
-    /// The bindings of builds and of programs outside.
-    Bindings,
+    /// The bindings of the references of one file.
+    Bindings(RelativePath),
     /// The members of one declaration.
     Members(SymbolAddressDigest),
 }

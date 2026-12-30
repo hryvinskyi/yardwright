@@ -201,19 +201,30 @@ fn outside(
     package: &Package,
     dependency: &Dependency,
 ) -> Missing {
-    let detail = if dependency.locked.is_empty() {
-        dependency.name.clone()
-    } else {
-        format!("{} {}", dependency.name, dependency.locked.join(", "))
-    };
+    let detail = with_versions(&dependency.name, &dependency.locked);
     Missing {
         gap: at.gap(GapReason::ExternalPackage, Some(detail)),
         outside: Some(OutsideTarget {
             ecosystem: package.ecosystem.clone(),
             package: dependency.name.clone(),
-            module: stated.clone(),
+            module: Some(stated.clone()),
             name: name.to_owned(),
-            locked: dependency.locked.clone(),
+            versions: dependency.locked.clone(),
         }),
     }
+}
+
+/// A package with its versions, as a person reads it.
+fn with_versions(package: &str, versions: &[String]) -> String {
+    if versions.is_empty() {
+        package.to_owned()
+    } else {
+        format!("{package} {}", versions.join(", "))
+    }
+}
+
+/// A declaration outside, as a person reads it.
+pub(crate) fn name_of(outside: &OutsideTarget) -> String {
+    let package = with_versions(&outside.package, &outside.versions);
+    format!("{} of {package}", outside.name)
 }

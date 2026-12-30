@@ -13,8 +13,9 @@ use crate::interfaces::InterfaceFact;
 use crate::names::{RelativePath, RepositoryId};
 use crate::packages::Package;
 use crate::reader::{
-    Binding, Coverage, DeclarationRow, FileId, FileRow, GapScope, GraphReader, ImportRow,
-    Observation, Page, ReadError, ReferenceId, ReferenceRow, Resolution, SourceFile, SymbolId,
+    Binding, BindingTarget, Coverage, DeclarationRow, FileId, FileRow, GapScope, GraphReader,
+    ImportRow, Observation, Page, ReadError, ReferenceId, ReferenceRow, Resolution, SourceFile,
+    SymbolId,
 };
 use crate::snapshot::{Layer, Revision, Version};
 
@@ -27,6 +28,7 @@ pub struct MemoryGraph {
     packages: Arc<[Package]>,
     interfaces: Arc<[InterfaceFact]>,
     bindings: Vec<Binding>,
+    covered: BTreeSet<RelativePath>,
     observations: Vec<Observation>,
     gaps: Vec<Gap>,
     kept: Mutex<BTreeMap<ReferenceId, Resolution>>,
@@ -85,6 +87,7 @@ impl MemoryGraph {
             packages: Arc::new([]),
             interfaces: Arc::new([]),
             bindings: Vec::new(),
+            covered: BTreeSet::new(),
             observations: Vec::new(),
             gaps: Vec::new(),
             kept: Mutex::default(),
@@ -126,17 +129,23 @@ impl MemoryGraph {
         self
     }
 
-    /// The same graph with these bindings.
+    /// The same graph with these bindings, of builds that saw the facts of the `covered` files. A
+    /// build may cover a file for which it names no target.
     #[must_use]
-    pub fn with_bindings(mut self, mut bindings: Vec<Binding>) -> Self {
+    pub fn with_bindings(
+        mut self,
+        mut bindings: Vec<Binding>,
+        covered: impl IntoIterator<Item = RelativePath>,
+    ) -> Self {
         bindings.sort_by(|one, other| {
-            (one.reference, &one.source, one.target).cmp(&(
+            (one.reference, &one.source, &one.target).cmp(&(
                 other.reference,
                 &other.source,
-                other.target,
+                &other.target,
             ))
         });
         self.bindings = bindings;
+        self.covered = covered.into_iter().collect();
         self
     }
 
@@ -196,12 +205,6 @@ impl MemoryGraph {
                 })
             })
             .chain(self.gaps.iter().cloned())
-    }
-
-    fn is_bound(&self, file: FileId) -> bool {
-        self.bindings
-            .iter()
-            .any(|binding| binding.reference.file == file)
     }
 }
 
@@ -314,7 +317,7 @@ impl GraphReader for MemoryGraph {
                 .languages
                 .entry(file.facts.language.clone())
                 .or_default();
-            if self.is_bound(file.row.file.id) {
+            if self.covered.contains(&file.row.file.path) {
                 language.semantic += 1;
             } else if file.is_read_whole() {
                 language.declared += 1;
@@ -524,7 +527,9 @@ impl GraphReader for MemoryGraph {
         let mut rows: Vec<Binding> = self
             .bindings
             .iter()
-            .filter(|binding| binding.target == target && Some(binding.reference) > after)
+            .filter(|binding| {
+                binding.target == BindingTarget::Here(target) && Some(binding.reference) > after
+            })
             .cloned()
             .collect();
         // The page goes on to the end of the bindings of its last reference.

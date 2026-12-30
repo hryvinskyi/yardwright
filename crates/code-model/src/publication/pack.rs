@@ -12,7 +12,7 @@ use crate::gaps::Gap;
 use crate::interfaces::InterfaceFact;
 use crate::names::{Language, RelativePath};
 use crate::packages::Package;
-use crate::reader::BindingSource;
+use crate::reader::{BindingSource, BindingTarget};
 use crate::snapshot::Revision;
 
 /// The longest text of a pack, in bytes.
@@ -69,13 +69,13 @@ pub struct FactsEnd {
     pub local: LocalId,
 }
 
-/// The word of a build or of a program outside that a reference leads to a declaration.
+/// The word of a build or of a program outside where a reference leads.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BindingRow {
     /// The reference.
     pub reference: FactsEnd,
-    /// The declaration.
-    pub target: FactsEnd,
+    /// What it leads to.
+    pub target: BindingTarget<FactsEnd>,
     /// Whose word it is.
     pub source: BindingSource,
     /// The revision it was said of.

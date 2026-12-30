@@ -4,7 +4,7 @@ use crate::facts::{
     Condition, DeclarationKind, FileFacts, FileModule, ModuleRef, NameGround, ReferenceRole, Target,
 };
 use crate::names::{BuildId, Language, RelativePath};
-use crate::reader::{Binding, BindingSource, GapScope, GraphReader};
+use crate::reader::{Binding, BindingSource, BindingTarget, GapScope, GraphReader};
 use crate::snapshot::Revision;
 
 fn path(text: &str) -> RelativePath {
@@ -112,7 +112,7 @@ fn a_page_of_bindings_holds_every_witness_of_its_last_reference() {
     let calls = graph.references_named("send", None, 2).unwrap().rows;
     let bound = |call: usize, build: &str| Binding {
         reference: calls[call].id(),
-        target,
+        target: BindingTarget::Here(target),
         source: BindingSource::Build {
             build: BuildId::parse(build).unwrap(),
             indexer: "indexer".into(),
@@ -121,15 +121,49 @@ fn a_page_of_bindings_holds_every_witness_of_its_last_reference() {
         },
         revision: Revision::zero(),
     };
-    let graph = graph.with_bindings(vec![
-        bound(1, "linux"),
-        bound(0, "linux"),
-        bound(0, "macos"),
-    ]);
+    let graph = graph.with_bindings(
+        vec![bound(1, "linux"), bound(0, "linux"), bound(0, "macos")],
+        [],
+    );
     let first = graph.bindings_to(target, None, 1).unwrap();
     assert_eq!((first.rows.len(), first.more), (2, true));
     let second = graph.bindings_to(target, Some(calls[0].id()), 1).unwrap();
     assert_eq!((second.rows.len(), second.more), (1, false));
+}
+
+#[test]
+fn a_file_is_bound_when_a_build_saw_its_facts_and_not_because_a_name_in_it_is() {
+    let text = "fn send() { send() }";
+    let facts = |module_name: &str| {
+        let mut file = FactsBuilder::new(Language::rust(), module(&[module_name]), text);
+        file.declare(DeclarationKind::Function, text, "send");
+        file.refer(ReferenceRole::Call, "{ send()", "send", Target::Dynamic);
+        file.build().unwrap()
+    };
+    let graph = MemoryGraph::of(vec![
+        (path("src/a.rs"), facts("a")),
+        (path("src/b.rs"), facts("b")),
+        (path("src/c.rs"), facts("c")),
+    ])
+    .unwrap();
+    let target = graph.declarations_named("send", 1).unwrap().rows[0].id();
+    let call = graph.references_named("send", None, 1).unwrap().rows[0].id();
+    let binding = Binding {
+        reference: call,
+        target: BindingTarget::Here(target),
+        source: BindingSource::Build {
+            build: BuildId::parse("linux").unwrap(),
+            indexer: "indexer".into(),
+            version: "1".into(),
+            artifact: Digest::of(b"index"),
+        },
+        revision: Revision::zero(),
+    };
+    // The build names a target in the first file, and saw the facts of the two others.
+    let covered = [path("src/b.rs"), path("src/c.rs")];
+    let coverage = graph.with_bindings(vec![binding], covered).coverage();
+    let rust = coverage.unwrap().languages[&Language::rust()];
+    assert_eq!((rust.semantic, rust.declared, rust.syntax), (2, 1, 0));
 }
 
 #[test]

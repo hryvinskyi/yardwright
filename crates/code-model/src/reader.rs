@@ -7,8 +7,9 @@ pub use resolution::{
     ModuleDigest, OutsideTarget, Resolution, ResolvedTarget, SymbolAddressDigest, Used,
 };
 pub use rows::{
-    Binding, BindingSource, Coverage, CoverageLevel, DeclarationRow, FileId, FileRow, ImportRow,
-    LanguageCoverage, Observation, Page, ReferenceId, ReferenceRow, SourceFile, SymbolId,
+    Binding, BindingSource, BindingTarget, Coverage, CoverageLevel, DeclarationRow, FileId,
+    FileRow, ImportRow, LanguageCoverage, Observation, Page, ReferenceId, ReferenceRow, SourceFile,
+    SymbolId,
 };
 
 use std::sync::Arc;
@@ -221,7 +222,8 @@ pub trait GraphReader {
     /// [`ReadError`] when the graph cannot be read.
     fn aliases_of(&self, name: &str) -> Result<Vec<ImportRow>, ReadError>;
 
-    /// The targets that builds and programs outside name for a reference.
+    /// The targets that builds and programs outside name for a reference, those outside the
+    /// repository too.
     ///
     /// # Errors
     /// [`ReadError`] when the graph cannot be read.

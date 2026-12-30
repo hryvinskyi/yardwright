@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use super::OutsideTarget;
 use crate::digest::Digest;
 use crate::evidence::{Evidence, TestResult};
 use crate::facts::{Condition, Declaration, FileModule, Import, LocalId, Reference};
@@ -166,13 +167,23 @@ pub enum BindingSource {
     },
 }
 
-/// The word of a build or of a program outside that a reference leads to a declaration.
+/// What a build or a program outside says that a reference leads to.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BindingTarget<T> {
+    /// A declaration of the repository.
+    Here(T),
+    /// A declaration of a package whose code is not in the repository.
+    Outside(OutsideTarget),
+}
+
+/// The word of a build or of a program outside where a reference leads.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Binding {
     /// The reference.
     pub reference: ReferenceId,
-    /// The declaration.
-    pub target: SymbolId,
+    /// What it leads to.
+    pub target: BindingTarget<SymbolId>,
     /// Whose word it is.
     pub source: BindingSource,
     /// The revision it was said of.

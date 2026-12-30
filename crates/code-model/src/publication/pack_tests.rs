@@ -1,6 +1,12 @@
-use super::{FactsPart, FileEntry, MOST_PACK_BYTES, Pack, PackError, PackRows, PackSummary};
+use super::{
+    BindingRow, FactsEnd, FactsPart, FileEntry, MOST_PACK_BYTES, Pack, PackError, PackRows,
+    PackSummary,
+};
 use crate::digest::Digest;
-use crate::names::{Language, RelativePath};
+use crate::facts::LocalId;
+use crate::names::{AdapterId, Ecosystem, Language, RelativePath};
+use crate::reader::{BindingSource, BindingTarget, OutsideTarget};
+use crate::snapshot::Revision;
 
 fn entry(path: &str) -> FileEntry {
     FileEntry {
@@ -27,6 +33,47 @@ fn a_pack_is_read_back_from_its_text() {
     assert_eq!(
         sent.lines().next(),
         Some(r#"{"kind":"files","place":3,"rows":2}"#)
+    );
+    assert_eq!(Pack::decode(&sent), Ok(pack));
+}
+
+#[test]
+fn a_binding_that_leads_outside_arrives_as_one_and_with_no_more_than_was_known() {
+    let end = |local| FactsEnd {
+        path: RelativePath::parse("src/a.rs").unwrap(),
+        facts: Digest::of(b"facts"),
+        local: LocalId(local),
+    };
+    let row = |target| BindingRow {
+        reference: end(1),
+        target,
+        source: BindingSource::Adapter {
+            id: AdapterId::parse("indexer").unwrap(),
+            version: "1".into(),
+        },
+        revision: Revision::zero(),
+    };
+    let outside = OutsideTarget {
+        ecosystem: Ecosystem::cargo(),
+        package: "core".into(),
+        module: None,
+        name: "Option::unwrap".into(),
+        versions: Vec::new(),
+    };
+    let pack = Pack {
+        place: 0,
+        rows: PackRows::Bindings(vec![
+            row(BindingTarget::Here(end(2))),
+            row(BindingTarget::Outside(outside)),
+        ]),
+    };
+    let sent = pack.encode().unwrap();
+    let last = sent.lines().last().unwrap();
+    assert!(
+        last.contains(
+            r#""target":{"outside":{"ecosystem":"cargo","package":"core","name":"Option::unwrap"}}"#
+        ),
+        "{last}"
     );
     assert_eq!(Pack::decode(&sent), Ok(pack));
 }

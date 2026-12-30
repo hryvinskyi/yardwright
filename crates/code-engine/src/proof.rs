@@ -7,13 +7,14 @@ use yw_code_model::evidence::{Confidence, Evidence};
 use yw_code_model::facts::{Condition, Target};
 use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::reader::{
-    Binding, BindingSource, DeclarationRow, GraphReader, ReferenceId, ReferenceRow, Resolution,
-    ResolvedTarget, SymbolId,
+    Binding, BindingSource, BindingTarget, DeclarationRow, GraphReader, OutsideTarget, ReferenceId,
+    ReferenceRow, Resolution, ResolvedTarget, SymbolId,
 };
 use yw_code_model::terms::Origin;
 
 use crate::error::EngineError;
 use crate::evaluation::{Evaluation, Spot};
+use crate::packages::name_of;
 use crate::trail::{Lead, Leads, Missing, Trail};
 use crate::types::Taken;
 use crate::values::Setting;
@@ -35,6 +36,8 @@ struct Stated {
 #[derive(Default)]
 struct Word {
     targets: BTreeMap<SymbolId, (Arc<DeclarationRow>, Vec<Evidence>)>,
+    /// The declarations of other packages, each once with every version that is told of its package.
+    outside: Vec<OutsideTarget>,
 }
 
 impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
@@ -43,8 +46,8 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         let leads = self.leads_of(row)?;
         let place = conditions_of(row);
         let stated = self.stated(leads, &Spot::of_reference(row), &place);
-        let word = self.word(row.id())?;
-        Ok(if word.targets.is_empty() {
+        let word = self.word(row)?;
+        Ok(if word.targets.is_empty() && word.outside.is_empty() {
             by_the_text(row.id(), stated)
         } else {
             by_the_builds(row, stated, word)
@@ -120,23 +123,52 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
 
     /// What builds and programs outside say. Builds that share one index say one thing once, and a
     /// target that the snapshot does not hold is none.
-    fn word(&self, reference: ReferenceId) -> Result<Word, EngineError> {
+    fn word(&self, reference: &ReferenceRow) -> Result<Word, EngineError> {
         let mut word = Word::default();
         let mut heard = BTreeSet::new();
         for binding in self.lookups.bindings(reference)? {
-            if !heard.insert((witness(&binding), binding.target)) {
+            if !heard.insert((witness(&binding), binding.target.clone())) {
                 continue;
             }
-            let Some(row) = self.lookups.declaration(binding.target)? else {
+            let evidence_of_it = binding.evidence();
+            let target = match binding.target {
+                BindingTarget::Here(target) => target,
+                BindingTarget::Outside(outside) => {
+                    word.add_outside(outside);
+                    continue;
+                }
+            };
+            let Some(row) = self.lookups.declaration(target)? else {
                 continue;
             };
             let (_, evidence) = word
                 .targets
-                .entry(binding.target)
+                .entry(target)
                 .or_insert_with(|| (row, Vec::new()));
-            evidence.push(binding.evidence());
+            evidence.push(evidence_of_it);
         }
         Ok(word)
+    }
+}
+
+impl Word {
+    /// Takes in a declaration of another package. The version of a package says nothing of where a
+    /// name leads, so that another one is no other declaration.
+    fn add_outside(&mut self, target: OutsideTarget) {
+        let is_it = |known: &&mut OutsideTarget| {
+            known.ecosystem == target.ecosystem
+                && known.package == target.package
+                && known.module == target.module
+                && known.name == target.name
+        };
+        let Some(known) = self.outside.iter_mut().find(is_it) else {
+            self.outside.push(target);
+            self.outside.sort();
+            return;
+        };
+        known.versions.extend(target.versions);
+        known.versions.sort();
+        known.versions.dedup();
     }
 }
 
@@ -239,8 +271,15 @@ fn by_the_builds(row: &ReferenceRow, stated: Stated, word: Word) -> Resolution {
             evidence.extend(chains(&ways));
         }
     }
-    let agree = names.len() == 1;
+    let agree = names.len() + word.outside.len() == 1;
     let at = Spot::of_reference(row);
+    let mut told_of = told(&found);
+    for outside in &word.outside {
+        if !told_of.is_empty() {
+            told_of.push_str(", ");
+        }
+        told_of.push_str(&name_of(outside));
+    }
     Resolution {
         reference: row.id(),
         targets: names
@@ -251,11 +290,11 @@ fn by_the_builds(row: &ReferenceRow, stated: Stated, word: Word) -> Resolution {
                 evidence,
             })
             .collect(),
-        outside: Vec::new(),
+        outside: word.outside,
         gaps: if agree {
             Vec::new()
         } else {
-            vec![at.gap(GapReason::ConflictingEvidence, Some(told(&found)))]
+            vec![at.gap(GapReason::ConflictingEvidence, Some(told_of))]
         },
         used: BTreeSet::new(),
     }

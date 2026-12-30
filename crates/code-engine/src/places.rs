@@ -13,13 +13,15 @@ use yw_code_model::gaps::{Gap, GapReason, StopReason};
 use yw_code_model::names::RelativePath;
 use yw_code_model::packages::Package;
 use yw_code_model::place::{Site, Span};
-use yw_code_model::reader::{DeclarationRow, GraphReader, ReferenceRow, ResolvedTarget, SymbolId};
+use yw_code_model::reader::{
+    DeclarationRow, GraphReader, ReferenceRow, Resolution, ResolvedTarget, SymbolId,
+};
 use yw_code_model::terms::Origin;
 
 use crate::error::EngineError;
 use crate::evaluation::{Evaluation, Spot};
 use crate::modules::{declared_here, innermost};
-use crate::packages::package_of;
+use crate::packages::{name_of, package_of};
 use crate::proof::{conditions_of, confidence, each_once};
 use crate::trail::{Lead, Trail};
 use crate::types::Using;
@@ -227,7 +229,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 }));
             }
             for mut lead in ways {
-                if resolution.targets.len() > 1 {
+                if resolution.targets.len() > 1 || is_disputed(&resolution) {
                     lead.trail.gaps.extend(resolution.gaps.iter().cloned());
                 }
                 let using = match lead.row.declaration.kind {
@@ -248,7 +250,8 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             }
         }
         if resolution.targets.is_empty() || !leads.missing.is_empty() {
-            values.extend(resolution.gaps.iter().cloned().map(Value::unknown));
+            let gaps = resolution.gaps.iter().cloned();
+            values.extend(gaps.chain(leads_out(&resolution, &at)).map(Value::unknown));
         }
         Ok(merge(values))
     }
@@ -323,6 +326,13 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 return Ok(answer);
             };
             let resolution = self.resolve(&reference)?;
+            let leads_out = leads_out(&resolution, &Spot::of_reference(&reference));
+            // Where the evidence disagrees, what is meant outside is a choice too.
+            let elsewhere = if is_disputed(&resolution) {
+                resolution.outside.len()
+            } else {
+                0
+            };
             let mut targets = Vec::new();
             for target in resolution.targets {
                 let row = self.lookups.declaration(target.symbol)?;
@@ -332,7 +342,8 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 targets.iter().map(|(_, row)| Arc::clone(row)).collect();
             let mut result = self.explored(&rows, FoundBy::Address)?;
             self.link(&mut result, &reference, targets)?;
-            let mut answer = self.answer(result, how_many(rows.len()));
+            let mut answer = self.answer(result, how_many(rows.len() + elsewhere));
+            answer.add_gaps(leads_out);
             answer.add_gaps(resolution.gaps);
             Ok(answer)
         })
@@ -446,6 +457,21 @@ pub(crate) fn relation(
         | ReferenceRole::Import
         | ReferenceRole::Supertype => Relation::References,
     }
+}
+
+/// Whether something says that the reference leads elsewhere than another thing says.
+fn is_disputed(resolution: &Resolution) -> bool {
+    let mut gaps = resolution.gaps.iter();
+    gaps.any(|gap| gap.reason == GapReason::ConflictingEvidence)
+}
+
+/// Why an answer has nothing to show of a name of which it is known that it leads outside.
+fn leads_out(resolution: &Resolution, at: &Spot) -> Option<Gap> {
+    if !resolution.targets.is_empty() || !resolution.gaps.is_empty() {
+        return None;
+    }
+    let outside = resolution.outside.first()?;
+    Some(at.gap(GapReason::ExternalPackage, Some(name_of(outside))))
 }
 
 fn how_many(rows: usize) -> Found {

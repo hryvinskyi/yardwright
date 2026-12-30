@@ -348,7 +348,7 @@ fn a_question_rests_on_the_names_the_modules_and_the_members_it_did_not_find() {
         Used::Module(ModuleDigest::of(&far)),
         Used::File(path("ask.php")),
         Used::Packages,
-        Used::Bindings,
+        Used::Bindings(path("ask.php")),
     ] {
         assert!(send.contains(&used), "{used:?}");
     }

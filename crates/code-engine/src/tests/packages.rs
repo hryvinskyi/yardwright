@@ -141,9 +141,9 @@ fn a_name_of_a_package_that_is_not_here_is_told_with_its_locked_versions() {
         let outside = OutsideTarget {
             ecosystem: Ecosystem::cargo(),
             package: package.to_owned(),
-            module,
+            module: Some(module),
             name: "send".to_owned(),
-            locked: locked.iter().map(|version| (*version).to_owned()).collect(),
+            versions: locked.iter().map(|version| (*version).to_owned()).collect(),
         };
         assert_eq!(resolution.outside, [outside]);
     }

@@ -14,7 +14,8 @@ use yw_code_model::gaps::{GapReason, StopReason};
 use yw_code_model::names::{BuildId, Directory, Ecosystem, Language, RelativePath};
 use yw_code_model::packages::{Dependency, Package, SourceRoot};
 use yw_code_model::reader::{
-    Binding, BindingSource, Budget, DeclarationRow, GraphReader, ReferenceId, Resolution, SymbolId,
+    Binding, BindingSource, BindingTarget, Budget, DeclarationRow, GraphReader, OutsideTarget,
+    ReferenceId, Resolution, SymbolId,
 };
 use yw_code_model::snapshot::Revision;
 use yw_code_model::terms::{Callee, Origin, Term, TermKind};
@@ -272,7 +273,7 @@ pub fn told(targets: &[&str], gaps: &[GapReason]) -> Told {
 
 impl Graph {
     pub fn bound(mut self, bindings: Vec<Binding>) -> Self {
-        self.reader = self.reader.with_bindings(bindings);
+        self.reader = self.reader.with_bindings(bindings, []);
         self
     }
 
@@ -354,6 +355,36 @@ pub fn label_of(row: &DeclarationRow) -> String {
 
 /// The word of a build. Builds of one index give the same text for it.
 pub fn build(name: &str, index: &str, reference: ReferenceId, target: SymbolId) -> Binding {
+    word_of(name, index, reference, BindingTarget::Here(target))
+}
+
+/// The word of a build that a name leads into another package.
+pub fn build_outside(
+    name: &str,
+    index: &str,
+    reference: ReferenceId,
+    target: OutsideTarget,
+) -> Binding {
+    word_of(name, index, reference, BindingTarget::Outside(target))
+}
+
+/// `send` of a package that is not here, as a build names it.
+pub fn far_send(package: &str, version: &str) -> OutsideTarget {
+    OutsideTarget {
+        ecosystem: Ecosystem::cargo(),
+        package: package.to_owned(),
+        module: None,
+        name: "send".to_owned(),
+        versions: vec![version.to_owned()],
+    }
+}
+
+fn word_of(
+    name: &str,
+    index: &str,
+    reference: ReferenceId,
+    target: BindingTarget<SymbolId>,
+) -> Binding {
     Binding {
         reference,
         target,

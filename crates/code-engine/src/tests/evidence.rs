@@ -1,12 +1,19 @@
 //! What builds say beside what the code states.
 
+use std::slice::from_ref;
+
+use yw_code_model::answer::Found;
 use yw_code_model::evidence::{Confidence, Evidence};
 use yw_code_model::facts::{DeclarationKind, NameGround, NamePath, ReferenceRole, Target};
 use yw_code_model::fakes::leads_to;
 use yw_code_model::gaps::GapReason;
 use yw_code_model::names::BuildId;
+use yw_code_model::reader::OutsideTarget;
 
-use super::support::{Graph, Repository, build, imported, told, tree};
+use super::support::{
+    Graph, Repository, build, build_outside, candidate, far_send, imported, null, one_of, path,
+    told, tree,
+};
 
 const TEXT: &str = "fn linux() {} fn macos() {} fn ask() { send() }";
 
@@ -15,7 +22,8 @@ const TEXT: &str = "fn linux() {} fn macos() {} fn ask() { send() }";
 fn world(stated: NamePath, words: &[(&str, &str, &str)]) -> Graph {
     let graph = Repository::default()
         .file("src/a.rs", "src::a", TEXT, |file| {
-            file.declare(DeclarationKind::Function, "fn linux() {}", "linux");
+            file.declare(DeclarationKind::Function, "fn linux() {}", "linux")
+                .result = null();
             file.declare(DeclarationKind::Function, "fn macos() {}", "macos");
             file.declare(DeclarationKind::Function, "fn ask() { send() }", "ask");
             file.refer(
@@ -137,4 +145,165 @@ fn builds_that_share_one_index_are_one_witness() {
     );
     let resolution = graph.resolution("src/a.rs", "{ send() }", "send");
     assert_eq!(resolution.targets[0].evidence.len(), 2);
+}
+
+/// The same world, where these builds lead the call into packages that are not here.
+fn world_outside(stated: NamePath, here: &[(&str, &str, &str)], far: &[OutsideTarget]) -> Graph {
+    let graph = world(stated, &[]);
+    let reference = graph.reference("src/a.rs", "{ send() }", "send");
+    let mut bindings: Vec<_> = here
+        .iter()
+        .map(|(name, index, target)| {
+            let target = graph.symbol(&format!("src/a.rs#{target}()"));
+            build(name, index, reference, target)
+        })
+        .collect();
+    bindings.extend(far.iter().map(|target| {
+        let index = format!("{} {:?}", target.package, target.versions);
+        build_outside("far", &index, reference, target.clone())
+    }));
+    graph.bound(bindings)
+}
+
+/// Something that the text alone can only guess.
+fn perhaps_linux() -> NamePath {
+    one_of(vec![candidate(
+        tree("src::a"),
+        "linux",
+        NameGround::Ambient,
+        0,
+    )])
+}
+
+#[test]
+fn a_name_that_every_build_leads_outside_means_nothing_here_and_leaves_nothing_open() {
+    let one = far_send("wire", "1.0.0");
+    let both_versions = OutsideTarget {
+        versions: vec!["1.0.0".to_owned(), "2.0.0".to_owned()],
+        ..one.clone()
+    };
+    let newer = far_send("wire", "2.0.0");
+    for (what, stated, far, expected) in [
+        ("the text guesses", perhaps_linux(), vec![one.clone()], &one),
+        ("the text knows nothing", nowhere(), vec![one.clone()], &one),
+        (
+            "two versions of one package",
+            perhaps_linux(),
+            vec![newer, one.clone()],
+            &both_versions,
+        ),
+    ] {
+        let graph = world_outside(stated, &[], &far);
+        let resolution = graph.resolution("src/a.rs", "{ send() }", "send");
+        assert_eq!(graph.words(&resolution), told(&[], &[]), "{what}");
+        assert_eq!(resolution.outside, from_ref(expected), "{what}");
+    }
+}
+
+#[test]
+fn a_name_that_leads_outside_for_one_and_elsewhere_for_another_is_proven_by_neither() {
+    let (wire, mail) = (far_send("wire", "1.0.0"), far_send("mail", "1.0.0"));
+    let conflict = [GapReason::ConflictingEvidence];
+    let linux_or_far = told(&["possible src/a.rs#linux()"], &conflict);
+    let here = [("one", "1", "linux")];
+    for (what, stated, here, far, expected) in [
+        (
+            "two builds",
+            nowhere(),
+            &here[..],
+            vec![wire.clone()],
+            &linux_or_far,
+        ),
+        (
+            "a build and the text",
+            linux(),
+            &[],
+            vec![wire.clone()],
+            &linux_or_far,
+        ),
+        (
+            "two packages",
+            nowhere(),
+            &[],
+            vec![mail, wire],
+            &told(&[], &conflict),
+        ),
+    ] {
+        let graph = world_outside(stated, here, &far);
+        let resolution = graph.resolution("src/a.rs", "{ send() }", "send");
+        assert_eq!(&graph.words(&resolution), expected, "{what}");
+        assert_eq!(resolution.outside, far, "{what}");
+        let gap = resolution.gaps[0].detail.as_deref().unwrap();
+        assert!(gap.contains("send of wire 1.0.0"), "{what}: {gap}");
+    }
+}
+
+#[test]
+fn a_place_that_leads_outside_is_no_use_of_a_definition_here_and_leaves_no_doubt_of_it() {
+    let (wire, mail) = (far_send("wire", "1.0.0"), far_send("mail", "1.0.0"));
+    let counted = |far: &[OutsideTarget], stated: NamePath| {
+        let text = "fn send() {} fn ask() { send() }";
+        let graph = Repository::default()
+            .file("src/a.rs", "src::a", text, |file| {
+                file.declare(DeclarationKind::Function, "fn send() {}", "send");
+                let call = Target::Path(stated);
+                file.refer(ReferenceRole::Call, "{ send() }", "send", call);
+            })
+            .graph();
+        let reference = graph.reference("src/a.rs", "{ send() }", "send");
+        let words = far
+            .iter()
+            .map(|one| build_outside("far", &one.package, reference, one.clone()));
+        let words = words.collect();
+        let graph = graph.bound(words);
+        let send = graph.symbol("src/a.rs#send()");
+        let uses = graph.engine().uses_of(send, None, 10).unwrap();
+        (
+            uses.proven.len(),
+            uses.possible.len(),
+            uses.unresolved.len(),
+        )
+    };
+    let guess = || {
+        one_of(vec![candidate(
+            tree("src::a"),
+            "send",
+            NameGround::Ambient,
+            0,
+        )])
+    };
+    assert_eq!(counted(&[], guess()), (0, 1, 0));
+    assert_eq!(counted(from_ref(&wire), guess()), (0, 0, 0));
+    assert_eq!(counted(&[], nowhere()), (0, 0, 1));
+    assert_eq!(counted(from_ref(&wire), nowhere()), (0, 0, 0));
+    // Whichever of the two it is, it is not this one.
+    assert_eq!(counted(&[wire, mail], nowhere()), (0, 0, 0));
+}
+
+#[test]
+fn an_answer_at_a_place_that_a_build_leads_outside_says_where_to() {
+    let far = [far_send("wire", "1.0.0")];
+    let graph = world_outside(perhaps_linux(), &[], &far);
+    let offset = graph.offset("src/a.rs", "{ send() }", "send");
+    let at = path("src/a.rs");
+    let definition = graph.engine().declaration_at(&at, offset).unwrap();
+    let types = graph.engine().type_at(&at, offset).unwrap();
+    assert!(definition.result.roots.is_empty());
+    assert!(types.result.variants.is_empty());
+    for gaps in [definition.gaps(), types.gaps()] {
+        let [gap] = gaps else {
+            panic!("one gap and not {gaps:?}");
+        };
+        assert_eq!(gap.reason, GapReason::ExternalPackage);
+        assert_eq!(gap.detail.as_deref(), Some("send of wire 1.0.0"));
+    }
+
+    // One type, of a function that may not be the one that is called.
+    let disputed = world_outside(linux(), &[], &far);
+    let definition = disputed.engine().declaration_at(&at, offset).unwrap();
+    assert_eq!(definition.found(), Found::Ambiguous);
+    let types = disputed.engine().type_at(&at, offset).unwrap();
+    let variants = types.result.variants.iter();
+    let sure: Vec<_> = variants.map(|one| one.confidence).collect();
+    assert_eq!(sure, [Confidence::Possible]);
 }

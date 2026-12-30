@@ -41,8 +41,6 @@ pub enum GapReason {
     ConflictingEvidence,
     /// No build has bound the names of this place.
     NoSemanticIndex,
-    /// An earlier artifact of the build covered the file and the present one does not.
-    SemanticsLost,
     /// The program that would answer is not there or may not be started.
     AdapterMissing,
     /// The program answered with an error or with something that cannot be used.
@@ -84,7 +82,6 @@ impl GapReason {
             Self::TypeCycle => "the types refer to each other in a circle",
             Self::ConflictingEvidence => "the evidence names different targets",
             Self::NoSemanticIndex => "no build has bound this place",
-            Self::SemanticsLost => "the present index of the build no longer covers the file",
             Self::AdapterMissing => "the adapter is missing or not allowed",
             Self::AdapterFailed => "the adapter failed",
             Self::AdapterSilent => "the adapter did not answer in time",
