@@ -5,6 +5,7 @@
  */
 
 import { plural } from './amount-text.js';
+import { SendButton } from './connection-view.js';
 import { GO_ON } from './kanban-moves.js';
 import { outlookOf } from './kanban-remark-sending.js';
 import { roomOfWords } from './kanban-words.js';
@@ -55,7 +56,7 @@ export function RemarkBar({ kanban, item, run, words, paths, claim, writable }) 
     h('div', { role: 'alert' }, why === '' ? null : h('p', {}, why)),
     isOver
       ? h('button', { type: 'button', class: 'btn', onClick: () => box.drop(run.run, remarks) }, 'Put them away')
-      : h('button', {
+      : h(SendButton, {
         type: 'button',
         class: 'btn btn--pri',
         disabled: sending || !canGo,

@@ -122,7 +122,7 @@ export function keptPart(kind) {
       h(
         'div',
         { class: 'acts' },
-        h('button', { type: 'button', class: 'btn btn--bad', disabled: busy, onClick: () => { make(() => desk.forget(one.name)).catch(broken); } }, 'Delete'),
+        h(SendButton, { type: 'button', class: 'btn btn--bad', disabled: busy, onClick: () => { make(() => desk.forget(one.name)).catch(broken); } }, 'Delete'),
         h('button', { type: 'button', class: 'btn', ref: cancel, disabled: busy, onClick: onCancel }, 'Cancel'),
       ),
     );

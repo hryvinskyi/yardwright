@@ -4,6 +4,7 @@
  * person's editor, and the tree that is opened for them beside the run's own.
  */
 
+import { SendButton } from './connection-view.js';
 import { shortCommit } from './kanban-changes.js';
 import { Unanswered, named } from './kanban-machine-view.js';
 import { h, useLayoutEffect } from './preact.js';
@@ -28,7 +29,7 @@ import { h, useLayoutEffect } from './preact.js';
 const SETTINGS = '/ui/settings#settings-editor';
 
 /** @param {{ words: string, run: () => void, disabled: boolean }} props */
-const Do = ({ words, run, disabled }) => h('button', { type: 'button', class: 'btn', onClick: run, disabled }, words);
+const Do = ({ words, run, disabled }) => h(SendButton, { type: 'button', class: 'btn', onClick: run, disabled }, words);
 
 /**
  * A tree that is there: where, what is to know of it, and the ways into it.
