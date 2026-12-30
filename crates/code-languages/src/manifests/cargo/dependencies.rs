@@ -4,9 +4,10 @@ use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::names::Directory;
 use yw_code_model::packages::Dependency;
 
-use super::manifest::{Entry, Manifest, Table, child, resolved};
+use super::manifest::{Entry, Manifest, Table};
 use super::roots::code_name;
 use super::{MANIFEST, Repository};
+use crate::manifests::paths::{child, resolved};
 
 /// The tables of dependencies, and whether only the development of the package needs them.
 const TABLES: [(&str, bool); 5] = [

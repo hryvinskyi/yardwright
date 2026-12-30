@@ -22,6 +22,7 @@ mod adapter;
 mod languages;
 mod manifests;
 pub mod parts;
+mod php;
 mod rust;
 
 pub use adapter::{Capabilities, ExtractError, LanguageAdapter};

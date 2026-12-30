@@ -13,7 +13,9 @@ use std::collections::HashMap;
 use tree_sitter::Node;
 use yw_code_model::digest::{Digest, Digester};
 use yw_code_model::reader::Budget;
+use yw_code_model::terms::Term;
 
+use super::terms::without_places;
 use super::walk::{Open, Visitor, Walked, Way, walk};
 
 /// What a node is for the digests of the declaration around it.
@@ -74,6 +76,20 @@ pub fn digests<'t>(
         Walked::Whole | Walked::Ended => Some(reading.found),
         Walked::Stopped => None,
     }
+}
+
+/// The digest of a signature together with types that its users depend on and that no token of the
+/// declaration states: a result that was inferred, or what a comment says of it. Where the types are
+/// stated has no part in it.
+pub fn with_types<'a>(signature: Digest, terms: impl IntoIterator<Item = &'a Term>) -> Digest {
+    let mut digester = Digester::new();
+    digester.part(signature.as_bytes());
+    for term in terms {
+        // A type is written as JSON without fail; what else would be told is as good a part.
+        let written = serde_json::to_vec(&without_places(term));
+        digester.part(&written.unwrap_or_else(|error| error.to_string().into_bytes()));
+    }
+    digester.finish()
 }
 
 /// The part of a declaration that tokens belong to.

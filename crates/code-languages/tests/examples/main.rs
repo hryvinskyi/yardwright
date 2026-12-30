@@ -38,3 +38,8 @@ fn check(directory: &str) {
 fn rust() {
     check("rust");
 }
+
+#[test]
+fn php() {
+    check("php");
+}

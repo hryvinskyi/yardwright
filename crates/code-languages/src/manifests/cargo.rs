@@ -11,13 +11,14 @@ mod roots;
 use std::collections::BTreeMap;
 
 use yw_code_model::gaps::{Gap, GapReason};
-use yw_code_model::names::{Directory, Ecosystem, RelativePath};
+use yw_code_model::names::{Directory, Ecosystem};
 use yw_code_model::packages::Package;
 
+use super::paths::{above, child, resolved};
 use super::{ManifestFiles, ManifestReader, ManifestReport};
 use dependencies::dependencies;
 use lock::LockFiles;
-use manifest::{Manifest, child, resolved};
+use manifest::Manifest;
 use roots::roots;
 
 const MANIFEST: &str = "Cargo.toml";
@@ -176,11 +177,4 @@ fn is_pattern(member: &str) -> bool {
 /// Whether a directory is another one or stands below it.
 fn is_within(directory: &Directory, above: &Directory) -> bool {
     directory == above || directory.path().is_some_and(|path| above.holds(path))
-}
-
-/// The directories around one, the nearest first.
-fn above(directory: &Directory) -> impl Iterator<Item = Directory> {
-    std::iter::successors(directory.path().map(RelativePath::directory), |above| {
-        above.path().map(RelativePath::directory)
-    })
 }

@@ -210,5 +210,7 @@ fn answer(line: &str) -> Asked {
 }
 
 fn split_list(list: &str) -> impl Iterator<Item = &str> {
-    list.split(", ").map(str::trim).filter(|item| !item.is_empty())
+    list.split(", ")
+        .map(str::trim)
+        .filter(|item| !item.is_empty())
 }

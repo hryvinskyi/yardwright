@@ -6,8 +6,9 @@ use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::names::{Directory, RelativePath};
 use yw_code_model::packages::SourceRoot;
 
-use super::manifest::{Manifest, child, resolved};
+use super::manifest::Manifest;
 use crate::manifests::ManifestFiles;
+use crate::manifests::paths::{child, resolved};
 
 /// The directories whose files are each a program of its own, and whether they are tests.
 const PROGRAMS: [(&str, bool); 4] = [

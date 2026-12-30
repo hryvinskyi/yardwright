@@ -4,6 +4,7 @@
 //! - [`trees`] parses a text, or one part of it, as long as a budget allows.
 //! - [`walk`] goes through a tree with a stack of its own, so that no text is nested too deep for it.
 //! - [`digests`] tells what of a declaration its users depend on, apart from the rest of it.
+//! - [`terms`] puts types together from types.
 //! - [`scopes`] knows the type of each local variable at the place that was reached.
 //! - [`paths`] collects the places that a name may lead to.
 //! - [`gathering`] takes the facts in, up to as many as are kept of one file.
@@ -16,6 +17,7 @@ pub mod limits;
 pub mod paths;
 pub mod scopes;
 pub mod source;
+pub mod terms;
 pub mod test_files;
 pub mod trees;
 pub mod walk;

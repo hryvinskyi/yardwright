@@ -8,7 +8,7 @@
 #[path = "scopes_tests.rs"]
 mod tests;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use yw_code_model::gaps::GapReason;
 use yw_code_model::place::Span;
@@ -46,7 +46,8 @@ pub enum Narrowing {
 /// that a check narrows.
 ///
 /// At the top of the body of a loop a variable has only what it had before the loop. A language whose
-/// variables change their type has to say there what the body may give them.
+/// variables change their type has to widen there those that the body may change, with
+/// [`Self::widen`].
 #[derive(Debug, Default)]
 pub struct Scopes {
     /// Every variable that was declared, in the order of the text.
@@ -211,6 +212,37 @@ impl Scopes {
         self.change(variable, Some(term), false);
     }
 
+    /// Something that comes later in the text, or that the text does not show, may have given a
+    /// variable any value by now: at the top of a loop, or where ways meet that the caller does not
+    /// follow. It keeps what it has as one of the types that it may be of. As with a check, nothing
+    /// is given to it: past the place where ways meet it is again what they made of it.
+    pub fn widen(&mut self, name: &str) {
+        if !self.knows(name) {
+            self.bind(name, None);
+        }
+        if let Some(variable) = self.find(name) {
+            self.doubt(variable);
+        }
+    }
+
+    /// The same for every variable that is seen from here.
+    pub fn widen_all(&mut self) {
+        let seen: BTreeSet<usize> = self
+            .names
+            .keys()
+            .filter_map(|name| self.find(name))
+            .collect();
+        for variable in seen {
+            self.doubt(variable);
+        }
+    }
+
+    /// Whether the ways lie so deep in each other that they are not told apart. A value given there is
+    /// not known, whichever way it was given on.
+    pub fn is_deep(&self) -> bool {
+        !self.deep.is_empty()
+    }
+
     /// Whether a variable of this name is seen from here.
     pub fn knows(&self, name: &str) -> bool {
         self.find(name).is_some()
@@ -365,6 +397,13 @@ impl Scopes {
             }
         }
         ends
+    }
+
+    fn doubt(&mut self, variable: usize) {
+        let before = self.term(variable).cloned();
+        let doubt = Term::unknown(GapReason::UnknownReceiver, None);
+        let term = any_of(before.into_iter().chain([doubt]));
+        self.change(variable, term, false);
     }
 
     fn find(&self, name: &str) -> Option<usize> {

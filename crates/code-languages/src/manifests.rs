@@ -1,8 +1,13 @@
 //! The packages of a repository, as its manifests and lock files state them.
 
 mod cargo;
+mod composer;
+mod json;
+mod paths;
+mod text;
 
 pub(crate) use cargo::CargoReader;
+pub(crate) use composer::ComposerReader;
 
 use std::collections::{BTreeMap, BTreeSet};
 

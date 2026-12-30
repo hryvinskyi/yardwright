@@ -168,11 +168,7 @@ impl Repository {
         failures
     }
 
-    fn leads(
-        &self,
-        resolution: &Resolution,
-        row: &ReferenceRow,
-    ) -> BTreeSet<(Relation, Address)> {
+    fn leads(&self, resolution: &Resolution, row: &ReferenceRow) -> BTreeSet<(Relation, Address)> {
         resolution
             .targets
             .iter()
@@ -214,8 +210,7 @@ impl Repository {
     /// Every use of a declaration that a mark names has a mark, but for those of types, which are
     /// checked where they are marked.
     fn uses_of_marked(&self, marks: &[Mark]) -> Vec<String> {
-        let mut marked: BTreeMap<Address, BTreeSet<Used>> =
-            BTreeMap::new();
+        let mut marked: BTreeMap<Address, BTreeSet<Used>> = BTreeMap::new();
         for mark in marks {
             if let Expected::Leads(relation, named) = &mark.expected {
                 marked.entry(self.the_only(named)).or_default().insert((
@@ -289,13 +284,20 @@ impl Repository {
                 let mut found = BTreeSet::new();
                 for contract in self.declared(&self.the_only(of)) {
                     let all = self.engine().implementations_of(contract.id()).unwrap();
-                    found.extend(all.iter().map(|one| (one.test, self.address(&one.declaration))));
+                    found.extend(
+                        all.iter()
+                            .map(|one| (one.test, self.address(&one.declaration))),
+                    );
                 }
                 let expected: BTreeSet<_> = expected
                     .iter()
                     .map(|(test, named)| (*test, self.the_only(named)))
                     .collect();
-                same(&format!("implementations of {}", of.qualified), &found, &expected)
+                same(
+                    &format!("implementations of {}", of.qualified),
+                    &found,
+                    &expected,
+                )
             }
             Asked::Ambiguous(name, expected) => {
                 let answer = self.engine().declarations_named(name).unwrap();
