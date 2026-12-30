@@ -52,14 +52,20 @@ it and without a terminal, nothing is made and the exit status is 2.
 The project has the folder's name, and one area, `all`, which covers every path.
 
 - **Start it again** with `yw try`, for instance after the computer was restarted. It has the same address and the same
-  data. When somebody removed the container, `yw try` makes another over the same volume. When the volume is gone, so is
-  the data, and `yw try` says so and makes nothing.
+  data. When somebody removed the container, `yw try` makes another over the same volume, and it writes the settings
+  file again when that is gone. When the volume is gone, so is the data, and `yw try` says so and makes nothing.
 - **Stop it** with `yw try --stop`. **Remove it** with `yw try --remove`, which asks first, because the data goes with
-  it. Only the image stays. A settings file that you changed stays too, and the command says so.
+  it, and so does what yw noted of its runs. The image stays, and so do the branches and worktrees of the runs. A
+  settings file that you changed stays too: the command says so, git lists the file again, and you delete it before the
+  next `yw try`. While `yw run listen` or a run works with the trial, nothing is removed (`state_in_use`, exit
+  status 1).
 - **When a step fails**, `yw try` takes back what it had made, and names what it could not take back. The next `yw try`,
-  or `yw try --remove`, tries that again. It touches only what carries its own label.
+  or `yw try --remove`, tries that again, and so it does after a removal that did not get to its end. It touches only
+  what carries its own label.
 - **The address** is `http://127.0.0.1` with a port from 20000 to 29999, so no other computer reaches the server. Other
   users of the same computer do, and need a token to sign in, as anywhere.
+- **In a browser**, all yw servers at `127.0.0.1` share one sign-in, whatever their ports. Signing in to the trial ends
+  the sign-in to another of them, and the other way round.
 - **The version** stays the one it was made with, also after `yw self-update`.
 
 What it refuses, with nothing made:
@@ -70,6 +76,7 @@ What it refuses, with nothing made:
 | `… does not answer` | Start Docker Desktop, the Docker service or the Podman machine. |
 | `… is connected to …, which may be another computer` | Connect it to this computer: unset `DOCKER_HOST` or `CONTAINER_HOST`, or choose another context or connection. Docker over SSH is refused even when the address is this computer's. |
 | `This repository works with the project … already` | Nothing: the repository has its server. `yw open` shows the board. |
+| `… is not as yw try wrote it` | An earlier trial is gone, and you had changed its settings file. Delete the file. |
 | `YW_TOKEN is set` | Unset it. Every command would sign in with it in place of the trial's sign-in. |
 
 The image is built for x86-64. On another processor the server runs in emulation, more slowly; Docker Desktop and the
@@ -885,8 +892,9 @@ project's page, which first says what they hold) does all of this in one transac
   knew, and each story of a change that only the member could read, with its pictures, is deleted: nobody else may read
   it. Where each run stood, why it stopped and on which machine it was stay;
 - what they asked of their machines in the browser is deleted, and their machines no longer count as listening;
-- the texts they saved for themself, the notes they wrote about their runs and the names they gave to sessions of those
-  runs are deleted; the names they gave their runs stay, as every member read them;
+- the texts they saved for themself, the notes they wrote about their runs, the names they gave to sessions of those
+  runs and the record of the steps they took to their first run are deleted; the names they gave their runs stay, as
+  every member read them;
 - the invitations they made that nobody used yet are withdrawn;
 - they are marked removed (`member_removed`) and leave `GET /v1/members`;
 - yw tells the project, in one message from yw addressed to everyone, what was released (the first 20 of each
@@ -1013,7 +1021,7 @@ checkpointed.
 | A file of an item | until who attached it or an admin removes it; the history keeps what it was called. Its bytes stay longer, see [Files](#files) |
 | A file of a note | as long as the note, unless it is removed first |
 | A file sent ahead of a note that never came | 24 to 48 hours |
-| Which items a member follows, and what news they read | until the member is removed |
+| Which items a member follows, what news they read, and which steps they took to their first run | until the member is removed |
 | A text a member saved for themself | until they delete it or are removed. A snapshot taken before still holds it |
 | Where a managed run last stood, how it ended and why, and the name its member gave it | for good |
 | A member's note about a run of theirs, and the names they gave to its sessions | until they delete them or are removed. A snapshot taken before still holds it |
@@ -3993,12 +4001,12 @@ board.
 
 **What moves:** the project's name and colour, the settings, the members with their yw tokens (as hashes, so each member
 keeps the token they have), the items with their fields, labels, files, holds, notes with the reactions to them, links,
-evidence and dependencies, which items each member follows, what news they read and what texts they saved for themself,
-the claims and grants, the conversations, the event log, the slots and worktree holds, where the managed runs stand and
-the id and name of the machine each is on, what each run is called, its member's note about it and names for its
-sessions, which runs they pinned, put away and looked at, what the tracker read and wrote, and the members' GitHub
-tokens when both keys are given. The numbers of items, members and conversations stay the same, so a comment that names
-item 12 still does. The numbers of events and of tracker actions change.
+evidence and dependencies, which items each member follows, what news they read, what texts they saved for themself and
+which steps they took to their first run, the claims and grants, the conversations, the event log, the slots and
+worktree holds, where the managed runs stand and the id and name of the machine each is on, what each run is called, its
+member's note about it and names for its sessions, which runs they pinned, put away and looked at, what the tracker read
+and wrote, and the members' GitHub tokens when both keys are given. The numbers of items, members and conversations stay
+the same, so a comment that names item 12 still does. The numbers of events and of tracker actions change.
 
 **What does not:** browser sessions, invitations, the members' notification channels with what was sent on them, what
 the managed runs did step by step, what they changed, what they took, the sessions of their agents, what they were

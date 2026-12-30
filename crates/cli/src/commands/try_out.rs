@@ -14,19 +14,21 @@ use serde::Serialize;
 
 use yw_client::credentials::{CredentialKey, TOKEN_VAR};
 use yw_client::server_url::ServerUrl;
+use yw_client::state::StateDir;
 use yw_domain::handle::Handle;
 use yw_domain::project::ProjectSlug;
 
+use super::at_rest::at_rest;
 use super::consent::agreed;
 use super::open;
 use crate::cli::{OpenArgs, TryArgs};
 use crate::context::Context;
-use crate::failure::{Failure, sentence};
+use crate::failure::Failure;
 use crate::git::Git;
 use engine::Engine;
 use place::Place;
 use record::{Record, Records};
-use steps::{Cleared, Steps, clear};
+use steps::{Cleared, Steps, clear, keep};
 
 /// What there is of the try after the command.
 #[derive(Serialize)]
@@ -121,15 +123,14 @@ impl Here<'_> {
                 &key,
                 " The try that was made here earlier is still there; yw try --remove takes it away.",
             )),
-            (Some(record), _) if record.is_whole => self.start_again(&record).await,
+            (Some(record), _) if record.is_whole => self.start_again(record).await,
             (Some(record), _) => {
                 self.ctx.printer.note(
-                    "A try that did not get to its end left something here; taking that away first.",
+                    "A try that was not made to its end, or not taken away to its end, left something here; taking that away first.",
                 );
-                let engine = engine_of(&record).await?;
-                let cleared = self.clear(&record, engine.as_ref()).await;
-                if !cleared.left.is_empty() {
-                    return Err(left_behind(&cleared));
+                let cleared = self.take_away(&record).await?;
+                if cleared.keeps_settings {
+                    return Err(Failure::refused("set_up_already", self.settings_stay()));
                 }
                 self.begin().await
             }
@@ -194,17 +195,10 @@ impl Here<'_> {
         Ok(())
     }
 
-    async fn start_again(&self, record: &Record) -> Result<(), Failure> {
+    async fn start_again(&self, mut record: Record) -> Result<(), Failure> {
         let engine = Engine::again(&record.used).await?;
-        self.steps(&engine).start_again(record).await?;
-        let has_settings = self.place.settings().map_err(unreadable)?.is_some();
-        if !has_settings {
-            self.place
-                .write_settings(&record.settings)
-                .map_err(unreadable)?;
-        }
-        self.steps(&engine).keep(record)?;
-        self.show_running(record, "yw runs again, with what it held");
+        self.steps(&engine).start_again(&mut record).await?;
+        self.show_running(&record, "yw runs again, with what it held");
         self.open_board().await;
         Ok(())
     }
@@ -224,35 +218,57 @@ impl Here<'_> {
     }
 
     async fn remove(&self) -> Result<(), Failure> {
-        let record = self.known()?;
+        let mut record = self.known()?;
+        let state = StateDir::new(self.ctx.locations()?.state_dir(), &record.key);
+        drop(at_rest(&state, self.ctx)?);
         let question = format!(
-            "This removes the yw server of {} and everything in it for good: the project {}, its items and its messages. There is no way back.",
+            "This removes the yw server of {} and everything in it for good: the project {}, its items, its messages and what yw noted of its runs. There is no way back. The branches and worktrees of the runs stay.",
             self.place.root().display(),
             record.key.project
         );
         agreed(&question, self.is_agreed, self.ctx)?;
-        let engine = engine_of(&record).await?;
-        let cleared = self.clear(&record, engine.as_ref()).await;
-        if !cleared.left.is_empty() {
-            return Err(left_behind(&cleared));
-        }
+        let nobody_works = at_rest(&state, self.ctx)?;
+        // From here on the next try takes away what this leaves, and does not start it again.
+        record.is_whole = false;
+        keep(&record, &self.records)?;
+        let cleared = self.take_away(&record).await?;
+        drop(nobody_works);
         let answer = Answer::of(&record, State::Removed);
         self.ctx
             .printer
             .show(&answer, || "The try is removed.".to_owned());
         if cleared.keeps_settings {
-            let file = self.place.settings_file();
-            self.ctx.printer.warn(&format!(
-                "{} is not as yw try wrote it, so it stays, and it leads to a server that is no longer there; delete it before the next yw try.",
-                file.display()
-            ));
-        }
-        if engine.is_none() {
-            self.ctx.printer.warn(
-                "The container program of this try is no longer here; what it kept of the server was not removed.",
-            );
+            self.ctx.printer.warn(&self.settings_stay());
         }
         Ok(())
+    }
+
+    /// Takes away what is there of the try, and says so where its container program is gone.
+    ///
+    /// # Errors
+    /// `left_behind`, which names what stays.
+    async fn take_away(&self, record: &Record) -> Result<Cleared, Failure> {
+        let engine = engine_of(record).await?;
+        let cleared = self.clear(record, engine.as_ref()).await;
+        if engine.is_none() {
+            self.ctx.printer.warn(&format!(
+                "The container program of this try is no longer here; what it kept of the server, under the name {}, was not removed.",
+                record.name
+            ));
+        }
+        if cleared.left.is_empty() {
+            Ok(cleared)
+        } else {
+            Err(Failure::refused("left_behind", left(&cleared)))
+        }
+    }
+
+    /// What there is to know of a settings file that was changed since a try wrote it.
+    fn settings_stay(&self) -> String {
+        format!(
+            "{} is not as yw try wrote it, so it stays. It leads to a server that is no longer there, and git lists it again: delete it before the next yw try.",
+            self.place.settings_file().display()
+        )
     }
 
     /// The try that `--stop` or `--remove` is about.
@@ -319,6 +335,7 @@ fn plan(record: &Record, engine: &Engine, place: &Place, ctx: &Context) -> Resul
          server    {server}, in a container of {program}, reached from this computer alone\n  \
          image     {image}, downloaded unless it is here\n  \
          files     {file}, which git will not list, and a sign-in in {sign_in}\n\n\
+         A browser keeps one sign-in for all yw servers at 127.0.0.1: signing in to this one ends that of another, and the other way round.\n\n\
          yw try --remove takes all of it but the image away again.",
         folder = place.root().display(),
         admin = record.admin,
@@ -360,20 +377,9 @@ fn after_failure(cleared: &Cleared) -> String {
     }
 }
 
-fn left_behind(cleared: &Cleared) -> Failure {
-    Failure::refused("left_behind", left(cleared))
-}
-
 fn left(cleared: &Cleared) -> String {
     format!(
         "This could not be taken away: {}. Run yw try --remove to try again.",
         cleared.left.join("; ")
-    )
-}
-
-fn unreadable(error: std::io::Error) -> Failure {
-    Failure::config(
-        "unreadable_settings",
-        sentence(&format!("the settings file of this repository: {error}")),
     )
 }

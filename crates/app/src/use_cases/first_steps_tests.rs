@@ -66,6 +66,20 @@ async fn a_step_taken_stays_taken_once_the_machine_that_showed_it_is_gone() {
 }
 
 #[tokio::test]
+async fn a_member_whose_run_had_a_pull_request_is_there_also_without_a_machine_that_listened() {
+    let env = Env::new().await;
+    let steps = FirstSteps::new(&env.deps);
+    let bob = &env.bob.actor;
+    let item = env.item("gh:acme/widgets#7").await;
+    runs(&env, &env.bob, "r-0123456789ab", item, RunState::Checking).await;
+    assert!(steps.read(bob).await.unwrap().goes_on());
+    runs(&env, &env.bob, "r-0123456789cd", item, RunState::Merged).await;
+    let way = steps.read(bob).await.unwrap();
+    assert!(!way.taken.contains(&FirstStep::Listens));
+    assert!(!way.goes_on());
+}
+
+#[tokio::test]
 async fn a_client_that_signs_in_is_noted_for_a_person_in_a_project_that_takes_changes() {
     let env = Env::new().await;
     let steps = FirstSteps::new(&env.deps);

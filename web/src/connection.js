@@ -6,12 +6,23 @@
  * and only one that does not answer is lost. Whatever it answers later brings the page back, wherever the
  * question came from: the page reads its state again, and only then is it told that it may act. The clock, the
  * timer and the question are parameters, so a test drives it without a page.
+ *
+ * An open stream proves nothing by itself: a proxy can keep what it brings, and a way that is cut off without a
+ * word leaves it open for good. So the page follows the work from the first thing the stream brings, and one that
+ * brings nothing for a while is opened anew.
  */
 
+import { oneWait } from './one-wait.js';
 import { reconnectDelay } from './reconnect.js';
 
 /** How long something may be wrong before the page says so, in milliseconds. */
 export const PATIENCE_MS = 3000;
+
+/**
+ * How long the stream may bring nothing, in milliseconds. While nothing happens the server says every 10 seconds
+ * that the stream is open (`BROWSER_HEARTBEAT` in its `stream.rs`).
+ */
+export const SILENCE_MS = 15_000;
 
 /**
  * `live`: the page follows the work, or has not been away long enough to say otherwise. `quiet`: the server
@@ -68,8 +79,12 @@ export function connection({ ask, now, timer, random, onReopen, onReread, onChan
   let question = null;
   /** The way back from a loss, while the page reads its state. @type {symbol | null} */
   let returning = null;
-  /** @type {{ handle: H } | null} */
-  let due = null;
+  /** The next question, or the end of the way back. */
+  const due = oneWait(timer);
+  /** The end of what the stream may keep silent. */
+  const silence = oneWait(timer);
+  /** When the stream brought something last. */
+  let heardAt = now();
   /** @type {Standing} */
   let told = { link: 'live', asOf: followedTo };
 
@@ -84,18 +99,7 @@ export function connection({ ask, now, timer, random, onReopen, onReread, onChan
 
   const reread = () => onReread().catch((error) => console.error('yw: the page could not be read again', error));
 
-  const rest = () => {
-    if (due !== null) {
-      timer.clear(due.handle);
-      due = null;
-    }
-  };
-  /** @param {() => void} run @param {number} ms */
-  const waitThen = (run, ms) => {
-    rest();
-    due = { handle: timer.set(run, ms) };
-  };
-  const isAsking = () => question !== null || due !== null;
+  const isAsking = () => question !== null || due.isSet();
   /** How much longer one waits before the page says that something is wrong. */
   const patience = () => (since === null ? 0 : PATIENCE_MS - (now().getTime() - since.getTime()));
 
@@ -107,8 +111,13 @@ export function connection({ ask, now, timer, random, onReopen, onReread, onChan
     }
   };
 
+  const awaitStream = () => silence.set(SILENCE_MS, () => {
+    stopFollowing(heardAt);
+    onReopen();
+  });
+
   const put = () => {
-    rest();
+    due.drop();
     const mine = Symbol('question');
     question = mine;
     ask().catch(() => false).then((isThere) => {
@@ -122,7 +131,7 @@ export function connection({ ask, now, timer, random, onReopen, onReread, onChan
       }
       const left = patience();
       if (left > 0 && !isLost) {
-        waitThen(put, left);
+        due.set(left, put);
         return;
       }
       stopFollowing(since ?? now());
@@ -134,7 +143,7 @@ export function connection({ ask, now, timer, random, onReopen, onReread, onChan
   };
 
   const askLater = () => {
-    waitThen(put, reconnectDelay(tries, random));
+    due.set(reconnectDelay(tries, random), put);
     tries += 1;
   };
 
@@ -145,7 +154,7 @@ export function connection({ ask, now, timer, random, onReopen, onReread, onChan
     }
     const left = patience();
     if (left > 0) {
-      waitThen(put, left);
+      due.set(left, put);
     } else {
       isAway = true;
     }
@@ -163,7 +172,7 @@ export function connection({ ask, now, timer, random, onReopen, onReread, onChan
         return;
       }
       returning = null;
-      rest();
+      due.drop();
       tries = 0;
       isLost = false;
       isAway = false;
@@ -171,7 +180,7 @@ export function connection({ ask, now, timer, random, onReopen, onReread, onChan
       expectStream();
       settle();
     };
-    waitThen(back, PATIENCE_MS);
+    due.set(PATIENCE_MS, back);
     if (!isStreamOpen) {
       onReopen();
     }
@@ -182,7 +191,7 @@ export function connection({ ask, now, timer, random, onReopen, onReread, onChan
   const answered = () => {
     question = null;
     isDoubted = false;
-    rest();
+    due.drop();
     if (isLost) {
       comeBack(false);
       return;
@@ -195,51 +204,63 @@ export function connection({ ask, now, timer, random, onReopen, onReread, onChan
     settle();
   };
 
+  /**
+   * The page follows the work from now on. What a stream brings while the server is asked for a request without an
+   * answer may have been let through before the server went, and the question goes on.
+   */
+  const begin = () => {
+    follows = true;
+    if (returning !== null) {
+      return;
+    }
+    if (!isDoubted) {
+      question = null;
+      due.drop();
+      since = null;
+    }
+    if (isLost) {
+      comeBack(true);
+      return;
+    }
+    tries = 0;
+    isAway = false;
+    if (isStale) {
+      reread();
+    }
+    settle();
+  };
+
   return {
     standing: () => told,
 
     /** The stream is being opened, for the first time or again. */
     opening() {
       isResting = false;
-      if (isOver || follows || isAsking()) {
+      if (isOver) {
+        return;
+      }
+      awaitStream();
+      if (follows || isAsking()) {
         return;
       }
       since ??= now();
       if (isLost) {
         put();
       } else if (!isAway) {
-        waitThen(put, PATIENCE_MS);
+        due.set(PATIENCE_MS, put);
       }
     },
 
-    /**
-     * The stream is open: the server is there, and the page follows the work. One that opens while the server is
-     * asked for a request without an answer may have been let through before the server went, and the question
-     * goes on.
-     */
-    follows() {
-      if (isOver) {
+    /** The stream brought something: the server is there, and the page follows the work. */
+    hears() {
+      if (isOver || isResting) {
         return;
       }
-      follows = true;
-      if (returning !== null) {
-        return;
+      heardAt = now();
+      awaitStream();
+      if (!follows) {
+        begin();
       }
-      if (!isDoubted) {
-        question = null;
-        rest();
-        since = null;
-      }
-      if (isLost) {
-        comeBack(true);
-        return;
-      }
-      tries = 0;
-      isAway = false;
-      if (isStale) {
-        reread();
-      }
-      settle();
     },
 
     /** The stream broke off. */
@@ -247,10 +268,11 @@ export function connection({ ask, now, timer, random, onReopen, onReread, onChan
       if (isOver) {
         return;
       }
+      silence.drop();
       stopFollowing(now());
       since ??= now();
       if (!isAway && !isAsking()) {
-        waitThen(put, PATIENCE_MS);
+        due.set(PATIENCE_MS, put);
       }
     },
 
@@ -315,7 +337,8 @@ export function connection({ ask, now, timer, random, onReopen, onReread, onChan
       question = null;
       isDoubted = false;
       returning = null;
-      rest();
+      due.drop();
+      silence.drop();
     },
 
     /** The session is over, which the page says in a notice of its own. */
@@ -323,7 +346,8 @@ export function connection({ ask, now, timer, random, onReopen, onReread, onChan
       isOver = true;
       question = null;
       returning = null;
-      rest();
+      due.drop();
+      silence.drop();
       isLost = false;
       isAway = false;
       isStale = false;

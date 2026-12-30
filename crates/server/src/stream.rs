@@ -6,8 +6,9 @@
 //! past its cursor makes it read again, a lost or lagged wake-up costs nothing but a read. It reads
 //! a page only when the connection has taken every frame of the one before, so a slow reader holds
 //! one page of frames at most; a member may hold a few streams open and the service a bounded
-//! number in all. Between pages it sends a comment line at a fixed interval, so idle
-//! proxies keep the connection, and it ends when the server shuts down, when the follower's token
+//! number in all. While there is nothing to send it says at a fixed interval that it is open, so idle
+//! proxies keep the connection: in a comment line, and to a browser in an event, since a script is
+//! told of no comment. It ends when the server shuts down, when the follower's token
 //! stops working, when the browser session a browser's stream was opened with ends, or when the
 //! store fails.
 
@@ -40,11 +41,21 @@ pub use shutdown::{Shutdown, StopSignal};
 /// The comment a stream sends while there is nothing to send.
 pub const HEARTBEAT: &str = ": keep-alive\n\n";
 
+/// What a browser's stream sends in its place, and as soon as it is open: an event of its own name, which
+/// a script hears. It has no id, so the browser goes on from the last event of the log it saw.
+pub const ALIVE: &str = "event: alive\ndata: 1\n\n";
+
+/// How often an idle stream of a browser sends [`ALIVE`]. The pages open a stream anew that brought nothing
+/// for longer than this (`SILENCE_MS` in `web/src/connection.js`).
+const BROWSER_HEARTBEAT: Duration = Duration::from_secs(10);
+
 /// How a stream paces itself and how many may be open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StreamOptions {
     /// How often an idle stream sends [`HEARTBEAT`].
     pub heartbeat: Duration,
+    /// How often an idle stream of a browser sends [`ALIVE`].
+    pub browser_heartbeat: Duration,
     /// How many streams may be open at once; one more is refused until another closes.
     pub max_open: usize,
     /// How many of them one member may hold open.
@@ -57,6 +68,7 @@ impl Default for StreamOptions {
     fn default() -> Self {
         Self {
             heartbeat: Duration::from_secs(25),
+            browser_heartbeat: BROWSER_HEARTBEAT,
             max_open: 128,
             max_per_member: 8,
             page: 25,
@@ -140,8 +152,12 @@ impl EventStreams {
             .follow_events
             .execute(&actor, from, self.options.page)
             .await?;
-        let start = tokio::time::Instant::now() + self.options.heartbeat;
-        let mut heartbeat = tokio::time::interval_at(start, self.options.heartbeat);
+        let opened = tokio::time::Instant::now();
+        let mut heartbeat = if browser.is_some() {
+            tokio::time::interval_at(opened, self.options.browser_heartbeat)
+        } else {
+            tokio::time::interval_at(opened + self.options.heartbeat, self.options.heartbeat)
+        };
         heartbeat.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut follower = Follower {
             app,
@@ -243,7 +259,8 @@ impl Follower {
                     Err(RecvError::Closed) => return None,
                 },
                 _ = self.heartbeat.tick() => {
-                    return Some((Ok(Bytes::from_static(HEARTBEAT.as_bytes())), self));
+                    let word = if self.browser.is_some() { ALIVE } else { HEARTBEAT };
+                    return Some((Ok(Bytes::from_static(word.as_bytes())), self));
                 }
             }
         }

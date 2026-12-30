@@ -7,7 +7,7 @@ use std::fs;
 use desk::{Desk, PERSON, PROJECT, said};
 use serde_json::Value;
 
-use crate::support::{API_REMOTE, json, status};
+use crate::support::{API_REMOTE, git, json, status};
 
 /// `yw try --yes` that comes to a running server; what it answers.
 fn running(desk: &Desk) -> Value {
@@ -159,9 +159,31 @@ fn removing_a_try_leaves_nothing_of_it_and_touches_nothing_of_anybody_else() {
     assert_eq!(status(&out), 1);
     assert_eq!(status(&desk.run(&["whoami"])), 0, "it is there still");
 
+    let state = desk.setup.home_of(PERSON).join("state");
+    let of_the_try = |kind: &str| {
+        let scope = fs::read_dir(state.join("cache")).unwrap().next();
+        let dir = state.join(kind).join(scope.unwrap().unwrap().file_name());
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    };
+    let kept = ["runs", "run-orders", "worktrees"].map(of_the_try);
+    let listens = of_the_try("cache").join("run-listen-0a1b.lock");
+    fs::write(&listens, "4711").unwrap();
+    let listener = fs::File::open(&listens).unwrap();
+    listener.lock().unwrap();
+    let out = desk.run(&["try", "--remove", "--yes", "--json"]);
+    assert_eq!(status(&out), 1);
+    assert_eq!(json(&out)["error"]["code"], "state_in_use");
+    assert_eq!(status(&desk.run(&["whoami"])), 0, "it is there still");
+    listener.unlock().unwrap();
+
     let out = desk.answered(&["try", "--remove"], "yes");
     assert_eq!(status(&out), 0);
     assert!(said(&out).contains("for good"), "{}", said(&out));
+    assert!(!listens.exists());
+    for dir in kept {
+        assert!(!dir.exists(), "{}", dir.display());
+    }
     assert_eq!(desk.held("containers"), [foreign]);
     assert_eq!(desk.held("volumes"), [foreign]);
     assert_eq!(desk.traces(), before);
@@ -186,11 +208,36 @@ fn a_container_that_took_the_name_and_a_settings_file_that_was_changed_stay() {
     assert_eq!(desk.held("containers"), [name]);
     assert_eq!(desk.held("volumes").len(), 0);
     assert_eq!(fs::read_to_string(&settings).unwrap(), changed);
-    assert_eq!(
-        desk.listed_by_git(),
-        "",
-        "it is still a file git does not list"
-    );
+    assert_eq!(desk.listed_by_git().trim(), "?? .yw.toml");
+}
+
+#[test]
+fn a_try_that_was_taken_away_in_part_is_not_started_again() {
+    let desk = Desk::new();
+    let name = running(&desk)["container"].as_str().unwrap().to_owned();
+    desk.set("clings");
+    let out = desk.run(&["try", "--remove", "--yes", "--json"]);
+    assert_eq!(json(&out)["error"]["code"], "left_behind");
+    assert_eq!(desk.held("volumes"), [name.as_str()]);
+
+    desk.unset("clings");
+    let next = running(&desk);
+    assert_ne!(next["container"], name.as_str());
+    assert_eq!(desk.held("volumes"), [next["container"].as_str().unwrap()]);
+    assert_eq!(status(&desk.run(&["whoami"])), 0);
+}
+
+#[test]
+fn a_settings_file_that_is_written_again_is_one_git_does_not_list() {
+    let desk = Desk::new();
+    running(&desk);
+    // The folder is gone, and the repository is cloned anew at its place.
+    fs::remove_dir_all(&desk.folder).unwrap();
+    fs::create_dir_all(&desk.folder).unwrap();
+    git(&desk.folder, &["init", "-q", "-b", "main"]);
+    running(&desk);
+    assert!(desk.folder.join(".yw.toml").is_file());
+    assert_eq!(desk.listed_by_git(), "");
 }
 
 #[test]
@@ -214,6 +261,22 @@ fn a_try_that_fails_takes_back_what_it_made_and_the_next_one_what_was_left() {
     let left = desk.held("volumes");
     assert!(said(&out).contains(&left[0]), "{}", said(&out));
 
+    for how in ["fails", "dies", "down"] {
+        desk.unset(how);
+    }
+    // Without the program that has it, the volume can only be named.
+    let mut yw = desk.yw(&["try", "--yes"]);
+    let out = yw.env("PATH", desk.git_alone()).output().unwrap();
+    assert!(said(&out).contains(&left[0]), "{}", said(&out));
+}
+
+#[test]
+fn what_a_try_left_is_taken_away_before_the_next_one() {
+    let desk = Desk::new();
+    desk.set("fails");
+    desk.set("dies");
+    assert_eq!(status(&desk.run(&["try", "--yes"])), 1);
+    let left = desk.held("volumes");
     for how in ["fails", "dies", "down"] {
         desk.unset(how);
     }

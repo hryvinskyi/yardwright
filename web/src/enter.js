@@ -6,7 +6,7 @@ import { EnterView } from './enter-view.js';
 import { takeSecret } from './link-secret.js';
 import { h, render } from './preact.js';
 import { changesDoor } from './server-door.js';
-import { forgetPerson, keepsWordsOf } from './sign-out.js';
+import { forgetPerson, keepsWordsOf, noteReplaced } from './sign-out.js';
 import { required } from './view-config.js';
 
 const page = document.getElementById('main');
@@ -20,6 +20,7 @@ const desk = enterDesk({
   ticket: takeSecret(window),
   isPlain: window.location.protocol === 'http:',
   send: changesDoor({ base: '/ui/api', token: required(page.dataset, 'formToken') }).send,
+  note: (member) => noteReplaced(tab, member),
   forget: (member) => forgetPerson(tab, member),
   // Nobody comes back to a link that is used up.
   leave: () => window.location.replace(next),

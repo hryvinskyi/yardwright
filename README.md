@@ -467,8 +467,8 @@ yw doctor --reset-state
 - It clears the project's state for every checkout of it on this computer, and asks first; `--yes` agrees beforehand.
   yw asks the server again when it needs something. An agent may be shown a message a second time.
 - Your sign-in, your runs, the worktrees of the pools and your settings files stay.
-- What yw counted here for the [project's reports](docs/operations.md#a-pilots-figures) goes to the server first. When
-  the server does not answer, the question says that these counts are lost.
+- What yw counted here for the [project's reports](docs/operations.md#a-pilots-figures) stays too, and so do messages
+  that the server has handed to this computer and no session has shown yet.
 - While `yw run listen`, a run or a step of a pool's worktree is at work on this computer, it clears nothing and says
   who is in the way (`state_in_use`, exit status 1).
 

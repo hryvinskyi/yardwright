@@ -8,7 +8,7 @@ import { newKeyOf } from './new-key.js';
 import { h, render } from './preact.js';
 import { copyingWith } from './secret-text.js';
 import { changesDoor } from './server-door.js';
-import { forgetPerson, keepsWordsOf } from './sign-out.js';
+import { forgetPerson, keepsWordsOf, noteReplaced } from './sign-out.js';
 import { required } from './view-config.js';
 
 /** What a secret of yw begins with, the key of a page too. */
@@ -24,6 +24,7 @@ const desk = joinDesk({
   secret: takeSecret(window),
   key: `${MARK}${newKeyOf(window)()}`,
   send: changesDoor({ base: '/ui/api', token: required(page.dataset, 'formToken') }).send,
+  note: (member) => noteReplaced(tab, member),
   forget: (member) => forgetPerson(tab, member),
   onChange: () => draw(),
 });

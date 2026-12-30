@@ -35,7 +35,7 @@ const QUESTION_MS = 5000;
 
 /**
  * What the page's stream tells of itself. `onReopen` hands over how to open it anew.
- * @typedef {Pick<import('./connection.js').Connection, 'opening' | 'follows' | 'broke' | 'rests'>
+ * @typedef {Pick<import('./connection.js').Connection, 'opening' | 'hears' | 'broke' | 'rests'>
  *   & { fetch: typeof fetch, onReopen: (reopen: () => void) => void }} StreamLink
  */
 
@@ -107,7 +107,7 @@ export function pageConnection(window, sessionUrl) {
     again: link.again,
     stream: {
       opening: link.opening,
-      follows: link.follows,
+      hears: link.hears,
       broke: link.broke,
       rests: link.rests,
       fetch,

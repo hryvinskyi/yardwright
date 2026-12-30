@@ -10,10 +10,14 @@
  * The conversation starts from the cursor its markup was rendered at (`data-after`): every event
  * after it is applied once, those the page's stream delivered before the conversation was mounted
  * as well as those it delivers later, and a message the page already shows is not appended again.
+ * Whenever the page is read again, as after the stream was away, the conversation takes from the answer
+ * what it missed.
  */
 
 import { ackOf, messageOf } from './events.js';
+import { anchorOf } from './message-anchors.js';
 import { buildMessage, showAck } from './message-elements.js';
+import { forPage, renderedMessages } from './message-rendering.js';
 import { createRerender } from './message-rerender.js';
 import { ackEntryView, messageView } from './message-view.js';
 import { trCount } from './translate.js';
@@ -24,11 +28,22 @@ import { parseThreadConfig } from './view-config.js';
  * @typedef {object} ThreadDeps
  * @property {{ now(): Date }} clock the time the conversation's times are written against
  * @property {import('./stream-catch-up.js').SubscribeAfter} subscribe the screen's stream, from a cursor on
- * @property {import('./region-answer.js').FetchRegions} [fetchRegions] reads the conversation's page
- *   again for the rendered form of the messages appended live; without it, they stay as appended
- * @property {import('./readable-address.js').PageAddress} [address] the address the page is read from
- *   again; without it, the page reloads the address it shows
+ * @property {import('./region-answer.js').FetchRegions} fetchRegions reads the conversation's page
+ *   again for the rendered form of the messages appended live
+ * @property {import('./readable-address.js').PageAddress} address the address the page is read from
+ *   again
  */
+
+/**
+ * A conversation on the page.
+ * @typedef {object} Conversation
+ * @property {(region: Element) => void} catchUp takes from the conversation's region, as the server renders
+ *   it now, the messages and the acknowledgements that the page lacks
+ * @property {() => void} teardown
+ */
+
+/** What is mounted where there is nothing to keep live. @type {Conversation} */
+const NOTHING = Object.freeze({ catchUp: () => {}, teardown: () => {} });
 
 /** @type {WeakSet<HTMLElement>} */
 const mounted = new WeakSet();
@@ -45,22 +60,38 @@ function find(root, selector, type) {
   return found instanceof type ? found : null;
 }
 
+/** Who acknowledged a message: whoever is waited for has no time yet. @param {Element} message */
+const acknowledgedBy = (message) => Array.from(message.querySelectorAll('[data-ack-member]'))
+  .filter((entry) => entry.querySelector('time') !== null)
+  .map((entry) => entry.getAttribute('data-ack-member'));
+
+/**
+ * Whether an answer names somebody who acknowledged a message and whom the page does not. The other way round
+ * the stream was faster than the answer.
+ * @param {Element} rendered
+ * @param {Element} shown
+ */
+function tellsMore(rendered, shown) {
+  const known = new Set(acknowledgedBy(shown));
+  return acknowledgedBy(rendered).some((member) => !known.has(member));
+}
+
 /**
  * Mounts the live behaviour on a conversation's root. Mounting the same element again does nothing.
  * @param {HTMLElement} root the element carrying `data-thread-view`
  * @param {ThreadDeps} deps
- * @returns {() => void} the teardown
+ * @returns {Conversation}
  */
 export function mount(root, deps) {
   if (mounted.has(root)) {
-    return () => {};
+    return NOTHING;
   }
   let config;
   try {
     config = parseThreadConfig(root.dataset);
   } catch (error) {
     console.error('yw: the thread page is missing its configuration', error);
-    return () => {};
+    return NOTHING;
   }
   const list = find(root, '[data-messages]', HTMLElement);
   const template = find(root, 'template[data-message-template]', HTMLTemplateElement);
@@ -75,7 +106,7 @@ export function mount(root, deps) {
     pillText === null
   ) {
     console.error('yw: the thread page is missing a part the live view needs');
-    return () => {};
+    return NOTHING;
   }
   mounted.add(root);
   const controller = new AbortController();
@@ -85,6 +116,16 @@ export function mount(root, deps) {
   const doc = root.ownerDocument;
   const rerender = createRerender({ root, signal, clock, fetchRegions, address });
   let fresh = 0;
+
+  /** Counts a message that came while the page was open. @param {string} anchor */
+  const count = (anchor) => {
+    fresh += 1;
+    if (fresh === 1) {
+      pill.href = `#${anchor}`;
+    }
+    pillText.textContent = trCount('1 new message', '{count} new messages', fresh);
+    pill.hidden = false;
+  };
 
   /** @param {import('./events.js').StreamMessage} message */
   const append = (message) => {
@@ -98,12 +139,7 @@ export function mount(root, deps) {
     }
     list.append(item);
     rerender.add(message.id);
-    fresh += 1;
-    if (fresh === 1) {
-      pill.href = `#${view.anchor}`;
-    }
-    pillText.textContent = trCount('1 new message', '{count} new messages', fresh);
-    pill.hidden = false;
+    count(view.anchor);
   };
 
   pill.addEventListener('click', () => {
@@ -128,19 +164,40 @@ export function mount(root, deps) {
     if (draft !== null && draft.value.trim() !== '') {
       return;
     }
-    if (address === undefined) {
-      window.location.reload();
-    } else {
-      address.reload();
+    address.reload();
+  };
+
+  /** @param {Element} region */
+  const catchUp = (region) => {
+    /** The message shown above the one looked at. @type {Element | null} */
+    let above = null;
+    for (const [id, rendered] of renderedMessages(region)) {
+      const anchor = anchorOf(id);
+      const shown = doc.getElementById(anchor);
+      if (shown !== null && !tellsMore(rendered, shown)) {
+        above = shown;
+        continue;
+      }
+      const next = forPage(doc, rendered, clock);
+      if (shown !== null) {
+        shown.replaceWith(next);
+      } else {
+        list.insertBefore(next, above === null ? list.firstElementChild : above.nextElementSibling);
+        count(anchor);
+      }
+      above = next;
     }
   };
 
   const unsubscribe = subscribe({ onEvent, onEnded: rerender.cancel, onResync }, config.after);
 
-  return () => {
-    unsubscribe();
-    rerender.cancel();
-    controller.abort();
-    mounted.delete(root);
+  return {
+    catchUp,
+    teardown: () => {
+      unsubscribe();
+      rerender.cancel();
+      controller.abort();
+      mounted.delete(root);
+    },
   };
 }

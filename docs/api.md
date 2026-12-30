@@ -3840,8 +3840,9 @@ browser session ended and every invitation of theirs that is open withdrawn; eac
 open again; each slot hold of theirs ends, their places in slot queues and the offers to them go, and a freed slot is
 offered on; every hold of their worktree pools ends; what their managed runs did, step by step, what was said to those
 runs, what they changed, each story of a change that only the member could read, what the member asked of their machines
-in the browser, and the texts they saved for themself are deleted; yw tells the project what was released, in one
-message to everyone. Their messages and every record that names them stay, and so does their handle. Answers
+in the browser, the texts they saved for themself and which steps they took to their first run are deleted; yw tells
+the project what was released, in one message to everyone. Their messages and every record that names them stay, and so
+does their handle. Answers
 
 ```json
 { "member": member, "removed_at": "…", "released": [item ref, …],
@@ -4178,7 +4179,7 @@ gives an admin the form that keeps it.
 | `POST /ui/threads/{thread}/messages/{message}/ack` | Acknowledges a message. |
 | `POST /ui/questions/{item}/{run}/{turn}/answer` | Answers what a run of the viewer asked in that turn. |
 | `POST /ui/questions/alerts/{kind}` | Turns the alerts of a channel, `telegram` or `email`, on or off for the viewer. |
-| `GET /ui/events/stream` | The project's log as server-sent events, as `GET /v1/events/stream` sends it to the signed-in member. |
+| `GET /ui/events/stream` | The project's log as server-sent events, as `GET /v1/events/stream` sends it to the signed-in member. When it opens, and every 10 seconds while nothing happens, it sends an event named `alive` in place of the comment. |
 | `GET /ui/session` | `204` while the session lives, `401` once it ended. |
 | `/ui/api/…` | What the scripts of the pages read and change the project through, described below. |
 | `GET /ui/static/{hash}/{name}` | A file of the bundle: the stylesheet, the scripts, the fonts and the pictures of the help. Only the current `hash` serves; the file is cached for a year. |
@@ -4297,28 +4298,29 @@ A ticket that was used, replaced by a newer one, is too old, was never issued, o
 | `POST /ui/api/enter` | Signs the browser in: `{ "ticket", "signs_out" }`, with `signs_out` as above. While another member is signed in whom it does not name, the answer is `signed_in_already` (`409`, details: `signed_in`), and the ticket stays as it is. Answers `{ "member": 9 }` and sets the cookie. The session is one of the token that asked for the ticket, so it ends when that token is replaced or revoked. |
 
 **The stream and the session check.** The pages follow `GET /ui/events/stream` from the position they were rendered at,
-which the service reads before it reads what the page shows. A page's script asks `GET /ui/session?after=<cursor>` when
-its stream is refused: `204` while the session lives, `401` once it ended, and `410 cursor_expired` with `details.latest`
-when the retention removed events after its cursor, so the page reads its state again and follows the stream from
-`latest`. A script also records the browser's offset from UTC in the `dibs_tz` cookie, so that *Today* on Now starts at
-the viewer's midnight; UTC's is used without it. Two more cookies hold what a person chose in Settings, so that a page
-comes right from its first frame, the sign-in page too: `yw_theme` is `light` or `dark`, and `yw_rail` is `folded`. Any
-other value counts as none: the colours of the system, and the whole rail. The steps of a run come by no event: while a
-window shows them, or the Agents screen an agent at work, the script asks for new ones every 2 to 10 seconds, and not
-while the tab is hidden. When the run is over it goes on for about 15 seconds after the last step it read, because the
-last steps may come after the end. While a window shows what the programs of a run printed, the script asks the run's
-machine for more every 2 seconds as long as the program shown works, and every 5 seconds while the run does; while a
-worktree is opened or removed, every second. While somebody looks at the worktree the run works in, it asks every 10
-seconds whether that is still there. It looks for each answer twice a second while the tab is seen, and after an ask
-that came to nothing it asks again 10 seconds later. No event tells of the viewer's machines either. The board reads
-`GET /ui/api/run-control` whenever it reads itself, and so does the Agents screen, in both of its views. It asks again every 3 to 10 seconds
-while a request waits or is carried out, while a form is open that starts, stops or resumes a run, and after a read that
+which the service reads before it reads what the page shows. A stream that brings nothing for 15 seconds, not even an
+`alive`, is closed and opened anew. A page's script asks `GET /ui/session?after=<cursor>` when its stream is refused:
+`204` while the session lives, `401` once it ended, and `410 cursor_expired` with `details.latest` when the retention
+removed events after its cursor, so the page reads its state again and follows the stream from `latest`. A script also
+records the browser's offset from UTC in the `dibs_tz` cookie, so that *Today* on Now starts at the viewer's midnight;
+UTC's is used without it. Two more cookies hold what a person chose in Settings, so that a page comes right from its
+first frame, the sign-in page too: `yw_theme` is `light` or `dark`, and `yw_rail` is `folded`. Any other value counts as
+none: the colours of the system, and the whole rail. The steps of a run come by no event: while a window shows them, or
+the Agents screen an agent at work, the script asks for new ones every 2 to 10 seconds, and not while the tab is hidden.
+When the run is over it goes on for about 15 seconds after the last step it read, because the last steps may come after
+the end. While a window shows what the programs of a run printed, the script asks the run's machine for more every 2
+seconds as long as the program shown works, and every 5 seconds while the run does; while a worktree is opened or
+removed, every second. While somebody looks at the worktree the run works in, it asks every 10 seconds whether that is
+still there. It looks for each answer twice a second while the tab is seen, and after an ask that came to nothing it
+asks again 10 seconds later. No event tells of the viewer's machines either. The board reads `GET /ui/api/run-control`
+whenever it reads itself, and so does the Agents screen, in both of its views. It asks again every 3 to 10 seconds while
+a request waits or is carried out, while a form is open that starts, stops or resumes a run, and after a read that
 failed. While a run of the viewer is at work and none of these holds, it asks every 10 seconds, to learn that the run
 lost its process. The settings ask every 3 to 10 seconds. None of them asks while the tab is hidden. While the settings
 wait for a machine to say how its runs work or what they execute, or to change it, they look for the answer as a window
 does. A field that offers files when the viewer types `@` in it makes any page read `GET /ui/api/run-control`, every 10
-seconds at most, and ask one of those machines for `files`: one ask at a time, for all of them first, and with a `sought`
-from the third letter on when these were not `whole`. An answer serves for a minute.
+seconds at most, and ask one of those machines for `files`: one ask at a time, for all of them first, and with a
+`sought` from the third letter on when these were not `whole`. An answer serves for a minute.
 
 **The scripts.** The scripts enhance pages that work without them; only the Kanban board, the agents' page, the
 project's page, the settings and the page that joins are drawn by their own. The first two read the board again after

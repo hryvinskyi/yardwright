@@ -49,6 +49,21 @@ fn login_stores_the_token_for_its_project_and_whoami_reads_it_back() {
 }
 
 #[test]
+fn only_a_person_is_led_to_the_board() {
+    let setup = Setup::new();
+    let importer = setup
+        .server
+        .member(&setup.alice, "importer", Role::Importer)
+        .unwrap();
+    for (who, is_led) in [(&setup.bob, true), (&importer, false)] {
+        let out = setup.login(who, &who.token);
+        assert_eq!(status(&out), 0);
+        let said = text(&out.stdout);
+        assert_eq!(said.contains("yw open"), is_led, "{}: {said}", who.handle);
+    }
+}
+
+#[test]
 fn a_server_on_this_computer_is_asked_itself_whatever_proxy_the_environment_names() {
     let setup = Setup::new();
     let proxy = unreachable().unwrap();

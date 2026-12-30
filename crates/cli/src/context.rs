@@ -116,7 +116,7 @@ impl Context {
             os_credential_store(),
             &|name| self.var(name),
         )
-        .map_err(credential_failure)
+        .map_err(Failure::from)
     }
 
     /// The checkout whose `.yw.toml` is nearest to the current directory.
@@ -156,7 +156,7 @@ impl Context {
                 server: checkout.config().server.clone(),
                 project: checkout.config().project.clone(),
             },
-            None => credentials.sole_key().map_err(credential_failure)?.ok_or_else(|| {
+            None => credentials.sole_key().map_err(Failure::from)?.ok_or_else(|| {
                 Failure::config(
                     "no_checkout",
                     "No .yw.toml was found here or above in this repository (nor the older .dibs.toml), and no single sign-in is stored; run the command inside a checkout, or sign in with yw login --server <url>.",
@@ -165,7 +165,7 @@ impl Context {
         };
         let (token, source) = match credentials
             .token(&key, ReadMode::Interactive)
-            .map_err(credential_failure)?
+            .map_err(Failure::from)?
         {
             TokenLookup::Found { token, source } => (token, source),
             TokenLookup::Missing | TokenLookup::StoreUnavailable => {
@@ -357,8 +357,4 @@ fn record(state: &StateDir, error: ClientError) -> Failure {
         tracing::debug!(error = %io, "the unreachable mark could not be written");
     }
     Failure::from(error)
-}
-
-fn credential_failure(error: yw_client::credentials::CredentialError) -> Failure {
-    Failure::config("credentials", crate::failure::sentence(&error.to_string()))
 }

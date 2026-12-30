@@ -12,7 +12,7 @@ use yw_client::server_url::ServerUrl;
 use yw_client::state::StateDir;
 use yw_test_server::START;
 
-use crate::support::{API_REMOTE, Setup, json, status, text, write};
+use crate::support::{API_REMOTE, Setup, json, status, write};
 
 const RUN: &str = "r-0123456789ab";
 
@@ -74,7 +74,10 @@ reset = "true"
 /// Whether the file at `path` holds what the server can be asked for again.
 fn is_remembered(path: &str) -> bool {
     let of_the_server = path.starts_with("state/cache/") || path.starts_with("state/sessions/");
-    of_the_server && !path.ends_with(".lock")
+    let is_counted = ["/report.", "/edits."]
+        .iter()
+        .any(|name| path.contains(name));
+    of_the_server && !is_counted && !path.ends_with(".lock")
 }
 
 #[test]
@@ -97,7 +100,6 @@ fn a_fresh_start_leaves_the_sign_in_the_runs_and_the_held_worktree() {
     assert_eq!(status(&out), 0);
     let answer = json(&out);
     assert_eq!(answer["project"], "acme");
-    assert_eq!(answer["lost_counts"], false);
     let left: BTreeSet<_> = before
         .into_iter()
         .filter(|path| !is_remembered(path))
@@ -136,33 +138,39 @@ fn nothing_is_cleared_while_a_listener_or_a_run_is_at_work() {
 }
 
 #[test]
-fn what_was_counted_for_the_reports_is_sent_first_or_said_to_be_lost() {
+fn what_was_counted_for_the_reports_goes_on_from_where_it_was() {
     let desk = Desk::new();
     // The server takes the counts of the days around its own.
     desk.setup.server.advance(OffsetDateTime::now_utc() - START);
-    let session = json!({
-        "protocol": 1, "session": "sess-1234-abcd", "cwd": desk.checkout, "thread": "main",
-    });
-    let count = || {
+    let count = |session: &str| {
+        let input = json!({
+            "protocol": 1, "session": session, "cwd": desk.checkout, "thread": "main",
+        });
         let mut hook = desk.setup.yw(&desk.setup.alice, &desk.checkout);
         hook.env("YW_OFF", "1");
         hook.args(["hook", "neutral", "session-started"]);
-        let out = hook.write_stdin(session.to_string()).output().unwrap();
+        let out = hook.write_stdin(input.to_string()).output().unwrap();
         assert_eq!(status(&out), 0);
     };
-    let reset = || desk.yw(&["doctor", "--reset-state", "--yes", "--json"]);
+    let sent = || {
+        assert_eq!(status(&desk.yw(&["sync", "--force"])), 0);
+        let log = desk.setup.server.request_log();
+        let newest = log.iter().rev().find_map(|request| {
+            let (_, count) = request.split_once(r#""switched_off":"#)?;
+            Some(
+                count
+                    .chars()
+                    .take_while(char::is_ascii_digit)
+                    .collect::<String>(),
+            )
+        });
+        newest.unwrap()
+    };
 
-    count();
-    let sent = reset();
-    assert_eq!(json(&sent)["lost_counts"], false);
-    let log = desk.setup.server.request_log().join("\n");
-    assert!(log.contains(r#""switched_off":1"#), "{log}");
-
-    count();
-    desk.setup.server.stop();
-    let lost = reset();
-    assert_eq!(status(&lost), 0);
-    assert_eq!(json(&lost)["lost_counts"], true);
-    let said = text(&lost.stderr);
-    assert!(said.contains("could not send is lost"), "{said}");
+    count("sess-1111-aaaa");
+    assert_eq!(sent(), "1");
+    count("sess-2222-bbbb");
+    assert_eq!(status(&desk.yw(&["doctor", "--reset-state", "--yes"])), 0);
+    count("sess-3333-cccc");
+    assert_eq!(sent(), "3", "the server keeps the newest count of a day");
 }

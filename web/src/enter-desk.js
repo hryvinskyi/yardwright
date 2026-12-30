@@ -97,11 +97,12 @@ const isInAlready = ({ member, slug, signedIn: held }) => held?.member === membe
  * @param {string | null} deps.ticket of the link; `null` where the address had none
  * @param {boolean} deps.isPlain whether the page came over plain http, as from a server on this computer
  * @param {(change: import('./server-door.js').Change) => Promise<import('./server-door.js').ChangeOutcome>} deps.send
+ * @param {(member: string) => void} deps.note has the tab note that somebody else signs in in a member's place
  * @param {(member: string) => void} deps.forget has the tab forget what a member typed in it, who is signed out
  * @param {() => void} deps.leave goes to the page that the link leads to
  * @param {() => void} deps.onChange
  */
-export function enterDesk({ ticket, isPlain, send, forget, leave, onChange }) {
+export function enterDesk({ ticket, isPlain, send, note, forget, leave, onChange }) {
   /** @type {EnterState} */
   let state = { at: 'reading' };
   /** Whether any request to sign in got no answer, so the browser may be signed in. */
@@ -153,6 +154,9 @@ export function enterDesk({ ticket, isPlain, send, forget, leave, onChange }) {
       const { entry } = state;
       const signsOut = agrees ? entry.signedIn : null;
       stand({ at: 'entering', entry });
+      if (signsOut !== null) {
+        note(signsOut.member);
+      }
       const outcome = await send({ method: 'POST', path: '/enter', body: { ticket, signs_out: namedOf(signsOut) } });
       if (outcome.kind === 'ok') {
         if (signsOut !== null) {

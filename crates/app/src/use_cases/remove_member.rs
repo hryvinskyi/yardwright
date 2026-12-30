@@ -57,9 +57,9 @@ pub struct RemovedMember {
 /// what they changed and each story of a change that only the member could read, with its pictures, are
 /// deleted, with the notes they wrote about their runs, what they asked of their machines and the
 /// listeners on those; what they follow and what they read of its news is forgotten, and the texts they
-/// saved for themself are deleted; the invitations they made that are open are withdrawn; their
-/// outside channels go and every notification still to be sent to them is withdrawn, so nothing more
-/// reaches them there; each of their claims is released, its item open again (`force_released`);
+/// saved for themself and the steps they took to their first run are deleted; the invitations they made
+/// that are open are withdrawn; their outside channels go and every notification still to be sent to them
+/// is withdrawn, so nothing more reaches them there; each of their claims is released, its item open again (`force_released`);
 /// their holds on slots end and their places in queues and the offers to them go, the freed slots
 /// offered on (`slot_force_released`); every hold of their worktree pools ends
 /// (`worktree_released`); the removal is recorded (`member_removed`); and yw tells the project, in
@@ -128,6 +128,7 @@ impl RemoveMember {
         work.delete_tracker_token(project, member.id).await?;
         work.forget_news_of(project, member.id).await?;
         work.delete_saved_texts_of(project, member.id).await?;
+        work.delete_first_steps_of(project, member.id).await?;
         let invitations_withdrawn = work
             .withdraw_invitations_of(project, member.id, now)
             .await?;
@@ -314,9 +315,9 @@ mod tests {
 
     use crate::use_cases::{
         Addressees, Authenticate, ClaimItem, ClaimItemInput, CreateItem, CreateItemInput,
-        CreateMember, CreateMemberInput, HoldMode, Inbox, InboxQuery, ListMembers, OpenUiSession,
-        OperateProject, ReadThread, ResolveUiSession, SavedTexts, StartThread, StartThreadInput,
-        TakeSlot, TakeSlotInput,
+        CreateMember, CreateMemberInput, FirstSteps, HoldMode, Inbox, InboxQuery, ListMembers,
+        OpenUiSession, OperateProject, ReadThread, ResolveUiSession, SavedTexts, StartThread,
+        StartThreadInput, TakeSlot, TakeSlotInput,
     };
 
     const SETTINGS: &str = r#"{
@@ -423,6 +424,11 @@ mod tests {
         for by in [&erin_person, &env.bob] {
             texts.save(&by.actor, &text, None).await.unwrap();
         }
+        let first_steps = FirstSteps::new(&env.deps);
+        first_steps
+            .client_signed_in(&erin_person.actor)
+            .await
+            .unwrap();
         let before = env.events().await.len();
 
         let removed = RemoveMember::new(&env.deps)
@@ -453,6 +459,7 @@ mod tests {
         let mut tx = env.deps.store.read().await.unwrap();
         let project = env.alice.actor.project;
         assert_eq!(tx.saved_texts(project, erin_id).await.unwrap(), []);
+        assert!(tx.first_steps(project, erin_id).await.unwrap().is_empty());
         drop(tx);
         assert_eq!(texts.list(&env.bob.actor).await.unwrap(), [text]);
         let alice = Some(env.alice.actor.member);

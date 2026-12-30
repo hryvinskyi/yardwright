@@ -45,6 +45,7 @@ function deskWith(answers, ticket = 'yw_ticket', isPlain = false) {
       asked.push({ path, body });
       return left.shift() ?? assert.fail('the server was asked once more');
     },
+    note: (member) => did.push(`notes ${member}`),
     forget: (member) => did.push(`forgets ${member}`),
     leave: () => did.push('leaves'),
     onChange: () => {},
@@ -98,7 +99,7 @@ test('another member is signed out only by name and once the person agreed, and 
   assert.match(String(asks.refused), /signed in/);
   await desk.enter(true);
   assert.deepEqual(asked.at(-1)?.body, { ticket: 'yw_ticket', signs_out: { handle: 'erin', project: 'globex' } });
-  assert.deepEqual(did, ['forgets 5', 'leaves']);
+  assert.deepEqual(did, ['notes 5', 'forgets 5', 'leaves']);
 });
 
 test('a dead ticket says so, and what to do where somebody else may have used it', async () => {
@@ -142,4 +143,13 @@ test('whoever got no answer signs in again, and a ticket that is gone then is no
   await desk.enter(false);
   assert.deepEqual([endOf(desk).mayBeIn, endOf(desk).warning], [true, null]);
   assert.deepEqual(did, []);
+});
+
+test('a sign-in that signs somebody out and gets no answer leaves a note of them for the page that follows', async () => {
+  const { desk, did } = deskWith([ok({ ...LOOKED, signed_in: ERIN }), LOST, refused('ticket_gone')]);
+  await desk.look();
+  await desk.enter(true);
+  await desk.enter(true);
+  assert.equal(endOf(desk).mayBeIn, true);
+  assert.deepEqual(did, ['notes 5', 'notes 5']);
 });

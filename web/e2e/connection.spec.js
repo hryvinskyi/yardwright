@@ -3,15 +3,16 @@
  * What a page does without its server, in a real browser against the real one: it says from when what it
  * shows is, sends nothing, and leaves what is typed where it is; once the server is back it shows the work
  * as it is by then and sends again. A page whose stream does not open goes on working and says that it does
- * not follow the work. An answer that is lost on its way makes nothing twice. A conversation and a list that
- * the server draws stay on the screen where the browser would leave them for its own error.
+ * not follow the work; read again, it shows what an open conversation missed as well. A stream that is open and
+ * brings nothing is opened anew. An answer that is lost on its way makes nothing twice. A conversation and a
+ * list that the server draws stay on the screen where the browser would leave them for its own error.
  */
 
 import { expect, test } from './fixtures.js';
 import { TITLES, seedWidgets } from './seed.js';
 import { expectSameDocument, markDocument } from './same-document.js';
 import { signIn } from './sign-in.js';
-import { CHECKOUTS, claimFrom, importItems, listenForRuns } from './yw-api.js';
+import { CHECKOUTS, ackMessage, claimFrom, importItems, listenForRuns, postMessage } from './yw-api.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
 
@@ -143,6 +144,47 @@ test('the window of an item reads the whole page again when it is asked to, also
   await page.unroute(frame);
   await again.click();
   await expect(again).toHaveCount(0, SOON);
+  await expect(strip(page)).toBeEmpty();
+});
+
+test('a conversation whose events do not arrive takes what it missed when the page is read again, and leaves a reply alone', async ({ page, yw }) => {
+  const { thread } = await seedWidgets(yw);
+  const asked = await postMessage(yw.url, yw.memberToken, thread, 'No merges until noon.', { ack_required: true });
+  await page.route('**/ui/events/stream*', (route) => route.fulfill({ status: 503 }));
+  await signIn(page, yw.url, yw.memberToken);
+  await page.goto(`${yw.url}/ui/inbox/${thread}`);
+  await expect(strip(page)).toContainText('This page does not follow the work by itself.', SOON);
+  await markDocument(page);
+  const field = page.getByRole('textbox', { name: 'Message' });
+  await field.fill('Yes, go ahead.');
+
+  await ackMessage(yw.url, yw.adminToken, asked);
+  const missed = await postMessage(yw.url, yw.adminToken, thread, 'Noon is *fine*.');
+  await strip(page).getByRole('button', { name: 'Read it again' }).click();
+  await expect(page.locator('[data-messages] > li').last()).toHaveAttribute('id', `m-${missed}`);
+  await expect(page.locator(`#m-${missed} em`), 'its marks are drawn').toHaveText('fine');
+  await expect(page.locator(`#m-${asked} [data-ack-member="alice"]`)).toHaveText(/alice acked \S+$/);
+  await expect(page.getByText('1 new message', { exact: false })).toBeVisible();
+  await expect(field).toHaveValue('Yes, go ahead.');
+  await expectSameDocument(page);
+});
+
+test('a stream that is open and brings nothing for a while is opened anew, and the page says nothing of it', async ({ page, yw }) => {
+  await seedWidgets(yw);
+  let opened = 0;
+  page.on('request', (request) => {
+    opened += new URL(request.url()).pathname === '/ui/events/stream' ? 1 : 0;
+  });
+  await page.clock.install();
+  await signIn(page, yw.url, yw.memberToken);
+  await page.goto(`${yw.url}/ui/kanban`);
+  await expect(card(page, TITLES.review)).toBeVisible();
+  await importItems(yw.url, yw.adminToken, [{ ref: 'gh:acme/widgets#4', title: 'Export orders' }]);
+  await expect(card(page, 'Export orders'), 'the stream brings the work').toBeVisible();
+  const before = opened;
+  await page.clock.fastForward(16_000);
+  await expect.poll(() => opened).toBe(before + 1);
+  await page.clock.fastForward(4000);
   await expect(strip(page)).toBeEmpty();
 });
 

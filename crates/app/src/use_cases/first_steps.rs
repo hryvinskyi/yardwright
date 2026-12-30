@@ -23,9 +23,9 @@ pub struct WayToFirstRun {
 }
 
 impl WayToFirstRun {
-    /// Whether a step is left.
+    /// Whether the way is not at its end yet: a run with a pull request, whichever steps led there.
     pub fn goes_on(&self) -> bool {
-        self.taken.len() < FirstStep::ALL.len()
+        !self.taken.contains(&FirstStep::PullRequest)
     }
 }
 
@@ -78,10 +78,10 @@ impl FirstSteps {
         let steps = BTreeSet::from([FirstStep::SignedIn]);
         let mut work = Work::begin_reading_for(&*self.store, actor).await?;
         let taken = work.first_steps(project, member).await?;
-        drop(work);
-        if taken.is_superset(&steps) {
+        if taken.is_superset(&steps) || !work.takes_changes().await? {
             return Ok(());
         }
+        drop(work);
         let mut work = Work::begin_for(&*self.store, actor).await?;
         work.save_first_steps(project, member, &steps).await?;
         work.commit_reading_quietly().await

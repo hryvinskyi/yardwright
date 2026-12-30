@@ -4,7 +4,8 @@
  * cookie, closed while hidden unless alerts are active, then reopened after the last event seen when it shows
  * again, and a check of the session when the server refuses the stream, which tells an ended
  * session from a stream that may be opened again later and from a cursor the log no longer reaches
- * back to: then the page reads its state again and the stream follows on from the newest event.
+ * back to: then the page reads its state again and the stream follows on from the newest event. The server says
+ * `alive` when it opens the stream, and again and again while nothing happens.
  */
 
 import { createSeen, parseEvent } from './events.js';
@@ -55,8 +56,15 @@ export function follow({ config, link, signal, backgroundAlerts = () => false, o
     }
   };
 
+  /** The stream brought something, be it only that it is open. */
+  const hear = () => {
+    attempt = 0;
+    link.hears();
+  };
+
   /** @param {MessageEvent} message */
   const receive = (message) => {
+    hear();
     let event;
     try {
       event = parseEvent(message.data);
@@ -83,10 +91,7 @@ export function follow({ config, link, signal, backgroundAlerts = () => false, o
     link.opening();
     const opened = new EventSource(url);
     source = opened;
-    opened.addEventListener('open', () => {
-      attempt = 0;
-      link.follows();
-    }, { signal });
+    opened.addEventListener('alive', hear, { signal });
     opened.addEventListener('message', receive, { signal });
     opened.addEventListener('error', () => {
       link.broke();
