@@ -1,0 +1,21 @@
+What only some builds have is never proven for all of them, and a macro hides what it expands to.
+==> Cargo.toml
+[package]
+name = "conditions"
+version = "0.1.0"
+==> src/lib.rs
+#[cfg(unix)]
+fn stamp() -> u8 { 1 }
+#[cfg(not(unix))]
+fn stamp() -> u8 { 2 }
+fn read() -> u8 { stamp() }
+~ stamp may_call src/lib.rs#stamp
+~ stamp gap conditional
+macro_rules! twice { ($e:expr) => { $e; $e } }
+fn send() {}
+fn expand() { twice!(send()); }
+~ twice references src/lib.rs#twice
+~ twice gap macro_call
+fn told() { assert_eq!(read(), 1); println!("{}", read()); }
+~ read calls src/lib.rs#read
+~ read@2 calls src/lib.rs#read

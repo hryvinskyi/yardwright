@@ -1,0 +1,13 @@
+Cyrillic, an emoji, line ends of Windows and two calls on one line.
+==> composer.json
+{"name": "acme/text", "autoload": {"psr-4": {"Acme\\": "src/"}}}
+==> src/Text.php crlf
+<?php
+namespace Acme;
+class Text {
+    public function first(): static { return $this; }
+    public function run(): void { $s = 'Привіт 🌍'; $this->first(); $this->first()->run(); }
+~ first calls src/Text.php#Text::first
+~ first@2 calls src/Text.php#Text::first
+~ run@2 calls src/Text.php#Text::run
+}

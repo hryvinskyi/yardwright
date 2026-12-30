@@ -1,0 +1,40 @@
+A call through a trait leads to the trait's method. Its implementations are possible targets and stand apart.
+==> Cargo.toml
+[package]
+name = "transport"
+version = "0.1.0"
+==> src/lib.rs
+pub trait Transport { fn send(&self); fn twice(&self) { self.send(); self.send(); } }
+~ send@2 calls src/lib.rs#Transport::send
+~ send@3 calls src/lib.rs#Transport::send
+pub struct Client;
+impl Transport for Client { fn send(&self) {} }
+pub struct Agent<'a> { program: &'a dyn Transport }
+pub fn run(agent: Agent<'_>) { let worker = agent.program; worker.send(); }
+~ program references src/lib.rs#Agent::program
+~ send calls src/lib.rs#Transport::send
+pub fn direct(t: &dyn Transport) { t.send(); }
+~ send calls src/lib.rs#Transport::send
+pub fn generic<T: Transport>(t: &T) { t.send(); t.twice(); }
+~ send calls src/lib.rs#Transport::send
+~ twice calls src/lib.rs#Transport::twice
+pub fn hidden(t: impl Transport) { t.send(); }
+~ send calls src/lib.rs#Transport::send
+pub fn concrete(t: Client) { t.send(); t.twice(); }
+~ send calls src/lib.rs#<Client as Transport>::send
+~ twice calls src/lib.rs#Transport::twice
+pub struct Other;
+impl Other { fn send(&self) {} }
+pub fn unrelated(t: Other) { t.send(); }
+~ send calls src/lib.rs#Other::send
+pub fn named(t: &Client) { Transport::send(t); <Client as Transport>::send(t); }
+~ send calls src/lib.rs#Transport::send
+~ send@2 calls src/lib.rs#<Client as Transport>::send
+#[cfg(test)]
+mod tests {
+    use super::*;
+    struct Mock;
+    impl Transport for Mock { fn send(&self) {} }
+}
+==> answers
+implementations src/lib.rs#Transport::send = src/lib.rs#<Client as Transport>::send, test src/lib.rs#tests::<Mock as Transport>::send

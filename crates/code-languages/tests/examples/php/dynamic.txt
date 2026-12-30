@@ -1,0 +1,25 @@
+A name made while the program runs leaves a gap and claims nothing.
+==> composer.json
+{"name": "acme/dynamic", "autoload": {"psr-4": {"Acme\\": "src/"}}}
+==> src/Bus.php
+<?php
+namespace Acme;
+class Bus {
+    public function handle(): void {}
+    public function run(string $method, $thing, string $class): void {
+        $this->$method();
+~ $method gap dynamic_name
+        $thing->handle();
+~ handle gap unknown_receiver
+        call_user_func([$this, 'handle']);
+~ handle references src/Bus.php#Bus::handle
+        (new $class())->handle();
+~ $class gap dynamic_name
+~ handle gap unknown_receiver
+    }
+}
+class Magic {
+    public function __call(string $name, array $arguments): mixed { return null; }
+    public function own(): void { $this->anything(); }
+~ anything gap dynamic_registration
+}

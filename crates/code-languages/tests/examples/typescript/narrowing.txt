@@ -1,0 +1,42 @@
+Variants of a type and the checks that take some of them away.
+==> package.json
+{"name": "acme-cart", "version": "1.0.0"}
+==> tsconfig.json
+{"compilerOptions": {"strict": true}}
+==> src/cart.ts
+export class Store { open(): this { return this; } get size(): number { return 1; } }
+export class Shop { open(): void {} }
+export interface Finder { find(name: string): Store | null; }
+export class Cart {
+  constructor(private readonly finder: Finder) {}
+  total(): number {
+    const store = this.finder.find('a');
+~ finder references src/cart.ts#Cart::finder
+~ find calls src/cart.ts#Finder::find
+    store;
+~ store type Store | null
+    if (store === null) { return 0; }
+    store.open().open();
+~ store type Store
+~ open calls src/cart.ts#Store::open
+~ open@2 calls src/cart.ts#Store::open
+    return store.size;
+~ size references src/cart.ts#Store::size
+  }
+  either(place: Store | Shop): void {
+    place.open();
+~ open may_call src/cart.ts#Store::open
+~ open may_call src/cart.ts#Shop::open
+    if (place instanceof Shop) { place.open(); } else { place.open(); }
+~ open calls src/cart.ts#Shop::open
+~ open@2 calls src/cart.ts#Store::open
+  }
+  safe(store?: Store): void { store?.open(); }
+~ open calls src/cart.ts#Store::open
+  guess(thing: any, name: 'open'): void { thing.open(); this[name](); }
+~ open@2 gap unknown_receiver
+~ name@2 gap dynamic_name
+}
+export class ShelfFinder implements Finder { find(): Store | null { return null; } }
+==> answers
+implementations src/cart.ts#Finder::find = src/cart.ts#ShelfFinder::find

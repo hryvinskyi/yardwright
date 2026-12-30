@@ -1,0 +1,60 @@
+Annotations, a check for None, a property and what nobody declared.
+==> pyproject.toml
+[project]
+name = "acme-cart"
+version = "1.0.0"
+==> cart.py
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+
+
+class Store:
+    def __init__(self) -> None:
+        self.name = "a"
+
+    def open(self) -> Store:
+        return self
+
+    @property
+    def size(self) -> int:
+        return 1
+
+
+class Finder(ABC):
+    @abstractmethod
+    def find(self) -> Store | None: ...
+
+
+class Shelf(Finder):
+    def find(self) -> Store | None:
+        return None
+
+
+class Cart:
+    def __init__(self, finder: Finder) -> None:
+        self.finder = finder
+~ finder references cart.py#Cart::finder
+
+    def total(self) -> int:
+        store = self.finder.find()
+~ finder references cart.py#Cart::finder
+~ find calls cart.py#Finder::find
+        store
+~ store type Store | null
+        if store is None:
+            return 0
+        store.open().open()
+~ store type Store
+~ open calls cart.py#Store::open
+~ open@2 calls cart.py#Store::open
+        return store.size
+~ size references cart.py#Store::size
+
+    def guess(self, thing, name: str) -> None:
+        thing.open()
+~ open gap unknown_receiver
+        getattr(self, name)()
+~ getattr gap dynamic_name
+==> answers
+implementations cart.py#Finder::find = cart.py#Shelf::find

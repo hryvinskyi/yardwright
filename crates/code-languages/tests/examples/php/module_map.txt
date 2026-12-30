@@ -1,0 +1,31 @@
+A method and a property of one name, reached through the declared result of a method in another file.
+==> composer.json
+{"name": "acme/shop", "autoload": {"psr-4": {"Acme\\Shop\\": "src/"}}}
+==> src/Kernel.php
+<?php
+namespace Acme\Shop;
+use Acme\Shop\Modules\ModuleMap;
+class Kernel {
+    private ?ModuleMap $map = null;
+    private function moduleMap(): ModuleMap { return $this->map ??= new ModuleMap([]); }
+~ map references src/Kernel.php#Kernel::map
+    public function dirs(): array { return $this->moduleMap()->enabledDirs(); }
+~ moduleMap calls src/Kernel.php#Kernel::moduleMap
+~ enabledDirs calls src/Modules/ModuleMap.php#ModuleMap::enabledDirs()
+}
+==> src/Modules/ModuleMap.php
+<?php
+namespace Acme\Shop\Modules;
+final class ModuleMap {
+    public function __construct(private array $enabledDirs) {}
+    public function enabledDirs(): array { return $this->enabledDirs; }
+~ enabledDirs@2 references src/Modules/ModuleMap.php#ModuleMap::enabledDirs
+}
+==> src/Other.php
+<?php
+namespace Acme\Shop;
+class Other {
+    public function enabledDirs(): array { return []; }
+    public function own(): array { return $this->enabledDirs(); }
+~ enabledDirs calls src/Other.php#Other::enabledDirs()
+}
