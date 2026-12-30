@@ -317,6 +317,7 @@ impl<'t> Reader<'t, '_> {
             Some(stated) => stated,
             None => self.found(&mut own, at),
         };
+        let generics = self.generics(left.node);
         if let Some(id) = own.id.filter(|_| !own.has_result) {
             let is_first = own.part == Part::Signature && self.by_signature.insert(id);
             let is_told = self.by_signature.contains(&id);
@@ -324,8 +325,12 @@ impl<'t> Reader<'t, '_> {
                 match own.part {
                     Part::Signature if !is_first => {
                         let both = [declared.result.clone(), result.clone()];
-                        declared.result =
-                            terms::union(both, at).unwrap_or_else(|| terms::unknown(at));
+                        let all = terms::union(both, at).unwrap_or_else(|| terms::unknown(at));
+                        // What a call writes stands for the parameters of the one that it means.
+                        let is_mixed = terms::names_parameter(&all)
+                            && (declared.generics != generics
+                                || declared.result.origin == Origin::Assumed);
+                        declared.result = if is_mixed { terms::assumed(all) } else { all };
                     }
                     // Whoever calls it sees the signatures, and not the code behind them.
                     Part::Whole if is_told => {}

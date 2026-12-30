@@ -143,6 +143,7 @@ impl<'t> Reader<'t, '_> {
                 at,
             }),
             called: Some(result),
+            takes_types: true,
             ..Value::of(terms::member(receiver, name, at), at)
         };
         if is_chained { chained(value) } else { value }
@@ -164,6 +165,7 @@ impl<'t> Reader<'t, '_> {
             _ => {}
         }
         let of = self.taken_value(left, "function");
+        let of = of.given(self.type_arguments(node));
         match of.foreign {
             Some("require") => return self.require(node),
             Some("eval") => {

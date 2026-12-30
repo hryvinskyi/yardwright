@@ -6,7 +6,7 @@ use crate::fakes::{FactsBuilder, leads_to, segments};
 use crate::gaps::{Gap, GapReason};
 use crate::names::{Language, RelativePath, RepositoryId};
 use crate::place::{Place, Span};
-use crate::terms::{Callee, MOST_TERM_NODES, Origin, Term, TermKind};
+use crate::terms::{Call, Callee, MOST_TERM_NODES, Origin, Term, TermKind};
 
 const TEXT: &str =
     "struct Shop;\nimpl Shop { fn open(&self) {} }\nfn run(shop: Shop) { shop.open(); }\n";
@@ -222,7 +222,7 @@ fn a_name_inside_a_type_is_held_to_the_same_length() {
     };
     for kind in [
         named,
-        TermKind::ResultOf(Callee::Path(far())),
+        TermKind::ResultOf(Call::of(Callee::Path(far()))),
         TermKind::ValueOf(far()),
     ] {
         let mut broken = facts();

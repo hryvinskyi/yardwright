@@ -7,7 +7,7 @@ use yw_code_model::facts::{
 use yw_code_model::gaps::StopReason;
 use yw_code_model::names::RelativePath;
 use yw_code_model::reader::Budget;
-use yw_code_model::terms::{Callee, Origin, Term, TermKind};
+use yw_code_model::terms::{Call, Callee, Origin, Term, TermKind};
 
 /// A budget without an end.
 pub struct Unlimited;
@@ -182,11 +182,18 @@ pub fn term(own: &Term) -> String {
         TermKind::Parent => "parent".to_owned(),
         TermKind::Class(of) => format!("class {}", term(of)),
         TermKind::Function { result } => format!("fn -> {}", term(result)),
-        TermKind::ResultOf(Callee::Path(path)) => format!("{}()", named(path)),
-        TermKind::ValueOf(path) => format!("value {}", named(path)),
-        TermKind::ResultOf(Callee::Member { receiver, name }) => {
-            format!("{}.{name}()", term(receiver))
+        TermKind::ResultOf(Call { callee, arguments }) => {
+            let of = match callee {
+                Callee::Path(path) => named(path),
+                Callee::Member { receiver, name } => format!("{}.{name}", term(receiver)),
+            };
+            if arguments.is_empty() {
+                format!("{of}()")
+            } else {
+                format!("{of}<{}>()", list(arguments, ", "))
+            }
         }
+        TermKind::ValueOf(path) => format!("value {}", named(path)),
         TermKind::Member { receiver, name } => format!("{}.{name}", term(receiver)),
         TermKind::Element(of) => format!("each {}", term(of)),
         TermKind::Awaited(of) => format!("await {}", term(of)),

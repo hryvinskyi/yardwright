@@ -6,7 +6,7 @@ use yw_code_model::evidence::StepKind;
 use yw_code_model::facts::{DeclarationKind, NamePath, SupertypeRole};
 use yw_code_model::gaps::GapReason;
 use yw_code_model::reader::{DeclarationRow, GraphReader, SymbolId};
-use yw_code_model::terms::{Callee, Origin, Term, TermKind};
+use yw_code_model::terms::{Call, Callee, Origin, Term, TermKind};
 
 use crate::blocks::arguments_of_block;
 use crate::error::EngineError;
@@ -92,22 +92,10 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 result: Term::clone(result),
                 setting: setting.clone(),
             })),
-            TermKind::ResultOf(Callee::Path(path)) => {
-                let leads = self.lead(path, at, Wanted::Called)?;
-                self.use_all(leads, Using::Calling, None, at, term.origin)
-            }
+            TermKind::ResultOf(call) => self.result_of(call, term.origin, setting, at),
             TermKind::ValueOf(path) => {
                 let leads = self.lead(path, at, Wanted::Value)?;
                 self.use_all(leads, Using::Reading, None, at, term.origin)
-            }
-            TermKind::ResultOf(Callee::Member { receiver, name }) => {
-                let taken = Taken {
-                    receiver,
-                    name,
-                    wanted: Wanted::CalledMember,
-                    origin: term.origin,
-                };
-                self.use_member(taken, Using::Calling, setting, at)
             }
             TermKind::Member { receiver, name } => {
                 let taken = Taken {
@@ -148,6 +136,42 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 let values = self.evaluate(of, setting)?;
                 let kept = self.evaluate(kept, setting)?;
                 self.only(&values, &kept, term.origin, at)
+            }
+        }
+    }
+
+    /// The types that a call gives. The types that the call itself writes stand for the parameters of
+    /// whatever is called.
+    fn result_of(
+        &self,
+        call: &Call,
+        origin: Origin,
+        setting: &Setting,
+        at: &Spot,
+    ) -> Result<Vec<Value>, EngineError> {
+        let given = Given::new(&call.arguments, setting);
+        if given.as_ref().is_some_and(|given| given.is_too_large()) {
+            let name = match &call.callee {
+                Callee::Path(path) => &path.written,
+                Callee::Member { name, .. } => name,
+            };
+            let gap = at.gap(GapReason::TermTooLarge, Some(name.clone()));
+            return Ok(vec![Value::unknown(gap)]);
+        }
+        let using = Using::Calling(given.as_ref());
+        match &call.callee {
+            Callee::Path(path) => {
+                let leads = self.lead(path, at, Wanted::Called)?;
+                self.use_all(leads, using, None, at, origin)
+            }
+            Callee::Member { receiver, name } => {
+                let taken = Taken {
+                    receiver,
+                    name,
+                    wanted: Wanted::CalledMember,
+                    origin,
+                };
+                self.use_member(taken, using, setting, at)
             }
         }
     }

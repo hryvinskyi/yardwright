@@ -16,6 +16,9 @@ mod qualified;
 #[cfg(test)]
 mod qualified_tests;
 mod reference;
+mod skeleton;
+#[cfg(test)]
+mod skeleton_tests;
 
 pub use canonical::{CanonicalFacts, FactsRefused};
 pub use check::{FactsError, MOST_FACTS, MOST_NAME_BYTES, MOST_TEXT_BYTES};
@@ -25,6 +28,7 @@ pub use declaration::{
 };
 pub use modules::{Candidate, FileModule, ModuleRef, NameGround, NamePath};
 pub use reference::{ChildModule, Import, Local, Reference, ReferenceRole, Target};
+pub use skeleton::{Expansion, Skeleton, Standing};
 
 use serde::{Deserialize, Serialize};
 

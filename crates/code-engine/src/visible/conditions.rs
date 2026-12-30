@@ -2,19 +2,19 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use yw_code_model::facts::{Condition, FileFacts, FileModule, ModuleRef};
+use yw_code_model::facts::{ChildModule, Condition, FileModule, ModuleRef};
 
 /// Which files declare the modules of others, and under which conditions.
 #[derive(Default)]
 pub(super) struct Parents(BTreeMap<Vec<String>, Vec<(FileModule, Vec<Condition>)>>);
 
 impl Parents {
-    /// Takes in what a file declares.
-    pub fn add(&mut self, facts: &FileFacts) {
-        for child in &facts.children {
+    /// Takes in the modules inside one that other files hold.
+    pub fn add(&mut self, module: &FileModule, children: &[ChildModule]) {
+        for child in children {
             if let ModuleRef::Tree(segments) = &child.module {
                 let parents = self.0.entry(segments.clone()).or_default();
-                parents.push((facts.module.clone(), child.conditions.clone()));
+                parents.push((module.clone(), child.conditions.clone()));
             }
         }
     }

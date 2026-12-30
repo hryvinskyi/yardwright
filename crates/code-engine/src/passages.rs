@@ -15,13 +15,14 @@ use yw_code_model::reader::{
 };
 
 use crate::engine::Engine;
+use crate::entering::whole_module;
 use crate::error::EngineError;
 use crate::evaluation::Spot;
-use crate::modules::{Followed, stands_in, whole_module};
+use crate::modules::{Followed, stands_in};
 use crate::wanted::{Wanted, is_type};
 
 /// A file before and after a change, in those of the two states that have it.
-pub(crate) type Pair = (Option<FileRow>, Option<FileRow>);
+pub(crate) type Pair = (Option<Arc<FileRow>>, Option<Arc<FileRow>>);
 
 /// A name that a file passes on, wherever in a module of it that is said.
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]

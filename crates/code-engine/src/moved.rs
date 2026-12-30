@@ -6,6 +6,7 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use yw_code_model::digest::Digest;
@@ -48,8 +49,8 @@ impl Shift {
         unheld: &Unheld,
     ) -> Result<Self, EngineError> {
         let (base, now) = (
-            Lookups::new(base, &Unlimited),
-            Lookups::new(now, &Unlimited),
+            Lookups::new(base, &Unlimited, Rc::default()),
+            Lookups::new(now, &Unlimited, Rc::default()),
         );
         let packages = now.packages()?;
         let is_everywhere = unheld.manifests || unplaced(&base.packages()?) != unplaced(&packages);
@@ -150,8 +151,8 @@ impl Shift {
             return Ok(Arc::clone(known));
         }
         let states = [
-            Evaluation::new(base, &Unlimited),
-            Evaluation::new(now, &Unlimited),
+            Evaluation::new(base, &Unlimited, Rc::default()),
+            Evaluation::new(now, &Unlimited, Rc::default()),
         ];
         let files = [states[0].lookups.files()?, states[1].lookups.files()?];
         let mut parts = BTreeSet::new();

@@ -10,7 +10,7 @@ use super::{
     ModuleRef, NamePath, Reference, Target,
 };
 use crate::place::{Place, Site, Span};
-use crate::terms::{Callee, Term, TermKind};
+use crate::terms::{Call, Callee, Term, TermKind};
 
 /// The most facts of one file: declarations, imports, references, locals and child modules.
 pub const MOST_FACTS: usize = 60_000;
@@ -239,9 +239,15 @@ impl FileFacts {
                 | TermKind::Only { .. } => {}
                 TermKind::Builtin(own)
                 | TermKind::Member { name: own, .. }
-                | TermKind::ResultOf(Callee::Member { name: own, .. }) => name(own)?,
+                | TermKind::ResultOf(Call {
+                    callee: Callee::Member { name: own, .. },
+                    ..
+                }) => name(own)?,
                 TermKind::Named { path: named, .. }
-                | TermKind::ResultOf(Callee::Path(named))
+                | TermKind::ResultOf(Call {
+                    callee: Callee::Path(named),
+                    ..
+                })
                 | TermKind::ValueOf(named) => {
                     path(named)?;
                 }

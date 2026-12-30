@@ -1,12 +1,14 @@
-//! Declarations, references and imports as JSON without what is known of them from elsewhere.
+//! Declarations, references, imports and skeletons as JSON without what is known of them from
+//! elsewhere.
 
 use std::borrow::Cow;
 
 use rusqlite::Row;
 use serde::{Deserialize, Serialize};
 use yw_code_model::facts::{
-    Condition, Declaration, DeclarationKind, Import, LocalId, NamePath, Parameter, Reference,
-    ReferenceRole, Supertype, Target, Visibility,
+    ChildModule, Condition, Declaration, DeclarationKind, Expansion, FileFacts, Import, LocalId,
+    NamePath, Parameter, Reference, ReferenceRole, Skeleton, Standing, Supertype, Target,
+    Visibility,
 };
 use yw_code_model::place::{Place, Site, Span};
 use yw_code_model::terms::Term;
@@ -251,6 +253,102 @@ impl<'a> LeanImport<'a> {
 /// The import in a column.
 pub(crate) fn import(row: &Row<'_>, column: usize) -> rusqlite::Result<Import> {
     squeezed::json(row, column).map(LeanImport::whole)
+}
+
+/// What stands where in a file: its declarations, its macros and the modules inside it that other files
+/// hold.
+#[derive(Serialize, Deserialize)]
+struct LeanSkeleton<'a>(
+    Vec<LeanStanding<'a>>,
+    Vec<LeanExpansion>,
+    Cow<'a, [ChildModule]>,
+);
+
+/// A declaration without its id: what holds it, its kind, its name, the modules around it, and where its
+/// text starts and ends.
+#[derive(Serialize, Deserialize)]
+struct LeanStanding<'a>(
+    Option<LocalId>,
+    DeclarationKind,
+    Cow<'a, str>,
+    Cow<'a, [String]>,
+    u32,
+    u32,
+);
+
+/// A macro: what it stands in, where its name starts and ends, its line and its column.
+#[derive(Serialize, Deserialize)]
+struct LeanExpansion(Option<LocalId>, u32, u32, u32, u32);
+
+impl<'a> LeanSkeleton<'a> {
+    fn of(skeleton: &'a Skeleton) -> Self {
+        let Skeleton {
+            declarations,
+            macros,
+            children,
+        } = skeleton;
+        let standing = |standing: &'a Standing| {
+            let Standing {
+                id: _,
+                container,
+                kind,
+                name,
+                module,
+                extent: Span { start, end },
+            } = standing;
+            LeanStanding(*container, *kind, name.into(), module.into(), *start, *end)
+        };
+        let expansion = |expansion: &Expansion| {
+            let Expansion {
+                source,
+                site: Site { span, place },
+            } = *expansion;
+            LeanExpansion(source, span.start, span.end, place.line, place.column)
+        };
+        Self(
+            declarations.iter().map(standing).collect(),
+            macros.iter().map(expansion).collect(),
+            children.into(),
+        )
+    }
+
+    fn whole(self) -> Skeleton {
+        let Self(declarations, macros, children) = self;
+        let standing = |(id, standing)| {
+            let LeanStanding(container, kind, name, module, start, end) = standing;
+            Standing {
+                id: LocalId(id),
+                container,
+                kind,
+                name: name.into_owned(),
+                module: module.into_owned(),
+                extent: Span { start, end },
+            }
+        };
+        let expansion = |LeanExpansion(source, start, end, line, column)| Expansion {
+            source,
+            site: Site {
+                span: Span { start, end },
+                place: Place { line, column },
+            },
+        };
+        Skeleton {
+            declarations: (0..).zip(declarations).map(standing).collect(),
+            macros: macros.into_iter().map(expansion).collect(),
+            children: children.into_owned(),
+        }
+    }
+}
+
+/// The skeleton of a file with these facts, for a column.
+pub(crate) fn squeezed_skeleton(facts: &FileFacts) -> serde_json::Result<Vec<u8>> {
+    let skeleton = Skeleton::of(facts);
+    serde_json::to_vec(&LeanSkeleton::of(&skeleton)).map(|json| squeezed::squeeze(&json))
+}
+
+/// The skeleton in a column.
+pub(crate) fn skeleton(row: &Row<'_>, column: usize) -> rusqlite::Result<Skeleton> {
+    squeezed::json(row, column).map(LeanSkeleton::whole)
 }
 
 fn site(row: &Row<'_>, first: usize, place: Place) -> rusqlite::Result<Site> {

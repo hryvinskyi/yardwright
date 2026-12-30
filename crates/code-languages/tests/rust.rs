@@ -591,6 +591,17 @@ fn a_value_has_the_type_that_its_expression_gives() {
     for (written, expected) in [
         ("make()", "src#make()"),
         ("Store::open()", "class src#Store.open()"),
+        // The types that a use writes itself, without the lifetimes.
+        ("make::<'static, Unit>()", "src#make<src#Unit>()"),
+        ("make::<Unit>", "fn -> src#make<src#Unit>()"),
+        ("Pair::<Unit>(store, 1)", "src#Pair<src#Unit>"),
+        ("Pair::<Unit>", "fn -> src#Pair<src#Unit>"),
+        ("Store::open::<Unit>()", "class src#Store.open<src#Unit>()"),
+        ("Dot::<Unit>()", "class src#Shape.Dot<src#Unit>()"),
+        (
+            "store.open::<Unit>().close()",
+            "src#Store.open<src#Unit>().close()",
+        ),
         ("store.open().close()", "src#Store.open().close()"),
         ("store.id", "src#Store.id"),
         ("&mut (store)", "src#Store"),
@@ -637,7 +648,8 @@ fn a_value_has_the_type_that_its_expression_gives() {
         ("-key", "?UnknownReceiver"),
     ] {
         let text = format!(
-            "{WORLD} fn f(store: Store, stores: Vec<Store>, maybe: Option<Store>, key: u8) \
+            "{WORLD} use Shape::Dot; \
+             fn f(store: Store, stores: Vec<Store>, maybe: Option<Store>, key: u8) \
              {{ let value = {written}; }}"
         );
         assert_eq!(local(&text, "value"), expected, "{written}");

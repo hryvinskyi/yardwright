@@ -1,6 +1,7 @@
 //! What differs between two states of a repository, file by file and package by package.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 use serde::Serialize;
 use yw_code_model::answer::DependencyChange;
@@ -77,8 +78,8 @@ impl Delta {
         A: GraphReader + ?Sized,
     {
         let (before, after) = (
-            Lookups::new(before, &Unlimited),
-            Lookups::new(after, &Unlimited),
+            Lookups::new(before, &Unlimited, Rc::default()),
+            Lookups::new(after, &Unlimited, Rc::default()),
         );
         let packages = (before.packages()?, after.packages()?);
         let documents = (before.interfaces()?, after.interfaces()?);

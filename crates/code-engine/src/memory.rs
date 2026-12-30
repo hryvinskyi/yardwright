@@ -1,0 +1,80 @@
+//! What several questions to one graph read of it.
+
+use std::sync::Arc;
+
+use yw_code_model::facts::{Import, Skeleton};
+use yw_code_model::gaps::Gap;
+use yw_code_model::names::RelativePath;
+use yw_code_model::place::Site;
+use yw_code_model::reader::{DeclarationRow, FileId, FileRow, ImportRow, ModuleDigest, SymbolId};
+use yw_code_model::recent::Recent;
+
+/// How many rows of one kind stay in memory: more than the widest questions to a large repository
+/// read of it, in some ten megabytes.
+const MOST_ROWS: usize = 20_000;
+
+/// How many declarations stay in memory by where they stand, in about as much.
+const MOST_STANDING: usize = 100_000;
+
+/// The answers of a graph that stands still, by what it was asked for.
+///
+/// It says nothing of what an answer rests on. A question writes that down each time that it asks,
+/// before it looks here.
+pub(crate) struct Memory {
+    pub files: Recent<RelativePath, Option<Arc<FileRow>>>,
+    pub files_of: Recent<ModuleDigest, Arc<[FileRow]>>,
+    pub skeletons: Recent<FileId, Option<Arc<Skeleton>>>,
+    pub imports: Recent<FileId, Arc<[Import]>>,
+    pub hidden: Recent<FileId, Arc<Hiding>>,
+    pub named: Recent<String, Arc<Namesakes>>,
+    pub declarations: Recent<SymbolId, Option<Arc<DeclarationRow>>>,
+    pub members: Recent<SymbolId, Arc<[Arc<DeclarationRow>]>>,
+    pub implementations: Recent<String, Arc<[Arc<DeclarationRow>]>>,
+    pub subtypes: Recent<String, Arc<[Arc<DeclarationRow>]>>,
+    pub aliases: Recent<String, Arc<[ImportRow]>>,
+}
+
+/// Why a file may declare more than is known of it. It rests on nothing but the facts of the file.
+pub(crate) struct Hiding {
+    /// Something of the whole file that was not read.
+    pub of_file: Option<Gap>,
+    /// The macros outside every function, each with the modules inside the file that hold it.
+    pub macros: Vec<(Vec<String>, Site)>,
+    /// The first name outside every function that only the running program knows.
+    pub computed: Option<Gap>,
+}
+
+/// The declarations of a name that fit a question.
+#[derive(Debug, Default)]
+pub(crate) struct Namesakes {
+    /// The ones that fit, among those that were looked at.
+    pub rows: Vec<Arc<DeclarationRow>>,
+    /// Whether there are more of the name than were looked at.
+    pub cut: bool,
+}
+
+/// That nothing is there takes room too.
+const fn rows<T>(rows: &[T]) -> usize {
+    rows.len().saturating_add(1)
+}
+
+impl Default for Memory {
+    fn default() -> Self {
+        Self {
+            files: Recent::new(MOST_ROWS, |_| 1),
+            files_of: Recent::new(MOST_ROWS, |all| rows(all)),
+            skeletons: Recent::new(MOST_STANDING, |skeleton| {
+                let all = skeleton.as_ref();
+                all.map_or(1, |all| rows(&all.declarations) + all.macros.len())
+            }),
+            imports: Recent::new(MOST_ROWS, |all| rows(all)),
+            hidden: Recent::new(MOST_ROWS, |hiding| rows(&hiding.macros)),
+            named: Recent::new(MOST_ROWS, |all| rows(&all.rows)),
+            declarations: Recent::new(MOST_ROWS, |_| 1),
+            members: Recent::new(MOST_ROWS, |all| rows(all)),
+            implementations: Recent::new(MOST_ROWS, |all| rows(all)),
+            subtypes: Recent::new(MOST_ROWS, |all| rows(all)),
+            aliases: Recent::new(MOST_ROWS, |all| rows(all)),
+        }
+    }
+}

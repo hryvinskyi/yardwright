@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use yw_code_model::facts::{FileFacts, FileModule, Import, Local};
+use yw_code_model::facts::{FileFacts, FileModule, Import, Local, Skeleton};
 use yw_code_model::fakes::MemoryGraph;
 use yw_code_model::gaps::Gap;
 use yw_code_model::interfaces::InterfaceFact;
@@ -114,6 +114,10 @@ impl GraphReader for Renumbered {
 
     fn facts(&self, file: FileId) -> Result<Option<Arc<FileFacts>>, ReadError> {
         self.0.facts(turned(file))
+    }
+
+    fn skeleton(&self, file: FileId) -> Result<Option<Arc<Skeleton>>, ReadError> {
+        self.0.skeleton(turned(file))
     }
 
     fn files(&self, after: Option<&RelativePath>, most: usize) -> Result<Page<FileRow>, ReadError> {

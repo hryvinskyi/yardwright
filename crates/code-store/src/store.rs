@@ -10,9 +10,10 @@ use yw_code_model::digest::Digest;
 use yw_code_model::interfaces::InterfaceFact;
 use yw_code_model::publication::PackKind;
 use yw_code_model::reader::BindingSource;
-use yw_code_model::snapshot::Revision;
+use yw_code_model::snapshot::{Revision, Shelf};
 
 use crate::connect::{Place, Purpose};
+use crate::documents::DocumentKey;
 use crate::error::StoreError;
 use crate::evidence::{self, BoundPair, CoveredFile, ObservedRun};
 use crate::kept::used_bindings;
@@ -22,7 +23,7 @@ use crate::report::{Bound, Pruned, SyncReport, ViewStatus};
 use crate::source::{Extractor, ViewSource};
 use crate::synchronise::{Order, synchronise};
 use crate::view::{self, View};
-use crate::{facts, kept, layout, texts};
+use crate::{documents, facts, kept, layout, texts};
 
 /// Kept graphs: views of code, each of which is read and written as one whole.
 ///
@@ -244,6 +245,37 @@ impl Store {
         })
     }
 
+    /// What was made of a text of a document, by whoever reads such ones; none when it is not known.
+    ///
+    /// # Errors
+    /// [`StoreError`] when the store cannot be read.
+    pub fn said_by_document(
+        &self,
+        shelf: &Shelf,
+        key: &DocumentKey<'_>,
+    ) -> Result<Option<String>, StoreError> {
+        documents::get(&self.connect()?, shelf, key)
+    }
+
+    /// Keeps what was made of texts of documents, for later questions. A few texts of each document are
+    /// known at one time.
+    ///
+    /// # Errors
+    /// [`StoreError`] when the store cannot be written.
+    pub fn keep_said(
+        &self,
+        shelf: &Shelf,
+        said: &[(DocumentKey<'_>, String)],
+    ) -> Result<(), StoreError> {
+        let mut db = self.connect()?;
+        let writing = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for (key, said) in said {
+            documents::put(&writing, shelf, key, said)?;
+        }
+        writing.commit()?;
+        Ok(())
+    }
+
     /// Writes to a view in one transaction.
     fn write<T>(
         &self,
@@ -315,6 +347,7 @@ fn delete_all_but(db: &mut Connection, keep: &[ViewKey]) -> Result<Pruned, Store
     }
     pruned.facts = facts::sweep(&writing, 0)?;
     texts::delete_unused(&writing, &texts::unused(&writing)?)?;
+    documents::forget(&writing)?;
     writing.execute(
         "DELETE FROM shelves WHERE NOT EXISTS (SELECT 1 FROM views WHERE shelf = shelves.id)
             AND NOT EXISTS (SELECT 1 FROM publications WHERE shelf = shelves.id)",

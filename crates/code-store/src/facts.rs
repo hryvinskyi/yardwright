@@ -7,6 +7,7 @@ use yw_code_model::names::{Language, RelativePath};
 
 use crate::codec::{Hash, digest, unreadable};
 use crate::error::StoreError;
+use crate::lean;
 use crate::packed::{MOST_TEXT_BYTES, pack, unpack};
 use crate::rows::Rows;
 use crate::source::ExtractError;
@@ -66,6 +67,7 @@ pub(crate) struct Encoded {
     digest: Digest,
     packed: Vec<u8>,
     rows: Rows,
+    skeleton: Vec<u8>,
     /// The length of the text, by which the memory for all of it is reckoned.
     pub(crate) length: usize,
 }
@@ -82,6 +84,7 @@ impl Encoded {
             digest: canonical.digest(),
             packed: pack(canonical.text().as_bytes())?,
             rows: Rows::of(facts)?,
+            skeleton: lean::squeezed_skeleton(facts)?,
             length,
         })
     }
@@ -99,6 +102,7 @@ impl Encoded {
             .execute(params![shelf, Hash(self.digest), self.packed])?;
         let id = db.last_insert_rowid();
         self.rows.write(db, id, shelf)?;
+        put_skeleton(db, id, &self.skeleton)?;
         Ok(id)
     }
 }
@@ -128,6 +132,24 @@ pub(crate) fn make_all_rows(db: &Connection) -> Result<(), StoreError> {
     while let Some(row) = rows.next()? {
         let made = Rows::of(&read(row, 2)?).map_err(|error| StoreError::Damaged(error.into()))?;
         made.write(db, row.get(0)?, row.get(1)?)?;
+    }
+    Ok(())
+}
+
+fn put_skeleton(db: &Connection, id: i64, skeleton: &[u8]) -> rusqlite::Result<()> {
+    db.prepare_cached("INSERT INTO skeletons VALUES (?1, ?2)")?
+        .execute(params![id, skeleton])?;
+    Ok(())
+}
+
+/// Makes the skeletons of all facts that are kept.
+pub(crate) fn make_all_skeletons(db: &Connection) -> Result<(), StoreError> {
+    let mut all = db.prepare("SELECT id, digest, text FROM facts")?;
+    let mut rows = all.query([])?;
+    while let Some(row) = rows.next()? {
+        let made = lean::squeezed_skeleton(&read(row, 1)?);
+        let made = made.map_err(|error| StoreError::Damaged(error.into()))?;
+        put_skeleton(db, row.get(0)?, &made)?;
     }
     Ok(())
 }

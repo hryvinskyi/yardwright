@@ -578,6 +578,40 @@ fn of_two_repositories_with_code_of_an_operation_each_may_use_the_other() {
 }
 
 #[test]
+fn of_two_repositories_that_serve_an_operation_either_may_be_meant() {
+    let serving = |name: &str| {
+        let served = an_operation(Side::Provides, "api/served.json", Some("own"));
+        describing(library(name, None), vec![served])
+    };
+    let (one, other) = (serving("library"), serving("copy"));
+    let shop = of("shop", repository(&[("app", "fn fetch")]).graph());
+    let mut used = an_operation(Side::Uses, "api/used.json", Some("fetch"));
+    used.operation = "fetch".to_owned();
+    let shop = describing(shop, vec![used]);
+    let answer = ask(&shop, &[&one, &other], "`fetch`");
+    let meant = answer.result.links.iter().filter(|link| {
+        let from = link.from().to_string();
+        from.starts_with("shop:")
+    });
+    let mut meant: Vec<_> = meant
+        .map(|link| {
+            let to = link.to().to_string();
+            let repository = to.split(':').next().unwrap_or_default();
+            (repository.to_owned(), link.confidence())
+        })
+        .collect();
+    meant.sort();
+    let possible = |name: &str| (name.to_owned(), Confidence::Possible);
+    assert_eq!(meant, [possible("copy"), possible("library")]);
+    let open = (
+        GapReason::SeveralTargets,
+        "shop".to_owned(),
+        "GET /widgets/{id}".to_owned(),
+    );
+    assert!(doubts(&answer).contains(&open), "{:?}", doubts(&answer));
+}
+
+#[test]
 fn an_operation_that_leads_to_no_code_is_told() {
     let unsettled = |side, handler| {
         let library = library("library", None);
@@ -963,4 +997,29 @@ fn a_change_reaches_those_who_use_what_changed_in_other_repositories() {
     let closed = state(&[("lib", "fn own"), inner]);
     let told = reached(&passed, &closed);
     assert_eq!(told[0], "broken before 1 app#ask calls inner#post");
+}
+
+#[test]
+fn a_use_elsewhere_is_not_broken_when_what_changed_was_not_read_whole() {
+    let library = |text: &str, gaps: Vec<Gap>| {
+        let graph = repository(&[("lib", text)]).package(far(Some("1.2.0")));
+        of(
+            "library",
+            with_reader(graph.graph(), |reader| reader.with_gaps(gaps)),
+        )
+    };
+    let unread = Gap {
+        path: Some(path("src/lib.rs")),
+        ..Gap::new(GapReason::GrammarError)
+    };
+    let consumer = consumer(&["1.2.0"]);
+    let before = library("fn post { 1 }\nfn own", Vec::new());
+    let told = |gaps: Vec<Gap>| {
+        let after = library("fn own", gaps);
+        let delta = Delta::between(&before.reader, &after.reader).unwrap();
+        let answer = across(&after, &[&consumer]).impact(&before.engine(), &delta, &wide(), None);
+        consumers(&answer.unwrap().result)[0].clone()
+    };
+    assert_eq!(told(Vec::new()), "broken before 1 app#ask calls lib#post");
+    assert_eq!(told(vec![unread]), "before 1 app#ask calls lib#post");
 }

@@ -18,7 +18,7 @@ use std::sync::Arc;
 use thiserror::Error;
 
 use crate::adapter::AdapterProgram;
-use crate::facts::{FileFacts, FileModule, Import, Local};
+use crate::facts::{FileFacts, FileModule, Import, Local, Skeleton};
 use crate::gaps::{Gap, StopReason};
 use crate::interfaces::InterfaceFact;
 use crate::names::{Directory, Language, RelativePath};
@@ -103,6 +103,13 @@ pub trait GraphReader {
     /// # Errors
     /// [`ReadError`] when the graph cannot be read.
     fn facts(&self, file: FileId) -> Result<Option<Arc<FileFacts>>, ReadError>;
+
+    /// What stands where in a file, for a question that needs no more of it; none when the snapshot
+    /// does not hold it.
+    ///
+    /// # Errors
+    /// [`ReadError`] when the graph cannot be read.
+    fn skeleton(&self, file: FileId) -> Result<Option<Arc<Skeleton>>, ReadError>;
 
     /// The files in the order of their paths, from behind `after`.
     ///

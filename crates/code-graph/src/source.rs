@@ -9,17 +9,18 @@ use std::sync::OnceLock;
 
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
-use yw_code_languages::{Languages, ManifestFiles};
+use yw_code_languages::{InterfaceReport, Languages, ManifestFiles};
 use yw_code_model::answer::TextOrigin;
+use yw_code_model::digest::Digest;
 use yw_code_model::gaps::Gap;
 use yw_code_model::names::{Language, RelativePath};
 use yw_code_model::packages::Package;
 use yw_code_model::reader::CoverageLevel;
 use yw_code_model::snapshot::Layer;
-use yw_code_store::{ListedFile, Listing, SourceError, ViewSource};
+use yw_code_store::{DocumentKey, ListedFile, Listing, SourceError, ViewSource};
 
 use crate::census::{Adapter, Census};
-use crate::documents::{Documents, MOST_BYTES};
+use crate::documents::{Documents, MOST_BYTES, to_keep};
 use crate::error::{Error, Result};
 use crate::git::Repo;
 use crate::local::WorkingTree;
@@ -131,19 +132,46 @@ impl<'g> Files<'g> {
         if let Some(documents) = self.documents.get() {
             return Ok(documents);
         }
+        self.hear_documents(|_| Ok(None))?;
+        self.documents.get().ok_or(Error::Moved)
+    }
+
+    /// Finds out what the documents say. What is known of a text by its key is taken, and what was read
+    /// is given back with its key.
+    pub(crate) fn hear_documents(
+        &self,
+        known: impl Fn(&DocumentKey<'_>) -> Result<Option<InterfaceReport>>,
+    ) -> Result<Vec<(DocumentKey<'_>, String)>> {
+        let mut read = Vec::new();
+        if self.documents.get().is_some() {
+            return Ok(read);
+        }
         let mut documents = Documents::default();
         for (path, chosen) in &self.selection.files {
             if chosen.is_document
                 && let Some(reader) = self.languages.interfaces_of(path)
             {
-                let report = reader.operations(path, &self.texts.read(path, &chosen.text)?);
+                let text = self.texts.read(path, &chosen.text)?;
+                let key = DocumentKey {
+                    path,
+                    content: Digest::of(&text),
+                    reader: reader.version(),
+                };
+                let report = if let Some(known) = known(&key)? {
+                    known
+                } else {
+                    let report = reader.operations(path, &text);
+                    read.extend(to_keep(&report).map(|text| (key, text)));
+                    report
+                };
                 documents.take(path, report, MOST_BYTES);
             }
         }
         for path in self.selection.unread_documents(self.languages) {
             documents.leave(path);
         }
-        Ok(self.documents.get_or_init(|| documents))
+        self.documents.get_or_init(|| documents);
+        Ok(read)
     }
 
     pub(crate) fn listing(&self) -> Result<Listing> {

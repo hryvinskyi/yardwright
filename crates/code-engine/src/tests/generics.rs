@@ -8,8 +8,8 @@ use yw_code_model::gaps::GapReason;
 use yw_code_model::terms::{Origin, Term, TermKind};
 
 use super::support::{
-    Graph, Repository, Told, calling, declared, member, named, path, result_of, stands_under, told,
-    tree, union, with_origin, word,
+    Graph, Repository, Told, calling, declared, giving, member, named, path, result_of,
+    stands_under, told, tree, union, with_origin, word,
 };
 
 const TYPES: &str = "\
@@ -37,6 +37,9 @@ impl Pair<B, A> { fn second() { 25 } }
 type Making<T> = fn() -> T;
 trait Up<T> { fn grow() { 26 } }
 trait Down<T> { fn grow() { 27 } }
+fn make<T>() { 28 }
+struct Moved<T> { spare: T3 }
+impl Shelf<J> { fn join() { 29 } }
 fn one() { 12 }
 fn two() { 13 }
 fn other() { 14 }
@@ -150,6 +153,7 @@ fn declare_types(file: &mut FactsBuilder) {
     file.declare(Method, "fn pick() { 11 }", "pick");
     file.declare(Method, "fn peek() { 15 }", "peek");
     declare_doubles(file);
+    declare_makers(file);
     for (piece, name, held) in [
         ("fn one() { 12 }", "one", "Store"),
         ("fn two() { 13 }", "two", "Store"),
@@ -209,6 +213,23 @@ fn declare_doubles(file: &mut FactsBuilder) {
         file.declare(Trait, line(start), name).generics = names(&["T"]);
         file.declare(Method, piece, "grow").result = calling(both_ways(), "grow");
     }
+}
+
+/// What gets its types where it is called.
+fn declare_makers(file: &mut FactsBuilder) {
+    use DeclarationKind::{Field, Function, Method, Type};
+    let make = file.declare(Function, line("fn make"), "make");
+    make.generics = names(&["T"]);
+    make.result = generic("Shelf", vec![parameter("T", &[])]);
+    let moved = file.declare(Type, line("struct Moved"), "Moved");
+    moved.generics = names(&["T"]);
+    moved.rebound = true;
+    file.declare(Field, "spare: T3", "spare").result = parameter("T", &[]);
+    let shelf = generic("Shelf", vec![parameter("J", &[])]);
+    block(file, "impl Shelf<J>", &["J"], shelf);
+    let join = file.declare(Method, "fn join() { 29 }", "join");
+    join.generics = names(&["X"]);
+    join.result = generic("Pair", vec![parameter("J", &[]), parameter("X", &[])]);
 }
 
 fn list(held: Term) -> Term {
@@ -372,6 +393,53 @@ fn a_parameter_that_no_argument_is_known_for_has_the_members_of_its_bounds() {
     // What a part is given of the type itself counts beside it.
     let first = field(generic("Pair", vec![store()]), "left");
     assert_eq!(called(first, "open"), opens("proven", "Store"));
+}
+
+#[test]
+fn a_parameter_stands_for_the_argument_that_the_call_writes_for_it() {
+    let made = |name: &str, held: &[&str]| {
+        let held = held.iter().map(|held| of(held));
+        giving(result_of(own(name)), held.collect())
+    };
+    let joined = || {
+        let shelf = generic("Shelf", vec![of("Shop")]);
+        giving(calling(shelf, "join"), vec![of("Store")])
+    };
+    let nothing = || told(&[], &[GapReason::UnknownReceiver]);
+    let store = || opens("proven", "Store");
+    let cases = [
+        ("a class", field(made("Shelf", &["Store"]), "item"), store()),
+        (
+            "a function",
+            field(made("make", &["Store"]), "item"),
+            store(),
+        ),
+        ("a method", field(joined(), "right"), store()),
+        (
+            "the object of a method",
+            field(joined(), "left"),
+            opens("proven", "Shop"),
+        ),
+        (
+            "another name of a class",
+            field(field(made("Shelves", &["Store"]), "item"), "left"),
+            store(),
+        ),
+        (
+            "fewer than there are parameters",
+            field(made("Pair", &["Store"]), "right"),
+            nothing(),
+        ),
+        ("none", field(made("make", &[]), "item"), nothing()),
+        (
+            "a class that may be another one",
+            field(made("Moved", &["Store"]), "spare"),
+            opens("possible", "Store"),
+        ),
+    ];
+    for (what, term, expected) in cases {
+        assert_eq!(called(term, "open"), expected, "{what}");
+    }
 }
 
 #[test]

@@ -645,6 +645,47 @@ function send(a: any): any { four(); }";
     }
 }
 
+/// A call picks one of the signatures, and what it writes for the parameters is in the order of that one.
+#[test]
+fn signatures_with_other_parameters_state_together_only_what_names_none() {
+    let text = "\
+class Shop {}
+function turned<A, B>(a: A, b: B): B;
+function turned<B, A>(b: B): B;
+function turned(a: any): any {}
+function back<A, B>(a: A, b: B): B;
+function back<B, A>(b: B): B;
+function back<A, B>(b: B): B;
+function back(a: any): any {}
+function same<A>(a: A): A;
+function same<A>(a: A, b: A): A;
+function same(a: any): any {}
+function plain<A>(a: A): Shop;
+function plain<B, A>(b: B): Shop;
+function plain(a: any): any {}";
+    for (name, expected) in [
+        ("turned", "(B: )~"),
+        ("back", "((B: )~ | (B: ))~"),
+        ("same", "(A: )"),
+        ("plain", "Shop"),
+    ] {
+        assert_eq!(result(TS, text, name), expected, "{name}");
+    }
+}
+
+#[test]
+fn a_constant_has_the_parameters_of_the_type_that_says_what_it_gives() {
+    let text = "\
+class Bag<T> {}
+const stated: <T>() => Bag<T> = <U,>() => new Bag<U>();
+const plain: () => Bag<string> = <U,>() => new Bag<string>();
+const own = <U,>() => new Bag<U>();";
+    let facts = facts_of(TS, text.as_bytes());
+    for (name, expected) in [("stated", &["T"][..]), ("plain", &[]), ("own", &["U"])] {
+        assert_eq!(declared(&facts, name).generics, expected, "{name}");
+    }
+}
+
 #[test]
 fn an_object_that_is_stated_to_be_of_a_type_stands_under_it() {
     for text in [
@@ -693,22 +734,30 @@ const MOST: number = 5;
 class Bag<T> { item: T; }
 const table = { hide() {} };
 const shared = new Store();
+const build = <T,>(): Bag<T> => new Bag<T>();
 ";
 
 #[test]
 fn a_value_has_the_type_that_its_expression_gives() {
     let start = format!(
         "{WORLD}async function f(store: Store, maybe: Store | null, stores: Store[], \
-         key: boolean, thing: any) {{ "
+         key: boolean, thing: any) {{ const own = () => make(); "
     );
     for (written, expected) in [
         ("make()", "make()"),
+        // Only what is called by its own name takes the types that the call writes.
+        ("make<Shop>()", "make<Shop>()"),
+        ("(make<Shop>)()", "make<Shop>()"),
+        ("build<Shop>()", "build<Shop>()"),
+        ("store.open<Shop>()", "Store.open<Shop>()"),
+        ("own<Shop>()", "make()^"),
+        ("(make as any)<Shop>()", "make()"),
         ("store.open().open()", "Store.open().open()"),
         ("store.id", "Store.id"),
         ("store['id']", "Store.id"),
         ("store[key]", "?UnknownReceiver"),
         ("new Store()", "Store()"),
-        ("new Bag<Shop>()", "(Bag() | Bag<Shop>~)"),
+        ("new Bag<Shop>()", "Bag<Shop>()"),
         ("new Map<string, Store>()", "Map<string, Store>"),
         ("Store", "value Store"),
         ("Kind.Big", "class Kind.Big"),

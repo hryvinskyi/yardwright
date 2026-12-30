@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use yw_code_model::digest::Digester;
-use yw_code_model::facts::{FileFacts, FileModule, Import, Local};
+use yw_code_model::facts::{FileFacts, FileModule, Import, Local, Skeleton};
 use yw_code_model::gaps::Gap;
 use yw_code_model::interfaces::InterfaceFact;
 use yw_code_model::names::RelativePath;
@@ -347,6 +347,10 @@ impl<R: GraphReader + ?Sized> GraphReader for OverBase<'_, R> {
 
     fn facts(&self, file: FileId) -> Result<Option<Arc<FileFacts>>, ReadError> {
         self.reader.facts(file)
+    }
+
+    fn skeleton(&self, file: FileId) -> Result<Option<Arc<Skeleton>>, ReadError> {
+        self.reader.skeleton(file)
     }
 
     fn files(&self, after: Option<&RelativePath>, most: usize) -> Result<Page<FileRow>, ReadError> {

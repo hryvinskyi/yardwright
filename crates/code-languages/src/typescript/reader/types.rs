@@ -3,7 +3,7 @@
 use tree_sitter::Node;
 use yw_code_model::facts::{ModuleRef, NameGround, NamePath, ReferenceRole, Target};
 use yw_code_model::place::Span;
-use yw_code_model::terms::{Callee, DEEPEST_TERM, MOST_TERM_NODES, Origin, Term, TermKind};
+use yw_code_model::terms::{Call, Callee, DEEPEST_TERM, MOST_TERM_NODES, Origin, Term, TermKind};
 
 use super::names::{Within, imported_from, nowhere, path_of_import};
 use super::{Left, Reader, terms};
@@ -323,7 +323,11 @@ impl<'t> Reader<'t, '_> {
     pub(super) fn may_be_promise(&self, term: &Term) -> bool {
         let (path, is_used) = if let TermKind::Named { path, .. } = &term.kind {
             (path, false)
-        } else if let TermKind::ResultOf(Callee::Path(path)) = &term.kind {
+        } else if let TermKind::ResultOf(Call {
+            callee: Callee::Path(path),
+            ..
+        }) = &term.kind
+        {
             (path, true)
         } else {
             let is_open = matches!(term.kind, TermKind::Parameter { .. } | TermKind::This);

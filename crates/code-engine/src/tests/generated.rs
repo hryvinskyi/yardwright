@@ -15,8 +15,9 @@ use yw_code_model::names::Language;
 use yw_code_model::reader::{
     GraphReader, ModuleDigest, ReferenceId, Resolution, ResolvedTarget, SymbolAddressDigest, Used,
 };
-use yw_code_model::terms::{Callee, Origin, Term, TermKind};
+use yw_code_model::terms::{Call, Callee, Origin, Term, TermKind};
 
+use super::renumbered::Renumbered;
 use super::support::{
     Ends, Graph, Repository, caller, candidate, imported, namespace, one_of, path, stands_under,
     tree, under,
@@ -84,6 +85,12 @@ fn name_path(numbers: &mut Numbers) -> NamePath {
     one_of(candidates)
 }
 
+/// The types that a call writes, which most calls do not.
+fn given(numbers: &mut Numbers, depth: u32) -> Vec<Term> {
+    let many = if numbers.one_in(3) { 1 } else { 0 };
+    (0..many).map(|_| term(numbers, depth + 1)).collect()
+}
+
 fn term(numbers: &mut Numbers, depth: u32) -> Term {
     let part = |numbers: &mut Numbers| Box::new(term(numbers, depth + 1));
     let kind = match numbers.below(if depth > 3 { 4 } else { 14 }) {
@@ -96,10 +103,16 @@ fn term(numbers: &mut Numbers, depth: u32) -> Term {
         3 => TermKind::This,
         4 => TermKind::Parent,
         5 => TermKind::Class(part(numbers)),
-        6 => TermKind::ResultOf(Callee::Path(name_path(numbers))),
-        7 | 8 => TermKind::ResultOf(Callee::Member {
-            receiver: part(numbers),
-            name: (*numbers.of(&MEMBERS)).to_owned(),
+        6 => TermKind::ResultOf(Call {
+            callee: Callee::Path(name_path(numbers)),
+            arguments: given(numbers, depth),
+        }),
+        7 | 8 => TermKind::ResultOf(Call {
+            callee: Callee::Member {
+                receiver: part(numbers),
+                name: (*numbers.of(&MEMBERS)).to_owned(),
+            },
+            arguments: given(numbers, depth),
         }),
         9 => TermKind::Member {
             receiver: part(numbers),
@@ -151,6 +164,7 @@ pub fn facts(numbers: &mut Numbers, language: &Language, own: &str) -> FileFacts
         let declaration = file.declare(kind, &piece, &format!("type{n}"));
         rename(declaration, numbers.of(&own_names));
         declaration.result = term(numbers, 2);
+        declaration.generics = vec!["T".to_owned()];
         declaration.rebound = numbers.one_in(6);
         if kind == Implementation {
             declaration.target = Some(name_path(numbers));
@@ -184,6 +198,7 @@ pub fn facts(numbers: &mut Numbers, language: &Language, own: &str) -> FileFacts
         let function = file.declare(Function, piece, piece);
         rename(function, numbers.of(&own_names));
         function.result = term(numbers, 0);
+        function.generics = vec!["T".to_owned()];
         function.rebound = numbers.one_in(6);
     }
     for piece in ["take0", "take1"] {
@@ -257,11 +272,15 @@ fn graph(files: &[(&str, FileFacts)]) -> Graph {
 }
 
 fn references(graph: &Graph) -> Vec<ReferenceId> {
-    let files = graph.reader.files(None, 100).unwrap().rows;
+    references_of(&graph.reader)
+}
+
+fn references_of(reader: &impl GraphReader) -> Vec<ReferenceId> {
+    let files = reader.files(None, 100).unwrap().rows;
     files
         .iter()
         .flat_map(|row| {
-            let facts = graph.reader.facts(row.file.id).unwrap().unwrap();
+            let facts = reader.facts(row.file.id).unwrap().unwrap();
             facts
                 .references
                 .iter()
@@ -414,6 +433,31 @@ fn a_kept_answer_holds_until_something_changes_that_it_rests_on() {
     }
     // Were everything touched by every change, or nothing ever found, nothing would be shown.
     assert!(kept_and_true > 500, "{kept_and_true}");
+}
+
+/// What one question read is there for the next one. That must not be seen in an answer, in what the
+/// answer rests on, or in how often the question looks whether it has to end.
+#[test]
+fn a_question_says_the_same_whatever_was_asked_before_it() {
+    let mut told = 0;
+    for seed in 1..=300_u64 {
+        let (_, files) = program(seed);
+        // It keeps no answers, so that each question is asked.
+        let reader = Renumbered(graph(&files).reader);
+        let time = Ends(Cell::new(u32::MAX));
+        let asked = |engine: &Engine<'_, Renumbered>, id| {
+            let before = time.0.get();
+            let answer = engine.target_of(id).unwrap();
+            (answer, before - time.0.get())
+        };
+        let one_for_all = Engine::new(&reader, &time);
+        for id in references_of(&reader) {
+            let alone = asked(&Engine::new(&reader, &time), id);
+            assert_eq!(asked(&one_for_all, id), alone, "seed {seed}");
+            told += usize::from(!alone.0.targets.is_empty());
+        }
+    }
+    assert!(told > 500, "{told}");
 }
 
 #[test]

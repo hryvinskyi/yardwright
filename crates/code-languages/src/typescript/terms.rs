@@ -1,11 +1,13 @@
 //! Types put together from types, with what the languages are known to do.
 
+use yw_code_model::facts::NamePath;
 use yw_code_model::place::Span;
-use yw_code_model::terms::{Origin, Term, TermKind};
+use yw_code_model::terms::{Call, Callee, Origin, Term, TermKind};
 
 pub(super) use crate::parts::terms::{
-    assumed, builtin, class, falsy, function, inferred, is_deferred, is_unknown, member, named,
-    nameless, null, result_of, result_of_member, stated, union, unknown, value_of, without,
+    assumed, builtin, called_with, class, falsy, function, inferred, is_deferred, is_unknown,
+    member, named, nameless, null, result_of, result_of_member, stated, union, unknown, value_of,
+    without,
 };
 
 /// How a list of values with a type for each place is written.
@@ -155,11 +157,16 @@ pub(super) fn instance(of: &Term, arguments: Vec<Term>, at: Span) -> Option<Term
         };
         path
     };
-    let made = result_of(path.clone(), at);
-    if arguments.is_empty() {
-        return Some(made);
-    }
-    // Only a type that is named holds what is given to it.
-    let given = assumed(named(path.clone(), arguments, at));
-    union([made, given], at)
+    Some(called_with(result_of(path.clone(), at), arguments))
+}
+
+/// Whether a type is what calling a name gives.
+pub(super) fn is_result_of(term: &Term, path: &NamePath) -> bool {
+    matches!(&term.kind, TermKind::ResultOf(Call { callee: Callee::Path(own), .. })
+        if own == path && !path.candidates.is_empty())
+}
+
+/// Whether a type names a parameter anywhere.
+pub(super) fn names_parameter(term: &Term) -> bool {
+    matches!(term.kind, TermKind::Parameter { .. }) || term.parts().into_iter().any(names_parameter)
 }

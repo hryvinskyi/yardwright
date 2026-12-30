@@ -2,6 +2,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use yw_code_model::answer::Address;
@@ -14,6 +15,7 @@ use yw_code_model::terms::Origin;
 
 use crate::error::EngineError;
 use crate::lookups::Lookups;
+use crate::memory::Memory;
 use crate::types::Asked;
 
 /// How many types and calls one question may look at.
@@ -56,8 +58,8 @@ impl Spot {
     }
 }
 
-/// Everything that one question knows while it is answered. Nothing of it outlives the question, so
-/// that what the answer rests on is its own.
+/// Everything that one question knows while it is answered. Only what a graph said outlives it, in the
+/// memory of the graph, so that what the answer rests on is its own.
 pub(crate) struct Evaluation<'a, R: ?Sized> {
     pub lookups: Lookups<'a, R>,
     left: Cell<u32>,
@@ -67,9 +69,9 @@ pub(crate) struct Evaluation<'a, R: ?Sized> {
 }
 
 impl<'a, R: GraphReader + ?Sized> Evaluation<'a, R> {
-    pub const fn new(reader: &'a R, budget: &'a dyn Budget) -> Self {
+    pub const fn new(reader: &'a R, budget: &'a dyn Budget, memory: Rc<Memory>) -> Self {
         Self {
-            lookups: Lookups::new(reader, budget),
+            lookups: Lookups::new(reader, budget, memory),
             left: Cell::new(MOST_STEPS),
             depth: Cell::new(0),
             asked: RefCell::new(Vec::new()),

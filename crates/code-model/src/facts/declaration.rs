@@ -59,6 +59,24 @@ impl DeclarationKind {
             Self::Other => "definition",
         }
     }
+
+    /// Whether what stands in it runs only when it is called.
+    pub const fn is_function(self) -> bool {
+        match self {
+            Self::Function | Self::Method => true,
+            Self::Field
+            | Self::Constant
+            | Self::Type
+            | Self::Interface
+            | Self::Trait
+            | Self::Enum
+            | Self::Variant
+            | Self::Alias
+            | Self::Module
+            | Self::Implementation
+            | Self::Other => false,
+        }
+    }
 }
 
 /// Who may name a declaration.

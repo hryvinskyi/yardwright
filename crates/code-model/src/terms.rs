@@ -1,9 +1,13 @@
 //! A type as far as one file can state it: what other files have to settle stays named in it.
 
+mod call;
+#[cfg(test)]
+mod call_tests;
 mod limits;
 #[cfg(test)]
 mod limits_tests;
 
+pub use call::{Call, Callee};
 pub use limits::{DEEPEST_TERM, MOST_TERM_NODES};
 
 use serde::{Deserialize, Serialize};
@@ -90,7 +94,7 @@ pub enum TermKind {
         result: Box<Term>,
     },
     /// What a call gives.
-    ResultOf(Callee),
+    ResultOf(Call),
     /// The type of what a name stands for when it is read and not called.
     ValueOf(NamePath),
     /// The type of a member.
@@ -119,20 +123,5 @@ pub enum TermKind {
         term: Box<Term>,
         /// The part that the check keeps.
         kept: Box<Term>,
-    },
-}
-
-/// What is called.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Callee {
-    /// A function that a name leads to.
-    Path(NamePath),
-    /// A member of a value or of a type.
-    Member {
-        /// The type the member is taken of.
-        receiver: Box<Term>,
-        /// The member's name.
-        name: String,
     },
 }

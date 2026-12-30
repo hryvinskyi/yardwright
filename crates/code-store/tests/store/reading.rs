@@ -424,6 +424,9 @@ fn ids(both: &Both, file: usize, facts: &FileFacts) {
         facts.children.sort();
         facts
     });
+    both.ask(&format!("what stands where in file {file}"), |graph| {
+        graph.skeleton(both.id(graph, file)).unwrap()
+    });
     both.ask(&format!("imports of file {file}"), |graph| {
         let mut imports = graph.imports(both.id(graph, file)).unwrap().to_vec();
         imports.sort();

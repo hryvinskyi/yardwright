@@ -9,10 +9,11 @@ use yw_code_model::names::Language;
 use yw_code_model::reader::{DeclarationRow, GraphReader};
 use yw_code_model::terms::Origin;
 
+use crate::entering::whole_module;
 use crate::error::EngineError;
 use crate::evaluation::{Evaluation, Spot};
 use crate::inside::{innermost, innermost_module};
-use crate::modules::{Followed, ITSELF, Passage, Room, Sees, Sought, declared_here, whole_module};
+use crate::modules::{Followed, ITSELF, Passage, Room, Sees, Sought, declared_here};
 use crate::shadows::{Member, Side};
 use crate::trail::{Leads, Missing, Trail};
 use crate::values::DeclaredType;
@@ -196,7 +197,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         if imports.is_empty() {
             return Ok(Vec::new());
         }
-        let Some(facts) = self.lookups.facts(&passage.file)? else {
+        let Some(skeleton) = self.lookups.skeleton(&passage.file)? else {
             return Ok(Vec::new());
         };
         Ok(imports
@@ -205,9 +206,9 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 let span = import.site.span;
                 let is_of_the_module = import.exported && passage.file.language != Language::rust();
                 let holder = if is_of_the_module {
-                    innermost_module(&facts, span)
+                    innermost_module(&skeleton, span)
                 } else {
-                    innermost(&facts, span)
+                    innermost(&skeleton, span)
                 };
                 holder == passage.inner
             })

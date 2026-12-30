@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 
-use super::{Callee, Origin, Term, TermKind};
+use super::{Call, Callee, Origin, Term, TermKind};
 use crate::gaps::GapReason;
 use crate::place::Span;
 
@@ -43,15 +43,20 @@ impl Term {
             | TermKind::Parameter { .. }
             | TermKind::This
             | TermKind::Parent
-            | TermKind::ResultOf(Callee::Path(_))
             | TermKind::ValueOf(_) => Vec::new(),
             TermKind::Named { arguments, .. } => arguments.iter().collect(),
+            TermKind::ResultOf(Call { callee, arguments }) => {
+                let receiver = match callee {
+                    Callee::Path(_) => None,
+                    Callee::Member { receiver, .. } => Some(&**receiver),
+                };
+                receiver.into_iter().chain(arguments).collect()
+            }
             TermKind::Union(variants) => variants.iter().collect(),
             TermKind::Class(term)
             | TermKind::Element(term)
             | TermKind::Awaited(term)
             | TermKind::Function { result: term }
-            | TermKind::ResultOf(Callee::Member { receiver: term, .. })
             | TermKind::Member { receiver: term, .. } => vec![term],
             TermKind::Without { term, removed } => vec![term, removed],
             TermKind::Only { term, kept } => vec![term, kept],
@@ -109,15 +114,20 @@ impl Term {
             | TermKind::Parameter { .. }
             | TermKind::This
             | TermKind::Parent
-            | TermKind::ResultOf(Callee::Path(_))
             | TermKind::ValueOf(_) => Vec::new(),
             TermKind::Named { arguments, .. } => arguments.iter_mut().collect(),
+            TermKind::ResultOf(Call { callee, arguments }) => {
+                let receiver = match callee {
+                    Callee::Path(_) => None,
+                    Callee::Member { receiver, .. } => Some(&mut **receiver),
+                };
+                receiver.into_iter().chain(arguments).collect()
+            }
             TermKind::Union(variants) => variants.iter_mut().collect(),
             TermKind::Class(term)
             | TermKind::Element(term)
             | TermKind::Awaited(term)
             | TermKind::Function { result: term }
-            | TermKind::ResultOf(Callee::Member { receiver: term, .. })
             | TermKind::Member { receiver: term, .. } => vec![term],
             TermKind::Without { term, removed } => vec![term, removed],
             TermKind::Only { term, kept } => vec![term, kept],

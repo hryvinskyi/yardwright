@@ -30,8 +30,8 @@ export function task(target: unknown): void {}
 import { Box, Can, Item, Jar } from './boxes';
 export function run(): void {
   new Box<Item>().get().open();
-~ get may_call src/boxes.ts#Box::get
-~ open may_call src/boxes.ts#Item::open
+~ get calls src/boxes.ts#Box::get
+~ open calls src/boxes.ts#Item::open
   new Can().get(); Can.get();
 ~ get calls src/boxes.ts#Tin::get
 ~ get@2 calls src/boxes.ts#Can::get

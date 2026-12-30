@@ -342,12 +342,12 @@ impl<'t> Reader<'t, '_> {
                     return value;
                 }
                 let path = self.path(id);
-                value.called = Some(terms::called(&value.term, at));
+                value.is_called_by(&path);
                 self.refer(role, name, Target::Path(path), at);
             }
             Kind::Function | Kind::Class | Kind::Enum => {
                 let path = self.path_told(id, at);
-                value.called = Some(terms::called(&value.term, at));
+                value.is_called_by(&path);
                 self.refer(role, name, Target::Path(path), at);
             }
             Kind::Namespace(space) => {
@@ -369,6 +369,7 @@ impl<'t> Reader<'t, '_> {
                     What::Whole | What::Required => default,
                 };
                 value.called = Some(terms::result_of(result, at));
+                value.takes_types = true;
                 if !matches!(import.what, What::Named(_)) {
                     value.within = import.module.clone().map(|module| Within {
                         module,
@@ -432,12 +433,14 @@ impl<'t> Reader<'t, '_> {
                     space: Some(inner),
                 });
             }
-            value.called = Some(terms::called(&value.term, at));
-            (self.path(id), value)
+            let path = self.path(id);
+            value.is_called_by(&path);
+            (path, value)
         } else {
             let path = imported_from(Some(&of.module), name, name);
             let value = Value {
                 called: Some(terms::result_of(path.clone(), at)),
+                takes_types: true,
                 ..Value::of(terms::value_of(path.clone(), at), at)
             };
             (path, value)

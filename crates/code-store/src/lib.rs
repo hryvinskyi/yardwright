@@ -19,6 +19,7 @@ mod blocks;
 mod codec;
 mod conditions;
 mod connect;
+mod documents;
 mod error;
 mod evidence;
 mod facts;
@@ -50,6 +51,7 @@ mod view;
 mod words;
 
 pub use connect::Purpose;
+pub use documents::DocumentKey;
 pub use error::StoreError;
 pub use evidence::{BoundPair, CoveredFile, ObservedRun};
 pub use key::{ViewKey, ViewName};

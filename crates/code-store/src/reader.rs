@@ -11,7 +11,7 @@ use std::time::Duration;
 use rusqlite::{Connection, OptionalExtension, Params, Row, TransactionBehavior, params};
 use yw_code_model::adapter::AdapterProgram;
 use yw_code_model::evidence::Evidence;
-use yw_code_model::facts::{FileFacts, FileModule, Import, Local, LocalId};
+use yw_code_model::facts::{FileFacts, FileModule, Import, Local, LocalId, Skeleton};
 use yw_code_model::gaps::Gap;
 use yw_code_model::interfaces::InterfaceFact;
 use yw_code_model::names::RelativePath;
@@ -23,6 +23,7 @@ use yw_code_model::reader::{
     ImportRow, Moved, Observation, Page, Programs, ReadError, ReferenceId, ReferenceRow,
     Resolution, SourceFile, SymbolId, Used,
 };
+use yw_code_model::recent::Recent;
 use yw_code_model::snapshot::{ResolverVersion, Version};
 
 use self::references::Blocks;
@@ -49,8 +50,14 @@ const LAST: &str = "\u{10FFFF}";
 /// How long the end of a reader waits for a writer. What it wants to keep can be had again.
 const PATIENCE: Duration = Duration::from_millis(100);
 
-/// How many files' facts stay in memory after they were read whole.
-const MOST_FACTS: usize = 64;
+/// How many declarations, references and local variables stay in memory of the files whose facts were
+/// read whole. They take some thirty megabytes.
+const MOST_FACTS: usize = 100_000;
+
+/// The room for the facts of one file, by that measure.
+fn weight(facts: &Arc<FileFacts>) -> usize {
+    1 + facts.declarations.len() + facts.references.len() + facts.locals.len()
+}
 
 /// One view as it was when the reader was opened, whatever is written meanwhile.
 ///
@@ -69,7 +76,7 @@ pub struct Reader {
     files: RefCell<HashMap<u64, Known>>,
     blocks: Blocks,
     /// Facts by their id.
-    facts: RefCell<HashMap<i64, Arc<FileFacts>>>,
+    facts: Recent<i64, Arc<FileFacts>>,
     /// The resolutions that are written when the reader ends.
     offered: RefCell<BTreeMap<ReferenceId, Offered>>,
 }
@@ -151,7 +158,7 @@ impl Reader {
             programs: OnceCell::new(),
             files: RefCell::default(),
             blocks: Blocks::default(),
-            facts: RefCell::default(),
+            facts: Recent::new(MOST_FACTS, weight),
             offered: RefCell::default(),
         })
     }
@@ -318,16 +325,7 @@ impl Reader {
     fn whole(&self, statement: &str, params: impl Params) -> Answer<Option<Arc<FileFacts>>> {
         self.one(statement, params, |row| {
             let id: i64 = row.get(0)?;
-            if let Some(facts) = self.facts.borrow().get(&id) {
-                return Ok(Arc::clone(facts));
-            }
-            let facts: Arc<FileFacts> = Arc::new(facts::read(row, 1)?);
-            let mut known = self.facts.borrow_mut();
-            if known.len() >= MOST_FACTS {
-                known.clear();
-            }
-            known.insert(id, Arc::clone(&facts));
-            Ok(facts)
+            self.facts.or_read(id, || facts::read(row, 1).map(Arc::new))
         })
     }
 
@@ -442,6 +440,12 @@ impl GraphReader for Reader {
 
     fn facts(&self, file: FileId) -> Answer<Option<Arc<FileFacts>>> {
         self.whole(statements::TEXT_OF, params![self.view.id, file.0])
+    }
+
+    fn skeleton(&self, file: FileId) -> Answer<Option<Arc<Skeleton>>> {
+        let of = params![self.view.id, file.0];
+        self.one(statements::SKELETON, of, |row| lean::skeleton(row, 0))
+            .map(|skeleton| skeleton.map(Arc::new))
     }
 
     fn files(&self, after: Option<&RelativePath>, most: usize) -> Answer<Page<FileRow>> {

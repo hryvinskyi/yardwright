@@ -217,7 +217,7 @@ impl<'f, 'v, R: GraphReader + ?Sized> Fates<'f, 'v, R> {
             .and_then(|number| new.places.get(&same)?.get(*number));
         let found = place.and_then(|place| new.facts.references.get(*place));
         Ok(found.map(|found| ReferenceRow {
-            file: file.file,
+            file: Arc::clone(&file.file),
             reference: found.clone(),
         }))
     }

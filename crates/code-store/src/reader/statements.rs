@@ -111,6 +111,10 @@ pub(super) const TEXT_AT: &str =
     "SELECT f.facts, x.digest, x.text FROM files f JOIN facts x ON x.id = f.facts
     WHERE f.view = ?1 AND f.path = ?2";
 
+pub(super) const SKELETON: &str =
+    "SELECT s.skeleton FROM files f JOIN skeletons s ON s.facts = f.facts
+    WHERE f.view = ?1 AND f.id = ?2";
+
 pub(super) const NAMED: &str = declarations_by_name!("d.name = ?3");
 /// `?5` is the text before which all the names stand.
 pub(super) const STARTING: &str = declarations_by_name!("d.name >= ?3 AND d.name < ?5");

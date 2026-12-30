@@ -62,7 +62,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             place,
         };
         Ok(Spot {
-            file: row.file,
+            file: Arc::clone(&row.file),
             site,
         })
     }
@@ -147,22 +147,22 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         let Some(local) = self.lookups.local_at(path, offset)? else {
             return Ok(None);
         };
-        let facts = self.lookups.facts(&spot.file)?;
-        let holder = facts.as_ref().and_then(|facts| {
-            let id = innermost(facts, local.site.span)?;
-            facts.declaration(id)
+        let skeleton = self.lookups.skeleton(&spot.file)?;
+        let around = skeleton.and_then(|skeleton| innermost(&skeleton, local.site.span));
+        let holder = around.map(|local| SymbolId {
+            file: spot.file.id,
+            local,
         });
-        let conditions = holder.into_iter().flat_map(|holder| &holder.conditions);
+        let row = holder.map(|id| self.lookups.declaration(id)).transpose()?;
+        let row = row.flatten();
+        let conditions = row.iter().flat_map(|row| &row.declaration.conditions);
         let conditions = conditions.chain(&spot.file.conditions).cloned().collect();
         let setting = Setting {
             at: Spot {
                 file: Arc::clone(&spot.file),
                 site: local.site,
             },
-            inside: holder.map(|holder| SymbolId {
-                file: spot.file.id,
-                local: holder.id,
-            }),
+            inside: holder,
             this: None,
             given: None,
             own: true,
@@ -201,7 +201,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             }
             Variant | Module => {
                 let lead = declared_here(Arc::clone(row));
-                self.used(lead, Using::Calling, None, &at, Origin::Declared)
+                self.used(lead, Using::Calling(None), None, &at, Origin::Declared)
             }
         }
     }
@@ -245,7 +245,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                     | DeclarationKind::Alias
                     | DeclarationKind::Module
                     | DeclarationKind::Implementation
-                    | DeclarationKind::Other => Using::Calling,
+                    | DeclarationKind::Other => Using::Calling(None),
                 };
                 values.extend(self.used(lead, using, None, &at, Origin::Declared)?);
             }

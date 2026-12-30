@@ -6,7 +6,7 @@ use crate::digest::Digest;
 use crate::fakes::{FactsBuilder, leads_to, segments};
 use crate::names::Language;
 use crate::publication::{FactsPart, JoinRefused, MOST_PART_BYTES};
-use crate::terms::{Callee, DEEPEST_TERM, Origin, Term, TermKind};
+use crate::terms::{Call, Callee, DEEPEST_TERM, Origin, Term, TermKind};
 
 fn builder(text: &str) -> FactsBuilder {
     FactsBuilder::new(Language::rust(), FileModule::Tree(segments(&["src"])), text)
@@ -123,12 +123,19 @@ fn the_deepest_type_that_can_be_stated_can_be_read_back() {
         arguments: vec![term],
     };
     let call: fn(Term) -> TermKind = |term| {
-        TermKind::ResultOf(Callee::Member {
+        TermKind::ResultOf(Call::of(Callee::Member {
             receiver: Box::new(term),
             name: "next".into(),
+        }))
+    };
+    let given: fn(Term) -> TermKind = |term| {
+        let make = leads_to(ModuleRef::Root(Vec::new()), "make", NameGround::Import);
+        TermKind::ResultOf(Call {
+            callee: Callee::Path(make),
+            arguments: vec![term],
         })
     };
-    for wrap in [argument, call] {
+    for wrap in [argument, call, given] {
         let mut term = leaf();
         for _ in 1..DEEPEST_TERM {
             term = declared(wrap(term));

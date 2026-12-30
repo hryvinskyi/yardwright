@@ -83,8 +83,8 @@ pub(super) enum Gives<'t> {
     Terms(Vec<Term>),
     /// A name whose use the node above decides.
     Path(PathSoFar<'t>),
-    /// A method that is about to be called.
-    Method(Term, Segment<'t>),
+    /// A method that is about to be called, with the types that are written behind its name.
+    Method(Term, Segment<'t>, Vec<Term>),
     Bounds(Bounds),
 }
 

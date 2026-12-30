@@ -47,9 +47,9 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         let mut modules = vec![joined(&file.module, inside)];
         if let Some(first) = inside.first() {
             let child = below(&root.directory, std::slice::from_ref(first));
-            let facts = self.lookups.facts(file)?;
-            let declares_it = facts.is_some_and(|facts| {
-                facts.children.iter().any(|one| {
+            let skeleton = self.lookups.skeleton(file)?;
+            let declares_it = skeleton.is_some_and(|skeleton| {
+                skeleton.children.iter().any(|one| {
                     matches!((&one.module, &child), (ModuleRef::Tree(one), FileModule::Tree(child)) if one == child)
                 })
             });

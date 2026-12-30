@@ -22,7 +22,7 @@ struct Step {
 }
 
 /// Every step there has been, the oldest first. A new store goes through all of them.
-const STEPS: [Step; 3] = [
+const STEPS: [Step; 4] = [
     Step {
         layout: 1,
         tables: include_str!("layout/1.sql"),
@@ -37,6 +37,11 @@ const STEPS: [Step; 3] = [
         layout: 3,
         tables: include_str!("layout/3.sql"),
         fill: |_| Ok(()),
+    },
+    Step {
+        layout: 4,
+        tables: include_str!("layout/4.sql"),
+        fill: facts::make_all_skeletons,
     },
 ];
 

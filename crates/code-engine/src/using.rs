@@ -16,9 +16,10 @@ use crate::values::{DeclaredType, Given, Setting, Value, ValueKind};
 use crate::wanted::{Wanted, holds_a_value};
 
 /// What is done with a declaration.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Using {
-    Calling,
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Using<'q> {
+    /// It is called, with the types that the call gives to its parameters.
+    Calling(Option<&'q Arc<Given>>),
     Reading,
 }
 
@@ -72,7 +73,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     pub fn use_member(
         &self,
         taken: Taken<'_>,
-        using: Using,
+        using: Using<'_>,
         setting: &Setting,
         at: &Spot,
     ) -> Result<Vec<Value>, EngineError> {
@@ -97,7 +98,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     pub fn use_all(
         &self,
         leads: Leads,
-        using: Using,
+        using: Using<'_>,
         this: Option<ValueKind>,
         at: &Spot,
         origin: Origin,
@@ -108,7 +109,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             let module = ValueKind::Module(lead.module);
             values.push(match using {
                 Using::Reading => Value::new(module, lead.trail),
-                Using::Calling => {
+                Using::Calling(_) => {
                     Value::unknown(at.gap(GapReason::UnknownReceiver, Some(module.name())))
                 }
             });
@@ -153,7 +154,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     pub fn used(
         &self,
         lead: Lead,
-        using: Using,
+        using: Using<'_>,
         this: Option<ValueKind>,
         at: &Spot,
         origin: Origin,
@@ -166,11 +167,11 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         // What its text says of a call is all that is known, and another one may be called.
         let origin = match using {
             Using::Reading => origin,
-            Using::Calling if row.declaration.rebound => Origin::Assumed,
-            Using::Calling => origin,
+            Using::Calling(_) if row.declaration.rebound => Origin::Assumed,
+            Using::Calling(_) => origin,
         };
         // What a field is stated to hold covers every value that it is given.
-        if using == Using::Reading && !holds_a_value(row.declaration.kind) {
+        if matches!(using, Using::Reading) && !holds_a_value(row.declaration.kind) {
             trail.by_name_of(&row);
         }
         let given = |to: &Arc<DeclarationRow>| {
@@ -180,19 +181,27 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         };
         match row.declaration.kind {
             Type | Interface | Trait | Enum => Ok(vec![match using {
-                Using::Calling => {
+                Using::Calling(arguments) => {
                     let way = given(&row);
-                    Value::new(ValueKind::Instance(DeclaredType::bare(row)), way)
+                    let of = DeclaredType {
+                        given: arguments.cloned(),
+                        ..DeclaredType::bare(row)
+                    };
+                    Value::new(ValueKind::Instance(of), way)
                 }
                 Using::Reading => Value::new(ValueKind::Itself(DeclaredType::bare(row)), trail),
             }]),
             Alias => {
-                let named = self.named_by(&row, None, at)?;
+                let arguments = match using {
+                    Using::Calling(arguments) => arguments.cloned(),
+                    Using::Reading => None,
+                };
+                let named = self.named_by(&row, arguments, at)?;
                 let way = given(&row);
                 Ok(named
                     .into_iter()
                     .map(|value| match using {
-                        Using::Calling => value,
+                        Using::Calling(_) => value,
                         Using::Reading => as_type(value),
                     })
                     .map(|value| value.behind(&way))
@@ -200,11 +209,18 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             }
             Variant => Ok(vec![self.of_variant(row, trail, at, origin)?]),
             Function | Method | Other => match using {
-                Using::Calling => {
+                Using::Calling(arguments) => {
                     if let Some(gap) = self.circle(&row, this.as_ref(), at) {
                         return Ok(vec![Value::unknown(gap).behind(&trail)]);
                     }
-                    let results = self.stated_by(&row, this, false, at)?;
+                    let setting = Setting {
+                        at: Spot::of_declaration(&row),
+                        inside: Some(row.id()),
+                        this: this.map(Arc::new),
+                        given: arguments.cloned(),
+                        own: false,
+                    };
+                    let results = self.stated_in(&row, &setting, at)?;
                     let way = given(&row);
                     Ok(results
                         .into_iter()
@@ -231,7 +247,8 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                     let value = value.behind(&trail);
                     match using {
                         Using::Reading => values.push(value),
-                        Using::Calling => values.extend(self.call(value, at, origin)?),
+                        // What is given to a value that is a function is not told by its type.
+                        Using::Calling(_) => values.extend(self.call(value, at, origin)?),
                     }
                 }
                 Ok(values)

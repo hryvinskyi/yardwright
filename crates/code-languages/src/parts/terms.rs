@@ -6,7 +6,7 @@
 use yw_code_model::facts::NamePath;
 use yw_code_model::gaps::GapReason;
 use yw_code_model::place::Span;
-use yw_code_model::terms::{Callee, MOST_TERM_NODES, Origin, Term, TermKind};
+use yw_code_model::terms::{Call, Callee, MOST_TERM_NODES, Origin, Term, TermKind};
 
 use super::limits::{is_name, shortened};
 
@@ -88,7 +88,7 @@ pub fn function(result: Term, at: Span, origin: Origin) -> Term {
 
 /// What a named function gives.
 pub fn result_of(path: NamePath, at: Span) -> Term {
-    stated(TermKind::ResultOf(Callee::Path(path)), at)
+    stated(TermKind::ResultOf(Call::of(Callee::Path(path))), at)
 }
 
 /// The type of whatever a name stands for when it is read and not called.
@@ -104,11 +104,37 @@ pub fn result_of_member(receiver: Term, name: &str, at: Span) -> Term {
     if !is_name(name) {
         return unknown(at);
     }
-    let kind = TermKind::ResultOf(Callee::Member {
+    let callee = Callee::Member {
         receiver: Box::new(receiver),
         name: name.to_owned(),
-    });
-    stated(kind, at)
+    };
+    stated(TermKind::ResultOf(Call::of(callee)), at)
+}
+
+/// The same call with the types that it writes itself for the parameters of what it calls. Nothing else
+/// than a call takes any.
+pub fn called_with(call: Term, arguments: Vec<Term>) -> Term {
+    let Term { kind, at, origin } = call;
+    let kind = match kind {
+        TermKind::ResultOf(Call { callee, .. }) => TermKind::ResultOf(Call { callee, arguments }),
+        other @ (TermKind::Unknown(_)
+        | TermKind::Null
+        | TermKind::Builtin(_)
+        | TermKind::Named { .. }
+        | TermKind::Parameter { .. }
+        | TermKind::This
+        | TermKind::Parent
+        | TermKind::Class(_)
+        | TermKind::Function { .. }
+        | TermKind::ValueOf(_)
+        | TermKind::Member { .. }
+        | TermKind::Element(_)
+        | TermKind::Awaited(_)
+        | TermKind::Union(_)
+        | TermKind::Without { .. }
+        | TermKind::Only { .. }) => other,
+    };
+    Term::new(kind, at, origin)
 }
 
 /// A type that a name states.
@@ -200,7 +226,10 @@ fn collapsed(term: Term) -> Term {
             | TermKind::Element(of)
             | TermKind::Awaited(of)
             | TermKind::Member { receiver: of, .. }
-            | TermKind::ResultOf(Callee::Member { receiver: of, .. }) => inner = of,
+            | TermKind::ResultOf(Call {
+                callee: Callee::Member { receiver: of, .. },
+                ..
+            }) => inner = of,
             TermKind::Unknown(reason) => return Term::unknown(*reason, inner.at),
             TermKind::Null
             | TermKind::Builtin(_)
@@ -209,7 +238,10 @@ fn collapsed(term: Term) -> Term {
             | TermKind::This
             | TermKind::Parent
             | TermKind::Function { .. }
-            | TermKind::ResultOf(Callee::Path(_))
+            | TermKind::ResultOf(Call {
+                callee: Callee::Path(_),
+                ..
+            })
             | TermKind::ValueOf(_)
             | TermKind::Union(_)
             | TermKind::Without { .. }
@@ -243,12 +275,16 @@ pub fn without_places(term: &Term) -> Term {
             path: path.clone(),
             arguments: all(arguments),
         },
-        TermKind::ResultOf(Callee::Member { receiver, name }) => {
-            TermKind::ResultOf(Callee::Member {
-                receiver: boxed(receiver),
-                name: name.clone(),
-            })
-        }
+        TermKind::ResultOf(Call { callee, arguments }) => TermKind::ResultOf(Call {
+            callee: match callee {
+                Callee::Path(path) => Callee::Path(path.clone()),
+                Callee::Member { receiver, name } => Callee::Member {
+                    receiver: boxed(receiver),
+                    name: name.clone(),
+                },
+            },
+            arguments: all(arguments),
+        }),
         TermKind::Member { receiver, name } => TermKind::Member {
             receiver: boxed(receiver),
             name: name.clone(),
@@ -270,7 +306,6 @@ pub fn without_places(term: &Term) -> Term {
         | TermKind::Parameter { .. }
         | TermKind::This
         | TermKind::Parent
-        | TermKind::ResultOf(Callee::Path(_))
         | TermKind::ValueOf(_) => term.kind.clone(),
     };
     Term {

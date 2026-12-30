@@ -18,7 +18,7 @@ use yw_code_model::reader::{
     ReferenceId, Resolution, SymbolId,
 };
 use yw_code_model::snapshot::Revision;
-use yw_code_model::terms::{Callee, Origin, Term, TermKind};
+use yw_code_model::terms::{Call, Callee, Origin, Term, TermKind};
 
 use crate::Engine;
 
@@ -122,14 +122,22 @@ pub fn named(path: NamePath) -> Term {
 }
 
 pub fn result_of(path: NamePath) -> Term {
-    declared(TermKind::ResultOf(Callee::Path(path)))
+    declared(TermKind::ResultOf(Call::of(Callee::Path(path))))
 }
 
 pub fn calling(receiver: Term, name: &str) -> Term {
-    declared(TermKind::ResultOf(Callee::Member {
+    declared(TermKind::ResultOf(Call::of(Callee::Member {
         receiver: Box::new(receiver),
         name: name.to_owned(),
-    }))
+    })))
+}
+
+/// The same call with the types that it writes itself.
+pub fn giving(call: Term, arguments: Vec<Term>) -> Term {
+    let TermKind::ResultOf(Call { callee, .. }) = call.kind else {
+        panic!("only a call gives types");
+    };
+    declared(TermKind::ResultOf(Call { callee, arguments }))
 }
 
 pub fn union(variants: Vec<Term>) -> Term {

@@ -24,6 +24,10 @@ pub trait InterfaceReader: Send + Sync {
     /// Whether a file of this name is one of its documents.
     fn reads(&self, file_name: &str) -> bool;
 
+    /// Its name with the version of its rules. What it makes of a text is the same for as long as this
+    /// is.
+    fn version(&self) -> &'static str;
+
     /// The operations that a document describes. What cannot be read of it is a gap.
     fn operations(&self, path: &RelativePath, text: &[u8]) -> InterfaceReport;
 }

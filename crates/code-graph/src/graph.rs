@@ -18,6 +18,7 @@ use yw_code_store::{CoveredAt, Reader, StoreError, SyncReport, ViewKey, ViewStat
 use crate::base::{commit_under, levels};
 use crate::cache::Cache;
 use crate::census::Census;
+use crate::documents::from_kept;
 use crate::error::{Error, Result};
 use crate::extractor::Adapters;
 use crate::git::Repo;
@@ -301,6 +302,11 @@ impl Graph {
         self.take_in_under(view, files)?;
         let _turn = self.programs.look_at(files);
         let store = self.cache.store()?;
+        let read = files.hear_documents(|key| {
+            let said = store.said_by_document(&self.shelf, key);
+            let said = said.map_err(|error| self.cache.failed(error))?;
+            Ok(said.as_deref().and_then(from_kept))
+        })?;
         let adapters = Adapters::of(&self.languages);
         let did = store.synchronise_own(
             &self.key(view),
@@ -310,6 +316,13 @@ impl Graph {
             &self.programs.allowed(),
         );
         let did = did.map_err(|error| self.cache.failed(error))?;
+        if !read.is_empty() {
+            match store.keep_said(&self.shelf, &read) {
+                // The next question reads them again.
+                Ok(()) | Err(StoreError::Busy) => {}
+                Err(error) => return Err(self.cache.failed(error)),
+            }
+        }
         self.take_documents(view, files)?;
         Ok(did)
     }

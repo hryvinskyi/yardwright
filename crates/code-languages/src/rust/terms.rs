@@ -6,8 +6,8 @@ use yw_code_model::terms::{Origin, Term, TermKind};
 
 use super::library::{holds_its_argument, is_map, name_in};
 pub(super) use crate::parts::terms::{
-    assumed, builtin, class, function, member, nameless, result_of, result_of_member, stated,
-    unknown, value_of, whole,
+    assumed, builtin, called_with, class, function, member, nameless, result_of, result_of_member,
+    stated, unknown, value_of, whole,
 };
 
 /// How something is written that stands between `[` and `]` behind a value.
@@ -168,8 +168,9 @@ pub(super) fn indexed(term: Term, index: Index, at: Span) -> Term {
 }
 
 /// What a method gives, by its name where the library is known to do the same for every type that
-/// can be meant.
-pub(super) fn called(receiver: Term, name: &str, at: Span) -> Term {
+/// can be meant. The arguments are the types that are written behind the name; what the library is known
+/// to do takes none.
+pub(super) fn called(receiver: Term, name: &str, arguments: Vec<Term>, at: Span) -> Term {
     let hand = at_hand(&receiver);
     let is_of_library = match hand {
         AtHand::Holder(_)
@@ -187,6 +188,6 @@ pub(super) fn called(receiver: Term, name: &str, at: Span) -> Term {
             assumed(receiver)
         }
         "unwrap" | "expect" if is_of_library => element(receiver, at),
-        _ => result_of_member(receiver, name, at),
+        _ => called_with(result_of_member(receiver, name, at), arguments),
     }
 }

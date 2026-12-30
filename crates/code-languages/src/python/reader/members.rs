@@ -4,7 +4,7 @@ use tree_sitter::Node;
 use yw_code_model::facts::{NameGround, NamePath, ReferenceRole, Target};
 use yw_code_model::gaps::GapReason;
 use yw_code_model::place::Span;
-use yw_code_model::terms::{Callee, Term, TermKind};
+use yw_code_model::terms::{Call, Callee, Term, TermKind};
 
 use super::super::terms;
 use super::super::written::parts;
@@ -180,7 +180,10 @@ impl<'t> Reader<'t, '_> {
                     .collect()
             }
             TermKind::Named { path, .. }
-            | TermKind::ResultOf(Callee::Path(path))
+            | TermKind::ResultOf(Call {
+                callee: Callee::Path(path),
+                ..
+            })
             | TermKind::ValueOf(path) => own_names(path),
             TermKind::Unknown(_)
             | TermKind::Null
@@ -189,7 +192,10 @@ impl<'t> Reader<'t, '_> {
             | TermKind::Parent
             | TermKind::Class(_)
             | TermKind::Function { .. }
-            | TermKind::ResultOf(Callee::Member { .. })
+            | TermKind::ResultOf(Call {
+                callee: Callee::Member { .. },
+                ..
+            })
             | TermKind::Member { .. }
             | TermKind::Element(_)
             | TermKind::Awaited(_)
@@ -239,7 +245,10 @@ impl<'t> Reader<'t, '_> {
         }
         let path: Option<&NamePath> = match &owner.kind {
             TermKind::Named { path, .. }
-            | TermKind::ResultOf(Callee::Path(path))
+            | TermKind::ResultOf(Call {
+                callee: Callee::Path(path),
+                ..
+            })
             | TermKind::ValueOf(path) => Some(path),
             TermKind::Unknown(_)
             | TermKind::Null
@@ -249,7 +258,10 @@ impl<'t> Reader<'t, '_> {
             | TermKind::Parent
             | TermKind::Class(_)
             | TermKind::Function { .. }
-            | TermKind::ResultOf(Callee::Member { .. })
+            | TermKind::ResultOf(Call {
+                callee: Callee::Member { .. },
+                ..
+            })
             | TermKind::Member { .. }
             | TermKind::Element(_)
             | TermKind::Awaited(_)

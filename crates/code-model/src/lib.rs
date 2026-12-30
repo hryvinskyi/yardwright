@@ -5,6 +5,7 @@
 //! - [`packages`] and [`interfaces`] hold what manifests and documents state.
 //! - [`snapshot`] says which code a graph is of. Two graphs of one identity answer alike.
 //! - [`reader`] is the port through which a graph is asked.
+//! - [`recent`] keeps in memory what was read of a graph that stands still.
 //! - [`evidence`], [`gaps`] and [`answer`] hold what is told: relations with what they rest on, and
 //!   what is not known.
 //! - [`publication`] holds what is sent when a snapshot is shared.
@@ -37,6 +38,9 @@ pub mod packages;
 pub mod place;
 pub mod publication;
 pub mod reader;
+pub mod recent;
+#[cfg(test)]
+mod recent_tests;
 pub mod snapshot;
 pub mod terms;
 mod text;

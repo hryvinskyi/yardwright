@@ -35,6 +35,10 @@ impl InterfaceReader for AsyncApiReader {
         is_called(file_name, "asyncapi")
     }
 
+    fn version(&self) -> &'static str {
+        "asyncapi-1"
+    }
+
     fn operations(&self, path: &RelativePath, text: &[u8]) -> InterfaceReport {
         report(path, text, read)
     }

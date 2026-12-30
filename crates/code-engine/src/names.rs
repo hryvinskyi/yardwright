@@ -207,7 +207,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         at: &Spot,
         wanted: Wanted,
     ) -> Result<Leads, EngineError> {
-        let Some(facts) = self.lookups.facts(&at.file)? else {
+        let Some(skeleton) = self.lookups.skeleton(&at.file)? else {
             return Ok(Leads::default());
         };
         let modules = match &candidate.module {
@@ -218,7 +218,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             ModuleRef::Package { .. } => Vec::new(),
         };
         let mut leads = Leads::default();
-        for declaration in &facts.declarations {
+        for declaration in &skeleton.declarations {
             if declaration.name != candidate.name
                 || declaration.container.is_some()
                 || !wanted.admits(declaration.kind)

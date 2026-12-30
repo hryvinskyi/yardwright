@@ -141,10 +141,17 @@ impl<'t> Reader<'t, '_> {
             Some((**result).clone())
         });
         let has_result = result.is_some();
+        // The parameters are those of whatever says the result.
+        let generics = if has_result {
+            let annotation = own.annotation.and_then(|own| own.named_child(0));
+            annotation.map_or_else(Vec::new, |own| self.generics(own))
+        } else {
+            self.generics(value)
+        };
         let declared = self.declare(New {
             named: Some(name),
             extent: Some(self.source.span(statement(node, around))),
-            generics: self.generics(value),
+            generics,
             result,
             space: own.space,
             visibility: seen(own),

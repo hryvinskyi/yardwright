@@ -1,7 +1,5 @@
 //! The questions about references, which stand in blocks.
 
-use std::cell::RefCell;
-use std::collections::HashMap;
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 
@@ -9,18 +7,25 @@ use rusqlite::{OptionalExtension, Params, params};
 use yw_code_model::facts::LocalId;
 use yw_code_model::names::RelativePath;
 use yw_code_model::reader::{Page, ReferenceId, ReferenceRow, SymbolId};
+use yw_code_model::recent::Recent;
 
 use super::{Known, Reader, statements};
 use crate::blocks::{Opened, place_of};
 use crate::codec::unreadable;
 use crate::numbers;
 
-/// How many blocks stay open: those of neighbouring questions, in about a megabyte.
-const MOST_OPEN: usize = 256;
+/// How many blocks stay open: those of neighbouring questions, in about two megabytes.
+const MOST_OPEN: usize = 512;
 
 /// The blocks that were opened, by their id.
-#[derive(Debug, Default)]
-pub(super) struct Blocks(RefCell<HashMap<i64, Arc<Opened>>>);
+#[derive(Debug)]
+pub(super) struct Blocks(Recent<i64, Arc<Opened>>);
+
+impl Default for Blocks {
+    fn default() -> Self {
+        Self(Recent::new(MOST_OPEN, |_| 1))
+    }
+}
 
 /// A page that is not full yet.
 struct Filling {
@@ -72,9 +77,10 @@ impl Reader {
 
     /// A block of the references of a file.
     fn block(&self, of: &Known, id: i64) -> rusqlite::Result<Arc<Opened>> {
-        if let Some(block) = self.blocks.0.borrow().get(&id) {
-            return Ok(Arc::clone(block));
-        }
+        self.blocks.0.or_read(id, || self.block_kept(of, id))
+    }
+
+    fn block_kept(&self, of: &Known, id: i64) -> rusqlite::Result<Arc<Opened>> {
         let place = of.block.and_then(|first| u32::try_from(id - first).ok());
         let missing = || unreadable("a block of references is not there");
         let place = place.ok_or_else(missing)?;
@@ -85,13 +91,7 @@ impl Reader {
             })
             .optional()?
             .ok_or_else(missing)?;
-        let block = Arc::new(block);
-        let mut open = self.blocks.0.borrow_mut();
-        if open.len() >= MOST_OPEN {
-            open.clear();
-        }
-        open.insert(id, Arc::clone(&block));
-        Ok(block)
+        Ok(Arc::new(block))
     }
 
     /// A reference that the file has.

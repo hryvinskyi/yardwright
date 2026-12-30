@@ -28,6 +28,10 @@ impl InterfaceReader for OpenApiReader {
         is_called(file_name, "openapi")
     }
 
+    fn version(&self) -> &'static str {
+        "openapi-1"
+    }
+
     fn operations(&self, path: &RelativePath, text: &[u8]) -> InterfaceReport {
         report(path, text, read)
     }

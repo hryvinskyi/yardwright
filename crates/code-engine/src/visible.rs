@@ -7,7 +7,7 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use yw_code_model::facts::{FileFacts, FileModule, Import, Local};
+use yw_code_model::facts::{FileFacts, FileModule, Import, Local, Skeleton};
 use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::interfaces::{InterfaceFact, Protocol, Side};
 use yw_code_model::names::{Directory, RelativePath};
@@ -264,9 +264,9 @@ impl Part {
         let mut parents = Parents::default();
         each_file(reader, |row| {
             if self.holds(&row.file.path)
-                && let Some(facts) = reader.facts(row.file.id)?
+                && let Some(skeleton) = reader.skeleton(row.file.id)?
             {
-                parents.add(&facts);
+                parents.add(&row.file.module, &skeleton.children);
             }
             Ok(())
         })?;
@@ -369,6 +369,14 @@ impl<R: GraphReader + ?Sized> GraphReader for Visible<'_, R> {
     fn facts(&self, file: FileId) -> Result<Option<Arc<FileFacts>>, ReadError> {
         if self.has(file)? {
             self.reader.facts(file)
+        } else {
+            Ok(None)
+        }
+    }
+
+    fn skeleton(&self, file: FileId) -> Result<Option<Arc<Skeleton>>, ReadError> {
+        if self.has(file)? {
+            self.reader.skeleton(file)
         } else {
             Ok(None)
         }

@@ -2,25 +2,28 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use yw_code_model::facts::{
-    Declaration, DeclarationKind, FileFacts, FileModule, Import, Local, ReferenceRole,
+    Declaration, DeclarationKind, FileFacts, FileModule, Import, Local, Skeleton,
 };
 use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::interfaces::InterfaceFact;
 use yw_code_model::names::RelativePath;
 use yw_code_model::packages::Package;
-use yw_code_model::place::{LineStarts, Site, Span};
+use yw_code_model::place::{Site, Span};
 use yw_code_model::reader::{
     Binding, Budget, DeclarationRow, FileId, FileRow, GapScope, GraphReader, ImportRow,
-    ModuleDigest, Moved, Observation, Page, Programs, ReferenceId, ReferenceRow, Resolution,
-    SourceFile, SymbolAddressDigest, SymbolId, Used,
+    ModuleDigest, Moved, Observation, Page, Programs, ReadError, ReferenceId, ReferenceRow,
+    Resolution, SourceFile, SymbolAddressDigest, SymbolId, Used,
 };
+use yw_code_model::recent::Recent;
 use yw_code_model::snapshot::Version;
 
 use crate::error::EngineError;
 use crate::inside::modules_around;
+use crate::memory::{Hiding, Memory, Namesakes};
 
 /// The most declarations of one name that are looked at. A name that has more is settled by none of
 /// them.
@@ -41,12 +44,15 @@ const REFERENCES_AT_ONCE: usize = 1000;
 /// Reads a graph for one question, writes down everything the question rests on, and ends it when
 /// its budget does.
 ///
-/// What was read is kept until the question ends, so that nothing is asked for twice.
+/// What was read is kept until the question ends, so that nothing is asked for twice. What other
+/// questions to the same graph read is taken from their memory, and is asked for and written down all
+/// the same.
 pub(crate) struct Lookups<'a, R: ?Sized> {
     reader: &'a R,
+    memory: Rc<Memory>,
     budget: &'a dyn Budget,
     used: RefCell<BTreeSet<Used>>,
-    lines: RefCell<BTreeMap<RelativePath, LineStarts>>,
+    lines: RefCell<BTreeMap<RelativePath, Arc<FileRow>>>,
     programs: Known<(), Arc<Programs>>,
     packages: Known<(), Arc<[Package]>>,
     /// The documents of which some operation is known.
@@ -54,6 +60,7 @@ pub(crate) struct Lookups<'a, R: ?Sized> {
     unread_documents: Known<(), Arc<UnreadDocuments>>,
     files_of: Known<ModuleDigest, Arc<[FileRow]>>,
     facts: Known<FileId, Option<Arc<FileFacts>>>,
+    skeletons: Known<FileId, Option<Arc<Skeleton>>>,
     imports: Known<FileId, Arc<[Import]>>,
     hidden: Known<FileId, Arc<Hiding>>,
     named: Known<String, Arc<Namesakes>>,
@@ -90,25 +97,6 @@ impl<K: Ord, V: Clone> Known<K, V> {
 /// it.
 pub(crate) type UnreadDocuments = BTreeMap<RelativePath, Vec<Gap>>;
 
-/// Why a file may declare more than is known of it.
-struct Hiding {
-    /// Something of the whole file that was not read.
-    of_file: Option<Gap>,
-    /// The macros outside every function, each with the modules inside the file that hold it.
-    macros: Vec<(Vec<String>, Site)>,
-    /// The first name outside every function that only the running program knows.
-    computed: Option<Gap>,
-}
-
-/// The declarations of a name that fit a question.
-#[derive(Debug, Default)]
-pub(crate) struct Namesakes {
-    /// The ones that fit, among those that were looked at.
-    pub rows: Vec<Arc<DeclarationRow>>,
-    /// Whether there are more of the name than were looked at.
-    pub cut: bool,
-}
-
 /// Ends a question whose budget has ended. Work that asks a graph for nothing calls this itself.
 pub(crate) fn go_on(budget: &dyn Budget) -> Result<(), EngineError> {
     budget
@@ -117,9 +105,11 @@ pub(crate) fn go_on(budget: &dyn Budget) -> Result<(), EngineError> {
 }
 
 impl<'a, R: GraphReader + ?Sized> Lookups<'a, R> {
-    pub const fn new(reader: &'a R, budget: &'a dyn Budget) -> Self {
+    /// Asks a graph of which the memory holds nothing but its own answers.
+    pub const fn new(reader: &'a R, budget: &'a dyn Budget, memory: Rc<Memory>) -> Self {
         Self {
             reader,
+            memory,
             budget,
             used: RefCell::new(BTreeSet::new()),
             lines: RefCell::new(BTreeMap::new()),
@@ -129,6 +119,7 @@ impl<'a, R: GraphReader + ?Sized> Lookups<'a, R> {
             unread_documents: Known::new(),
             files_of: Known::new(),
             facts: Known::new(),
+            skeletons: Known::new(),
             imports: Known::new(),
             hidden: Known::new(),
             named: Known::new(),
@@ -145,6 +136,19 @@ impl<'a, R: GraphReader + ?Sized> Lookups<'a, R> {
         go_on(self.budget)?;
         self.used.borrow_mut().extend(used);
         Ok(self.reader)
+    }
+
+    /// What the graph says of a key, out of the memory when it is there. That the question rests on it
+    /// is written down first, so that it is no matter who read it.
+    fn remembered<K: Ord, V: Clone>(
+        &self,
+        used: impl IntoIterator<Item = Used>,
+        memory: &Recent<K, V>,
+        key: K,
+        read: impl FnOnce(&'a R) -> Result<V, ReadError>,
+    ) -> Result<V, EngineError> {
+        let reader = self.ask(used)?;
+        Ok(memory.or_read(key, || read(reader))?)
     }
 
     /// Writes down the file that a row came from: its facts, and the module, since the files above
@@ -198,8 +202,12 @@ impl<'a, R: GraphReader + ?Sized> Lookups<'a, R> {
             .or_else((), || Ok(self.ask([Used::Packages])?.packages()?))
     }
 
-    pub fn file(&self, path: &RelativePath) -> Result<Option<FileRow>, EngineError> {
-        let row = self.ask([Used::File(path.clone())])?.file(path)?;
+    pub fn file(&self, path: &RelativePath) -> Result<Option<Arc<FileRow>>, EngineError> {
+        let used = Used::File(path.clone());
+        let files = &self.memory.files;
+        let row = self.remembered([used], files, path.clone(), |reader| {
+            Ok(reader.file(path)?.map(Arc::new))
+        })?;
         if let Some(row) = &row {
             self.saw(&row.file);
         }
@@ -212,10 +220,10 @@ impl<'a, R: GraphReader + ?Sized> Lookups<'a, R> {
             let Some(row) = self.file(path)? else {
                 return Ok(None);
             };
-            self.lines.borrow_mut().insert(path.clone(), row.lines);
+            self.lines.borrow_mut().insert(path.clone(), row);
         }
         let lines = self.lines.borrow();
-        let place = lines.get(path).and_then(|lines| lines.place(span.start));
+        let place = lines.get(path).and_then(|row| row.lines.place(span.start));
         Ok(place.map(|place| Site { span, place }))
     }
 
@@ -226,18 +234,32 @@ impl<'a, R: GraphReader + ?Sized> Lookups<'a, R> {
         })
     }
 
+    /// What stands where in a file.
+    pub fn skeleton(&self, file: &SourceFile) -> Result<Option<Arc<Skeleton>>, EngineError> {
+        self.skeletons.or_else(file.id, || {
+            let used = Used::File(file.path.clone());
+            let skeletons = &self.memory.skeletons;
+            self.remembered([used], skeletons, file.id, |reader| {
+                reader.skeleton(file.id)
+            })
+        })
+    }
+
     pub fn files_of(&self, module: &FileModule) -> Result<Arc<[FileRow]>, EngineError> {
         let digest = ModuleDigest::of(module);
         self.files_of.or_else(digest, || {
-            let files = self.ask([Used::Module(digest)])?.files_of(module)?;
-            Ok(files.into())
+            let used = Used::Module(digest);
+            self.remembered([used], &self.memory.files_of, digest, |reader| {
+                Ok(reader.files_of(module)?.into())
+            })
         })
     }
 
     pub fn imports(&self, file: &SourceFile) -> Result<Arc<[Import]>, EngineError> {
         self.imports.or_else(file.id, || {
             let used = Used::File(file.path.clone());
-            Ok(self.ask([used])?.imports(file.id)?)
+            let imports = &self.memory.imports;
+            self.remembered([used], imports, file.id, |reader| reader.imports(file.id))
         })
     }
 
@@ -247,12 +269,15 @@ impl<'a, R: GraphReader + ?Sized> Lookups<'a, R> {
         fits: impl Fn(&DeclarationRow) -> bool,
     ) -> Result<Namesakes, EngineError> {
         let all = self.named.or_else(name.to_owned(), || {
-            let reader = self.ask([Used::Name(name.to_owned())])?;
-            let page = reader.declarations_named(name, MOST_NAMESAKES)?;
-            Ok(Arc::new(Namesakes {
-                rows: page.rows.into_iter().map(Arc::new).collect(),
-                cut: page.more,
-            }))
+            let used = Used::Name(name.to_owned());
+            let named = &self.memory.named;
+            self.remembered([used], named, name.to_owned(), |reader| {
+                let page = reader.declarations_named(name, MOST_NAMESAKES)?;
+                Ok(Arc::new(Namesakes {
+                    rows: page.rows.into_iter().map(Arc::new).collect(),
+                    cut: page.more,
+                }))
+            })
         })?;
         Ok(Namesakes {
             rows: self.saw_all(&all.rows, fits),
@@ -354,11 +379,14 @@ impl<'a, R: GraphReader + ?Sized> Lookups<'a, R> {
 
     pub fn declaration(&self, id: SymbolId) -> Result<Option<Arc<DeclarationRow>>, EngineError> {
         self.declarations.or_else(id, || {
-            let row = self.ask([])?.declaration(id)?;
-            Ok(row.map(|row| {
+            let declarations = &self.memory.declarations;
+            let row = self.remembered([], declarations, id, |reader| {
+                Ok(reader.declaration(id)?.map(Arc::new))
+            })?;
+            if let Some(row) = &row {
                 self.saw(&row.file);
-                Arc::new(row)
-            }))
+            }
+            Ok(row)
         })
     }
 
@@ -373,7 +401,10 @@ impl<'a, R: GraphReader + ?Sized> Lookups<'a, R> {
                 Used::Members(address),
                 Used::File(container.file.path.clone()),
             ];
-            Ok(shared(self.ask(used)?.members(container.id())?))
+            let members = &self.memory.members;
+            self.remembered(used, members, container.id(), |reader| {
+                Ok(shared(reader.members(container.id())?))
+            })
         })?;
         Ok(self.saw_all(&rows, |row| fits(&row.declaration)))
     }
@@ -385,16 +416,22 @@ impl<'a, R: GraphReader + ?Sized> Lookups<'a, R> {
         fits: impl Fn(&Declaration) -> bool,
     ) -> Result<Vec<Arc<DeclarationRow>>, EngineError> {
         let rows = self.implementations.or_else(name.to_owned(), || {
-            let reader = self.ask([Used::Name(name.to_owned())])?;
-            Ok(shared(reader.implementations_of(name)?))
+            let used = Used::Name(name.to_owned());
+            let implementations = &self.memory.implementations;
+            self.remembered([used], implementations, name.to_owned(), |reader| {
+                Ok(shared(reader.implementations_of(name)?))
+            })
         })?;
         Ok(self.saw_all(&rows, |row| fits(&row.declaration)))
     }
 
     pub fn subtypes(&self, name: &str) -> Result<Vec<Arc<DeclarationRow>>, EngineError> {
         let rows = self.subtypes.or_else(name.to_owned(), || {
-            let reader = self.ask([Used::Subtypes(name.to_owned())])?;
-            Ok(shared(reader.subtypes_of(name)?))
+            let used = Used::Subtypes(name.to_owned());
+            let subtypes = &self.memory.subtypes;
+            self.remembered([used], subtypes, name.to_owned(), |reader| {
+                Ok(shared(reader.subtypes_of(name)?))
+            })
         })?;
         Ok(self.saw_all(&rows, |_| true))
     }
@@ -402,11 +439,15 @@ impl<'a, R: GraphReader + ?Sized> Lookups<'a, R> {
     /// The imports that may give a declaration of this name another one.
     pub fn aliases(&self, name: &str) -> Result<Arc<[ImportRow]>, EngineError> {
         self.aliases.or_else(name.to_owned(), || {
-            let rows = self.ask([Used::Name(name.to_owned())])?.aliases_of(name)?;
-            for row in &rows {
+            let used = Used::Name(name.to_owned());
+            let aliases = &self.memory.aliases;
+            let rows = self.remembered([used], aliases, name.to_owned(), |reader| {
+                Ok(reader.aliases_of(name)?.into())
+            })?;
+            for row in rows.iter() {
                 self.saw(&row.file);
             }
-            Ok(rows.into())
+            Ok(rows)
         })
     }
 
@@ -518,35 +559,12 @@ impl<'a, R: GraphReader + ?Sized> Lookups<'a, R> {
     }
 
     fn hiding_of(&self, file: &SourceFile) -> Result<Arc<Hiding>, EngineError> {
-        let scope = GapScope::File(file.path.clone());
         let used = Used::File(file.path.clone());
-        let gaps = self.ask([used])?.gaps(scope, MOST_GAPS)?;
-        // One of these may stand behind the gaps that were looked at.
-        let cut = (gaps.len() >= MOST_GAPS).then(|| Gap {
-            path: Some(file.path.clone()),
-            ..Gap::new(GapReason::TooManyFacts)
-        });
-        let mut macros = Vec::new();
-        let mut computed = None;
-        if let Some(facts) = self.facts(file)? {
-            let is_computed = |gap: &&Gap| {
-                gap.reason == GapReason::DynamicName
-                    && !gap.site.is_some_and(|site| is_in_function(&facts, site))
-            };
-            computed = gaps.iter().find(is_computed).cloned();
-            let expanded = facts.references.iter();
-            for one in expanded.filter(|one| one.role == ReferenceRole::Macro) {
-                let holder = one.source.and_then(|id| facts.declaration(id));
-                if holder.is_none_or(|holder| holder.kind == DeclarationKind::Module) {
-                    macros.push((modules_around(&facts, one.site.span), one.site));
-                }
-            }
-        }
-        Ok(Arc::new(Hiding {
-            of_file: gaps.into_iter().find(|gap| hides(&gap.reason)).or(cut),
-            macros,
-            computed,
-        }))
+        let skeleton = self.skeleton(file)?;
+        self.remembered([used], &self.memory.hidden, file.id, |reader| {
+            let gaps = reader.gaps(GapScope::File(file.path.clone()), MOST_GAPS)?;
+            Ok(Arc::new(hiding(file, gaps, skeleton.as_deref())))
+        })
     }
 
     /// The first name outside every function of a file that only the running program knows.
@@ -558,12 +576,11 @@ impl<'a, R: GraphReader + ?Sized> Lookups<'a, R> {
     /// A macro that stands directly in a type or in a block, and may give it members that nobody
     /// sees.
     pub fn macro_in(&self, holder: &DeclarationRow) -> Result<Option<Gap>, EngineError> {
-        let Some(facts) = self.facts(&holder.file)? else {
+        let Some(skeleton) = self.skeleton(&holder.file)? else {
             return Ok(None);
         };
         let own = Some(holder.declaration.id);
-        let mut references = facts.references.iter();
-        let expanded = references.find(|one| one.role == ReferenceRole::Macro && one.source == own);
+        let expanded = skeleton.macros.iter().find(|one| one.source == own);
         Ok(expanded.map(|one| macro_at(&holder.file, one.site)))
     }
 
@@ -617,14 +634,39 @@ fn macro_at(file: &SourceFile, site: Site) -> Gap {
     }
 }
 
+/// Why a file with these gaps may declare more than is known of it.
+fn hiding(file: &SourceFile, gaps: Vec<Gap>, skeleton: Option<&Skeleton>) -> Hiding {
+    // One of these may stand behind the gaps that were looked at.
+    let cut = (gaps.len() >= MOST_GAPS).then(|| Gap {
+        path: Some(file.path.clone()),
+        ..Gap::new(GapReason::TooManyFacts)
+    });
+    let mut macros = Vec::new();
+    let mut computed = None;
+    if let Some(skeleton) = skeleton {
+        let is_computed = |gap: &&Gap| {
+            gap.reason == GapReason::DynamicName
+                && !gap.site.is_some_and(|site| is_in_function(skeleton, site))
+        };
+        computed = gaps.iter().find(is_computed).cloned();
+        for one in &skeleton.macros {
+            let holder = one.source.and_then(|id| skeleton.declaration(id));
+            if holder.is_none_or(|holder| holder.kind == DeclarationKind::Module) {
+                macros.push((modules_around(skeleton, one.site.span), one.site));
+            }
+        }
+    }
+    Hiding {
+        of_file: gaps.into_iter().find(|gap| hides(&gap.reason)).or(cut),
+        macros,
+        computed,
+    }
+}
+
 /// Whether a place runs only when a function of the file is called.
-fn is_in_function(facts: &FileFacts, site: Site) -> bool {
-    facts.declarations.iter().any(|declaration| {
-        matches!(
-            declaration.kind,
-            DeclarationKind::Function | DeclarationKind::Method
-        ) && declaration.extent.holds(site.span)
-    })
+fn is_in_function(skeleton: &Skeleton, site: Site) -> bool {
+    let mut declarations = skeleton.declarations.iter();
+    declarations.any(|one| one.kind.is_function() && one.extent.holds(site.span))
 }
 
 /// Whether a file with such a gap may declare more than is known of it.

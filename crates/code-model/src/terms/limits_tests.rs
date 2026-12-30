@@ -1,4 +1,4 @@
-use super::{Callee, DEEPEST_TERM, MOST_TERM_NODES, Origin, Term, TermKind};
+use super::{Call, Callee, DEEPEST_TERM, MOST_TERM_NODES, Origin, Term, TermKind};
 use crate::gaps::GapReason;
 
 fn declared(kind: TermKind) -> Term {
@@ -6,17 +6,21 @@ fn declared(kind: TermKind) -> Term {
 }
 
 fn called(receiver: Term, name: &str) -> Term {
-    declared(TermKind::ResultOf(Callee::Member {
+    declared(TermKind::ResultOf(Call::of(Callee::Member {
         receiver: Box::new(receiver),
         name: name.to_owned(),
-    }))
+    })))
 }
 
 /// The names of a chain of calls, the last call first, and what the first one is called on.
 fn chain(term: &Term) -> (Vec<&str>, &TermKind) {
     let mut names = Vec::new();
     let mut kind = &term.kind;
-    while let TermKind::ResultOf(Callee::Member { receiver, name }) = kind {
+    while let TermKind::ResultOf(Call {
+        callee: Callee::Member { receiver, name },
+        ..
+    }) = kind
+    {
         names.push(name.as_str());
         kind = &receiver.kind;
     }

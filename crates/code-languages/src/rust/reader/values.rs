@@ -191,7 +191,7 @@ impl<'t> Reader<'t, '_> {
             },
             "generic_function" => {
                 if let Some(Gives::Method(..)) = left.gave("function") {
-                    return left.parts.swap_remove(0).gives;
+                    return method_with_arguments(left);
                 }
                 match path_with_arguments(&mut left, "function") {
                     Some(path) if is_kept(above, left.field) => return Gives::Path(path),
@@ -362,7 +362,7 @@ impl<'t> Reader<'t, '_> {
         };
         let is_function = left.field == Some("function");
         if is_function && above.is_some() {
-            return Gives::Method(receiver, name);
+            return Gives::Method(receiver, name, Vec::new());
         }
         let position = name.name.parse::<usize>().ok();
         if terms::tuple_parts(&receiver).is_none() {
@@ -387,9 +387,9 @@ impl<'t> Reader<'t, '_> {
         }
         match called {
             Some(Gives::Path(path)) => self.value_named(&path, Use::Call(first), at),
-            Some(Gives::Method(receiver, name)) => {
+            Some(Gives::Method(receiver, name, arguments)) => {
                 self.refer_to_member(ReferenceRole::Call, name, receiver.clone());
-                terms::called(receiver, name.name, at)
+                terms::called(receiver, name.name, arguments, at)
             }
             Some(Gives::Term(Term {
                 kind: TermKind::Function { result },
@@ -625,3 +625,20 @@ const INTEGERS: &[&str] = &[
 ];
 
 const FLOATS: &[&str] = &["f32", "f64"];
+
+/// A method with the types behind its name.
+fn method_with_arguments<'t>(left: Open<'t, Gives<'t>>) -> Gives<'t> {
+    let mut method = Gives::Nothing;
+    let mut arguments = Vec::new();
+    for part in left.parts {
+        match part.gives {
+            Gives::Terms(terms) => arguments = terms,
+            own @ Gives::Method(..) => method = own,
+            Gives::Nothing | Gives::Never | Gives::Term(_) | Gives::Path(_) | Gives::Bounds(_) => {}
+        }
+    }
+    if let Gives::Method(_, _, given) = &mut method {
+        *given = arguments;
+    }
+    method
+}

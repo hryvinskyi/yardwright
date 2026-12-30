@@ -6,7 +6,7 @@ use std::mem::take;
 
 use tree_sitter::Node;
 use yw_code_model::facts::{DeclarationKind, LocalId, NameGround};
-use yw_code_model::terms::{Callee, TermKind};
+use yw_code_model::terms::{Call, Callee, TermKind};
 
 use super::Reader;
 use super::functions::Receiver;
@@ -191,7 +191,10 @@ impl<'t> Reader<'t, '_> {
         }
         let (TermKind::Named { path, .. }
         | TermKind::ValueOf(path)
-        | TermKind::ResultOf(Callee::Path(path))) = &of.kind
+        | TermKind::ResultOf(Call {
+            callee: Callee::Path(path),
+            ..
+        })) = &of.kind
         else {
             return None;
         };

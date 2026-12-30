@@ -1,5 +1,7 @@
 //! The questions, and the forms of their answers.
 
+use std::rc::Rc;
+
 use yw_code_model::answer::{Answer, Exploration, TypeAnswer};
 use yw_code_model::digest::Digest;
 use yw_code_model::evidence::{Confidence, Evidence, Relation};
@@ -12,6 +14,7 @@ use yw_code_model::reader::{
 
 use crate::error::EngineError;
 use crate::evaluation::Evaluation;
+use crate::memory::Memory;
 use crate::scope::Scope;
 
 /// Answers questions to one snapshot of a graph.
@@ -20,6 +23,9 @@ pub struct Engine<'a, R: GraphReader + ?Sized> {
     budget: &'a dyn Budget,
     scope: Digest,
     is_restricted: bool,
+    /// What its questions read. The snapshot stands still, so that it is true for as long as the
+    /// engine is there.
+    memory: Rc<Memory>,
 }
 
 /// A definition that may run in place of another one.
@@ -90,18 +96,19 @@ pub struct Hidden {
 
 impl<'a, R: GraphReader + ?Sized> Engine<'a, R> {
     /// Answers over a snapshot for as long as the budget allows.
-    pub const fn new(reader: &'a R, budget: &'a dyn Budget) -> Self {
+    pub fn new(reader: &'a R, budget: &'a dyn Budget) -> Self {
         Self {
             reader,
             budget,
             scope: Digest::from_bytes([0; 32]),
             is_restricted: false,
+            memory: Rc::default(),
         }
     }
 
     /// Says by a digest what the one who asks may see. An answer goes on only for the same one.
     #[must_use]
-    pub const fn seen_by(self, scope: Digest) -> Self {
+    pub fn seen_by(self, scope: Digest) -> Self {
         Self { scope, ..self }
     }
 
@@ -258,7 +265,7 @@ impl<'a, R: GraphReader + ?Sized> Engine<'a, R> {
     }
 
     /// A question that knows nothing yet.
-    pub(crate) const fn question(&self) -> Evaluation<'a, R> {
-        Evaluation::new(self.reader, self.budget)
+    pub(crate) fn question(&self) -> Evaluation<'a, R> {
+        Evaluation::new(self.reader, self.budget, Rc::clone(&self.memory))
     }
 }

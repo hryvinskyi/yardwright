@@ -33,10 +33,6 @@ use reader::{File, Reader};
 
 pub(crate) use modules::{is_source, module_of};
 
-/// The version of what is read out of a tree. It changes with every rule that gives a text other
-/// facts.
-const RULES: u32 = 1;
-
 /// Reads one of the two languages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ScriptAdapter {
@@ -46,6 +42,15 @@ pub(crate) enum ScriptAdapter {
 }
 
 impl ScriptAdapter {
+    /// The version of what is read out of a tree. It changes with every rule that gives a text of the
+    /// language other facts.
+    const fn rules(self) -> u32 {
+        match self {
+            Self::TypeScript => 2,
+            Self::JavaScript => 1,
+        }
+    }
+
     /// The version of the crate that brings the grammar. The numbers of its kinds and states tell of
     /// a change that this text would miss.
     const fn crate_of_grammar(self) -> &'static str {
@@ -100,7 +105,7 @@ impl LanguageAdapter for ScriptAdapter {
         });
         let sizes: String = sizes.collect();
         let name = self.crate_of_grammar();
-        GrammarVersion(format!("{name}, {sizes}rules {RULES}"))
+        GrammarVersion(format!("{name}, {sizes}rules {}", self.rules()))
     }
 
     fn reads(&self, path: &RelativePath) -> bool {

@@ -7,7 +7,7 @@ use super::index::{Index, position, under};
 use crate::adapter::AdapterProgram;
 use crate::digest::{Digest, EncodeError};
 use crate::facts::{
-    Condition, Declaration, FileFacts, FileModule, Import, Local, LocalId, ModuleRef,
+    Condition, Declaration, FileFacts, FileModule, Import, Local, LocalId, ModuleRef, Skeleton,
 };
 use crate::gaps::{Gap, GapReason};
 use crate::interfaces::InterfaceFact;
@@ -380,6 +380,11 @@ impl GraphReader for MemoryGraph {
 
     fn facts(&self, file: FileId) -> Result<Option<Arc<FileFacts>>, ReadError> {
         Ok(self.by_id(file).map(|file| Arc::clone(&file.facts)))
+    }
+
+    fn skeleton(&self, file: FileId) -> Result<Option<Arc<Skeleton>>, ReadError> {
+        let file = self.by_id(file);
+        Ok(file.map(|file| Arc::new(Skeleton::of(&file.facts))))
     }
 
     fn files(&self, after: Option<&RelativePath>, most: usize) -> Result<Page<FileRow>, ReadError> {

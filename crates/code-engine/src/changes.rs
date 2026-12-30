@@ -133,11 +133,11 @@ impl Comparison {
         let sources = |row: Option<&FileRow>| row.map(|row| Arc::clone(&row.file));
         let old: Vec<_> = files
             .iter()
-            .filter_map(|(old, _)| sources(old.as_ref()))
+            .filter_map(|(old, _)| sources(old.as_deref()))
             .collect();
         let new: Vec<_> = files
             .iter()
-            .filter_map(|(_, new)| sources(new.as_ref()))
+            .filter_map(|(_, new)| sources(new.as_deref()))
             .collect();
         let paths = files.iter().filter_map(|(old, new)| {
             let (old, new) = (old.as_ref()?, new.as_ref()?);
@@ -240,7 +240,7 @@ fn row_of<R: GraphReader + ?Sized>(
     state: &Evaluation<'_, R>,
     path: Option<&RelativePath>,
     gaps: &mut Vec<Gap>,
-) -> Result<Option<FileRow>, EngineError> {
+) -> Result<Option<Arc<FileRow>>, EngineError> {
     let Some(path) = path else {
         return Ok(None);
     };
@@ -372,11 +372,11 @@ fn outside_definitions<R: GraphReader + ?Sized>(
         return Ok(Vec::new());
     };
     let facts = (
-        facts_of(before, old.as_ref())?,
-        facts_of(after, new.as_ref())?,
+        facts_of(before, old.as_deref())?,
+        facts_of(after, new.as_deref())?,
     );
-    let one = facts.0.as_deref().zip(old.as_ref());
-    let other = facts.1.as_deref().zip(new.as_ref());
+    let one = facts.0.as_deref().zip(old.as_deref());
+    let other = facts.1.as_deref().zip(new.as_deref());
     let mut changes = Vec::new();
     let is_offered_otherwise = match (one, other) {
         (Some(one), Some(other)) => {

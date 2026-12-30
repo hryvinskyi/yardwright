@@ -1,6 +1,7 @@
 //! What an expression gives.
 
 use tree_sitter::Node;
+use yw_code_model::facts::NamePath;
 use yw_code_model::place::Span;
 use yw_code_model::terms::{Term, TermKind};
 
@@ -35,6 +36,9 @@ pub(in crate::typescript) struct Value<'t> {
     pub(super) kind_of: Option<&'t str>,
     /// What calling it gives; none when the text does not tell what runs.
     pub(super) called: Option<Term>,
+    /// Whether that is what using this very name or member gives, so that the types which a call writes
+    /// stand for the parameters of what it leads to.
+    pub(super) takes_types: bool,
     /// The index that it is taken by, when only a run tells what that is.
     pub(super) asked: Option<Span>,
     /// A name that nothing in the file declares.
@@ -65,6 +69,7 @@ impl<'t> Value<'t> {
             tag: None,
             kind_of: None,
             called: None,
+            takes_types: false,
             asked: None,
             foreign: None,
             bare: None,
@@ -77,6 +82,26 @@ impl<'t> Value<'t> {
 
     pub(super) fn unknown(at: Span) -> Self {
         Self::of(terms::unknown(at), at)
+    }
+
+    /// Says what calling it gives by its type, when a name is what it is called by.
+    pub(super) fn is_called_by(&mut self, name: &NamePath) {
+        let called = terms::called(&self.term, self.at);
+        self.takes_types = terms::is_result_of(&called, name);
+        self.called = Some(called);
+    }
+
+    /// The same value with the types that are written behind it.
+    pub(super) fn given(self, arguments: Vec<Term>) -> Self {
+        if !self.takes_types || arguments.is_empty() {
+            return self;
+        }
+        let called = self.called.map(|own| terms::called_with(own, arguments));
+        Self {
+            called,
+            takes_types: false,
+            ..self
+        }
     }
 
     /// What is known of a value that a check or a cast stands between and its variable.
@@ -133,10 +158,14 @@ impl<'t> Reader<'t, '_> {
                     None => own,
                 }
             }
-            "sequence_expression" | "satisfies_expression" | "instantiation_expression" => Value {
+            "sequence_expression" | "satisfies_expression" => Value {
                 at,
                 ..self.last_value(left)
             },
+            "instantiation_expression" => {
+                let own = self.last_value(left).given(self.type_arguments(node));
+                Value { at, ..own }
+            }
             "as_expression" | "type_assertion" => {
                 let own = self.last_value(left);
                 let types = named_children(node);

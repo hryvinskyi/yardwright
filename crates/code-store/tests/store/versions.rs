@@ -5,7 +5,7 @@ use std::io::Write;
 use flate2::Compression;
 use flate2::write::DeflateEncoder;
 use rusqlite::{Connection, params};
-use yw_code_model::facts::FactsVersion;
+use yw_code_model::facts::{FactsVersion, Skeleton};
 use yw_code_model::reader::GraphReader;
 use yw_code_store::{Purpose, Reanalysis, Reason, Store, StoreError};
 
@@ -201,6 +201,11 @@ fn tables_of_an_older_layout_are_brought_up_to_date_and_nothing_is_parsed_for_it
     assert_eq!(places(&reader, "carry"), ["src/b.rs#carry"]);
     let found = reader.search(&["draw".to_owned()], 5).unwrap();
     assert_eq!(found[0].0.file.path, path("src/c.py"));
+    for (path, facts) in checkout.facts() {
+        let file = reader.file(&path).unwrap().unwrap().file.id;
+        let skeleton = reader.skeleton(file).unwrap().unwrap();
+        assert_eq!(*skeleton, Skeleton::of(&facts), "{path}");
+    }
 }
 
 #[test]

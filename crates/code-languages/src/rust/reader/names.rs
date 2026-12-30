@@ -261,8 +261,10 @@ impl<'t, 'r> Reader<'t, 'r> {
                 return terms::unknown(at);
             }
         }
+        // Behind the last name stand the types for the parameters of what is used itself.
+        let given = path.arguments.last().cloned().unwrap_or_default();
         if let Some(owner) = self.qualifier(path) {
-            return self.member_used(owner, last, used, at);
+            return self.member_used(owner, last, used, given, at);
         }
         let leads = self.leads(&path.path, Space::Value);
         if let Some((owner, name)) = self.lookup.member(&leads) {
@@ -271,7 +273,9 @@ impl<'t, 'r> Reader<'t, 'r> {
             self.refer_to_member(role, last, receiver.clone());
             return match used {
                 Use::Read => terms::member(receiver, name, at),
-                Use::Call(_) => terms::result_of_member(receiver, name, at),
+                Use::Call(_) => {
+                    terms::called_with(terms::result_of_member(receiver, name, at), given)
+                }
             };
         }
         let own = self.lead(&path.path, &leads, last);
@@ -288,7 +292,7 @@ impl<'t, 'r> Reader<'t, 'r> {
                 terms::stated(of_path(ambient(of), arguments), at)
             }
             (Some("None"), Use::Read) => terms::stated(of_path(ambient("Option"), Vec::new()), at),
-            (_, used) => self.item_used(own, &leads, &used, at),
+            (_, used) => self.item_used(own, &leads, &used, given, at),
         }
     }
 
@@ -308,7 +312,14 @@ impl<'t, 'r> Reader<'t, 'r> {
         }
     }
 
-    fn member_used(&mut self, owner: Term, last: Segment<'t>, used: Use, at: Span) -> Term {
+    fn member_used(
+        &mut self,
+        owner: Term,
+        last: Segment<'t>,
+        used: Use,
+        given: Vec<Term>,
+        at: Span,
+    ) -> Term {
         let is_pointer = terms::name_of(&owner)
             .and_then(name_in)
             .is_some_and(is_pointer);
@@ -324,29 +335,40 @@ impl<'t, 'r> Reader<'t, 'r> {
                     Some(first) if is_pointer && matches!(last.name, "new" | "clone") => {
                         terms::assumed(first)
                     }
-                    Some(_) | None => terms::result_of_member(receiver, last.name, at),
+                    Some(_) | None => {
+                        let result = terms::result_of_member(receiver, last.name, at);
+                        terms::called_with(result, given)
+                    }
                 }
             }
         }
     }
 
     /// The type of an item that is read or called.
-    fn item_used(&mut self, own: NamePath, leads: &Leads<'t>, used: &Use, at: Span) -> Term {
+    fn item_used(
+        &mut self,
+        own: NamePath,
+        leads: &Leads<'t>,
+        used: &Use,
+        given: Vec<Term>,
+        at: Span,
+    ) -> Term {
         let is_called = matches!(used, Use::Call(_));
         match self.kind_of(leads) {
             Some(ItemKind::Struct(Shape::Tuple)) if !is_called => {
-                let built = terms::stated(of_path(own, Vec::new()), at);
+                let built = terms::stated(of_path(own, given), at);
                 terms::function(built, at, Origin::Declared)
             }
-            Some(ItemKind::Struct(_)) => terms::stated(of_path(own, Vec::new()), at),
+            Some(ItemKind::Struct(_)) => terms::stated(of_path(own, given), at),
             Some(ItemKind::Function) if !is_called => {
-                terms::function(terms::result_of(own, at), at, Origin::Declared)
+                let result = terms::called_with(terms::result_of(own, at), given);
+                terms::function(result, at, Origin::Declared)
             }
             Some(ItemKind::Constant(_)) if !is_called => match leads.item() {
                 Some(item) => self.constant(item),
                 None => terms::unknown(at),
             },
-            _ if is_called => terms::result_of(own, at),
+            _ if is_called => terms::called_with(terms::result_of(own, at), given),
             // Another file says what it is.
             None if !own.candidates.is_empty() => terms::value_of(own, at),
             _ => Term::unknown(GapReason::UnresolvedName, Some(at)),

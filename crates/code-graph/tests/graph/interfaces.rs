@@ -1,10 +1,17 @@
 //! The operations that the documents of checkouts describe, and the code that they lead to.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use yw_code_engine::{Engine, Federation, Limits, Question};
-use yw_code_graph::{Limits as AskedLimits, View};
+use yw_code_graph::{Graph, Limits as AskedLimits, View};
+use yw_code_languages::{Described, InterfaceReader, InterfaceReport, Languages};
+use yw_code_model::digest::Digest;
 use yw_code_model::evidence::{Confidence, Evidence, InterfaceDocument};
 use yw_code_model::gaps::StopReason;
-use yw_code_model::names::RepositoryId;
+use yw_code_model::interfaces::{InterfaceFact, Protocol, Side};
+use yw_code_model::names::{RelativePath, RepositoryId};
+use yw_code_model::place::{Place, Site, Span};
 use yw_code_model::publication::Checked;
 use yw_code_model::reader::{Budget, GraphReader};
 use yw_code_model::snapshot::{Revision, Shelf};
@@ -247,4 +254,88 @@ fn a_document_that_a_link_took_the_place_of_is_not_told_as_gone() {
         open.contains(&"OperationsUnread openapi.yaml".to_owned()),
         "{open:?}"
     );
+}
+
+/// Reads each document as one operation that is called by its text, and counts how often it reads.
+struct Counting {
+    version: &'static str,
+    read: Arc<AtomicUsize>,
+}
+
+impl InterfaceReader for Counting {
+    fn reads(&self, file_name: &str) -> bool {
+        file_name == "widgets.api"
+    }
+
+    fn version(&self) -> &'static str {
+        self.version
+    }
+
+    fn operations(&self, document: &RelativePath, text: &[u8]) -> InterfaceReport {
+        self.read.fetch_add(1, Ordering::Relaxed);
+        let name = String::from_utf8(text.to_vec()).unwrap();
+        let fact = InterfaceFact {
+            side: Side::Unstated,
+            protocol: Protocol::Http,
+            document: document.clone(),
+            title: "Widgets".to_owned(),
+            version: None,
+            operation: name.clone(),
+            method: Some("GET".to_owned()),
+            route: Some("/widgets".to_owned()),
+            handler: None,
+            content: Digest::of(text),
+            site: Site {
+                span: Span::default(),
+                place: Place { line: 1, column: 1 },
+            },
+        };
+        InterfaceReport {
+            operations: vec![Described {
+                name: Some(name),
+                fact,
+            }],
+            gaps: Vec::new(),
+            has_more: false,
+        }
+    }
+}
+
+#[test]
+fn a_document_is_read_again_only_when_its_text_or_its_reader_is_another_one() {
+    let checkout = Checkout::of(&[
+        ("src/api.rs", "pub fn show() {}\n"),
+        ("widgets.api", "show"),
+    ]);
+    let read = Arc::new(AtomicUsize::new(0));
+    // Each question is one of a program that was just started.
+    let asked = |version: &'static str| {
+        let before = read.load(Ordering::Relaxed);
+        let reader = Counting {
+            version,
+            read: Arc::clone(&read),
+        };
+        let languages = Languages::standard().with_interfaces(Box::new(reader));
+        let cache = checkout.cache();
+        let graph = Graph::open(&checkout.root, Some(&cache), languages).unwrap();
+        graph.synchronise(&View::Working).unwrap();
+        let kept = store(&checkout);
+        let kept = kept.reader(&key("local", ViewName::Working)).unwrap();
+        let told = kept.interfaces().unwrap();
+        let told = told.iter().map(|one| {
+            let handler = one.handler.as_deref().unwrap_or("-");
+            format!("{} {handler}", one.operation)
+        });
+        let told: Vec<String> = told.collect();
+        (read.load(Ordering::Relaxed) - before, told.join(", "))
+    };
+    let told = |count: usize, words: &str| (count, words.to_owned());
+    assert_eq!(asked("1"), told(1, "show show"));
+    assert_eq!(asked("1"), told(0, "show show"));
+    // The code that serves it is looked for all the same.
+    checkout.write("src/api.rs", "pub fn list() {}\n");
+    assert_eq!(asked("1"), told(0, "show -"));
+    checkout.write("widgets.api", "list");
+    assert_eq!(asked("1"), told(1, "list list"));
+    assert_eq!(asked("2"), told(1, "list list"));
 }

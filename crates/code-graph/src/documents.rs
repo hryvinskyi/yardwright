@@ -4,6 +4,7 @@
 #[path = "documents_tests.rs"]
 mod tests;
 
+use serde::{Deserialize, Serialize};
 use yw_code_engine::{Engine, EngineError};
 use yw_code_languages::{Described, InterfaceReport};
 use yw_code_model::gaps::{Gap, GapReason};
@@ -15,6 +16,56 @@ use crate::asking::Unlimited;
 
 /// The most that is kept of the operations of all documents, in bytes of JSON.
 pub(crate) const MOST_BYTES: usize = 8 * 1024 * 1024;
+
+/// What a document says, as it is kept.
+#[derive(Serialize)]
+struct ToKeep<'a> {
+    operations: Vec<(Option<&'a str>, &'a InterfaceFact)>,
+    gaps: &'a [Gap],
+    has_more: bool,
+}
+
+#[derive(Deserialize)]
+struct Kept {
+    operations: Vec<(Option<String>, InterfaceFact)>,
+    gaps: Vec<Gap>,
+    has_more: bool,
+}
+
+/// What a document says, as a text; none when it cannot be written, so that it is read anew each time.
+pub(crate) fn to_keep(report: &InterfaceReport) -> Option<String> {
+    let InterfaceReport {
+        operations,
+        gaps,
+        has_more,
+    } = report;
+    let operations = operations.iter();
+    let kept = ToKeep {
+        operations: operations
+            .map(|Described { name, fact }| (name.as_deref(), fact))
+            .collect(),
+        gaps,
+        has_more: *has_more,
+    };
+    serde_json::to_string(&kept).ok()
+}
+
+/// What such a text says; none when it is not one.
+pub(crate) fn from_kept(text: &str) -> Option<InterfaceReport> {
+    let Kept {
+        operations,
+        gaps,
+        has_more,
+    } = serde_json::from_str(text).ok()?;
+    let operations = operations.into_iter();
+    Some(InterfaceReport {
+        operations: operations
+            .map(|(name, fact)| Described { name, fact })
+            .collect(),
+        gaps,
+        has_more,
+    })
+}
 
 /// What the documents of a view say. Nothing in it rests on the code.
 #[derive(Debug, Default)]
