@@ -103,7 +103,7 @@ export function Anchor({ link, open, apart = false, children, ...rest }) {
 }
 
 /** The way to sign in, which leads back to the page it is pressed on. @param {{ class?: string }} props */
-export const SignIn = (props) => h('a', { ...props, href: '/ui/login', 'data-sign-in': '' }, 'Sign in');
+export const SignIn = (props) => h('a', { ...props, href: '/ui/login', 'data-sign-in': '' }, tr('Sign in'));
 
 /**
  * A ticket, a pull request or a branch by its short name, with the arrow to its page outside.
@@ -125,8 +125,8 @@ export const Outside = ({ out, title }) => h('a', {
   href: out.href,
   target: '_blank',
   rel: 'noopener noreferrer',
-  title: `${title} on ${out.name}`,
-  'aria-label': `${title} on ${out.name}`,
+  title: tr('{title} on {name}', { title, name: out.name }),
+  'aria-label': tr('{title} on {name}', { title, name: out.name }),
 }, '↗');
 
 /** @param {{ person: import('./kanban-references.js').Person }} props */
@@ -223,9 +223,9 @@ export function RunFacts({ run }) {
 export const Amount = ({ added, removed }) => (added + removed === 0 ? null : h(
   'span',
   { class: 'stat' },
-  h('ins', {}, h(Hidden, { children: 'Lines added: ' }), h('span', { 'aria-hidden': 'true' }, '+'), added),
+  h('ins', {}, h(Hidden, { children: `${tr('Lines added:')} ` }), h('span', { 'aria-hidden': 'true' }, '+'), added),
   ' ',
-  h('del', {}, h(Hidden, { children: 'Lines removed: ' }), h('span', { 'aria-hidden': 'true' }, '−'), removed),
+  h('del', {}, h(Hidden, { children: `${tr('Lines removed:')} ` }), h('span', { 'aria-hidden': 'true' }, '−'), removed),
 ));
 
 /**
@@ -241,6 +241,6 @@ export const RunLine = ({ run, tended }) => [
 export const Priority = ({ priority }) => h(
   'span',
   { class: `pri pri--${priority}` },
-  h(Hidden, { children: 'Priority ' }),
+  h(Hidden, { children: `${tr('Priority')} ` }),
   `P${priority}`,
 );

@@ -4,6 +4,7 @@
  * parsed.
  */
 
+import { stateOfPull } from './kanban-pulls.js';
 import { area, branch, hold, linkedText, localPath, moment, person, pullRequest, subtaskCount, ticket } from './kanban-references.js';
 import { label } from './kanban-labels.js';
 import { currentSession, runSessions, sessionNames } from './kanban-context.js';
@@ -186,7 +187,7 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  * @property {readonly Blocker[]} waitsFor finished ones too
  * @property {readonly Related[]} holdsBack what waits for it
  * @property {readonly ItemLink[]} links
- * @property {readonly { pr: import('./kanban-references.js').Named, state: string, deployedTo: readonly string[], conflicts: boolean }[]} pullRequests
+ * @property {readonly { pr: import('./kanban-references.js').Named, state: import('./kanban-pulls.js').Pull['state'], deployedTo: readonly string[], conflicts: boolean }[]} pullRequests
  * @property {readonly Branch[]} branches
  * @property {readonly {
  *   by: import('./kanban-references.js').Person,
@@ -411,7 +412,7 @@ export function parseItem(body) {
       const row = record(value, path);
       return {
         pr: pullRequest(row.pr, `${path}.pr`),
-        state: text(row.state, `${path}.state`),
+        state: stateOfPull(row.state, `${path}.state`),
         deployedTo: list(text)(row.deployed_to, `${path}.deployed_to`),
         conflicts: flag(row.conflicts, `${path}.conflicts`),
       };

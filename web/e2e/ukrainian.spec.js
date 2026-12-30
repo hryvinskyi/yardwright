@@ -24,7 +24,7 @@ test('how long ago something was is told in one language', async ({ page, yw }) 
 
   await importItems(yw.url, yw.adminToken, [{ ref: 'gh:acme/widgets#40', title: 'Export orders' }]);
   await page.goto(`${yw.url}/ui/kanban?view=list`);
-  await expect(page.locator('.age[title^="Created"]').first()).toHaveText('нова');
+  await expect(page.locator('.age[title^="Створено"]').first()).toHaveText('нова');
 });
 
 test('what a machine lacks to open a pull request is a sentence of one language', async ({ page, yw }) => {

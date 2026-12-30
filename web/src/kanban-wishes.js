@@ -8,6 +8,7 @@
 
 import { goingBack } from './kanban-turns.js';
 import { list, nullable, record, text } from './shape.js';
+import { tr } from './translate.js';
 
 /** One thing that can be asked for. @typedef {'new_session' | 'agents' | 'review' | 'back'} WishKind */
 
@@ -62,13 +63,13 @@ export const NO_WISH = Object.freeze({ newSession: false, agents: null });
 const MOST_SESSIONS = 100;
 
 /** That a run can have no more sessions, as the beginning of a sentence. */
-export const FULL_OF_SESSIONS = `This run has had ${MOST_SESSIONS} sessions, the most it can have`;
+export const FULL_OF_SESSIONS = tr('This run has had {most} sessions, the most it can have', { most: MOST_SESSIONS });
 
 /** What stands in the way while the branches of a run are apart. */
-export const APART = 'The run has work beside what the pull request shows. It has to bring the two together first.';
+export const APART = tr('The run has work beside what the pull request shows. It has to bring the two together first.');
 
 /** What is said of a reason that came from a newer yw. */
-export const UNKNOWN_WHY = 'This machine did not take this, and did not say why in words this page knows.';
+export const UNKNOWN_WHY = tr('This machine did not take this, and did not say why in words this page knows.');
 
 /** @type {readonly WishKind[]} */
 const KINDS = ['new_session', 'agents', 'review', 'back'];
@@ -129,34 +130,37 @@ export const isSameWish = (one, other) => one.newSession === other.newSession
   && (one.agents === null) === (other.agents === null)
   && one.agents?.profile === other.agents?.profile;
 
-/** @param {{ profile: string | null }} agents */
-const withAgents = ({ profile }) => (profile === null ? 'with the usual agents of its machine' : `with the agents called ${profile}`);
-
 /** What is asked for, in a sentence of its own; `''` for nothing. @param {Wish} asked @returns {string} */
 export function wishWords({ newSession, agents }) {
-  const words = [...(newSession ? ['in a new session'] : []), ...(agents === null ? [] : [withAgents(agents)])].join(', ');
-  return words === '' ? '' : `${words.charAt(0).toUpperCase()}${words.slice(1)}.`;
+  if (agents === null) {
+    return newSession ? tr('In a new session.') : '';
+  }
+  const { profile } = agents;
+  if (profile === null) {
+    return newSession ? tr('In a new session, with the usual agents of its machine.') : tr('With the usual agents of its machine.');
+  }
+  return newSession ? tr('In a new session, with the agents called {profile}.', { profile }) : tr('With the agents called {profile}.', { profile });
 }
 
 /** Who is asked to look, in a sentence of its own. @param {ReviewWish} asked @returns {string} */
 export function reviewerWords({ agents }) {
   if (agents === null) {
-    return 'By the reviewer of the run, or by the usual one of its machine when the run has none.';
+    return tr('By the reviewer of the run, or by the usual one of its machine when the run has none.');
   }
-  return agents.profile === null ? 'By the usual reviewer of its machine.' : `By the reviewer of the agents called ${agents.profile}.`;
+  return agents.profile === null ? tr('By the usual reviewer of its machine.') : tr('By the reviewer of the agents called {profile}.', { profile: agents.profile });
 }
 
 /** Whether the files go back too. @param {boolean} files */
-export const filesWords = (files) => (files ? 'with its files' : 'without its files');
+export const filesWords = (files) => (files ? tr('with its files') : tr('without its files'));
 
 /** @type {Readonly<Record<import('./kanban-turns.js').Place['kind'], string>>} */
-const WHERE = Object.freeze({ turn: 'an earlier answer', return: 'where it was before' });
+const WHERE = Object.freeze({ turn: tr('an earlier answer'), return: tr('where it was before') });
 
 /** A place in the middle of a sentence. @param {import('./kanban-turns.js').Place | null} to */
-export const whereWords = (to) => (to === null ? 'an earlier place' : WHERE[to.kind]);
+export const whereWords = (to) => (to === null ? tr('an earlier place') : WHERE[to.kind]);
 
 /** That a run is to go back, in a sentence of its own. @param {import('./kanban-turns.js').GoingBack} asked @returns {string} */
-export const goingBackWords = ({ to, files }) => `Going back to ${whereWords(to)}, ${filesWords(files)}.`;
+export const goingBackWords = ({ to, files }) => tr('Going back to {where}, {files}.', { where: whereWords(to), files: filesWords(files) });
 
 /** What is asked for with words, whoever they go to; `''` for nothing. @param {AskedFor} asked @returns {string} */
 export function askedWords({ wish, forReviewer, back }) {

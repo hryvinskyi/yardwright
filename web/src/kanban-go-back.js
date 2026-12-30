@@ -16,6 +16,7 @@ import { placeIn } from './kanban-turns.js';
 import { claimOfRun } from './kanban-whose.js';
 import { LONGEST } from './kanban-words.js';
 import { h, useState } from './preact.js';
+import { tr, trWith } from './translate.js';
 
 /** @typedef {import('./kanban-turns.js').Place} Place */
 
@@ -23,8 +24,11 @@ import { h, useState } from './preact.js';
 const WHY_NOT = 'kb-back-files';
 const COMES = 'kb-back-says';
 
-/** What comes before the moment of a place, by what the place is. @type {Readonly<Record<Place['kind'], string>>} */
-const BEFORE = Object.freeze({ turn: 'The answer of ', return: 'Where it was before you went back at ' });
+/** What a place is called, with its moment, by what the place is. */
+const PLACES = Object.freeze({
+  turn: (/** @type {import('./preact.js').ComponentChildren} */ time) => trWith('The answer of {time}', { time }),
+  return: (/** @type {import('./preact.js').ComponentChildren} */ time) => trWith('Where it was before you went back at {time}', { time }),
+});
 
 /**
  * Where the run goes back to, told so that a person knows it from the others.
@@ -33,8 +37,8 @@ const BEFORE = Object.freeze({ turn: 'The answer of ', return: 'Where it was bef
 const WhereTo = ({ place, where: { at, session, begins }, now }) => h(
   'div',
   { class: 'field' },
-  h('p', {}, h('b', {}, BEFORE[place.kind], h(When, { at, now })), session === null ? null : h('span', { class: 'dim' }, ` · ${session}`)),
-  begins === '' ? null : h('p', { class: 'dim' }, place.kind === 'return' ? 'The last answer was then: ' : null, `“${begins}”`),
+  h('p', {}, h('b', {}, PLACES[place.kind](h(When, { at, now }))), session === null ? null : h('span', { class: 'dim' }, ` · ${session}`)),
+  begins === '' ? null : h('p', { class: 'dim' }, place.kind === 'return' ? tr('The last answer was then: “{begins}”', { begins }) : tr('“{begins}”', { begins })),
 );
 
 /**
@@ -67,7 +71,7 @@ export function useGoBack({ kanban, card, item, pick, control, draft, now }) {
       place === null || at === null ? null : h(WhereTo, { place, where: { ...where, at }, now }),
       h(Field, {
         id: 'kb-instead',
-        label: 'What to do instead',
+        label: tr('What to do instead'),
         children: h('textarea', {
           class: 'textarea',
           id: 'kb-instead',
@@ -99,7 +103,7 @@ export function useGoBack({ kanban, card, item, pick, control, draft, now }) {
               }
             },
           }),
-          'Bring the files back too',
+          tr('Bring the files back too'),
         ),
         whyNoFiles === null ? null : h('p', { class: 'hint', id: WHY_NOT }, whyNoFiles),
       ),

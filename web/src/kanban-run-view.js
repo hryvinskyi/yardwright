@@ -4,7 +4,6 @@
  * to what its agent did, what an earlier one changed, and what the viewer's machine was asked for last.
  */
 
-import { plural } from './amount-text.js';
 import { hasOldYw, tending } from './kanban-control.js';
 import { branchOf } from './kanban-delete-work.js';
 import { mayAsk } from './kanban-next-steps.js';
@@ -17,8 +16,10 @@ import { newestTold } from './kanban-story.js';
 import { RunKept } from './kanban-run-kept.js';
 import { likePicked } from './kanban-start-like.js';
 import { FoldedStory } from './kanban-story-view.js';
+import { named } from './kanban-machine-view.js';
 import { MoreMenu } from './more-menu.js';
 import { h } from './preact.js';
+import { tr, trCount, trOf, trWith } from './translate.js';
 
 /** @typedef {import('./kanban-item.js').Item} Item */
 /** @typedef {import('./kanban-item.js').Run} Run */
@@ -34,11 +35,11 @@ function GoesOn({ run, control }) {
   const tended = tending(control, run);
   if (isHeldUp(run.standing)) {
     return h('p', { class: 'dim' }, tended === 'unknown'
-      ? ['Settle the cause, then have it go on there: ', h('span', { class: 'mono run__command' }, `yw run resume ${run.run}`)]
-      : 'Settle the cause, then have it go on.');
+      ? [tr('Settle the cause, then have it go on there:'), ' ', h('span', { class: 'mono run__command' }, `yw run resume ${run.run}`)]
+      : tr('Settle the cause, then have it go on.'));
   }
   return isLeftLying(run.standing, tended)
-    ? h('p', { class: 'dim' }, `Its work stopped on ${run.machine?.host ?? 'its machine'}, as after a restart. Have it go on, or stop it.`)
+    ? h('p', { class: 'dim' }, tr('Its work stopped on {host}, as after a restart. Have it go on, or stop it.', { host: named(run.machine?.host ?? null) }))
     : null;
 }
 
@@ -57,7 +58,7 @@ export const RunWhy = ({ run, control }) => [
  */
 function ToSteps({ kanban, item, run, control }) {
   if (run.steps === 'removed') {
-    return h('span', { class: 'faint' }, 'Its steps are no longer kept.');
+    return h('span', { class: 'faint' }, tr('Its steps are no longer kept.'));
   }
   return !run.mine || (run.steps === 'none' && !isAtWork(run.standing))
     ? null
@@ -65,7 +66,7 @@ function ToSteps({ kanban, item, run, control }) {
       link: { href: pathOf({ item, part: { run: run.run, helper: null } }), outside: false },
       open: kanban.open,
       class: 'mini',
-      children: hasAgentAtWork(run.standing, tending(control, run)) ? 'What the agent does' : 'What the agent did',
+      children: hasAgentAtWork(run.standing, tending(control, run)) ? tr('What the agent does') : tr('What the agent did'),
     });
 }
 
@@ -78,14 +79,14 @@ function OverMore({ kanban, card, run, control }) {
   const isOver = !isAtWork(run.standing);
   const { deletion } = kanban;
   return h(MoreMenu, {
-    label: `Actions for ${run.name ?? `run ${run.run}`}`,
+    label: tr('Actions for {name}', { name: run.name ?? tr('run {run}', { run: run.run }) }),
     entries: [
       ...(isOver && card !== null && mayAsk(card, 'start')
-        ? [{ label: 'Start another like it…', run: () => kanban.ask('claim', card.id, likePicked(run.run)) }]
+        ? [{ label: tr('Start another like it…'), run: () => kanban.ask('claim', card.id, likePicked(run.run)) }]
         : []),
       ...(isOver && !hasOldYw(control, run)
         ? [{
-          label: 'Delete its work…',
+          label: tr('Delete its work…'),
           run: () => deletion.open({ run: run.run, name: run.name ?? run.run, host: run.machine?.host ?? null, branch: branchOf(run.began) }),
         }]
         : []),
@@ -115,9 +116,9 @@ const RunRow = ({ kanban, item, item: { id, runs, pullRequests }, card, run, con
     'span',
     { class: 'faint row__more' },
     h('span', { class: 'mono' }, run.run),
-    ` · ${run.mine ? 'yours' : run.holder.handle} · started `,
-    h(When, { at: run.started, now }),
-    run.ended === null ? null : [' · ended ', h(When, { at: run.ended, now })],
+    ` · ${run.mine ? trOf('a run', 'yours') : run.holder.handle} · `,
+    trWith('started {time}', { time: h(When, { at: run.started, now }) }),
+    run.ended === null ? null : [' · ', trWith('ended {time}', { time: h(When, { at: run.ended, now }) })],
   ),
   run.mine ? h(RunKept, { kanban, item, run, writable, more: h(OverMore, { kanban, card, run, control }) }) : null,
   run.story === null || run === newestTold(runs)
@@ -145,7 +146,7 @@ export function Runs({ kanban, item, card, control, writable, now }) {
   return latest === undefined && order === null
     ? null
     : h(Block, {
-      title: 'Run',
+      title: tr('Run'),
       children: [
         card === null || order === null ? null : h(OrderView, { key: order.id, kanban, card, order, control, writable }),
         latest === undefined ? null : h('ul', { class: 'rowlist' }, row(latest)),
@@ -154,7 +155,7 @@ export function Runs({ kanban, item, card, control, writable, now }) {
           : h(
             'details',
             { class: 'more-facts' },
-            h('summary', {}, plural(earlier.length, 'earlier run')),
+            h('summary', {}, trCount('{count} earlier run', '{count} earlier runs', earlier.length)),
             h('ul', { class: 'rowlist' }, earlier.map(row)),
           ),
       ],

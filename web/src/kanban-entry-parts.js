@@ -3,6 +3,7 @@
 
 import { Anchor, When } from './kanban-parts.js';
 import { h } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-parts.js').Children} Children */
 
@@ -32,5 +33,5 @@ export function FileName({ path, drawing: { linkToFile, open } }) {
   const link = linkToFile(path);
   return link === null
     ? h('span', { class: 'mono' }, path)
-    : h(Anchor, { link, open, class: 'mono entry__file', title: `What the run changed in ${path}`, children: path });
+    : h(Anchor, { link, open, class: 'mono entry__file', title: tr('What the run changed in {path}', { path }), children: path });
 }

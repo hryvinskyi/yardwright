@@ -4,10 +4,10 @@
  * ticked, the way to put them into the form of the person, where nothing goes before they send it.
  */
 
-import { plural } from './amount-text.js';
 import { filledWith } from './kanban-filled.js';
 import { findingKey, findingPlace, findingsOutlook, textOfFindings } from './kanban-findings.js';
 import { h, useLayoutEffect, useState } from './preact.js';
+import { tr, trCount, trWith } from './translate.js';
 
 /** @typedef {import('./kanban-findings.js').Picked} Picked */
 
@@ -71,8 +71,8 @@ export function FindingsBar({ kanban, item, run, words, picks, hand }) {
   const { sending } = kanban.progress('tell', item, run);
   return h(
     'div',
-    { class: 'remark-bar', role: 'group', 'aria-label': 'Findings for the agent' },
-    h('p', {}, h('b', {}, plural(picks.all.length, 'finding')), ' ticked. ', h('button', { type: 'button', class: 'mini', onClick: picks.clear }, 'Untick')),
+    { class: 'remark-bar', role: 'group', 'aria-label': tr('Findings for the agent') },
+    h('p', {}, trWith('{findings} ticked.', { findings: h('b', {}, trCount('1 finding', '{count} findings', picks.all.length)) }), ' ', h('button', { type: 'button', class: 'mini', onClick: picks.clear }, tr('Untick'))),
     h('div', { role: 'alert' }, why === '' ? null : h('p', {}, why)),
     h('button', {
       type: 'button',
@@ -82,6 +82,6 @@ export function FindingsBar({ kanban, item, run, words, picks, hand }) {
         hand(textOfFindings(picks.all));
         picks.clear();
       },
-    }, 'Send to the agent…'),
+    }, tr('Send to the agent…')),
   );
 }

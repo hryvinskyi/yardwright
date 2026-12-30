@@ -14,13 +14,14 @@ import { leftText } from './kanban-left-text.js';
 import { BROKEN, SESSION_ENDED, askedAbout, createdItem, goneIn, lackingText, refusalText, saidOf, similarIn, unansweredText } from './kanban-outcomes.js';
 import { changeOf } from './kanban-requests.js';
 import { isUnheard } from './server-door.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-requests.js').Ask} Ask */
 /** @typedef {import('./kanban-filled.js').Entries} Entries */
 /** @typedef {import('./kanban-requests.js').Similar} Similar */
 
 /** What a person reads when a form would change nothing. */
-const UNCHANGED = 'Nothing is changed yet.';
+const UNCHANGED = tr('Nothing is changed yet.');
 
 /**
  * Why a request was refused, and the similar items to answer about. `lacking` are the files it named that

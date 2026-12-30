@@ -9,6 +9,7 @@ import { filledWith } from './kanban-filled.js';
 import { messageOf } from './kanban-remarks.js';
 import { REVIEW_WAITS } from './kanban-review-request.js';
 import { isTooLate, roomOfWords, roomToSay, tooLongText } from './kanban-words.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-remarks.js').Remark} Remark */
 
@@ -17,12 +18,12 @@ const HELD = Object.freeze({
   write: '',
   waits: '',
   rests: '',
-  taken: 'The agent is given something else now. Send the remarks once it has that.',
-  asks: 'The agent waits for an answer to its questions. Answer them first.',
-  held: 'The agent waits for an answer to its questions. Answer them first.',
-  unheard: 'The run ended, so its agent will not hear them.',
-  gone: 'The run has no claim on the item any more, so its agent will not hear them.',
-  over: 'The run ended, so its agent will not hear them.',
+  taken: tr('The agent is given something else now. Send the remarks once it has that.'),
+  asks: tr('The agent waits for an answer to its questions. Answer them first.'),
+  held: tr('The agent waits for an answer to its questions. Answer them first.'),
+  unheard: tr('The run ended, so its agent will not hear them.'),
+  gone: tr('The run has no claim on the item any more, so its agent will not hear them.'),
+  over: tr('The run ended, so its agent will not hear them.'),
 });
 
 /**
@@ -54,10 +55,10 @@ export function outlookOf({ run, claim, words, remarks, paths, going, refused })
   const anew = words === null ? { text: own, insteadOf: '' } : { text: `${words.text}\n\n${own}`, insteadOf: words.key };
   const { text, insteadOf } = going ?? anew;
   const longer = tooLongText(text);
-  const tooLong = longer === '' ? '' : `${longer} Shorten or remove some of it.`;
+  const tooLong = longer === '' ? '' : `${longer} ${tr('Shorten or remove some of it.')}`;
   const notes = [
-    ...(words === null ? [] : ['The agent hears what already waits for it first.']),
-    ...(run.standing.state === 'waiting_for_person' ? ['The agent hears them once you have the run go on.'] : []),
+    ...(words === null ? [] : [tr('The agent hears what already waits for it first.')]),
+    ...(run.standing.state === 'waiting_for_person' ? [tr('The agent hears them once you have the run go on.')] : []),
   ];
   return {
     text,

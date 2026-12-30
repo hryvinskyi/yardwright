@@ -14,6 +14,7 @@ import { CardLabels } from './kanban-label-view.js';
 import { AreaTag, Icon, Priority, Reference } from './kanban-parts.js';
 import { TO_CHOOSE } from './kanban-queue-forms.js';
 import { h, useState } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
 /** @typedef {import('./kanban-cards.js').ColumnId} ColumnId */
@@ -108,7 +109,7 @@ function above(list, y, dragged) {
  * What a column says that shows no card.
  * @param {{ column: Column, narrowed: boolean, left: number }} props `left` is how many subtasks it leaves out
  */
-const none = ({ column, narrowed, left }) => (left > 0 ? hiddenHere(left) : narrowed ? 'No card matches the filters.' : column.none);
+const none = ({ column, narrowed, left }) => (left > 0 ? hiddenHere(left) : narrowed ? tr('No card matches the filters.') : column.none);
 
 /**
  * The cards of a column, as many as were asked for, with the line where a dragged one would stand.
@@ -145,7 +146,7 @@ function dropping(column, { kanban, drag, setDrag, asQueued }) {
   const plan = planMove(drag.card, column.id);
   const over = drag.over === column.id;
   const here = drag.card.column === column.id;
-  const words = plan.ok ? plan.label.replace('…', '') : 'Not by hand';
+  const words = plan.ok ? plan.label.replace('…', '') : tr('Not by hand');
   return {
     mark: `${plan.ok ? ' can-drop' : ' no-drop'}${over ? ' over' : ''}`,
     hint: here && !plan.ok ? '' : words,
@@ -207,7 +208,7 @@ export function ColumnView({ column, cards, total, narrowed, left, onPhone, ...d
       h('span', { class: 'col__hint', 'aria-hidden': 'true' }, hint),
       // A new item is open and nobody's, so it stands in Ready and in no other column.
       column.id === 'ready' && writable
-        ? h('button', { type: 'button', class: 'col__add', 'aria-label': `Add to ${column.name}`, onClick: () => kanban.ask('new', null) }, h(Icon, { name: 'plus' }))
+        ? h('button', { type: 'button', class: 'col__add', 'aria-label': tr('Add to {name}', { name: column.name }), onClick: () => kanban.ask('new', null) }, h(Icon, { name: 'plus' }))
         : null,
     ),
     h(Cards, { column, cards, narrowed, left, ...drawing }),

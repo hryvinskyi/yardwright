@@ -6,6 +6,7 @@
 import { filesOfRun } from './files-place.js';
 import { isSamePlace, placeCalled } from './kanban-remarks.js';
 import { h, useLayoutEffect, useRef } from './preact.js';
+import { tr, trOf } from './translate.js';
 
 /** @typedef {import('./kanban-remarks.js').Remark} Remark */
 
@@ -89,16 +90,16 @@ function Form({ remark, writing: { box, run, machine }, back, where }) {
       required: true,
       'data-sends': true,
       ...filesOfRun(run, machine),
-      'aria-label': `Remark on ${placeCalled(remark)}`,
-      placeholder: 'What should be different here?',
+      'aria-label': tr('Remark on {place}', { place: placeCalled(remark) }),
+      placeholder: tr('What should be different here?'),
       defaultValue: box.typed(run),
       onInput: () => box.type(run, field.current?.value ?? ''),
     }),
     h(
       'div',
       { class: 'acts' },
-      h('button', { type: 'submit', class: 'btn btn--pri' }, 'Keep the remark'),
-      h('button', { type: 'button', class: 'btn', onClick: leave }, 'Cancel'),
+      h('button', { type: 'submit', class: 'btn btn--pri' }, tr('Keep the remark')),
+      h('button', { type: 'button', class: 'btn', onClick: leave }, tr('Cancel')),
     ),
   );
 }
@@ -122,8 +123,8 @@ export const RemarkView = ({ remark, writing, back = () => {}, where = '' }) => 
     h(
       'div',
       { class: 'acts' },
-      writing.may ? h('button', { type: 'button', class: 'mini', onClick: () => writing.box.write(writing.run, remark) }, 'Change') : null,
-      h('button', { type: 'button', class: 'mini', onClick: () => writing.box.drop(writing.run, [remark]) }, 'Remove'),
+      writing.may ? h('button', { type: 'button', class: 'mini', onClick: () => writing.box.write(writing.run, remark) }, tr('Change')) : null,
+      h('button', { type: 'button', class: 'mini', onClick: () => writing.box.drop(writing.run, [remark]) }, trOf('a remark', 'Remove')),
     ),
   ));
 

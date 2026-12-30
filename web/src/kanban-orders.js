@@ -8,6 +8,7 @@ import { wasForReview } from './kanban-card-work.js';
 import { LISTEN, isOpen } from './kanban-control.js';
 import { isAtWork, isHeldUp } from './kanban-runs.js';
 import { ownRun } from './kanban-whose.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
 /** @typedef {import('./kanban-control.js').Control} Control */
@@ -79,29 +80,29 @@ function situationOf({ standing, kind, listener, why }, { machines }) {
 
 /** @type {Readonly<Record<OrderKind, (host: string) => string>>} */
 const GOING = Object.freeze({
-  start: (host) => `Starts on ${host}`,
-  stop: () => 'Stops…',
-  resume: () => 'Goes on…',
-  bring_in_base: () => 'Brings the base in…',
-  publish: () => 'Publishes what the run left…',
-  retarget: () => 'Changes the target…',
-  go_on_from: () => 'Goes on from the new commits…',
+  start: (host) => tr('Starts on {host}', { host }),
+  stop: () => tr('Stops…'),
+  resume: () => tr('Goes on…'),
+  bring_in_base: () => tr('Brings the base in…'),
+  publish: () => tr('Publishes what the run left…'),
+  retarget: () => tr('Changes the target…'),
+  go_on_from: () => tr('Goes on from the new commits…'),
 });
 
 /** What the person needs to know beside a request that is carried out. @type {Readonly<Partial<Record<OrderKind, string>>>} */
 const MEANWHILE = Object.freeze({
-  retarget: 'Checks on GitHub that are tied to its target run with the next commit, not when the target changes.',
+  retarget: tr('Checks on GitHub that are tied to its target run with the next commit, not when the target changes.'),
 });
 
 /** @type {Readonly<Record<OrderKind, string>>} */
 const DID_NOT = Object.freeze({
-  start: 'Did not start',
-  stop: 'Did not stop',
-  resume: 'Did not go on',
-  bring_in_base: 'Did not bring the base in',
-  publish: 'Did not publish it',
-  retarget: 'Did not change the target',
-  go_on_from: 'Did not go on from the new commits',
+  start: tr('Did not start'),
+  stop: tr('Did not stop'),
+  resume: tr('Did not go on'),
+  bring_in_base: tr('Did not bring the base in'),
+  publish: tr('Did not publish it'),
+  retarget: tr('Did not change the target'),
+  go_on_from: tr('Did not go on from the new commits'),
 });
 
 /**
@@ -120,43 +121,43 @@ const LINES = Object.freeze({
     label: { words: GOING[kind](host), drawn: 'dot', tone: 'working' },
     note: MEANWHILE[kind] ?? null,
     command: null,
-    undo: standing === 'waiting' ? 'Take it back' : null,
+    undo: standing === 'waiting' ? tr('Take it back') : null,
   }),
   unable: ({ host, why }) => ({
-    label: { words: `Waits: ${host} cannot do it yet`, drawn: 'tag', tone: 'warn' },
+    label: { words: tr('Waits: {host} cannot do it yet', { host }), drawn: 'tag', tone: 'warn' },
     note: why,
     command: null,
-    undo: 'Take it back',
+    undo: tr('Take it back'),
   }),
   full: ({ host }) => ({
-    label: { words: `Waits: ${host} has no room`, drawn: 'tag', tone: 'plain' },
+    label: { words: tr('Waits: {host} has no room', { host }), drawn: 'tag', tone: 'plain' },
     note: null,
     command: null,
-    undo: 'Take it back',
+    undo: tr('Take it back'),
   }),
   deaf: ({ host }) => ({
-    label: { words: `Waits: ${host} does not listen`, drawn: 'tag', tone: 'warn' },
-    note: 'To have it listen, run there:',
+    label: { words: tr('Waits: {host} does not listen', { host }), drawn: 'tag', tone: 'warn' },
+    note: tr('To have it listen, run there:'),
     command: LISTEN,
-    undo: 'Take it back',
+    undo: tr('Take it back'),
   }),
   refused: ({ kind, why }) => ({
     label: { words: DID_NOT[kind], drawn: 'tag', tone: 'bad' },
     note: why,
     command: null,
-    undo: 'Put away',
+    undo: tr('Put away'),
   }),
   lapsed: ({ host }) => ({
-    label: { words: `${host} did not take it`, drawn: 'tag', tone: 'warn' },
+    label: { words: tr('{host} did not take it', { host }), drawn: 'tag', tone: 'warn' },
     note: null,
     command: null,
-    undo: 'Put away',
+    undo: tr('Put away'),
   }),
   unheard: ({ host }) => ({
-    label: { words: `${host} said nothing`, drawn: 'tag', tone: 'warn' },
-    note: `It may have begun. Look at ${host} first.`,
+    label: { words: tr('{host} said nothing', { host }), drawn: 'tag', tone: 'warn' },
+    note: tr('It may have begun. Look at {host} first.', { host }),
     command: null,
-    undo: 'Put away',
+    undo: tr('Put away'),
   }),
 });
 

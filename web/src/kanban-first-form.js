@@ -10,6 +10,7 @@ import { mayAsk } from './kanban-next-steps.js';
 import { pathOf } from './kanban-paths.js';
 import { isAtWork } from './kanban-runs.js';
 import { likePicked } from './kanban-start-like.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-store.js').Kanban} Kanban */
 /** @typedef {import('./kanban-cards.js').Card} Card */
@@ -36,13 +37,15 @@ function notFree(id, card) {
   }
   const { claim = null, done = null } = card ?? {};
   if (done !== null) {
-    return `#${id} is completed, so no other run of it is started.`;
+    return tr('#{id} is completed, so no other run of it is started.', { id });
   }
   if (claim !== null) {
-    return `${claim.mine ? 'You hold' : `${claim.holder.handle} holds`} #${id}, so no other run of it is started.`;
+    return claim.mine
+      ? tr('You hold #{id}, so no other run of it is started.', { id })
+      : tr('{handle} holds #{id}, so no other run of it is started.', { handle: claim.holder.handle, id });
   }
   const plan = card === null ? null : planMove(card, 'working');
-  return `No other run of #${id} is started now. ${plan === null ? 'It is not on the board.' : plan.ok ? '' : plan.why}`.trimEnd();
+  return `${tr('No other run of #{id} is started now.', { id })} ${plan === null ? tr('It is not on the board.') : plan.ok ? '' : plan.why}`.trimEnd();
 }
 
 /**
@@ -79,7 +82,7 @@ const forLike = (run, id) => (kanban) => {
     return true;
   }
   const isThere = opened.item.runs.some((one) => one.mine && one.run === run && !isAtWork(one.standing));
-  const why = notFree(id, kanban.card(id)) ?? (isThere ? null : `No run of yours by that number is over on #${id}.`);
+  const why = notFree(id, kanban.card(id)) ?? (isThere ? null : tr('No run of yours by that number is over on #{id}.', { id }));
   if (why === null) {
     kanban.ask('claim', id, likePicked(run));
   } else {

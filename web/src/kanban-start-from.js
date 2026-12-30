@@ -16,6 +16,7 @@ import { AboutPull, WhichPull } from './kanban-start-pull.js';
 import { pointEntries } from './kanban-start-sent.js';
 import { NOT_ASKED } from './kanban-starts.js';
 import { h, useLayoutEffect, useState } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-parts.js').Children} Children */
 /** @typedef {import('./kanban-control.js').Machine} Machine */
@@ -68,10 +69,10 @@ function WhichRun({ kanban, known: { told, list }, on, point, setPoint, cards })
   return h(
     'fieldset',
     { class: 'choices' },
-    h('legend', {}, 'Which run'),
+    h('legend', {}, tr('Which run')),
     told === null
-      ? h(Standing, { look: list, asking: `Looking at the runs on ${on.host}…`, note: null, again: () => kanban.starts.again('list') })
-      : h('div', { class: 'hint', role: 'status' }, runs.length === 0 ? `${on.host} has no run that another can begin from.` : told.allRuns ? null : 'Not every run is here.'),
+      ? h(Standing, { look: list, asking: tr('Looking at the runs on {host}…', { host: on.host }), note: null, again: () => kanban.starts.again('list') })
+      : h('div', { class: 'hint', role: 'status' }, runs.length === 0 ? tr('{host} has no run that another can begin from.', { host: on.host }) : told.allRuns ? null : tr('Not every run is here.')),
     runs.length === 0 ? null : h('div', { class: 'choices choices--long' }, runs.map(({ run, item, branch, pull }) => h(
       'label',
       { class: 'choice', key: run },
@@ -82,7 +83,7 @@ function WhichRun({ kanban, known: { told, list }, on, point, setPoint, cards })
         checked: point.run === run,
         onInput: () => setPoint({ ...point, run, isCopied: false }),
       }),
-      h('span', {}, h('b', {}, h(Theirs, { text: branch })), h('small', {}, `${nameIn(cards, String(item))} · ${run}`), pull === null ? null : h('small', {}, `Pull request ${pull}`)),
+      h('span', {}, h('b', {}, h(Theirs, { text: branch })), h('small', {}, `${nameIn(cards, String(item))} · ${run}`), pull === null ? null : h('small', {}, tr('Pull request {pull}', { pull }))),
     ))),
     chosen === undefined ? null : h('p', { class: 'hint' }, runNote(chosen)),
   );
@@ -123,7 +124,7 @@ export function useStartFrom(beginning, { kanban, on, starts, refused, cards }) 
   const fields = [
     h(ChoiceRows, {
       key: 'point',
-      legend: 'Start from',
+      legend: tr('Start from'),
       name: 'point',
       hint: on.beginsFrom ? null : tooOld(on),
       rows: pointRows(on).map(({ kind, title, out }) => ({

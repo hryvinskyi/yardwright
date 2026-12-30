@@ -7,6 +7,7 @@
 import { shortCommit } from './kanban-changes.js';
 import { lineWords } from './kanban-line-places.js';
 import { PART_NAMES, isRemarkable } from './kanban-story.js';
+import { tr } from './translate.js';
 
 /**
  * A line, with the commit and the text it had when somebody remarked on it. One made from a conversation
@@ -81,13 +82,16 @@ const isSideName = (value) => value === 'before' || value === 'after';
  * @property {(raw: Raw) => P | null} read the place a browser kept; `null` when it lacks a part of one
  */
 
+/** The parts of a story as the agent is told of them. @type {Readonly<Record<import('./kanban-story.js').Remarkable, string>>} */
+const PARTS_FOR_AGENT = Object.freeze({ why: 'Why', changes: 'What changed', looks: 'How it looks' });
+
 /** @type {{ readonly [K in Place['kind']]: Kind<Extract<Place, { kind: K }>> }} */
 const KINDS = Object.freeze({
   point: {
     key: ({ part, quote }) => `${part} ${quote}`,
     order: ({ part, nth }) => [0, Object.keys(PART_NAMES).indexOf(part), nth ?? 0],
-    called: ({ part, nth }) => (nth === null ? PART_NAMES[part] : `${PART_NAMES[part]}, point ${nth}`),
-    where: (place) => `The story of your change, ${KINDS.point.called(place)}`,
+    called: ({ part, nth }) => (nth === null ? PART_NAMES[part] : tr('{part}, point {number}', { part: PART_NAMES[part], number: nth })),
+    where: ({ part, nth }) => `The story of your change, ${PARTS_FOR_AGENT[part]}${nth === null ? '' : `, point ${nth}`}`,
     quote: ({ quote }) => quote,
     read: ({ part, nth, quote, commit }) => (isRemarkable(part) && (nth === null || isWhole(nth)) && typeof quote === 'string' && (commit === null || typeof commit === 'string')
       ? { kind: 'point', part, nth, quote, commit }
@@ -96,7 +100,7 @@ const KINDS = Object.freeze({
   picture: {
     key: ({ view, side, commit }) => `${view} ${side} ${commit}`,
     order: ({ view, side }) => [1, view, side === 'before' ? 0 : 1],
-    called: ({ side, caption }) => `${side === 'before' ? 'Before' : 'After'}: ${caption}`,
+    called: ({ side, caption }) => (side === 'before' ? tr('Before: {caption}', { caption }) : tr('After: {caption}', { caption })),
     where: ({ view, side, caption }) => onOneLine(`The picture “${view}” ${side} the change: ${caption}`),
     quote: () => '',
     read: ({ view, side, caption, commit }) => (typeof view === 'string' && isSideName(side) && typeof caption === 'string' && typeof commit === 'string'
@@ -106,7 +110,7 @@ const KINDS = Object.freeze({
   line: {
     key: ({ path, side, line, commit, asReviewed = false }) => `${path} ${side} ${line} ${commit} ${asReviewed}`,
     order: ({ path, line }, paths) => [2, paths.includes(path) ? paths.indexOf(path) : paths.length, path, line],
-    called: ({ line }) => `line ${line}`,
+    called: ({ line }) => tr('line {line}', { line }),
     where: (place) => placeWords(place.path, lineWords(place)),
     quote: ({ quote }) => quote,
     read: ({ path, side, line, quote, commit, asReviewed = false }) => (typeof path === 'string' && (side === 'old' || side === 'now') && isWhole(line)

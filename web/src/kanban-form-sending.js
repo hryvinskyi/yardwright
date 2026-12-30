@@ -8,6 +8,7 @@ import { filledWith } from './kanban-filled.js';
 import { SESSION_ENDED } from './kanban-outcomes.js';
 import { SignIn } from './kanban-parts.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-requests.js').Ask} Ask */
 /** @typedef {import('./kanban-parts.js').Children} Children */
@@ -164,7 +165,7 @@ export const pressSends = (sending, entries) => ({
  * @param {{ busy: boolean, waits?: boolean, children: Children }} props
  */
 export const Lock = ({ busy, waits = false, children }) => (waits
-  ? h('p', { class: 'dim' }, 'A request like this is on its way already. Waiting for the answer.')
+  ? h('p', { class: 'dim' }, tr('A request like this is on its way already. Waiting for the answer.'))
   : h('fieldset', { class: 'lock', role: 'presentation', disabled: busy }, children));
 
 /**

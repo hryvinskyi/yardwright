@@ -91,7 +91,7 @@ test('the story of an item is the newest one its reader is told, and there is no
 });
 
 test('the pull request of a story stands as the item says of the one with the same full name', () => {
-  /** @param {string} title @param {string} state */
+  /** @param {string} title @param {import('../src/kanban-pulls.js').Pull['state']} state */
   const listed = (title, state) => ({ pr: named('widgets#7', title), state, deployedTo: [], conflicts: false });
   const elsewhere = listed('bob/widgets#7', 'closed');
   assert.equal(pullState(told(), [elsewhere, listed('acme/widgets#7', 'merged')]), 'merged');

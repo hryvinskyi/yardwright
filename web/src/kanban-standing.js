@@ -8,6 +8,7 @@ import { useConnection } from './connection-view.js';
 import { READ_AGAIN, connectionWords } from './connection-words.js';
 import { Anchor, SignIn } from './kanban-parts.js';
 import { h } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-store.js').Kanban} Kanban */
 /** @typedef {import('./kanban-state.js').KanbanState} KanbanState */
@@ -22,7 +23,7 @@ export function RefusedMove({ kanban, state: { refused } }) {
     next === null ? null : 'request' in next
       ? h('button', { type: 'button', class: 'banner__action', onClick: () => kanban.ask(next.request, refused.id, next.pick) }, next.label)
       : h(Anchor, { link: next.link, open: kanban.open, class: 'banner__action', children: next.label }),
-    h('button', { type: 'button', class: 'x', 'aria-label': 'Close', onClick: kanban.settle }, '×'),
+    h('button', { type: 'button', class: 'x', 'aria-label': tr('Close'), onClick: kanban.settle }, '×'),
   ));
 }
 
@@ -35,17 +36,17 @@ export function RefusedMove({ kanban, state: { refused } }) {
 export function Standing({ kanban, state: { board, failed, isOver, opened }, now, inWindow = false }) {
   const connection = useConnection();
   if (isOver) {
-    return !inWindow ? null : h('div', { class: 'banner banner--danger refusal', role: 'alert' }, h('p', { class: 'banner__text' }, 'Your session ended.'), h(SignIn, { class: 'banner__action' }));
+    return !inWindow ? null : h('div', { class: 'banner banner--danger refusal', role: 'alert' }, h('p', { class: 'banner__text' }, tr('Your session ended.')), h(SignIn, { class: 'banner__action' }));
   }
   const readAgain = (/** @type {() => void} */ read) => h('button', { type: 'button', class: 'banner__action', onClick: read }, READ_AGAIN);
   const again = readAgain(() => kanban.refresh());
   if (board === null) {
-    return failed ? h('div', { class: 'banner banner--warn refusal', role: 'alert' }, h('p', { class: 'banner__text' }, 'The board could not be read.'), again) : null;
+    return failed ? h('div', { class: 'banner banner--warn refusal', role: 'alert' }, h('p', { class: 'banner__text' }, tr('The board could not be read.')), again) : null;
   }
   if (inWindow && connection.link !== 'live') {
     return h('div', { class: 'banner banner--warn refusal' }, h('p', { class: 'banner__text' }, connectionWords(connection, now)), connection.link === 'quiet' ? readAgain(connection.again) : null);
   }
   return opened?.status === 'failed' && opened.item !== null
-    ? h('div', { class: 'banner banner--warn refusal', role: 'alert' }, h('p', { class: 'banner__text' }, 'The item could not be read again. What you see may be old.'), again)
+    ? h('div', { class: 'banner banner--warn refusal', role: 'alert' }, h('p', { class: 'banner__text' }, tr('The item could not be read again. What you see may be old.')), again)
     : null;
 }

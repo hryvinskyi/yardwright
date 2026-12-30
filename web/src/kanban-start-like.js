@@ -9,6 +9,7 @@ import { tooOld } from './kanban-control.js';
 import { fitsPipeline } from './kanban-pipelines.js';
 import { AT_BASE, pullAt } from './kanban-start-point.js';
 import { settle } from './kanban-start-choice.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-began.js').Began} Began */
 /** @typedef {import('./kanban-control.js').Machine} Machine */
@@ -77,7 +78,7 @@ function likeRun({ machine, began, pipeline }) {
       where,
       profile: began?.profile ?? null,
       pipeline,
-      unsaid: began === null ? 'That run did not say which agents it had and where it began. Look at both here.' : null,
+      unsaid: began === null ? tr('That run did not say which agents it had and where it began. Look at both here.') : null,
     },
     more: { ...AFRESH.more, base: began?.base ?? '' },
     point: copied(began?.from ?? null),
@@ -87,7 +88,7 @@ function likeRun({ machine, began, pipeline }) {
 /** @param {Order} order @returns {Opened} */
 function likeOrder({ asked, host, listener }) {
   if (asked === null) {
-    return { ...AFRESH, note: 'The place the earlier start was to begin from is not known here. Choose it again.' };
+    return { ...AFRESH, note: tr('The place the earlier start was to begin from is not known here. Choose it again.') };
   }
   /** @type {Earlier['where']} */
   const where = { host, isIt: (machine) => machine.listener === listener };
@@ -157,17 +158,17 @@ export function settleLike(chosen, offer, earlier) {
  */
 function machineGone({ where }, { machines }, on) {
   if (where === null) {
-    return 'That run did not say on which machine it worked.';
+    return tr('That run did not say on which machine it worked.');
   }
   const its = machines.filter((one) => where.isIt(one.machine));
   if (its.length === 0) {
-    return `The earlier one was for a checkout on ${where.host} that does not listen now.`;
+    return tr('The earlier one was for a checkout on {host} that does not listen now.', { host: where.host });
   }
   const [lame] = its.filter(({ fits }) => !fits);
   if (its.every(({ fits }) => !fits) && lame !== undefined) {
-    return `The earlier one was for ${where.host}. ${lame.note ?? ''}`;
+    return `${tr('The earlier one was for {host}.', { host: where.host })} ${lame.note ?? ''}`;
   }
-  return on === null && its.length > 1 ? `${where.host} listens in more than one checkout. Choose the one to work in.` : null;
+  return on === null && its.length > 1 ? tr('{host} listens in more than one checkout. Choose the one to work in.', { host: where.host }) : null;
 }
 
 /**
@@ -185,8 +186,8 @@ export function goneFrom(earlier, offer, on) {
   return [
     machineGone(earlier, offer, on),
     unsaid,
-    on === null || hasAgents(on, profile) ? null : `On ${on.host} no run can work with the agents of profile ${profile} now.`,
-    on === null || hasPipeline(on, pipeline) ? null : `On ${on.host} no run can follow the pipeline ${pipeline} now.`,
+    on === null || profile === null || hasAgents(on, profile) ? null : tr('On {host} no run can work with the agents of profile {profile} now.', { host: on.host, profile }),
+    on === null || pipeline === null || hasPipeline(on, pipeline) ? null : tr('On {host} no run can follow the pipeline {pipeline} now.', { host: on.host, pipeline }),
   ].filter((words) => words !== null);
 }
 
@@ -199,21 +200,21 @@ const PLACE_GONE = Object.freeze({
   base: () => null,
   pull: (point, known) => {
     const pull = pullAt(point, known);
-    return pull === null || pull.whyNot === null ? null : `The earlier one was to begin from ${pull.pr}, and none can now: ${withSignsShown(pull.whyNot)}`;
+    return pull === null || pull.whyNot === null ? null : tr('The earlier one was to begin from {pull}, and none can now: {why}', { pull: pull.pr, why: withSignsShown(pull.whyNot) });
   },
   run: (point, { told }, { host }) => {
     if (told === null || told.runs.some(({ run }) => run === point.run)) {
       return null;
     }
-    return `The earlier one was to begin from the work of ${point.run}, which ${told.allRuns
-      ? `${host} does not offer now.`
-      : `is not among the runs ${host} named. Only its latest are named.`}`;
+    return told.allRuns
+      ? tr('The earlier one was to begin from the work of {run}, which {host} does not offer now.', { run: point.run ?? '', host })
+      : tr('The earlier one was to begin from the work of {run}, which is not among the runs {host} named. Only its latest are named.', { run: point.run ?? '', host });
   },
 });
 
 /** @param {Point} point @param {StartsKnown} known @param {Machine} on */
 const placeGone = (point, known, on) => (point.kind !== 'base' && !on.beginsFrom
-  ? `The earlier one was not to begin from the base branch. ${tooOld(on)}`
+  ? `${tr('The earlier one was not to begin from the base branch.')} ${tooOld(on)}`
   : PLACE_GONE[point.kind](point, known, on));
 
 /**

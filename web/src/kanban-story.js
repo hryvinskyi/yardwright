@@ -6,6 +6,7 @@
 
 import { pullRequest } from './kanban-references.js';
 import { count, flag, list, nullable, oneOf, record, text } from './shape.js';
+import { tr } from './translate.js';
 
 /**
  * A picture of the change that the server has.
@@ -61,7 +62,7 @@ import { count, flag, list, nullable, oneOf, record, text } from './shape.js';
  */
 
 /** The parts of a story, by what a person reads over each. */
-export const PART_NAMES = Object.freeze({ why: 'Why', changes: 'What changed', looks: 'How it looks', checks: 'Checked' });
+export const PART_NAMES = Object.freeze({ why: tr('Why'), changes: tr('What changed'), looks: tr('How it looks'), checks: tr('Checked') });
 
 /** @typedef {keyof typeof PART_NAMES} PartName */
 
@@ -78,9 +79,9 @@ export const isRemarkable = (part) => typeof part === 'string' && part !== 'chec
 
 /** What is said in place of a picture that the story names and the server does not have, by why. */
 const LACKING = Object.freeze({
-  awaited: 'It has not come from the machine yet',
-  no_room: 'The server had no room for it',
-  old: 'It is no longer kept',
+  awaited: tr('It has not come from the machine yet'),
+  no_room: tr('The server had no room for it'),
+  old: tr('It is no longer kept'),
 });
 
 const LACKS = /** @type {(keyof typeof LACKING)[]} */ (Object.keys(LACKING));
@@ -145,7 +146,7 @@ export function tells({ why, changes, views, noViews, checks, moreChecks }) {
     views.length === 0
       ? { part: 'looks', kind: 'line', holds: noViews === null ? [] : [noViews] }
       : { part: 'looks', kind: 'views', holds: views },
-    { part: 'checks', kind: 'line', holds: checks.length === 0 ? [] : [moreChecks === 0 ? named : `${named} and ${moreChecks} more`] },
+    { part: 'checks', kind: 'line', holds: checks.length === 0 ? [] : [moreChecks === 0 ? named : tr('{named} and {moreChecks} more', { named, moreChecks })] },
   ];
   return parts.filter(({ holds }) => holds.length > 0);
 }
@@ -158,7 +159,7 @@ export function tells({ why, changes, views, noViews, checks, moreChecks }) {
 export function sidesOf({ name, caption, before, after }) {
   /** @param {SideName} side @param {string} title @param {Picture | Nothing} shows @returns {Side} */
   const sideOf = (side, title, shows) => ({ key: `${name}-${side}`, view: name, side, caption, title, name: `${title}: ${caption}`, shows });
-  return [...(before === null ? [] : [sideOf('before', 'Before', before)]), sideOf('after', 'After', after)];
+  return [...(before === null ? [] : [sideOf('before', tr('Before'), before)]), sideOf('after', tr('After'), after)];
 }
 
 /** @param {Side} side @returns {side is Side<Picture>} */
@@ -186,6 +187,6 @@ export const newestTold = (runs) => runs.find(isTold) ?? null;
  * does not list it.
  * @param {Story} told
  * @param {import('./kanban-item.js').Item['pullRequests']} pullRequests
- * @returns {string | null}
+ * @returns {import('./kanban-pulls.js').Pull['state'] | null}
  */
 export const pullState = ({ pull }, pullRequests) => pullRequests.find(({ pr }) => pr.title === pull.title)?.state ?? null;

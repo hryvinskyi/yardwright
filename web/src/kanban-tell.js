@@ -26,6 +26,7 @@ import { BackLine } from './kanban-went-back-view.js';
 import { isKeptFromOldYw, isTooLate, oldYwText } from './kanban-words.js';
 import { UPDATE } from './machine-form-view.js';
 import { h, useLayoutEffect, useMemo, useRef, useState } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-steps.js').WaitingWords} WaitingWords */
 /** @typedef {import('./kanban-tell-form.js').TellProps} TellProps */
@@ -33,22 +34,22 @@ import { h, useLayoutEffect, useMemo, useRef, useState } from './preact.js';
 
 /** What becomes of the words. @type {Readonly<Record<RoomOfWords, string>>} */
 const BECOMES = Object.freeze({
-  waits: 'The agent hears it when it is done with what it does now.',
-  held: 'The agent asked you something. It hears this once it has your answer.',
-  rests: 'The agent hears it once you have the run go on.',
-  taken: 'The agent is given it now.',
-  unheard: 'The run ended before its agent heard this.',
-  gone: 'The run has no claim on the item any more, so its agent does not hear this.',
+  waits: tr('The agent hears it when it is done with what it does now.'),
+  held: tr('The agent asked you something. It hears this once it has your answer.'),
+  rests: tr('The agent hears it once you have the run go on.'),
+  taken: tr('The agent is given it now.'),
+  unheard: tr('The run ended before its agent heard this.'),
+  gone: tr('The run has no claim on the item any more, so its agent does not hear this.'),
 });
 
 /** What becomes of a request for a review. @type {Readonly<Record<RoomOfWords, string>>} */
 const REVIEW_BECOMES = Object.freeze({
-  waits: 'The reviewer looks once the pull request waits for you again.',
-  held: 'The agent asked you something. The reviewer looks once the pull request waits for you again.',
-  rests: 'The reviewer looks once you have the run go on.',
-  taken: 'The reviewer is asked now.',
-  unheard: 'The run ended before a reviewer looked.',
-  gone: 'The run has no claim on the item any more, so no reviewer looks.',
+  waits: tr('The reviewer looks once the pull request waits for you again.'),
+  held: tr('The agent asked you something. The reviewer looks once the pull request waits for you again.'),
+  rests: tr('The reviewer looks once you have the run go on.'),
+  taken: tr('The reviewer is asked now.'),
+  unheard: tr('The run ended before a reviewer looked.'),
+  gone: tr('The run has no claim on the item any more, so no reviewer looks.'),
 });
 
 /** Whom words are for: the agent, a reviewer, or the run that is to go back first. @typedef {'agent' | 'reviewer' | 'back'} Whom */
@@ -66,13 +67,13 @@ function whomFor({ forReviewer, back }) {
  * @type {Readonly<Record<Whom, { did: string, becomes: (room: RoomOfWords, when: ReturnType<typeof whenBack>) => string }>>}
  */
 const SAID = Object.freeze({
-  agent: { did: 'You said', becomes: (room) => BECOMES[room] },
-  reviewer: { did: 'You asked for a review', becomes: (room) => REVIEW_BECOMES[room] },
-  back: { did: 'You asked to go back', becomes: (room, when) => BACK_BECOMES[room](when) },
+  agent: { did: tr('You said'), becomes: (room) => BECOMES[room] },
+  reviewer: { did: tr('You asked for a review'), becomes: (room) => REVIEW_BECOMES[room] },
+  back: { did: tr('You asked to go back'), becomes: (room, when) => BACK_BECOMES[room](when) },
 });
 
 /** What brings the yw of a run one that takes all that goes with words. @type {import('./kanban-start.js').Remedy} */
-const TO_UPDATE = Object.freeze({ words: 'This updates it:', command: UPDATE });
+const TO_UPDATE = Object.freeze({ words: tr('This updates it:'), command: UPDATE });
 
 /** The forms whose button goes once they are sent. @type {ReadonlySet<import('./kanban-requests.js').Ask | undefined>} */
 const FROM_HERE = new Set(/** @type {const} */ (['ask-review', 'go-back']));
@@ -112,8 +113,8 @@ function Waiting({ words, room, tended, steps, change, now, ...props }) {
       'div',
       { class: 'acts' },
       room === 'rests' ? h('button', { type: 'button', class: 'btn btn--pri', disabled: sending, onClick: goOn }, GO_ON.label) : null,
-      isReview || isTooLate(room) || room === 'held' ? null : h('button', { type: 'button', class: 'btn', disabled: sending, onClick: change }, 'Change it'),
-      h(SendButton, { type: 'button', class: 'btn', disabled: sending, onClick: undo }, isTooLate(room) ? 'Put it away' : 'Take it back'),
+      isReview || isTooLate(room) || room === 'held' ? null : h('button', { type: 'button', class: 'btn', disabled: sending, onClick: change }, tr('Change it')),
+      h(SendButton, { type: 'button', class: 'btn', disabled: sending, onClick: undo }, isTooLate(room) ? tr('Put it away') : tr('Take it back')),
     ),
   ];
 }
@@ -124,14 +125,14 @@ function Waiting({ words, room, tended, steps, change, now, ...props }) {
  * @param {import('./kanban-tell-change.js').Unsent & { putAway: (() => void) | null }} props
  */
 const Unsent = ({ text, wish, pictures, why, putAway }) => [
-  h('p', { class: 'tell__head' }, h('b', {}, 'You typed')),
+  h('p', { class: 'tell__head' }, h('b', {}, tr('You typed'))),
   text === '' ? null : h('p', { class: 'tell__words' }, text),
   pictures.length === 0
     ? null
-    : h('ul', { class: 'tell__chosen', 'aria-label': 'Pictures you chose' }, pictures.map(({ key, name }) => h('li', { key }, name))),
+    : h('ul', { class: 'tell__chosen', 'aria-label': tr('Pictures you chose') }, pictures.map(({ key, name }) => h('li', { key }, name))),
   h(WishLine, { asked: { wish, forReviewer: null, back: null }, class: 'tell__chosen' }),
   h('p', { class: 'hint', role: 'status' }, why),
-  putAway === null ? null : h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn', onClick: putAway }, 'Put it away')),
+  putAway === null ? null : h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn', onClick: putAway }, tr('Put it away'))),
 ];
 
 /**
@@ -203,7 +204,7 @@ export function Tell({ words, claim, tended, now, control, advised, review, askR
   } : null;
   return h(
     'div',
-    { class: 'tell', ref: box, tabIndex: -1, role: 'group', 'aria-label': 'Tell the agent' },
+    { class: 'tell', ref: box, tabIndex: -1, role: 'group', 'aria-label': tr('Tell the agent') },
     writes
       ? h(Write, { key: `write ${done}`, ...props, control, advised, handed, onTaken, askReview: review?.kind === 'can' ? askReview : null, back: goingBack, steps, now, offerActions, instead: isChanging ? words : null, close: isChanging ? close : null })
       : [

@@ -6,7 +6,7 @@
 
 import { hasInReview } from './kanban-card-work.js';
 import { LISTEN, isOpen } from './kanban-control.js';
-import { tr } from './translate.js';
+import { tr, trAnyOf, trList } from './translate.js';
 
 /** @typedef {import('./kanban-control.js').Machine} Machine */
 /** @typedef {import('./kanban-control.js').Known} Known */
@@ -46,8 +46,8 @@ export const repositoriesOf = (areas) => [...new Set(areas.map((area) => area.sp
 
 /**
  * Where the work is: in the repositories of the areas the item names, or, when it names none, of those
- * the person adds. The words say whose areas they are.
- * @typedef {{ repositories: readonly string[], areas: string }} Place
+ * the person adds. The words say whose areas are there.
+ * @typedef {{ repositories: readonly string[], words: string }} Place
  */
 
 /**
@@ -55,9 +55,14 @@ export const repositoriesOf = (areas) => [...new Set(areas.map((area) => area.sp
  * @param {readonly string[]} added
  * @returns {Place}
  */
-const placeOf = (named, added) => (named.length > 0
-  ? { repositories: repositoriesOf(named), areas: 'The areas of this item' }
-  : { repositories: repositoriesOf(added), areas: 'The areas you added' });
+function placeOf(named, added) {
+  if (named.length > 0) {
+    const repositories = repositoriesOf(named);
+    return { repositories, words: tr('The areas of this item are in {repositories}.', { repositories: trList(repositories) }) };
+  }
+  const repositories = repositoriesOf(added);
+  return { repositories, words: tr('The areas you added are in {repositories}.', { repositories: trList(repositories) }) };
+}
 
 /**
  * What a machine that cannot open pull requests lacks: said beside its name, or `of` it by its name with the
@@ -88,15 +93,15 @@ export const lackOf = ({ lacks: [lack] }) => (lack === undefined ? null : LACKIN
  * @param {Place} place
  * @returns {(machine: Machine) => Fit}
  */
-const fitting = ({ repositories, areas }) => (machine) => {
+const fitting = ({ repositories, words }) => (machine) => {
   if (repositories.length > 0 && !repositories.includes(machine.repository)) {
-    return { machine, fits: false, note: `${areas} are in ${repositories.join(' and ')}.`, remedy: null };
+    return { machine, fits: false, note: words, remedy: null };
   }
   const lack = lackOf(machine);
   if (lack !== null) {
     return { machine, fits: false, note: lack.says, remedy: lack.remedy };
   }
-  return { machine, fits: true, note: machine.room === 0 ? 'No room now: it starts once another run there ends.' : null, remedy: null };
+  return { machine, fits: true, note: machine.room === 0 ? tr('No room now: it starts once another run there ends.') : null, remedy: null };
 };
 
 /** @typedef {import('./kanban-cards.js').TakenArea} TakenArea */
@@ -107,16 +112,17 @@ const fitting = ({ repositories, areas }) => (machine) => {
  * @param {string} me the viewer's handle
  * @returns {string}
  */
-export const claimOf = ({ holder, ticket }, me) =>
-  `${holder.handle === me ? 'your claim' : `the claim of ${holder.handle}`} for ${ticket.label}`;
+export const claimOf = ({ holder, ticket: { label } }, me) => (holder.handle === me
+  ? tr('your claim for {label}', { label })
+  : tr('the claim of {handle} for {label}', { handle: holder.handle, label }));
 
 /**
  * Who keeps an area from a run; `null` when nobody does, because the run waits until it is handed over.
  * @type {Readonly<Record<import('./kanban-cards.js').Way, (taken: TakenArea, me: string) => string | null>>}
  */
 const KEEPS = Object.freeze({
-  held: ({ holder, area }) => `${holder.handle} holds ${area}`,
-  waited: (taken, me) => `${claimOf(taken, me)} already waits for ${taken.area}`,
+  held: ({ holder, area }) => tr('{handle} holds {area}', { handle: holder.handle, area }),
+  waited: (taken, me) => tr('{claim} already waits for {area}', { claim: claimOf(taken, me), area: taken.area }),
   handed_over: () => null,
 });
 
@@ -146,7 +152,7 @@ export const takesOver = ({ card, goesOnIn, board: { me } }, { way, holder, tick
  * @param {import('./kanban-cards.js').Card | null} card
  * @returns {string | null}
  */
-export const heldAlready = (card) => (card?.claim?.mine === true ? 'You hold it already. Choose your agents to go on in its pull request.' : null);
+export const heldAlready = (card) => (card?.claim?.mine === true ? tr('You hold it already. Choose your agents to go on in its pull request.') : null);
 
 /**
  * Why agents cannot be given an item now; `null` when they can. A run always takes the areas its item
@@ -161,27 +167,29 @@ function obstacleOf(ground, named, { repositories }, machines) {
   const { control: { status, orders }, card, board: { me, taken } } = ground;
   if (status !== 'shown') {
     return {
-      words: status === 'reading' ? 'Looking which of your machines listen…' : 'Which of your machines listen is not known now.',
+      words: status === 'reading' ? tr('Looking which of your machines listen…') : tr('Which of your machines listen is not known now.'),
       remedy: null,
     };
   }
   const asked = orders.find((order) => order.kind === 'start' && order.item === card?.id && isOpen(order));
   if (asked !== undefined) {
-    return { words: `${asked.host} is asked to start it already.`, remedy: null };
+    return { words: tr('{host} is asked to start it already.', { host: asked.host }), remedy: null };
   }
   const [kept] = taken.filter((one) => named.includes(one.area) && !takesOver(ground, one)).flatMap((one) => KEEPS[one.way](one, me) ?? []);
   if (kept !== undefined) {
-    return { words: `Agents take every area the item names, and ${kept}.`, remedy: null };
+    return { words: tr('Agents take every area the item names, and {kept}.', { kept }), remedy: null };
   }
   if (machines.some(({ fits }) => fits)) {
     return null;
   }
   const lacking = machines.find(({ remedy }) => remedy !== null);
   if (lacking !== undefined) {
-    return { words: `${lacking.machine.host} listens. ${lacking.note}`, remedy: lacking.remedy };
+    return { words: `${tr('{host} listens.', { host: lacking.machine.host })} ${lacking.note}`, remedy: lacking.remedy };
   }
-  const wanted = repositories.length === 0 ? '' : ` for ${repositories.join(' or ')}`;
-  return { words: `None of your machines listens${wanted}.`, remedy: { words: 'To have one listen, run in its checkout:', command: LISTEN } };
+  const words = repositories.length === 0
+    ? tr('None of your machines listens.')
+    : tr('None of your machines listens for {repositories}.', { repositories: trAnyOf(repositories) });
+  return { words, remedy: { words: tr('To have one listen, run in its checkout:'), command: LISTEN } };
 }
 
 /**

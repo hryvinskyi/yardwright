@@ -9,18 +9,19 @@ import { nameIn } from './kanban-find-item.js';
 import { Field, Stops, Why, useNamedItem } from './kanban-form-parts.js';
 import { isPartOf, parentNow, sameWork, waitingMeans } from './kanban-relations.js';
 import { h, useState } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-dialog.js').BodyProps} BodyProps */
 /** @typedef {import('./kanban-dialog.js').Fields} Fields */
 
 /** How an item can relate to another, in the words of its form. */
 const RELATIONS = Object.freeze([
-  ['follow_up', 'It follows that item up'],
-  ['sibling', 'It is a sibling of that item'],
-  ['twin', 'It is the same work in another repository'],
-  ['found_at', 'It was found while working on that item'],
-  ['differs', 'It only looks like that item'],
-  ['same', 'It is the same work as that item'],
+  ['follow_up', tr('It follows that item up')],
+  ['sibling', tr('It is a sibling of that item')],
+  ['twin', tr('It is the same work in another repository')],
+  ['found_at', tr('It was found while working on that item')],
+  ['differs', tr('It only looks like that item')],
+  ['same', tr('It is the same work as that item')],
 ]);
 
 /** Making the item part of another. @param {BodyProps} props @returns {Fields} */
@@ -31,7 +32,7 @@ export function usePartOf(props) {
     stops,
     fields: [
       field,
-      parent === null ? null : h('p', { class: 'dim' }, `It is part of ${parent.ticket.label} now, and an item is part of one other at most.`),
+      parent === null ? null : h('p', { class: 'dim' }, tr('It is part of {label} now, and an item is part of one other at most.', { label: parent.ticket.label })),
       h(Why, { id: 'kb-reason' }),
       h(Stops, { why: stops }),
     ],
@@ -41,13 +42,13 @@ export function usePartOf(props) {
 /** Taking the item out of what it is part of. @param {BodyProps} props @returns {Fields} */
 export function apart(props) {
   const { board, pick } = props;
-  const stops = isPartOf(props, pick) ? null : 'It is not part of that item any more.';
+  const stops = isPartOf(props, pick) ? null : tr('It is not part of that item any more.');
   return {
     stops,
     fields: [
       stops === null
         ? [
-          h('p', { class: 'dim' }, `The item stays as it is. It is no longer part of ${nameIn(board.cards, pick)}.`),
+          h('p', { class: 'dim' }, tr('The item stays as it is. It is no longer part of {label}.', { label: nameIn(board.cards, pick) })),
           h('input', { type: 'hidden', name: 'parent', value: pick }),
           h(Why, { id: 'kb-reason' }),
         ]
@@ -74,15 +75,15 @@ export function useWait(props) {
 export function waitNoMore({ item, pick }) {
   const blocker = item?.waitsFor.find((one) => String(one.id) === pick);
   if (blocker === undefined) {
-    const stops = 'It does not wait for that item any more.';
+    const stops = tr('It does not wait for that item any more.');
     return { stops, fields: h(Stops, { why: stops }) };
   }
   return {
     stops: null,
     fields: [
-      h('p', { class: 'dim' }, `It no longer waits for ${blocker.ticket.label} ${blocker.title}.`),
+      h('p', { class: 'dim' }, tr('It no longer waits for {label} {title}.', { label: blocker.ticket.label, title: blocker.title })),
       blocker.imported
-        ? h('p', { class: 'hint' }, 'The tracker says that it waits, too. Change it there as well, or the next import brings it back.')
+        ? h('p', { class: 'hint' }, tr('The tracker says that it waits, too. Change it there as well, or the next import brings it back.'))
         : null,
       h('input', { type: 'hidden', name: 'item', value: pick }),
     ],
@@ -101,7 +102,7 @@ export function useLink(props) {
       field,
       h(Field, {
         id: 'kb-kind',
-        label: 'How they relate',
+        label: tr('How they relate'),
         children: h(
           'select',
           {
@@ -116,7 +117,7 @@ export function useLink(props) {
               }
             },
           },
-          h('option', { value: '' }, 'Choose…'),
+          h('option', { value: '' }, tr('Choose…')),
           RELATIONS.map(([value, words]) => h('option', { key: value, value }, words)),
         ),
       }),
@@ -130,7 +131,7 @@ export function useLink(props) {
 export function unlink({ item, pick }) {
   const link = item?.links.find((one) => linkPicked(one) === pick);
   if (link === undefined) {
-    const stops = 'That link is gone already.';
+    const stops = tr('That link is gone already.');
     return { stops, fields: h(Stops, { why: stops }) };
   }
   return {

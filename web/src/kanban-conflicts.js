@@ -4,9 +4,9 @@
  * and how a person settles them by hand.
  */
 
-import { plural } from './amount-text.js';
 import { createAskDesk } from './kanban-ask-desk.js';
 import { quoted } from './shell-words.js';
+import { tr, trCount } from './translate.js';
 
 /** @typedef {import('./kanban-machine-answer.js').Conflicts} Conflicts */
 
@@ -23,22 +23,22 @@ const SOON_MS = 1000;
 const said = (says, isClash = false) => ({ says, names: [], more: null, isClash });
 
 /** What is said while the machine has not told yet. @param {string} base */
-export const lookingFor = (base) => `Looking which files conflict with ${base}…`;
+export const lookingFor = (base) => tr('Looking which files conflict with {base}…', { base });
 
 /**
  * @type {{ [S in Conflicts['standing']]: (conflicts: Extract<Conflicts, { standing: S }>, base: string) => ConflictWords }}
  */
 const WORDS = {
   reckoning: (_, base) => said(lookingFor(base)),
-  none: (_, base) => said(`Nothing conflicts: ${base} merges into the branch as it is.`),
-  unnamed: (_, base) => said(`The branch conflicts with ${base}, but git named no files.`, true),
+  none: (_, base) => said(tr('Nothing conflicts: {base} merges into the branch as it is.', { base })),
+  unnamed: (_, base) => said(tr('The branch conflicts with {base}, but git named no files.', { base }), true),
   in_files: ({ names, whole }, base) => ({
-    says: whole ? `${plural(names.length, 'file')} ${names.length === 1 ? 'conflicts' : 'conflict'} with ${base}:` : `These files conflict with ${base}:`,
+    says: whole ? trCount('1 file conflicts with {base}:', '{count} files conflict with {base}:', names.length, { base }) : tr('These files conflict with {base}:', { base }),
     names,
-    more: whole ? null : 'And more, which are not named here.',
+    more: whole ? null : tr('And more, which are not named here.'),
     isClash: true,
   }),
-  unknown: ({ why }) => said(`Its machine cannot tell whether anything conflicts. ${why}`),
+  unknown: ({ why }) => said(tr('Its machine cannot tell whether anything conflicts. {why}', { why })),
 };
 
 /**
@@ -57,10 +57,10 @@ export const conflictWords = (conflicts, base) => WORDS[conflicts.standing](conf
  */
 export const byHand = ({ branch, base }) => [
   {
-    words: 'In a checkout with nothing uncommitted:',
+    words: tr('In a checkout with nothing uncommitted:'),
     command: `git fetch origin && git switch --detach ${quoted(`origin/${branch}`)} && git merge ${quoted(`origin/${base}`)}`,
   },
-  { words: 'Settle the files and commit them. Then:', command: `git push origin ${quoted(`HEAD:refs/heads/${branch}`)}` },
+  { words: tr('Settle the files and commit them. Then:'), command: `git push origin ${quoted(`HEAD:refs/heads/${branch}`)}` },
 ];
 
 /**

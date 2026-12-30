@@ -15,6 +15,7 @@ import { goneFrom, settleLike } from './kanban-start-like.js';
 import { claimOf, heldAlready, outOfReach, startOffer, takesOver } from './kanban-start.js';
 import { UNCHOSEN, startStops } from './kanban-start-choice.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
+import { tr, trCount } from './translate.js';
 
 /** @typedef {import('./kanban-cards.js').TakenArea} TakenArea */
 /** @typedef {import('./kanban-start.js').Offer} Offer */
@@ -25,9 +26,11 @@ import { h, useLayoutEffect, useRef, useState } from './preact.js';
  * @type {Readonly<Record<import('./kanban-cards.js').Way, (taken: TakenArea, me: string) => string>>}
  */
 const SAYS = Object.freeze({
-  held: ({ holder, ticket }) => `held by ${holder.handle} for ${ticket.label}`,
-  waited: (taken, me) => `${claimOf(taken, me)} already waits for it`,
-  handed_over: ({ holder }) => `${holder.handle} holds it for clean-up; your claim waits until they hand it over`,
+  held: ({ holder, ticket }) => tr('held by {handle} for {label}', { handle: holder.handle, label: ticket.label }),
+  waited: ({ holder, ticket }, me) => (holder.handle === me
+    ? tr('your claim for {label} already waits for it', { label: ticket.label })
+    : tr('the claim of {handle} for {label} already waits for it', { handle: holder.handle, label: ticket.label })),
+  handed_over: ({ holder }) => tr('{handle} holds it for clean-up; your claim waits until they hand it over', { handle: holder.handle }),
 });
 
 /**
@@ -55,7 +58,7 @@ function AreaChoice({ area, taken, me, fixed, ticked, onTick }) {
     }),
     h('span', { class: 'mono' }, area),
     taken === null ? null : h('span', { class: 'faint' }, SAYS[taken.way](taken, me)),
-    fixed && taken === null ? h('span', { class: 'faint' }, 'the item names it, so agents take it') : null,
+    fixed && taken === null ? h('span', { class: 'faint' }, tr('the item names it, so agents take it')) : null,
   );
 }
 
@@ -93,11 +96,11 @@ function WhoWorks({ offer: { obstacle, known }, chosen, choose }) {
   return h(
     'fieldset',
     { ref: box, class: 'choices', ...(obstacle === null ? {} : { 'aria-describedby': OBSTACLE_ID }) },
-    h('legend', {}, 'Who works on it'),
+    h('legend', {}, tr('Who works on it')),
     mode({
       who: 'agents',
-      title: 'My agents',
-      note: 'A run on your machine claims the item, does the work and opens a pull request for what it changed.',
+      title: tr('My agents'),
+      note: tr('A run on your machine claims the item, does the work and opens a pull request for what it changed.'),
       disabled: obstacle !== null && chosen.who !== 'agents',
     }),
     obstacle === null
@@ -105,8 +108,8 @@ function WhoWorks({ offer: { obstacle, known }, chosen, choose }) {
       : h('p', { class: 'hint', id: OBSTACLE_ID, 'aria-busy': known ? undefined : 'true' }, obstacle.words, h(ToRun, { remedy: obstacle.remedy })),
     mode({
       who: 'me',
-      title: 'I do',
-      note: 'You hold the item and its areas until you release it or its pull request merges.',
+      title: tr('I do'),
+      note: tr('You hold the item and its areas until you release it or its pull request merges.'),
       disabled: false,
     }),
   );
@@ -128,13 +131,15 @@ const BRIEF_ID = 'kb-brief';
 const WhatItSays = ({ brief: { item } }) => (item === null ? null : h(
   'section',
   { class: 'brief', 'aria-labelledby': BRIEF_ID },
-  h('h3', { id: BRIEF_ID }, 'What your agents will work by'),
+  h('h3', { id: BRIEF_ID }, tr('What your agents will work by')),
   item.summary === null
-    ? h('p', { class: 'hint' }, `Nobody described it yet, so they have its title${item.files.length === 0 ? '' : ' and its files'} only.`)
+    ? h('p', { class: 'hint' }, item.files.length === 0
+      ? tr('Nobody described it yet, so they have its title only.')
+      : tr('Nobody described it yet, so they have its title and its files only.'))
     : h('div', { class: 'brief__text', tabIndex: 0 }, h(Formatted, { text: item.summary, open: null })),
   item.files.length === 0
     ? null
-    : h('p', { class: 'brief__files' }, `They read its ${item.files.length === 1 ? 'file' : `${item.files.length} files`} too: `, item.files.map(({ id, name }, at) => [at === 0 ? '' : ', ', h('span', { class: 'brief__file', key: id }, name)])),
+    : h('p', { class: 'brief__files' }, trCount('They read its file too:', 'They read its {count} files too:', item.files.length), ' ', item.files.map(({ id, name }, at) => [at === 0 ? '' : ', ', h('span', { class: 'brief__file', key: id }, name)])),
   h('input', { type: 'hidden', name: 'seen', value: item.digest }),
 ));
 
@@ -196,7 +201,7 @@ export function useClaim({ kanban, board, card, item, pick, control, looked, bri
     h(
       'fieldset',
       { class: 'choices' },
-      h('legend', {}, 'Areas nobody else may edit meanwhile'),
+      h('legend', {}, tr('Areas nobody else may edit meanwhile')),
       listed.map((area) => h(AreaChoice, {
         key: area,
         area,
@@ -210,7 +215,7 @@ export function useClaim({ kanban, board, card, item, pick, control, looked, bri
         'select',
         {
           class: 'input',
-          'aria-label': 'Add an area',
+          'aria-label': tr('Add an area'),
           onChange: (/** @type {Event} */ { currentTarget }) => {
             if (currentTarget instanceof HTMLSelectElement && currentTarget.value !== '') {
               setAdded([...added, currentTarget.value]);
@@ -218,16 +223,16 @@ export function useClaim({ kanban, board, card, item, pick, control, looked, bri
             }
           },
         },
-        h('option', { value: '' }, 'Add an area…'),
+        h('option', { value: '' }, tr('Add an area…')),
         others.map((area) => h('option', { key: area, value: area }, area)),
       ),
     ),
     h(
       'p',
       { class: 'hint' },
-      'When nothing is heard of the work for long, the claim goes silent and others can take it over.',
+      tr('When nothing is heard of the work for long, the claim goes silent and others can take it over.'),
       choices.tracker !== null && card !== null && !isReferenced(card.ticket)
-        ? ' An issue with its title and description opens in the tracker.'
+        ? ` ${tr('An issue with its title and description opens in the tracker.')}`
         : null,
     ),
     h(Stops, { why: stops }),

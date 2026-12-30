@@ -6,6 +6,7 @@
 import { pullNamed, shortNameOf } from './kanban-pull-names.js';
 import { pullRequest } from './kanban-references.js';
 import { oneOf, record } from './shape.js';
+import { trOf } from './translate.js';
 
 /**
  * A pull request of an item with the state last reported of it.
@@ -17,10 +18,23 @@ import { oneOf, record } from './shape.js';
 /** @type {readonly Pull['state'][]} */
 const STATES = ['open', 'merged', 'closed'];
 
+/** @type {import('./shape.js').Parse<Pull['state']>} */
+export const stateOfPull = oneOf(STATES);
+
+/** @type {Readonly<Record<Pull['state'], string>>} */
+const STATE_WORDS = Object.freeze({
+  open: trOf('a pull request', 'open'),
+  merged: trOf('a pull request', 'merged'),
+  closed: trOf('a pull request', 'closed'),
+});
+
+/** The state of a pull request, as a person reads it. @param {Pull['state']} state */
+export const pullStateText = (state) => STATE_WORDS[state];
+
 /** @type {import('./shape.js').Parse<Pull>} */
 export const pull = (value, path) => {
   const raw = record(value, path);
-  return { pr: pullRequest(raw.pr, `${path}.pr`), state: oneOf(STATES)(raw.state, `${path}.state`) };
+  return { pr: pullRequest(raw.pr, `${path}.pr`), state: stateOfPull(raw.state, `${path}.state`) };
 };
 
 /**
@@ -42,7 +56,7 @@ export function isMeant({ pr }, meant) {
  * @property {import('./kanban-references.js').Link} link where the first one leads
  * @property {string} repository the words before its number
  * @property {string} number such as `#57`
- * @property {string} state
+ * @property {string} state as a person reads it
  * @property {readonly string[]} others such as `acme/widgets#58, open`
  */
 
@@ -60,7 +74,7 @@ export function pullWords([first, ...others]) {
     link: main,
     repository: title.slice(0, -number.length),
     number,
-    state: first.state,
-    others: others.map(({ pr, state }) => `${pr.title}, ${state}`),
+    state: pullStateText(first.state),
+    others: others.map(({ pr, state }) => `${pr.title}, ${pullStateText(state)}`),
   };
 }

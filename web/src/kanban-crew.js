@@ -8,6 +8,7 @@ import { Anchor, When } from './kanban-parts.js';
 import { pathOf } from './kanban-paths.js';
 import { chosenOf, sessionRows } from './kanban-run-sessions.js';
 import { h, useLayoutEffect, useRef } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-entry-view.js').HelperState} HelperState */
 /** @typedef {import('./kanban-feed.js').FeedState} FeedState */
@@ -16,9 +17,9 @@ import { h, useLayoutEffect, useRef } from './preact.js';
 
 /** @type {Readonly<Record<import('./kanban-steps.js').HelperEnd, HelperState>>} */
 const ENDS = Object.freeze({
-  done: { words: 'Done', atWork: false, bad: false },
-  failed: { words: 'Failed', atWork: false, bad: true },
-  stopped: { words: 'Stopped', atWork: false, bad: false },
+  done: { words: tr('Done'), atWork: false, bad: false },
+  failed: { words: tr('Failed'), atWork: false, bad: true },
+  stopped: { words: tr('Stopped'), atWork: false, bad: false },
 });
 
 /**
@@ -31,7 +32,7 @@ export function helperStateOf({ end, left }, working) {
   if (end !== null) {
     return ENDS[end];
   }
-  return working && !left ? { words: 'At work', atWork: true, bad: false } : { words: 'Did not finish', atWork: false, bad: false };
+  return working && !left ? { words: tr('At work'), atWork: true, bad: false } : { words: tr('Did not finish'), atWork: false, bad: false };
 }
 
 /** @param {{ state: HelperState }} props */
@@ -109,9 +110,9 @@ export function Crew({ kanban, item, name, run, part, feed, working, now }) {
   }
   return h(
     'nav',
-    { class: 'crew', ref: row, 'aria-label': rows.length === 0 ? 'Agents of this run' : 'Sessions and helpers of this run' },
+    { class: 'crew', ref: row, 'aria-label': rows.length === 0 ? tr('Agents of this run') : tr('Sessions and helpers of this run') },
     rows.length === 0
-      ? agent(null, name, { words: working ? 'At work' : 'Not at work', atWork: working, bad: false })
+      ? agent(null, name, { words: working ? tr('At work') : tr('Not at work'), atWork: working, bad: false })
       : rows.map((one) => link(one.part, one.on, h(SessionWords, { row: one, now }), one.full)),
     helpers.map((one) => agent(one.helper, one.title, helperStateOf(one, working))),
   );

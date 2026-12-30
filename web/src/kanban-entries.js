@@ -5,6 +5,7 @@
  * Pure, so it is proven without a page.
  */
 
+
 /** @typedef {import('./kanban-steps.js').Step} Step */
 /** @typedef {import('./kanban-steps.js').StepBody} StepBody */
 /** @typedef {import('./kanban-steps.js').StepText} StepText */

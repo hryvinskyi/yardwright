@@ -7,6 +7,7 @@
 
 import { wishIn } from './kanban-tell-wish.js';
 import { isSameWish } from './kanban-wishes.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-filled.js').Filled} Filled */
 /** @typedef {import('./kanban-steps.js').WaitingWords} WaitingWords */
@@ -110,8 +111,15 @@ export function picturesOf(held, words) {
  * @returns {string}
  */
 export function aloneText({ pictures, back }) {
-  const without = `${pictures ? ', without their pictures' : ''}${back ? ', and the run does not go back with it' : ''}`;
-  return without === '' ? '' : `The words you were changing do not wait any more. This goes on its own${without}.`;
+  if (!pictures && !back) {
+    return '';
+  }
+  const alone = pictures
+    ? back
+      ? tr('This goes on its own, without their pictures, and the run does not go back with it.')
+      : tr('This goes on its own, without their pictures.')
+    : tr('This goes on its own, and the run does not go back with it.');
+  return `${tr('The words you were changing do not wait any more.')} ${alone}`;
 }
 
 /**

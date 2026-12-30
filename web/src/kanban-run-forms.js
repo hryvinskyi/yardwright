@@ -9,6 +9,7 @@ import { withSignsShown } from './hidden-signs.js';
 import { Stops } from './kanban-form-parts.js';
 import { runAsk } from './kanban-run-ask.js';
 import { h } from './preact.js';
+import { trWith } from './translate.js';
 
 /** What to run on the machine of a run instead. @param {{ ways: import('./kanban-run-ask.js').RunAsk['ways'] }} props */
 export const RunWays = ({ ways }) => ways.map(({ words, command }) => h('p', { class: 'hint', key: words }, `${words} `, h('span', { class: 'mono run__command' }, withSignsShown(command))));
@@ -24,7 +25,7 @@ export const aboutRun = (kind) => ({ card, pick, control }) => {
     stops,
     fields: [
       says === '' ? null : h('p', { class: 'dim' }, says),
-      host === null ? null : h('p', { class: 'run__why' }, 'Its machine is ', h('b', {}, host), '.'),
+      host === null ? null : h('p', { class: 'run__why' }, trWith('Its machine is {host}.', { host: h('b', {}, host) })),
       h('input', { type: 'hidden', name: 'run', value: pick }),
       h(Stops, { why: stops }),
       h(RunWays, { ways }),

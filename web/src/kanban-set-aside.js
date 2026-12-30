@@ -4,6 +4,8 @@
  * What cannot be told from the steps that are read gets no mark: none is better than one at a wrong place. Pure.
  */
 
+import { tr } from './translate.js';
+
 /** @typedef {import('./kanban-steps.js').Step} Step */
 /** @typedef {import('./kanban-turns.js').Turn} Turn */
 
@@ -18,9 +20,9 @@
 
 /** @type {Readonly<Record<Left, string>>} */
 const MARKS = Object.freeze({
-  both: 'Set aside: the agent goes on without this',
-  talk: 'The agent goes on without this talk. Its work stays in the files.',
-  work: 'The agent goes on with this talk. Its work is not in the files.',
+  both: tr('Set aside: the agent goes on without this'),
+  talk: tr('The agent goes on without this talk. Its work stays in the files.'),
+  work: tr('The agent goes on with this talk. Its work is not in the files.'),
 });
 
 /** @param {Turn | undefined} turn one the run does not tell of any more is `undefined` @returns {Left | null} */

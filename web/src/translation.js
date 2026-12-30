@@ -59,8 +59,9 @@ export function translationIn(language, texts) {
     /**
      * As `tr`, in pieces, for a value that is drawn and not written.
      * @template {string} const T
-     * @template V
-     * @param {T} text @param {Readonly<Record<NamesIn<T>, V>>} values @returns {(string | V | undefined)[]}
+     * @template {Readonly<Record<NamesIn<T>, unknown>>} V
+     * @param {T} text @param {V & Record<Exclude<keyof V, NamesIn<T>>, never>} values
+     * @returns {(string | V[keyof V] | undefined)[]}
      */
     trWith: (text, values) => filled(own(text) ?? text, values).filter((piece) => piece !== ''),
 

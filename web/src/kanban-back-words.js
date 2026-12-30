@@ -7,6 +7,7 @@
 import { isHeldUp, isLeftLying, isWithPeople } from './kanban-runs.js';
 import { turnAt } from './kanban-turns.js';
 import { APART, FULL_OF_SESSIONS, UNKNOWN_WHY, filesWords, goingBackWords, whereWords } from './kanban-wishes.js';
+import { tr, trWith } from './translate.js';
 
 /** @typedef {import('./kanban-turns.js').Place} Place */
 /** @typedef {import('./kanban-steps.js').StepText} StepText */
@@ -44,27 +45,30 @@ export function answerAt(run, place, steps) {
  * @param {import('./kanban-turns.js').GoingBack} back
  * @param {import('./kanban-turns.js').Turns} run
  * @param {readonly import('./kanban-steps.js').Step[]} steps
- * @returns {{ before: string, at: Date | null, after: string }} what to say before the moment and after it
+ * @param {(at: Date) => import('./preact.js').ComponentChildren} drawn the moment as it is shown
+ * @returns {import('./preact.js').ComponentChildren[]} the sentence, in pieces
  */
-export function waitingPlace(back, run, steps) {
+export function waitingWords(back, run, steps, drawn) {
   const { to, files } = back;
   const at = to === null ? null : (to.kind === 'turn' ? run.turns : run.returns).find(({ number }) => number === to.number)?.at ?? null;
   if (to === null || at === null) {
-    return { before: goingBackWords(back), at: null, after: '' };
+    return [goingBackWords(back)];
   }
-  const begins = to.kind === 'turn' ? answerAt(run, to, steps) : '';
-  return {
-    before: to.kind === 'turn' ? 'Going back to the answer of ' : 'Going back to where it was before you went back at ',
-    at,
-    after: `${begins === '' ? '' : ` “${begins}”`}, ${filesWords(files)}.`,
-  };
+  const said = { time: drawn(at), files: filesWords(files) };
+  if (to.kind === 'return') {
+    return trWith('Going back to where it was before you went back at {time}, {files}.', said);
+  }
+  const begins = answerAt(run, to, steps);
+  return begins === ''
+    ? trWith('Going back to the answer of {time}, {files}.', said)
+    : trWith('Going back to the answer of {time} “{begins}”, {files}.', { ...said, begins });
 }
 
 /** @type {Readonly<Record<import('./kanban-steps.js').FilesThen, string>>} */
 const FILES = Object.freeze({
-  brought: 'With its files.',
-  same: 'The files were the same already.',
-  kept: 'Without its files.',
+  brought: tr('With its files.'),
+  same: tr('The files were the same already.'),
+  kept: tr('Without its files.'),
 });
 
 /**
@@ -73,7 +77,7 @@ const FILES = Object.freeze({
  * @returns {{ name: string, begins: string, files: string }} `begins` is how the answer begins that it went to
  */
 export const wentBackWords = ({ to, files, reply }) => ({
-  name: `You went back to ${whereWords(to)}`,
+  name: tr('You went back to {where}', { where: whereWords(to) }),
   begins: beginningOf(reply),
   files: FILES[files],
 });
@@ -93,13 +97,13 @@ export function whenBack({ standing }, tended) {
 }
 
 /** What is said of a run that stands still. */
-const STANDS_STILL = 'The run stands still now. It goes back once you have it go on.';
+const STANDS_STILL = tr('The run stands still now. It goes back once you have it go on.');
 
 /** What the form says of when the run goes back. @type {Readonly<Record<ReturnType<typeof whenBack>, string>>} */
 export const WHEN = Object.freeze({
-  'at once': 'Sending this also has the run go on.',
+  'at once': tr('Sending this also has the run go on.'),
   'once it goes on': STANDS_STILL,
-  'after this': 'The run goes back once it is done with what it does now. What it does until then is set aside too.',
+  'after this': tr('The run goes back once it is done with what it does now. What it does until then is set aside too.'),
 });
 
 /**
@@ -107,22 +111,20 @@ export const WHEN = Object.freeze({
  * @type {Readonly<Record<import('./kanban-words.js').RoomOfWords, (when: ReturnType<typeof whenBack>) => string>>}
  */
 export const BACK_BECOMES = Object.freeze({
-  waits: (when) => (when === 'after this' ? 'The run goes back once it is done with what it does now.' : STANDS_STILL),
-  held: () => 'The agent asked you something. The run goes back after it has your answer.',
-  rests: () => 'The run goes back once you have it go on.',
-  taken: () => 'The run is given it now.',
-  unheard: () => 'The run ended before it went back.',
-  gone: () => 'The run has no claim on the item any more, so it does not go back.',
+  waits: (when) => (when === 'after this' ? tr('The run goes back once it is done with what it does now.') : STANDS_STILL),
+  held: () => tr('The agent asked you something. The run goes back after it has your answer.'),
+  rests: () => tr('The run goes back once you have it go on.'),
+  taken: () => tr('The run is given it now.'),
+  unheard: () => tr('The run ended before it went back.'),
+  gone: () => tr('The run has no claim on the item any more, so it does not go back.'),
 });
 
 /** What is done where only the files are in the way. */
-const WITHOUT = 'go back without the files';
-
 /**
  * Where a person reads which file it is: no name of a file goes to the server.
  * @param {string} run
  */
-const namedThere = (run) => `On that machine, yw run log ${run} names it.`;
+const namedThere = (run) => tr('On that machine, yw run log {run} names it.', { run });
 
 /**
  * Why a machine did not have a run go back, and what to do. A return is not chosen anew in words that wait:
@@ -130,14 +132,14 @@ const namedThere = (run) => `On that machine, yw run log ${run} names it.`;
  * @type {Readonly<Record<import('./kanban-wishes.js').WhyPutOff, (run: string) => string>>}
  */
 export const BACK_PUT_OFF = Object.freeze({
-  file_in_the_way: (run) => `A file that git does not keep lies where one of the files goes, so nothing was changed. ${namedThere(run)} Move it away, or take this back and ${WITHOUT}.`,
-  submodule_moved: (run) => `A submodule was at another commit there or holds changes of its own, and its files do not move with the rest, so nothing was changed. ${namedThere(run)} Take this back, and ${WITHOUT}.`,
-  tree_locked: (run) => `A git works in the worktree of the run, or one that was killed there left its lock, so nothing was changed. ${namedThere(run)} Remove the lock once no git works there, or take this back.`,
-  commit_gone: () => `The commit that held those files is not on this machine any more. Take this back, and ${WITHOUT}.`,
-  others_came_in: () => `Work of others came into the branch, or its base was written anew, and that would be lost if the files came back. Take this back, and ${WITHOUT}.`,
-  no_agents: () => 'The agents that would go on from there are not on this machine any more. Take this back, and choose another answer.',
-  not_ready: () => 'The agents that would go on from there cannot work on this machine now: their program is not ready there. Get it ready, or take this back.',
-  too_many_sessions: () => `${FULL_OF_SESSIONS}, and from there a new one would begin. Take this back, and choose the last answer of a session.`,
-  branches_apart: () => `${APART} Take this back, and tell the agent what to work on. Then go back.`,
-  other: () => `${UNKNOWN_WHY} Take it back, and go back again.`,
+  file_in_the_way: (run) => tr('A file that git does not keep lies where one of the files goes, so nothing was changed. {named} Move it away, or take this back and go back without the files.', { named: namedThere(run) }),
+  submodule_moved: (run) => tr('A submodule was at another commit there or holds changes of its own, and its files do not move with the rest, so nothing was changed. {named} Take this back, and go back without the files.', { named: namedThere(run) }),
+  tree_locked: (run) => tr('A git works in the worktree of the run, or one that was killed there left its lock, so nothing was changed. {named} Remove the lock once no git works there, or take this back.', { named: namedThere(run) }),
+  commit_gone: () => tr('The commit that held those files is not on this machine any more. Take this back, and go back without the files.'),
+  others_came_in: () => tr('Work of others came into the branch, or its base was written anew, and that would be lost if the files came back. Take this back, and go back without the files.'),
+  no_agents: () => tr('The agents that would go on from there are not on this machine any more. Take this back, and choose another answer.'),
+  not_ready: () => tr('The agents that would go on from there cannot work on this machine now: their program is not ready there. Get it ready, or take this back.'),
+  too_many_sessions: () => tr('{full}, and from there a new one would begin. Take this back, and choose the last answer of a session.', { full: FULL_OF_SESSIONS }),
+  branches_apart: () => `${APART} ${tr('Take this back, and tell the agent what to work on. Then go back.')}`,
+  other: () => `${UNKNOWN_WHY} ${tr('Take it back, and go back again.')}`,
 });

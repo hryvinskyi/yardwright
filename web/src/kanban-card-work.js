@@ -13,6 +13,7 @@ import {
   IN_QA, SILENT, UNDECIDED, UNTOLD, canGoOn, canStop, isAtWork, isWithPeople, runLabel, stateLabel, waitsForPerson,
 } from './kanban-runs.js';
 import { ownRun } from './kanban-whose.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
 /** @typedef {import('./kanban-cards.js').Reason} Reason */
@@ -238,16 +239,17 @@ export const claimPage = (card) => ({ href: `/ui/claims/${card.id}`, outside: fa
 const SAYS = {
   hold: ({ hold, question }) => {
     if (question) {
-      return 'waits until its run has the answer to a question';
+      return tr('waits until its run has the answer to a question');
     }
     const { label, item, needsPerson } = hold;
-    const wait = needsPerson
-      ? 'for a decision'
-      : `${label.charAt(0).toLowerCase()}${label.slice(1)}${item === null ? '' : ` (${item.label})`}`;
-    return `waits ${wait}: ${plain(hold.text)}`;
+    const words = plain(hold.text);
+    const until = `${label.charAt(0).toLowerCase()}${label.slice(1)}${item === null ? '' : ` (${item.label})`}`;
+    return needsPerson ? tr('waits for a decision: {words}', { words }) : tr('waits {until}: {words}', { until, words });
   },
-  item: ({ ticket }) => `waits for ${ticket.label}`,
-  area: ({ area, holder, handsOver }) => `needs ${area.label}, which ${holder.handle} holds${handsOver ? ' for clean-up' : ''}`,
+  item: ({ ticket }) => tr('waits for {label}', { label: ticket.label }),
+  area: ({ area, holder, handsOver }) => (handsOver
+    ? tr('needs {area}, which {handle} holds for clean-up', { area: area.label, handle: holder.handle })
+    : tr('needs {area}, which {handle} holds', { area: area.label, handle: holder.handle })),
 };
 
 /**

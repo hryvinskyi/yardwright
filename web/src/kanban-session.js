@@ -23,6 +23,7 @@ import { treeAt } from './kanban-tree-feed.js';
 import { claimOfRun } from './kanban-whose.js';
 import { roomToSay } from './kanban-words.js';
 import { h, useRef, useState } from './preact.js';
+import { tr, trWith } from './translate.js';
 
 /** @typedef {import('./kanban-parts.js').Children} Children */
 /** @typedef {import('./kanban-feed.js').FeedState} FeedState */
@@ -67,8 +68,8 @@ export function RunPartView({ kanban, state, item, part, desk, clock, now }) {
   const picks = usePicks(run !== undefined && canPickFindings(run, words, claim));
   if (run === undefined) {
     return h('div', { class: 'session' }, h('div', { class: 'session__head' }, h(BackToItem, { kanban, item: item.id })), h(Instead, {
-      title: 'There is no such run of this item',
-      text: h('span', {}, h('span', { class: 'mono' }, part.run), ' may have worked on another one.'),
+      title: tr('There is no such run of this item'),
+      text: h('span', {}, trWith('{run} may have worked on another one.', { run: h('span', { class: 'mono' }, part.run) })),
     }));
   }
   const tended = tending(control, run);
@@ -172,8 +173,8 @@ export function RunPartView({ kanban, state, item, part, desk, clock, now }) {
       now,
     }),
     run.mine ? views[part.shows ?? 'steps']() : h(Instead, {
-      title: `This run is ${run.holder.handle}’s`,
-      text: 'What an agent did step by step is shown to the member who runs it, and to nobody else.',
+      title: tr('This run is {handle}’s', { handle: run.holder.handle }),
+      text: tr('What an agent did step by step is shown to the member who runs it, and to nobody else.'),
     }),
   );
 }

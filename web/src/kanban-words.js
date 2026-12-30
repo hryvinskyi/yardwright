@@ -4,6 +4,8 @@
  * Pure: nothing here reads or draws.
  */
 
+import { tr, trAnyOf, trCount, trList } from './translate.js';
+
 /** @typedef {import('./kanban-whose.js').RunClaim} RunClaim */
 /** @typedef {import('./kanban-steps.js').WaitingWords} WaitingWords */
 
@@ -17,7 +19,7 @@ export const LONGEST = 8000;
  */
 export function tooLongText(text) {
   const over = Array.from(text).length - LONGEST;
-  return over > 0 ? `This is ${over} ${over === 1 ? 'character' : 'characters'} longer than what is said at once.` : '';
+  return over > 0 ? trCount('This is {count} character longer than what is said at once.', 'This is {count} characters longer than what is said at once.', over) : '';
 }
 
 /**
@@ -93,9 +95,6 @@ export function roomOfWords({ standing, ended }, { taken }, claim) {
  */
 export const isKeptFromOldYw = (room, { picturesNotTaken }) => picturesNotTaken && room !== 'taken' && !isTooLate(room);
 
-/** Things in one sentence, the last of them after `word`. @param {readonly string[]} parts @param {'or' | 'and'} word */
-const listed = (parts, word) => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} ${word} ${parts.at(-1)}`);
-
 /**
  * What to do about words that wait for a newer yw. A process keeps the yw it began with, also after an
  * update, and to stop a run that has no pull request yet ends it: a run at work hears the words once it did
@@ -109,18 +108,35 @@ const listed = (parts, word) => (parts.length < 2 ? parts.join('') : `${parts.sl
  */
 export function oldYwText({ pictures, wish: { newSession, agents }, forReviewer, back }, room, { key, isDriven }) {
   const lacks = [
-    ...(pictures.length > 0 ? [{ does: 'take pictures', part: 'the picture' }] : []),
-    ...(newSession ? [{ does: 'start a new session', part: 'the new session' }] : []),
-    ...(agents === null ? [] : [{ does: 'have another agent go on', part: 'the other agent' }]),
-    ...(forReviewer === null ? [] : [{ does: 'review what waits', part: 'the review' }]),
-    ...(back === null ? [] : [{ does: 'go back', part: 'going back' }]),
+    ...(pictures.length > 0 ? [{ does: tr('take pictures'), part: tr('the picture') }] : []),
+    ...(newSession ? [{ does: tr('start a new session'), part: tr('the new session') }] : []),
+    ...(agents === null ? [] : [{ does: tr('have another agent go on'), part: tr('the other agent') }]),
+    ...(forReviewer === null ? [] : [{ does: tr('review what waits'), part: tr('the review') }]),
+    ...(back === null ? [] : [{ does: tr('go back'), part: tr('going back') }]),
   ];
-  const why = `The yw that runs this is too old to ${listed(lacks.map(({ does }) => does), 'or')}, so ${forReviewer === null ? 'the agent has not heard this' : 'no reviewer has looked'}.`;
-  const anew = `say it again without ${listed(lacks.map(({ part }) => part), 'and')}`;
+  const lack = trAnyOf(lacks.map(({ does }) => does));
+  const parts = trList(lacks.map(({ part }) => part));
+  const toAgent = forReviewer === null;
+  const why = toAgent
+    ? tr('The yw that runs this is too old to {lack}, so the agent has not heard this.', { lack })
+    : tr('The yw that runs this is too old to {lack}, so no reviewer has looked.', { lack });
   if (room === 'held') {
-    return `${why} It waits for your answer first. Update yw there before you answer, and ${forReviewer === null ? 'it hears this after the answer' : 'a reviewer looks once the pull request waits for you again'}. If yw waits for the answer in a terminal, end that yw with Ctrl-C before the update, and start yw run watch ${key} there after it. You can also take this back.`;
+    return [
+      why,
+      toAgent
+        ? tr('It waits for your answer first. Update yw there before you answer, and it hears this after the answer.')
+        : tr('It waits for your answer first. Update yw there before you answer, and a reviewer looks once the pull request waits for you again.'),
+      tr('If yw waits for the answer in a terminal, end that yw with Ctrl-C before the update, and start {command} there after it.', { command: `yw run watch ${key}` }),
+      tr('You can also take this back.'),
+    ].join(' ');
   }
   return isDriven
-    ? `${why} The run stays on that yw until this piece of its work is over. Update yw there. Once the pull request waits for you, have it go on, and ${forReviewer === null ? 'the agent hears this' : 'a reviewer looks'}. You can also take this back and ${anew}.`
-    : `${why} Update it there, or take this back and ${anew}.`;
+    ? [
+      why,
+      toAgent
+        ? tr('The run stays on that yw until this piece of its work is over. Update yw there. Once the pull request waits for you, have it go on, and the agent hears this.')
+        : tr('The run stays on that yw until this piece of its work is over. Update yw there. Once the pull request waits for you, have it go on, and a reviewer looks.'),
+      tr('You can also take this back and say it again without {parts}.', { parts }),
+    ].join(' ')
+    : `${why} ${tr('Update it there, or take this back and say it again without {parts}.', { parts })}`;
 }

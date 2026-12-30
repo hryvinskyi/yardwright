@@ -8,6 +8,7 @@
 
 import { pairStops } from './kanban-pairs.js';
 import { fitsPipeline, pipelineStops } from './kanban-pipelines.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-control.js').Machine} Machine */
 /** @typedef {import('./kanban-start.js').Offer} Offer */
@@ -61,10 +62,10 @@ export const onMachine = (chosen, machine) => ({
  * @type {Readonly<Record<import('./kanban-brief.js').Brief['status'], string | null>>}
  */
 const NOT_READ = Object.freeze({
-  reading: 'Reading what the item says…',
+  reading: tr('Reading what the item says…'),
   shown: null,
-  missing: 'The item is not in this project any more.',
-  failed: 'What the item says could not be read. Close this form and open it again.',
+  missing: tr('The item is not in this project any more.'),
+  failed: tr('What the item says could not be read. Close this form and open it again.'),
 });
 
 /**
@@ -82,13 +83,13 @@ export function startStops({ who, machine, profile, pipeline }, { obstacle, mach
     return obstacle?.words ?? NOT_READ.reading;
   }
   if (machine === null) {
-    return 'Choose a machine.';
+    return tr('Choose a machine.');
   }
   const listening = machines.find((one) => one.machine.listener === machine.listener);
   if (listening === undefined) {
-    return `${machine.host} does not listen any more. Choose another machine.`;
+    return tr('{host} does not listen any more. Choose another machine.', { host: machine.host });
   }
   return listening.fits
     ? pairStops(listening.machine, profile) ?? pipelineStops(listening.machine, pipeline) ?? NOT_READ[brief]
-    : `${listening.note} Choose another machine.`;
+    : `${listening.note} ${tr('Choose another machine.')}`;
 }

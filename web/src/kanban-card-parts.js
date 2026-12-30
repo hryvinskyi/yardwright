@@ -5,7 +5,6 @@
  */
 
 import { ageText } from './age-text.js';
-import { plural } from './amount-text.js';
 import { isPlainClick } from './inspect-input.js';
 import { addressOf } from './kanban-filter.js';
 import { CardMenu } from './kanban-menu.js';
@@ -18,6 +17,7 @@ import { Amount, Anchor, Avatar, Hidden, Icon, RunFacts, StateLabel } from './ka
 import { pullWords } from './kanban-pulls.js';
 import { SILENT, UNDECIDED, stateLabel } from './kanban-runs.js';
 import { h } from './preact.js';
+import { tr, trCount, trList, trWith } from './translate.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
 /** @typedef {import('./kanban-store.js').Kanban} Kanban */
@@ -62,9 +62,9 @@ function Pulls({ pulls }) {
     h(Anchor, {
       link,
       open: null,
-      title: `Pull request ${repository}${number}, ${state}`,
+      title: `${tr('Pull request {name}', { name: `${repository}${number}` })}, ${state}`,
       children: [
-        h(Hidden, { children: `Pull request ${repository}` }),
+        h(Hidden, { children: tr('Pull request {name}', { name: repository }) }),
         number,
         link.outside ? h('span', { 'aria-hidden': 'true' }, ' ↗') : null,
         h(Hidden, { children: `, ${state}` }),
@@ -76,7 +76,7 @@ function Pulls({ pulls }) {
         'span',
         { title: others.join('\n') },
         h('span', { 'aria-hidden': 'true' }, `+${others.length}`),
-        h(Hidden, { children: ` and ${others.join(', and ')}` }),
+        h(Hidden, { children: ` ${tr('and {others}', { others: trList(others) })}` }),
       ),
   );
 }
@@ -99,17 +99,17 @@ export function Meta({ card, control, runDetails, now }) {
     : reason.kind === 'hold' && reason.hold === decided));
   const answers = asked && card.question;
   return [
-    card.question ? h('span', { class: 'tag tag--warn' }, 'Waits for your answer') : null,
+    card.question ? h('span', { class: 'tag tag--warn' }, tr('Waits for your answer')) : null,
     claim?.silent === true ? h(StateLabel, { label: SILENT }) : null,
     work === null || work === SILENT || work === UNDECIDED || answers ? null : h(StateLabel, { label: work }),
     qa === null || qa.label === work ? null : h(StateLabel, { label: qa.label }),
     run === null || answers || !runDetails ? null : h(RunFacts, { run: run.standing }),
-    run === null || !runDetails || run.changed === null || run.changed.files === 0 || answers ? null : h('span', {}, plural(run.changed.files, 'file'), ' ', h(Amount, run.changed)),
+    run === null || !runDetails || run.changed === null || run.changed.files === 0 || answers ? null : h('span', {}, trCount('1 file', '{count} files', run.changed.files), ' ', h(Amount, run.changed)),
     h(Pulls, { pulls: card.pulls }),
     order === null ? null : h(StateLabel, { label: orderLine(order, control).label }),
-    card.closedInTracker ? h('span', { class: 'tag tag--bad' }, 'Closed in the tracker') : null,
-    first === undefined || card.question ? null : h('span', { class: 'card__why' }, `It ${reasonText(first)}`),
-    card.subtasks === null ? null : h('span', {}, `${card.subtasks.done} of ${card.subtasks.of} subtasks done`),
+    card.closedInTracker ? h('span', { class: 'tag tag--bad' }, tr('Closed in the tracker')) : null,
+    first === undefined || card.question ? null : h('span', { class: 'card__why' }, tr('It {why}', { why: reasonText(first) })),
+    card.subtasks === null ? null : h('span', {}, tr('{done} of {count} subtasks done', { done: card.subtasks.done, count: card.subtasks.of })),
     holder === null
       ? null
       : h('span', { class: 'card__who' }, h(Avatar, { person: holder }), holder.handle, claim === null ? null : ` · ${ageText(claim.since, now)}`),
@@ -151,7 +151,7 @@ export const TitleLink = ({ card, kanban, row, about, class: drawn, children }) 
  */
 export const PartOf = ({ parent, open }) => (parent === null
   ? null
-  : h('span', { class: 'part-of' }, 'in ', h(Anchor, { link: parent.ticket.main, open, title: parent.title, children: parent.ticket.label })));
+  : h('span', { class: 'part-of' }, trWith('in {item}', { item: h(Anchor, { link: parent.ticket.main, open, title: parent.title, children: parent.ticket.label }) })));
 
 /**
  * The menu that hangs from a card, or from this row of it; `null` when none does.
@@ -170,7 +170,7 @@ export const menuOf = ({ id }, row, { menu, opened }) => (menu?.id === id && men
 export const MarkBox = ({ card, row = '', kanban, writable, marked }) => (!writable || !canBeMarked(card) ? null : h('input', {
   type: 'checkbox',
   class: 'card__mark',
-  'aria-label': `Mark ${card.ticket.label}`,
+  'aria-label': tr('Mark {label}', { label: card.ticket.label }),
   checked: marked.has(card.id),
   // Shift held with a press selects the text up to it.
   onMouseDown: (/** @type {MouseEvent} */ event) => {
@@ -202,7 +202,7 @@ export function MoreButton({ card, row = '', writable, setMenu, ...drawing }) {
   return !writable ? null : h('button', {
     type: 'button',
     class: 'card__more',
-    'aria-label': `Actions for ${card.ticket.label}`,
+    'aria-label': tr('Actions for {label}', { label: card.ticket.label }),
     'aria-haspopup': 'menu',
     'aria-expanded': String(mine !== null),
     onClick: (/** @type {MouseEvent} */ event) => {
@@ -228,9 +228,9 @@ export function OpenCardMenu({ card, row = '', actions, setMenu, ...drawing }) {
  * @param {number} total
  * @returns {string}
  */
-export const counted = (cards, total) => (cards.length === total ? String(total) : `${cards.length} of ${total}`);
+export const counted = (cards, total) => (cards.length === total ? String(total) : tr('{here} of {count}', { here: cards.length, count: total }));
 
 /** The button that shows more of the cards, when some are left. @param {{ shown: number, of: number, more: () => void }} props */
 export const ShowMore = ({ shown, of, more }) => (of <= shown
   ? null
-  : h('button', { type: 'button', class: 'more col__more', onClick: more }, `Show ${Math.min(PAGE, of - shown)} more of ${of}`));
+  : h('button', { type: 'button', class: 'more col__more', onClick: more }, tr('Show {more} more of {count}', { more: Math.min(PAGE, of - shown), count: of })));

@@ -7,6 +7,7 @@
 import { Icon } from './kanban-parts.js';
 import { placesOf } from './kanban-printed.js';
 import { h, useLayoutEffect, useMemo, useState } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-printed.js').Piece} Piece */
 /** @typedef {import('./kanban-printed.js').Place} Place */
@@ -90,12 +91,12 @@ export function Finding({ search: { words, look, found: { places, more }, at, go
   const count = `${places.length}${more ? '+' : ''}`;
   return h(
     'div',
-    { class: 'printed__find', role: 'group', 'aria-label': 'Find in the output' },
+    { class: 'printed__find', role: 'group', 'aria-label': tr('Find in the output') },
     h('input', {
       class: 'input',
       type: 'search',
-      placeholder: 'Find in the output',
-      'aria-label': 'Find in the output',
+      placeholder: tr('Find in the output'),
+      'aria-label': tr('Find in the output'),
       value: words,
       onInput: (/** @type {Event} */ { currentTarget }) => {
         if (currentTarget instanceof HTMLInputElement) {
@@ -109,10 +110,10 @@ export function Finding({ search: { words, look, found: { places, more }, at, go
         }
       },
     }),
-    words === '' ? null : h('span', { class: 'faint', role: 'status' }, places.length === 0 ? 'None' : `${at === -1 ? '' : `${at + 1} of `}${count}`),
+    words === '' ? null : h('span', { class: 'faint', role: 'status' }, places.length === 0 ? tr('None') : `${at === -1 ? '' : `${at + 1} of `}${count}`),
     places.length === 0 ? null : [
-      h('button', { type: 'button', 'aria-label': 'The one before', title: 'The one before (Enter)', onClick: () => go(-1) }, h(Icon, { name: 'up' })),
-      h('button', { type: 'button', 'aria-label': 'The next one', title: 'The next one (Shift+Enter)', onClick: () => go(1) }, h(Icon, { name: 'down' })),
+      h('button', { type: 'button', 'aria-label': tr('The one before'), title: tr('The one before (Enter)'), onClick: () => go(-1) }, h(Icon, { name: 'up' })),
+      h('button', { type: 'button', 'aria-label': tr('The next one'), title: tr('The next one (Shift+Enter)'), onClick: () => go(1) }, h(Icon, { name: 'down' })),
     ],
   );
 }

@@ -4,6 +4,7 @@
 import { onCard } from './kanban-labels.js';
 import { Hidden } from './kanban-parts.js';
 import { h } from './preact.js';
+import { tr } from './translate.js';
 
 /** A label: its name, with a dot of its colour. @param {{ label: import('./kanban-labels.js').Label }} props */
 export const Label = ({ label: { name, colour } }) => h('span', { class: `lbl lc-${colour}`, title: name }, name);
@@ -17,13 +18,13 @@ export function CardLabels({ labels, id }) {
   return shown.length === 0 ? null : h(
     'span',
     { class: 'labels', id },
-    h(Hidden, { children: 'Labels: ' }),
+    h(Hidden, { children: `${tr('Labels')}: ` }),
     shown.map((label) => h(Label, { key: label.name, label })),
     others.length === 0 ? null : h(
       'span',
       { class: 'labels__more', title: others.join('\n') },
       h('span', { 'aria-hidden': 'true' }, `+${others.length}`),
-      h(Hidden, { children: ` and ${others.join(', ')}` }),
+      h(Hidden, { children: ` ${tr('and {names}', { names: others.join(', ') })}` }),
     ),
   );
 }

@@ -7,6 +7,7 @@
 
 import { isWithPeople } from './kanban-runs.js';
 import { roomOfWords, roomToSay } from './kanban-words.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-filled.js').Filled} Filled */
 
@@ -19,12 +20,12 @@ import { roomOfWords, roomToSay } from './kanban-words.js';
 const CAN = Object.freeze({ kind: 'can' });
 
 /** @type {ReviewAsk} */
-const LATER = Object.freeze({ kind: 'later', why: 'You can ask for a review once the pull request waits for you.' });
+const LATER = Object.freeze({ kind: 'later', why: tr('You can ask for a review once the pull request waits for you.') });
 
 /** @type {ReviewAsk} */
 const AFTER_WORDS = Object.freeze({
   kind: 'later',
-  why: 'Only one thing can wait for the run. To ask for a review, have it go on with what you said first, or take that back.',
+  why: tr('Only one thing can wait for the run. To ask for a review, have it go on with what you said first, or take that back.'),
 });
 
 /**
@@ -61,10 +62,10 @@ export function reviewAskOf(run, words, claim) {
 }
 
 /** Why nothing is added to a request for a review: it would go to the reviewer, and not to the agent. */
-export const REVIEW_WAITS = 'Your request for a review waits. Send this to the agent once the reviewer has looked, or take the request back first.';
+export const REVIEW_WAITS = tr('Your request for a review waits. Send this to the agent once the reviewer has looked, or take the request back first.');
 
 /** What the reviewer is asked to look at in a form that nobody changed. */
-export const LOOK_AT = 'Look for mistakes, missed cases and missing tests.';
+export const LOOK_AT = tr('Look for mistakes, missed cases and missing tests.');
 
 /** What the reviewer is asked when the person wrote nothing: a request has some words. */
 const LOOK_AT_ALL = 'Look at the whole pull request.';

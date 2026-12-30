@@ -8,6 +8,7 @@ import { tooOld } from './kanban-control.js';
 import { Field } from './kanban-form-parts.js';
 import { FieldError, typedInto } from './kanban-start-parts.js';
 import { h, useLayoutEffect, useState } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-parts.js').Children} Children */
 /** @typedef {import('./kanban-control.js').Machine} Machine */
@@ -75,28 +76,28 @@ function MoreOfPull({ hasBase, known: { told }, on, more, setMore, isOpen, setOp
         }
       },
     },
-    h('summary', {}, 'More about its pull request'),
+    h('summary', {}, tr('More about its pull request')),
     h(
       'div',
       { class: 'more-facts__fields' },
       !hasBase ? null : [
         named({
           name: 'base',
-          label: 'Base branch',
-          hint: 'They work from it, and a pull request of theirs goes to it. Leave it empty for the one the run settings on that machine name.',
+          label: tr('Base branch'),
+          hint: tr('They work from it, and a pull request of theirs goes to it. Leave it empty for the one the run settings on that machine name.'),
           list: branches.length === 0 ? undefined : 'kb-bases',
         }),
         h('datalist', { id: 'kb-bases' }, branches.map((branch) => h('option', { key: branch, value: branch }))),
       ],
       named({
         name: 'branch',
-        label: 'Branch name',
-        hint: isOld ? tooOld(on) : 'The branch the run makes for its work. Leave it empty and the machine names it.',
+        label: tr('Branch name'),
+        hint: isOld ? tooOld(on) : tr('The branch the run makes for its work. Leave it empty and the machine names it.'),
         disabled: isOld,
       }),
       h(Field, {
         id: 'kb-opens',
-        label: 'It opens',
+        label: tr('It opens'),
         children: [
           h(
             'select',
@@ -112,7 +113,7 @@ function MoreOfPull({ hasBase, known: { told }, on, more, setMore, isOpen, setOp
                 }
               },
             },
-            [['', 'As the machine is set'], ['draft', 'Draft'], ['ready', 'Ready for review']]
+            [['', tr('As the machine is set')], ['draft', tr('Draft')], ['ready', tr('Ready for review')]]
               .map(([value, words]) => h('option', { key: value, value, selected: value === more.opens }, words)),
           ),
           h(FieldError, { id: 'kb-opens-error', why: whyNot('opens') }),

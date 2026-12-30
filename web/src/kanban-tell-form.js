@@ -19,6 +19,7 @@ import { aloneText, heldOf, picturesOf, startOf } from './kanban-words-form.js';
 import { LONGEST } from './kanban-words.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
 import { tellOffer } from './tell-commands.js';
+import { tr } from './translate.js';
 import { WritingBar } from './writing-bar.js';
 
 /** @typedef {import('./kanban-item.js').Run} Run */
@@ -56,11 +57,11 @@ export const about = ({ kanban, item, run }, ask) => ({
 /** When the agent hears what is written. @param {Run} run */
 function hintOf({ standing: { state }, wishes }) {
   if (state === 'waiting_for_person') {
-    return 'It works on that in the same pull request, once you have the run go on.';
+    return tr('It works on that in the same pull request, once you have the run go on.');
   }
   return state === 'reviewing' && wishes?.takes.includes('review') === true
-    ? 'It hears you once the review is over.'
-    : 'It hears you between two pieces of its work.';
+    ? tr('It hears you once the review is over.')
+    : tr('It hears you between two pieces of its work.');
 }
 
 /** The field that says that the words a form changes are to have the run go back. */
@@ -200,8 +201,8 @@ export function Write({ instead, close, control, advised, handed, onTaken, askRe
           rows: 2,
           required: true,
           maxLength: LONGEST,
-          placeholder: 'Tell the agent something',
-          'aria-label': 'Tell the agent something',
+          placeholder: tr('Tell the agent something'),
+          'aria-label': tr('Tell the agent something'),
           'aria-describedby': 'kb-tell-hint',
           defaultValue: begun.text,
           'data-sends': true,
@@ -219,7 +220,7 @@ export function Write({ instead, close, control, advised, handed, onTaken, askRe
     h(
       'div',
       { class: 'acts' },
-      h(SendButton, { type: 'submit', class: 'btn btn--pri', disabled: busy }, close === null ? 'Tell it' : 'Save'),
+      h(SendButton, { type: 'submit', class: 'btn btn--pri', disabled: busy }, close === null ? tr('Tell it') : tr('Save')),
       close === null
         ? null
         : h('button', {
@@ -229,12 +230,12 @@ export function Write({ instead, close, control, advised, handed, onTaken, askRe
             kanban.forget('tell', item.id, run.run);
             close();
           },
-        }, 'Cancel'),
+        }, tr('Cancel')),
       isBack ? null : h(WishButton, { choice, open: asking.open, turn, disabled: busy }),
       h(WritingBar, { field, disabled: busy }),
-      h(PickFiles, { attaching, words: 'Add a picture', button, accept: PICTURE_KINDS.join(',') }),
-      askReview === null ? null : h('button', { type: 'button', class: 'mini', onClick: askReview }, 'Ask for a review…'),
-      h('span', { class: 'hint', id: 'kb-tell-hint' }, isBack ? 'Where the run goes back to stays as you chose it.' : hintOf(run)),
+      h(PickFiles, { attaching, words: tr('Add a picture'), button, accept: PICTURE_KINDS.join(',') }),
+      askReview === null ? null : h('button', { type: 'button', class: 'mini', onClick: askReview }, tr('Ask for a review…')),
+      h('span', { class: 'hint', id: 'kb-tell-hint' }, isBack ? tr('Where the run goes back to stays as you chose it.') : hintOf(run)),
     ),
     isBack ? null : h(WishChoices, { choice, ...asking, disabled: busy }),
   );

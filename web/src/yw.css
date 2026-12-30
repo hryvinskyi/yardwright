@@ -250,7 +250,7 @@ kbd { margin-left: auto; padding: 0 5px; border: 1px solid var(--line-2); border
 .row__e .age { min-width: 38px; text-align: right; font-family: var(--mono); }
 .row__e .age--long { color: var(--warn); font-weight: 600; }
 .mark-all { margin: 0; padding: 10px 24px 6px; }
-.pri { display: inline-grid; place-items: center; width: 26px; height: 18px; border-radius: 4px; font: 600 11px var(--mono); background: var(--sunk); color: var(--text-3); }
+.pri { display: inline-grid; flex: none; place-items: center; width: 26px; height: 18px; border-radius: 4px; font: 600 11px var(--mono); background: var(--sunk); color: var(--text-3); }
 .pri--1 { background: var(--warn-soft); color: var(--warn); }
 .note { padding: 14px 24px 40px; color: var(--text-3); font-size: 13px; }
 .note .lnk { color: var(--accent); }
@@ -1236,7 +1236,9 @@ button.ln:focus-visible { outline-offset: -2px; }
   .viewer__top .x { margin-left: auto; padding: 6px 12px; }
   .viewer__in { padding: 12px; }
   .viewer__in img { max-height: none; }
-  .sheet__top { padding: 10px 10px 10px 16px; }
+  .sheet__top { gap: 8px; padding: 10px 4px 10px 16px; }
+  .sheet__top .r { flex: 1 1 0; min-width: min-content; justify-content: flex-end; gap: 8px; }
+  .sheet__top .tag { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .sheet__top .x { padding: 6px 12px; }
   .sheet__main, .sheet__side { padding: 18px 16px 32px; }
   .rowlist li { flex-wrap: wrap; }

@@ -10,6 +10,7 @@ import { SendButton } from './connection-view.js';
 import { useCloseBeside } from './kanban-beside.js';
 import { STOPS_ID } from './kanban-form-parts.js';
 import { h, useLayoutEffect, useRef } from './preact.js';
+import { tr } from './translate.js';
 
 /** What of a form takes the focus as it opens: the choice that is made in it, or else its first field. */
 const FIRST = [
@@ -94,7 +95,7 @@ export function FormDialog({ title, wide = false, send, ends = false, ofMarked =
         'div',
         { class: 'dlg__head' },
         h('h2', { id: 'kb-dialog-title' }, title),
-        h('button', { type: 'button', class: 'x', 'aria-label': stays ? putAway.words : 'Close', onClick: close }, '×'),
+        h('button', { type: 'button', class: 'x', 'aria-label': stays ? putAway.words : tr('Close'), onClick: close }, '×'),
       ),
       h('div', { class: 'dlg__body' }, children),
       h(

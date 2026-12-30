@@ -10,6 +10,7 @@ import { pictureOf } from './kanban-story-remarks.js';
 import { useRemarksOn } from './kanban-story-remarks-view.js';
 import { LargePicture, Viewer } from './kanban-viewer.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-story.js').Picture} Picture */
 /** @typedef {import('./kanban-story.js').Side<Picture>} Shot */
@@ -45,7 +46,7 @@ function Frame({ shot, open }) {
     'aria-describedby': broken ? wordsId : undefined,
     onClick: () => open(shot.key),
   }, broken
-    ? h('span', { id: wordsId }, 'The picture could not be shown.')
+    ? h('span', { id: wordsId }, tr('The picture could not be shown.'))
     : h('img', { loading: 'lazy', width, height, src: address, alt: '', draggable: false, onError: () => setBroken(true) }));
 }
 
@@ -61,7 +62,7 @@ function SideView({ side, isNew, open, remarking }) {
       {},
       h('b', {}, side.title),
       'commit' in shows ? [' ', h(Commit, { commit: shows.commit })] : null,
-      isNew ? h('span', { class: 'faint' }, ' New, or not shown before') : null,
+      isNew ? h('span', { class: 'faint' }, ` ${tr('New, or not shown before')}`) : null,
       button,
     ),
     'instead' in shows
@@ -85,7 +86,7 @@ const large = (shot, remark) => {
     about: [`${width} × ${height} · `, h(Commit, { commit })],
     href: address,
     saveAs: `${shot.key}.png`,
-    actions: remark === null ? null : h('button', { type: 'button', class: 'btn', onClick: () => remark(shot) }, 'Remark…'),
+    actions: remark === null ? null : h('button', { type: 'button', class: 'btn', onClick: () => remark(shot) }, tr('Remark…')),
     // What has the focus stays there while the picture in it changes, so the keys go on working.
     content: h(
       'div',
@@ -123,6 +124,6 @@ export function Views({ views, remarking }) {
     )),
     first === null
       ? null
-      : h(Viewer, { all, first, kind: 'picture', goneWords: 'The story does not show this picture any more.', close: () => setFirst(null) }),
+      : h(Viewer, { all, first, ways: { before: tr('Previous picture'), after: tr('Next picture') }, goneWords: tr('The story does not show this picture any more.'), close: () => setFirst(null) }),
   ];
 }

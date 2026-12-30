@@ -5,6 +5,7 @@
  */
 
 import { agentWords } from './kanban-pairs.js';
+import { tr, trCount } from './translate.js';
 
 /** @typedef {import('./kanban-context.js').AgentSession} AgentSession */
 /** @typedef {import('./kanban-paths.js').RunPart} RunPart */
@@ -28,7 +29,7 @@ import { agentWords } from './kanban-pairs.js';
  */
 
 /** What a session goes by. @param {Pick<Run, 'sessionNames'>} run @param {number} number @returns {string} */
-export const sessionTitle = ({ sessionNames }, number) => sessionNames.get(number) ?? `Session ${number}`;
+export const sessionTitle = ({ sessionNames }, number) => sessionNames.get(number) ?? tr('Session {number}', { number });
 
 /**
  * What an address chooses. The only session of a run is all of the run.
@@ -80,13 +81,13 @@ export function sessionRows(run, part, working) {
   if (sessions.length < 2) {
     return [];
   }
-  const count = `${sessions.length} sessions`;
+  const count = trCount('{count} session', '{count} sessions', sessions.length);
   return [
     {
       part: { run: run.run, helper: null },
-      title: 'All',
+      title: tr('All'),
       says: count,
-      full: `All steps of ${count}`,
+      full: tr('All steps of {count}', { count }),
       state: null,
       began: null,
       on: part.session === undefined && part.helper === null,
@@ -99,7 +100,7 @@ export function sessionRows(run, part, working) {
         title,
         says: profile ?? agent.program,
         full: [title, profile, agentWords(agent)].filter((words) => words !== null).join(' · '),
-        state: isNow ? { words: working ? 'At work' : 'Not at work', atWork: working, bad: false } : null,
+        state: isNow ? { words: working ? tr('At work') : tr('Not at work'), atWork: working, bad: false } : null,
         began: isNow ? null : beganAt,
         on: part.session === number && part.helper === null,
       };

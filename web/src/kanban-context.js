@@ -7,6 +7,7 @@
 import { compactText } from './amount-text.js';
 import { agent } from './kanban-control.js';
 import { ContractError, count, id, instant, list, nullable, record, text } from './shape.js';
+import { tr, trCount } from './translate.js';
 
 /**
  * A session: one talk of the agent of a run over its work.
@@ -61,7 +62,8 @@ export const sessionNames = (value, path) => new Map(Object.entries(record(value
 /** How much of its window a session takes. @param {NonNullable<AgentSession['context']>} context */
 function shareWords({ used, window }) {
   const percent = Math.floor((used * 100) / window);
-  return `${percent < 1 ? 'under 1' : percent}% of ${compactText(window)} tokens`;
+  const size = compactText(window);
+  return percent < 1 ? tr('under 1% of {size} tokens', { size }) : tr('{percent}% of {size} tokens', { percent, size });
 }
 
 /**
@@ -83,6 +85,6 @@ export function contextWords({ agentSession, standing }, of = agentSession) {
     return null;
   }
   const { context, shortened } = of;
-  const size = context === null ? 'not told by its program' : shareWords(context);
-  return shortened === 0 ? size : `${size}, shortened ${shortened === 1 ? 'once' : `${shortened} times`}`;
+  const size = context === null ? tr('not told by its program') : shareWords(context);
+  return shortened === 0 ? size : trCount('{size}, shortened once', '{size}, shortened {count} times', shortened, { size });
 }

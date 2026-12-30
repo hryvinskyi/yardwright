@@ -6,6 +6,7 @@
  */
 
 import { ContractError, count, flag, instant, list, nullable, oneOf, record, text } from './shape.js';
+import { tr } from './translate.js';
 
 /**
  * A comment of a conversation.
@@ -88,10 +89,10 @@ export function parseReviewers(body) {
 }
 
 /** Who wrote a comment, in words. @param {Comment} comment */
-export const writerOf = ({ author }) => author ?? 'somebody whose account is gone';
+export const writerOf = ({ author }) => author ?? tr('somebody whose account is gone');
 
 /** A conversation as the agent is told of it, with its address. @param {Talk} talk */
 export const toldOf = ({ comments }) => [
-  ...comments.map((one) => `${writerOf(one)} wrote in the review: ${one.text.trim()}${one.cut ? '…' : ''}`),
+  ...comments.map((one) => `${one.author ?? 'somebody whose account is gone'} wrote in the review: ${one.text.trim()}${one.cut ? '…' : ''}`),
   ...comments.slice(0, 1).map(({ url }) => url),
 ].join('\n');

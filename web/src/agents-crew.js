@@ -10,6 +10,7 @@ import {
   decision, hasRun, isLeftToPerson, isMine, isSilent, isStuck, reasonText, waitOn, workLabel,
 } from './kanban-card-work.js';
 import { SILENT, UNDECIDED, isAtWork } from './kanban-runs.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
 /** @typedef {import('./kanban-cards.js').RunTag} RunTag */
@@ -135,7 +136,7 @@ export function whyOf(agent) {
   }
   const { card } = agent;
   const hold = isLeftToPerson(card) || labelOf(agent) === UNDECIDED ? decision(card) : null;
-  return hold === null ? null : `It ${reasonText({ kind: 'hold', hold, question: false })}`;
+  return hold === null ? null : tr('It {why}', { why: reasonText({ kind: 'hold', hold, question: false }) });
 }
 
 /**

@@ -13,6 +13,7 @@ import { BROKEN, LOOK_FIRST, SESSION_ENDED, isUnmoved, refusalText } from './kan
 import { focusOn } from './kanban-place.js';
 import { actOf, markedCards, picksOf, sorted } from './kanban-together.js';
 import { isUnsent } from './server-door.js';
+import { tr, trCount } from './translate.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
 /** @typedef {import('./kanban-filled.js').Filled} Filled */
@@ -33,25 +34,25 @@ import { isUnsent } from './server-door.js';
  */
 
 /** What a person reads of an item that was not where the board showed it. */
-const UNMOVED = 'Nothing changed: somebody moved it meanwhile.';
+const UNMOVED = tr('Nothing changed: somebody moved it meanwhile.');
 
 /** What a person reads of those that were asked for and not changed. @param {number} count */
-const unchanged = (count) => (count === 1 ? '1 item stays as it was.' : `${count} items stay as they were.`);
+const unchanged = (count) => trCount('1 item stays as it was.', '{count} items stay as they were.', count);
 
 /** What a person reads of an item whose turn did not come. */
-const NOT_SENT = 'Not sent.';
+const NOT_SENT = tr('Not sent.');
 
 /** @param {number} rest */
-const unsentText = (rest) => (rest === 1 ? '1 item was not sent.' : `${rest} items were not sent.`);
+const unsentText = (rest) => trCount('1 item was not sent.', '{count} items were not sent.', rest);
 
 /**
  * What ended a sending before its end.
  * @type {Readonly<Record<'stopped' | 'unconnected' | 'lost' | 'signed-out', (rest: number) => string>>}
  */
 const ENDED = Object.freeze({
-  stopped: (rest) => `Stopped. ${unsentText(rest)}`,
-  unconnected: (rest) => `There was no connection. ${unsentText(rest)}`,
-  lost: (rest) => (rest === 0 ? '' : 'The rest were not sent.'),
+  stopped: (rest) => `${tr('Stopped.')} ${unsentText(rest)}`,
+  unconnected: (rest) => `${tr('There was no connection.')} ${unsentText(rest)}`,
+  lost: (rest) => (rest === 0 ? '' : tr('The rest were not sent.')),
   'signed-out': () => SESSION_ENDED,
 });
 

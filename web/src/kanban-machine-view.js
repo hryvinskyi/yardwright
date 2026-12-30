@@ -5,12 +5,13 @@ import { LISTEN } from './kanban-control.js';
 import { SESSION_ENDED } from './kanban-outcomes.js';
 import { OLDER_YW } from './kanban-run-ask.js';
 import { h } from './preact.js';
+import { tr, trOf, trWith } from './translate.js';
 
 /** @typedef {import('./kanban-machine.js').Problem} Problem */
 /** @typedef {import('./preact.js').ComponentChildren} Children */
 
 /** How a machine is called whose name is not known. @param {string | null} host */
-export const named = (host) => host ?? 'its machine';
+export const named = (host) => host ?? trOf('a machine whose name is not known', 'its machine');
 
 /** A command to type on a machine. @param {string} command */
 const Typed = (command) => h('span', { class: 'mono run__command' }, command);
@@ -18,21 +19,19 @@ const Typed = (command) => h('span', { class: 'mono run__command' }, command);
 /** @type {Readonly<Record<Problem, (asked: { host: string, command: string, needsNew: boolean, says: string | null }) => Children>>} */
 const WHY = Object.freeze({
   nobody: ({ host, command, needsNew }) => [
-    `Nothing listens in the run’s checkout on ${host}, so it cannot be asked from here. There, `,
-    Typed(command),
-    ` tells the same.${needsNew ? ` ${OLDER_YW}.` : ''} To have it listen, run `,
-    Typed(LISTEN),
-    ' in that checkout.',
+    trWith('Nothing listens in the run’s checkout on {host}, so it cannot be asked from here. There, {command} tells the same.', { host, command: Typed(command) }),
+    needsNew ? ` ${OLDER_YW}. ` : ' ',
+    trWith('To have it listen, run {command} in that checkout.', { command: Typed(LISTEN) }),
   ],
-  silent: ({ host }) => `Nothing came from ${host} in time. It is asked again by itself.`,
-  missing: () => 'The server has no such run of yours.',
-  busy: () => 'The server was busy with another change. It is asked again by itself.',
-  unsent: () => 'There was no connection. It is asked again by itself.',
-  refused: ({ host, says }) => says ?? `The server does not ask ${host} for this now.`,
-  failed: () => 'The server did not answer. It is asked again by itself.',
+  silent: ({ host }) => tr('Nothing came from {host} in time. It is asked again by itself.', { host }),
+  missing: () => tr('The server has no such run of yours.'),
+  busy: () => tr('The server was busy with another change. It is asked again by itself.'),
+  unsent: () => tr('There was no connection. It is asked again by itself.'),
+  refused: ({ host, says }) => says ?? tr('The server does not ask {host} for this now.', { host }),
+  failed: () => tr('The server did not answer. It is asked again by itself.'),
   'signed-out': () => SESSION_ENDED,
   'cut-off': () => SESSION_ENDED,
-  'given-up': ({ host }) => `This page was hidden before ${host} answered. It is asked again by itself.`,
+  'given-up': ({ host }) => tr('This page was hidden before {host} answered. It is asked again by itself.', { host }),
 });
 
 /**

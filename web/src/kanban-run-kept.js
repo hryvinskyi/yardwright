@@ -10,6 +10,7 @@ import { Lock, Left, Refusal, entriesOf, useSending } from './kanban-form-sendin
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
 import { LONGEST_NOTE } from './run-marks.js';
 import { RunNameField } from './run-name-field.js';
+import { tr } from './translate.js';
 
 /** @typedef {{ kanban: import('./kanban-store.js').Kanban, item: import('./kanban-item.js').Item, run: import('./kanban-item.js').Run }} KeptProps */
 
@@ -32,7 +33,7 @@ export function NameSession({ item, pick }) {
   return [
     h('input', { type: 'hidden', name: 'run', value: named?.run ?? '' }),
     h('input', { type: 'hidden', name: 'session', value: named?.number ?? '' }),
-    h(RunNameField, { name: named?.name ?? null, hint: 'Only you see it. Without a name the session goes by its number.' }),
+    h(RunNameField, { name: named?.name ?? null, hint: tr('Only you see it. Without a name the session goes by its number.') }),
   ];
 }
 
@@ -79,20 +80,20 @@ function NoteForm({ kanban, item, run: { run, note }, close }) {
           name: 'text',
           rows: 3,
           maxLength: LONGEST_NOTE,
-          'aria-label': 'Your note about the run',
+          'aria-label': tr('Your note about the run'),
           'aria-describedby': id,
           'data-sends': true,
           defaultValue: draft.all('text')[0] ?? note ?? '',
         }),
       ],
     }),
-    h('p', { class: 'hint', id }, 'Only you see it, and agents do not read it. Write a comment for what they should know.'),
+    h('p', { class: 'hint', id }, tr('Only you see it, and agents do not read it. Write a comment for what they should know.')),
     h(Left, { words: left }),
     h(Refusal, { why }),
     h(
       'div',
       { class: 'acts' },
-      h(SendButton, { type: 'submit', class: 'btn btn--pri', disabled: busy }, 'Save'),
+      h(SendButton, { type: 'submit', class: 'btn btn--pri', disabled: busy }, tr('Save')),
       h('button', {
         type: 'button',
         class: 'btn',
@@ -100,7 +101,7 @@ function NoteForm({ kanban, item, run: { run, note }, close }) {
           kanban.forget('note-run', item.id, run);
           close();
         },
-      }, 'Cancel'),
+      }, tr('Cancel')),
     ),
   );
 }
@@ -127,13 +128,13 @@ export function RunKept({ writable, more, ...props }) {
     return h(NoteForm, { ...props, close: () => setWriting(false) });
   }
   return [
-    note === null ? null : h('div', { class: 'run__note' }, h('p', { class: 'prose' }, note), h('p', { class: 'faint' }, 'Your note. Nobody else sees it.')),
+    note === null ? null : h('div', { class: 'run__note' }, h('p', { class: 'prose' }, note), h('p', { class: 'faint' }, tr('Your note. Nobody else sees it.'))),
     writable
       ? h(
         'div',
         { class: 'acts' },
-        h('button', { type: 'button', class: 'mini', onClick: () => kanban.ask('name-run', item.id, run) }, 'Rename…'),
-        h('button', { ref: opens, type: 'button', class: 'mini', onClick: () => setWriting(true) }, note === null ? 'Write a note' : 'Change the note'),
+        h('button', { type: 'button', class: 'mini', onClick: () => kanban.ask('name-run', item.id, run) }, tr('Rename…')),
+        h('button', { ref: opens, type: 'button', class: 'mini', onClick: () => setWriting(true) }, note === null ? tr('Write a note') : tr('Change the note')),
         more,
       )
       : null,

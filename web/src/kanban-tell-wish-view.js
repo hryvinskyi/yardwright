@@ -8,6 +8,7 @@ import { ChoiceRows } from './kanban-choice-rows.js';
 import { ToRun } from './kanban-claim-agents.js';
 import { choiceOf, wishEntries } from './kanban-tell-wish.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-tell-wish.js').Wish} Wish */
 /** @typedef {import('./kanban-tell-wish.js').Choice} Choice */
@@ -113,10 +114,10 @@ export function WishChoices({ choice, chosen, choose, open, asked, disabled }) {
           disabled: session.fixed,
           onInput: () => choose({ ...chosen, newSession: !session.checked }),
         }),
-        h('span', {}, h('b', {}, 'In a new session'), h('small', {}, session.words)),
+        h('span', {}, h('b', {}, tr('In a new session')), h('small', {}, session.words)),
       ),
       agents === null || agents.rows.length === 0 ? null : h(ChoiceRows, {
-        legend: 'Which agent goes on',
+        legend: tr('Which agent goes on'),
         name: 'which_agents',
         rows: agents.rows.map(({ agents: asked, ...row }) => ({
           ...row,

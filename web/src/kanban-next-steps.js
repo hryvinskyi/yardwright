@@ -11,6 +11,7 @@ import {
 import { GO_ON, LIFT_IT, STOP_IT, planMove } from './kanban-moves.js';
 import { isHeldUp, isWithPeople } from './kanban-runs.js';
 import { ownRun } from './kanban-whose.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
 /** @typedef {import('./kanban-cards.js').ColumnId} ColumnId */
@@ -21,7 +22,7 @@ import { ownRun } from './kanban-whose.js';
  * @param {import('./kanban-cards.js').Claim} claim
  * @returns {WayOn}
  */
-const writeTo = ({ holder: { handle } }) => ({ label: `Write to ${handle}…`, request: 'write', pick: handle });
+const writeTo = ({ holder: { handle } }) => ({ label: tr('Write to {handle}…', { handle }), request: 'write', pick: handle });
 
 /**
  * Whether the card waits for the viewer: a run of theirs asks them, was held up, answered them or left
@@ -71,7 +72,7 @@ const AFTER_ANSWER = ['ready', 'history'];
 export function nextSteps(card) {
   const theirs = card.claim?.mine === false ? card.claim : null;
   if (theirs !== null && card.column !== 'qa') {
-    return [{ label: 'See the claim', link: claimPage(card) }, writeTo(theirs)];
+    return [{ label: tr('See the claim'), link: claimPage(card) }, writeTo(theirs)];
   }
   const onward = new Set(waitsWithAnswer(card) ? AFTER_ANSWER : ONWARD[card.column]);
   if (underRun(card) && handedOver(card)) {

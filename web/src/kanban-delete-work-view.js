@@ -9,6 +9,7 @@ import { SignIn } from './kanban-parts.js';
 import { RunWays } from './kanban-run-forms.js';
 import { Theirs } from './kanban-start-parts.js';
 import { h } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {ReturnType<typeof import('./kanban-delete-work.js').createDeletion>} DeletionDesk */
 
@@ -26,25 +27,25 @@ export function DeleteWork({ desk, known: { of, told } }) {
   return h(
     FormDialog,
     {
-      title: 'Delete the work of a run',
+      title: tr('Delete the work of a run'),
       send,
       ends: true,
       busy: false,
       stops,
       close: desk.close,
-      putAway: { words: isUnderWay ? 'Close' : 'Cancel', run: desk.close },
+      putAway: { words: isUnderWay ? tr('Close') : tr('Cancel'), run: desk.close },
       submit: desk.send,
       children: [
         h('p', { key: 'of', class: 'dlg__item' }, h(Theirs, { text: of.name })),
         h('p', { key: 'goes' }, goes),
-        h('p', { key: 'stays' }, 'The record of the run and its steps stay in yw. Nothing is deleted on GitHub.'),
-        h('p', { key: 'back', class: 'dim' }, 'What is deleted cannot be brought back. Commits that are nowhere else go only once you agree to that. If a tree holds changes that are in no commit, nothing is deleted.'),
+        h('p', { key: 'stays' }, tr('The record of the run and its steps stay in yw. Nothing is deleted on GitHub.')),
+        h('p', { key: 'back', class: 'dim' }, tr('What is deleted cannot be brought back. Commits that are nowhere else go only once you agree to that. If a tree holds changes that are in no commit, nothing is deleted.')),
         h(
           'div',
           { key: 'told', class: 'delete-work', role: 'status' },
           note === null ? null : h('p', { class: 'form-error' }, h(Theirs, { text: note }), signsIn ? [' ', h(SignIn, { key: 'sign-in' })] : null),
           commits.length === 0 ? null : [
-            h('p', { key: 'lost' }, h('b', {}, commits.length === 1 && more === null ? 'This commit is nowhere else, and would be lost:' : 'These commits are nowhere else, and would be lost:')),
+            h('p', { key: 'lost' }, h('b', {}, commits.length === 1 && more === null ? tr('This commit is nowhere else, and would be lost:') : tr('These commits are nowhere else, and would be lost:'))),
             h('ul', { key: 'commits', class: 'lost-commits' }, commits.map(({ commit, title }) => h('li', { key: commit }, h('span', { class: 'mono faint', title: commit }, shortCommit(commit)), ' ', h(Theirs, { text: title })))),
             more === null ? null : h('p', { key: 'more', class: 'dim' }, more),
           ],

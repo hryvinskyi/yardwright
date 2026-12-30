@@ -11,6 +11,7 @@ import { sessionTitle } from './kanban-run-sessions.js';
 import { isSamePlace, placeIn, turnAt } from './kanban-turns.js';
 import { FULL_OF_SESSIONS } from './kanban-wishes.js';
 import { roomOfWords, roomToSay } from './kanban-words.js';
+import { tr, trCount } from './translate.js';
 
 /** @typedef {import('./kanban-item.js').Run} Run */
 /** @typedef {import('./kanban-turns.js').Place} Place */
@@ -25,7 +26,7 @@ import { roomOfWords, roomToSay } from './kanban-words.js';
  */
 
 /** @type {BackAsk} */
-const LATER = Object.freeze({ kind: 'later', why: 'You can go back once nothing else waits for the run.' });
+const LATER = Object.freeze({ kind: 'later', why: tr('You can go back once nothing else waits for the run.') });
 
 /** @param {Turn} turn */
 const isInForce = ({ leftTalk, leftWork }) => !leftTalk && !leftWork;
@@ -130,14 +131,14 @@ export function placesAt(ask, steps) {
  * @property {string | null} stops why it cannot be sent
  */
 
-const OTHERS_CAME_IN = 'Work of others came into the branch since, or its base was written anew. That would be lost if the files came back.';
+const OTHERS_CAME_IN = tr('Work of others came into the branch since, or its base was written anew. That would be lost if the files came back.');
 
 const WITH_FILES = Object.freeze([
-  'The files become again what they were there. That is a new commit when it changes anything, and the work of now stays in the history of the branch.',
-  'What git does not keep is not touched.',
+  tr('The files become again what they were there. That is a new commit when it changes anything, and the work of now stays in the history of the branch.'),
+  tr('What git does not keep is not touched.'),
 ]);
 
-const WITHOUT_FILES = Object.freeze(['The files stay as they are now, with all the work in them.']);
+const WITHOUT_FILES = Object.freeze([tr('The files stay as they are now, with all the work in them.')]);
 
 /**
  * What the agent remembers from there. The last answer of a session is where that session can go on, unless
@@ -147,9 +148,9 @@ const WITHOUT_FILES = Object.freeze(['The files stay as they are now, with all t
 
 /** @type {Readonly<Record<Memory, string>>} */
 const REMEMBERS = Object.freeze({
-  same: 'The same talk goes on. The agent remembers it up to there, and not what was said after it.',
-  new: 'A new session begins. Its agent is told what was said and done up to there, and not what was said after it.',
-  unknown: 'The agent does not remember what was said after it.',
+  same: tr('The same talk goes on. The agent remembers it up to there, and not what was said after it.'),
+  new: tr('A new session begins. Its agent is told what was said and done up to there, and not what was said after it.'),
+  unknown: tr('The agent does not remember what was said after it.'),
 });
 
 /** @param {Run} run @param {Turn | null} turn the one it goes on after @returns {Memory} */
@@ -166,10 +167,10 @@ function memoryOf({ standing, turns, agentSession }, turn) {
 /** What is set aside; `null` when nothing came after the place. @param {Run} run @param {Place} place @returns {string | null} */
 function asideWords({ turns }, { kind, number }) {
   if (kind === 'return') {
-    return 'What came after you went back is set aside, and what you had set aside then counts again. All of it stays in the steps.';
+    return tr('What came after you went back is set aside, and what you had set aside then counts again. All of it stays in the steps.');
   }
   if (turns.some((one) => one.number === number && one.leftTalk)) {
-    return 'What came after it is set aside. It stays in the steps, and you can go back to it the same way.';
+    return tr('What came after it is set aside. It stays in the steps, and you can go back to it the same way.');
   }
   const after = turns.filter((one) => one.number > number);
   if (after.length === 0) {
@@ -177,14 +178,16 @@ function asideWords({ turns }, { kind, number }) {
   }
   const later = after.filter(({ leftTalk }) => !leftTalk).length;
   if (later === 0) {
-    return 'What came after it is set aside already.';
+    return tr('What came after it is set aside already.');
   }
-  return later === 1
-    ? '1 later answer of the agent is set aside. It stays in the steps, and you can go back to it the same way.'
-    : `${later} later answers of the agent are set aside. They stay in the steps, and you can go back to them the same way.`;
+  return trCount(
+    '{count} later answer of the agent is set aside. It stays in the steps, and you can go back to it the same way.',
+    '{count} later answers of the agent are set aside. They stay in the steps, and you can go back to them the same way.',
+    later,
+  );
 }
 
-const DROPPED = 'What you said last is dropped, since the agent has not worked on it. Say it again here if it still holds.';
+const DROPPED = tr('What you said last is dropped, since the agent has not worked on it. Say it again here if it still holds.');
 
 /**
  * Whether the run heard words that no answer came after. Of steps that end before the last answer of the
@@ -201,7 +204,7 @@ function hasUnworked({ turns }, steps) {
   return since.some(({ body }) => body.kind === 'told' && body.forReviewer === null);
 }
 
-const OVER = 'The run is over, so nobody can go on from there.';
+const OVER = tr('The run is over, so nobody can go on from there.');
 
 /**
  * Why a run that can be told nothing does not go back.
@@ -209,8 +212,8 @@ const OVER = 'The run is over, so nobody can go on from there.';
  */
 const DEAF = Object.freeze({
   write: null,
-  asks: 'The agent asked you something. Answer that first.',
-  gone: 'The run has no claim on the item any more, so it cannot go back.',
+  asks: tr('The agent asked you something. Answer that first.'),
+  gone: tr('The run has no claim on the item any more, so it cannot go back.'),
   over: OVER,
 });
 
@@ -228,16 +231,16 @@ function stopsOf(run, { claim, words, place }, { isNamed, memory }) {
     return deaf;
   }
   if (run.wishes?.takes.includes('back') !== true) {
-    return 'The yw that runs this cannot go back to an earlier answer.';
+    return tr('The yw that runs this cannot go back to an earlier answer.');
   }
   if (words !== null && !(words.back !== null && isSamePlace(words.back.to, place))) {
-    return 'Something else waits for the run. You can go back once nothing does.';
+    return tr('Something else waits for the run. You can go back once nothing does.');
   }
   if (!isNamed) {
-    return 'The run does not name this place any more, so it cannot go back there. Choose a later one.';
+    return tr('The run does not name this place any more, so it cannot go back there. Choose a later one.');
   }
   return run.wishes.isFull && memory === 'new'
-    ? `${FULL_OF_SESSIONS}, and from here a new one would begin. Choose the last answer of a session.`
+    ? tr('{full}, and from here a new one would begin. Choose the last answer of a session.', { full: FULL_OF_SESSIONS })
     : null;
 }
 

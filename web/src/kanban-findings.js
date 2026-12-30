@@ -4,13 +4,13 @@
  * words they make in the form of the person. Pure.
  */
 
-import { cutText } from './kanban-entry-words.js';
 import { lineWords } from './kanban-line-places.js';
 import { placeWords, printed } from './kanban-remarks.js';
 import { REVIEW_WAITS } from './kanban-review-request.js';
 import { isWithPeople } from './kanban-runs.js';
 import { startOf } from './kanban-words-form.js';
 import { roomOfWords, roomToSay, tooLongText } from './kanban-words.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-steps.js').Finding} Finding */
 /** @typedef {import('./kanban-steps.js').WaitingWords} WaitingWords */
@@ -29,10 +29,13 @@ export const findingKey = ({ seq, place }) => `${seq} ${place}`;
 /** Where a finding is, in the words of a message. @param {Pick<Finding, 'path' | 'line'>} finding */
 export const findingPlace = ({ path, line }) => placeWords(path, lineWords({ side: 'now', line }));
 
-/** What was found; where a part of it is missing, how much. @param {import('./kanban-steps.js').StepText} text */
+/**
+ * What was found, as the agent reads it; where a part of it is missing, how much.
+ * @param {import('./kanban-steps.js').StepText} text
+ */
 const foundText = ({ start, leftOut, end }) => (leftOut === 0
   ? start.trim()
-  : [start.trim(), cutText(leftOut), end.trim()].filter((part) => part !== '').join('\n'));
+  : [start.trim(), `… ${leftOut} bytes left out …`, end.trim()].filter((part) => part !== '').join('\n'));
 
 /**
  * Findings as they are said to the agent, in the order they were found.
@@ -78,5 +81,5 @@ export function findingsOutlook({ words, typed, picked }) {
     return { why: REVIEW_WAITS };
   }
   const tooLong = tooLongText(withFindings(startOf(typed, words), textOfFindings(picked)).trimEnd());
-  return { why: tooLong === '' ? '' : `${tooLong} Untick some findings, or shorten what you wrote.` };
+  return { why: tooLong === '' ? '' : `${tooLong} ${tr('Untick some findings, or shorten what you wrote.')}` };
 }

@@ -5,6 +5,8 @@
  * ones chosen; and which reviewers can be asked for a review, and why one cannot. Pure.
  */
 
+import { tr } from './translate.js';
+
 /** @typedef {import('./kanban-control.js').Pair} Pair */
 
 /**
@@ -14,7 +16,7 @@
  */
 
 /** What agents are called: by their profile, and the usual ones of a machine have none. @param {string | null} profile @returns {string} */
-export const titleOf = (profile) => profile ?? 'As the machine is set';
+export const titleOf = (profile) => profile ?? tr('As the machine is set');
 
 /** Who an agent is: its program, and the model and the effort it is given. @param {import('./kanban-control.js').Agent} agent @returns {string} */
 export const agentWords = ({ program, model, effort }) => [program, model, effort].filter((word) => word !== null).join(' · ');
@@ -22,9 +24,9 @@ export const agentWords = ({ program, model, effort }) => [program, model, effor
 /** Who reviews the work, or that nobody does. @param {Pick<Pair, 'reviews' | 'unreviewed'>} pair @returns {string} */
 const reviewWords = ({ reviews, unreviewed }) => {
   if (reviews !== null) {
-    return `Review: ${agentWords(reviews)}`;
+    return tr('Review: {agent}', { agent: agentWords(reviews) });
   }
-  return unreviewed === null ? 'Review: nobody' : `Review: nobody, so a run that has a review cannot start. ${unreviewed}`;
+  return unreviewed === null ? tr('Review: nobody') : tr('Review: nobody, so a run that has a review cannot start. {unreviewed}', { unreviewed });
 };
 
 /**
@@ -32,7 +34,7 @@ const reviewWords = ({ reviews, unreviewed }) => {
  * @param {Pair} pair
  * @returns {readonly string[]}
  */
-export const pairWords = (pair) => (pair.why === null ? [`Work: ${agentWords(pair.does)}`, reviewWords(pair)] : [pair.why]);
+export const pairWords = (pair) => (pair.why === null ? [tr('Work: {agent}', { agent: agentWords(pair.does) }), reviewWords(pair)] : [pair.why]);
 
 /**
  * Whether the machine names `chosen`, or it is what the machine is set to.
@@ -69,7 +71,7 @@ export const pairChoices = (pairs, chosen) => (pairs.length === 0
  * @returns {string | null}
  */
 export function pairStops({ host, agents }, profile) {
-  const others = agents.length === 0 || agents.some(({ why }) => why === null) ? ' Choose other agents.' : '';
+  const others = agents.length === 0 || agents.some(({ why }) => why === null) ? ` ${tr('Choose other agents.')}` : '';
   const pair = agents.find((one) => one.profile === profile);
   if (pair !== undefined) {
     return pair.why === null ? null : `${pair.why}${others}`;
@@ -78,8 +80,8 @@ export function pairStops({ host, agents }, profile) {
     return null;
   }
   return agents.length === 0
-    ? `${host} does not tell its agents any more.${others}`
-    : `${host} names no profile ${profile} any more.${others}`;
+    ? `${tr('{host} does not tell its agents any more.', { host })}${others}`
+    : `${tr('{host} names no profile {profile} any more.', { host, profile })}${others}`;
 }
 
 /** Why the reviewer of a pair cannot be asked; `null` when it can. @param {Pair} pair @returns {string | null} */
@@ -87,7 +89,7 @@ const noReviewer = (pair) => {
   if (pair.why !== null) {
     return pair.why;
   }
-  return pair.reviews === null ? pair.unreviewed ?? 'Nobody reviews the work of these agents.' : null;
+  return pair.reviews === null ? pair.unreviewed ?? tr('Nobody reviews the work of these agents.') : null;
 };
 
 /**
@@ -127,9 +129,9 @@ export function reviewerStops({ host, agents }, profile) {
     return null;
   }
   if (firstReviewer(agents) === undefined) {
-    return `No agents on ${host} have a reviewer.`;
+    return tr('No agents on {host} have a reviewer.', { host });
   }
   const pair = agents.find((one) => one.profile === profile);
-  const why = pair === undefined ? `${host} names no profile ${profile ?? ''} any more.` : noReviewer(pair);
-  return why === null ? null : `${why} Choose another reviewer.`;
+  const why = pair === undefined ? tr('{host} names no profile {profile} any more.', { host, profile: profile ?? '' }) : noReviewer(pair);
+  return why === null ? null : `${why} ${tr('Choose another reviewer.')}`;
 }

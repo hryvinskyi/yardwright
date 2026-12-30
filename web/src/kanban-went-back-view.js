@@ -4,15 +4,16 @@
  * the mark over steps that the agent goes on without, and where words that wait have the run go back to.
  */
 
-import { waitingPlace, wentBackWords } from './kanban-back-words.js';
+import { waitingWords, wentBackWords } from './kanban-back-words.js';
 import { Box } from './kanban-entry-parts.js';
 import { Hidden, When } from './kanban-parts.js';
 import { h } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-turns.js').Place} Place */
 
 /** What the way to a place says, by what the place is. @type {Readonly<Record<Place['kind'], string>>} */
-const WAYS = Object.freeze({ turn: 'Go on from here…', return: 'Go to where it was before' });
+const WAYS = Object.freeze({ turn: tr('Go on from here…'), return: tr('Go to where it was before') });
 
 /**
  * What the ways back are drawn with.
@@ -68,6 +69,5 @@ export const AsideMark = ({ words }) => h('p', { class: 'entry entry--note' }, w
  * }} props `steps` are those that are read
  */
 export function BackLine({ back, run, steps, now }) {
-  const { before, at, after } = waitingPlace(back, run, steps);
-  return h('p', { class: 'tell__chosen' }, before, at === null ? null : h(When, { at, now }), after);
+  return h('p', { class: 'tell__chosen' }, waitingWords(back, run, steps, (at) => h(When, { at, now })));
 }

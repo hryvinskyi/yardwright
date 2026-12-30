@@ -5,6 +5,7 @@
  */
 
 import { count, flag, nullable, oneOf, record, text } from './shape.js';
+import { tr } from './translate.js';
 
 /**
  * @typedef {'preparing' | 'implementing' | 'checking' | 'rechecking' | 'reviewing' | 'publishing'
@@ -45,39 +46,39 @@ import { count, flag, nullable, oneOf, record, text } from './shape.js';
 
 /** @type {Readonly<Record<RunState, Label>>} */
 const LABELS = Object.freeze({
-  preparing: { words: 'Preparing', drawn: 'dot', tone: 'working' },
-  implementing: { words: 'Implementing', drawn: 'dot', tone: 'working' },
-  checking: { words: 'Checks are running', drawn: 'dot', tone: 'working' },
-  rechecking: { words: 'Checks run again', drawn: 'dot', tone: 'working' },
-  waiting_for_ci: { words: 'Waits for CI', drawn: 'dot', tone: 'working' },
-  reviewing: { words: 'Agent review', drawn: 'dot', tone: 'review' },
-  publishing: { words: 'Opening the pull request', drawn: 'dot', tone: 'review' },
-  waiting_for_answer: { words: 'Waits for an answer', drawn: 'tag', tone: 'warn' },
-  waiting_for_person: { words: 'Pull request to review', drawn: 'tag', tone: 'review' },
-  merged: { words: 'Merged', drawn: 'tag', tone: 'plain' },
-  rejected: { words: 'Pull request closed', drawn: 'tag', tone: 'plain' },
-  answered: { words: 'Answered', drawn: 'tag', tone: 'plain' },
-  failed: { words: 'Run failed', drawn: 'tag', tone: 'bad' },
-  stopped: { words: 'Run stopped', drawn: 'tag', tone: 'plain' },
+  preparing: { words: tr('Preparing'), drawn: 'dot', tone: 'working' },
+  implementing: { words: tr('Implementing'), drawn: 'dot', tone: 'working' },
+  checking: { words: tr('Checks are running'), drawn: 'dot', tone: 'working' },
+  rechecking: { words: tr('Checks run again'), drawn: 'dot', tone: 'working' },
+  waiting_for_ci: { words: tr('Waits for CI'), drawn: 'dot', tone: 'working' },
+  reviewing: { words: tr('Agent review'), drawn: 'dot', tone: 'review' },
+  publishing: { words: tr('Opening the pull request'), drawn: 'dot', tone: 'review' },
+  waiting_for_answer: { words: tr('Waits for an answer'), drawn: 'tag', tone: 'warn' },
+  waiting_for_person: { words: tr('Pull request to review'), drawn: 'tag', tone: 'review' },
+  merged: { words: tr('Merged'), drawn: 'tag', tone: 'plain' },
+  rejected: { words: tr('Pull request closed'), drawn: 'tag', tone: 'plain' },
+  answered: { words: tr('Answered'), drawn: 'tag', tone: 'plain' },
+  failed: { words: tr('Run failed'), drawn: 'tag', tone: 'bad' },
+  stopped: { words: tr('Run stopped'), drawn: 'tag', tone: 'plain' },
 });
 
 /** @type {Label} */
-const HELD_UP = Object.freeze({ words: 'Held up by the machine', drawn: 'tag', tone: 'warn' });
+const HELD_UP = Object.freeze({ words: tr('Held up by the machine'), drawn: 'tag', tone: 'warn' });
 
 /** @type {Label} */
-const RESTS = Object.freeze({ words: 'Nothing works on it now', drawn: 'tag', tone: 'warn' });
+const RESTS = Object.freeze({ words: tr('Nothing works on it now'), drawn: 'tag', tone: 'warn' });
 
 /** Work of which nothing was heard for long. @type {Label} */
-export const SILENT = Object.freeze({ words: 'Silent', drawn: 'dot', tone: 'stale' });
+export const SILENT = Object.freeze({ words: tr('Silent'), drawn: 'dot', tone: 'stale' });
 
 /** The work of a run that told nothing of itself. @type {Label} */
-export const UNTOLD = Object.freeze({ words: 'Agents at work', drawn: 'dot', tone: 'working' });
+export const UNTOLD = Object.freeze({ words: tr('Agents at work'), drawn: 'dot', tone: 'working' });
 
 /** Work that goes on once a person decided about the hold on its item. @type {Label} */
-export const UNDECIDED = Object.freeze({ words: 'Waits for a decision', drawn: 'tag', tone: 'warn' });
+export const UNDECIDED = Object.freeze({ words: tr('Waits for a decision'), drawn: 'tag', tone: 'warn' });
 
 /** Work that is handed to QA. @type {Label} */
-export const IN_QA = Object.freeze({ words: 'Waits for QA', drawn: 'tag', tone: 'plain' });
+export const IN_QA = Object.freeze({ words: tr('Waits for QA'), drawn: 'tag', tone: 'plain' });
 
 /** The states after which nothing more happens in a run. @type {ReadonlySet<RunState>} */
 const OVER = new Set(/** @type {const} */ (['merged', 'rejected', 'answered', 'failed', 'stopped']));
@@ -230,7 +231,7 @@ export const stateWords = (state) => LABELS[state].words;
  * @returns {readonly string[]}
  */
 export const runFacts = ({ state, round, checks, place }) => [
-  ...(place === null ? [] : [`${place.step}, ${place.number} of ${place.of}`]),
-  ...(round > 1 ? [`Round ${round}`] : []),
-  ...(checks === null || JUDGING.has(state) ? [] : [`${checks.passed} of ${checks.total} checks passed`]),
+  ...(place === null ? [] : [`${place.step}, ${tr('{here} of {count}', { here: place.number, count: place.of })}`]),
+  ...(round > 1 ? [tr('Round {round}', { round })] : []),
+  ...(checks === null || JUDGING.has(state) ? [] : [tr('{passed} of {count} checks passed', { passed: checks.passed, count: checks.total })]),
 ];

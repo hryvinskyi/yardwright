@@ -5,6 +5,7 @@
  */
 
 import { flag, id, list, nullable, oneOf, oneWay, record, text } from './shape.js';
+import { tr } from './translate.js';
 
 /**
  * A pull request a machine tells of, `pr` being its full name and `head` the commit it shows; `whyNot` says why
@@ -128,15 +129,15 @@ export const NOT_ASKED = Object.freeze({ listener: null, told: null, list: UNASK
 /** What the pull request typed into the form is sought for, or the list. @typedef {'list' | 'one'} Of */
 
 /** Why one pull request was not found. @param {string} host @param {string} sought */
-const notFound = (host, sought) => `${host} found no pull request ${sought}.`;
+const notFound = (host, sought) => tr('{host} found no pull request {sought}.', { host, sought });
 
 /**
  * Why nothing came of a question that the machine did not answer.
  * @type {Readonly<Record<'silent' | 'failed' | 'signed-out' | 'given-up', (host: string) => string | null>>}
  */
 const UNANSWERED = Object.freeze({
-  silent: (host) => `${host} did not answer.`,
-  failed: (host) => `The server could not be reached, so ${host} may not have been asked.`,
+  silent: (host) => tr('{host} did not answer.', { host }),
+  failed: (host) => tr('The server could not be reached, so {host} may not have been asked.', { host }),
   'signed-out': () => null,
   'given-up': () => null,
 });
@@ -172,12 +173,12 @@ export function listNote({ sought, pulls, rest }) {
   if (pulls.length > 0) {
     return {
       nothing: null,
-      more: `Only the ${pulls.length} that came first are here. Search for the others.`,
-      not_looked_at: 'Not every open pull request was looked at, so more of them may fit. If yours is not here, type its number.',
+      more: tr('Only the {length} that came first are here. Search for the others.', { length: pulls.length }),
+      not_looked_at: tr('Not every open pull request was looked at, so more of them may fit. If yours is not here, type its number.'),
     }[rest];
   }
   if (rest !== 'nothing') {
-    return 'None fits, but not every one was looked at. If you know its number, type it.';
+    return tr('None fits, but not every one was looked at. If you know its number, type it.');
   }
-  return sought === '' ? 'No pull request is open.' : 'No open pull request fits.';
+  return sought === '' ? tr('No pull request is open.') : tr('No open pull request fits.');
 }

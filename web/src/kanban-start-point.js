@@ -8,6 +8,7 @@
 import { withSignsShown } from './hidden-signs.js';
 import { tooOld } from './kanban-control.js';
 import { pullNamed, shortNameOf } from './kanban-pull-names.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-control.js').Machine} Machine */
 /** @typedef {import('./kanban-starts.js').OfferedPull} OfferedPull */
@@ -104,7 +105,7 @@ export function goesOnIn(point, known) {
 }
 
 /** @type {Readonly<Record<PointKind, string>>} */
-const TITLES = Object.freeze({ base: 'The base branch', pull: 'An open pull request', run: 'The work of another run' });
+const TITLES = Object.freeze({ base: tr('The base branch'), pull: tr('An open pull request'), run: tr('The work of another run') });
 
 /** @type {readonly PointKind[]} */
 const KINDS = ['base', 'pull', 'run'];
@@ -117,7 +118,7 @@ const KINDS = ['base', 'pull', 'run'];
 export const pointRows = ({ beginsFrom }) => KINDS.map((kind) => ({ kind, title: TITLES[kind], out: kind !== 'base' && !beginsFrom }));
 
 /** What a person reads who typed something else than a pull request. */
-export const NO_PULL_NAMED = 'Write the number of a pull request, such as 12, or its address on GitHub.';
+export const NO_PULL_NAMED = tr('Write the number of a pull request, such as 12, or its address on GitHub.');
 
 /** @param {Point} point @param {StartsKnown} known @param {Pick<Machine, 'host'>} on @returns {string | null} */
 function pullStops(point, known, { host }) {
@@ -127,13 +128,13 @@ function pullStops(point, known, { host }) {
   }
   const pull = pullAt(point, known);
   if (pull === null) {
-    return typed === '' ? 'Choose a pull request.' : 'The pull request is not read yet.';
+    return typed === '' ? tr('Choose a pull request.') : tr('The pull request is not read yet.');
   }
   if (pull.whyNot !== null) {
-    return `No run can begin from ${shortNameOf(pull.pr)}: ${withSignsShown(pull.whyNot)}`;
+    return tr('No run can begin from {pull}: {why}', { pull: shortNameOf(pull.pr), why: withSignsShown(pull.whyNot) });
   }
   return secondOf(pull) === 'fork_code' && point.agreed !== markOf(pull)
-    ? `Agree first that the code of ${shortNameOf(pull.pr)} runs on ${host}.`
+    ? tr('Agree first that the code of {pull} runs on {host}.', { pull: shortNameOf(pull.pr), host })
     : null;
 }
 
@@ -146,9 +147,9 @@ const STOPS = Object.freeze({
   pull: pullStops,
   run: ({ run }, { told }) => {
     if (told === null) {
-      return 'The runs are not read yet.';
+      return tr('The runs are not read yet.');
     }
-    return told.runs.some((one) => one.run === run) ? null : 'Choose a run.';
+    return told.runs.some((one) => one.run === run) ? null : tr('Choose a run.');
   },
 });
 
@@ -182,6 +183,6 @@ export function moreOf(point, known) {
  * @returns {string}
  */
 export const runNote = ({ pull }) => (pull === null
-  ? 'It begins from the last commit of that branch, which stays as it is. Its pull request goes where the one of that run was to go.'
-  : 'It begins from what that pull request shows: what that run did not publish is not in it. Its own pull request goes into the branch of that one. '
-    + 'Where the project protects branches, a merge there completes the item only when that branch is one of them. Once that branch is deleted, GitHub may have the pull request go elsewhere.');
+  ? tr('It begins from the last commit of that branch, which stays as it is. Its pull request goes where the one of that run was to go.')
+  : `${tr('It begins from what that pull request shows: what that run did not publish is not in it. Its own pull request goes into the branch of that one.')} ${
+    tr('Where the project protects branches, a merge there completes the item only when that branch is one of them. Once that branch is deleted, GitHub may have the pull request go elsewhere.')}`);

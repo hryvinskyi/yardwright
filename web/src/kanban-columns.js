@@ -4,6 +4,8 @@
  * Ready is put at. Pure.
  */
 
+import { tr } from './translate.js';
+
 /** @typedef {import('./kanban-cards.js').Card} Card */
 /** @typedef {import('./kanban-cards.js').ColumnId} ColumnId */
 
@@ -14,14 +16,14 @@
 
 /** @type {readonly Column[]} */
 export const COLUMNS = Object.freeze([
-  { id: 'ready', name: 'Ready', none: 'Nothing can start now.', shelf: false },
-  { id: 'working', name: 'Working', none: 'Nobody is working.', shelf: false },
-  { id: 'checks', name: 'Checks', none: 'No checks are running.', shelf: false },
-  { id: 'review', name: 'Review', none: 'Nothing is in review.', shelf: false },
-  { id: 'needs_you', name: 'Needs you', none: 'Nothing in work waits for a person.', shelf: false },
-  { id: 'qa', name: 'QA', none: 'Nothing waits for QA.', shelf: false },
-  { id: 'waiting', name: 'Waiting', none: 'Nothing is held back.', shelf: true },
-  { id: 'history', name: 'History', none: 'Nothing was completed lately.', shelf: true },
+  { id: 'ready', name: tr('Ready'), none: tr('Nothing can start now.'), shelf: false },
+  { id: 'working', name: tr('Working'), none: tr('Nobody is working.'), shelf: false },
+  { id: 'checks', name: tr('Checks'), none: tr('No checks are running.'), shelf: false },
+  { id: 'review', name: tr('Review'), none: tr('Nothing is in review.'), shelf: false },
+  { id: 'needs_you', name: tr('Needs you'), none: tr('Nothing in work waits for a person.'), shelf: false },
+  { id: 'qa', name: 'QA', none: tr('Nothing waits for QA.'), shelf: false },
+  { id: 'waiting', name: tr('Waiting'), none: tr('Nothing is held back.'), shelf: true },
+  { id: 'history', name: tr('History'), none: tr('Nothing was completed lately.'), shelf: true },
 ]);
 
 /**

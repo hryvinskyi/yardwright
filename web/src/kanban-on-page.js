@@ -9,6 +9,7 @@ import { boardCommands } from './kanban-commands.js';
 import { boardKeyGroup, boardKeys } from './kanban-keys.js';
 import { pathOf, spotAt } from './kanban-paths.js';
 import { useLayoutEffect } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-card-parts.js').OpenMenu} OpenMenu */
 
@@ -42,7 +43,7 @@ export const deskOn = (page, kanban) => ({
   wayTo: page.wayTo,
   offerActions: page.offerActions,
   copy: (text, said) => {
-    page.copy(text).then(() => kanban.say(said), () => kanban.say('This browser did not let it be copied.'));
+    page.copy(text).then(() => kanban.say(said), () => kanban.say(tr('This browser did not let it be copied.')));
   },
 });
 
@@ -84,7 +85,7 @@ export function useBoardOnPage({ root, kanban, writable, page, menu, setMenu }) 
     copyLink: (item, part = null) => {
       setMenu(null);
       const link = `${page.origin}${pathOf({ item, part })}`;
-      page.copy(link).then(() => kanban.say('Link copied.'), () => kanban.say(link));
+      page.copy(link).then(() => kanban.say(tr('Link copied.')), () => kanban.say(link));
     },
   };
 

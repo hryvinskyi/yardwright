@@ -8,6 +8,7 @@
 
 import { NOTHING_CHOSEN, pastedFiles, withPicked } from './kanban-attaching.js';
 import { filesOf, ownWay } from './kanban-form-files.js';
+import { tr, trCount } from './translate.js';
 
 /** @typedef {import('./kanban-attaching.js').Choice} Choice */
 /** @typedef {import('./kanban-attaching.js').Chosen} Chosen */
@@ -16,7 +17,7 @@ import { filesOf, ownWay } from './kanban-form-files.js';
 /** @typedef {import('./kanban-form-files.js').Way} Way */
 
 /** What a person reads of a file whose sending got no answer. */
-const UNANSWERED = 'No answer came. Send it again.';
+const UNANSWERED = tr('No answer came. Send it again.');
 
 /**
  * What a place shows of its files, and what can be done with them.
@@ -51,12 +52,6 @@ const UNANSWERED = 'No answer came. Send it again.';
 
 /** The place of the files an item itself gets. @param {number} item */
 const ownPlace = (item) => `own ${item}`;
-
-/** `shot.png` or `3 files`. @param {readonly Chosen[]} files */
-const counted = (files) => (files.length === 1 ? files[0]?.name ?? '' : `${files.length} files`);
-
-/** @param {readonly Chosen[]} files */
-const are = (files) => (files.length === 1 ? 'is' : 'are');
 
 /** @param {UploadsDeps} deps */
 export function createUploads({ upload, send, newKey, now, readBack, nameOf, say, redraw, onSignedOut }) {
@@ -151,11 +146,17 @@ export function createUploads({ upload, send, newKey, now, readBack, nameOf, say
   const tell = (item, quiet) => {
     const sent = standing(ownPlace(item), 'sent');
     const failed = standing(ownPlace(item), 'refused');
+    const [arrived] = sent;
     const [first] = failed;
     if (first !== undefined) {
-      say(`${nameOf(item)}: ${failed.length === 1 ? `${first.name} was not added. ${first.why}` : `${counted(failed)} were not added.`}`);
-    } else if (!quiet && sent.length > 0) {
-      say(`${counted(sent)} ${are(sent)} added to ${nameOf(item)}.`);
+      const told = failed.length === 1
+        ? `${tr('{name} was not added.', { name: first.name })} ${first.why}`
+        : trCount('{count} file was not added.', '{count} files were not added.', failed.length);
+      say(`${nameOf(item)}: ${told}`);
+    } else if (!quiet && arrived !== undefined) {
+      say(sent.length === 1
+        ? tr('{name} is added to {item}.', { name: arrived.name, item: nameOf(item) })
+        : trCount('{count} file is added to {item}.', '{count} files are added to {item}.', sent.length, { item: nameOf(item) }));
     }
   };
 
@@ -300,7 +301,7 @@ export function createUploads({ upload, send, newKey, now, readBack, nameOf, say
       const missing = files.find((one) => one.standing === 'refused') ?? files.find((one) => one.standing !== 'sent');
       return missing === undefined
         ? { entries: files.flatMap(({ file }) => (file === null ? [] : [/** @type {const} */ ([way.field, file])])) }
-        : { why: `${missing.name} did not reach the server, so nothing is sent.` };
+        : { why: tr('{name} did not reach the server, so nothing is sent.', { name: missing.name }) };
     },
 
     /**
@@ -313,14 +314,17 @@ export function createUploads({ upload, send, newKey, now, readBack, nameOf, say
     made(form, created) {
       const { key: place } = form;
       const { files } = at(place);
+      const [first] = files;
       put(place, NOTHING_CHOSEN);
-      if (wayOf(form) !== null || files.length === 0) {
+      if (wayOf(form) !== null || first === undefined) {
         return '';
       }
       const item = created();
       put(ownPlace(item), { files: [...at(ownPlace(item)).files, ...files], leftOut: '' });
       start(item, true);
-      return ` ${counted(files)} ${are(files)} being added to it.`;
+      return ` ${files.length === 1
+        ? tr('{name} is being added to it.', { name: first.name })
+        : trCount('{count} file is being added to it.', '{count} files are being added to it.', files.length)}`;
     },
 
     /**

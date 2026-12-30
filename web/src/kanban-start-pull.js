@@ -12,6 +12,7 @@ import { AskAgain, FieldError, Standing, Theirs, typedInto } from './kanban-star
 import { NO_PULL_NAMED, markOf, pullAt, secondOf } from './kanban-start-point.js';
 import { listNote } from './kanban-starts.js';
 import { h, useState } from './preact.js';
+import { tr, trWith } from './translate.js';
 
 /** @typedef {import('./kanban-parts.js').Children} Children */
 /** @typedef {import('./kanban-start-parts.js').PlaceProps} PlaceProps */
@@ -19,9 +20,9 @@ import { h, useState } from './preact.js';
 
 /** What is told of a pull request beside its title. @param {{ pull: OfferedPull }} props */
 const PullFacts = ({ pull: { author, base, branch, isDraft, isFork, whyNot } }) => [
-  h('small', {}, author === null ? null : ['by ', h(Theirs, { text: author }), ' · '], 'into ', h(Theirs, { text: base }), ' · from ', h(Theirs, { text: branch })),
+  h('small', {}, author === null ? null : [trWith('by {author}', { author: h(Theirs, { text: author }) }), ' · '], trWith('into {branch}', { branch: h(Theirs, { text: base }) }), ' · ', trWith('from {branch}', { branch: h(Theirs, { text: branch }) })),
   isDraft || isFork
-    ? h('small', { class: 'choice__tags' }, isDraft ? h('span', { class: 'tag' }, 'Draft') : null, isDraft && isFork ? ' ' : null, isFork ? h('span', { class: 'tag tag--warn' }, 'From a fork') : null)
+    ? h('small', { class: 'choice__tags' }, isDraft ? h('span', { class: 'tag' }, tr('Draft')) : null, isDraft && isFork ? ' ' : null, isFork ? h('span', { class: 'tag tag--warn' }, tr('From a fork')) : null)
     : null,
   whyNot === null ? null : h('small', {}, withSignsShown(whyNot)),
 ];
@@ -43,8 +44,8 @@ function TypedPull({ kanban, known: { one }, on, point, setPoint }) {
   const failed = standing === 'failed' ? one.why : null;
   return h(Field, {
     id: 'kb-pull',
-    label: 'Or type its number',
-    hint: `Or paste its address on GitHub. ${on.host} looks for it.`,
+    label: tr('Or type its number'),
+    hint: tr('Or paste its address on GitHub. {host} looks for it.', { host: on.host }),
     children: [
       h('input', {
         class: 'input mono',
@@ -68,7 +69,7 @@ function TypedPull({ kanban, known: { one }, on, point, setPoint }) {
       h(
         'div',
         { class: 'pull-found', role: 'status' },
-        standing === 'asking' ? `Looking for it on ${on.host}…` : null,
+        standing === 'asking' ? tr('Looking for it on {host}…', { host: on.host }) : null,
         found === undefined ? null : [h(PullTitle, { pull: found }), h(PullFacts, { pull: found })],
       ),
     ],
@@ -89,12 +90,12 @@ export function WhichPull({ search, setSearch, ...place }) {
   return h(
     'fieldset',
     { class: 'choices' },
-    h('legend', {}, 'Which pull request'),
+    h('legend', {}, tr('Which pull request')),
     h('input', {
       type: 'search',
       class: 'input',
-      'aria-label': 'Search the pull requests',
-      placeholder: 'Search',
+      'aria-label': tr('Search the pull requests'),
+      placeholder: tr('Search'),
       autocomplete: 'off',
       maxLength: 200,
       value: search,
@@ -107,7 +108,7 @@ export function WhichPull({ search, setSearch, ...place }) {
       },
     }),
     h(Standing, {
-      look: list, asking: `Looking at the pull requests on ${on.host}…`, note: listNote(list), again: () => kanban.starts.again('list'),
+      look: list, asking: tr('Looking at the pull requests on {host}…', { host: on.host }), note: listNote(list), again: () => kanban.starts.again('list'),
     }),
     rows.length === 0 ? null : h('div', { class: 'choices choices--long' }, rows.map((pull) => h(
       'label',
@@ -132,17 +133,17 @@ export function WhichPull({ search, setSearch, ...place }) {
 const ForkConsent = ({ pull: { pr, base }, host, agrees, agree }) => h(
   'fieldset',
   { class: 'choices', 'aria-describedby': 'kb-fork-says' },
-  h('legend', {}, `The code of ${shortNameOf(pr)} comes from a fork`),
+  h('legend', {}, tr('The code of {pull} comes from a fork', { pull: shortNameOf(pr) })),
   h(
     'ul',
     { class: 'consent', id: 'kb-fork-says' },
-    h('li', {}, `The checks, the preparation of the tree and the agent run this code on ${host} with your rights.`),
-    h('li', {}, 'It can do everything you can do there: read, change and delete your files, your home directory included, use the programs you are signed in to, and send what it finds elsewhere.'),
-    h('li', {}, 'The agent reads the title, the text and the changes of the pull request, and settings for agents among its files. Any of these can change what the agent does.'),
-    h('li', {}, 'The run pushes a branch with this code to the repository of the project. The CI there runs it with the secrets of the repository.'),
-    h('li', {}, 'The agent gets what its program signs in with, and the values of variables that the run settings give it.'),
-    h('li', {}, 'Your private files are not copied into the tree, so its preparation can fail without them.'),
-    h('li', {}, 'Nothing is pushed to the fork. The run opens a pull request of its own into ', h(Theirs, { text: base }), '.'),
+    h('li', {}, tr('The checks, the preparation of the tree and the agent run this code on {host} with your rights.', { host })),
+    h('li', {}, tr('It can do everything you can do there: read, change and delete your files, your home directory included, use the programs you are signed in to, and send what it finds elsewhere.')),
+    h('li', {}, tr('The agent reads the title, the text and the changes of the pull request, and settings for agents among its files. Any of these can change what the agent does.')),
+    h('li', {}, tr('The run pushes a branch with this code to the repository of the project. The CI there runs it with the secrets of the repository.')),
+    h('li', {}, tr('The agent gets what its program signs in with, and the values of variables that the run settings give it.')),
+    h('li', {}, tr('Your private files are not copied into the tree, so its preparation can fail without them.')),
+    h('li', {}, trWith('Nothing is pushed to the fork. The run opens a pull request of its own into {branch}.', { branch: h(Theirs, { text: base }) })),
   ),
   h(
     'label',
@@ -156,28 +157,28 @@ const ForkConsent = ({ pull: { pr, base }, host, agrees, agree }) => h(
         }
       },
     }),
-    `I agree that the code of ${shortNameOf(pr)} runs on ${host}`,
+    tr('I agree that the code of {pull} runs on {host}', { pull: shortNameOf(pr), host }),
   ),
 );
 
 /** Whether the run pushes to the branch of somebody else, which it does only when told to. @param {SecondProps} props */
 const WhoseBranch = ({ pull: { pr, author, branch, base }, agrees, agree }) => h(ChoiceRows, {
-  legend: 'Where its work goes',
+  legend: tr('Where its work goes'),
   name: 'whose_branch',
-  hint: 'The machine refuses both while another member’s claim names that pull request or that branch.',
+  hint: tr('The machine refuses both while another member’s claim names that pull request or that branch.'),
   rows: [
     {
       value: 'own',
-      title: 'Open a pull request of its own',
-      says: [`It begins from the commit that ${shortNameOf(pr)} shows, and its pull request goes into ${withSignsShown(base)} too. ${shortNameOf(pr)} stays as it is.`],
+      title: tr('Open a pull request of its own'),
+      says: [tr('It begins from the commit that {pull} shows, and its pull request goes into {branch} too. {pull} stays as it is.', { pull: shortNameOf(pr), branch: withSignsShown(base) })],
       out: false,
       on: !agrees,
       choose: () => agree(false),
     },
     {
       value: 'theirs',
-      title: author === null ? 'Push to its branch' : `Push to ${withSignsShown(author)}’s branch`,
-      says: [`Its commits go to ${withSignsShown(branch)} and appear in ${shortNameOf(pr)}. It opens no other pull request.`],
+      title: author === null ? tr('Push to its branch') : tr('Push to {author}’s branch', { author: withSignsShown(author) }),
+      says: [tr('Its commits go to {branch} and appear in {pull}. It opens no other pull request.', { branch: withSignsShown(branch), pull: shortNameOf(pr) })],
       out: false,
       on: agrees,
       choose: () => agree(true),
@@ -196,7 +197,7 @@ export function AboutPull({ known, on, point, setPoint }) {
   }
   const second = secondOf(pull);
   return second === null
-    ? h('p', { class: 'hint' }, `The run goes on in ${shortNameOf(pull.pr)}: it pushes to `, h(Theirs, { text: pull.branch }), ' and opens no other pull request.')
+    ? h('p', { class: 'hint' }, trWith('The run goes on in {pull}: it pushes to {branch} and opens no other pull request.', { pull: shortNameOf(pull.pr), branch: h(Theirs, { text: pull.branch }) }))
     : h(SECOND[second], {
       key: `${second} ${markOf(pull)}`,
       pull,

@@ -6,13 +6,14 @@
  */
 
 import { sizeText } from './amount-text.js';
+import { tr, trCount, trWith } from './translate.js';
 
 /** @typedef {import('./kanban-references.js').Link} Link */
 /** @typedef {import('./kanban-references.js').LinkedText} LinkedText */
 /** @typedef {import('./kanban-steps.js').Refusal} Refusal */
 
 /** What is said where a part of a text is missing. @param {number} bytes */
-export const cutText = (bytes) => `… ${sizeText(bytes)} left out …`;
+export const cutText = (bytes) => `… ${tr('{size} left out', { size: sizeText(bytes) })} …`;
 
 /** @param {string} text @param {Link | null} [link] */
 const piece = (text, link = null) => ({ text, link });
@@ -22,14 +23,12 @@ const piece = (text, link = null) => ({ text, link });
  * @type {Readonly<Record<Refusal, (commands: Link | null) => LinkedText>>}
  */
 const REFUSALS = Object.freeze({
-  can_allow: (commands) => [
-    piece('Nobody can allow one action while the agent works. Once this run is over, add the command '),
-    ...(commands === null
-      ? [piece('to “commands” in the run settings on this machine')]
-      : [piece('in '), piece('“Commands…”', commands), piece(' of this machine')]),
-    piece(', and later runs may use it.'),
-  ],
-  never: () => [piece('No setting allows this.')],
+  can_allow: (commands) => (commands === null
+    ? [piece(tr('Nobody can allow one action while the agent works. Once this run is over, add the command to “commands” in the run settings on this machine, and later runs may use it.'))]
+    : trWith('Nobody can allow one action while the agent works. Once this run is over, add the command in {commands} of this machine, and later runs may use it.', {
+      commands: piece(tr('“Commands…”'), commands),
+    }).map((one) => (typeof one === 'object' ? one : piece(one ?? '')))),
+  never: () => [piece(tr('No setting allows this.'))],
   unknown: () => [],
 });
 
@@ -43,7 +42,7 @@ const REFUSALS = Object.freeze({
 export const refusalWords = (refused, commands) => REFUSALS[refused](commands);
 
 /** @type {Readonly<Record<import('./kanban-steps.js').ReviewDecision, string>>} */
-const DECIDED = Object.freeze({ approve: 'Approved', revise: 'Asked for changes' });
+const DECIDED = Object.freeze({ approve: tr('Approved'), revise: tr('Asked for changes') });
 
 /**
  * What a review came to, and how many of its findings are missing; `null` when none is.
@@ -53,13 +52,13 @@ const DECIDED = Object.freeze({ approve: 'Approved', revise: 'Asked for changes'
 export function reviewWords({ decision, findings, leftOut }) {
   const foundNothing = decision === 'approve' && findings.length === 0 && leftOut === 0;
   return {
-    decided: foundNothing ? 'Approved. It found nothing to change.' : DECIDED[decision],
-    missing: leftOut === 0 ? null : `${leftOut} more ${leftOut === 1 ? 'is' : 'are'} not kept here.`,
+    decided: foundNothing ? tr('Approved. It found nothing to change.') : DECIDED[decision],
+    missing: leftOut === 0 ? null : trCount('1 more is not kept here.', '{count} more are not kept here.', leftOut),
   };
 }
 
 /** What a review is called that the person asked for. */
-export const REQUESTED = 'Review you asked for';
+export const REQUESTED = tr('Review you asked for');
 
 /**
  * What a review is called, and what else is to be said of it at once.
@@ -67,15 +66,15 @@ export const REQUESTED = 'Review you asked for';
  * @returns {{ name: string, more: string | null }}
  */
 export const reviewTitle = (onRequest) => (onRequest === null
-  ? { name: 'Review', more: null }
-  : { name: REQUESTED, more: onRequest.unshown ? 'It covers work that the pull request does not show yet.' : null });
+  ? { name: tr('Review'), more: null }
+  : { name: REQUESTED, more: onRequest.unshown ? tr('It covers work that the pull request does not show yet.') : null });
 
 /** @type {Readonly<Record<import('./kanban-steps.js').WhyNotReviewed, string>>} */
 const UNDECIDED = Object.freeze({
-  stopped: 'It was stopped before it decided anything.',
-  limit: 'It reached a limit before it decided anything.',
-  work_changed: 'The reviewer changed the work, so what it says does not count.',
-  failed: 'It could not be done.',
+  stopped: tr('It was stopped before it decided anything.'),
+  limit: tr('It reached a limit before it decided anything.'),
+  work_changed: tr('The reviewer changed the work, so what it says does not count.'),
+  failed: tr('It could not be done.'),
 });
 
 /** Why a review decided nothing. @param {import('./kanban-steps.js').WhyNotReviewed} why @returns {string} */

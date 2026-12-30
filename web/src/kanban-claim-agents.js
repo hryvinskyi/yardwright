@@ -9,6 +9,7 @@ import { isChoice, pairChoices, pairWords, titleOf } from './kanban-pairs.js';
 import { isPipelineChoice, pipelineChoices } from './kanban-pipelines.js';
 import { onMachine } from './kanban-start-choice.js';
 import { h, useRef } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-start.js').Offer} Offer */
 /** @typedef {import('./kanban-start-choice.js').Chosen} Chosen */
@@ -29,7 +30,7 @@ export const ToRun = ({ remedy }) => (remedy === null
 export const Machines = ({ machines, chosen, choose }) => h(
   'fieldset',
   { class: 'choices' },
-  h('legend', {}, 'On which machine'),
+  h('legend', {}, tr('On which machine')),
   machines.map(({ machine, fits, note, remedy }) => h(
     'label',
     { class: 'choice', key: machine.listener },
@@ -61,7 +62,7 @@ export function WhichAgents({ pairs, chosen, choose }) {
       : h('div', { class: 'hint' }, pairWords(usual).map((line) => h('p', { key: line }, line)));
   }
   return h(ChoiceRows, {
-    legend: 'Which agents',
+    legend: tr('Which agents'),
     name: 'profile',
     rows: pairChoices(pairs, chosen.profile).map(({ profile, says, out }) => ({
       value: profile ?? '',
@@ -84,11 +85,11 @@ export function WhichPipeline({ pipelines, chosen, choose }) {
   const offered = useRef(false);
   offered.current ||= isPipelineChoice(pipelines, chosen.pipeline);
   return !offered.current ? null : h(ChoiceRows, {
-    legend: 'Which pipeline',
+    legend: tr('Which pipeline'),
     name: 'pipeline',
     rows: pipelineChoices(pipelines, chosen.pipeline).map(({ pipeline, says, out }) => ({
       value: pipeline ?? '',
-      title: pipeline ?? 'As the machine decides',
+      title: pipeline ?? tr('As the machine decides'),
       says: [says],
       out,
       on: chosen.pipeline === pipeline,

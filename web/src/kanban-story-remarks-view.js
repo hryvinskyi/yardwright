@@ -11,6 +11,7 @@ import { isSamePlace, placeCalled, placeKey } from './kanban-remarks.js';
 import { inStory } from './kanban-story-remarks.js';
 import { isTooLate, roomToSay } from './kanban-words.js';
 import { h, useRef } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-parts.js').Children} Children */
 /** @typedef {import('./kanban-remarks.js').OnPoint | import('./kanban-remarks.js').OnPicture} OnTold */
@@ -75,8 +76,8 @@ export function useRemarksOn(place, remarking) {
         ref: button,
         type: 'button',
         class: 'remark-on',
-        title: 'Remark on this to the agent',
-        'aria-label': `Remark on ${placeCalled(place)}${place.kind === 'point' ? `: ${place.quote}` : ''}`,
+        title: tr('Remark on this to the agent'),
+        'aria-label': `${tr('Remark on {place}', { place: placeCalled(place) })}${place.kind === 'point' ? `: ${place.quote}` : ''}`,
         onClick: press,
       }, h(Icon, { name: 'remark' }))
       : null,
@@ -85,17 +86,17 @@ export function useRemarksOn(place, remarking) {
       remark,
       writing,
       back: () => button.current?.focus(),
-      where: place.kind === 'picture' && remark.commit !== place.commit ? 'Written on an earlier picture' : '',
+      where: place.kind === 'picture' && remark.commit !== place.commit ? tr('Written on an earlier picture') : '',
     })),
   };
 }
 
 /** What stands in place of the bar while it is not known what waits for the agent. */
 const NOT_READ = Object.freeze({
-  reading: () => 'Reading what waits for the agent…',
-  shown: () => 'Reading what waits for the agent…',
-  missing: () => 'The server has no such run of yours.',
-  failed: (/** @type {() => void} */ again) => ['What waits for the agent could not be read. ', h('button', { type: 'button', class: 'mini', onClick: again }, 'Read it again')],
+  reading: () => tr('Reading what waits for the agent…'),
+  shown: () => tr('Reading what waits for the agent…'),
+  missing: () => tr('The server has no such run of yours.'),
+  failed: (/** @type {() => void} */ again) => [tr('What waits for the agent could not be read.'), ' ', h('button', { type: 'button', class: 'mini', onClick: again }, tr('Read it again'))],
 });
 
 /**
@@ -116,9 +117,9 @@ export function StoryRemarks({ kanban, state: { feed, changes }, item, run, clai
   // The message names the commit, so it waits for what the run changed, where the run told that.
   const isRead = feed !== null && feed.isRead && (feed.changed === null || changes.value !== null || changes.status !== 'reading');
   return [
-    placed.apart.map((remark) => h(RemarkView, { key: placeKey(remark), remark, writing, where: `${placeCalled(remark)}, written on an earlier version` })),
+    placed.apart.map((remark) => h(RemarkView, { key: placeKey(remark), remark, writing, where: tr('{place}, written on an earlier version', { place: placeCalled(remark) }) })),
     feed === null ? null : isRead
       ? h(RemarkBar, { key: 'bar', kanban, item, run, words: feed.words, paths, claim, writable })
-      : remarks.length === 0 ? null : h('div', { key: 'wait', class: 'remark-bar', role: 'group', 'aria-label': 'Remarks' }, h('p', { role: 'status' }, NOT_READ[feed.status](kanban.readNewSteps))),
+      : remarks.length === 0 ? null : h('div', { key: 'wait', class: 'remark-bar', role: 'group', 'aria-label': tr('Remarks') }, h('p', { role: 'status' }, NOT_READ[feed.status](kanban.readNewSteps))),
   ];
 }

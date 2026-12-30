@@ -27,6 +27,7 @@ import { useGoOnFrom, useRetarget } from './kanban-pull-forms.js';
 import { NameRun, NameSession } from './kanban-run-kept.js';
 import { WriteTo } from './kanban-write-form.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
+import { tr, trOf } from './translate.js';
 
 /** @typedef {import('./kanban-requests.js').Ask} Ask */
 /** @typedef {import('./kanban-cards.js').Card} Card */
@@ -74,8 +75,8 @@ const DropItem = ({ board }) => [
   h(
     'p',
     { class: 'dim' },
-    'Nobody will do it. The item and its history stay readable.',
-    board.choices.tracker !== null ? ' If it has an issue in the tracker, the issue closes as not planned.' : null,
+    tr('Nobody will do it. The item and its history stay readable.'),
+    board.choices.tracker !== null ? ` ${tr('If it has an issue in the tracker, the issue closes as not planned.')}` : null,
   ),
   h(Why, { id: 'kb-reason' }),
 ];
@@ -104,66 +105,66 @@ const explained = (words) => () => [words === undefined ? null : h('p', { class:
 
 /** @type {Readonly<Record<Asking, Dialog>>} */
 const DIALOGS = Object.freeze({
-  new: { title: (_, pick, cards) => titleOfNew(pick, cards), send: 'Create', wide: true, keeps: true, attaches: true, useFields: useNewItem },
-  claim: { title: (label) => `Claim ${label}`, send: 'Claim', useFields: useClaim },
-  stop: { title: (label) => `Stop the run of ${label}`, send: 'Stop the run', ends: true, useFields: aboutRun('stop') },
-  resume: { title: (label) => `Have the run of ${label} go on`, send: 'Have it go on', useFields: aboutRun('resume') },
+  new: { title: (_, pick, cards) => titleOfNew(pick, cards), send: tr('Create'), wide: true, keeps: true, attaches: true, useFields: useNewItem },
+  claim: { title: (label) => tr('Claim {label}', { label }), send: tr('Claim'), useFields: useClaim },
+  stop: { title: (label) => tr('Stop the run of {label}', { label }), send: tr('Stop the run'), ends: true, useFields: aboutRun('stop') },
+  resume: { title: (label) => tr('Have the run of {label} go on', { label }), send: tr('Have it go on'), useFields: aboutRun('resume') },
   'ask-review': {
-    title: (label) => `Ask for a review of ${label}`,
-    send: 'Ask for it',
+    title: (label) => tr('Ask for a review of {label}', { label }),
+    send: tr('Ask for it'),
     keeps: true,
-    made: 'Your request is there, and the run did not go on yet.',
+    made: tr('Your request is there, and the run did not go on yet.'),
     useFields: useAskReview,
   },
   'go-back': {
-    title: (label) => `Go back in the run of ${label}`,
-    send: 'Go back',
+    title: (label) => tr('Go back in the run of {label}', { label }),
+    send: tr('Go back'),
     keeps: true,
-    made: 'Your request is there, and the run did not go on yet.',
+    made: tr('Your request is there, and the run did not go on yet.'),
     useFields: useGoBack,
   },
-  'bring-in-base': { title: (label) => `Bring the base into the branch of ${label}`, send: 'Bring it in', useFields: aboutRun('bring_in_base') },
-  publish: { title: (label) => `Publish what the run of ${label} left`, send: 'Publish it', useFields: aboutRun('publish') },
-  retarget: { title: (label) => `Change the target of ${label}`, send: 'Change it', useFields: useRetarget },
-  'go-on-from': { title: (label) => `Go on from new commits of ${label}`, send: 'Go on from it', useFields: useGoOnFrom },
-  'name-run': { title: (label) => `Rename the run of ${label}`, send: 'Save', useFields: always(NameRun) },
-  'name-session': { title: () => 'Name this session', send: 'Save', useFields: always(NameSession) },
-  hold: { title: (label) => `Hold ${label}`, send: 'Hold', useFields: always(HoldItem) },
-  lift: { title: (label) => `Lift the hold of ${label}`, send: 'Lift the hold', useFields: always(LiftHold) },
+  'bring-in-base': { title: (label) => tr('Bring the base into the branch of {label}', { label }), send: tr('Bring it in'), useFields: aboutRun('bring_in_base') },
+  publish: { title: (label) => tr('Publish what the run of {label} left', { label }), send: tr('Publish it'), useFields: aboutRun('publish') },
+  retarget: { title: (label) => tr('Change the target of {label}', { label }), send: tr('Change it'), useFields: useRetarget },
+  'go-on-from': { title: (label) => tr('Go on from new commits of {label}', { label }), send: tr('Go on from it'), useFields: useGoOnFrom },
+  'name-run': { title: (label) => tr('Rename the run of {label}', { label }), send: tr('Save'), useFields: always(NameRun) },
+  'name-session': { title: () => tr('Name this session'), send: tr('Save'), useFields: always(NameSession) },
+  hold: { title: (label) => tr('Hold {label}', { label }), send: tr('Hold'), useFields: always(HoldItem) },
+  lift: { title: (label) => tr('Lift the hold of {label}', { label }), send: tr('Lift the hold'), useFields: always(LiftHold) },
   release: {
-    title: (label) => `Release ${label}`,
-    send: 'Release',
-    useFields: always(() => h('p', { class: 'dim' }, 'Others can take the item and its areas. Work you have not pushed stays in your checkout.')),
+    title: (label) => tr('Release {label}', { label }),
+    send: tr('Release'),
+    useFields: always(() => h('p', { class: 'dim' }, tr('Others can take the item and its areas. Work you have not pushed stays in your checkout.'))),
   },
-  reorder: { title: (label) => `Move ${label} in the queue`, send: 'Move', useFields: always(Reorder) },
+  reorder: { title: (label) => tr('Move {label} in the queue', { label }), send: tr('Move'), useFields: always(Reorder) },
   'to-qa': {
-    title: (label) => `Hand ${label} to QA`,
-    send: 'Hand it over',
-    useFields: always(explained('Its areas become free. Whoever holds the item keeps it until it is checked.')),
+    title: (label) => tr('Hand {label} to QA', { label }),
+    send: tr('Hand it over'),
+    useFields: always(explained(tr('Its areas become free. Whoever holds the item keeps it until it is checked.'))),
   },
   'from-qa': {
-    title: (label) => `Take ${label} back from QA`,
-    send: 'Take it back',
-    useFields: always(explained('It holds no areas any more. Its holder takes them again before changing files.')),
+    title: (label) => tr('Take {label} back from QA', { label }),
+    send: tr('Take it back'),
+    useFields: always(explained(tr('It holds no areas any more. Its holder takes them again before changing files.'))),
   },
-  'to-work': { title: (label) => `Take ${label} back to work`, send: 'Take it back', useFields: always(explained()) },
+  'to-work': { title: (label) => tr('Take {label} back to work', { label }), send: tr('Take it back'), useFields: always(explained()) },
   drop: {
-    title: (label) => `Drop ${label}`,
-    send: 'Drop',
+    title: (label) => tr('Drop {label}', { label }),
+    send: tr('Drop'),
     ends: true,
     useFields: always(DropItem),
   },
-  'part-of': { title: (label) => `Make ${label} part of another item`, send: 'Make it part', useFields: usePartOf },
-  apart: { title: (label) => `Take ${label} out`, send: 'Take it out', useFields: apart },
-  wait: { title: (label) => `Say what ${label} waits for`, send: 'Add it', useFields: useWait },
-  'wait-no-more': { title: () => 'Stop waiting', send: 'Stop waiting', useFields: waitNoMore },
-  link: { title: (label) => `Link ${label} to another item`, send: 'Link them', useFields: useLink },
-  'record-pr': { title: (label) => `Record a pull request of ${label}`, send: 'Record', useFields: always(RecordPull) },
-  'drop-pr': { title: () => 'Take back a pull request', send: 'Take it back', useFields: always(DropPull) },
-  write: { title: (_, pick) => `Write to ${pick}`, send: 'Send', keeps: true, useFields: always(WriteTo) },
-  'delete-note': { title: () => 'Delete a comment', send: 'Delete', ends: true, useFields: always(DeleteNote) },
-  'remove-file': { title: () => 'Remove a file', send: 'Remove', ends: true, useFields: always(RemoveFile) },
-  unlink: { title: () => 'Take back a link', send: 'Take it back', useFields: unlink },
+  'part-of': { title: (label) => tr('Make {label} part of another item', { label }), send: tr('Make it part'), useFields: usePartOf },
+  apart: { title: (label) => tr('Take {label} out', { label }), send: tr('Take it out'), useFields: apart },
+  wait: { title: (label) => tr('Say what {label} waits for', { label }), send: tr('Add it'), useFields: useWait },
+  'wait-no-more': { title: () => tr('Stop waiting'), send: tr('Stop waiting'), useFields: waitNoMore },
+  link: { title: (label) => tr('Link {label} to another item', { label }), send: tr('Link them'), useFields: useLink },
+  'record-pr': { title: (label) => tr('Record a pull request of {label}', { label }), send: tr('Record'), useFields: always(RecordPull) },
+  'drop-pr': { title: () => tr('Take back a pull request'), send: tr('Take it back'), useFields: always(DropPull) },
+  write: { title: (_, pick) => tr('Write to {pick}', { pick }), send: tr('Send'), keeps: true, useFields: always(WriteTo) },
+  'delete-note': { title: () => tr('Delete a comment'), send: tr('Delete'), ends: true, useFields: always(DeleteNote) },
+  'remove-file': { title: () => tr('Remove a file'), send: trOf('a file', 'Remove'), ends: true, useFields: always(RemoveFile) },
+  unlink: { title: () => tr('Take back a link'), send: tr('Take it back'), useFields: unlink },
 });
 
 /**
@@ -253,7 +254,7 @@ export function RequestDialog({ kanban, board, item, control, looked, brief, sta
       stops,
       close: kanban.dismiss,
       putAway: {
-        words: isMade ? 'Not now' : 'Cancel',
+        words: isMade ? tr('Not now') : tr('Cancel'),
         run: () => {
           kanban.forget(ask, id, pick);
           kanban.dismiss();

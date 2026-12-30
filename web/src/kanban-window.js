@@ -12,6 +12,7 @@ import { ItemBody } from './kanban-item-body.js';
 import { Outside, Priority, Reference } from './kanban-parts.js';
 import { RunPartView } from './kanban-session.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-parts.js').Children} Children */
 /** @typedef {import('./kanban-item.js').Item} Item */
@@ -36,21 +37,21 @@ import { h, useLayoutEffect, useRef, useState } from './preact.js';
 const Follow = ({ kanban, item: { id, ticket, following } }) => h(SendButton, {
   type: 'button',
   class: 'mini',
-  title: following ? 'What others do to it is in your News. Press to follow it no longer.' : 'See in your News what others do to it.',
+  title: following ? tr('What others do to it is in your News. Press to follow it no longer.') : tr('See in your News what others do to it.'),
   ...pressSends({ kanban, ask: following ? 'unfollow' : 'follow', subject: { id, label: ticket.label } }),
-}, following ? 'Following' : 'Follow');
+}, following ? tr('Following') : tr('Follow'));
 
 /** What the window says when it has no item to show. */
 const NOTHING = Object.freeze({
-  reading: (/** @type {number} */ id) => h('p', { class: 'dim' }, `Reading #${id}…`),
+  reading: (/** @type {number} */ id) => h('p', { class: 'dim' }, tr('Reading #{id}…', { id })),
   shown: () => null,
   missing: (/** @type {number} */ id) => [
-    h('h2', { tabIndex: -1 }, `There is no item #${id} here`),
-    h('p', {}, 'It may belong to another project, or it was never created.'),
+    h('h2', { tabIndex: -1 }, tr('There is no item #{id} here', { id })),
+    h('p', {}, tr('It may belong to another project, or it was never created.')),
   ],
   failed: (/** @type {number} */ id) => [
-    h('h2', { tabIndex: -1 }, `#${id} could not be read`),
-    h('p', {}, 'The server did not answer. Close the window and open it again.'),
+    h('h2', { tabIndex: -1 }, tr('#{id} could not be read', { id })),
+    h('p', {}, tr('The server did not answer. Close the window and open it again.')),
   ],
 });
 
@@ -95,7 +96,7 @@ export function ItemWindow(props) {
     {
       ref: box,
       class: `sheet${part === null ? '' : ' sheet--session'}`,
-      'aria-label': item === null ? `Item #${id}` : `Item ${item.ticket.label}`,
+      'aria-label': item === null ? tr('Item #{id}', { id }) : tr('Item {label}', { label: item.ticket.label }),
       onCancel: (/** @type {Event} */ event) => {
         event.preventDefault();
         kanban.close();
@@ -115,8 +116,8 @@ export function ItemWindow(props) {
         'span',
         { class: 'r' },
         item === null || state.board?.writable !== true ? null : h(Follow, { kanban, item }),
-        h('button', { type: 'button', class: 'mini', onClick: () => props.actions.copyLink(id, part) }, 'Copy link'),
-        h('button', { type: 'button', class: 'x', 'aria-label': 'Close', onClick: kanban.close }, '×'),
+        h('button', { type: 'button', class: 'mini', onClick: () => props.actions.copyLink(id, part) }, tr('Copy link')),
+        h('button', { type: 'button', class: 'x', 'aria-label': tr('Close'), onClick: kanban.close }, '×'),
       ),
     ),
     !isOpen ? null : item === null

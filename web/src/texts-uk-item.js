@@ -1,0 +1,233 @@
+// @ts-check
+/** The texts of the window of an item: what it says, its comments, files and relations, in Ukrainian. */
+
+export const TEXTS = Object.freeze({
+  // kanban-attach-view
+  'waits to be sent': 'чекає на надсилання',
+  'sending…': 'надсилається…',
+  sent: 'надіслано',
+  'not sent': 'не надіслано',
+  'Take {name} away': 'Прибрати {name}',
+  'there already': 'уже є',
+  'Send again': 'Надіслати ще раз',
+
+  // kanban-attaching
+  'is larger than {size}': 'більший за {size}',
+  'is empty': 'порожній',
+  'is no PNG, JPEG, GIF or WebP': 'не є PNG, JPEG, GIF чи WebP',
+  '{name} {why}.': '{name}: {why}.',
+  '{most} files are the most here, so {names} stayed out.': 'Файлів тут може бути щонайбільше {most}, тож не додано: {names}.',
+
+  // kanban-claim-form
+  'held by {handle} for {label}': 'тримає {handle} для {label}',
+  'your claim for {label} already waits for it': 'на неї вже чекає ваша взята задача {label}',
+  'the claim of {handle} for {label} already waits for it': 'на неї вже чекає взята задача {label}, у кого вона: {handle}',
+  '{handle} holds it for clean-up; your claim waits until they hand it over': '{handle} тримає її, щоб довести до ладу; ваша взята задача чекає, доки її передадуть',
+  'the item names it, so agents take it': 'її названо в задачі, тож агенти візьмуть її',
+  'Who works on it': 'Хто над нею працює',
+  'My agents': 'Мої агенти',
+  'A run on your machine claims the item, does the work and opens a pull request for what it changed.': 'Прогін на вашій машині візьме задачу, зробить роботу й відкриє pull request зі змінами.',
+  'I do': 'Я',
+  'You hold the item and its areas until you release it or its pull request merges.': 'Задача та її ділянки будуть у вас, доки ви їх не звільните або доки не зіллють її pull request.',
+  'What your agents will work by': 'За чим працюватимуть ваші агенти',
+  'Nobody described it yet, so they have its title only.': 'Її ще ніхто не описав, тож у них буде лише назва.',
+  'Nobody described it yet, so they have its title and its files only.': 'Її ще ніхто не описав, тож у них будуть лише назва та файли.',
+  'They read its {count} files too:': {
+    one: 'Її {count} файл вони теж прочитають:',
+    few: 'Її {count} файли вони теж прочитають:',
+    many: 'Її {count} файлів вони теж прочитають:',
+    other: 'Її {count} файлу вони теж прочитають:',
+  },
+  'Areas nobody else may edit meanwhile': 'Ділянки, яких тим часом ніхто інший не може змінювати',
+  'Add an area': 'Додати ділянку',
+  'Add an area…': 'Додати ділянку…',
+  'When nothing is heard of the work for long, the claim goes silent and others can take it over.': 'Коли про роботу довго нічого не чути, взята задача починає мовчати, і її можуть перебрати інші.',
+  'An issue with its title and description opens in the tracker.': 'У трекері відкриється тікет з її назвою та описом.',
+
+  // kanban-comment-forms
+  'Write a comment': 'Написати коментар',
+  'Post it on the issue too': 'Опублікувати його й у тікеті',
+  Comment: 'Коментувати',
+  'Attach files': 'Додати файли',
+  'Agents read comments too. Leave out passwords.': 'Коментарі читають і агенти. Не пишіть паролів.',
+  'Change the comment': 'Змінити коментар',
+  'This comment was deleted.': 'Цей коментар видалено.',
+  'What you typed stays here until you cancel.': 'Набране вами залишиться тут, доки ви не скасуєте.',
+  'It was changed meanwhile.': 'Тим часом це змінили.',
+  'Now it says:': 'Тепер тут написано:',
+  'An unsaved change of a comment': 'Незбережена зміна коментаря',
+  'The comment you were changing was deleted.': 'Коментар, який ви змінювали, видалено.',
+  'The comment you were changing is not shown any more.': 'Коментар, який ви змінювали, більше не показано.',
+  'You typed:': 'Ви набрали:',
+  'Put it away': 'Прибрати',
+  'It goes for everybody, and so do the reactions to it and its files. The history keeps who deleted it and when, not what it said.': 'Він зникне для всіх, а з ним і реакції на нього та його файли. В історії залишиться, хто й коли його видалив, але не те, що в ньому було.',
+  'It is gone already.': 'Його вже немає.',
+  'It says:': 'У ньому:',
+
+  // kanban-comments
+  'given by {names}': 'від: {names}',
+  'edited {time}': 'змінено: {time}',
+  'on the issue': 'у тікеті',
+  React: 'Відреагувати',
+  Quote: 'Цитувати',
+  Edit: 'Змінити',
+  'Delete…': 'Видалити…',
+  Comments: 'Коментарі',
+  '{count} older comments not shown.': {
+    one: 'Не показано {count} старіший коментар.',
+    few: 'Не показано {count} старіші коментарі.',
+    many: 'Не показано {count} старіших коментарів.',
+    other: 'Не показано {count} старішого коментаря.',
+  },
+
+  // kanban-files
+  'Reading the file…': 'Читаю файл…',
+  'The file could not be read. Download it, or open it again.': 'Не вдалося прочитати файл. Завантажте його або відкрийте ще раз.',
+  'This kind of file is not shown here. Download it to look inside.': 'Файли такого типу тут не показуються. Завантажте його, щоб подивитися, що всередині.',
+  'This text is too long to show here. Download it to read it.': 'Текст задовгий, щоб показати його тут. Завантажте його, щоб прочитати.',
+  'Previous file': 'Попередній файл',
+  'Next file': 'Наступний файл',
+  'This file was removed.': 'Цей файл прибрано.',
+  Files: 'Файли',
+  'Add files': 'Додати файли',
+  'Drop or paste files here, up to 10 MB each. Agents that work on the item read them too.': 'Перетягніть або вставте файли сюди, до 10 МБ кожен. Їх прочитають і агенти, що працюють над задачею.',
+  'Drop or paste more here. Agents that work on the item read them too.': 'Перетягніть або вставте сюди ще. Їх прочитають і агенти, що працюють над задачею.',
+  'It goes for everybody. The history keeps its name, and who removed it and when.': 'Він зникне для всіх. В історії залишиться його назва й те, хто й коли його прибрав.',
+
+  // kanban-item-body
+  'Move…': 'Перемістити…',
+  'More actions': 'Інші дії',
+  'The tracker closed it, and a claim still holds it.': 'Трекер її закрив, а взята задача досі займає її.',
+  'See the claim': 'До взятої задачі',
+  Description: 'Опис',
+  'Nobody described it yet.': 'Її ще ніхто не описав.',
+
+  // kanban-item-facts
+  Stage: 'Етап',
+  'Part of': 'Частина задачі',
+  'Held by': 'У кого',
+  'since {time} on {host}': 'від {time} на машині {host}',
+  'Areas it will touch': 'Ділянки, яких вона торкнеться',
+  Areas: 'Ділянки',
+  'None named': 'Не названо',
+  'Created by': 'Хто створив',
+  QA: 'QA',
+  'Have agents work on it…': 'Доручити агентам…',
+  'Record another…': 'Записати ще один…',
+  'conflicts with its base': 'конфліктує з базовою гілкою',
+  'on {names}': 'на {names}',
+  'Take back': 'Забрати',
+  Evidence: 'Докази',
+  'The whole history': 'Уся історія',
+
+  // kanban-item-forms
+  'Now it has no description.': 'Тепер опису немає.',
+  'What it says now': 'Що там зараз',
+  Title: 'Назва',
+  'The issue keeps its own title and text: yw does not change them.': 'Тікет має власні назву й текст: yw їх не змінює.',
+  'Saving opens an issue in the tracker, with the title and description.': 'Якщо зберегти, у трекері відкриється тікет із цією назвою та описом.',
+
+  // kanban-relation-forms
+  'It follows that item up': 'Продовжує ту задачу',
+  'It is a sibling of that item': 'Споріднена з тією задачею',
+  'It is the same work in another repository': 'Та сама робота в іншому репозиторії',
+  'It was found while working on that item': 'Її знайшли під час роботи над тією задачею',
+  'It only looks like that item': 'Лише схожа на ту задачу',
+  'It is the same work as that item': 'Та сама робота, що й у тій задачі',
+  'It is part of {label} now, and an item is part of one other at most.': 'Зараз вона частина {label}, а задача може бути частиною щонайбільше однієї іншої.',
+  'It is not part of that item any more.': 'Вона вже не частина тієї задачі.',
+  'The item stays as it is. It is no longer part of {label}.': 'Задача залишиться, як є. Вона більше не буде частиною {label}.',
+  'It does not wait for that item any more.': 'Вона вже не чекає на ту задачу.',
+  'It no longer waits for {label} {title}.': 'Вона більше не чекатиме на {label} {title}.',
+  'The tracker says that it waits, too. Change it there as well, or the next import brings it back.': 'Трекер теж каже, що вона чекає. Змініть це й там, інакше наступний імпорт це поверне.',
+  'How they relate': 'Як вони пов’язані',
+  'That link is gone already.': 'Цього зв’язку вже немає.',
+
+  // kanban-relations-view
+  'Take it out…': 'Вилучити…',
+  'Lift…': 'Зняти…',
+  Answered: 'Є відповідь',
+  'Waits for': 'Чекає на',
+  'since {time}': 'від {time}',
+  'for {label}': 'на {label}',
+  'Holds back': 'Затримує',
+  Links: 'Зв’язки',
+  'the link to {label}': 'зв’язок з {label}',
+  'Make it part of…': 'Зробити частиною…',
+  'Say what it waits for…': 'Сказати, на що чекає…',
+  'Link it…': 'Зв’язати…',
+
+  // kanban-relations
+  'This closes the one of the two that was written down last.': 'Буде закрито ту з двох, яку записали останньою.',
+  '{name} is completed already, so this closes nothing. It cannot be taken back.': '{name} вже завершено, тож це нічого не закриває. Скасувати це не можна.',
+  'This closes {name}. What waits for it and its subtasks go to the other item, and it cannot be taken back.': 'Це закриє {name}. Те, що на неї чекає, та її підзадачі перейдуть до іншої задачі, і скасувати це не можна.',
+  'You hold it now. It can be closed once it is released.': 'Зараз вона у вас. Її можна закрити, коли її звільнять.',
+  '{handle} holds it now. It can be closed once it is released.': 'Зараз вона у {handle}. Її можна закрити, коли її звільнять.',
+  'Both windows show that it waits.': 'Те, що вона чекає, видно у вікнах обох задач.',
+  'It leaves Ready until the other item is done.': 'Її не буде серед готових, доки не зроблять іншу задачу.',
+  'It waits already. The other item is one more thing to wait for.': 'Вона вже чекає. Інша задача — ще одне, на що чекати.',
+  'You hold it already, so it stays with you.': 'Вона вже у вас, тож у вас і залишиться.',
+  'Somebody holds it already, so it stays with them.': 'Вона вже в когось є, тож там і залишиться.',
+
+  // kanban-review-forms
+  'Pull request': 'Pull request',
+  'Like acme/widgets#73, or its link. Its merge ends your claim. yw does not merge.': 'Наприклад, acme/widgets#73 або посилання на нього. Його злиття завершує вашу взяту задачу. yw нічого не зливає.',
+  'Another pull request follows, so the merge of this one does not end the claim': 'Буде ще один pull request, тож злиття цього не завершує взятої задачі',
+  '{pick} itself stays as it is. Without another one recorded, the item goes back to work.': 'Сам {pick} залишиться, як є. Якщо не записати інший, задача повернеться в роботу.',
+
+  // kanban-subtasks-view
+  Earlier: 'Раніше',
+  Later: 'Пізніше',
+  'Moves it in the queue, before {label}': 'Перемістити в черзі перед {label}',
+  'Moves it in the queue, after {label}': 'Перемістити в черзі після {label}',
+  'in the queue: {label}': 'у черзі: {label}',
+  '{done} of {of} done': 'зроблено {done} з {of}',
+  'Take{label} out…': 'Вилучити{label}…',
+
+  // kanban-uploads
+  'No answer came. Send it again.': 'Відповідь не прийшла. Надішліть ще раз.',
+  '{name} was not added.': '{name} не додано.',
+  '{count} files were not added.': {
+    one: 'Не додано {count} файл.',
+    few: 'Не додано {count} файли.',
+    many: 'Не додано {count} файлів.',
+    other: 'Не додано {count} файлу.',
+  },
+  '{name} is added to {item}.': '{name} додано до {item}.',
+  '{count} files are added to {item}.': {
+    one: 'До {item} додано {count} файл.',
+    few: 'До {item} додано {count} файли.',
+    many: 'До {item} додано {count} файлів.',
+    other: 'До {item} додано {count} файлу.',
+  },
+  '{name} did not reach the server, so nothing is sent.': '{name} не дійшов до сервера, тож нічого не надіслано.',
+  '{name} is being added to it.': 'До неї додається {name}.',
+  '{count} files are being added to it.': {
+    one: 'До неї додається {count} файл.',
+    few: 'До неї додаються {count} файли.',
+    many: 'До неї додається {count} файлів.',
+    other: 'До неї додається {count} файлу.',
+  },
+
+  // kanban-viewer
+  'The picture could not be shown. Download it to look at it.': 'Не вдалося показати картинку. Завантажте її, щоб подивитися.',
+  Download: 'Завантажити',
+
+  // kanban-window
+  'What others do to it is in your News. Press to follow it no longer.': 'Що з нею роблять інші, буде у ваших новинах. Натисніть, щоб більше не стежити.',
+  'See in your News what others do to it.': 'Бачити у своїх новинах, що з нею роблять інші.',
+  Following: 'Стежите',
+  Follow: 'Стежити',
+  'Reading #{id}…': 'Читаю #{id}…',
+  'There is no item #{id} here': 'Задачі #{id} тут немає',
+  'It may belong to another project, or it was never created.': 'Можливо, вона в іншому проєкті або її ніколи не створювали.',
+  '#{id} could not be read': 'Не вдалося прочитати #{id}',
+  'The server did not answer. Close the window and open it again.': 'Сервер не відповів. Закрийте вікно й відкрийте його знову.',
+  'Item #{id}': 'Задача #{id}',
+  'Item {label}': 'Задача {label}',
+
+  // kanban-write-form
+  'About an item': 'Про задачу',
+  Message: 'Повідомлення',
+  'It starts a conversation about this item. The answer comes to your Inbox.': 'Це почне розмову про цю задачу. Відповідь прийде у ваші вхідні.',
+});

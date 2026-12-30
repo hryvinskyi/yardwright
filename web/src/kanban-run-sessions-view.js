@@ -9,6 +9,7 @@ import { Anchor } from './kanban-parts.js';
 import { pathOf } from './kanban-paths.js';
 import { sessionTitle } from './kanban-run-sessions.js';
 import { h, useLayoutEffect, useRef } from './preact.js';
+import { tr, trWith } from './translate.js';
 
 /** @typedef {import('./kanban-item.js').Run} Run */
 /** @typedef {import('./kanban-run-sessions.js').Chosen} Chosen */
@@ -24,7 +25,7 @@ export function Names({ run, chosen }) {
 
 /** The way to call the chosen session something. @param {{ kanban: Kanban, item: number, run: Run, chosen: Chosen }} props */
 export const NameIt = ({ kanban, item, run, chosen }) => (chosen.kind === 'one'
-  ? h('button', { type: 'button', class: 'mini', onClick: () => kanban.ask('name-session', item, sessionPicked(run.run, chosen.session.number)) }, 'Name this session…')
+  ? h('button', { type: 'button', class: 'mini', onClick: () => kanban.ask('name-session', item, sessionPicked(run.run, chosen.session.number)) }, tr('Name this session…'))
   : null);
 
 /**
@@ -48,14 +49,14 @@ export function HeardElsewhere({ kanban, item, run }) {
     h(
       'p',
       { class: 'hint' },
-      'The agent is in ',
-      h(Anchor, {
-        link: { href: pathOf({ item, part: { run: run.run, session: run.agentSession.number, helper: null } }), outside: false },
-        open: kanban.open,
-        class: 'mini',
-        children: sessionTitle(run, run.agentSession.number),
+      trWith('The agent is in {session} now, and hears you there.', {
+        session: h(Anchor, {
+          link: { href: pathOf({ item, part: { run: run.run, session: run.agentSession.number, helper: null } }), outside: false },
+          open: kanban.open,
+          class: 'mini',
+          children: sessionTitle(run, run.agentSession.number),
+        }),
       }),
-      ' now, and hears you there.',
     ),
   );
 }
@@ -64,11 +65,11 @@ export function HeardElsewhere({ kanban, item, run }) {
 export const NoSuchSession = ({ kanban, item, run, number }) => h(
   'div',
   { class: 'notice-page' },
-  h('h2', { tabIndex: -1 }, `This run has no session ${number}.`),
+  h('h2', { tabIndex: -1 }, tr('This run has no session {number}.', { number })),
   h('p', {}, h(Anchor, {
     link: { href: pathOf({ item, part: { run: run.run, helper: null } }), outside: false },
     open: kanban.open,
     class: 'btn',
-    children: 'All steps of this run',
+    children: tr('All steps of this run'),
   })),
 );

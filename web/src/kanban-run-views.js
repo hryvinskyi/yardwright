@@ -4,6 +4,7 @@
 import { Anchor } from './kanban-parts.js';
 import { pathOf } from './kanban-paths.js';
 import { h } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-paths.js').RunPart} RunPart */
 
@@ -22,9 +23,9 @@ export function Views({ kanban, item, part, files }) {
   });
   return h(
     'nav',
-    { class: 'seg session__views', 'aria-label': 'What of the run to show' },
-    view({ run, helper, ...(session === undefined ? {} : { session }) }, shows === undefined, 'Steps'),
-    view({ run, helper: null, shows: 'changes' }, shows === 'changes', ['Changes ', files === null ? null : h('span', { class: 'k' }, files)]),
-    view({ run, helper: null, shows: 'output' }, shows === 'output', 'Output'),
+    { class: 'seg session__views', 'aria-label': tr('What of the run to show') },
+    view({ run, helper, ...(session === undefined ? {} : { session }) }, shows === undefined, tr('Steps')),
+    view({ run, helper: null, shows: 'changes' }, shows === 'changes', [tr('Changes'), files === null ? null : [' ', h('span', { class: 'k' }, files)]]),
+    view({ run, helper: null, shows: 'output' }, shows === 'output', tr('Output')),
   );
 }

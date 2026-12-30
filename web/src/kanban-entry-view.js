@@ -17,6 +17,7 @@ import { isMuted } from './kanban-set-aside.js';
 import { WayBack, WentBack } from './kanban-went-back-view.js';
 import { askedWords } from './kanban-wishes.js';
 import { h, useMemo, useState } from './preact.js';
+import { tr, trOf, trWith } from './translate.js';
 
 /** @typedef {import('./kanban-parts.js').Children} Children */
 /** @typedef {import('./kanban-parts.js').IconName} IconName */
@@ -105,7 +106,7 @@ function SmallPicture({ picture: { name }, href }) {
  */
 export const WordPictures = ({ pictures, at }) => (pictures.length === 0 ? null : h(
   'ul',
-  { class: 'shots', 'aria-label': 'Pictures' },
+  { class: 'shots', 'aria-label': tr('Pictures') },
   pictures.map((picture) => h('li', { key: picture.key }, h(SmallPicture, { picture, href: at(picture.key) }))),
 ));
 
@@ -132,13 +133,23 @@ const LINES = Object.freeze({ '+': 'is-add', '-': 'is-del', '@': 'is-hunk' });
 const patchLines = (text) => text.trimEnd().split('\n')
   .map((line, at) => h('span', { key: at, class: LINES[line.charAt(0)] }, line));
 
+/** What became of a file, in one word. @type {Readonly<Record<Edit['change'], string>>} */
+const CHANGE = Object.freeze({ added: tr('added'), changed: tr('changed'), deleted: tr('deleted') });
+
+/** What became of a file, in a sentence with its name. */
+const BECAME = Object.freeze({
+  added: (/** @type {Children} */ file) => trWith('{file} was added.', { file }),
+  changed: (/** @type {Children} */ file) => trWith('{file} was changed.', { file }),
+  deleted: (/** @type {Children} */ file) => trWith('{file} was deleted.', { file }),
+});
+
 /** The change made to a file. @param {{ edit: Edit, drawing: Drawing }} props */
 function Patch({ edit: { path, change, diff }, drawing }) {
   return diff === null || isEmpty(diff)
-    ? h('p', { class: 'faint' }, h(FileName, { path, drawing }), ` was ${change}.`)
+    ? h('p', { class: 'faint' }, BECAME[change](h(FileName, { path, drawing })))
     : [h('p', { class: 'faint' }, h(FileName, { path, drawing })), h(
       'pre',
-      { class: 'out out--patch mono', tabIndex: 0, role: 'group', 'aria-label': `The change of ${path}` },
+      { class: 'out out--patch mono', tabIndex: 0, role: 'group', 'aria-label': tr('The change of {path}', { path }) },
       patchLines(diff.start),
       diff.leftOut === 0 ? null : [h('span', { class: 'cut' }, cutText(diff.leftOut)), patchLines(diff.end)],
     )];
@@ -155,12 +166,12 @@ function Changed({ edits }) {
     : h('span', { class: 'entry__end' }, h('span', { class: 'is-added' }, `+${added}`), ' ', h('span', { class: 'is-removed' }, `−${removed}`));
 }
 
-/** How a check ended, after its name. @param {boolean} passed @param {boolean} hadToFail */
-function checkWords(passed, hadToFail) {
+/** How a check ended, with its name. @param {Children} check @param {boolean} passed @param {boolean} hadToFail */
+function checkWords(check, passed, hadToFail) {
   if (hadToFail) {
-    return passed ? ' failed, as it had to' : ' passed, though it had to fail';
+    return passed ? trWith('{check} failed, as it had to', { check }) : trWith('{check} passed, though it had to fail', { check });
   }
-  return passed ? ' passed' : ' did not pass';
+  return passed ? trWith('{check} passed', { check }) : trWith('{check} did not pass', { check });
 }
 
 /**
@@ -201,13 +212,13 @@ const SIGNS = Object.freeze({ read: 'eye', search: 'find', edit: 'pen', run: 'sh
 function Outcome({ call, at, working }) {
   const { answer, ended, edits } = call;
   if (ended === null) {
-    return h('span', { class: 'entry__end' }, working && isUnderWay(call) ? 'running' : 'did not finish');
+    return h('span', { class: 'entry__end' }, working && isUnderWay(call) ? tr('running') : tr('did not finish'));
   }
   if (answer !== null && answer.refused !== null) {
-    return h('span', { class: 'entry__end is-bad' }, 'Not allowed');
+    return h('span', { class: 'entry__end is-bad' }, tr('Not allowed'));
   }
   if (answer?.failed === true) {
-    return h('span', { class: 'entry__end is-bad' }, answer.exit === null ? 'failed' : `failed · exit ${answer.exit}`);
+    return h('span', { class: 'entry__end is-bad' }, answer.exit === null ? tr('failed') : tr('failed · exit {exit}', { exit: answer.exit }));
   }
   const took = lengthText(ended.getTime() - at.getTime());
   return [h(Changed, { edits }), took === null ? null : h('span', { class: 'entry__end' }, took)];
@@ -234,9 +245,9 @@ function CallEntry({ seq, at, what, drawing }) {
       unfolded: refused === 'can_allow',
       children: [
         why.length === 0 ? null : h('p', { class: 'hint' }, h(Linked, { text: why, open: drawing.open })),
-        input === null ? null : h(Printed, { text: input, label: 'What it was given' }),
+        input === null ? null : h(Printed, { text: input, label: tr('What it was given') }),
         edits.map((edit, place) => h(Patch, { key: place, edit, drawing })),
-        printed === null || (edits.length > 0 && answer?.failed === false) ? null : h(Printed, { text: printed, label: 'What it printed' }),
+        printed === null || (edits.length > 0 && answer?.failed === false) ? null : h(Printed, { text: printed, label: tr('What it printed') }),
       ],
     });
 }
@@ -244,8 +255,8 @@ function CallEntry({ seq, at, what, drawing }) {
 /** @type {Readonly<Record<import('./kanban-steps.js').PlanState, { sign: string, words: string }>>} */
 const PLANNED = Object.freeze({
   waiting: { sign: '○', words: '' },
-  doing: { sign: '◐', words: ', under way' },
-  done: { sign: '✓', words: ', done' },
+  doing: { sign: '◐', words: `, ${tr('under way')}` },
+  done: { sign: '✓', words: `, ${trOf('a step of a plan', 'done')}` },
 });
 
 /**
@@ -256,7 +267,7 @@ const VIEWS = {
   state: ({ at, what: { state, round, program }, drawing: { now } }) => {
     const by = program === null ? null : h('span', { class: 'faint' }, program);
     return state === 'implementing'
-      ? h('h3', { class: 'round' }, `Round ${round}`, by, h(At, { at, now }))
+      ? h('h3', { class: 'round' }, tr('Round {round}', { round }), by, h(At, { at, now }))
       : h('p', { class: 'entry entry--state' }, stateWords(state), by, h(At, { at, now }));
   },
   said: ({ at, what: { text }, drawing: { now, open } }) => h('div', { class: 'entry' }, h(Words, { text, open }), h(At, { at, now })),
@@ -266,7 +277,7 @@ const VIEWS = {
     const took = tookMs === null ? null : lengthText(tookMs);
     const line = [
       h(Icon, { name: 'think' }),
-      h('span', { class: 'entry__what' }, took === null ? 'Thought' : `Thought for ${took}`),
+      h('span', { class: 'entry__what' }, took === null ? tr('Thought') : tr('Thought for {took}', { took })),
       h(At, { at, now: drawing.now }),
     ];
     return text === null ? h(Line, { line }) : h(Fold, { seq, drawing, line, children: h(Words, { text, open: drawing.open }) });
@@ -276,7 +287,7 @@ const VIEWS = {
     drawing,
     unfolded: true,
     line: [
-      h('span', { class: 'entry__what' }, `Plan · ${entries.filter(({ state }) => state === 'done').length} of ${entries.length} done`),
+      h('span', { class: 'entry__what' }, tr('Plan · {done} of {count} done', { done: entries.filter(({ state }) => state === 'done').length, count: entries.length })),
       h(At, { at, now: drawing.now }),
     ],
     children: h('ul', { class: 'plan' }, entries.map(({ text, state }, place) => h(
@@ -291,7 +302,7 @@ const VIEWS = {
     const line = [
       h(Icon, { name: 'pen' }),
       edit.diff === null ? h(FileName, { path: edit.path, drawing }) : h('span', { class: 'entry__what mono' }, edit.path),
-      edit.diff === null ? h('span', { class: 'entry__end' }, edit.change) : h(Changed, { edits: [edit] }),
+      edit.diff === null ? h('span', { class: 'entry__end' }, CHANGE[edit.change]) : h(Changed, { edits: [edit] }),
       h(At, { at, now: drawing.now }),
     ];
     return edit.diff === null ? h(Line, { line }) : h(Fold, { seq, drawing, line, children: h(Patch, { edit, drawing }) });
@@ -301,7 +312,7 @@ const VIEWS = {
     return h(
       'div',
       { class: 'entry entry--helper' },
-      h('div', { class: 'entry__head' }, h('span', { class: 'faint' }, `Helper · ${role}`), h(At, { at, now })),
+      h('div', { class: 'entry__head' }, h('span', { class: 'faint' }, tr('Helper · {role}', { role })), h(At, { at, now })),
       h(
         'p',
         { class: 'helper' },
@@ -311,9 +322,9 @@ const VIEWS = {
       end === null || end.summary === null || isEmpty(end.summary) ? null : h('p', { class: 'helper__said' }, end.summary.start.trim()),
     );
   },
-  task: ({ at, what: { text }, drawing: { now, open } }) => h(Box, { name: 'Task', at, now, children: h(Words, { text, open }) }),
+  task: ({ at, what: { text }, drawing: { now, open } }) => h(Box, { name: tr('Task'), at, now, children: h(Words, { text, open }) }),
   result: ({ at, what: { state, text }, drawing: { now, helperState, open } }) => h(Box, {
-    name: state === 'done' ? 'Its answer' : helperState(state).words,
+    name: state === 'done' ? tr('Its answer') : helperState(state).words,
     at,
     now,
     children: text === null || isEmpty(text) ? null : h(Words, { text, open }),
@@ -321,7 +332,7 @@ const VIEWS = {
   check: ({ seq, at, what: { name, passed, hadToFail, output, whole }, drawing }) => {
     const line = [
       h(Icon, { name: passed ? 'check' : 'shell' }),
-      h('span', { class: 'entry__what' }, h('b', {}, name), checkWords(passed, hadToFail)),
+      h('span', { class: 'entry__what' }, checkWords(h('b', {}, name), passed, hadToFail)),
       h(At, { at, now: drawing.now }),
     ];
     const kind = passed ? 'entry--passed' : 'entry--failed';
@@ -334,27 +345,27 @@ const VIEWS = {
         class: kind,
         unfolded: !passed,
         children: [
-          h(Printed, { text: output, label: `What ${name} printed` }),
-          whole === null ? null : h(Anchor, { link: drawing.linkToOutput(whole), open: drawing.open, class: 'mini', children: 'All it printed' }),
+          h(Printed, { text: output, label: tr('What {name} printed', { name }) }),
+          whole === null ? null : h(Anchor, { link: drawing.linkToOutput(whole), open: drawing.open, class: 'mini', children: tr('All it printed') }),
         ],
       });
   },
   asked: ({ at, what: { text }, drawing: { now, waits, open } }) => h(Box, {
-    name: 'The agent asked',
+    name: tr('The agent asked'),
     at,
     now,
-    children: [h(Words, { text, open }), waits ? h('a', { class: 'btn btn--pri', href: '/ui/questions' }, 'Answer it') : null],
+    children: [h(Words, { text, open }), waits ? h('a', { class: 'btn btn--pri', href: '/ui/questions' }, tr('Answer it')) : null],
   }),
   told: ({ at, what: { text, pictures, wish, forReviewer, back }, drawing: { now, open, pictureAt } }) => h(Box, {
-    name: forReviewer === null ? 'You said' : 'You asked for a review',
+    name: forReviewer === null ? tr('You said') : tr('You asked for a review'),
     at,
     now,
     class: 'entry--told',
     children: [h(Words, { text, open }), h(WordPictures, { pictures, at: pictureAt }), h(WishLine, { asked: { wish, forReviewer, back }, class: 'hint' })],
   }),
   went_back: WentBack,
-  cut: () => h('p', { class: 'entry entry--note' }, 'The agent broke off here, and the run started it again.'),
-  lost: () => h('p', { class: 'entry entry--note' }, 'Some steps before this point were not written down.'),
+  cut: () => h('p', { class: 'entry entry--note' }, tr('The agent broke off here, and the run started it again.')),
+  lost: () => h('p', { class: 'entry entry--note' }, tr('Some steps before this point were not written down.')),
 };
 
 /**

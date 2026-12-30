@@ -10,6 +10,7 @@ import { REQUESTED, cutText, noReviewWords, reviewTitle, reviewWords } from './k
 import { FindingTick } from './kanban-findings-view.js';
 import { reviewerWords } from './kanban-wishes.js';
 import { h } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-entry-parts.js').FileWays} FileWays */
 /** @typedef {import('./kanban-wishes.js').ReviewWish} ReviewWish */
@@ -79,6 +80,6 @@ export const NotReviewed = ({ at, why, asked, drawing: { now, askReview } }) => 
   children: [
     h(Who, { asked }),
     h('p', {}, noReviewWords(why)),
-    askReview === null ? null : h('button', { type: 'button', class: 'btn', onClick: askReview }, 'Ask again…'),
+    askReview === null ? null : h('button', { type: 'button', class: 'btn', onClick: askReview }, tr('Ask again…')),
   ],
 });

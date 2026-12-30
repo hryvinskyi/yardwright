@@ -16,6 +16,7 @@ import { Views } from './kanban-run-views.js';
 import { spendingWords } from './kanban-spending.js';
 import { FilesOn } from './kanban-tree-view.js';
 import { h, useState } from './preact.js';
+import { tr, trWith } from './translate.js';
 
 /** @typedef {import('./kanban-store.js').Kanban} Kanban */
 
@@ -30,7 +31,7 @@ function Spent({ run, chosen }) {
   const context = chosen.kind === 'one' ? contextWords(run, chosen.session) : contextWords(run);
   const told = [
     ...(run.spending === null ? [] : spendingWords(run.spending)),
-    ...(context === null ? [] : [{ name: 'Context', words: context }]),
+    ...(context === null ? [] : [{ name: tr('Context'), words: context }]),
   ];
   return told.length === 0 ? null : h(
     'dl',
@@ -43,8 +44,9 @@ function Spent({ run, chosen }) {
 const Advice = ({ begin }) => h(
   'p',
   { class: 'hint session__advice' },
-  'In a talk this long the agent can lose what was said first. ',
-  h('button', { type: 'button', class: 'mini', onClick: begin }, 'Start a new session'),
+  tr('In a talk this long the agent can lose what was said first.'),
+  ' ',
+  h('button', { type: 'button', class: 'mini', onClick: begin }, tr('Start a new session')),
 );
 
 /** The way from a run back to its item. @param {{ kanban: Kanban, item: number }} props */
@@ -52,7 +54,7 @@ export const BackToItem = ({ kanban, item }) => h(Anchor, {
   link: { href: pathOf({ item, part: null }), outside: false },
   open: kanban.open,
   class: 'mini session__back',
-  children: [h(Icon, { name: 'back' }), 'Back to the item'],
+  children: [h(Icon, { name: 'back' }), tr('Back to the item')],
 });
 
 /**
@@ -88,8 +90,8 @@ export function SessionHead({ kanban, state, item, run, part, chosen, helper, te
     h(
       'p',
       { class: 'run__line' },
-      helper === null ? h(RunLine, { run: run.standing, tended }) : [h(StateMark, { state: helperStateOf(helper, working) }), h('span', { class: 'faint' }, `Helper · ${helper.role}`)],
-      h('span', { class: 'faint' }, h('span', { class: 'mono' }, run.run), ' · started ', h(When, { at: run.started, now }), run.ended === null ? null : [' · ended ', h(When, { at: run.ended, now })]),
+      helper === null ? h(RunLine, { run: run.standing, tended }) : [h(StateMark, { state: helperStateOf(helper, working) }), h('span', { class: 'faint' }, tr('Helper · {role}', { role: helper.role }))],
+      h('span', { class: 'faint' }, h('span', { class: 'mono' }, run.run), ' · ', trWith('started {time}', { time: h(When, { at: run.started, now }) }), run.ended === null ? null : [' · ', trWith('ended {time}', { time: h(When, { at: run.ended, now }) })]),
     ),
     helper === null ? h(Spent, { run, chosen }) : null,
     newSession === null ? null : h(Advice, { begin: newSession }),
@@ -100,7 +102,7 @@ export function SessionHead({ kanban, state, item, run, part, chosen, helper, te
       h(
         'button',
         { type: 'button', class: 'mini', 'aria-expanded': String(withFiles), 'aria-controls': FILES, onClick: () => setWithFiles(!withFiles) },
-        `Files on ${named(host)}`,
+        tr('Files on {host}', { host: named(host) }),
       ),
       isOfRun && state.board?.writable === true ? h(NameIt, { kanban, item: item.id, run, chosen }) : null,
     ) : null,

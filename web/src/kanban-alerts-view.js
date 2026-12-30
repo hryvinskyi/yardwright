@@ -2,6 +2,7 @@
 /** The switch of the alerts of the board, above its cards. */
 
 import { h } from './preact.js';
+import { tr } from './translate.js';
 
 /**
  * Whether the browser calls the person when a run of theirs stops or is ready, and with a sound.
@@ -15,11 +16,11 @@ export function AlertSwitch({ kanban, alerts }) {
   const failed = (/** @type {unknown} */ error) => console.error('yw: the alerts could not be changed', error);
   return h(
     'div',
-    { class: 'seg seg--alerts', role: 'group', 'aria-label': 'Browser alerts' },
+    { class: 'seg seg--alerts', role: 'group', 'aria-label': tr('Browser alerts') },
     h('button', {
       type: 'button',
       'aria-pressed': stand === 'on',
-      title: 'Call me in my browser when a run of mine stops or is ready, or an agent asks me something',
+      title: tr('Call me in my browser when a run of mine stops or is ready, or an agent asks me something'),
       onClick: () => {
         if (stand === 'refused') {
           kanban.say(note);
@@ -27,9 +28,9 @@ export function AlertSwitch({ kanban, alerts }) {
           alerts.toggle().catch(failed);
         }
       },
-    }, 'Alerts'),
+    }, tr('Alerts')),
     stand === 'on'
-      ? h('button', { type: 'button', 'aria-pressed': sound, title: 'Call me with a sound too', onClick: () => alerts.toggleSound().catch(failed) }, 'Sound')
+      ? h('button', { type: 'button', 'aria-pressed': sound, title: tr('Call me with a sound too'), onClick: () => alerts.toggleSound().catch(failed) }, tr('Sound'))
       : null,
   );
 }

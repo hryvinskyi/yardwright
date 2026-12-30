@@ -7,6 +7,7 @@
 
 import { askedWith } from './kanban-began.js';
 import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
 /** @typedef {import('./kanban-cards.js').RunTag} RunTag */
@@ -215,7 +216,7 @@ export function tending({ machines }, { run, machine: works }) {
 }
 
 /** What is said of a machine whose yw cannot do what is asked for. @param {Pick<Machine, 'host'>} machine */
-export const tooOld = ({ host }) => `The yw on ${host} is too old for this. Update it there and start ${LISTEN} again.`;
+export const tooOld = ({ host }) => tr('The yw on {host} is too old for this. Update it there and start {LISTEN} again.', { host, LISTEN });
 
 /**
  * Whether the machine of a run listens and is known to have a yw that can neither begin a run from a pull

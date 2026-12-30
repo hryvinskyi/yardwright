@@ -6,6 +6,7 @@
 
 import { formValues } from './kanban-filled.js';
 import { nameIn } from './kanban-find-item.js';
+import { tr } from './translate.js';
 
 /** The pick of a new item that is part of another. @param {number} id @returns {string} */
 export const partOfPick = (id) => `part-of:${id}`;
@@ -49,7 +50,7 @@ export const copyOf = ({ fields, labels, parent }) => [
 export function titleOfNew(pick, cards) {
   const from = copyPicked(pick);
   if (from !== null) {
-    return `New item like ${nameIn(cards, String(from))}`;
+    return tr('New item like {item}', { item: nameIn(cards, String(from)) });
   }
-  return parentPicked(pick) === '' ? 'New item' : 'New subtask';
+  return parentPicked(pick) === '' ? tr('New item') : tr('New subtask');
 }

@@ -6,12 +6,14 @@
  */
 
 import { Anchor, Block, StateLabel } from './kanban-parts.js';
+import { pullStateText } from './kanban-pulls.js';
 import { PART_NAMES, newestTold, pullState, tells } from './kanban-story.js';
 import { pointOf } from './kanban-story-remarks.js';
 import { StoryRemarks, remarkingOn, useRemarksOn } from './kanban-story-remarks-view.js';
 import { Views } from './kanban-views.js';
 import { claimOfRun } from './kanban-whose.js';
 import { h } from './preact.js';
+import { tr, trOf } from './translate.js';
 
 /** @typedef {import('./kanban-item.js').Item} Item */
 /** @typedef {import('./kanban-parts.js').Open} Open */
@@ -65,16 +67,16 @@ function Story({ story, pullRequests, open, remarking = null, children }) {
       h(
         'div',
         {},
-        h('dt', {}, 'Pull request'),
+        h('dt', {}, tr('Pull request')),
         h(
           'dd',
           { class: 'run__line' },
           h(Anchor, { link: story.pull.main, open, class: 'mini', title: story.pull.title, children: story.pull.label }),
-          state === null ? null : h(StateLabel, { label: { words: state, drawn: 'tag', tone: state === 'open' ? 'review' : 'plain' } }),
+          state === null ? null : h(StateLabel, { label: { words: pullStateText(state), drawn: 'tag', tone: state === 'open' ? 'review' : 'plain' } }),
         ),
       ),
     ),
-    story.shared ? null : h('p', { class: 'faint row__more' }, 'Only you see this.'),
+    story.shared ? null : h('p', { class: 'faint row__more' }, tr('Only you see this.')),
     children,
   );
 }
@@ -97,7 +99,7 @@ export function ItemStory({ kanban, state, item, card, writable }) {
   const claim = claimOfRun(card, run.run);
   const remarking = run.mine ? remarkingOn({ box: kanban.remarks, run, claim, writable }) : null;
   return h(Block, {
-    title: 'Change',
+    title: trOf('a section', 'Change'),
     children: h(Story, {
       story: run.story,
       pullRequests: item.pullRequests,
@@ -112,6 +114,6 @@ export function ItemStory({ kanban, state, item, card, writable }) {
 export const FoldedStory = (props) => h(
   'details',
   { class: 'more-facts' },
-  h('summary', {}, 'What it changed'),
+  h('summary', {}, tr('What it changed')),
   h(Story, props),
 );

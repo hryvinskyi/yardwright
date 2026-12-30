@@ -15,15 +15,16 @@ import { copyOf, copyPicked, parentPicked } from './kanban-new-item.js';
 import { opensIssue } from './kanban-publishing.js';
 import { ANSWER, LONGEST_DESCRIPTION } from './kanban-requests.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
+import { tr } from './translate.js';
 import { LongText } from './writing-bar.js';
 
 /** How an item can relate to a similar one, in words. */
 const RELATIONS = Object.freeze([
-  ['differs', 'Different work'],
-  ['same', 'The same work'],
-  ['follow_up', 'Follows it up'],
-  ['sibling', 'Its sibling'],
-  ['twin', 'Its twin'],
+  ['differs', tr('Different work')],
+  ['same', tr('The same work')],
+  ['follow_up', tr('Follows it up')],
+  ['sibling', tr('Its sibling')],
+  ['twin', tr('Its twin')],
 ]);
 
 /**
@@ -33,7 +34,9 @@ const RELATIONS = Object.freeze([
  * @returns {string | null}
  */
 const because = (tracker, severity) => (opensIssue(tracker, severity)
-  ? `An issue with its title and description opens in the tracker, as for every item${tracker.always ? '' : ` of severity ${severity}`}`
+  ? tracker.always
+    ? tr('An issue with its title and description opens in the tracker, as for every item')
+    : tr('An issue with its title and description opens in the tracker, as for every item of severity {severity}', { severity })
   : null);
 
 /**
@@ -46,7 +49,7 @@ const because = (tracker, severity) => (opensIssue(tracker, severity)
 const Relations = ({ board, similar, kept }) => h(
   'fieldset',
   { class: 'similar' },
-  h('legend', {}, 'Already open'),
+  h('legend', {}, tr('Already open')),
   similar.map((item) => h(
     'div',
     { class: 'similar__row', key: item.id },
@@ -54,7 +57,7 @@ const Relations = ({ board, similar, kept }) => h(
     h(
       'select',
       { class: 'input', id: `kb-${ANSWER}${item.id}`, name: `${ANSWER}${item.id}`, required: true },
-      h('option', { value: '' }, 'Choose…'),
+      h('option', { value: '' }, tr('Choose…')),
       RELATIONS.map(([kind, words]) => h(
         'option',
         { key: kind, value: kind, selected: kept.text(`${ANSWER}${item.id}`) === kind },
@@ -68,7 +71,7 @@ const Relations = ({ board, similar, kept }) => h(
 function Parent({ board, parent }) {
   const card = board.cards.find((one) => String(one.id) === parent);
   return [
-    h('p', { class: 'dlg__item' }, `Part of ${card === undefined ? `#${parent}` : offered(card)}`),
+    h('p', { class: 'dlg__item' }, tr('Part of {item}', { item: card === undefined ? `#${parent}` : offered(card) })),
     h('input', { type: 'hidden', name: 'parent', value: parent }),
   ];
 }
@@ -78,10 +81,10 @@ function Parent({ board, parent }) {
  * @type {Readonly<Record<import('./kanban-brief.js').Brief['status'], string>>}
  */
 const NOT_READ = Object.freeze({
-  reading: 'Reading the item…',
-  shown: 'Reading the item…',
-  missing: 'That item is not here any more.',
-  failed: 'The item could not be read. Close this form and open it again.',
+  reading: tr('Reading the item…'),
+  shown: tr('Reading the item…'),
+  missing: tr('That item is not here any more.'),
+  failed: tr('The item could not be read. Close this form and open it again.'),
 });
 
 /**
@@ -92,7 +95,7 @@ const NOT_READ = Object.freeze({
  */
 export function useNewItem(props) {
   const { kanban, pick, draft, brief } = props;
-  const stops = awaitsLabel(kanban, kanban.draft('new', null, pick)) ? 'A label is being made…' : null;
+  const stops = awaitsLabel(kanban, kanban.draft('new', null, pick)) ? tr('A label is being made…') : null;
   const filledIn = (/** @type {import('./kanban-dialog.js').BodyProps} */ given) => ({
     fields: [h(NewItem, given), h(Stops, { why: stops })],
     stops,
@@ -117,11 +120,11 @@ function NewFiles({ attaching, left }) {
   return h(
     'div',
     { class: 'field', role: 'group', 'aria-labelledby': 'kb-files' },
-    h('div', { class: 'sec__head' }, h('span', { class: 'field__name', id: 'kb-files' }, 'Files'), h(PickFiles, { attaching, words: 'Add files', button })),
+    h('div', { class: 'sec__head' }, h('span', { class: 'field__name', id: 'kb-files' }, tr('Files')), h(PickFiles, { attaching, words: tr('Add files'), button })),
     h(ChosenFiles, { attaching, button }),
     h('p', { class: 'hint' }, left === 0
-      ? 'Drop or paste them here, up to 10 MB each. Agents that work on the item read them too.'
-      : 'The files of the other item stay with it. Add here those this one needs.'),
+      ? tr('Drop or paste them here, up to 10 MB each. Agents that work on the item read them too.')
+      : tr('The files of the other item stay with it. Add here those this one needs.')),
   );
 }
 
@@ -140,7 +143,7 @@ function NewItem({ kanban, board: { choices }, board, pick, draft, similar, atta
     h('input', { type: 'hidden', name: 'pick', value: pick }),
     h(Field, {
       id: 'kb-title',
-      label: 'Title',
+      label: tr('Title'),
       children: h('input', {
         ref: title,
         class: 'input',
@@ -155,7 +158,7 @@ function NewItem({ kanban, board: { choices }, board, pick, draft, similar, atta
     h(LongText, {
       id: 'kb-summary',
       name: 'summary',
-      label: 'What has to be true when it is done',
+      label: tr('What has to be true when it is done'),
       rows: 4,
       value: kept.text('summary'),
       maxLength: LONGEST_DESCRIPTION,
@@ -178,17 +181,17 @@ function NewItem({ kanban, board: { choices }, board, pick, draft, similar, atta
       ? h(Choice, {
         id: 'kb-repo',
         name: 'repo',
-        label: 'Repository',
+        label: tr('Repository'),
         names: choices.repositories,
         value: kept.text('repo'),
-        none: 'Not known yet',
+        none: tr('Not known yet'),
         onPick: setRepository,
       })
       : null,
     choices.tracker === null
       ? null
       : h(Publish, {
-        words: 'Open it in the tracker too',
+        words: tr('Open it in the tracker too'),
         ticked: publish,
         onTick: setPublish,
         because: opens,

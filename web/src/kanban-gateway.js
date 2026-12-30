@@ -19,6 +19,7 @@ import { parseSetupAnswer } from './machine-setup.js';
 import { listPath, parseRunList } from './run-list.js';
 import { parseTexts } from './saved-texts.js';
 import { openDoor } from './server-door.js';
+import { tr } from './translate.js';
 
 /** How long a file may take, in milliseconds: longer than the server lets one take. */
 const FILE_TIMEOUT_MS = 130_000;
@@ -69,7 +70,7 @@ const FILE_TIMEOUT_MS = 130_000;
 
 /** @type {ChangeOutcome} */
 const UNREADABLE = Object.freeze({
-  kind: 'refused', code: 'unreadable', message: 'It could not be read on this computer. Choose it again.', details: {},
+  kind: 'refused', code: 'unreadable', message: tr('It could not be read on this computer. Choose it again.'), details: {},
 });
 
 /**

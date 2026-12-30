@@ -15,6 +15,7 @@ import { leftWords } from './kanban-spending.js';
 import { checkoutOf } from './kanban-tell-wish.js';
 import { LONGEST } from './kanban-words.js';
 import { h, useState } from './preact.js';
+import { tr, trWith } from './translate.js';
 
 /** The profile that was chosen in a form before; `undefined` when none was. @param {import('./kanban-filled.js').Entries} draft */
 function chosenBefore(draft) {
@@ -40,9 +41,9 @@ export function useAskReview({ card, item, pick, control, draft }) {
   return {
     stops,
     fields: [
-      h('p', { class: 'dim' }, 'The reviewer changes nothing and sends nobody anything. You decide what of it goes to the agent.'),
+      h('p', { class: 'dim' }, tr('The reviewer changes nothing and sends nobody anything. You decide what of it goes to the agent.')),
       agents.length === 0 ? null : h(ChoiceRows, {
-        legend: 'Who looks',
+        legend: tr('Who looks'),
         name: REVIEWER,
         rows: reviewerChoices(agents).map(({ profile: of, says, out }) => ({
           value: of ?? '',
@@ -55,8 +56,8 @@ export function useAskReview({ card, item, pick, control, draft }) {
       }),
       h(Field, {
         id: 'kb-look-at',
-        label: 'What to look at',
-        hint: 'Leave it empty to have the whole pull request looked at.',
+        label: tr('What to look at'),
+        hint: tr('Leave it empty to have the whole pull request looked at.'),
         children: h('textarea', {
           class: 'textarea',
           id: 'kb-look-at',
@@ -69,7 +70,7 @@ export function useAskReview({ card, item, pick, control, draft }) {
         }),
       }),
       h('input', { type: 'hidden', name: 'run', value: pick }),
-      h('p', { class: 'hint' }, host === null ? null : ['Its machine is ', h('b', {}, host), '. '], left),
+      h('p', { class: 'hint' }, host === null ? null : [trWith('Its machine is {host}.', { host: h('b', {}, host) }), ' '], left),
       h(Stops, { why: stops }),
       h(RunWays, { ways }),
     ],

@@ -3,15 +3,6 @@
 
 import { tr, trCount, trNumber } from './translate.js';
 
-/**
- * `one` thing, or `n` of `many`.
- * @param {number} n
- * @param {string} one
- * @param {string} [many]
- * @returns {string}
- */
-export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-
 /** Roughly how many: `812`, `200K`, `1.2M`. @param {number} n @returns {string} */
 export const compactText = (n) => trNumber(n, { notation: 'compact', maximumFractionDigits: 1 });
 

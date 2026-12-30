@@ -4,6 +4,8 @@
  * asks for one, which it offers, and why no run can be started with the one chosen. Pure.
  */
 
+import { tr } from './translate.js';
+
 /** @typedef {import('./kanban-control.js').Pipeline} Pipeline */
 
 /**
@@ -16,7 +18,7 @@
 const USUAL = 'feature';
 
 /** How a machine decides on the pipeline of a run that was asked for none. */
-const DECIDES = 'By the item’s label, then by the run settings there, then the usual steps.';
+const DECIDES = tr('By the item’s label, then by the run settings there, then the usual steps.');
 
 /**
  * Whether a run can follow the pipeline of this name on a machine that names these.
@@ -57,6 +59,6 @@ export function pipelineStops({ host, pipelines }, chosen) {
   if (chosen === null || fitsPipeline(pipelines, chosen)) {
     return null;
   }
-  const why = pipelines.find(({ name }) => name === chosen)?.why ?? `${host} names no pipeline ${chosen} any more.`;
-  return `${why} Choose another pipeline.`;
+  const why = pipelines.find(({ name }) => name === chosen)?.why ?? tr('{host} names no pipeline {chosen} any more.', { host, chosen });
+  return `${why} ${tr('Choose another pipeline.')}`;
 }

@@ -10,6 +10,7 @@ import { GO_ON } from './kanban-moves.js';
 import { mayAsk } from './kanban-next-steps.js';
 import { isAtWork } from './kanban-runs.js';
 import { ownRun } from './kanban-whose.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-item.js').Item} Item */
 /** @typedef {import('./kanban-cards.js').Card} Card */
@@ -79,12 +80,12 @@ export function branchWays(item, card, control) {
   /** @type {readonly (readonly [boolean, BranchWay])[]} */
   const ways = [
     [takes && goesBack && drift?.target === null && drift.head === null && !drift.withoutFiles, { label: GO_ON.label, request: 'resume' }],
-    [isFree && typeof drift?.target === 'string', { label: 'Go on with that target…', request: 'retarget' }],
-    [isFree && typeof drift?.head === 'string', { label: 'Go on from your commits…', request: 'go-on-from' }],
-    [isFree && drift?.unpublished === true, { label: 'Publish the work it left…', request: 'publish' }],
-    [mayBringBaseIn(item, card, control), { label: 'Bring the base in…', request: 'bring-in-base' }],
-    [isNew && mayConflict, { label: 'Which files conflict…', shows: 'conflicts' }],
-    [isFree && typeof drift?.target !== 'string', { label: 'Change its target…', request: 'retarget' }],
+    [isFree && typeof drift?.target === 'string', { label: tr('Go on with that target…'), request: 'retarget' }],
+    [isFree && typeof drift?.head === 'string', { label: tr('Go on from your commits…'), request: 'go-on-from' }],
+    [isFree && drift?.unpublished === true, { label: tr('Publish the work it left…'), request: 'publish' }],
+    [mayBringBaseIn(item, card, control), { label: tr('Bring the base in…'), request: 'bring-in-base' }],
+    [isNew && mayConflict, { label: tr('Which files conflict…'), shows: 'conflicts' }],
+    [isFree && typeof drift?.target !== 'string', { label: tr('Change its target…'), request: 'retarget' }],
   ];
   return ways.flatMap(([isPossible, way]) => (isPossible ? [way] : []));
 }

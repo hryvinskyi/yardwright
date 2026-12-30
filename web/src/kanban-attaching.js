@@ -4,6 +4,8 @@
  * and what a paste brings. Pure, so each rule is proven without a page.
  */
 
+import { tr, trCount, trNumber } from './translate.js';
+
 /** The largest file the server takes, in bytes. */
 export const MOST_BYTES = 10 * 1024 * 1024;
 
@@ -47,10 +49,12 @@ export const NOTHING_CHOSEN = Object.freeze({ files: [], leftOut: '' });
  */
 export function sizeText(bytes) {
   if (bytes < KB) {
-    return bytes === 1 ? '1 byte' : `${bytes} bytes`;
+    return trCount('1 byte', '{count} bytes', bytes);
   }
   const tenths = Math.floor((bytes * 10) / MB);
-  return bytes < MB ? `${Math.floor(bytes / KB)} KB` : `${tenths % 10 === 0 ? tenths / 10 : (tenths / 10).toFixed(1)} MB`;
+  return bytes < MB
+    ? tr('{size} KB', { size: Math.floor(bytes / KB) })
+    : tr('{size} MB', { size: trNumber(tenths / 10, { maximumFractionDigits: 1 }) });
 }
 
 /**
@@ -60,9 +64,9 @@ export function sizeText(bytes) {
  */
 export function flawOf({ content: { size } }) {
   if (size > MOST_BYTES) {
-    return `is larger than ${sizeText(MOST_BYTES)}`;
+    return tr('is larger than {size}', { size: sizeText(MOST_BYTES) });
   }
-  return size === 0 ? 'is empty' : null;
+  return size === 0 ? tr('is empty') : null;
 }
 
 /**
@@ -73,7 +77,7 @@ export function flawOf({ content: { size } }) {
  */
 export const flawOfPicture = (picked) => {
   const { type } = picked.content;
-  return flawOf(picked) ?? (type === '' || PICTURE_KINDS.includes(type) ? null : 'is no PNG, JPEG, GIF or WebP');
+  return flawOf(picked) ?? (type === '' || PICTURE_KINDS.includes(type) ? null : tr('is no PNG, JPEG, GIF or WebP'));
 };
 
 /**
@@ -91,7 +95,7 @@ export const flawOfPicture = (picked) => {
 export function withPicked({ files }, picked, { newKey, most, beside = 0, flaw = flawOf }) {
   const flaws = picked.flatMap((one) => {
     const why = flaw(one);
-    return why === null ? [] : [`${one.name} ${why}.`];
+    return why === null ? [] : [tr('{name} {why}.', { name: one.name, why })];
   });
   const fine = picked.filter((one) => flaw(one) === null);
   const room = Math.max(0, most - beside - files.length);
@@ -105,7 +109,7 @@ export function withPicked({ files }, picked, { newKey, most, beside = 0, flaw =
     ],
     leftOut: [
       ...flaws,
-      ...(crowded.length === 0 ? [] : [`${most} files are the most here, so ${crowded.join(', ')} stayed out.`]),
+      ...(crowded.length === 0 ? [] : [tr('{most} files are the most here, so {names} stayed out.', { most, names: crowded.join(', ') })]),
     ].join(' '),
   };
 }

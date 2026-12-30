@@ -19,7 +19,7 @@ import { tr, trOf } from './translate.js';
 /** How old an item is. @param {{ at: Date, now: Date }} props */
 function Age({ at, now }) {
   const age = isJustNow(at, now) ? trOf('an item', 'new') : tr('{age} old', { age: ageText(at, now) });
-  return h('span', { class: 'age', title: `Created ${clockText(at, now)}` }, age);
+  return h('span', { class: 'age', title: tr('Created {time}', { time: clockText(at, now) }) }, age);
 }
 
 /**
@@ -121,7 +121,7 @@ export function ListView({ groups, totals, notes, folded, setFolded, none, clear
     'div',
     { class: 'list-rows', 'data-rows': 'true' },
     groups.length === 0
-      ? h('p', { class: 'note' }, `${none} `, clear === null ? null : h('button', { type: 'button', class: 'mini', onClick: clear }, 'Clear filters'))
+      ? h('p', { class: 'note' }, `${none} `, clear === null ? null : h('button', { type: 'button', class: 'mini', onClick: clear }, tr('Clear filters')))
       : groups.map((group) => h(GroupView, {
         key: group.key,
         group,

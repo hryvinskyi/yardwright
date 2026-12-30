@@ -15,6 +15,7 @@ import { opensIssue } from './kanban-publishing.js';
 import { isReferenced } from './kanban-references.js';
 import { LONGEST_DESCRIPTION } from './kanban-requests.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
+import { tr } from './translate.js';
 import { LongText } from './writing-bar.js';
 
 /** @typedef {import('./kanban-cards.js').Board} Board */
@@ -55,10 +56,10 @@ const openedWith = (fields, typed) => ({
 const Meanwhile = ({ text, open }) => h(
   'div',
   { class: 'callout' },
-  h('p', {}, h('b', {}, 'It was changed meanwhile.'), text === null ? ' Now it has no description.' : ' Now it says:'),
+  h('p', {}, h('b', {}, tr('It was changed meanwhile.')), ' ', text === null ? tr('Now it has no description.') : tr('Now it says:')),
   text === null
     ? null
-    : h('div', { class: 'brief__text', role: 'group', 'aria-label': 'What it says now', tabIndex: 0 }, h(Formatted, { text, open })),
+    : h('div', { class: 'brief__text', role: 'group', 'aria-label': tr('What it says now'), tabIndex: 0 }, h(Formatted, { text, open })),
 );
 
 /**
@@ -123,7 +124,7 @@ export function EditForm({ kanban, board, item, close }) {
       children: [
         h(Field, {
           id: 'kb-edit-title',
-          label: 'Title',
+          label: tr('Title'),
           children: h('input', {
             class: 'input',
             id: 'kb-edit-title',
@@ -136,12 +137,12 @@ export function EditForm({ kanban, board, item, close }) {
         h(LongText, {
           id: 'kb-edit-summary',
           name: 'summary',
-          label: 'Description',
+          label: tr('Description'),
           rows: 6,
           value: value('summary'),
           maxLength: LONGEST_DESCRIPTION,
           files: filesOfItem(item),
-          hint: item.published === null ? undefined : 'The issue keeps its own title and text: yw does not change them.',
+          hint: item.published === null ? undefined : tr('The issue keeps its own title and text: yw does not change them.'),
         }),
         h(
           'div',
@@ -150,7 +151,7 @@ export function EditForm({ kanban, board, item, close }) {
         ),
         h(Sorting, { id: 'kb-edit', board, value, onSeverity: setSeverity }),
         severity !== stored.severity && opensOnSave(board, item, severity)
-          ? h('p', { class: 'hint' }, 'Saving opens an issue in the tracker, with the title and description.')
+          ? h('p', { class: 'hint' }, tr('Saving opens an issue in the tracker, with the title and description.'))
           : null,
         h(Why, { id: 'kb-edit-reason', value: value('reason') }),
       ],
@@ -160,7 +161,7 @@ export function EditForm({ kanban, board, item, close }) {
     h(
       'div',
       { class: 'acts' },
-      h(SendButton, { type: 'submit', class: 'btn btn--pri', disabled: busy }, 'Save'),
+      h(SendButton, { type: 'submit', class: 'btn btn--pri', disabled: busy }, tr('Save')),
       h('button', {
         type: 'button',
         class: 'btn',
@@ -168,7 +169,7 @@ export function EditForm({ kanban, board, item, close }) {
           kanban.forget('edit', item.id);
           close();
         },
-      }, 'Cancel'),
+      }, tr('Cancel')),
     ),
   );
 }

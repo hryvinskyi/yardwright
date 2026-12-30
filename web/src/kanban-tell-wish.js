@@ -9,6 +9,7 @@ import { LISTEN } from './kanban-control.js';
 import { agentWords, titleOf } from './kanban-pairs.js';
 import { repositoriesOf } from './kanban-start.js';
 import { FULL_OF_SESSIONS } from './kanban-wishes.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-wishes.js').Wish} Wish */
 /** @typedef {import('./kanban-item.js').Run} Run */
@@ -74,22 +75,22 @@ function obstacleOf({ run: { machine }, control: { status } }, checkout) {
   if (checkout !== null) {
     return {
       words: checkout.agents.length === 0
-        ? `${checkout.host} does not tell its agents, so no other can be chosen.`
-        : `${checkout.host} names no other agents.`,
+        ? tr('{host} does not tell its agents, so no other can be chosen.', { host: checkout.host })
+        : tr('{host} names no other agents.', { host: checkout.host }),
       remedy: null,
     };
   }
   if (status !== 'shown') {
     return {
-      words: status === 'reading' ? 'Looking which agents this machine has…' : 'Which of your machines listen is not known now, so no other agent can be chosen.',
+      words: status === 'reading' ? tr('Looking which agents this machine has…') : tr('Which of your machines listen is not known now, so no other agent can be chosen.'),
       remedy: null,
     };
   }
   return machine === null
-    ? { words: 'The run did not say which machine it works on, so no other agent can be chosen.', remedy: null }
+    ? { words: tr('The run did not say which machine it works on, so no other agent can be chosen.'), remedy: null }
     : {
-      words: `${machine.host} does not listen, so no other agent can be chosen.`,
-      remedy: { words: 'To have it listen, run in its checkout:', command: LISTEN },
+      words: tr('{host} does not listen, so no other agent can be chosen.', { host: machine.host }),
+      remedy: { words: tr('To have it listen, run in its checkout:'), command: LISTEN },
     };
 }
 
@@ -129,7 +130,7 @@ function rowsOf(chosen, last, { agentSession, wishes }, checkout) {
       title: titleOf(pair.profile),
       says: pair.does === null
         ? [pair.why]
-        : [agentWords(pair.does), ...(needsMore ? ['It needs a new session, and this run can have no more.'] : [])],
+        : [agentWords(pair.does), ...(needsMore ? [tr('It needs a new session, and this run can have no more.')] : [])],
       out: needsMore || (pair.does === null && !isOn(pair.profile)),
       on: isOn(pair.profile),
     };
@@ -137,14 +138,14 @@ function rowsOf(chosen, last, { agentSession, wishes }, checkout) {
   const gone = last === null || pairs.some(({ profile }) => profile === last.profile) ? [] : [{
     agents: last,
     title: titleOf(last.profile),
-    says: checkout === null || pairs.length === 0 ? [] : [`${checkout.host} names no such agents any more.`],
+    says: checkout === null || pairs.length === 0 ? [] : [tr('{host} names no such agents any more.', { host: checkout.host })],
     out: false,
     on: isOn(last.profile),
   }];
   const others = [...named, ...gone];
   return others.length === 0 ? [] : [{
     agents: null,
-    title: 'The same agent',
+    title: tr('The same agent'),
     says: agentSession === null ? [] : [agentWords(agentSession.agent)],
     out: false,
     on: chosen === null,
@@ -154,19 +155,19 @@ function rowsOf(chosen, last, { agentSession, wishes }, checkout) {
 /** Who goes on, at the beginning of a label. @param {Wish['agents']} agents */
 function whoWords(agents) {
   if (agents === null) {
-    return 'Same agent';
+    return tr('Same agent');
   }
-  return agents.profile === null ? 'Usual agents' : `Agents called ${agents.profile}`;
+  return agents.profile === null ? tr('Usual agents') : tr('Agents called {profile}', { profile: agents.profile });
 }
 
 /** What a new session means, or why it is not the person's to choose. @param {boolean} isFull @param {boolean} isForced */
 function sessionWords(isFull, isForced) {
   if (isFull) {
-    return `${FULL_OF_SESSIONS}, so it cannot begin another.`;
+    return tr('{full}, so it cannot begin another.', { full: FULL_OF_SESSIONS });
   }
   return isForced
-    ? 'Another program cannot go on with this session, so it begins a new one.'
-    : 'The agent begins anew: it is given the task, what was done and your words, and not the talk so far.';
+    ? tr('Another program cannot go on with this session, so it begins a new one.')
+    : tr('The agent begins anew: it is given the task, what was done and your words, and not the talk so far.');
 }
 
 /**
@@ -194,7 +195,7 @@ export function choiceOf(chosen, ground, last = chosen.agents) {
   const isTooMuch = isFull && (chosen.newSession || (chosen.agents !== null && needsNew));
   return {
     wish: { newSession, agents },
-    label: `${whoWords(agents)}, ${newSession ? 'new' : 'same'} session`,
+    label: newSession ? tr('{who}, new session', { who: whoWords(agents) }) : tr('{who}, same session', { who: whoWords(agents) }),
     agents: canChange ? { rows, obstacle: isOffering ? null : obstacleOf(ground, checkout) } : null,
     session: canBegin ? { checked: newSession, fixed: isFull || isForced, words: sessionWords(isFull, isForced) } : null,
     leftOut: leftOutWords(isNotUnderstood, isTooMuch),
@@ -204,9 +205,9 @@ export function choiceOf(chosen, ground, last = chosen.agents) {
 /** Why something that was chosen is not asked for. @param {boolean} isNotUnderstood @param {boolean} isTooMuch */
 function leftOutWords(isNotUnderstood, isTooMuch) {
   if (isNotUnderstood) {
-    return 'The yw that runs this cannot do what was asked for with these words, so that is left out.';
+    return tr('The yw that runs this cannot do what was asked for with these words, so that is left out.');
   }
-  return isTooMuch ? `${FULL_OF_SESSIONS}, so a new one is not asked for.` : '';
+  return isTooMuch ? tr('{full}, so a new one is not asked for.', { full: FULL_OF_SESSIONS }) : '';
 }
 
 /** The field of a form that holds what is asked for, once for each thing. */

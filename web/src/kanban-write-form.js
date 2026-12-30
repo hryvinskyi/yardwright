@@ -4,6 +4,7 @@
 import { filledWith } from './kanban-filled.js';
 import { Field } from './kanban-form-parts.js';
 import { h, useState } from './preact.js';
+import { tr } from './translate.js';
 
 /** The most characters of a subject. */
 const SUBJECT_MAX = 200;
@@ -14,11 +15,11 @@ export function WriteTo({ card, pick, draft }) {
   const [subject] = useState(() => (card === null ? '' : `${card.ticket.label} ${card.title}`));
   return [
     h('input', { type: 'hidden', name: 'to', value: pick }),
-    h('input', { type: 'hidden', name: 'subject', value: Array.from(subject || 'About an item').slice(0, SUBJECT_MAX).join('') }),
+    h('input', { type: 'hidden', name: 'subject', value: Array.from(subject || tr('About an item')).slice(0, SUBJECT_MAX).join('') }),
     h(Field, {
       id: 'kb-message',
-      label: 'Message',
-      hint: 'It starts a conversation about this item. The answer comes to your Inbox.',
+      label: tr('Message'),
+      hint: tr('It starts a conversation about this item. The answer comes to your Inbox.'),
       children: h('textarea', {
         class: 'textarea',
         id: 'kb-message',

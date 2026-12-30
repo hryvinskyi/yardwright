@@ -13,6 +13,7 @@ import { mayAskAgain } from './kanban-next-steps.js';
 import { StateLabel } from './kanban-parts.js';
 import { againPicked } from './kanban-start-like.js';
 import { h } from './preact.js';
+import { tr } from './translate.js';
 
 /**
  * The form that asks for the same again.
@@ -59,7 +60,7 @@ export function OrderView({ kanban, card, order, control, writable }) {
       : h(
         'div',
         { class: 'acts' },
-        again === null ? null : h('button', { type: 'button', class: 'btn', onClick: () => kanban.ask(again, card.id, PICKS[order.kind]?.(order.id)) }, 'Try again…'),
+        again === null ? null : h('button', { type: 'button', class: 'btn', onClick: () => kanban.ask(again, card.id, PICKS[order.kind]?.(order.id)) }, tr('Try again…')),
         undo === null ? null : h(SendButton, { type: 'button', class: 'btn', 'aria-disabled': sending ? 'true' : undefined, onClick: takeAway }, undo),
       ),
     h(Refusal, { why: sending ? '' : refusal?.why ?? '' }),

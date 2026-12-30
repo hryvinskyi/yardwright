@@ -6,6 +6,7 @@
 
 import { withSignsShown } from './hidden-signs.js';
 import { h } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-parts.js').Children} Children */
 /** @typedef {import('./kanban-starts.js').Look} Look */
@@ -48,7 +49,7 @@ export const AskAgain = ({ again }) => h('button', {
     }
     again();
   },
-}, 'Ask again');
+}, tr('Ask again'));
 
 /**
  * How the question for a list stands; its place stays, so that the answer is announced.

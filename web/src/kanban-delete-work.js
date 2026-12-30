@@ -11,6 +11,7 @@ import { named } from './kanban-machine-view.js';
 import { SESSION_OVER } from './kanban-machine.js';
 import { SESSION_ENDED } from './kanban-outcomes.js';
 import { OLDER_YW } from './kanban-run-ask.js';
+import { tr, trCount } from './translate.js';
 
 /** @typedef {import('./kanban-machine-answer.js').Deletion} Deletion */
 /** @typedef {import('./kanban-machine.js').Problem} Problem */
@@ -38,28 +39,28 @@ export function branchOf(began) {
   return began.from?.kind === 'pull' && began.from.way === 'go_on' ? 'stays' : 'goes';
 }
 
-/** @type {Readonly<Record<Doomed['branch'], string>>} */
+/** What goes, by what becomes of the branch. @type {Readonly<Record<Doomed['branch'], (host: string) => string>>} */
 const GOES = Object.freeze({
-  goes: 'its working trees, what its programs printed, and its local branch.',
-  stays: 'its working trees and what its programs printed. Its branch stays: it is that of the pull request the run went on in.',
-  unknown: 'its working trees, what its programs printed, and its local branch, unless the run went on in a pull request that was there: that branch stays.',
+  goes: (host) => tr('This deletes on {host} its working trees, what its programs printed, and its local branch.', { host }),
+  stays: (host) => tr('This deletes on {host} its working trees and what its programs printed. Its branch stays: it is that of the pull request the run went on in.', { host }),
+  unknown: (host) => tr('This deletes on {host} its working trees, what its programs printed, and its local branch, unless the run went on in a pull request that was there: that branch stays.', { host }),
 });
 
 /** What is said after a problem that asking again may settle. */
-const GOES_ON = 'If you ask again, it goes on with what is left.';
+const GOES_ON = tr('If you ask again, it goes on with what is left.');
 
 /** @type {Readonly<Record<Problem, (host: string, says: string | null) => string>>} */
 const PROBLEMS = Object.freeze({
-  nobody: (host) => `Nothing listens in the run’s checkout on ${host}, so it cannot be asked from here.`,
-  silent: (host) => `Nothing came from ${host} in time, and it may have begun. ${GOES_ON}`,
-  missing: () => 'The server has no such run of yours.',
-  busy: () => 'The server was busy with another change. Ask again.',
-  unsent: () => 'Nothing was asked: there was no connection. Ask again.',
-  refused: (host, says) => says ?? `The server does not ask ${host} for this now.`,
-  failed: () => `The server did not answer, and the machine may have begun. ${GOES_ON}`,
-  'signed-out': () => 'Your session ended, so nothing was asked.',
-  'cut-off': (host) => `Your session ended before ${host} answered, and it may have begun. ${GOES_ON}`,
-  'given-up': (host) => `This page was hidden before ${host} answered, and it may have begun. ${GOES_ON}`,
+  nobody: (host) => tr('Nothing listens in the run’s checkout on {host}, so it cannot be asked from here.', { host }),
+  silent: (host) => `${tr('Nothing came from {host} in time, and it may have begun.', { host })} ${GOES_ON}`,
+  missing: () => tr('The server has no such run of yours.'),
+  busy: () => tr('The server was busy with another change. Ask again.'),
+  unsent: () => tr('Nothing was asked: there was no connection. Ask again.'),
+  refused: (host, says) => says ?? tr('The server does not ask {host} for this now.', { host }),
+  failed: () => `${tr('The server did not answer, and the machine may have begun.')} ${GOES_ON}`,
+  'signed-out': () => tr('Your session ended, so nothing was asked.'),
+  'cut-off': (host) => `${tr('Your session ended before {host} answered, and it may have begun.', { host })} ${GOES_ON}`,
+  'given-up': (host) => `${tr('This page was hidden before {host} answered, and it may have begun.', { host })} ${GOES_ON}`,
 });
 
 /**
@@ -68,10 +69,10 @@ const PROBLEMS = Object.freeze({
  * @type {Readonly<Partial<Record<Problem, (host: string) => string>>>}
  */
 const WHILE_AT_IT = Object.freeze({
-  busy: (host) => `The server was busy with another change. What ${host} began goes on there. Ask again to see how far it is.`,
-  unsent: (host) => `There was no connection. What ${host} began goes on there. Ask again to see how far it is.`,
-  'signed-out': (host) => `${SESSION_ENDED} What ${host} began goes on there.`,
-  'cut-off': (host) => `${SESSION_ENDED} What ${host} began goes on there.`,
+  busy: (host) => tr('The server was busy with another change. What {host} began goes on there. Ask again to see how far it is.', { host }),
+  unsent: (host) => tr('There was no connection. What {host} began goes on there. Ask again to see how far it is.', { host }),
+  'signed-out': (host) => `${SESSION_ENDED} ${tr('What {host} began goes on there.', { host })}`,
+  'cut-off': (host) => `${SESSION_ENDED} ${tr('What {host} began goes on there.', { host })}`,
 });
 
 /**
@@ -98,9 +99,9 @@ function stopsNow(host, { run, status, answer }) {
     return null;
   }
   if (status === 'reading') {
-    return `Asking ${host}…`;
+    return tr('Asking {host}…', { host });
   }
-  return status === 'shown' && answer?.standing === 'deleting' ? `Deleting it on ${host}. It goes on there if you close this.` : null;
+  return status === 'shown' && answer?.standing === 'deleting' ? tr('Deleting it on {host}. It goes on there if you close this.', { host }) : null;
 }
 
 /**
@@ -116,7 +117,7 @@ function noteOf(host, { run, status, says, answer }) {
     const goesOn = answer?.standing === 'deleting' ? WHILE_AT_IT[status] : undefined;
     return goesOn?.(host) ?? PROBLEMS[status](host, says);
   }
-  return answer?.standing === 'kept' ? `Its work was not deleted. ${answer.why}` : null;
+  return answer?.standing === 'kept' ? tr('Its work was not deleted. {why}', { why: answer.why }) : null;
 }
 
 /**
@@ -131,18 +132,18 @@ export function deletionWords({ run, host, branch }, told) {
   const count = lost === null ? 0 : lost.commits.length + lost.more;
   const agreed = lost === null ? '' : ` --with-commits ${lost.tip}`;
   return {
-    goes: `This deletes on ${on} ${GOES[branch]}`,
+    goes: GOES[branch](on),
     note: noteOf(on, told),
     signsIn: status !== 'reading' && status !== 'shown' && SESSION_OVER.has(status),
     stops: stopsNow(on, told),
-    send: { 0: 'Delete its work', 1: 'Delete this commit too' }[count] ?? `Delete these ${count} commits too`,
+    send: count === 0 ? tr('Delete its work') : trCount('Delete this commit too', 'Delete these {count} commits too', count),
     commits: lost?.commits ?? [],
-    more: lost === null || lost.more === 0 ? null : `and ${lost.more} more`,
+    more: lost === null || lost.more === 0 ? null : tr('and {more} more', { more: lost.more }),
     ways: told.run === null || status !== 'nobody'
       ? []
       : [
-        { words: 'To ask it from here, run there:', command: LISTEN },
-        { words: `Or do it there yourself. ${OLDER_YW}:`, command: `yw run delete ${run}${agreed}` },
+        { words: tr('To ask it from here, run there:'), command: LISTEN },
+        { words: `${tr('Or do it there yourself.')} ${OLDER_YW}:`, command: `yw run delete ${run}${agreed}` },
       ],
   };
 }
@@ -174,7 +175,7 @@ export function createDeletion({ onChange, say, ...deps }) {
       if (of !== null && status === 'shown' && answer?.standing === 'deleted') {
         const { name } = of;
         close();
-        say(`The work of ${name} is deleted.`);
+        say(tr('The work of {name} is deleted.', { name }));
         return;
       }
       onChange();

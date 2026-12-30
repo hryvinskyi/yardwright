@@ -9,6 +9,7 @@ import { wishIn } from './kanban-tell-wish.js';
 import { NO_WISH, isSameWish } from './kanban-wishes.js';
 import { chosenFor, isChangeOf, isSaid, notAmong, typedBeside } from './kanban-words-form.js';
 import { isTooLate, roomOfWords, roomToSay } from './kanban-words.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-steps.js').WaitingWords} WaitingWords */
 /** @typedef {import('./kanban-wishes.js').Wish} Wish */
@@ -56,22 +57,22 @@ import { isTooLate, roomOfWords, roomToSay } from './kanban-words.js';
  */
 
 /** Why what was typed is not sent while a request for a review waits. */
-const UNSENT_BESIDE_REVIEW = 'This is not sent. It is back in the form once the reviewer has looked, or when you take the request back.';
+const UNSENT_BESIDE_REVIEW = tr('This is not sent. It is back in the form once the reviewer has looked, or when you take the request back.');
 
 /** Why what was typed is not sent, and how it goes. @type {Readonly<Record<Exclude<Room, 'write'>, string>>} */
 const UNSENT = Object.freeze({
-  waits: 'This is not sent. Change what waits, and it is added to it.',
-  held: 'This is not sent. Once the agent has its answer, it can be added to what waits.',
-  rests: 'This is not sent. Change what waits, and it is added to it.',
-  taken: 'This is not sent. It is back in the form once the agent has the words above.',
-  asks: 'This is not sent. It is back in the form once the agent has its answer.',
-  unheard: 'The run ended before this was sent.',
-  gone: 'This is not sent. The run has no claim on the item any more, so its agent would not hear it.',
-  over: 'The run ended before this was sent.',
+  waits: tr('This is not sent. Change what waits, and it is added to it.'),
+  held: tr('This is not sent. Once the agent has its answer, it can be added to what waits.'),
+  rests: tr('This is not sent. Change what waits, and it is added to it.'),
+  taken: tr('This is not sent. It is back in the form once the agent has the words above.'),
+  asks: tr('This is not sent. It is back in the form once the agent has its answer.'),
+  unheard: tr('The run ended before this was sent.'),
+  gone: tr('This is not sent. The run has no claim on the item any more, so its agent would not hear it.'),
+  over: tr('The run ended before this was sent.'),
 });
 
 /** What cannot be sent with words to go back by. */
-const NOT_WITH_BACK = 'A new session or other agents cannot be asked for together with going back.';
+const NOT_WITH_BACK = tr('A new session or other agents cannot be asked for together with going back.');
 
 /**
  * The same, where a new session or other agents were chosen and what waits has the run go back: only the
@@ -80,9 +81,9 @@ const NOT_WITH_BACK = 'A new session or other agents cannot be asked for togethe
  */
 const UNSENT_BESIDE_BACK = Object.freeze({
   ...UNSENT,
-  waits: `This is not sent. Change what waits, and its words are added to it. ${NOT_WITH_BACK}`,
-  held: `This is not sent. Once the agent has its answer, its words can be added to what waits. ${NOT_WITH_BACK}`,
-  rests: `This is not sent. Change what waits, and its words are added to it. ${NOT_WITH_BACK}`,
+  waits: `${tr('This is not sent. Change what waits, and its words are added to it.')} ${NOT_WITH_BACK}`,
+  held: `${tr('This is not sent. Once the agent has its answer, its words can be added to what waits.')} ${NOT_WITH_BACK}`,
+  rests: `${tr('This is not sent. Change what waits, and its words are added to it.')} ${NOT_WITH_BACK}`,
 });
 
 /** Whether words can still be changed and have the run go back. @param {Pick<WaitingWords, 'taken' | 'back'> | null} words */
@@ -151,5 +152,5 @@ function unsentOf({ room, words, own, typed, files, isChange }) {
  * @returns {string}
  */
 export const leftOutOfBack = (words, wish) => (isBesideBack(words, wish)
-  ? 'A new session or other agents do not go with going back, so that is left out.'
+  ? tr('A new session or other agents do not go with going back, so that is left out.')
   : '');
