@@ -173,6 +173,8 @@ pub enum EventKind {
     AreaHandedOver(AreaPassing),
     /// A claim's holder gave areas of it up.
     ClaimNarrowed(ClaimNarrowed),
+    /// A claim passed to a run of its member, or back from it.
+    ClaimPassed(ClaimPassed),
     /// A claim stopped waiting for an area it was not handed; the debt holder asked was told that
     /// the request no longer stands.
     WaitWithdrawn(WaitWithdrawn),
@@ -292,6 +294,7 @@ impl EventKind {
             Self::YieldRequested(_) => "yield_requested",
             Self::AreaHandedOver(_) => "area_handed_over",
             Self::ClaimNarrowed(_) => "claim_narrowed",
+            Self::ClaimPassed(_) => "claim_passed",
             Self::WaitWithdrawn(_) => "wait_withdrawn",
             Self::YieldUnescalated(_) => "yield_unescalated",
             Self::HookReported(_) => "hook_reported",
@@ -354,6 +357,7 @@ impl EventKind {
             | Self::BranchRecorded(BranchRecorded { item, .. })
             | Self::FootprintChanged(FootprintChanged { item, .. })
             | Self::ClaimNarrowed(ClaimNarrowed { item, .. })
+            | Self::ClaimPassed(ClaimPassed { item, .. })
             | Self::ItemChanged(ItemChanged { item, .. })
             | Self::ItemMoved(ItemMoved { item, .. })
             | Self::HoldSet(HoldSet { item, .. })
@@ -465,7 +469,8 @@ impl EventKind {
             | Self::TakenOver(_)
             | Self::ForceReleased(_)
             | Self::ReleasedStale(_)
-            | Self::AreasHandedOn(_) => true,
+            | Self::AreasHandedOn(_)
+            | Self::ClaimPassed(_) => true,
             Self::Renewed(_)
             | Self::AreasReturned(_)
             | Self::Reserved(_)
@@ -570,6 +575,7 @@ impl EventKind {
             | Self::YieldRequested(_)
             | Self::AreaHandedOver(_)
             | Self::ClaimNarrowed(_)
+            | Self::ClaimPassed(_)
             | Self::WaitWithdrawn(_)
             | Self::YieldUnescalated(_)
             | Self::HookReported(_)
@@ -664,6 +670,7 @@ impl EventKind {
             | Self::PrStateReported(_)
             | Self::PrHeadChanged(_) => Vec::new(),
             Self::ClaimNarrowed(e) => vec![Some(e.member)],
+            Self::ClaimPassed(e) => vec![Some(e.member)],
             Self::HookReported(e) => vec![Some(e.member)],
             Self::FeedbackGiven(e) => vec![Some(e.member)],
             Self::WorktreeTaken(e) => vec![Some(e.member)],
@@ -745,6 +752,7 @@ impl EventKind {
             | Self::YieldRequested(_)
             | Self::AreaHandedOver(_)
             | Self::ClaimNarrowed(_)
+            | Self::ClaimPassed(_)
             | Self::WaitWithdrawn(_)
             | Self::YieldUnescalated(_)
             | Self::HookReported(_)
@@ -837,6 +845,7 @@ impl EventKind {
             | Self::YieldRequested(_)
             | Self::AreaHandedOver(_)
             | Self::ClaimNarrowed(_)
+            | Self::ClaimPassed(_)
             | Self::WaitWithdrawn(_)
             | Self::YieldUnescalated(_)
             | Self::HookReported(_)
@@ -922,6 +931,7 @@ impl EventKind {
             | Self::YieldRequested(_)
             | Self::AreaHandedOver(_)
             | Self::ClaimNarrowed(_)
+            | Self::ClaimPassed(_)
             | Self::WaitWithdrawn(_)
             | Self::YieldUnescalated(_)
             | Self::HookReported(_)
@@ -1015,6 +1025,7 @@ impl EventKind {
             | Self::YieldRequested(_)
             | Self::AreaHandedOver(_)
             | Self::ClaimNarrowed(_)
+            | Self::ClaimPassed(_)
             | Self::WaitWithdrawn(_)
             | Self::YieldUnescalated(_)
             | Self::PrStateReported(_)
@@ -1648,6 +1659,29 @@ pub struct ClaimNarrowed {
     pub member: MemberId,
     /// The areas it no longer holds or waits for.
     pub areas: BTreeSet<QualifiedArea>,
+}
+
+/// Whose a claim became when it passed between a member and a run of theirs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClaimOwner {
+    /// The run's.
+    Run,
+    /// The member's own again.
+    Member,
+}
+
+/// A claim passed to a run of its member, or back from it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClaimPassed {
+    /// The item of the claim.
+    pub item: ItemId,
+    /// The member who holds it all along.
+    pub member: MemberId,
+    /// The run that took the claim on, or gave it back.
+    pub run: RunKey,
+    /// Whose it is now.
+    pub to: ClaimOwner,
 }
 
 /// A claim stopped waiting for an area it was not handed.

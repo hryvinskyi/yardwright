@@ -45,6 +45,54 @@ pub(super) async fn holds_item(
     }))
 }
 
+/// Checks that `session` is the run's own and that the run works for the item in a tree of a pool,
+/// as a run that owns its claim does.
+///
+/// # Errors
+/// [`AppError::RunSessionMismatch`]; [`AppError::RunWorktreeRequired`] without a live hold of a tree
+/// for the item; [`AppError::Store`].
+pub(super) async fn works_in_pool(
+    work: &mut Work,
+    session: &SessionRecord,
+    run: &str,
+    item: ItemId,
+    now: OffsetDateTime,
+) -> Result<(), AppError> {
+    is_session_of(session, run)?;
+    if holds_item(work, session, item, now).await? {
+        Ok(())
+    } else {
+        Err(AppError::RunWorktreeRequired)
+    }
+}
+
+/// Checks that the label of `session` names the run.
+///
+/// # Errors
+/// [`AppError::RunSessionMismatch`].
+pub(super) fn is_session_of(session: &SessionRecord, run: &str) -> Result<(), AppError> {
+    if session_run(session).is_some_and(|own| own.as_str() == run) {
+        Ok(())
+    } else {
+        Err(AppError::RunSessionMismatch)
+    }
+}
+
+/// Whether the run owns a claim on another item than `item`: a run owns one at most.
+pub(super) fn owns_another(
+    claims: &[Claim],
+    session: &SessionRecord,
+    run: &str,
+    item: ItemId,
+) -> bool {
+    claims.iter().any(|claim| {
+        claim.item != item
+            && claim.member == session.member
+            && claim.session == session.id
+            && claim.run.as_deref() == Some(run)
+    })
+}
+
 pub(super) async fn edit_claims(
     work: &mut Work,
     session: &SessionRecord,

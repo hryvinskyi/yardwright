@@ -137,6 +137,8 @@ title (required)
 /v1/items/{id}/claim POST
 /v1/items/{id}/claim-for-run POST
 /v1/items/{id}/claim/narrow POST
+/v1/items/{id}/claim/pass-back POST
+/v1/items/{id}/claim/take-on POST
 /v1/items/{id}/dependencies DELETE POST
 /v1/items/{id}/done POST
 /v1/items/{id}/drop POST
@@ -365,6 +367,14 @@ POST /v1/items/{id}/claim-for-run wide
 POST /v1/items/{id}/claim-for-run wide.areas[]
 POST /v1/items/{id}/claim-for-run wide.reason
 POST /v1/items/{id}/claim/narrow areas[]
+POST /v1/items/{id}/claim/pass-back claimed_at (required)
+POST /v1/items/{id}/claim/pass-back run (required)
+POST /v1/items/{id}/claim/take-on claimed_at (required)
+POST /v1/items/{id}/claim/take-on in_pool (required)
+POST /v1/items/{id}/claim/take-on pr (required)
+POST /v1/items/{id}/claim/take-on renewed_at (required)
+POST /v1/items/{id}/claim/take-on run (required)
+POST /v1/items/{id}/claim/take-on session_id (required)
 POST /v1/items/{id}/dependencies blocked_by
 POST /v1/items/{id}/done evidence
 POST /v1/items/{id}/done session_id
@@ -861,6 +871,8 @@ claims::NarrowAnswer.areas[]
 claims::NarrowAnswer.claim: views::ClaimView
 claims::NarrowAnswer.handed_over[]: claims::HandedOverView
 claims::NarrowAnswer.item: views::ItemNameView
+claims::PassedAnswer.claim: views::ClaimView
+claims::PassedAnswer.item: views::ItemNameView
 claims::PendingNoteView.area
 claims::PendingNoteView.asked
 claims::PendingNoteView.holder
@@ -1010,6 +1022,10 @@ event::BranchRecorded.source = pull_request | worktree | named | checkout
 event::ClaimNarrowed.areas[]
 event::ClaimNarrowed.item
 event::ClaimNarrowed.member
+event::ClaimPassed.item
+event::ClaimPassed.member
+event::ClaimPassed.run
+event::ClaimPassed.to = run | member
 event::Claimed.areas[]
 event::Claimed.host
 event::Claimed.item
@@ -1036,6 +1052,7 @@ event::EventKind(areas_handed_on).payload: event::AreasHandedOn
 event::EventKind(areas_returned).payload: event::AreasReturned
 event::EventKind(branch_recorded).payload: event::BranchRecorded
 event::EventKind(claim_narrowed).payload: event::ClaimNarrowed
+event::EventKind(claim_passed).payload: event::ClaimPassed
 event::EventKind(claimed).payload: event::Claimed
 event::EventKind(completed).payload: event::Completed
 event::EventKind(completed_by_close).payload: event::CompletedByClose
@@ -1116,6 +1133,7 @@ event::EventKind.kind = areas_handed_on
 event::EventKind.kind = areas_returned
 event::EventKind.kind = branch_recorded
 event::EventKind.kind = claim_narrowed
+event::EventKind.kind = claim_passed
 event::EventKind.kind = claimed
 event::EventKind.kind = completed
 event::EventKind.kind = completed_by_close
@@ -2514,6 +2532,7 @@ reserved
 run_answer_incomplete
 run_asks
 run_at_work
+run_claim_changed
 run_claim_conflict
 run_ended
 run_files_moved

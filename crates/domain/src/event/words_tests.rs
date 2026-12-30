@@ -62,6 +62,14 @@ fn what_was_done_to_a_claim_names_whose_it_was_and_what_yw_did_is_not_told_as_a_
             change,
         })
     };
+    let passed = |to| {
+        EventKind::ClaimPassed(ClaimPassed {
+            item,
+            member,
+            run: RunKey::parse("r-0123456789ab").unwrap(),
+            to,
+        })
+    };
     let (gray, red) = (LabelColour::Gray, LabelColour::Red);
     let defect = LabelName::parse("defect").unwrap();
     for (event, words) in [
@@ -101,6 +109,14 @@ fn what_was_done_to_a_claim_names_whose_it_was_and_what_yw_did_is_not_told_as_a_
         (merged, "completed it: its pull request was merged"),
         (from_tracker, "brought in a note from the tracker"),
         (file, "removed the file totals.png"),
+        (
+            passed(ClaimOwner::Run),
+            "passed the claim to run r-0123456789ab",
+        ),
+        (
+            passed(ClaimOwner::Member),
+            "has the claim back from run r-0123456789ab",
+        ),
     ] {
         assert_eq!(event.words(&names), words);
     }

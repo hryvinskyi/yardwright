@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use super::{EventKind, LabelChanged};
+use super::{ClaimOwner, ClaimPassed, EventKind, LabelChanged};
 use crate::handle::Handle;
 use crate::ids::MemberId;
 use crate::item::QaResult;
@@ -33,6 +33,12 @@ impl EventKind {
                     "released {}, which had gone silent",
                     claim_of(&ended.member)
                 );
+            }
+            Self::ClaimPassed(ClaimPassed { run, to, .. }) => {
+                return match to {
+                    ClaimOwner::Run => format!("passed the claim to run {run}"),
+                    ClaimOwner::Member => format!("has the claim back from run {run}"),
+                };
             }
             Self::FileAttached(handled) => return format!("attached the file {}", handled.name),
             Self::FileRemoved(handled) => return format!("removed the file {}", handled.name),

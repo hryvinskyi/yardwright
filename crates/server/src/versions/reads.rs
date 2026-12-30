@@ -152,12 +152,12 @@ impl ClientReads {
     /// back; older than [`LABELS_SINCE`], without the change of its labels; nothing of an event that
     /// says only what is left out; older than [`NOTE_CHANGES_SINCE`], nothing of a note that was
     /// changed or deleted; older than [`FILES_SINCE`], nothing of a file; older than
-    /// [`QA_SINCE`], nothing of what a check came to.
+    /// [`QA_SINCE`], nothing of what a check came to nor of a claim that passed to a run or back.
     pub fn event(self, kind: EventKind) -> Option<EventKind> {
         match kind {
             EventKind::NoteChanged(_) | EventKind::NoteRemoved(_) if !self.note_changes => None,
             EventKind::FileAttached(_) | EventKind::FileRemoved(_) if !self.files => None,
-            EventKind::QaTold(_) if !self.qa => None,
+            EventKind::QaTold(_) | EventKind::ClaimPassed(_) if !self.qa => None,
             EventKind::Unlinked(_) if !self.subtasks => None,
             EventKind::ItemChanged(mut changed) => {
                 changed.changes.retain(|change| self.field(change.field));
@@ -216,6 +216,7 @@ impl ClientReads {
             | EventKind::YieldRequested(_)
             | EventKind::AreaHandedOver(_)
             | EventKind::ClaimNarrowed(_)
+            | EventKind::ClaimPassed(_)
             | EventKind::WaitWithdrawn(_)
             | EventKind::YieldUnescalated(_)
             | EventKind::HookReported(_)
@@ -288,9 +289,12 @@ impl<S: Send + Sync> FromRequestParts<S> for ClientReads {
 
 #[cfg(test)]
 mod tests {
-    use yw_domain::event::{AuthoredNote, HandledFile, ItemChanged, QaTold, Unlinked};
+    use yw_domain::event::{
+        AuthoredNote, ClaimOwner, ClaimPassed, HandledFile, ItemChanged, QaTold, Unlinked,
+    };
     use yw_domain::ids::{FileId, ItemId, MemberId, NoteId};
     use yw_domain::item::{ChangeReason, FieldChange, FileName, LinkKind, QaResult, QaSummary};
+    use yw_domain::run::RunKey;
 
     use super::*;
 
@@ -339,7 +343,7 @@ mod tests {
     }
 
     #[test]
-    fn a_client_before_changed_notes_files_and_checks_reads_nothing_of_them() {
+    fn a_client_before_changed_notes_files_checks_and_passed_claims_reads_nothing_of_them() {
         let (item, note, by) = (ItemId(42), NoteId(7), MemberId(2));
         let handled = HandledFile {
             item,
@@ -361,6 +365,12 @@ mod tests {
                 needs_person: None,
                 hold: None,
                 lifted: None,
+            }),
+            EventKind::ClaimPassed(ClaimPassed {
+                item,
+                member: by,
+                run: RunKey::parse("r-0123456789ab").unwrap(),
+                to: ClaimOwner::Run,
             }),
         ] {
             let read = |agent| ClientReads::of(agent).event(event.clone());

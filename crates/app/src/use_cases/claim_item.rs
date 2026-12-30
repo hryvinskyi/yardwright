@@ -30,7 +30,7 @@ use crate::use_cases::common::{existing_item, own_session, resolve_areas};
 use crate::use_cases::grant_endings::end_orphaned_grants;
 use crate::use_cases::handover::{Handovers, save_claimed};
 use crate::use_cases::radar::Radar;
-use crate::use_cases::run_claim::{holds_item, session_run};
+use crate::use_cases::run_claim::{owns_another, works_in_pool};
 use crate::use_cases::wide_asks::{Announced, Announcer};
 use crate::work::Work;
 
@@ -388,12 +388,7 @@ impl ClaimItem {
         let session = own_session(work, actor, input.session).await?;
         let item = existing_item(work, input.item).await?;
         if let Some(run) = run {
-            if session_run(&session).is_none_or(|own| own.as_str() != run) {
-                return Err(AppError::RunSessionMismatch);
-            }
-            if !holds_item(work, &session, item.id, now).await? {
-                return Err(AppError::RunWorktreeRequired);
-            }
+            works_in_pool(work, &session, run, item.id, now).await?;
         }
         let settings = work.project_settings(&self.hot_rules).await?;
         let opening =
@@ -402,6 +397,8 @@ impl ClaimItem {
                     status: shut.status,
                 })?;
         let named = named_branches(&settings, &input.branches)?;
+        let others = work.claims(project).await?;
+        let is_elsewhere = run.is_some_and(|run| owns_another(&others, &session, run, item.id));
         let request = ClaimRequest {
             item: item.id,
             by: actor.member,
@@ -413,15 +410,7 @@ impl ClaimItem {
             kind: input.kind,
         };
         let current = work.claim(project, item.id).await?;
-        let others = work.claims(project).await?;
-        if run.is_some()
-            && others.iter().any(|claim| {
-                claim.item != item.id
-                    && claim.member == actor.member
-                    && claim.session == session.id
-                    && claim.run.as_deref() == run
-            })
-        {
+        if is_elsewhere {
             return Err(refuse(work, ClaimRefused::RunConflict).await);
         }
         let outcome = match decide_claim(current.as_ref(), &others, &request, now, &settings) {

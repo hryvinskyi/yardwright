@@ -122,6 +122,7 @@ pub(super) fn status_of(error: &AppError) -> StatusCode {
         | AppError::ForceRelease(ForceReleaseRefused::NoClaim)
         | AppError::RunSessionMismatch
         | AppError::RunWorktreeRequired
+        | AppError::RunClaimChanged
         | AppError::RunOrder(
             RunOrderRefused::NobodyListens { .. }
             | RunOrderRefused::SetupUnsupported { .. }
@@ -486,6 +487,7 @@ pub(super) fn details_of(error: &AppError) -> Map<String, Value> {
         | AppError::RunPicture(_)
         | AppError::SavedText(_)
         | AppError::RunWorktreeRequired
+        | AppError::RunClaimChanged
         | AppError::Takeover(Refusal { .. })
         | AppError::HolderOnly(Refusal { .. })
         | AppError::ForceRelease(_)

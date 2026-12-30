@@ -48,7 +48,7 @@ fn a_field_change_is_stored_with_its_author_reason_and_each_fields_old_and_new_v
 /// Every kind that is part of an item's history: its field changes, order, holds, notes, files, links,
 /// drops, stage moves, evidence, checks and publication, its dependencies, the lifecycle of the claims on
 /// it, and every event its pull requests are read from; and what became of the labels it names.
-const KEPT: [&str; 36] = [
+const KEPT: [&str; 37] = [
     "label_changed",
     "item_created",
     "item_updated",
@@ -85,6 +85,7 @@ const KEPT: [&str; 36] = [
     "force_released",
     "released_stale",
     "areas_handed_on",
+    "claim_passed",
 ];
 
 #[test]

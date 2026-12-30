@@ -78,6 +78,7 @@ impl EventKind {
             | Self::YieldRequested(_)
             | Self::AreaHandedOver(_)
             | Self::ClaimNarrowed(_)
+            | Self::ClaimPassed(_)
             | Self::WaitWithdrawn(_)
             | Self::YieldUnescalated(_)
             | Self::HookReported(_)
@@ -118,6 +119,7 @@ impl EventKind {
             Self::PrDropped(e) => Some(e.member),
             Self::BranchRecorded(e) => Some(e.member),
             Self::ClaimNarrowed(e) => Some(e.member),
+            Self::ClaimPassed(e) => Some(e.member),
             Self::HookReported(e) => Some(e.member),
             Self::FeedbackGiven(e) => Some(e.member),
             Self::WorktreeTaken(e) => Some(e.member),
