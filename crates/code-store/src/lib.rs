@@ -63,3 +63,4 @@ pub use report::{
 };
 pub use source::{ExtractError, Extractor, ListedFile, Listing, SourceError, Versions, ViewSource};
 pub use store::Store;
+pub use view::SeenFiles;

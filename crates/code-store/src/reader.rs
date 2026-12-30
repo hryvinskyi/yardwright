@@ -38,7 +38,7 @@ use crate::key::ViewKey;
 use crate::lean;
 use crate::report::CoveredAt;
 use crate::rows::Lead;
-use crate::view::{self, View, programs};
+use crate::view::{self, SeenFiles, View, programs};
 use crate::words::LAST;
 
 type Answer<T> = Result<T, ReadError>;
@@ -189,6 +189,15 @@ impl Reader {
             Err(StoreError::Busy) => Ok(0),
             kept => kept,
         }
+    }
+
+    /// The files of the view, for [`Store::add_bindings`](crate::Store::add_bindings) to tell whether what
+    /// programs say is of the files that are kept then.
+    ///
+    /// # Errors
+    /// [`ReadError`] when the graph cannot be read.
+    pub fn seen_files(&self) -> Result<SeenFiles, ReadError> {
+        self.view.seen_files(&self.db).map_err(unread)
     }
 
     /// How well each file is covered, in the order of the paths.

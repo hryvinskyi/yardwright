@@ -7,6 +7,7 @@ use yw_code_model::publication::{
 use yw_code_store::{ViewKey, ViewName};
 
 use crate::describing::{MODEL, describe, finish, shown};
+use crate::evidence::build;
 use crate::support::{Archive, Endless, Machine, branch, main_branch, publisher, revision, shelf};
 
 const DAY: i64 = 24 * 60 * 60;
@@ -239,13 +240,46 @@ fn the_base_of_a_branch_that_stays_is_kept_wherever_it_was_published() {
     publish_over(branch("fresh"), '2', '2');
     // The base of a branch answers for that branch alone, so the claimed one does not keep this one.
     archive.publish(&Target::BaseOf("left".into()), &at('b'));
+    // Its publisher found the first commit of `main` there, and does not send it.
+    let mut coming = at('3').announce(branch("coming"), None);
+    coming.base = Some(revision('a'));
+    let coming = archive.begin("bob", &coming);
 
-    // The generation that left `main` at its first commit goes, and that commit with it.
-    assert_eq!(sweep(&archive, "team", 1, 1).generations, 2);
+    // The generation that left `main` at its first commit goes.
+    assert_eq!(sweep(&archive, "team", 1, 1).generations, 1);
+    assert_eq!(generations(&archive), [4, 3, 2, 1]);
+    // That commit goes too once nobody publishes a branch that left there.
+    archive.store.abandon(&coming, Moment(1)).unwrap();
+    assert_eq!(sweep(&archive, "team", 1, 1).generations, 1);
     assert_eq!(generations(&archive), [4, 3, 2]);
     // So does the base of a branch whose work is over.
     assert_eq!(sweep(&archive, "team", 1, MONTH).generations, 4);
     assert_eq!(generations(&archive), [4, 2]);
+}
+
+#[test]
+fn of_a_base_that_was_published_more_than_once_the_generation_stays_that_is_compared_with() {
+    let archive = Archive::new();
+    let base = Machine::at('a', &[("src/a.rs", "fn send")]);
+    archive.publish(&main_branch(), &base);
+    for artifact in ["first", "second"] {
+        let source = build("linux", artifact);
+        let store = &base.kept.store;
+        store
+            .replace_bindings(&base.key, &source, &revision('a'), &[], &[])
+            .unwrap();
+        archive.publish(&main_branch(), &base);
+    }
+    let next = Machine::at('b', &[("src/a.rs", "fn draw")]);
+    archive.publish(&main_branch(), &next);
+    let mut new = next.announce(branch("claimed"), None);
+    new.base = Some(revision('a'));
+    let id = archive.prepare("alice", &next, &new);
+    archive.store.publish(&id, Moment(0)).unwrap();
+    assert_eq!(generations(&archive), [4, 3, 2, 1]);
+
+    sweep(&archive, "team", 1, 1);
+    assert_eq!(generations(&archive), [4, 3]);
 }
 
 #[test]

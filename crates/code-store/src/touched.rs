@@ -6,7 +6,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use yw_code_model::facts::{Condition, Declaration, FileFacts, LocalId, NamePath};
+use yw_code_model::facts::{
+    Condition, Declaration, FileFacts, FileModule, LocalId, ModuleRef, NamePath,
+};
 use yw_code_model::names::RelativePath;
 use yw_code_model::reader::{ModuleDigest, SymbolAddressDigest, Used};
 
@@ -51,6 +53,9 @@ pub(crate) fn touched(
             used.insert(Used::Module(ModuleDigest::of(&side.facts.module)));
         }
     }
+    // Which files declare a module is asked of that module.
+    let [old, new] = [before, after].map(|side| side.map(children).unwrap_or_default());
+    used.extend(old.symmetric_difference(&new).copied().map(Used::Module));
     let [before, after] = [before, after].map(|side| side.map(held).unwrap_or_default());
     for (container, members) in before.iter().chain(&after) {
         if all || before.get(container) != Some(members) || after.get(container) != Some(members) {
@@ -58,6 +63,17 @@ pub(crate) fn touched(
         }
     }
     used
+}
+
+/// The modules that the file declares and other files hold.
+fn children(side: &Side<'_>) -> BTreeSet<ModuleDigest> {
+    let children = side.facts.children.iter();
+    let modules = children.filter_map(|child| match &child.module {
+        ModuleRef::Tree(path) => Some(FileModule::Tree(path.clone())),
+        ModuleRef::Named(path) => Some(FileModule::Named(path.clone())),
+        ModuleRef::Root(_) | ModuleRef::Absolute(_) | ModuleRef::Package { .. } => None,
+    });
+    modules.map(|module| ModuleDigest::of(&module)).collect()
 }
 
 /// The names by which something of the file is found: what it declares, what its supertypes and

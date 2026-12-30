@@ -4,10 +4,10 @@ use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 use yw_code_model::digest::Digest;
 use yw_code_model::publication::{
     ArchiveError, AskedKind, Checked, Faults, MOST_OPEN, Moment, NewPublication, Pack, Publication,
-    PublicationId, PublicationState, PublisherId, Receipt, StateRefused,
+    PublicationId, PublicationState, PublisherId, Receipt, StateRefused, Target,
 };
 use yw_code_model::reader::{Budget, Page};
-use yw_code_model::snapshot::Shelf;
+use yw_code_model::snapshot::{Revision, Shelf};
 
 use super::arrival::Arrival;
 use super::checking;
@@ -59,6 +59,23 @@ fn entry(shelf: &Shelf, row: &Row<'_>) -> rusqlite::Result<Entry> {
         },
         announced,
     })
+}
+
+/// The revisions with which branches will be compared that somebody is publishing now, each with what it
+/// is published as.
+pub(super) fn coming_bases(
+    db: &Connection,
+    shelf: &Shelf,
+) -> rusqlite::Result<Vec<(Target, Revision)>> {
+    let all = db
+        .prepare_cached(entries!("ORDER BY p.id"))?
+        .query_map(params![shelf.project, shelf.repository.as_str()], |row| {
+            entry(shelf, row)
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let open = all.into_iter().filter(|entry| entry.told.state.is_open());
+    let bases = open.filter_map(|entry| Some((entry.announced.target, entry.announced.base?)));
+    Ok(bases.collect())
 }
 
 /// The publication of an id.

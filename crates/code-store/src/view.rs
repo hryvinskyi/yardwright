@@ -41,7 +41,26 @@ pub(crate) struct View {
     pub(crate) last: SyncReport,
 }
 
+/// The files of a view at one moment: what a program answers about that is asked about them. Whatever is
+/// said of the view leaves them as they are.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SeenFiles {
+    revision: Revision,
+    layer: Layer,
+    /// The digest of the files with their facts.
+    files: Digest,
+}
+
 impl View {
+    /// The files that it holds now.
+    pub(crate) fn seen_files(&self, db: &Connection) -> rusqlite::Result<SeenFiles> {
+        Ok(SeenFiles {
+            revision: self.version.revision.clone(),
+            layer: self.version.layer,
+            files: files_digest(db, self.id)?,
+        })
+    }
+
     /// The view of a key; none when it is not kept.
     pub(crate) fn find(db: &Connection, key: &ViewKey) -> rusqlite::Result<Option<Self>> {
         db.prepare_cached(

@@ -114,7 +114,8 @@ pub(crate) fn synchronise(
 }
 
 /// Notes that the view of a commit was asked about although there was nothing to do. Nobody waits for
-/// it, and nothing fails by it: without the note the view is only forgotten sooner.
+/// it: while somebody else writes there is no note, and the view may be the next one that is forgotten,
+/// even before it is read. Whoever reads it then has to bring it in once more.
 fn note(db: &Connection, view: i64) {
     let noted = view::is_overtaken(db, view).and_then(|is_overtaken| {
         if is_overtaken {

@@ -22,7 +22,7 @@ use crate::reader::Reader;
 use crate::report::{Bound, Pruned, SyncReport, ViewStatus};
 use crate::source::{Extractor, ViewSource};
 use crate::synchronise::{Order, synchronise};
-use crate::view::{self, View, now};
+use crate::view::{self, SeenFiles, View, now};
 use crate::{documents, facts, kept, layout, texts, vectors};
 
 /// That a view `v` is neither published nor of a publication that is on its way.
@@ -193,23 +193,24 @@ impl Store {
     /// a program said under another version or another mark is replaced, and so is what it said of another
     /// revision.
     ///
-    /// `seen` is the snapshot that the programs were asked about. What they said of local files is
-    /// deleted with the next change of the view.
+    /// `seen` are the files that the programs were asked about. What others said of the same files
+    /// meanwhile stands beside it. What programs said of local files is deleted with the next change of
+    /// the view.
     ///
     /// # Errors
-    /// [`StoreError::Moved`] when the view is another one by now, [`StoreError::NoView`] when there is
-    /// none, and others when it cannot be written. Nothing is written then.
+    /// [`StoreError::Moved`] when the view has other files by now, [`StoreError::NoView`] when there is
+    /// no such view, and others when it cannot be written. Nothing is written then.
     pub fn add_bindings(
         &self,
         key: &ViewKey,
-        seen: &Digest,
+        seen: &SeenFiles,
         revision: &Revision,
         words: &[(BindingSource, Vec<BoundPair>)],
     ) -> Result<Vec<Bound>, StoreError> {
         let mut db = self.connect()?;
         let writing = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let view = View::get(&writing, key)?;
-        if view.version.snapshot != *seen {
+        if view.seen_files(&writing)? != *seen {
             return Err(StoreError::Moved);
         }
         let mut bound = Vec::new();

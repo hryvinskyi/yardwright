@@ -11,12 +11,12 @@ use yw_code_model::reader::{
     BindingSource, BindingTarget, GraphReader, OutsideTarget, ReferenceId,
 };
 use yw_code_store::{
-    BoundPair, CoveredFile, ObservedRun, Reanalysis, Reason, Report, StoreError, Witness,
+    BoundPair, CoveredFile, ObservedRun, Reanalysis, Reason, Report, SeenFiles, StoreError, Witness,
 };
 
 use crate::support::{Checkout, Kept, Reading, only, path, revision, working};
 
-fn build(name: &str, artifact: &str) -> BindingSource {
+pub fn build(name: &str, artifact: &str) -> BindingSource {
     BindingSource::Build {
         build: BuildId::parse(name).unwrap(),
         indexer: "indexer".into(),
@@ -389,6 +389,12 @@ fn seen(kept: &Kept) -> Digest {
     reader.version().snapshot
 }
 
+/// The state that a program is asked about now, as its word names it afterwards.
+fn asked_about(kept: &Kept) -> SeenFiles {
+    let reader = kept.store.reader(&working()).unwrap();
+    reader.seen_files().unwrap()
+}
+
 /// How many pairs each of those who spoke of the view has there.
 fn pairs(kept: &Kept) -> Vec<u64> {
     let status = kept.store.status(&working()).unwrap().unwrap();
@@ -398,23 +404,23 @@ fn pairs(kept: &Kept) -> Vec<u64> {
 #[test]
 fn what_a_program_says_of_a_few_places_is_joined_and_covers_no_file() {
     let kept = Kept::new();
-    let (checkout, [first, second]) = two_calls();
-    kept.store
-        .synchronise(&working(), None, &checkout, &Reading::default())
-        .unwrap();
-    let add = |snapshot: &Digest, version: &str, pair: &BoundPair| {
+    let (mut checkout, [first, second]) = two_calls();
+    let synchronise = |checkout: &Checkout| {
+        kept.store
+            .synchronise(&working(), None, checkout, &Reading::default())
+            .unwrap();
+    };
+    synchronise(&checkout);
+    let add = |asked: &SeenFiles, version: &str, pair: &BoundPair| {
         let words = [(program("server", version, false), vec![pair.clone()])];
         let store = &kept.store;
-        store.add_bindings(&working(), snapshot, &revision('a'), &words)
+        store.add_bindings(&working(), asked, &revision('a'), &words)
     };
-    let before = seen(&kept);
-    add(&before, "1", &first).unwrap();
+    let (asked, before) = (asked_about(&kept), seen(&kept));
+    add(&asked, "1", &first).unwrap();
     assert_ne!(seen(&kept), before, "an answer is of what is known");
-    // The program was asked about what is not kept any more.
-    assert!(matches!(add(&before, "1", &second), Err(StoreError::Moved)));
-    assert_eq!(pairs(&kept), [1]);
-
-    add(&seen(&kept), "1", &second).unwrap();
+    // Somebody else asked at the same time, before the first word was known.
+    add(&asked, "1", &second).unwrap();
     assert_eq!(pairs(&kept), [2]);
     let reader = kept.store.reader(&working()).unwrap();
     let coverage = reader.coverage().unwrap();
@@ -437,12 +443,31 @@ fn what_a_program_says_of_a_few_places_is_joined_and_covers_no_file() {
     let words = [(otherwise, vec![first.clone()])];
     let store = &kept.store;
     store
-        .add_bindings(&working(), &seen(&kept), &revision('a'), &words)
+        .add_bindings(&working(), &asked_about(&kept), &revision('a'), &words)
         .unwrap();
     assert_eq!(pairs(&kept), [1], "started otherwise it says it anew");
 
-    add(&seen(&kept), "2", &first).unwrap();
+    add(&asked_about(&kept), "2", &first).unwrap();
     assert_eq!(pairs(&kept), [1], "another version says it anew");
+
+    // The program was asked about what is not kept any more.
+    let asked = asked_about(&kept);
+    checkout.commit = Some('b');
+    synchronise(&checkout);
+    let of_other_commit = add(&asked, "2", &second);
+    assert!(
+        matches!(of_other_commit, Err(StoreError::Moved)),
+        "{of_other_commit:?}"
+    );
+    let asked = asked_about(&kept);
+    checkout.write("src/c.rs", "fn other");
+    synchronise(&checkout);
+    let of_other_files = add(&asked, "2", &second);
+    assert!(
+        matches!(of_other_files, Err(StoreError::Moved)),
+        "{of_other_files:?}"
+    );
+    assert_eq!(pairs(&kept), [1]);
 }
 
 #[test]
@@ -461,7 +486,7 @@ fn what_was_said_of_local_files_is_gone_with_the_first_change_of_any_file() {
     ];
     let store = &kept.store;
     store
-        .add_bindings(&working(), &seen(&kept), &revision('a'), &words)
+        .add_bindings(&working(), &asked_about(&kept), &revision('a'), &words)
         .unwrap();
     let who = || bound(&kept).into_iter().map(|(name, _)| name);
     synchronise(&now);
@@ -521,7 +546,7 @@ fn whatever_is_said_of_a_view_and_changes_an_answer_changes_its_snapshot() {
     let ask = |pair: &BoundPair| {
         let words = [(program("server", "1", false), vec![pair.clone()])];
         store
-            .add_bindings(&working(), &seen(&kept), &revision('a'), &words)
+            .add_bindings(&working(), &asked_about(&kept), &revision('a'), &words)
             .unwrap();
     };
     let observe = |digit: char, tests: &[&str]| {

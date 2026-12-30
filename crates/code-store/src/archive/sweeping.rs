@@ -134,9 +134,9 @@ impl Targets<'_> {
         Ok(deleted)
     }
 
-    /// Deletes a generation of a target that nothing holds, and says whether there was one. A generation
-    /// is held as long as a branch that stays is compared with it. When the target ends, the generation
-    /// that it names goes last and takes the target with it.
+    /// Deletes a generation of a target that nothing holds, and says whether there was one. The newest
+    /// generation of a revision is held as long as a branch that stays is compared with it. When the
+    /// target ends, the generation that it names goes last and takes the target with it.
     fn delete_one(&self, db: &Connection, target: &Target) -> Outcome<bool> {
         let Some(standing) = targets::find(db, self.id, target)? else {
             return Ok(false);
@@ -147,8 +147,15 @@ impl Targets<'_> {
             return Ok(false);
         }
         let bases = self.bases(db, target)?;
-        for one in all.iter().filter(|one| bases.contains(&one.revision)) {
-            gone.remove(&one.held.number);
+        // A later generation of the same revision takes the place of an earlier one. That which the target
+        // names comes before both, and it is not deleted while another one is there.
+        let compared: BTreeMap<&Revision, u64> = all
+            .iter()
+            .filter(|one| bases.contains(&one.revision))
+            .map(|one| (&one.revision, one.held.number))
+            .collect();
+        for number in compared.values() {
+            gone.remove(number);
         }
         let named = standing.pointer.generation;
         let is_last = all.len() == 1;
@@ -185,18 +192,22 @@ impl Targets<'_> {
         Ok(gone.into_iter().collect())
     }
 
-    /// The revisions that branches are compared with and that may be read from this target: from a
-    /// branch those of every branch, and from the base of a branch those of that one. What only a base
-    /// keeps names none itself, since two generations could keep each other for ever otherwise.
+    /// The revisions that branches are compared with, or will be once they are published, and that may be
+    /// read from this target: from a branch those of every branch, and from the base of a branch those of
+    /// that one. What only a base keeps names none itself, since two generations could keep each other for
+    /// ever otherwise.
     fn bases(&self, db: &Connection, target: &Target) -> Outcome<BTreeSet<Revision>> {
-        let mut bases = BTreeSet::new();
+        let is_compared = |other: &Target| match (other, target) {
+            (Target::Branch(_), Target::Branch(_)) => true,
+            (Target::Branch(branch), Target::BaseOf(of)) => branch == of,
+            (Target::BaseOf(_), Target::Branch(_) | Target::BaseOf(_)) => false,
+        };
+        // Whoever publishes a branch may have found its base here, and does not send it.
+        let coming = publications::coming_bases(db, self.shelf)?;
+        let coming = coming.into_iter().filter(|(branch, _)| is_compared(branch));
+        let mut bases: BTreeSet<Revision> = coming.map(|(_, base)| base).collect();
         for standing in targets::all(db, self.id)? {
-            let is_compared = match (&standing.target, target) {
-                (Target::Branch(_), Target::Branch(_)) => true,
-                (Target::Branch(branch), Target::BaseOf(of)) => branch == of,
-                (Target::BaseOf(_), Target::Branch(_) | Target::BaseOf(_)) => false,
-            };
-            if !is_compared {
+            if !is_compared(&standing.target) {
                 continue;
             }
             let all = targets::all_stored(db, standing.id)?;
