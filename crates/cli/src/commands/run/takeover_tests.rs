@@ -13,7 +13,7 @@ use yw_domain::item::SendingKey;
 use yw_domain::run::agents::{AgentProgramName, RunAgent};
 use yw_domain::run::sessions::WhyPutOff::{
     BranchesApart, CommitGone, FileInTheWay, NoAgents, NotReady, OthersCameIn, SubmoduleMoved,
-    TooManySessions,
+    TooManySessions, TreeLocked,
 };
 use yw_domain::run::setup::RunRole;
 use yw_domain::run::tools::VariableValue;
@@ -151,11 +151,13 @@ fn words_are_put_off_with_the_reason_that_this_machine_cannot_do_what_is_asked_f
 #[test]
 fn what_stands_in_the_way_of_a_return_is_named_on_this_machine_and_nowhere_else() {
     let mine = vec!["config/local.toml".to_owned()];
+    let lock = "/home/alice/config/local.toml/index.lock".into();
     let run = at_work();
     for (obstacle, why) in [
-        (Obstacle::NotInGit(mine.clone()), WhyPutOff::FileInTheWay),
-        (Obstacle::Copied(mine.clone()), WhyPutOff::FileInTheWay),
-        (Obstacle::Submodules(mine), WhyPutOff::SubmoduleMoved),
+        (Obstacle::NotInGit(mine.clone()), FileInTheWay),
+        (Obstacle::Copied(mine.clone()), FileInTheWay),
+        (Obstacle::Submodules(mine), SubmoduleMoved),
+        (Obstacle::Locked(lock), TreeLocked),
     ] {
         let error = NoWayBack::InTheWay(vec![obstacle]);
         let left = Refused::no_way_back(why, &error).leaves(&SendingKey::parse("w-1").unwrap());
@@ -164,9 +166,13 @@ fn what_stands_in_the_way_of_a_return_is_named_on_this_machine_and_nowhere_else(
         assert!(failure.message.contains("config/local.toml"));
         let told = failure.told.unwrap();
         assert!(!told.contains("local.toml"), "{told}");
-        assert!(told.contains("something stands in the way"), "{told}");
+        // Without the files nothing goes back either while the lock is there.
+        let is_of_the_files = why != TreeLocked;
+        let stands = told.contains("something stands in the way");
+        assert_eq!(stands, is_of_the_files, "{told}");
         for said in [&failure.message, &told] {
-            assert!(said.contains("--instead --back-to <turn>"), "{said}");
+            let without_them = said.contains("--instead --back-to <turn>");
+            assert_eq!(without_them, is_of_the_files, "{said}");
         }
     }
 }
@@ -340,6 +346,7 @@ fn work_on_something_else_lifts_only_that_the_branches_went_apart() {
         (BranchesApart, false),
         (FileInTheWay, true),
         (SubmoduleMoved, true),
+        (TreeLocked, true),
         (CommitGone, true),
         (OthersCameIn, true),
         (WhyPutOff::Other, true),

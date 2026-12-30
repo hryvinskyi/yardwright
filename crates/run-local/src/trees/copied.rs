@@ -165,8 +165,9 @@ impl Trees {
     /// the others. A file that is there already is replaced, and each appears whole or not at all. Before
     /// the first one is written, those are found that cannot be copied; `unfit` says what they mean for
     /// the others. Before the first copying into a tree, what stands there and git does not track is noted,
-    /// unless something that is no note stands at the note's name: [`Self::clear_copied`] leaves what the
-    /// note names and git still ignores.
+    /// unless something that is no note stands at the note's name: [`Self::clear_copied`] leaves what was
+    /// found then and git still ignores. Before each copying `paths` are noted too, so that the files are
+    /// cleared away also when nobody comes to that who knows by which paths they were copied.
     ///
     /// # Errors
     /// [`CopyError`] when the tree did not get every file.
@@ -182,7 +183,7 @@ impl Trees {
         let Found { files, mut refused } = copying.look(paths, LIMITS)?;
         let files = copying.fit(files, &mut refused)?;
         if !files.is_empty() && (refused.is_empty() || unfit == Unfit::IsLeftOut) {
-            Note::take(tree, &copying.git)?;
+            Note::take(tree, &copying.git, paths)?;
             refused.extend(copying.put_all(&files)?);
         }
         if refused.is_empty() {

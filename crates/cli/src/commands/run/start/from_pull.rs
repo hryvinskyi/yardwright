@@ -50,7 +50,7 @@ pub(super) struct There {
 }
 
 /// The pull request that a person `asks` for, once a run may begin from it as they ask, with the one of these
-/// `fork_runs` that published it.
+/// `fork_runs` whose work comes with it.
 ///
 /// # Errors
 /// The refusal that says what stands in the way, or why the pull request could not be read.
@@ -133,8 +133,8 @@ fn facts(
 }
 
 /// `pull`, which stands so, as it is offered to the person who is `signed_in` to GitHub. The page of the server
-/// asks nobody to agree to the code that one of these `fork_runs` worked with, so its pull request is begun from
-/// in a terminal alone.
+/// asks nobody to agree to the code that one of these `fork_runs` worked with, so a pull request with its work is
+/// begun from in a terminal alone.
 pub(super) fn offered(
     pull: PullRequest,
     state: PrState,
@@ -146,10 +146,10 @@ pub(super) fn offered(
     let refused = facts.can_be_begun_from().err().map(|why| why.to_string());
     let refused = refused.or_else(|| facts.base.is_none().then(|| UNFIT.to_owned()));
     let refused = refused.or_else(|| {
-        let run = fork_runs.that_published(&pull.reference)?;
+        let run = fork_runs.behind(&pull)?;
         let number = pull.reference.number();
         Some(format!(
-            "run {run} published it and worked with the code of a fork; agree to that in a terminal, with --pull {number} --run-fork-code"
+            "it holds the work of run {run}, which worked with the code of a fork; agree to that in a terminal, with --pull {number} --run-fork-code"
         ))
     });
     OfferedPull {
@@ -236,7 +236,7 @@ fn judged(
             asked,
             branch,
             from_fork,
-            fork_run: fork_runs.that_published(&pull.reference).cloned(),
+            fork_run: fork_runs.behind(&pull).cloned(),
             title: pull.title.as_str().to_owned(),
             text: named.text,
         },

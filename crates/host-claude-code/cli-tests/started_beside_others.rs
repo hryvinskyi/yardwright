@@ -233,17 +233,35 @@ fn nothing_of_a_fork_is_had_before_its_code_may_run_and_no_tree_with_it_gets_a_p
     before_git(&lab, &fetched);
     let (next, _) = new_item(&lab, 284);
     let kept = runs(&lab);
-    for from in [&["--from", &key][..], &["--pull", "8", "--beside"]] {
+    // The branch is one of the repository too, and what is based on it has that code all the same.
+    let ways = [
+        &["--from", &key][..],
+        &["--pull", "8", "--beside"],
+        &["--base", &branch],
+    ];
+    for from in ways {
         let command = [&["run", next.as_str()][..], from].concat();
         let refused = text(&lab.yw(&command).stderr);
         assert!(refused.contains("--run-fork-code"), "{from:?}: {refused}");
         assert!(refused.contains(&key), "{from:?}: {refused}");
         assert_eq!(runs(&lab), kept, "{from:?}");
     }
-    fs::write(lab.bin.join("does-2"), "echo 'fn more() {}' > more.rs\n").unwrap();
+    // Nor does a run get that branch for its base which has the private files already.
+    let (other, _) = new_item(&lab, 285);
+    let ran = lab.yw(&["run", &other]);
+    assert!(said(&ran).contains("waits for you on acme/api#9"));
+    assert!(fs::read_to_string(&told).unwrap().ends_with("\nprivate\n"));
+    let onto = ["run", "retarget", &Lab::key(&ran), "--base", &branch];
+    let refused = text(&lab.yw(&onto).stderr);
+    assert!(
+        refused.contains("--run-fork-code") && refused.contains(&key),
+        "{refused}"
+    );
+
+    fs::remove_file(&told).unwrap();
+    fs::write(lab.bin.join("does-3"), "echo 'fn more() {}' > more.rs\n").unwrap();
     let ran = lab.yw(&["run", &next, "--from", &key, "--run-fork-code"]);
     let says = said(&ran);
-    assert!(says.contains("waits for you on acme/api#9"), "{says}");
-    let told = fs::read_to_string(&told).unwrap();
-    assert_eq!(told, "none\nnone\nnone\nnone\n");
+    assert!(says.contains("waits for you on acme/api#10"), "{says}");
+    assert_eq!(fs::read_to_string(&told).unwrap(), "none\n");
 }

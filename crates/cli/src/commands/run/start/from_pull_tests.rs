@@ -15,7 +15,7 @@ use yw_run::{
 };
 
 use super::super::super::passing::{ItsClaim, whose};
-use super::super::fork_code::tests::that_published;
+use super::super::fork_code::tests::that_left;
 use super::*;
 
 const PULL: &str = "acme/widgets#12";
@@ -223,12 +223,18 @@ fn a_pull_request_that_a_run_may_not_begin_from_is_refused_by_its_name_and_the_r
 
 /// Its branch is in the repository, so the forge tells nothing of the fork.
 #[test]
-fn a_pull_request_that_a_run_with_fork_code_published_is_known_by_it_and_not_offered_in_the_browser()
+fn a_pull_request_with_the_work_of_a_run_with_fork_code_is_known_by_it_and_not_offered_in_the_browser()
  {
     let run = "r-00000000000a";
     for (fork_runs, is_known) in [
-        (that_published(PULL, run), true),
-        (that_published("acme/widgets#13", run), false),
+        (that_left("alice/1-work", Some(PULL), run), true),
+        (
+            that_left("alice/1-work", Some("acme/widgets#13"), run),
+            false,
+        ),
+        // Somebody opened it by hand from the branch of that run, or into it.
+        (that_left("alice/rates", None, run), true),
+        (that_left("release/2", None, run), true),
     ] {
         let named = named("alice", false);
         let (pull, state) = (named.pull_request.clone(), named.state);

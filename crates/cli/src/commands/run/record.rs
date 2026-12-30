@@ -178,8 +178,7 @@ pub struct Record {
     #[serde(default)]
     pub cleanup_pending: bool,
     /// How far the deletion of the branch that the run made came, once its work was deleted. A later run can
-    /// have that name then. Without it nobody wrote such a deletion down, and what stands at the name counts
-    /// as the run's.
+    /// have that name then. None says only that yw did not delete the branch: its person can have done it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch_deletion: Option<BranchDeletion>,
 }
@@ -273,12 +272,18 @@ impl Record {
         is_newer.then_some(answer)
     }
 
-    /// Whether the branch at the name that the run gave its own, which stands `at` this commit now or is not
-    /// there, can be the run's still.
-    pub fn has_its_branch(&self, at: Option<&CommitSha>) -> bool {
+    /// Where the run works or worked, or is about to work.
+    pub fn place(&self) -> Option<&Workplace> {
+        let place = self.progress.run.workplace();
+        place.or(self.preparing_tree.as_ref())
+    }
+
+    /// Whether the branch at the name that the run gave its own, which stands `at` this commit now, can be the
+    /// run's still by what is written down of its deletion. Somebody else can have deleted that one.
+    pub fn has_its_branch(&self, at: &CommitSha) -> bool {
         match &self.branch_deletion {
             None => true,
-            Some(BranchDeletion::Begun { at: then }) => at.is_none_or(|at| at == then),
+            Some(BranchDeletion::Begun { at: then }) => at == then,
             Some(BranchDeletion::Done) => false,
         }
     }

@@ -20,7 +20,10 @@ fn of_widgets(mut record: Record) -> Record {
 fn the_work_of_a_run_is_what_its_pull_request_shows_and_without_one_what_its_branch_holds_here() {
     let shown = of_widgets(published(CiOutcome::Accepted, false));
     let pull = "acme/widgets#7".parse().unwrap();
-    assert_eq!(left(&shown, REPOSITORY).unwrap(), Left::Shown(&pull));
+    assert_eq!(
+        left(&shown, REPOSITORY, &BranchNames::default()).unwrap(),
+        Left::Shown(&pull)
+    );
 
     let stopped = of_widgets(record(vec![Step::Stopped], true));
     let here = Left::Here(Kept {
@@ -28,7 +31,10 @@ fn the_work_of_a_run_is_what_its_pull_request_shows_and_without_one_what_its_bra
         branch: &"alice/1-work".parse().unwrap(),
         base: "release/2",
     });
-    assert_eq!(left(&stopped, REPOSITORY).unwrap(), here);
+    assert_eq!(
+        left(&stopped, REPOSITORY, &BranchNames::default()).unwrap(),
+        here
+    );
 }
 
 #[test]
@@ -52,7 +58,7 @@ fn a_run_with_no_work_for_another_one_is_named_with_what_is_missing() {
         (ended, "acme/api", ELSEWHERE),
         (of_an_old_yw, REPOSITORY, ELSEWHERE),
     ] {
-        let refused = left(&record, repository).unwrap_err();
+        let refused = left(&record, repository, &BranchNames::default()).unwrap_err();
         assert_eq!(refused.code, code);
         let why = refused.message;
         assert!(why.contains("r-0123456789ab"), "{why}");
@@ -68,7 +74,7 @@ fn a_run_that_worked_with_the_code_of_a_fork_and_showed_nothing_has_work_on_its_
     then.from_fork = true;
     let mut ended = of_widgets(record(vec![Step::Stopped], true));
     ended.beginning = Some(Beginning::Pull(then));
-    let left = left(&ended, REPOSITORY);
+    let left = left(&ended, REPOSITORY, &BranchNames::default());
     assert!(matches!(left, Ok(Left::Here(_))), "{left:?}");
 }
 

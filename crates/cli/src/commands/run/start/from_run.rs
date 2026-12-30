@@ -13,6 +13,7 @@ use yw_run_local::{RunSettings, Trees};
 
 use super::super::super::journal::Journal;
 use super::super::super::journal::record::{BranchDeletion, Record, RunThen};
+use super::super::branch_names::BranchNames;
 use super::super::layout::runs_root;
 use super::super::means::{Means, beside, beside_as_published};
 use super::super::open_pull::stands_at;
@@ -58,6 +59,8 @@ pub(super) struct Place<'a> {
     pub(super) settings: &'a RunSettings,
     /// The repository that work by those goes to.
     pub(super) repository: &'a str,
+    /// The names that the branches of this machine's runs have.
+    pub(super) names: &'a BranchNames,
 }
 
 impl Place<'_> {
@@ -139,12 +142,14 @@ impl Place<'_> {
 pub(super) async fn read(journal: &Journal, means: Means) -> Result<(RunThen, Means), Failure> {
     let run = journal.key();
     let record = saved::read(journal, run)?;
+    let names = BranchNames::of(&journal.beside());
     let place = Place {
         checkout: &means.checkout,
         settings: &means.settings,
         repository: &means.destination.repository,
+        names: &names,
     };
-    let (from, base) = match left(&record, place.repository)? {
+    let (from, base) = match left(&record, place.repository, place.names)? {
         Left::Shown(pull) => {
             let named = from_pull::named(pull.to_string(), &means).await?;
             let (_, base) = place.shown(run, &named.pull_request, named.state)?;
@@ -167,11 +172,16 @@ pub(super) async fn read(journal: &Journal, means: Means) -> Result<(RunThen, Me
     Ok((then, means.towards(base)?))
 }
 
-/// Where the work of the run in `record` is, for a run that works for `repository`.
+/// Where the work of the run in `record` is, for a run that works for `repository`. The `names` are those that
+/// the branches of this machine's runs have.
 ///
 /// # Errors
 /// The refusal that says why no other run begins from it.
-pub(super) fn left<'a>(record: &'a Record, repository: &str) -> Result<Left<'a>, Failure> {
+pub(super) fn left<'a>(
+    record: &'a Record,
+    repository: &str,
+    names: &BranchNames,
+) -> Result<Left<'a>, Failure> {
     let run = &record.progress.run;
     let key = run.key();
     let to = record.destination.as_ref();
@@ -192,12 +202,16 @@ pub(super) fn left<'a>(record: &'a Record, repository: &str) -> Result<Left<'a>,
         );
         return Err(Failure::refused(AT_WORK, why));
     }
-    // A later run of its item can have the name of its branch by now.
+    // A later run can have the name of its branch by now.
     if let Some(deletion) = &record.branch_deletion {
         let why = match deletion {
             BranchDeletion::Begun { .. } => "the deletion of its work was begun",
             BranchDeletion::Done => "its work was deleted",
         };
+        return Err(gone(key, why));
+    }
+    if names.went_on_from(record) {
+        let why = "its branch was deleted, and a later run has the name of that";
         return Err(gone(key, why));
     }
     let place = run.workplace();

@@ -43,9 +43,10 @@ export const NO_WISH = Object.freeze({ newSession: false, agents: null });
  */
 
 /**
- * Why a machine did not have a run go back with its files: a file that git does not keep lies in the way, a
- * submodule was at another commit, the commit that held them is gone, or work of others came in.
- * @typedef {'file_in_the_way' | 'submodule_moved' | 'commit_gone' | 'others_came_in'} WhyNotBack
+ * Why a machine did not have a run go back: a git holds the index of its worktree, or, of its files, one that
+ * git does not keep lies in the way, a submodule was at another commit, the commit that held them is gone, or
+ * work of others came in.
+ * @typedef {'tree_locked' | 'file_in_the_way' | 'submodule_moved' | 'commit_gone' | 'others_came_in'} WhyNotBack
  */
 
 /**
@@ -73,7 +74,7 @@ export const UNKNOWN_WHY = 'This machine did not take this, and did not say why 
 const KINDS = ['new_session', 'agents', 'review', 'back'];
 
 /** @type {readonly WhyNotBack[]} */
-const OF_BACK = ['file_in_the_way', 'submodule_moved', 'commit_gone', 'others_came_in'];
+const OF_BACK = ['tree_locked', 'file_in_the_way', 'submodule_moved', 'commit_gone', 'others_came_in'];
 
 /** @type {readonly WhyPutOff[]} */
 const WHYS = ['no_agents', 'not_ready', 'too_many_sessions', 'branches_apart', ...OF_BACK];

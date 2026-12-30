@@ -22,10 +22,12 @@ use super::super::super::journal::Journal;
 use super::super::super::journal::record::Record;
 use super::super::super::order::{Refusal, places};
 use super::super::super::settings::usable_file;
+use super::super::branch_names::BranchNames;
 use super::super::destination::checkout_forge;
 use super::super::layout::runs_root;
 use super::super::means::{beside_as_published, checkout_here};
 use super::super::publication::forge_failure;
+use super::super::saved::principal;
 use super::fork_code::ForkRuns;
 use super::from_pull;
 use super::from_run::{Left, Place, left};
@@ -61,8 +63,8 @@ pub(in crate::commands::run) fn offered_here(
         }
     };
     let Here { trees, forge, .. } = &here;
-    let written = journals.iter().filter_map(|journal| journal.read().ok());
-    let fork_runs = ForkRuns::among(written);
+    let fork_runs = ForkRuns::of(&here.runs);
+    let names = BranchNames::of(&here.runs);
     thread::scope(|scope| {
         let bases = scope.spawn(|| trees.bases_beside(&here.settings.base));
         let open = lack.map_or_else(
@@ -84,15 +86,17 @@ pub(in crate::commands::run) fn offered_here(
             checkout: &here.checkout,
             settings: &here.settings,
             repository: &here.repository,
+            names: &names,
         };
         let open = open.as_ref().ok().and_then(|open| open.as_ref().ok());
         let open = open.map(|open| (open, forge as &dyn PullRequests));
         let (runs, all_runs) = offered_runs(journals, &place, open);
-        let (branches, all_branches) = offered_branches(bases.join().ok().and_then(|bases| {
+        let bases = bases.join().ok().and_then(|bases| {
             bases
                 .inspect_err(|error| tracing::debug!(%error, "the branches could not be listed"))
                 .ok()
-        }));
+        });
+        let (branches, all_branches) = offered_branches(bases, &here.repository, &fork_runs);
         Starts {
             pulls,
             branches,
@@ -111,6 +115,8 @@ struct Here {
     repository: String,
     trees: Trees,
     forge: GhForge,
+    /// The runs of this machine, whichever project they are of.
+    runs: Vec<Journal>,
 }
 
 impl Here {
@@ -122,7 +128,9 @@ impl Here {
         let trees = trees.with_budget(until, Arc::clone(&stop));
         let forge = checkout_forge(&trees, &settings)?.with_budget(until, stop);
         let (repository, _) = forge.target().map_err(forge_failure)?;
+        let runs = Journal::on_this_machine(ctx.locations()?.state_dir(), &principal(ctx));
         Ok(Self {
+            runs,
             repository: repository.to_owned(),
             checkout,
             settings,
@@ -173,11 +181,17 @@ fn offered_pulls(
     }
 }
 
-/// The branches a run can go into, and whether these are all of them.
-fn offered_branches(bases: Option<Bases>) -> (Vec<BranchName>, bool) {
+/// The branches of the `repository` that a run can go into, and whether these are all of them. One with the
+/// work of these `fork_runs` is not among them: nobody can agree to such code where this is shown.
+fn offered_branches(
+    bases: Option<Bases>,
+    repository: &str,
+    fork_runs: &ForkRuns,
+) -> (Vec<BranchName>, bool) {
     let Some(Bases { mut names, are_all }) = bases else {
         return (Vec::new(), false);
     };
+    names.retain(|name| fork_runs.on(repository, name.as_str()).is_none());
     let are_all = are_all && names.len() <= Starts::MAX_BRANCHES;
     names.truncate(Starts::MAX_BRANCHES);
     (names, are_all)
@@ -227,7 +241,7 @@ fn judged(
         return Judged::Refused;
     }
     let run = record.progress.run.key();
-    let (branch, pull) = match left(record, place.repository) {
+    let (branch, pull) = match left(record, place.repository, place.names) {
         Err(_) => return Judged::Refused,
         Ok(Left::Here(kept)) => {
             let is_here = place.here(run, kept).is_ok();

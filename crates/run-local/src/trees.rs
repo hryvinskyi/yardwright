@@ -12,7 +12,7 @@ use thiserror::Error;
 
 use yw_domain::commit::{CommitSha, CommitShaError};
 use yw_domain::radar::{BranchName, BranchNameError};
-use yw_domain::run::copied::CopiedPaths;
+use yw_domain::run::copied::CopiedPath;
 use yw_run::{Bringing, PublicationTarget, Workplace};
 
 mod brought_back;
@@ -218,8 +218,14 @@ pub enum TreeError {
     RemoteStopped,
 }
 
-/// That there are obstacles, without the names in them.
-pub(crate) const IN_THE_WAY: &str = "something stands in the way of the files that would come back";
+/// That there are these `obstacles`, without the names in them.
+pub(crate) fn without_names(obstacles: &[Obstacle]) -> &'static str {
+    if matches!(obstacles, [Obstacle::Locked(_)]) {
+        "a git that works in the worktree, or one that was killed there, holds its index"
+    } else {
+        "something stands in the way of the files that would come back"
+    }
+}
 
 impl TreeError {
     /// A summary that does not repeat command output or private paths. The files that the settings of
@@ -242,7 +248,7 @@ impl TreeError {
             }
             Self::NotBeside(NotBeside::NoBranch(_)) => "there is no branch by that name",
             Self::Conflict(_) => "the work conflicts with the base",
-            Self::InTheWay(_) => IN_THE_WAY,
+            Self::InTheWay(obstacles) => without_names(obstacles),
             Self::NotAsCommitted(_) => "the files did not come back as their commit has them",
             Self::NotUndone { .. } => {
                 "the files came back in part, and those from before could not be put back"
@@ -273,7 +279,7 @@ pub struct Trees {
     root: PathBuf,
     budget: Option<(Instant, Arc<AtomicBool>)>,
     /// What the trees get from the checkout and no commit of them takes.
-    copied: CopiedPaths,
+    copied: Vec<CopiedPath>,
 }
 
 impl Trees {
@@ -283,7 +289,7 @@ impl Trees {
             checkout: checkout.to_path_buf(),
             root: root.to_path_buf(),
             budget: None,
-            copied: CopiedPaths::default(),
+            copied: Vec::new(),
         }
     }
 

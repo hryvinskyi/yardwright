@@ -264,6 +264,14 @@ fn the_last_turn_of_an_earlier_session_is_gone_on_from_in_that_session_with_the_
     assert_eq!(commits(&factory), "3", "nothing was brought back");
 }
 
+/// Leaves in the tree of the run what a git leaves there that was killed: it keeps every other one from
+/// the index.
+fn lock(factory: &Factory) {
+    let tree = factory.tree();
+    let lock = git(&tree, &["rev-parse", "--git-path", "index.lock"]);
+    fs::write(tree.join(lock), "").unwrap();
+}
+
 /// What a machine finds in the way, by what it does to a run that did its first turn, and what its tree
 /// gets once the second one is done.
 struct InTheWay {
@@ -273,13 +281,15 @@ struct InTheWay {
 }
 
 #[test]
-fn words_that_ask_for_files_which_cannot_come_wait_with_the_reason_and_nothing_changes() {
+fn words_that_ask_for_a_return_which_cannot_be_made_wait_with_the_reason_and_nothing_changes() {
     let nothing: fn(&Factory, &mut Progress) = |_, _| {};
-    for why in [
-        WhyPutOff::FileInTheWay,
-        WhyPutOff::CommitGone,
-        WhyPutOff::OthersCameIn,
-        WhyPutOff::TooManySessions,
+    for (why, files) in [
+        (WhyPutOff::FileInTheWay, true),
+        (WhyPutOff::CommitGone, true),
+        (WhyPutOff::OthersCameIn, true),
+        (WhyPutOff::TooManySessions, true),
+        (WhyPutOff::TreeLocked, true),
+        (WhyPutOff::TreeLocked, false),
     ] {
         let factory = factory();
         let mut progress = factory.work();
@@ -327,6 +337,11 @@ fn words_that_ask_for_files_which_cannot_come_wait_with_the_reason_and_nothing_c
                 after: |_| {},
                 brings: None,
             },
+            WhyPutOff::TreeLocked => InTheWay {
+                before: nothing,
+                after: lock,
+                brings: None,
+            },
             WhyPutOff::NoAgents
             | WhyPutOff::NotReady
             | WhyPutOff::BranchesApart
@@ -335,7 +350,7 @@ fn words_that_ask_for_files_which_cannot_come_wait_with_the_reason_and_nothing_c
         };
         (row.before)(&factory, &mut progress);
         let taken_up = taken_up_with(progress, more(), row.brings);
-        let says = [(2, back_after(1, true))];
+        let says = [(2, back_after(1, files))];
         let mut is_done = false;
         let progress = go_on_told(&factory, taken_up, &says, |progress| {
             if has_ended(progress, 2) && !is_done {
@@ -455,18 +470,21 @@ fn an_agent_that_answers_does_not_hear_the_words_that_leave_its_answer_behind() 
 fn words_that_ask_to_go_back_are_not_let_go_of_when_the_work_in_the_tree_cannot_be_saved() {
     let factory = factory();
     let says = [(1, back_after(1, false))];
-    let mut is_locked = false;
+    // Git says that it is there, and cannot take it into a commit.
+    let checkout = &factory.bench.checkout;
+    git(checkout, &["config", "filter.acme-seal.clean", "false"]);
+    git(checkout, &["config", "filter.acme-seal.required", "true"]);
+    let sealed = checkout.join(".git/info/attributes");
+    fs::write(sealed, "notes.rs filter=acme-seal\n").unwrap();
+    let mut is_there = false;
     let progress = go_on_told(
         &factory,
         factory.prepared(Pipeline::feature()),
         &says,
         |progress| {
-            if has_ended(progress, 1) && !is_locked {
-                is_locked = true;
-                let tree = factory.tree();
-                fs::write(tree.join("notes.rs"), "of the person").unwrap();
-                let lock = git(&tree, &["rev-parse", "--git-path", "index.lock"]);
-                fs::write(tree.join(lock), "").unwrap();
+            if has_ended(progress, 1) && !is_there {
+                is_there = true;
+                fs::write(factory.tree().join("notes.rs"), "of the person").unwrap();
             }
         },
     );

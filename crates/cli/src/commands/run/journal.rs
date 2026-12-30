@@ -134,6 +134,24 @@ impl Journal {
             .unwrap_or_default()
     }
 
+    /// The journals of every run on the machine with the state directory `state`, whichever project it is of.
+    pub fn on_this_machine(state: &Path, principal: &Principal) -> Vec<Self> {
+        let projects = fs::read_dir(state.join("runs"));
+        let projects = projects.into_iter().flatten().filter_map(Result::ok);
+        projects
+            .flat_map(|project| Self::all(&project.path(), principal))
+            .collect()
+    }
+
+    /// The journals of all runs on the machine of this one, which is among them.
+    pub fn beside(&self) -> Vec<Self> {
+        // It is in the runs of its project, and those are in the runs of the state directory.
+        let state = self.dir.ancestors().nth(3);
+        state.map_or_else(Vec::new, |state| {
+            Self::on_this_machine(state, &self.principal)
+        })
+    }
+
     /// The run it is of.
     pub fn key(&self) -> &RunKey {
         &self.key

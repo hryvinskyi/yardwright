@@ -111,6 +111,7 @@ fn asked_for(way: PullWay) -> Record {
 
 #[test]
 fn a_run_that_went_on_in_a_pull_request_leaves_its_branch_and_asks_after_that_pull_request() {
+    let at = CommitSha::parse(&"b".repeat(40)).unwrap();
     let own = record(vec![Step::Stopped], true);
     let mut in_it = begun_in_a_pull();
     in_it.beginning = Some(asked_for_in_a_pull());
@@ -122,7 +123,7 @@ fn a_run_that_went_on_in_a_pull_request_leaves_its_branch_and_asks_after_that_pu
         (in_it, false, true),
     ] {
         let began = &run.beginning;
-        assert_eq!(own_branch(&run, None).is_some(), is_its_own, "{began:?}");
+        assert_eq!(own_branch(&run, &at).is_some(), is_its_own, "{began:?}");
         let pulls: Vec<_> = pulls_of(&run).iter().map(ToString::to_string).collect();
         let asked: &[&str] = if asks { &["acme/widgets#7"] } else { &[] };
         assert_eq!(pulls, asked, "{began:?}");
@@ -134,11 +135,10 @@ fn a_branch_whose_deletion_was_written_down_is_the_runs_only_where_it_was_about_
     let [then, since] = ["b", "c"].map(|digit| CommitSha::parse(&digit.repeat(40)).unwrap());
     let begun = || Some(BranchDeletion::Begun { at: then.clone() });
     for (deletion, at, is_its_own) in [
-        (None, Some(&since), true),
-        (begun(), Some(&then), true),
-        (begun(), Some(&since), false),
-        (begun(), None, true),
-        (Some(BranchDeletion::Done), Some(&then), false),
+        (None, &since, true),
+        (begun(), &then, true),
+        (begun(), &since, false),
+        (Some(BranchDeletion::Done), &then, false),
     ] {
         let mut run = record(vec![Step::Stopped], true);
         run.branch_deletion = deletion;

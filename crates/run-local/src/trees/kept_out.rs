@@ -25,7 +25,7 @@ impl Trees {
     /// into them.
     #[must_use]
     pub fn with_copied(mut self, paths: CopiedPaths) -> Self {
-        self.copied = paths;
+        self.copied = paths.iter().cloned().collect();
         self
     }
 
@@ -189,7 +189,7 @@ impl Trees {
             ":(literal)"
         };
         let mut places = vec![format!(":(glob)**/{UNFINISHED}")];
-        for path in self.copied.iter() {
+        for path in &self.copied {
             places.push(format!("{as_it_is}{path}"));
             if let Some(spelled) = spelled_in(tree, path) {
                 places.push(format!(":(literal){spelled}"));

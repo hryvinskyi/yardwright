@@ -19,11 +19,12 @@ use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
 use yw_domain::run::RunReason;
 use yw_domain::run::deletion::WorkDeletion;
-use yw_run::{Forge as _, PrState, RunKey, State, Workplace};
+use yw_run::{Forge as _, PrState, RunKey, State};
 use yw_run_local::{Closed, GhForge, LetGo, OnlyHere, TreeError, Trees, branch_at};
 
 use super::super::journal::record::{BranchDeletion, Record};
 use super::super::journal::{Deletion, Journal};
+use super::branch_names::BranchNames;
 use super::cleaning::clean_up_alone;
 use super::destination::GH;
 use super::found::Found;
@@ -216,25 +217,18 @@ fn how_it_ends(record: &Record) -> String {
     }
 }
 
-/// Where the run itself works, or was about to.
-fn place(record: &Record) -> Option<&Workplace> {
-    let place = record.progress.run.workplace();
-    place.or(record.preparing_tree.as_ref())
-}
-
-/// The branch that the run made for itself, which stands `at` this commit now or is not there; none once that
-/// one is gone and another run has its name, and none for a run that went on in a pull request, whose branch
-/// it is.
-fn own_branch(record: &Record, at: Option<&CommitSha>) -> Option<BranchName> {
+/// The branch that the run made for itself, where one stands `at` this commit by its name; none once yw
+/// deleted that one, and none for a run that went on in a pull request, whose branch it is.
+fn own_branch(record: &Record, at: &CommitSha) -> Option<BranchName> {
     let is_its_own = record.begins_in().is_none() && record.has_its_branch(at);
-    let place = place(record).filter(|_| is_its_own);
+    let place = record.place().filter(|_| is_its_own);
     place.map(|place| place.branch.clone())
 }
 
 /// Where the tree is that the run has for itself alone; none for a run in a worktree of the pool, which it
 /// gave back.
 fn own_path(record: &Record) -> Option<PathBuf> {
-    let place = place(record).filter(|_| !pooled(record));
+    let place = record.place().filter(|_| !pooled(record));
     place.map(|place| place.tree.clone())
 }
 
@@ -333,7 +327,7 @@ async fn deleted(
 
 /// Writes down that nothing is left here of the work of the run in `record`.
 fn all_is_gone(journal: &Journal, mut record: Record) -> Result<(), Failure> {
-    let made_a_branch = place(&record).is_some() && record.begins_in().is_none();
+    let made_a_branch = record.place().is_some() && record.begins_in().is_none();
     let is_unwritten = made_a_branch && record.branch_deletion != Some(BranchDeletion::Done);
     if is_unwritten {
         record.branch_deletion = Some(BranchDeletion::Done);
@@ -390,14 +384,16 @@ impl<'a> Work<'a> {
             // It left its place when an earlier deletion was cut off.
             trees.put_back(own).map_err(|error| kept(own, &error))?;
         }
-        let place = place(record);
+        let place = record.place();
         let stands = place.map(|place| branch_at(&record.checkout, &place.branch));
         let stands = stands
             .transpose()
             .map_err(|error| unread(&error))?
             .flatten();
-        let branch = own_branch(record, stands.as_ref());
-        let stands = stands.filter(|at| record.has_its_branch(Some(at)));
+        let is_passed_on = || BranchNames::of(&run.journal.beside()).went_on_from(record);
+        let stands = stands.filter(|at| record.has_its_branch(at) && !is_passed_on());
+        // One that is not there is not looked for again: a run that begins meanwhile can get its name.
+        let branch = stands.as_ref().and_then(|at| own_branch(record, at));
         Ok(Self {
             run,
             trees,

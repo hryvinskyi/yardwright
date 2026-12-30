@@ -20,6 +20,7 @@ use super::super::journal::record::Record;
 use super::super::journal::{Journal, Opened, OpenedHold, OpenedStage, Removal};
 use super::super::order::{Refusal, places};
 use super::super::settings::run_file;
+use super::branch_names::BranchNames;
 use super::cleaning::run_commands_after;
 use super::found::Found;
 use super::layout::runs_root;
@@ -82,9 +83,7 @@ pub(in crate::commands::run) fn own_tree(record: &Record) -> Option<PathBuf> {
     let path = if pooled(record) {
         record.lease.as_ref().map(|lease| lease.path.clone())
     } else {
-        let run = &record.progress.run;
-        let place = run.workplace().or(record.preparing_tree.as_ref());
-        place.map(|place| place.tree.clone())
+        record.place().map(|place| place.tree.clone())
     };
     path.filter(|path| path.is_dir())
 }
@@ -96,7 +95,7 @@ fn opened_of(journal: &Journal, record: &Record) -> OpenedTree {
         if own_tree(record).is_some() {
             return OpenedTree::None { why: None };
         }
-        match commit_of(record) {
+        match commit_of(journal, record) {
             Ok(_) => OpenedTree::Closed {
                 why: half_removed.or(why).and_then(RunReason::of),
             },
@@ -206,11 +205,11 @@ fn in_hand(journal: &Journal) -> Option<Opened> {
     (opened.stage == OpenedStage::Failed || opened.path.is_dir()).then_some(opened)
 }
 
-/// The commit a tree is opened at: the one the run's branch stands at.
+/// The commit a tree is opened at: the one that the branch of the run in `journal` stands at.
 ///
 /// # Errors
 /// The refusal that says why there is none to open.
-fn commit_of(record: &Record) -> Result<CommitSha, Failure> {
+fn commit_of(journal: &Journal, record: &Record) -> Result<CommitSha, Failure> {
     let run = &record.progress.run;
     let key = run.key();
     let place = run.workplace().ok_or_else(|| {
@@ -220,7 +219,8 @@ fn commit_of(record: &Record) -> Result<CommitSha, Failure> {
         )
     })?;
     let at = branch_at(&record.checkout, &place.branch).ok().flatten();
-    let at = at.filter(|at| record.has_its_branch(Some(at)));
+    let is_passed_on = || BranchNames::of(&journal.beside()).went_on_from(record);
+    let at = at.filter(|at| record.has_its_branch(at) && !is_passed_on());
     if is_over(record) {
         let branch = &place.branch;
         let work = if at.is_some() {
@@ -666,7 +666,7 @@ pub(super) fn hold(run: &Found, in_turn: bool) -> Result<OpenedHold, Failure> {
 fn make(run: &Found, ctx: &Context) -> Result<Opened, Failure> {
     let opened = Opened {
         path: opened_path(&run.record),
-        at: commit_of(&run.record)?,
+        at: commit_of(&run.journal, &run.record)?,
         stage: OpenedStage::Making,
         why: None,
         removal: None,

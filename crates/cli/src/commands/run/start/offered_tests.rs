@@ -14,6 +14,7 @@ use yw_run_local::RunFile;
 
 use super::super::super::super::journal::record::{Beginning, CiOutcome, Destination, Record};
 use super::super::super::super::sample::{asked_for_in_a_pull, published, record};
+use super::super::fork_code::tests::that_left;
 use super::super::from_pull::tests::named;
 use super::*;
 
@@ -139,6 +140,14 @@ impl Machine {
         self.has_of(&self.checkout, number, record);
     }
 
+    /// The same with this `branch` for the run, which holds what `alice/1-work` holds.
+    fn has_on(&self, branch: &str, number: u32, record: Record) {
+        git(&self.checkout, &["branch", branch, "alice/1-work"]);
+        let written = serde_json::to_string(&record).unwrap();
+        let written = written.replace("alice/1-work", branch);
+        self.has(number, serde_json::from_str(&written).unwrap());
+    }
+
     /// The same of a run that worked in this `checkout`.
     fn has_of(&self, checkout: &Path, number: u32, record: Record) {
         let record = Record {
@@ -168,15 +177,17 @@ impl Machine {
         forge: &Forge,
         open: Option<&OpenPullRequests>,
     ) -> (Vec<(u64, String, Option<u64>)>, bool) {
-        let place = Place {
-            checkout: &self.checkout,
-            settings: &self.settings,
-            repository: REPOSITORY,
-        };
         let journals = Journal::all(
             &self.dir.path().join("runs"),
             &Principal::from_env(&|_| None),
         );
+        let names = BranchNames::of(&journals);
+        let place = Place {
+            checkout: &self.checkout,
+            settings: &self.settings,
+            repository: REPOSITORY,
+            names: &names,
+        };
         let (runs, are_all) = offered_runs(
             journals,
             &place,
@@ -348,17 +359,39 @@ fn a_run_with_a_pull_request_is_offered_while_that_is_open_as_far_as_the_forge_t
 #[test]
 fn the_fifty_runs_that_were_started_last_are_offered_with_a_word_that_there_are_more() {
     let machine = Machine::new();
-    for number in 1..=50 {
-        machine.has(number, stopped());
-    }
+    let has = |number| machine.has_on(&format!("alice/{number}-more"), number, stopped());
+    (1..=50).for_each(has);
     let offers = || {
         let (runs, are_all) = machine.offers(&forge(Err(())), None);
         let numbers: Vec<u64> = runs.into_iter().map(|(number, ..)| number).collect();
         (numbers, are_all)
     };
     assert_eq!(offers(), ((1..=50).rev().collect(), true));
-    machine.has(51, stopped());
+    has(51);
     assert_eq!(offers(), ((2..=51).rev().collect(), false));
+}
+
+/// The branch of the first one was gone before the second got its name.
+#[test]
+fn of_two_runs_with_one_name_for_their_branches_only_the_later_one_is_offered() {
+    let machine = Machine::new();
+    machine.has(1, stopped());
+    machine.has(2, stopped());
+    let later = (2, "alice/1-work".to_owned(), None);
+    assert_eq!(machine.offers(&forge(Err(())), None), (vec![later], true));
+}
+
+#[test]
+fn a_branch_with_the_code_of_a_fork_is_not_offered_for_a_base() {
+    let fork_runs = that_left("alice/1-work", None, "r-00000000000a");
+    let names = ["main", "alice/1-work", "release/2"].map(|name| name.parse().unwrap());
+    let bases = Bases {
+        names: names.to_vec(),
+        are_all: true,
+    };
+    let (offered, are_all) = offered_branches(Some(bases), REPOSITORY, &fork_runs);
+    let offered: Vec<_> = offered.iter().map(BranchName::as_str).collect();
+    assert_eq!((offered, are_all), (vec!["main", "release/2"], true));
 }
 
 #[test]

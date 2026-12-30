@@ -854,6 +854,48 @@ fn a_tree_that_a_run_which_copies_nothing_gets_holds_nothing_that_came_since_the
     assert!(tree.join("api/local.toml").exists());
 }
 
+/// What the note names as there before covers them: the folder that they were put into, or the file whose
+/// place one took.
+#[test]
+fn the_copies_of_a_killed_run_go_from_a_tree_that_held_their_folder_or_their_file_before() {
+    for (ignored, before) in [
+        ("config/\n", "config/mine.toml"),
+        ("local.toml\n", "config/local.toml"),
+    ] {
+        let (bench, _trees, place) = ignoring_bench();
+        let tree = &place.tree;
+        fs::write(bench.checkout.join(".git/info/exclude"), ignored).unwrap();
+        write(tree, before, "mine\n");
+        copy_into(&bench, tree);
+        // The note is taken once, and another copying adds to it.
+        copy_into(&bench, tree);
+
+        bench.trees.clear_since_copying(tree).unwrap();
+        assert!(!tree.join("config/local.toml").exists(), "{before}");
+        assert_eq!(
+            tree.join("config/mine.toml").exists(),
+            before == "config/mine.toml"
+        );
+    }
+}
+
+#[test]
+fn a_run_that_copies_other_files_leaves_none_of_those_that_a_killed_one_left_in_its_tree() {
+    let (bench, _trees, place) = ignoring_bench();
+    let tree = &place.tree;
+    fs::write(bench.checkout.join(".git/info/exclude"), "config/\n").unwrap();
+    write(tree, "config/mine.toml", "mine\n");
+    copy_into(&bench, tree);
+
+    write(&bench.checkout, "config/other.toml", "key = 3\n");
+    let others = ["config/other.toml"];
+    copy(&bench, tree, &others, Unfit::StopsAll).unwrap();
+    let next = bench.trees.clone().with_copied(paths(&others));
+    next.clear_copied(tree).unwrap();
+    let left = ["local", "other", "mine"].map(|name| tree.join(format!("config/{name}.toml")));
+    assert_eq!(left.map(|file| file.exists()), [false, false, true]);
+}
+
 /// Neither guess is right then: one leaves a private file there, and the other takes one away that is not
 /// the run's.
 #[test]

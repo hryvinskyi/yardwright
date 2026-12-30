@@ -79,6 +79,14 @@ impl Trees {
         self.obstacles_beside(&place.tree, to, &BTreeSet::new())
     }
 
+    /// What keeps every commit from being made in the tree of `place`: the lock of another git.
+    ///
+    /// # Errors
+    /// [`TreeError`] when git does not say where it would be, or it cannot be looked for.
+    pub fn lock_in(&self, place: &Workplace) -> Result<Option<Obstacle>, TreeError> {
+        locked(&place.tree)
+    }
+
     /// What keeps the files of `to` from coming into `tree`, but for the files at the `known` paths, each
     /// name composed: a commit holds them.
     pub(super) fn obstacles_beside(

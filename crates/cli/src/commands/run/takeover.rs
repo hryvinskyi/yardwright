@@ -158,6 +158,7 @@ pub(super) const fn outlasts_work(why: WhyPutOff) -> bool {
         | WhyPutOff::TooManySessions
         | WhyPutOff::FileInTheWay
         | WhyPutOff::SubmoduleMoved
+        | WhyPutOff::TreeLocked
         | WhyPutOff::CommitGone
         | WhyPutOff::OthersCameIn
         | WhyPutOff::Other => true,
@@ -178,6 +179,7 @@ fn still_waiting(key: &RunKey, why: WhyPutOff) -> String {
         | WhyPutOff::NotReady
         | WhyPutOff::TooManySessions
         | WhyPutOff::BranchesApart
+        | WhyPutOff::TreeLocked
         | WhyPutOff::Other => String::new(),
     };
     format!(
@@ -201,6 +203,9 @@ pub(super) fn left_waiting(key: &RunKey, put_off: &PutOff) -> String {
         }
         WhyPutOff::SubmoduleMoved => {
             "a submodule was at another commit then or holds changes of its own, and git does not take its files back"
+        }
+        WhyPutOff::TreeLocked => {
+            "a git works in its worktree, or one that was killed there left its index.lock, and what is in the worktree cannot be saved before it goes back"
         }
         WhyPutOff::CommitGone => "the commit that held the files you want back is gone",
         WhyPutOff::OthersCameIn => {

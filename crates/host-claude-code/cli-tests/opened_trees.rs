@@ -831,7 +831,14 @@ fn the_own_tree_of_a_run_that_was_stopped_goes_once_its_work_may_be_lost() {
 
 /// The first run gave the name of its branch back, and the next one of the item has it.
 #[test]
-fn deleting_the_work_of_a_run_again_leaves_the_branch_of_a_later_run_of_the_same_item() {
+fn deleting_the_work_of_a_run_leaves_the_branch_of_a_later_run_of_the_same_item() {
+    for by_hand in [false, true] {
+        the_branch_of_a_later_run_stays(by_hand);
+    }
+}
+
+/// The branch of the first run went with its work, or its person deleted it `by_hand` and yw heard nothing.
+fn the_branch_of_a_later_run_stays(by_hand: bool) {
     let lab = lab(true);
     let _ends = Ends(&lab);
     let (item, _) = new_item(&lab, 254);
@@ -846,12 +853,18 @@ fn deleting_the_work_of_a_run_again_leaves_the_branch_of_a_later_run_of_the_same
         (key, tip)
     };
     let (first, tip) = stopped();
-    let said = deleted(&lab, &first, &["--with-commits", &tip]);
-    is_all_gone(&lab, &first);
+    if by_hand {
+        git(&lab.api, &["branch", "-D", &branch]);
+    } else {
+        deleted(&lab, &first, &["--with-commits", &tip]);
+        is_all_gone(&lab, &first);
+    }
 
     let (later, tip) = stopped();
     let before = left_here(&lab, &later);
-    assert_eq!(deleted(&lab, &first, &[]), said);
+    let elsewhere = text(&lab.yw(&["run", &item, "--from", &first]).stderr);
+    assert!(elsewhere.contains("No run was started"), "{elsewhere}");
+    deleted(&lab, &first, &[]);
     assert_eq!(left_here(&lab, &later), before);
     assert_eq!(git(&lab.api, &["rev-parse", &branch]).trim(), tip);
     let looked = text(&lab.yw(&["run", "tree", &first]).stderr);

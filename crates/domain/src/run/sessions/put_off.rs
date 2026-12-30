@@ -30,6 +30,9 @@ pub enum WhyPutOff {
     FileInTheWay,
     /// The files are to go back, and a submodule was at another commit there: git does not move its files.
     SubmoduleMoved,
+    /// The run is to go back, and a git that is at work in its tree, or one that was killed there, holds the
+    /// index: nothing in the tree can be saved by a commit.
+    TreeLocked,
     /// The files are to go back, and the commit that held them is no longer there.
     CommitGone,
     /// The files are to go back, and work of others came into the branch since, which would be undone.

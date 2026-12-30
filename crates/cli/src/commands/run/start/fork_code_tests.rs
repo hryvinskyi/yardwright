@@ -4,11 +4,17 @@ use yw_run::StartCommit;
 
 use super::super::super::super::journal::record::{CiOutcome, RunThen};
 use super::super::super::super::sample::{asked_for_in_a_pull, begun_in_a_pull, published};
+use super::super::from_pull::tests::named;
 use super::*;
 
-/// What is known where the run `run` published such code in `pull`.
-pub(in super::super) fn that_published(pull: &str, run: &str) -> ForkRuns {
-    ForkRuns(vec![(pull.parse().unwrap(), run.parse().unwrap())])
+/// What is known where the run `run` left such code on this `branch`, and published it in `pull`.
+pub(in super::super) fn that_left(branch: &str, pull: Option<&str>, run: &str) -> ForkRuns {
+    ForkRuns(vec![ForkRun {
+        run: run.parse().unwrap(),
+        from: None,
+        pull: pull.map(|pull| pull.parse().unwrap()),
+        branch: Some(("acme/widgets".to_owned(), branch.parse().unwrap())),
+    }])
 }
 
 fn from_a_pull(change: impl FnOnce(&mut PullThen)) -> Beginning {
@@ -79,9 +85,10 @@ fn a_pull_request_has_fork_code_when_a_run_that_worked_with_it_published_there_a
         ),
     ];
     let published_by = |known: &[Record], number: u32| {
-        let pull = format!("acme/widgets#{number}").parse().unwrap();
-        let runs = ForkRuns::among(known.iter().cloned());
-        runs.that_published(&pull).cloned()
+        let mut pull = named("alice", false).pull_request;
+        pull.reference = format!("acme/widgets#{number}").parse().unwrap();
+        let known: Vec<_> = known.iter().map(|run| (run.clone(), None)).collect();
+        ForkRuns::among(&known).behind(&pull).cloned()
     };
     for number in [9, 10, 11] {
         assert_eq!(published_by(&known, number), None, "{number}");
@@ -95,6 +102,77 @@ fn a_pull_request_has_fork_code_when_a_run_that_worked_with_it_published_there_a
         known.push(of(&shown, &next, number + 1, Some(begins)));
     }
     assert_eq!(published_by(&known, 10).unwrap().as_str(), "r-000000000009");
+}
+
+/// The run `run` with this `beginning`, which works for `acme/widgets` on the branch `alice/1-work`.
+fn of_widgets(run: &str, beginning: Option<Beginning>) -> Record {
+    let mut record = of(&published(CiOutcome::Accepted, false), run, 8, beginning);
+    record.destination = Some(Destination::new("acme/widgets", "main"));
+    record
+}
+
+/// A run gets only a free name, so the branch with such code was gone before the later one had it.
+#[test]
+fn a_branch_has_fork_code_when_a_run_left_it_there_until_a_later_run_has_the_name() {
+    let minute = |minute: i64| {
+        let began = OffsetDateTime::UNIX_EPOCH + time::Duration::minutes(minute);
+        Some(began)
+    };
+    let with_it = || from_a_pull(|then| then.from_fork = true);
+    let mut showed_nothing = begun_in_a_pull();
+    showed_nothing.beginning = Some(with_it());
+    showed_nothing.destination = Some(Destination::new("acme/widgets", "main"));
+    let run = "r-00000000000a";
+    let left = || (of_widgets(run, Some(with_it())), minute(5));
+    let ordinary = |began| (of_widgets("r-00000000000b", None), began);
+    for (case, runs, is_known) in [
+        ("alone", vec![left()], true),
+        ("a later run", vec![left(), ordinary(minute(6))], false),
+        ("an earlier run", vec![ordinary(minute(4)), left()], true),
+        ("nobody knows when", vec![left(), ordinary(None)], true),
+        (
+            "it left nothing there",
+            vec![(showed_nothing, minute(5))],
+            false,
+        ),
+    ] {
+        let runs = ForkRuns::among(&runs);
+        let by = runs.on("Acme/Widgets", "alice/1-work").map(RunKey::as_str);
+        assert_eq!(by, is_known.then_some(run), "{case}");
+        assert_eq!(runs.on("acme/gadgets", "alice/1-work"), None, "{case}");
+        assert_eq!(runs.on("acme/widgets", "main"), None, "{case}");
+    }
+}
+
+/// Its tree holds private files, and nobody was asked about the code. One that began from that work was, and so
+/// was one that began from what came of it.
+#[test]
+fn only_a_run_that_began_from_work_with_fork_code_may_have_its_pull_request_go_where_that_is() {
+    let of_a_fork = from_a_pull(|then| then.from_fork = true);
+    let from = |run: &str| {
+        let Beginning::Run(then) = from_a_run(true) else {
+            panic!("it begins from a run");
+        };
+        let run = run.parse().unwrap();
+        Beginning::Run(RunThen { run, ..then })
+    };
+    let first = of_widgets("r-00000000000a", Some(of_a_fork.clone()));
+    let next = of_widgets("r-00000000000b", Some(from("r-00000000000a")));
+    let runs = ForkRuns::among(&[(first, None), (next, None)]);
+    let goes = |to: &str, beginning| {
+        let run = of_widgets("r-00000000000c", beginning);
+        may_go_onto(&to.parse().unwrap(), &run, &runs)
+    };
+    for beginning in [None, Some(of_a_fork), Some(from("r-00000000000d"))] {
+        let refused = goes("alice/1-work", beginning.clone()).unwrap_err();
+        assert_eq!(refused.code, OF_A_FORK, "{beginning:?}");
+        let command = "yw run <ITEM> --from r-00000000000a --run-fork-code";
+        assert!(refused.message.contains(command), "{}", refused.message);
+        goes("release/2", beginning).unwrap();
+    }
+    for beginning in [from("r-00000000000a"), from("r-00000000000b")] {
+        goes("alice/1-work", Some(beginning)).unwrap();
+    }
 }
 
 /// The command does what was asked for before, with the consent beside it.

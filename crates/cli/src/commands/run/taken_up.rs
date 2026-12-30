@@ -33,6 +33,7 @@ use super::questions::{lift_question, said_beside};
 use super::rescue::rescue_work;
 use super::resume::Aim;
 use super::saved::checkpoint;
+use super::start::{ForkRuns, may_go_onto};
 use super::stepping::settle;
 use super::taken_words::{Judge, can_be_next, is_beside, judged};
 use super::told_apart::goes_elsewhere;
@@ -153,6 +154,7 @@ async fn work_on(
     let settings = &team.settings;
     let to = match aim {
         Aim::Retarget { base } => {
+            may_go_onto(base, record, &ForkRuns::of(&journal.beside()))?;
             let trees = with.looking(record, &pull);
             Some(Chosen::of(base, &key, &settings.base, &pull, &trees)?)
         }

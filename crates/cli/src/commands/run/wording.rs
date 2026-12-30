@@ -118,7 +118,7 @@ pub(super) fn a_run_from_its_work(record: &Record) -> String {
 }
 
 /// How the work of the run in `record` goes on, whose pull request is open and which may start no agent any
-/// more. Its own item is in review there, and no run begins from a branch that is in a fork.
+/// more. Its own item is in review there.
 pub(super) fn without_its_agent(record: &Record) -> String {
     let run = &record.progress.run;
     let key = run.key();
@@ -127,9 +127,6 @@ pub(super) fn without_its_agent(record: &Record) -> String {
         || "the branch of its pull request".to_owned(),
         |branch| format!("its branch {branch}"),
     );
-    if record.begins_in().is_some_and(|then| then.from_fork) {
-        return format!("Go on by hand on {its_branch}.");
-    }
     let code = with_its_code(record);
     format!(
         "Go on by hand on {its_branch}, or have a run of another item begin from its pull request by yw run <ITEM> --from {key}{code}."

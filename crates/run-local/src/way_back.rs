@@ -11,7 +11,7 @@ use yw_run::{
     BackRequest, FilesOf, GoingBack, PutBack, Run, Spent, Step, Workplace, commit_message,
 };
 
-use crate::trees::{IN_THE_WAY, Obstacle, TreeError, Trees};
+use crate::trees::{Obstacle, TreeError, Trees, without_names};
 
 /// Why a run does not go back as its person asks. The words that ask for it wait on.
 #[derive(Debug, Error)]
@@ -28,7 +28,7 @@ pub enum NoWayBack {
     /// The commit with the files is not in the repository.
     #[error("the commit {0} that held the files is no longer there")]
     CommitGone(CommitSha),
-    /// Something stands where the files would come.
+    /// Something stands where the files would come, or keeps git from the tree.
     #[error("{}", .0.iter().map(ToString::to_string).collect::<Vec<_>>().join("; "))]
     InTheWay(Vec<Obstacle>),
     /// Git does not say whether the way is free.
@@ -43,7 +43,7 @@ impl NoWayBack {
             Self::NotNow | Self::TooManySessions | Self::OthersCameIn | Self::CommitGone(_) => {
                 self.to_string().into()
             }
-            Self::InTheWay(_) => IN_THE_WAY.into(),
+            Self::InTheWay(obstacles) => without_names(obstacles).into(),
             Self::Unknown(error) => error.diagnostic(),
         }
     }
@@ -56,10 +56,9 @@ impl NoWayBack {
             Self::OthersCameIn => Some(WhyPutOff::OthersCameIn),
             Self::CommitGone(_) => Some(WhyPutOff::CommitGone),
             Self::InTheWay(obstacles) => obstacles.first().map(|obstacle| match obstacle {
-                Obstacle::NotInGit(_) | Obstacle::Copied(_) | Obstacle::Locked(_) => {
-                    WhyPutOff::FileInTheWay
-                }
+                Obstacle::NotInGit(_) | Obstacle::Copied(_) => WhyPutOff::FileInTheWay,
                 Obstacle::Submodules(_) => WhyPutOff::SubmoduleMoved,
+                Obstacle::Locked(_) => WhyPutOff::TreeLocked,
             }),
         }
     }
@@ -125,14 +124,17 @@ pub fn way_back_at(
     if begins_a_session && sessions.is_some_and(RunSessions::are_full) {
         return Err(NoWayBack::TooManySessions);
     }
+    let mut obstacles = Vec::new();
     if let Some(to) = &to {
         if !trees.has(place, to)? {
             return Err(NoWayBack::CommitGone(to.clone()));
         }
-        let obstacles = trees.obstacles_to(place, to)?;
-        if !obstacles.is_empty() {
-            return Err(NoWayBack::InTheWay(obstacles));
-        }
+        obstacles = trees.obstacles_to(place, to)?;
+    }
+    // What is in the tree is saved by a commit first, also where no file comes back.
+    obstacles.extend(trees.lock_in(place)?);
+    if !obstacles.is_empty() {
+        return Err(NoWayBack::InTheWay(obstacles));
     }
     Ok(to)
 }

@@ -32,8 +32,8 @@ pub struct PullThen {
     /// Whether it is from a fork, where its branch is then.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub from_fork: bool,
-    /// The run of this machine that published it and worked with the code of a fork; none where no journal
-    /// tells of one.
+    /// The run of this machine whose work is in it or in the branch it goes into, and which worked with the
+    /// code of a fork; none where no journal tells of one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fork_run: Option<RunKey>,
     /// Its title.
@@ -118,6 +118,20 @@ impl Beginning {
                 PullWay::Beside => None,
             },
             Self::Run(_) => None,
+        }
+    }
+
+    /// The run of this machine that worked with the code of a fork and whose work is there.
+    pub const fn fork_run(&self) -> Option<&RunKey> {
+        match self {
+            Self::Pull(then) => then.fork_run.as_ref(),
+            Self::Run(then) => {
+                if then.fork_code {
+                    Some(&then.run)
+                } else {
+                    None
+                }
+            }
         }
     }
 

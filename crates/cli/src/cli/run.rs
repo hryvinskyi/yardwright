@@ -74,7 +74,7 @@ pub struct RunArgs {
     #[arg(long, requires = "pull")]
     pub push_to_their_branch: bool,
     /// Agree that the code of a fork runs on this machine: when the pull request of `--pull` is from one, and
-    /// when the run of `--from`, or the one that published that pull request, worked with such code.
+    /// when the run of `--from`, or a run whose work is in that pull request, worked with such code.
     /// The commands that prepare and check the work, and the agents, then work with the code of somebody
     /// outside the repository, with your rights: it can do everything you can do here. It can read, change and
     /// delete your files, your home directory included, use the programs you are signed in to, and send what

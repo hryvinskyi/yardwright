@@ -1,5 +1,5 @@
-//! What stood in a tree before anything was copied there, noted, so that it is told apart from the copies
-//! that somebody makes afterwards.
+//! What stood in a tree before anything was copied there, and where files were copied to since, noted, so
+//! that whoever clears the tree tells the two apart, also when the run that copied them was killed.
 
 use std::borrow::Cow;
 use std::collections::BTreeSet;
@@ -14,6 +14,8 @@ use std::str;
 
 use nix::libc::{O_NOFOLLOW, O_NONBLOCK};
 use unicode_normalization::UnicodeNormalization as _;
+
+use yw_domain::run::copied::{CopiedPath, CopiedPaths};
 
 use super::TreeError;
 use super::cleared::{not_cleared, standing_at};
@@ -40,15 +42,24 @@ pub(super) const EVERY_FILE_GIT_DOES_NOT_TRACK: [&str; 7] = [
     "--ignore-submodules=all",
 ];
 
-/// What git did not track in a tree, by the paths it named, each ended by a zero byte in the file. One that
-/// ends with '/' stands for all that is in the folder.
+/// What an entry of the note begins with that names something found in the tree.
+const FOUND: &str = "found ";
+
+/// What an entry of the note begins with that names a path of `run.copy`.
+const COPIED: &str = "copied ";
+
+/// What git did not track in a tree before the first file was copied into it, by the paths it named, and the
+/// paths of `run.copy` that files were copied by since. A path found that ends with '/' stands for all that
+/// is in the folder. In the file each entry says which of the two it is and is ended by a zero byte. One that
+/// says neither counts for nothing.
 ///
 /// The directory of the note outlives a run, and an agent can leave anything there. Only a regular file is
 /// a note. One that an agent wrote there cannot be told from this one, and a tree whose note it took away
 /// cannot be told from one that never had any.
 pub(super) struct Note {
     at: PathBuf,
-    entries: BTreeSet<Vec<u8>>,
+    found: BTreeSet<Vec<u8>>,
+    copied: BTreeSet<CopiedPath>,
 }
 
 impl Note {
@@ -57,61 +68,112 @@ impl Note {
     /// git ignores then counts as new since the copying, so that a copy is rather cleared than left.
     pub(super) fn of(tree: &Path) -> Result<Option<Self>, TreeError> {
         let at = gits_own_of(tree)?.join(NOTE);
-        let noted = match read_note(&at) {
-            Ok(noted) => noted.unwrap_or_default(),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(not_cleared(&at, &error)),
-        };
-        let entries = noted.split(|byte| *byte == 0);
-        let entries = entries.filter(|entry| !entry.is_empty());
-        let entries = entries.map(|entry| in_one_form(entry).into_owned());
-        let entries = entries.collect();
-        Ok(Some(Self { at, entries }))
+        match read_note(&at) {
+            Ok(noted) => Ok(Some(Self::read(at, &noted.unwrap_or_default()))),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(not_cleared(&at, &error)),
+        }
     }
 
-    /// Notes what stands in `tree` now. A note that is there already stays as it is: what was copied since
-    /// may have been copied on by an agent. Where something else stands at its name, nobody can say what
-    /// was copied on before: a folder stays there, and the note that takes the place of all else names
-    /// nothing.
-    pub(super) fn take(tree: &Path, git: &Asking<'_>) -> Result<(), CopyError> {
+    /// The note `at` this place, which holds what was `noted`.
+    fn read(at: PathBuf, noted: &[u8]) -> Self {
+        let entries = || noted.split(|byte| *byte == 0);
+        let found = entries().filter_map(|entry| entry.strip_prefix(FOUND.as_bytes()));
+        let copied = entries().filter_map(|entry| entry.strip_prefix(COPIED.as_bytes()));
+        let copied = copied.filter_map(|path| str::from_utf8(path).ok());
+        Self {
+            found: found.map(|path| in_one_form(path).into_owned()).collect(),
+            copied: copied
+                .filter_map(|path| CopiedPath::parse(path).ok())
+                .collect(),
+            at,
+        }
+    }
+
+    /// Notes what stands in `tree` now, and that files are copied there by `paths` next. Of a note that is
+    /// there already, what it found stays as it is: what was copied since may have been copied on by an
+    /// agent. Where something else stands at its name, nobody can say what was copied on before: a folder
+    /// stays there, and the note that takes the place of all else found nothing.
+    pub(super) fn take(
+        tree: &Path,
+        git: &Asking<'_>,
+        paths: &CopiedPaths,
+    ) -> Result<(), CopyError> {
         let gits_own = gits_own_of(tree).map_err(unnoted)?;
-        let note = gits_own.join(NOTE);
-        let entries = match standing_at(&note).map_err(CopyError::Unnoted)? {
+        let at = gits_own.join(NOTE);
+        let standing = standing_at(&at).map_err(CopyError::Unnoted)?;
+        let mut note = match &standing {
             // A folder reads as a note that names nothing, and no file takes its place in one step: with
             // nothing there in between, the tree would pass for one that nothing was copied into.
-            Some(standing) if standing.is_file() || standing.is_dir() => return Ok(()),
-            Some(_) => Vec::new(),
+            Some(standing) if standing.is_dir() => return Ok(()),
+            Some(_) => {
+                let noted = read_note(&at).map_err(CopyError::Unnoted)?;
+                Self::read(at, &noted.unwrap_or_default())
+            }
             None => {
                 let mut look = git_command(tree);
                 look.args(EVERY_FILE_GIT_DOES_NOT_TRACK);
                 let unanswered = || CopyError::Unnoted(io::Error::other("git gave no answer"));
                 let said = git.asked(look, None)?.ok_or_else(unanswered)?;
                 let said = answered("status", said).map_err(unnoted)?;
-                not_tracked(&said.split(|byte| *byte == 0).collect::<Vec<_>>())
+                let found = not_tracked(&said.split(|byte| *byte == 0).collect::<Vec<_>>());
+                Self {
+                    at,
+                    found: found.into_iter().collect(),
+                    copied: BTreeSet::new(),
+                }
             }
         };
-        write_whole(&gits_own.join(UNFINISHED), &note, &entries).map_err(CopyError::Unnoted)
+        let is_noted = standing.is_some_and(|standing| standing.is_file());
+        if is_noted && paths.iter().all(|path| note.copied.contains(path)) {
+            return Ok(());
+        }
+        note.copied.extend(paths.iter().cloned());
+        let unfinished = gits_own.join(UNFINISHED);
+        note.write_whole(&unfinished).map_err(CopyError::Unnoted)
     }
 
-    /// Whether `path`, which ends with '/' when a folder is there, or a folder it is in was noted.
+    /// The paths that files were copied by into the tree since it was last cleared.
+    pub(super) const fn copied(&self) -> &BTreeSet<CopiedPath> {
+        &self.copied
+    }
+
+    /// Whether `path`, which ends with '/' when a folder is there, or a folder it is in was found.
     pub(super) fn has(&self, path: &[u8]) -> bool {
         let path = &*in_one_form(path);
         let is_folder = |end: &usize| path[..*end].ends_with(b"/");
         let mut folders = (1..path.len()).filter(is_folder);
-        self.entries.contains(path) || folders.any(|end| self.entries.contains(&path[..end]))
+        self.found.contains(path) || folders.any(|end| self.found.contains(&path[..end]))
     }
 
-    /// Whether anything in `folder`, a path that ends with '/', was noted.
+    /// Whether anything in `folder`, a path that ends with '/', was found.
     pub(super) fn reaches_into(&self, folder: &[u8]) -> bool {
         let folder = &*in_one_form(folder);
         let from = (Bound::Included(folder), Bound::Unbounded);
-        let next = self.entries.range::<[u8], _>(from).next();
+        let next = self.found.range::<[u8], _>(from).next();
         folder.ends_with(b"/") && next.is_some_and(|entry| entry.starts_with(folder))
     }
 
     /// Frees the name of the note, whatever stands there.
     pub(super) fn remove(self) -> Result<(), TreeError> {
         take_away(&self.at).map_err(|error| not_cleared(&self.at, &error))
+    }
+
+    /// Writes it beside its place first, where it is `unfinished`, so that it is there whole or not at all.
+    fn write_whole(&self, unfinished: &Path) -> io::Result<()> {
+        take_away(unfinished)?;
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(unfinished)?;
+        let found = self.found.iter().map(|path| (FOUND, path.as_slice()));
+        let copied = self.copied.iter();
+        let copied = copied.map(|path| (COPIED, path.as_str().as_bytes()));
+        for (kind, path) in found.chain(copied) {
+            file.write_all(&[kind.as_bytes(), path, &[0]].concat())?;
+        }
+        file.sync_all()?;
+        fs::rename(unfinished, &self.at)
     }
 }
 
@@ -173,20 +235,6 @@ pub(super) fn composed(path: &[u8]) -> Cow<'_, [u8]> {
         )
     });
     Cow::Owned(names.collect::<Vec<_>>().join(&b'/'))
-}
-
-fn write_whole(unfinished: &Path, note: &Path, entries: &[Vec<u8>]) -> io::Result<()> {
-    take_away(unfinished)?;
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(unfinished)?;
-    for entry in entries {
-        file.write_all(entry)?;
-        file.write_all(&[0])?;
-    }
-    file.sync_all()?;
-    fs::rename(unfinished, note)
 }
 
 /// What git does not track, of the `entries` that it says when it is asked by

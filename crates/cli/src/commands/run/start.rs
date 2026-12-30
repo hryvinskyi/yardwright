@@ -51,7 +51,8 @@ mod initial;
 #[path = "start/offered.rs"]
 mod offered;
 
-use fork_code::{ForkRuns, agreed_to};
+pub(super) use fork_code::{ForkRuns, may_go_onto};
+use fork_code::{agreed_to, is_free_of_forks};
 use from_pull::{Asks, There};
 use initial::InitialRun;
 #[cfg(test)]
@@ -149,6 +150,8 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
         Some(StartsFrom::Pull(seen)) => Some(Asks::Elsewhere(seen)),
         Some(StartsFrom::Run(_)) | None => pull.as_ref().map(Asks::Here),
     };
+    let runs_here = Journal::on_this_machine(ctx.locations()?.state_dir(), &principal(ctx));
+    let fork_runs = ForkRuns::of(&runs_here);
     let mut works_beside = None;
     let beginning = match (asks, &from) {
         (None, Some(StartsFrom::Run(run))) => {
@@ -161,7 +164,6 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
         (Some(asks), _) => {
             let governed = Governed::of(&connection, &connection.me)?;
             let protects = |branch: &BranchName| governed.protects(branch);
-            let fork_runs = ForkRuns::among(written_here(&connection, ctx).0);
             let There { then, base, beside } =
                 from_pull::read(&asks, &means, &fork_runs, protects).await?;
             alone_in(&then, &connection, ctx)?;
@@ -179,6 +181,9 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
         if beginning.has_fork_code() {
             means = means.copying_nothing();
         }
+    }
+    if !beginning.as_ref().is_some_and(Beginning::has_fork_code) {
+        is_free_of_forks(&means.destination, &fork_runs, item)?;
     }
     let Means {
         checkout,

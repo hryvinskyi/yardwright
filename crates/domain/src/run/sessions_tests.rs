@@ -229,6 +229,7 @@ fn a_machine_tells_what_it_can_do_with_words_and_which_ones_it_put_off() {
         ("branches_apart", WhyPutOff::BranchesApart),
         ("file_in_the_way", WhyPutOff::FileInTheWay),
         ("submodule_moved", WhyPutOff::SubmoduleMoved),
+        ("tree_locked", WhyPutOff::TreeLocked),
         ("commit_gone", WhyPutOff::CommitGone),
         ("others_came_in", WhyPutOff::OthersCameIn),
         ("other", WhyPutOff::Other),

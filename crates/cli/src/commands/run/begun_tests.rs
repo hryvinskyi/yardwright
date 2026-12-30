@@ -138,8 +138,7 @@ fn a_run_that_owes_its_item_is_gone_on_with_and_what_it_leaves_is_published() {
 }
 
 /// Its person can still take the work out by hand, or have a run of another item begin there: its own is in
-/// review with the pull request, and one that works with the code of a fork is agreed to anew. No run begins
-/// from a branch that is in a fork.
+/// review with the pull request, and one that works with the code of a fork is agreed to anew.
 #[test]
 fn a_run_that_spent_its_time_names_its_branch_and_how_another_run_begins_from_its_pull_request() {
     let spent = |beginning| {
@@ -149,19 +148,17 @@ fn a_run_that_spent_its_time_names_its_branch_and_how_another_run_begins_from_it
         record.progress.run.record_stage_spent(Spent::time(limit));
         record
     };
-    let there = |from_fork, fork_run: Option<&str>| {
+    let of_a_fork = || {
         let Beginning::Pull(mut then) = asked_for_in_a_pull() else {
             panic!("it begins from a pull request");
         };
-        then.from_fork = from_fork;
-        then.fork_run = fork_run.map(|run| RunKey::parse(run).unwrap());
+        then.fork_run = Some(RunKey::parse("r-00000000000a").unwrap());
         Some(Beginning::Pull(then))
     };
     let from = Some("yw run <ITEM> --from r-0123456789ab.");
     let with_its_code = Some("yw run <ITEM> --from r-0123456789ab --run-fork-code.");
     let commit = CommitSha::parse(&"c".repeat(40)).unwrap();
     let base = "release/2".parse().unwrap();
-    let of_a_fork = || there(false, Some("r-00000000000a"));
     for (what, beginning, aim, begins) in [
         ("goes on", None, Aim::GoOn, from),
         ("gets its base", None, Aim::BringInBase, from),
@@ -169,7 +166,6 @@ fn a_run_that_spent_its_time_names_its_branch_and_how_another_run_begins_from_it
         ("from others", None, Aim::GoOnFrom { commit }, from),
         ("publishes", None, Aim::Publish, None),
         ("code of a fork", of_a_fork(), Aim::GoOn, with_its_code),
-        ("in a fork", there(true, None), Aim::GoOn, None),
     ] {
         let refused = within_its_limits(&spent(beginning), &aim).unwrap_err();
         assert_eq!(refused.code, "run_limit_spent", "{what}");

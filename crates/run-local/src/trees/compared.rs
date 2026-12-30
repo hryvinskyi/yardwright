@@ -72,7 +72,8 @@ impl Trees {
     /// The paths of all that the run at `place` changed: what differs from the base that its branch holds, and
     /// also from the commit that the run `began` from where that is not the base. It is what stands at the
     /// commit `until`, or in the tree now. A new file counts there also before a commit holds it, unless
-    /// git ignores it. A file that moved has both its paths.
+    /// git ignores it. A file that moved has both its paths. One that others changed both in the commit where
+    /// the run began and in a base that came in since is named too: it differs from either.
     ///
     /// # Errors
     /// [`TreeError`] when git cannot say.
