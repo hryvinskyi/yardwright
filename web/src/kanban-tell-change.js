@@ -7,7 +7,8 @@
 
 import { wishIn } from './kanban-tell-wish.js';
 import { NO_WISH, isSameWish } from './kanban-wishes.js';
-import { chosenFor, isChangeOf, isSaid, isTooLate, notAmong, roomOfWords, roomToSay, typedBeside } from './kanban-words.js';
+import { chosenFor, isChangeOf, isSaid, notAmong, typedBeside } from './kanban-words-form.js';
+import { isTooLate, roomOfWords, roomToSay } from './kanban-words.js';
 
 /** @typedef {import('./kanban-steps.js').WaitingWords} WaitingWords */
 /** @typedef {import('./kanban-wishes.js').Wish} Wish */

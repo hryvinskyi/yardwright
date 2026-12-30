@@ -20,8 +20,8 @@ import { OLDER_YW } from './kanban-run-ask.js';
 const SOON_MS = 1000;
 
 /**
- * The run whose work is to go. Its local branch goes when the run made it, and stays when the run went on in a
- * pull request that was there; of some runs that is not known here.
+ * The run whose work is to go. Its local branch goes with that work, but for that of a pull request which was
+ * there and the run went on in; of some runs that is not known here.
  * @typedef {{ run: string, name: string, host: string | null, branch: 'goes' | 'stays' | 'unknown' }} Doomed
  */
 
@@ -41,7 +41,7 @@ export function branchOf(began) {
 /** @type {Readonly<Record<Doomed['branch'], string>>} */
 const GOES = Object.freeze({
   goes: 'its working trees, what its programs printed, and its local branch.',
-  stays: 'its working trees and what its programs printed. Its branch stays: the run went on in a pull request and did not make it.',
+  stays: 'its working trees and what its programs printed. Its branch stays: it is that of the pull request the run went on in.',
   unknown: 'its working trees, what its programs printed, and its local branch, unless the run went on in a pull request that was there: that branch stays.',
 });
 

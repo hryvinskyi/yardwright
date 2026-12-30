@@ -184,4 +184,4 @@ export function moreOf(point, known) {
 export const runNote = ({ pull }) => (pull === null
   ? 'It begins from the last commit of that branch, which stays as it is. Its pull request goes where the one of that run was to go.'
   : 'It begins from what that pull request shows: what that run did not publish is not in it. Its own pull request goes into the branch of that one. '
-    + 'A merge there does not complete the item, unless that branch is protected. Once that branch is deleted, GitHub may have the pull request go elsewhere.');
+    + 'Where the project protects branches, a merge there completes the item only when that branch is one of them. Once that branch is deleted, GitHub may have the pull request go elsewhere.');

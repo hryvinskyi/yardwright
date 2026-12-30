@@ -8,7 +8,8 @@ import { cutText } from './kanban-entry-words.js';
 import { lineWords, placeWords, printed } from './kanban-remarks.js';
 import { REVIEW_WAITS } from './kanban-review-request.js';
 import { isWithPeople } from './kanban-runs.js';
-import { roomOfWords, roomToSay, startOf, tooLongText } from './kanban-words.js';
+import { startOf } from './kanban-words-form.js';
+import { roomOfWords, roomToSay, tooLongText } from './kanban-words.js';
 
 /** @typedef {import('./kanban-steps.js').Finding} Finding */
 /** @typedef {import('./kanban-steps.js').WaitingWords} WaitingWords */

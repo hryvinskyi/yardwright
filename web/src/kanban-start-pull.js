@@ -137,10 +137,10 @@ const ForkConsent = ({ pull: { pr, base }, host, agrees, agree }) => h(
     'ul',
     { class: 'consent', id: 'kb-fork-says' },
     h('li', {}, `The checks, the preparation of the tree and the agent run this code on ${host} with your rights.`),
-    h('li', {}, 'It can read everything you can read there. Exported tokens are not given to it, but the files in your home directory are within its reach.'),
-    h('li', {}, 'Settings for agents that lie in this code can change what the agent does.'),
+    h('li', {}, 'It can do everything you can do there: read, change and delete your files, your home directory included, use the programs you are signed in to, and send what it finds elsewhere.'),
+    h('li', {}, 'The agent reads the title, the text and the changes of the pull request, and settings for agents among its files. Any of these can change what the agent does.'),
     h('li', {}, 'The run pushes a branch with this code to the repository of the project. The CI there runs it with the secrets of the repository.'),
-    h('li', {}, 'If the run settings give the agent values of variables, it gets them here too.'),
+    h('li', {}, 'The agent gets what its program signs in with, and the values of variables that the run settings give it.'),
     h('li', {}, 'Your private files are not copied into the tree, so its preparation can fail without them.'),
     h('li', {}, 'Nothing is pushed to the fork. The run opens a pull request of its own into ', h(Theirs, { text: base }), '.'),
   ),
@@ -164,6 +164,7 @@ const ForkConsent = ({ pull: { pr, base }, host, agrees, agree }) => h(
 const WhoseBranch = ({ pull: { pr, author, branch, base }, agrees, agree }) => h(ChoiceRows, {
   legend: 'Where its work goes',
   name: 'whose_branch',
+  hint: 'The machine refuses both while another member’s claim names that pull request or that branch.',
   rows: [
     {
       value: 'own',
@@ -176,10 +177,7 @@ const WhoseBranch = ({ pull: { pr, author, branch, base }, agrees, agree }) => h
     {
       value: 'theirs',
       title: author === null ? 'Push to its branch' : `Push to ${withSignsShown(author)}’s branch`,
-      says: [
-        `Its commits go to ${withSignsShown(branch)} and appear in ${shortNameOf(pr)}. It opens no other pull request.`,
-        'The machine refuses this while another member’s claim names that pull request or that branch.',
-      ],
+      says: [`Its commits go to ${withSignsShown(branch)} and appear in ${shortNameOf(pr)}. It opens no other pull request.`],
       out: false,
       on: agrees,
       choose: () => agree(true),

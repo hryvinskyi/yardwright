@@ -100,7 +100,7 @@ test('on another machine nothing is agreed to, what was picked from the list of 
   assert.equal(onAnother({ ...copiedRun, isCopied: false }).run, null);
 });
 
-test('of a run with a pull request it is said what its work lacks and what a merge into its branch does not do', () => {
-  assert.match(runNote(offeredRun({ pull: 'acme/widgets#7' })), /did not publish is not in it.*does not complete the item/);
+test('of a run with a pull request it is said what its work lacks and when a merge into its branch completes the item', () => {
+  assert.match(runNote(offeredRun({ pull: 'acme/widgets#7' })), /did not publish is not in it.*a merge there completes the item only when/);
   assert.match(runNote(offeredRun()), /last commit/);
 });
