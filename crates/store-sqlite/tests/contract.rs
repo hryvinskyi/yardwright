@@ -212,6 +212,7 @@ mod contract {
 
     mod closed_projects;
     mod files;
+    mod first_steps;
     mod invitations;
     mod item_index;
     mod item_reads;

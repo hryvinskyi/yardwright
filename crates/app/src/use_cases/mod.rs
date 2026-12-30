@@ -34,6 +34,7 @@ mod erase_ended;
 mod escalate;
 mod export_items;
 mod export_project;
+mod first_steps;
 mod follow_events;
 mod follow_item;
 mod force_release;
@@ -203,6 +204,7 @@ pub use erase_ended::EraseEnded;
 pub use escalate::{Escalate, EscalateInput, Escalation, OpenEscalation};
 pub use export_items::{ExportItems, ExportedItem, ItemsExport, ItemsPart};
 pub use export_project::{ExportError, ExportProject, Exported};
+pub use first_steps::{FirstSteps, WayToFirstRun};
 pub use follow_events::{FollowEvents, FollowPage, FollowedEvent};
 pub use follow_item::FollowItem;
 pub use force_release::ForceRelease;
@@ -357,6 +359,8 @@ pub struct UseCases {
     pub authenticate: Authenticate,
     /// See [`Me`].
     pub me: Me,
+    /// See [`FirstSteps`].
+    pub first_steps: FirstSteps,
     /// See [`ListMembers`].
     pub list_members: ListMembers,
     /// See [`RegisterSession`].
@@ -667,6 +671,7 @@ impl UseCases {
         Self {
             authenticate: Authenticate::new(deps),
             me: Me::new(deps),
+            first_steps: FirstSteps::new(deps),
             list_members: ListMembers::new(deps),
             register_session: RegisterSession::new(deps),
             heartbeat: Heartbeat::new(deps),

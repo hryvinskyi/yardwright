@@ -718,6 +718,7 @@ mod archive {
              DROP TABLE news_read; \
              DROP TABLE news_opened; \
              DROP TABLE saved_texts; \
+             DROP TABLE first_steps; \
              DROP TABLE item_qa; \
              DROP TABLE item_labels; \
              DROP TABLE labels; \

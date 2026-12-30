@@ -24,6 +24,7 @@ import { SavedTexts } from './settings-texts.js';
  * What the page reads and changes.
  * @typedef {object} SettingsPorts
  * @property {Pick<import('./look.js').PageLook, 'chosen' | 'choose' | 'foldRail'>} look
+ * @property {Pick<import('./first-steps-kept.js').CardChoice, 'chosen' | 'choose'>} firstSteps
  * @property {Pick<import('./send-key.js').SendKey, 'chosen' | 'choose'>} sends
  * @property {Pick<import('./editors.js').EditorChoice, 'chosen' | 'choose'>} editors
  * @property {Pick<import('./browser-alerts.js').BrowserAlerts, 'state' | 'toggle' | 'toggleSound'>} alerts
@@ -74,6 +75,9 @@ const Switch = ({ label, checked, disabled = false, turn }) => h(
   label,
 );
 
+/** What is said when the browser refused to keep a choice. */
+const NotKept = () => h('p', { class: 'field-error', role: 'alert' }, 'This browser keeps nothing for yw, so the choice was not made.');
+
 /** @param {{ account: import('./account.js').Account }} props */
 const You = ({ account }) => h(
   Part,
@@ -83,14 +87,22 @@ const You = ({ account }) => h(
   h('p', { class: 'hint' }, 'Your old tokens stop working then: you sign in again, here and on your machines, and link your notification channels again.'),
 );
 
-/** @param {{ look: SettingsPorts['look'] }} props */
-function Appearance({ look }) {
+/** @param {Pick<SettingsPorts, 'look' | 'firstSteps'>} props */
+function Appearance({ look, firstSteps }) {
+  const [unkept, setUnkept] = useState(false);
   const { theme, isRailFolded } = look.chosen();
+  const isLed = firstSteps.chosen() === 'shown';
   return h(
     Part,
     { id: 'settings-look', title: 'Appearance', says: 'Kept in this browser, for all its tabs.' },
     oneOf({ legend: 'Colours', name: 'theme', value: theme, options: THEMES, pick: look.choose }),
     h(Switch, { label: 'Fold the left panel on wide screens', checked: isRailFolded, turn: () => look.foldRail(!isRailFolded) }),
+    h(Switch, {
+      label: 'Show the first steps on Now until each is taken',
+      checked: isLed,
+      turn: () => setUnkept(!firstSteps.choose(isLed ? 'hidden' : 'shown')),
+    }),
+    unkept ? h(NotKept, {}) : null,
   );
 }
 
@@ -99,9 +111,6 @@ const EDITOR_CHOICES = Object.freeze([
   { value: 'none', label: 'None' },
   ...(/** @type {(keyof typeof EDITORS)[]} */ (Object.keys(EDITORS))).map((value) => ({ value, label: EDITORS[value].name })),
 ]);
-
-/** What is said when the browser refused to keep a choice. */
-const NotKept = () => h('p', { class: 'field-error', role: 'alert' }, 'This browser keeps nothing for yw, so the choice was not made.');
 
 /** @param {{ editors: SettingsPorts['editors'] }} props */
 function Editor({ editors }) {
@@ -161,7 +170,7 @@ export const SettingsView = ({ ports, account, known, commandKey }) => [
     'div',
     { class: 'settings__body' },
     h(You, { account }),
-    h(Appearance, { look: ports.look }),
+    h(Appearance, ports),
     h(Keys, { sends: ports.sends, commandKey, showHelp: ports.showHelp }),
     h(Editor, { editors: ports.editors }),
     h(Alerts, { alerts: ports.alerts }),

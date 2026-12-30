@@ -3,6 +3,8 @@
 
 #[cfg(test)]
 mod migrations {
+    #[path = "first_steps.rs"]
+    mod first_steps;
     #[path = "issue_labels.rs"]
     mod issue_labels;
     #[path = "item_followers.rs"]

@@ -107,6 +107,9 @@ INSERT INTO news_opened VALUES ({p}, ~11, ~2);
 INSERT INTO saved_texts VALUES
     ({p}, ~11, 'bug-report', 'Steps, expected, actual'),
     ({p}, ~12, 'tests', 'Say which tests you ran.');
+INSERT INTO first_steps VALUES
+    ({p}, ~11, 'signed_in'),
+    ({p}, ~12, 'listens');
 INSERT INTO footprints VALUES
     ({p}, ~51, 'acme/widgets', 'sort', 'main', 'abc1', 1080, 1, 2, '{"files":2}', 3, 1);
 INSERT INTO footprint_paths VALUES

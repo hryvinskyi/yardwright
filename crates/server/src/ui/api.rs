@@ -45,6 +45,7 @@ use crate::routes::{
     admin, claims, dependencies, invitations, item_work, items, labels, news, notes, project,
     review, run_asks, run_changes, run_reviewers, run_setups, run_words, texts,
 };
+use crate::ui::first_steps;
 use crate::ui::kanban;
 use crate::ui::project as project_page;
 use crate::ui::run_control;
@@ -69,6 +70,7 @@ pub const PAGE_MEMBER_HEADER: &str = "x-page-member";
 /// The routes behind the door.
 pub fn routes(state: AppState) -> Router<AppState> {
     Router::new()
+        .route("/ui/api/first-steps", get(first_steps::read))
         .route("/ui/api/kanban", get(kanban::board))
         .route("/ui/api/kanban/items/{id}", get(kanban::item))
         .route("/ui/api/runs", get(run_list::list))

@@ -25,6 +25,7 @@ pub mod dependency;
 pub mod edit;
 pub mod escalation;
 pub mod event;
+pub mod first_steps;
 pub mod forge;
 pub mod grant;
 pub mod handle;

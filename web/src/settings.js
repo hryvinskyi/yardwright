@@ -10,6 +10,7 @@
 import { accountOf } from './account.js';
 import { isRelevant } from './change-following.js';
 import { connected } from './connection-view.js';
+import { firstStepsCard } from './first-steps-kept.js';
 import { openControlFeed } from './kanban-control-feed.js';
 import { kanbanGateway } from './kanban-gateway.js';
 import { labelDesk } from './label-desk.js';
@@ -90,7 +91,8 @@ export function mountSettings(root, app, { window, subscribe, connection, door, 
   const commands = commandsDesk(ofSealed);
   const pools = poolDesk({ ...ofSealed, hidden: () => document.hidden });
   const tools = toolsDesk(ofSealed);
-  const ports = { look, sends, editors, alerts, texts, labels, setups, commands, pools, tools, showHelp };
+  const firstSteps = firstStepsCard(window);
+  const ports = { look, firstSteps, sends, editors, alerts, texts, labels, setups, commands, pools, tools, showHelp };
   /** An answer can come after the teardown: it draws nothing then. */
   const draw = () => {
     if (stands) {
@@ -135,6 +137,7 @@ export function mountSettings(root, app, { window, subscribe, connection, door, 
   const part = connection.part(read);
   const leaveConnection = connection.subscribe(draw);
   const leaveLook = look.subscribe(draw);
+  const leaveFirstSteps = firstSteps.subscribe(draw);
   const leaveSends = sends.subscribe(draw);
   const leaveEditors = editors.subscribe(draw);
   const leaveAlerts = alerts.subscribe(draw);
@@ -148,6 +151,7 @@ export function mountSettings(root, app, { window, subscribe, connection, door, 
     part.leave();
     leaveConnection();
     leaveLook();
+    leaveFirstSteps();
     leaveSends();
     leaveEditors();
     leaveAlerts();

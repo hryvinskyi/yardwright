@@ -37,6 +37,7 @@ use super::escalations::EscalationRows;
 use super::events::EventRows;
 use super::evidence::EvidenceRows;
 use super::files::FileRows;
+use super::first_steps::FirstStepRows;
 use super::forge_rows::ForgeRows;
 use super::grants::{AskedGrantRows, GrantRows};
 use super::holds::HoldRows;
@@ -165,6 +166,7 @@ pub trait Tx:
     + ReportRows
     + SettingsRows
     + SavedTextRows
+    + FirstStepRows
     + LabelRows
     + UiSessionRows
     + TrackerTokenRows

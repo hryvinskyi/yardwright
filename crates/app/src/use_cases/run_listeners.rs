@@ -4,6 +4,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use yw_domain::first_steps::FirstStep;
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::RunOrderId;
 use yw_domain::repo::RepoId;
@@ -173,6 +174,8 @@ impl RunListeners {
             }
             if is_news {
                 work.save_run_listener(project, &said).await?;
+                let taken = FirstStep::shown_by_listener(&said);
+                work.save_first_steps(project, member, &taken).await?;
             }
             work.commit_quietly().await?;
             told.waiting.extend(passed);

@@ -1757,7 +1757,10 @@ drawn in one frame:
   conversations from people, grant requests yw leaves to you because a revoke of yours stands, disagreements waiting
   for an arbiter, claims that touch the same code, claims whose ticket is already finished, claims gone silent, claims
   held for more than a week, claims on a branch named after another ticket, and a silent integration. Below them,
-  every claim by who holds it and for how long, and what happened today.
+  every claim by who holds it and for how long, and what happened today. Until a run of yours has reached a pull
+  request, the card *Get started* stands above it all: sign in with `yw`, have a computer listen, have an agent ready
+  there, take a run to a pull request. Each step says what to run or where to go, and ticks itself off while the page is
+  open. *Hide* takes the card away in this browser; *Settings*, under *Appearance*, shows it again.
 - **Kanban** (`/ui/kanban`): every open item as a card, in the column of how far its work got: *Ready*, *Working*,
   *Checks* (the checks of a managed run are at work), *Review* (a pull request in review, or a run whose work another
   agent reviews), *Needs you* (work that waits for a person: a decision, an answer to an agent, the review of a run's
@@ -1918,8 +1921,8 @@ drawn in one frame:
   notice on every page says when a project is to be deleted, and an admin keeps it from there.
 - **Settings** (`/ui/settings`): who you are for the project (your name, handle, role and GitHub login, and since when
   you are a member) and how you get a new token; light or dark colours or those of the system, whether the rail is
-  folded, whether `Enter` or `⌘Enter` (`Ctrl+Enter` elsewhere) sends a comment, an answer or a message, the editor
-  that opens the files of a run, the browser alerts, your saved texts, the project's labels, and what your machines that
+  folded, whether Now shows your first steps, whether `Enter` or `⌘Enter` (`Ctrl+Enter` elsewhere) sends a comment, an
+  answer or a message, the editor that opens the files of a run, the browser alerts, your saved texts, the project's labels, and what your machines that
   [listen](#start-stop-and-resume-runs-from-the-browser) say of themselves: how many more runs each takes, and with
   which agents. A choice acts at once; a text and a label are kept on the server once you press *Save*,
   and a label changes for the whole project. Your browser keeps the

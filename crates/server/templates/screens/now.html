@@ -7,7 +7,8 @@
 {% macro acks_heading(n) %}{% if *n == 1 %}1 conversation waits{% else %}{{ n }} conversations wait{% endif %} for your acknowledgement{% endmacro %}
 {% macro area_count(n) %}{{ n }} area{% if n != 1 %}s{% endif %}{% endmacro %}
 {% block title %}Now{% endblock %}
-{% block list %}<div class="now">
+{% block pane %}<div class="pane">{% if let Some(steps) = first_steps %}<div class="first-steps" data-first-steps="{{ steps.way }}" data-install="{{ steps.install }}"></div>{% endif %}
+<div data-region="list">{% block list %}<div class="now">
 <header class="hello"><h1 tabindex="-1">{% if cards.is_empty() %}Nothing waits for a person{% else if cards.len() == 1 %}1 thing waits for a look{% else %}{{ cards.len() }} things wait for a look{% endif %}</h1><p><time datetime="{{ head.date }}">{{ head.date }}</time> · {{ head.claims }} claim{% if head.claims != 1 %}s{% endif %} by {{ head.people }} {% if head.people == 1 %}person{% else %}people{% endif %} · {{ head.ready }} ticket{% if head.ready != 1 %}s{% endif %} ready</p></header>
 {% block needs %}{% if !cards.is_empty() %}<div class="needs">{% for card in cards %}{% match card %}
 {% when crate::ui::now::cards::Card::Answer { total, lines, acks_total, acks, acknowledging } %}<article class="need"><span class="label k-accent">Answer</span><h2>{% if *total == 0 %}{% call acks_heading(*acks_total) %}{% endcall %}{% else if *total == 1 %}1 conversation from a person is unread{% else %}{{ total }} conversations from people are unread{% endif %}</h2>
@@ -64,4 +65,4 @@
 {% else %}<li class="faint">Nothing yet today.</li>
 {% endfor %}</ul></section>
 </div>
-</div>{% endblock %}
+</div>{% endblock %}</div></div>{% endblock %}

@@ -46,7 +46,8 @@
 //!
 //! Pages are rendered on the server from the templates, which hold every word a page shows; the
 //! scripts only enhance them. Kanban and Agents alone are drawn by their scripts, from the JSON
-//! the door answers; without scripts they lead to the screens that show the same. Every answer
+//! the door answers; without scripts they lead to the screens that show the same. So is the card on Now
+//! that leads a new member to their first run, which is not there without them. Every answer
 //! carries a content security policy that allows nothing but this service's own scripts, styles,
 //! fonts and connections, so no inline script, style or handler runs. Every form posts a token
 //! of the session it was rendered for, and the session cookie is `SameSite=Strict`. Every text a
@@ -63,6 +64,7 @@ mod counted;
 mod enter;
 mod entrance;
 pub mod files;
+mod first_steps;
 mod inbox;
 mod item;
 mod join;

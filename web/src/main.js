@@ -10,7 +10,8 @@
  * office of the agents, the settings and the project, on the pages that have one, draw and refresh
  * themselves, and the board moves through its own addresses in place of the inspector. Each region swapped
  * in is localized, its copy buttons shown, the rail's menu state applied, and the conversation in it
- * mounted, while the one of the region it replaced is torn down. Whatever finds the session ended shows
+ * mounted, while the one of the region it replaced is torn down. The card that leads a new member to their
+ * first run, on a page that has one, keeps itself current beside the regions. Whatever finds the session ended shows
  * the page's session-ended notice, whose link has the person come back once they signed in. While the server
  * does not answer, or the page cannot follow the work, a strip above the work says so, and nothing is sent.
  * The form to sign out notes who asked for it, so that what they typed and did not send goes once they are
@@ -130,6 +131,20 @@ function startProject(project, app, deps) {
     .then(({ mountProject }) => mountProject(project, app, { ...deps, window }))
     .catch((error) => {
       console.error('yw: the project could not be drawn', error);
+    });
+}
+
+/**
+ * Draws the card that leads a new member to their first run. Its modules are loaded once a page needs them.
+ * @param {HTMLElement} card
+ * @param {Omit<import('./first-steps.js').FirstStepsDeps, 'window'>} deps
+ * @returns {void}
+ */
+function startFirstSteps(card, deps) {
+  import('./first-steps.js')
+    .then(({ mountFirstSteps }) => mountFirstSteps(card, { ...deps, window }))
+    .catch((error) => {
+      console.error('yw: the first steps could not be drawn', error);
     });
 }
 
@@ -280,6 +295,10 @@ function startScreen(app, look) {
     return element instanceof HTMLElement ? [() => begin(element)] : [];
   });
   (own.length === 0 ? [startServed] : own).forEach((begin) => begin());
+  const firstSteps = app.querySelector('[data-first-steps]');
+  if (firstSteps instanceof HTMLElement) {
+    startFirstSteps(firstSteps, { ...ofPage, editors: editorChoice(window), alerts });
+  }
   mountKeyLabels(doc, app);
   mountPalette(doc, app, {
     fetchRegions: pages,

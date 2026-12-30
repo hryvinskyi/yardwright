@@ -48,10 +48,7 @@ async fn every_screen_answers_in_the_frame_with_its_own_entry_current() {
                 r#"<aside id="rail" class="rail" data-region="rail" aria-label="Project">"#
             )
         );
-        assert!(
-            page.text
-                .contains(r#"<div class="pane" data-region="list">"#)
-        );
+        assert!(page.text.contains(r#"data-region="list">"#), "{path}");
         let main = if split {
             r#"<main id="main" class="main split">"#
         } else {

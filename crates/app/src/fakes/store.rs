@@ -46,6 +46,7 @@ use yw_domain::worktree::{PoolKey, WorktreePool};
 
 mod arrival;
 mod files;
+mod first_steps;
 mod forge;
 mod index;
 mod ingest;
@@ -64,6 +65,7 @@ mod word_pictures;
 
 use arrival::Arriving;
 use files::StoredFile;
+use first_steps::FirstStepState;
 use forge::ForgeState;
 use index::IndexState;
 use ingest::IngestState;
@@ -172,6 +174,7 @@ struct State {
     pruned_through: BTreeMap<ProjectId, EventId>,
     settings: BTreeMap<ProjectId, SettingsDocument>,
     saved_texts: SavedTextState,
+    first_steps: FirstStepState,
     labels: LabelState,
     hook_reports: BTreeMap<(ProjectId, ReportDay, MemberId, MachineId), (HostName, DayCounts)>,
     pr_states: BTreeMap<(ProjectId, PrRef), (bool, OffsetDateTime)>,
@@ -439,7 +442,7 @@ impl State {
         let member = |p: ProjectId, m: MemberId| self.members.contains_key(&(p, m));
         let item = |p: ProjectId, i: ItemId| self.items.contains_key(&(p, i));
         let thread = |p: ProjectId, t: ThreadId| self.threads.contains_key(&(p, t));
-        let checks: [(&'static str, bool); 56] = [
+        let checks: [(&'static str, bool); 57] = [
             ("a member", self.members.keys().all(|(p, _)| project(p))),
             (
                 "a token",
@@ -714,6 +717,10 @@ impl State {
             (
                 "a saved text",
                 self.saved_texts.keys().all(|(p, by, _)| member(*p, *by)),
+            ),
+            (
+                "a step to a first run",
+                self.first_steps.iter().all(|(p, by, _)| member(*p, *by)),
             ),
             ("a label", self.labels.keys().all(|(p, _)| project(p))),
             (

@@ -1,7 +1,7 @@
 //! Now (`/ui/`) through the real router: the cards of what waits for a look with their links, the
 //! heading and the rail counting them alike, a grant request yw leaves to the viewer,
-//! the claims by age, the viewer's day from their own midnight, and the escaping of what members
-//! wrote.
+//! the claims by age, the viewer's day from their own midnight, the card of a new member's first steps,
+//! and the escaping of what members wrote.
 
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
@@ -894,4 +894,43 @@ async fn an_unread_message_asking_for_acknowledgement_is_one_line_of_the_answer_
         "the unread line says it waits: {answer}"
     );
     assert!(answer.contains("reading it is not enough"), "{answer}");
+}
+
+#[tokio::test]
+async fn a_new_member_is_led_to_their_first_run_until_they_took_every_step() {
+    const WAY: &str = "/ui/api/first-steps";
+    let (world, _, bob, _) = project().await;
+    let browser = sign_in(&world, &bob).await;
+    let way = async || {
+        let read = browser.script(&world, Method::GET, WAY, None).await;
+        assert_eq!(read.status, StatusCode::OK, "{}", read.body);
+        read.body
+    };
+    let on_now = async || browser.get(&world, "/ui/").await.text;
+    let nothing_yet = json!({"taken": [], "unready": null});
+    assert_eq!(way().await, nothing_yet);
+    let held = r#"data-first-steps="{&#34;taken&#34;:[],&#34;unready&#34;:null}""#;
+    assert!(on_now().await.contains(held));
+
+    world.get(&bob, "/v1/me").await;
+    assert_eq!(way().await["taken"], json!(["signed_in"]));
+
+    let listening = json!({
+        "machine": {"id": "00000000000000000000000000000a11", "host": "bob-mac"},
+        "repository": "api", "room": 1, "resting": [], "lacks": ["forge_tool"],
+    });
+    let checkout = format!("/v1/run-listeners/{}", checkout_of(1));
+    let heard = world.put(&bob, &checkout, listening).await;
+    assert_eq!(heard.status, StatusCode::OK, "{}", heard.body);
+    let held_up = json!({"host": "bob-mac", "because": {"lacks": "forge_tool"}});
+    let listens = json!({"taken": ["signed_in", "listens"], "unready": held_up});
+    assert_eq!(way().await, listens);
+
+    let item = world.item(&bob, None, "Skip refunds").await;
+    let merged = json!({"seq": 1, "items": [{"item": item}], "state": "merged", "round": 1});
+    let kept = world.put(&bob, "/v1/runs/r-0123456789ab", merged).await;
+    assert_eq!(kept.status, StatusCode::OK, "{}", kept.body);
+    let every = json!(["signed_in", "listens", "agent_ready", "pull_request"]);
+    assert_eq!(way().await, json!({"taken": every, "unready": null}));
+    assert!(!on_now().await.contains("data-first-steps"));
 }

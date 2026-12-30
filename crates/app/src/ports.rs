@@ -10,6 +10,7 @@ mod escalations;
 mod events;
 mod evidence;
 mod files;
+mod first_steps;
 mod forge_rows;
 mod grants;
 mod holds;
@@ -67,6 +68,7 @@ pub use escalations::EscalationRows;
 pub use events::EventRows;
 pub use evidence::EvidenceRows;
 pub use files::FileRows;
+pub use first_steps::FirstStepRows;
 pub use forge_rows::{
     ComparedBranch, DefaultBranch, ForgeRows, ResolvedCommit, SeenPull, WrittenStatus,
 };
