@@ -101,7 +101,7 @@ for (const [what, entries, body] of SENT) {
 test('a request that waits names whose reviewer is asked', () => {
   assert.equal(reviewerWords({ agents: { profile: 'careful' } }), 'By the reviewer of the agents called careful.');
   assert.equal(reviewerWords({ agents: { profile: null } }), 'By the usual reviewer of its machine.');
-  assert.equal(reviewerWords({ agents: null }), 'By the usual reviewer of its machine.');
+  assert.equal(reviewerWords({ agents: null }), 'By the reviewer of the run, or by the usual one of its machine when the run has none.');
 });
 
 /** @type {[string, string | null, RegExp][]} */
@@ -119,6 +119,12 @@ for (const [why, profile, says] of PUT_OFF) {
     assert.match(putOffWords(putOff, { key: 'w-1', wish: NO_WISH, forReviewer: { agents: { profile } } }, 'rests') ?? '', says);
   });
 }
+
+test('a request that named nobody and was put off is told of the reviewer of the run', () => {
+  const { putOff } = told({ put_off: { key: 'w-1', why: 'not_ready' } });
+  const says = putOffWords(putOff, { key: 'w-1', wish: NO_WISH, forReviewer: { agents: null } }, 'rests');
+  assert.match(says ?? '', /^The reviewer of the run cannot work on this machine now/);
+});
 
 test('a request that waits for a newer yw says so of the review, and not of the agent', () => {
   const says = oldYwText({ pictures: [], wish: NO_WISH, forReviewer: { agents: null } }, 'rests', { key: RUN, isDriven: false });

@@ -26,17 +26,22 @@ import { canGoOn, canStop, isAtWork, isHeldUp, isWithPeople } from './kanban-run
  */
 
 /**
- * What becomes of a run that is stopped. A claim the person made themselves stays theirs.
+ * What becomes of a run that is stopped. A claim the person made themselves stays theirs. The card does not
+ * say whether the run opened the pull request that is there, so both are said.
  * @param {Card} card
  * @param {RunTag} run
  * @returns {string}
  */
-function afterStop({ claim }, { standing: { state } }) {
+function afterStop({ claim, pulls: [first] }, { standing: { state } }) {
   if (state === 'waiting_for_ci') {
     return 'The run ends. Its pull request stays, and the card waits for you.';
   }
   if (claim === null) {
     return 'The run ends. It has not claimed the item yet.';
+  }
+  if (first?.state === 'open') {
+    const left = 'What is under way stops, and the work stays on its branch. The pull request of the run waits for you again.';
+    return claim.byRun ? `${left} A run that opened none releases its claim.` : left;
   }
   return claim.byRun
     ? 'The agent stops. Its work stays on its branch, and its claim is released.'
@@ -51,7 +56,7 @@ const SAYS = Object.freeze({
   stop: afterStop,
   resume: (_, { standing }) => {
     if (isWithPeople(standing)) {
-      return 'It goes on with what you told it, in the same pull request.';
+      return 'It goes on with what you told it, or with the review you asked for, in the same pull request.';
     }
     return isHeldUp(standing)
       ? 'It goes on from where it stopped. Settle what held it up first.'

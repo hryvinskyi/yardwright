@@ -111,9 +111,12 @@ export function wishWords({ newSession, agents }) {
 }
 
 /** Who is asked to look, in a sentence of its own. @param {ReviewWish} asked @returns {string} */
-export const reviewerWords = ({ agents }) => (agents === null || agents.profile === null
-  ? 'By the usual reviewer of its machine.'
-  : `By the reviewer of the agents called ${agents.profile}.`);
+export function reviewerWords({ agents }) {
+  if (agents === null) {
+    return 'By the reviewer of the run, or by the usual one of its machine when the run has none.';
+  }
+  return agents.profile === null ? 'By the usual reviewer of its machine.' : `By the reviewer of the agents called ${agents.profile}.`;
+}
 
 /** What is asked for with words, whoever they go to; `''` for nothing. @param {AskedFor} asked @returns {string} */
 export const askedWords = ({ wish, forReviewer }) => (forReviewer === null ? wishWords(wish) : reviewerWords(forReviewer));

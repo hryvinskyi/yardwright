@@ -292,6 +292,15 @@ const PUT_OFF = Object.freeze({
   other: () => `${UNKNOWN_WHY} Change it, or take it back.`,
 });
 
+/** Which reviewer cannot look, as the beginning of a sentence. @param {ReviewWish} asked @returns {string} */
+function whoCannotLook(asked) {
+  if (asked.agents === null) {
+    return 'The reviewer of the run cannot work on this machine now';
+  }
+  const named = askedByName(asked);
+  return named === null ? 'The usual reviewer of this machine cannot work now' : `The reviewer of the ${named} cannot work on this machine now`;
+}
+
 /**
  * Why a machine did not have a reviewer look, and what to do. A request for a review is not changed: it is
  * taken back, and another one is made.
@@ -299,11 +308,7 @@ const PUT_OFF = Object.freeze({
  */
 const REVIEW_PUT_OFF = Object.freeze({
   no_agents: (asked) => `This machine has no ${askedByName(asked) ?? 'usual agents'} any more. Take this back, and ask another reviewer.`,
-  not_ready: (asked) => {
-    const named = askedByName(asked);
-    const who = named === null ? 'The usual reviewer of this machine cannot work now' : `The reviewer of the ${named} cannot work on this machine now`;
-    return `${who}: its program is not ready there. Get it ready, or take this back and ask another reviewer.`;
-  },
+  not_ready: (asked) => `${whoCannotLook(asked)}: its program is not ready there. Get it ready, or take this back and ask another reviewer.`,
   too_many_sessions: () => `${FULL}, so no reviewer looks at it. Take this back.`,
   branches_apart: () => `${APART} Take this back, and tell the agent what to work on. Then ask again.`,
   other: () => `${UNKNOWN_WHY} Take it back, and ask again.`,

@@ -5,9 +5,12 @@ import { parseControl, takesCommandsOf, tending } from '../src/kanban-control.js
 import { orderLine, orderOn } from '../src/kanban-orders.js';
 import { runAsk } from '../src/kanban-run-ask.js';
 import { ContractError } from '../src/shape.js';
-import { RUN, bob, card, claim, known, machine, order, pair, run } from './kanban-sample.js';
+import { RUN, bob, card, claim, known, machine, named, order, pair, run } from './kanban-sample.js';
 
 /** @typedef {import('../src/kanban-control.js').Order} Order */
+
+/** @type {import('../src/kanban-pulls.js').Pull} */
+const OPENED = { pr: named('widgets#57', 'acme/widgets#57'), state: 'open' };
 
 const LISTENER = {
   listener: '0123456789abcdef0123456789abcdef',
@@ -221,10 +224,10 @@ for (const [what, kind, on, orders, why] of IDLE) {
   });
 }
 
-test('a run that left its pull request to people goes on with what it was told since', () => {
+test('a run that left its pull request to people goes on with what it was told or asked for since', () => {
   const ask = runAsk('resume', card({ ...atWork, run: run({ state: 'waiting_for_person' }) }), RUN, HEARD);
   assert.equal(ask.stops, null);
-  assert.match(ask.says, /what you told it, in the same pull request/);
+  assert.match(ask.says, /what you told it, or with the review you asked for, in the same pull request/);
 });
 
 test('the base is brought into a run whose pull request waits, by its machine or by the command there', () => {
@@ -243,5 +246,9 @@ test('the form of a stop says what becomes of the work: a pull request stays, an
   assert.match(said({}), /stays on its branch.* claim is released/);
   assert.match(said({ run: run({ state: 'waiting_for_ci' }) }), /pull request stays.* waits for you/);
   assert.doesNotMatch(said({ claim: claim() }), /released/, 'a claim the person made stays theirs');
+  const opened = { pulls: [OPENED] };
+  assert.match(said(opened), /pull request of the run waits for you again.* opened none releases its claim/);
+  assert.doesNotMatch(said({ ...opened, claim: claim() }), /releases/);
+  assert.doesNotMatch(said({ pulls: [{ ...OPENED, state: 'merged' }] }), /waits for you/);
   assert.match(said({ column: 'ready', claim: null, run: run({ state: 'preparing' }, { runner: { holder: bob, mine: true } }) }), /not claimed the item yet/);
 });
