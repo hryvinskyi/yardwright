@@ -4,6 +4,9 @@
  * GitHub for one of any repository. Pure.
  */
 
+/** The short name of a pull request, such as `#14`. @param {string} pr its full name */
+export const shortNameOf = (pr) => pr.slice(pr.lastIndexOf('#'));
+
 /** What a name says: the number, and the path of the repository on its forge where the name has it. @typedef {{ number: number, path: string | null }} PullName */
 
 const SHORT = /^(?:#|([\w.-]+(?:\/[\w.-]+)+)#)?([1-9]\d*)$/;

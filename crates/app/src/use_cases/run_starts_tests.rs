@@ -14,15 +14,6 @@ use yw_domain::tracker::{IssueNumber, TrackerRepo};
 use super::*;
 use crate::ports::{ForgePull, SeenPull};
 
-/// A project of two repositories.
-const TWO: &str = r#"{
-    "repos": [
-        {"id": "web", "remote": "https://github.com/acme/widgets",
-         "areas": [{"name": "billing", "paths": ["packages/billing/**"]}]},
-        {"id": "api", "remote": "https://github.com/acme/api"}
-    ]
-}"#;
-
 fn pull(text: &str) -> PrRef {
     PrRef::parse(text).unwrap()
 }
@@ -97,12 +88,12 @@ impl Scene {
         runs.report(alice, key(KEY), report).await.unwrap();
     }
 
-    /// A run of the item from pull request 12.
-    async fn start_from_12(&self, item: ItemId, way: PullWay) -> RunOrderAsk {
+    /// A run of the item from the pull request of this name.
+    async fn start_from(&self, item: ItemId, named: &str, way: PullWay) -> RunOrderAsk {
         let mut ask = self.start(item).await;
         if let RunOrderAsk::Start { from, .. } = &mut ask {
             *from = Some(StartsFrom::Pull(FromPull {
-                number: 12.try_into().unwrap(),
+                pr: pull(named),
                 head: head(),
                 way,
                 agreed: Agreed::default(),
@@ -115,43 +106,26 @@ impl Scene {
 #[tokio::test]
 async fn a_run_goes_on_in_the_pull_request_of_the_members_own_claim_and_in_no_other_of_its_number()
 {
-    let (go_on, beside) = (PullWay::GoOn, PullWay::Beside);
     let told = |words| Err(("run_item_held", words));
-    for (settings, repository, recorded, way, answer) in [
-        (TWO, "web", "acme/widgets#12", go_on, Ok(())),
+    for (named, way, answer) in [
+        ("acme/widgets#12", PullWay::GoOn, Ok(())),
+        ("acme/api#12", PullWay::GoOn, told("release it first")),
         (
-            TWO,
-            "api",
             "acme/widgets#12",
-            go_on,
-            told("release it first"),
-        ),
-        (
-            TWO,
-            "web",
-            "acme/widgets#13",
-            go_on,
-            told("release it first"),
-        ),
-        (
-            TWO,
-            "web",
-            "acme/widgets#12",
-            beside,
+            PullWay::Beside,
             told("have the run go on in that pull request"),
         ),
-        // A project that lists no repositories has one, whatever a pull request names.
-        (SETTINGS, "default", "acme/widgets#12", go_on, Ok(())),
     ] {
-        let scene = Scene::under(settings).await;
-        scene.says(says_of(repository, true)).await;
+        let scene = Scene::new().await;
+        // The name of the pull request says which it is, and not the checkout the run is to work in.
+        scene.says(says_of("api", true)).await;
         let item = scene.env.item("gh:acme/widgets#42").await;
-        scene.in_review(item, recorded).await;
-        let ask = scene.start_from_12(item, way).await;
-        let what = format!("{way:?} of {repository} beside {recorded}");
+        scene.in_review(item, "acme/widgets#12").await;
+        let ask = scene.start_from(item, named, way).await;
+        let what = format!("{way:?} of {named}");
         match (scene.place(&scene.env.alice, ask).await, answer) {
             (Ok(placed), Ok(())) => {
-                let given = scene.says(says_of(repository, true)).await.waiting;
+                let given = scene.says(says_of("api", true)).await.waiting;
                 assert_eq!(given, std::slice::from_ref(&placed.order), "{what}");
                 let taken = scene.take(placed.order.id, Some(KEY)).await;
                 taken.unwrap_or_else(|refused| panic!("{what}: {refused}"));
@@ -177,7 +151,9 @@ async fn a_run_goes_on_in_no_pull_request_that_another_of_the_member_waits_with(
         }
         let state = RunState::WaitingForPerson;
         scene.published(item, state, "acme/widgets#12").await;
-        let start = scene.start_from_12(item, PullWay::GoOn).await;
+        let start = scene
+            .start_from(item, "acme/widgets#12", PullWay::GoOn)
+            .await;
         let (code, said) = refusal(scene.place(alice, start).await);
         assert_eq!(code, "run_waits_there", "claimed: {is_claimed}");
         for named in [KEY, "alice-mac", "acme/widgets#12"] {
@@ -192,7 +168,9 @@ async fn a_start_in_a_pull_request_is_told_that_its_checkout_listens_no_more() {
     let alice = &scene.env.alice;
     let item = scene.env.item("gh:acme/widgets#42").await;
     scene.in_review(item, "acme/widgets#12").await;
-    let start = scene.start_from_12(item, PullWay::GoOn).await;
+    let start = scene
+        .start_from(item, "acme/widgets#12", PullWay::GoOn)
+        .await;
     let checkout = checkout('a');
     let left = scene.listeners.leave(&alice.actor, &checkout);
     left.await.unwrap();
@@ -230,7 +208,9 @@ async fn an_older_yw_is_asked_for_nothing_it_does_not_know_and_is_named() {
     let host = Some("alice-mac");
     scene.reported(alice, KEY, item, waits, host).await;
     let other = scene.env.item("gh:acme/widgets#43").await;
-    let start = scene.start_from_12(other, PullWay::Beside).await;
+    let start = scene
+        .start_from(other, "acme/widgets#12", PullWay::Beside)
+        .await;
     let named = |(code, said): (&str, String)| {
         assert_eq!(code, "starts_unsupported");
         assert!(said.contains("alice-mac"), "{said}");
@@ -264,7 +244,9 @@ async fn an_order_accepted_for_a_newer_yw_waits_for_one_and_its_member_reads_why
     let alice = &scene.env.alice;
     scene.says(says_of("web", true)).await;
     let item = scene.env.item("gh:acme/widgets#42").await;
-    let ask = scene.start_from_12(item, PullWay::Beside).await;
+    let ask = scene
+        .start_from(item, "acme/widgets#12", PullWay::Beside)
+        .await;
     let order = scene.place(alice, ask).await.unwrap().order;
     let held_up = async || {
         let shown = scene.orders.shown(&alice.actor).await.unwrap().orders;

@@ -25,7 +25,7 @@ use crate::use_cases::RunQuestions;
 use crate::use_cases::authenticate::is_in_use;
 use crate::use_cases::run_asking::asker;
 use crate::use_cases::run_orders::own_order;
-use crate::use_cases::run_start::{BeginsIn, StartScene};
+use crate::use_cases::run_start::StartScene;
 use crate::work::Work;
 
 /// What a listening checkout says of itself.
@@ -224,19 +224,16 @@ impl RunListeners {
         if order == kept {
             return Ok(());
         }
-        let heard = work.run_listeners_of(actor.project, actor.member).await?;
         if order.wanted.needs_begins_from() {
+            let heard = work.run_listeners_of(actor.project, actor.member).await?;
             knows(&order, &heard)?;
         }
         let refused = match &order.wanted {
             Wanted::Start {
                 item, seen, from, ..
-            } => {
-                let begins = BeginsIn::of(from.as_ref(), checkout, &heard)?;
-                StartScene::read(&mut work, &self.hot_rules, actor.member, *item)
-                    .await?
-                    .refusal(seen, begins, now)
-            }
+            } => StartScene::read(&mut work, &self.hot_rules, actor.member, *item)
+                .await?
+                .refusal(seen, from.as_ref(), now),
             Wanted::Stop { .. }
             | Wanted::Resume { .. }
             | Wanted::BringInBase { .. }

@@ -33,7 +33,7 @@ const LISTENER = {
 const PLACED = {
   id: 6, kind: 'start', item: 5, run: null, listener: LISTENER.listener, host: 'alice-mac', standing: 'waiting', why: null, placed_at: '2026-03-02T09:00:00Z',
 };
-const ASKED = { base: 'main', profile: null, pipeline: 'plan', from: { pull: { number: 12, way: 'go_on' } }, branch: null, opens: 'draft' };
+const ASKED = { base: 'main', profile: null, pipeline: 'plan', from: { pull: { pr: 'acme/widgets#12', way: 'go_on' } }, branch: null, opens: 'draft' };
 
 test('branches are asked of the machine of a run only where it listens in one repository', () => {
   const its = { machine: { id: LISTENER.machine, host: 'alice-mac' } };
@@ -63,7 +63,7 @@ test('what the server says of the machines and of what they were asked is read, 
       id: 6, kind: 'start', item: 5, run: null, listener: LISTENER.listener, host: 'alice-mac', standing: 'waiting', why: null, asked: null,
     }, {
       id: 5, kind: 'start', item: 5, run: null, listener: LISTENER.listener, host: 'alice-mac', standing: 'waiting', why: null,
-      asked: { base: 'main', profile: null, pipeline: 'plan', from: { kind: 'pull', number: 12, way: 'go_on' }, branch: null, opens: 'draft' },
+      asked: { base: 'main', profile: null, pipeline: 'plan', from: { kind: 'pull', pr: 'acme/widgets#12', way: 'go_on' }, branch: null, opens: 'draft' },
     }],
   });
   /** @type {[unknown, string][]} */
@@ -152,7 +152,7 @@ const byHand = card({ column: 'review', claim: claim(), pulls: [pullOf('acme/wid
 
 /** A start that was refused. @param {import('../src/kanban-began.js').Began['from']} from where it was to begin @returns {Partial<Order>} */
 const refusedAt = (from) => ({ standing: 'refused', asked: { base: null, profile: null, from, pipeline: null, branch: null, opens: null } });
-const inTwelve = refusedAt({ kind: 'pull', number: 12, way: 'go_on' });
+const inTwelve = refusedAt({ kind: 'pull', pr: 'acme/widgets#12', way: 'go_on' });
 const atWork = card({ column: 'working', claim: claim({ byRun: true }), run: run() });
 const carried = card({ ...atWork, run: run({}, { tended: 'carried' }) });
 const resting = card({ ...atWork, run: run({}, { tended: 'resting' }) });
@@ -167,11 +167,12 @@ const SHOWN = [
   ['a start that waits while the item is claimed, so that it can be taken back', taken, {}, true],
   ['a start that was refused, once somebody claimed the item', taken, { standing: 'refused' }, false],
   ['a start in the pull request the viewer has in review, which was refused', byHand, inTwelve, true],
-  ['a start in another pull request than the one the viewer has in review, which was refused', byHand, refusedAt({ kind: 'pull', number: 13, way: 'go_on' }), false],
-  ['a start beside the pull request the viewer has in review, which was refused', byHand, refusedAt({ kind: 'pull', number: 12, way: 'beside' }), false],
+  ['a start in a pull request of another repository, which was refused, though the viewer has one of that number in review', byHand, refusedAt({ kind: 'pull', pr: 'acme/api#12', way: 'go_on' }), false],
+  ['a start beside the pull request the viewer has in review, which was refused', byHand, refusedAt({ kind: 'pull', pr: 'acme/widgets#12', way: 'beside' }), false],
   ['a start from the base that was refused, once the viewer claimed the item by hand', byHand, refusedAt(null), false],
   ['a start that was refused, under a claim that a run of theirs made', card({ ...byHand, claim: claim({ byRun: true }) }), inTwelve, false],
-  ['a start that was refused, while a run is on the claim they made', card({ ...byHand, run: run() }), inTwelve, false],
+  ['a start that was refused, once an earlier run on the claim they made is over', card({ ...byHand, run: run({ state: 'stopped' }) }), inTwelve, true],
+  ['a start that was refused, while a run is at work on the claim they made', card({ ...byHand, run: run() }), inTwelve, false],
   ['a start nobody took, once somebody claimed the item', taken, { standing: 'lapsed' }, false],
   ['a start that may have begun, though somebody claimed the item', taken, { standing: 'unheard' }, true],
   ['a start of an item that is done', card({ column: 'history', done: { by: bob, at: new Date('2026-03-01T10:00:00Z') } }), {}, false],

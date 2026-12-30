@@ -71,12 +71,7 @@ struct Scene {
 impl Scene {
     /// Alice listens in the checkout `a` on alice-mac.
     async fn new() -> Self {
-        Self::under(SETTINGS).await
-    }
-
-    /// As [`Self::new`], in a project of these settings.
-    async fn under(settings: &str) -> Self {
-        let env = Env::with_settings(settings).await;
+        let env = Env::with_settings(SETTINGS).await;
         let asks = Arc::new(RunAsks::default());
         let setup_asks = Arc::new(SetupAsks::default());
         let scene = Self {

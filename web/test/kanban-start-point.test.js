@@ -21,7 +21,7 @@ test('what was agreed to is for one pull request at one commit', () => {
   const agreed = at(fork, true);
   const stops = (/** @type {OfferedPull} */ pull) => pointStops({ ...agreed, pull }, toldOf({}), mac);
   assert.equal(stops(fork), null);
-  assert.equal(stops({ ...fork, number: 13 }), 'Agree first that the code of #13 runs on alice-mac.');
+  assert.equal(stops({ ...fork, pr: 'acme/widgets#13' }), 'Agree first that the code of #13 runs on alice-mac.');
   const moved = { ...fork, head: 'b'.repeat(40) };
   assert.notEqual(stops(moved), null);
   assert.notEqual(pointStops(agreed, toldOf({ pulls: listed([moved]) }), mac), null, 'it showed another commit when it was looked for again');
@@ -38,7 +38,7 @@ const STOPS = [
   ['what is typed names none', pointStops({ ...typed, typed: 'round' }, toldOf({}), mac), /^Write the number/],
   ['the machine looks for the one that was typed', looking({ standing: 'asking' }), /is not read yet/],
   ['the machine did not find the one that was typed', looking({ standing: 'failed', why: 'gh is not signed in' }), /is not read yet/],
-  ['the answer is about what was typed before', looking({ sought: '1', standing: 'told', pulls: [offeredPull({ number: 1 })] }), /is not read yet/],
+  ['the answer is about what was typed before', looking({ sought: '1', standing: 'told', pulls: [offeredPull({ pr: 'acme/widgets#1' })] }), /is not read yet/],
   ['no run begins from the one that was typed', looking({ standing: 'told', pulls: [offeredPull({ whyNot: 'No branch is named bob/\u202Edeen.' })] }), /#12.*bob\/\[U\+202E\]deen\./],
   ['no run is chosen', pointStops({ ...AT_BASE, kind: 'run' }, toldOf({ runs: [offeredRun()] }), mac), /^Choose a run/],
   ['the runs are not read', pointStops({ ...AT_BASE, kind: 'run', run: RUN }, NOT_ASKED, mac), /not read yet/],
@@ -78,16 +78,16 @@ test('nothing is asked of the pull request of a run that has one, and its base o
   assert.equal(more(typed), null, 'whose it is is not known yet');
 });
 
-test('the pull request a run goes on in is known by its full name where one was given, and else by its number on the machine chosen', () => {
+test('the pull request a run goes on in is known by its full name once the machine told of it, and until then as it was typed', () => {
   const named = /** @type {Point} */ ({ ...typed, typed: 'acme/widgets#12' });
-  assert.deepEqual(goesOnIn(at(own), toldOf({}), mac), { number: 12, path: null, repositoryId: 'api' });
-  assert.deepEqual(goesOnIn(typed, NOT_ASKED, null), { number: 12, path: null, repositoryId: null }, 'before it is read, and before a machine is chosen');
-  assert.deepEqual(goesOnIn(named, NOT_ASKED, null), { number: 12, path: 'acme/widgets', repositoryId: null });
-  const read = { ...NOT_ASKED, one: { ...NOT_ASKED.one, sought: named.typed, standing: /** @type {const} */ ('told'), pulls: [own] } };
-  assert.deepEqual(goesOnIn(named, read, mac), { number: 12, path: 'acme/widgets', repositoryId: 'api' });
-  assert.equal(goesOnIn(at(bobs), toldOf({}), mac), null);
-  assert.equal(goesOnIn({ ...typed, typed: 'round' }, NOT_ASKED, mac), null);
-  assert.equal(goesOnIn(AT_BASE, NOT_ASKED, mac), null);
+  assert.deepEqual(goesOnIn(at(own), toldOf({})), { number: 12, path: 'acme/widgets' });
+  assert.deepEqual(goesOnIn(typed, NOT_ASKED), { number: 12, path: null });
+  assert.deepEqual(goesOnIn(named, NOT_ASKED), { number: 12, path: 'acme/widgets' });
+  const read = { ...NOT_ASKED, one: { ...NOT_ASKED.one, sought: typed.typed, standing: /** @type {const} */ ('told'), pulls: [own] } };
+  assert.deepEqual(goesOnIn(typed, read), { number: 12, path: 'acme/widgets' });
+  assert.equal(goesOnIn(at(bobs), toldOf({})), null);
+  assert.equal(goesOnIn({ ...typed, typed: 'round' }, NOT_ASKED), null);
+  assert.equal(goesOnIn(AT_BASE, NOT_ASKED), null);
 });
 
 test('on another machine nothing is agreed to, what was picked from the list of the first is gone, and what was named stays', () => {

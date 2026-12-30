@@ -273,6 +273,6 @@ test('agents go on in the pull request that the person has in review themselves'
   await expect(form).toContainText('Export the orders');
   await form.getByRole('button', { name: 'Claim', exact: true }).click();
   await expect(form).toHaveCount(0);
-  await expect.poll(() => machine.orders).toMatchObject([{ kind: 'start_from', item, from: { pull: { number: 12, head: HEAD, way: 'go_on' } } }]);
+  await expect.poll(() => machine.orders).toMatchObject([{ kind: 'start_from', item, from: { pull: { pr: 'acme/widgets#12', head: HEAD, way: 'go_on' } } }]);
   await machine.stop();
 });

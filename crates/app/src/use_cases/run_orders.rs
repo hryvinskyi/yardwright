@@ -22,7 +22,7 @@ use crate::dependencies::Dependencies;
 use crate::error::{AppError, Missing, RunOrderRefused};
 use crate::ports::{Clock, IdGen, Store, StoreError};
 use crate::use_cases::common::resolve_areas;
-use crate::use_cases::run_start::{BeginsIn, StartScene};
+use crate::use_cases::run_start::StartScene;
 use crate::use_cases::run_steps::own_run;
 use crate::work::Work;
 
@@ -177,8 +177,7 @@ impl RunOrders {
                 if let Some(StartsFrom::Run(run)) = &from {
                     own_run(&mut work, actor, run.clone()).await?;
                 }
-                let begins = BeginsIn::of(from.as_ref(), &listener, &heard)?;
-                if let Some(refused) = scene.refusal(&seen, begins, now) {
+                if let Some(refused) = scene.refusal(&seen, from.as_ref(), now) {
                     return Err(refused);
                 }
                 let areas = resolve_areas(&scene.settings, &areas)?;

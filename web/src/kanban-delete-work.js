@@ -62,6 +62,17 @@ const PROBLEMS = Object.freeze({
 });
 
 /**
+ * What is said in place of that once the machine said that it is at it, which a problem of the server or of the
+ * session does not end.
+ * @type {Readonly<Partial<Record<Problem, (host: string) => string>>>}
+ */
+const WHILE_AT_IT = Object.freeze({
+  busy: (host) => `The server was busy with another change. What ${host} began goes on there. Ask again to see how far it is.`,
+  'signed-out': (host) => `${SESSION_ENDED} What ${host} began goes on there.`,
+  'cut-off': (host) => `${SESSION_ENDED} What ${host} began goes on there.`,
+});
+
+/**
  * What the dialog says: what goes, what came of the last ask, whether the person has to sign in before the
  * next, why nothing can be asked now, the words of its button, the commits that would be lost, and what to run
  * on the machine instead.
@@ -100,9 +111,8 @@ function noteOf(host, { run, status, says, answer }) {
     return null;
   }
   if (status !== 'shown') {
-    return answer?.standing === 'deleting' && SESSION_OVER.has(status)
-      ? `${SESSION_ENDED} What ${host} began goes on there.`
-      : PROBLEMS[status](host, says);
+    const goesOn = answer?.standing === 'deleting' ? WHILE_AT_IT[status] : undefined;
+    return goesOn?.(host) ?? PROBLEMS[status](host, says);
   }
   return answer?.standing === 'kept' ? `Its work was not deleted. ${answer.why}` : null;
 }

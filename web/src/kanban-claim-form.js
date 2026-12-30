@@ -150,7 +150,7 @@ export function useClaim({ kanban, board, card, item, pick, control, looked, bri
   const [picked, choose] = useState(/** @type {Chosen} */ (UNCHOSEN));
   const [added, setAdded] = useState(/** @type {readonly string[]} */ ([]));
   const [unticked, setUnticked] = useState(/** @type {readonly string[]} */ ([]));
-  const beginning = useBeginning({ kanban, pick, item, card, control });
+  const beginning = useBeginning({ kanban, pick, item, control });
   const { earlier, note } = beginning;
   const says = brief.item;
   const ground = {

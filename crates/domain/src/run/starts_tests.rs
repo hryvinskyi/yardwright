@@ -11,7 +11,7 @@ use super::tree::{OpenedTree, RunTrees};
 
 fn pull(number: u64) -> Value {
     json!({
-        "number": number, "title": "Round <b>half</b> up", "author": "bob",
+        "pr": format!("acme/widgets#{number}"), "title": "Round <b>half</b> up", "author": "bob",
         "branch": "bob/12-rates", "base": "main", "head": "a".repeat(40),
         "is_own": false, "is_draft": true, "is_fork": false,
     })

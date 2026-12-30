@@ -5,6 +5,7 @@
  * and the words for that. Pure.
  */
 
+import { pullNamed } from './kanban-pull-names.js';
 import { isMeant } from './kanban-pulls.js';
 import { qaHold } from './kanban-qa.js';
 import { plain } from './kanban-references.js';
@@ -78,23 +79,23 @@ const isHeldByHand = ({ claim }) => claim?.mine === true && !claim.byRun;
 /**
  * Whether the viewer has a pull request in review under a claim that they made themselves.
  * @param {Card} card
- * @param {import('./kanban-pulls.js').Meant} meant
+ * @param {import('./kanban-pull-names.js').PullName} meant
  * @returns {boolean}
  */
 export const hasInReview = (card, meant) => isHeldByHand(card) && card.column === 'review'
   && card.pulls.some((pull) => pull.state === 'open' && isMeant(pull, meant));
 
 /**
- * Whether a start was to go on in the pull request that the viewer has in review, with no run on it: that is the
- * one start which a claim made by hand leaves possible.
+ * Whether a start was to go on in the pull request that the viewer has in review, with no run at work on it: that
+ * is the one start which a claim made by hand leaves possible.
  * @param {Card} card
  * @param {import('./kanban-control.js').Order} order
  * @returns {boolean}
  */
 export function wasForReview(card, { asked }) {
   const from = asked?.from ?? null;
-  return card.run === null && from?.kind === 'pull' && from.way === 'go_on'
-    && hasInReview(card, { number: from.number, path: null, repositoryId: null });
+  const named = from?.kind === 'pull' && from.way === 'go_on' ? pullNamed(from.pr) : null;
+  return named !== null && hasInReview(card, named) && !underRun(card);
 }
 
 /** Whether a card has a run, at work or over. @param {Card} card */

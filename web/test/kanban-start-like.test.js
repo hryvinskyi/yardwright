@@ -5,7 +5,7 @@ import { againPicked, goneFrom, likePicked, openedWith, pullPicked, settleLike, 
 import { AT_BASE } from '../src/kanban-start-point.js';
 import { UNCHOSEN, startOffer } from '../src/kanban-start.js';
 import { NOT_ASKED } from '../src/kanban-starts.js';
-import { RUN, card, item, itemRun, known, machine, order, pair, pullOf } from './kanban-sample.js';
+import { RUN, card, item, itemRun, known, machine, order, pair } from './kanban-sample.js';
 import { listed, offeredPull, offeredRun, toldOf } from './kanban-starts-sample.js';
 
 /** @typedef {import('../src/kanban-began.js').Began} Began */
@@ -21,16 +21,11 @@ const offer = (machines) => startOffer({
 /** A run that was over, started with these. @param {Partial<Began> | null} began @param {string | null} [pipeline] */
 const ended = (began, pipeline = 'plan') => itemRun({ began: began === null ? null : { base: null, profile: null, from: null, ...began }, pipeline });
 
-/**
- * What the form opens with for another run like this one.
- * @param {import('../src/kanban-item.js').Run} run
- * @param {readonly import('../src/kanban-pulls.js').Pull[]} [pulls] the pull requests of the item
- * @param {readonly import('../src/kanban-control.js').Machine[]} [machines] those that listen
- */
-const openedLike = (run, pulls = [], machines = [mac]) => openedWith(likePicked(RUN), { item: item({ runs: [run] }), card: card({ pulls }), control: known(machines) });
+/** What the form opens with for another run like this one. @param {import('../src/kanban-item.js').Run} run */
+const openedLike = (run) => openedWith(likePicked(RUN), { item: item({ runs: [run] }), orders: [] });
 
 /** What the form opens with where nothing was started before. @param {string} pick */
-const openedAt = (pick) => openedWith(pick, { item: item(), card: card(), control: known([mac]) });
+const openedAt = (pick) => openedWith(pick, { item: item(), orders: [] });
 
 /** What of a run the form goes by. @param {import('../src/kanban-item.js').Run} run */
 const like = (run) => openedLike(run).earlier;
@@ -40,22 +35,15 @@ const NOTHING_SAID = { base: '', branch: '', opens: '' };
 test('a form opened for a run like another stands where that one began, and one opened for a pull request at that', () => {
   assert.deepEqual(openedLike(ended({ base: 'release/2' })).more, { ...NOTHING_SAID, base: 'release/2' });
   assert.deepEqual(openedLike(ended({ from: { kind: 'run', run: RUN } })).point, { ...AT_BASE, kind: 'run', run: RUN, isCopied: true });
+  assert.deepEqual(
+    openedLike(ended({ from: { kind: 'pull', pr: 'acme/api#14', way: 'go_on' } })).point,
+    { ...AT_BASE, kind: 'pull', typed: 'acme/api#14', isCopied: true },
+    'in full, as a machine reads a number in its own repository',
+  );
   assert.deepEqual(openedAt(pullPicked('acme/web#14')), {
     earlier: null, note: null, more: NOTHING_SAID, point: { ...AT_BASE, kind: 'pull', typed: 'acme/web#14' },
   });
   assert.deepEqual(openedAt(''), { earlier: null, note: null, more: NOTHING_SAID, point: AT_BASE });
-});
-
-test('the pull request that another run began from is named in full where it is known in which repository, and by its number elsewhere', () => {
-  const run = ended({ from: { kind: 'pull', number: 14, way: 'go_on' } });
-  const web = pullOf('acme/web#14', { repositoryId: 'web' });
-  const pulls = [web, pullOf('acme/api#114'), pullOf('acme/api#14')];
-  assert.deepEqual(openedLike(run, pulls).point, { ...AT_BASE, kind: 'pull', typed: 'acme/api#14', isCopied: true });
-  const typed = (/** @type {Parameters<typeof openedLike>} */ ...of) => openedLike(...of).point.typed;
-  assert.equal(typed(run, [web]), '14', 'one of another repository is another one');
-  assert.equal(typed(run, [pullOf('acme/api#14', { repositoryId: null })]), '14', 'nobody said in which it is');
-  assert.equal(typed(run, pulls, [studio]), '14', 'its machine does not listen');
-  assert.equal(typed(run, pulls, [mac, { ...mac, listener: studio.listener, repository: 'web' }]), '14', 'its machine listens in two');
 });
 
 /** A start of alice's that was refused, and what it asked for. @param {Partial<import('../src/kanban-began.js').Asked> | null} asked */
@@ -64,13 +52,13 @@ const refused = (asked) => order({
 });
 
 /** What the form opens with to ask for that start again. @param {ReturnType<typeof refused>} one */
-const openedAgain = (one) => openedWith(againPicked(one.id), { item: item(), card: card(), control: known([mac], [order({ id: 9 }), one]) });
+const openedAgain = (one) => openedWith(againPicked(one.id), { item: item(), orders: [order({ id: 9 }), one] });
 
 test('a form opened to ask for a start again has all that was asked for', () => {
   const opened = openedAgain(refused({
-    base: 'main', profile: 'quick', pipeline: 'plan', from: { kind: 'pull', number: 12, way: 'go_on' }, branch: 'alice/round', opens: 'draft',
+    base: 'main', profile: 'quick', pipeline: 'plan', from: { kind: 'pull', pr: 'acme/api#12', way: 'go_on' }, branch: 'alice/round', opens: 'draft',
   }));
-  assert.deepEqual(opened.point, { ...AT_BASE, kind: 'pull', typed: '12', isCopied: true }, 'nothing is agreed to');
+  assert.deepEqual(opened.point, { ...AT_BASE, kind: 'pull', typed: 'acme/api#12', isCopied: true }, 'nothing is agreed to');
   assert.deepEqual(opened.more, { base: 'main', branch: 'alice/round', opens: 'draft' });
   assert.equal(opened.note, null);
   const sibling = { ...mac, listener: studio.listener };

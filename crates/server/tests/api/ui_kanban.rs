@@ -432,7 +432,7 @@ async fn a_teammates_run_moves_the_card_and_what_only_they_may_read_of_it_is_tol
         ],
     });
     let began = json!({"base": "release/2", "profile": "quick", "from": {
-        "pull": {"number": 12, "way": "beside"},
+        "pull": {"pr": "acme/widgets#12", "way": "beside"},
     }});
     let drift = json!({"target": "release/3", "head": "b".repeat(40), "unpublished": true});
     let (bob, claimed_at) = (&desk.bob, &claimed.body["claim"]["claimed_at"]);
@@ -1053,7 +1053,6 @@ async fn a_holder_records_and_takes_back_a_pull_request_from_the_browser() {
     assert_eq!(in_review["column"], "review");
     assert_eq!(in_review["pulls"][0]["pr"]["title"], "acme/widgets#73");
     assert_eq!(in_review["pulls"][0]["state"], "open");
-    assert_eq!(in_review["pulls"][0]["repository"], "api");
     assert_ne!(in_review["changed"], claimed["changed"]);
     desk.change(Method::POST, &at("/review/drop"), pull()).await;
     let taken_back = desk.card(item).await;

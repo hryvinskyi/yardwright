@@ -29,7 +29,7 @@ const SENT = [
     'a start names the pull request it begins from as the person saw it, the branch and how it opens its own',
     'claim',
     [
-      ['who', 'agents'], ['listener', LISTENER], ['seen', SEEN], ['from_pull', '12'], ['from_head', 'a'.repeat(40)], ['from_way', 'beside'], ['fork_code', 'yes'],
+      ['who', 'agents'], ['listener', LISTENER], ['seen', SEEN], ['from_pull', 'acme/widgets#12'], ['from_head', 'a'.repeat(40)], ['from_way', 'beside'], ['fork_code', 'yes'],
       ['branch', 'alice/round'], ['opens', 'draft'],
     ],
     {
@@ -37,7 +37,7 @@ const SENT = [
       path: '/run-orders',
       body: {
         kind: 'start', item: 7, areas: [], listener: LISTENER, seen: SEEN,
-        from: { pull: { number: 12, head: 'a'.repeat(40), way: 'beside', agreed: { their_branch: false, fork_code: true } } },
+        from: { pull: { pr: 'acme/widgets#12', head: 'a'.repeat(40), way: 'beside', agreed: { their_branch: false, fork_code: true } } },
         branch: 'alice/round', opens: 'draft',
       },
     },

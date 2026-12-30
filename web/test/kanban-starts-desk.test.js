@@ -49,45 +49,45 @@ function desk() {
       waiting.get(ask)?.({ kind });
       await rest();
     },
-    numbers: () => starts.known().list.pulls.map(({ number }) => number),
+    names: () => starts.known().list.pulls.map(({ pr }) => pr),
   };
 }
 
 test('a search asks again, once for the letters typed together, and what comes late for another search is not listed', async () => {
-  const { starts, rest, sought, answers, numbers } = desk();
+  const { starts, rest, sought, answers, names } = desk();
   starts.look(mac, '');
   await rest();
   starts.look(mac, 'r');
   starts.look(mac, 'ro');
   await rest();
   assert.deepEqual(sought(), [{ want: 'starts' }, { want: 'starts', search: 'ro' }]);
-  await answers(2, { pulls: listed([offeredPull({ number: 13 })]) });
-  await answers(1, { pulls: listed([offeredPull({ number: 1 })]) });
-  assert.deepEqual(numbers(), [13]);
+  await answers(2, { pulls: listed([offeredPull({ pr: 'acme/widgets#13' })]) });
+  await answers(1, { pulls: listed([offeredPull({ pr: 'acme/widgets#1' })]) });
+  assert.deepEqual(names(), ['acme/widgets#13']);
   starts.look(mac, 'ro');
   await rest();
   assert.equal(sought().length, 2, 'what is known is not asked again');
 });
 
 test('what one machine says late is nothing of another, nor of a form that was closed', async () => {
-  const { starts, rest, answers, paths, numbers } = desk();
+  const { starts, rest, answers, paths, names } = desk();
   starts.look(mac, '');
   await rest();
   starts.look(studio, '');
   await rest();
   assert.deepEqual(paths(), [mac, studio].map(({ listener }) => `/run-listeners/${listener}/asks`));
-  await answers(1, { pulls: listed([offeredPull({ number: 1 })]), branches: ['main'] });
-  assert.deepEqual([numbers(), starts.known().told], [[], null]);
+  await answers(1, { pulls: listed([offeredPull({ pr: 'acme/widgets#1' })]), branches: ['main'] });
+  assert.deepEqual([names(), starts.known().told], [[], null]);
   starts.leave();
-  await answers(2, { pulls: listed([offeredPull({ number: 2 })]) });
-  assert.deepEqual([numbers(), starts.known().listener], [[], null]);
+  await answers(2, { pulls: listed([offeredPull({ pr: 'acme/widgets#2' })]) });
+  assert.deepEqual([names(), starts.known().listener], [[], null]);
 });
 
 test('one pull request is looked for beside the list, and again when it was not found', async () => {
-  const { starts, rest, sought, answers, fails, numbers } = desk();
+  const { starts, rest, sought, answers, fails, names } = desk();
   starts.look(mac, '');
   await rest();
-  await answers(1, { pulls: listed([offeredPull({ number: 1 })]) });
+  await answers(1, { pulls: listed([offeredPull({ pr: 'acme/widgets#1' })]) });
   starts.find(mac, '#12');
   await rest();
   await fails(2, 'missing');
@@ -96,7 +96,7 @@ test('one pull request is looked for beside the list, and again when it was not 
   await rest();
   assert.deepEqual(sought().slice(1), [{ want: 'starts', search: '#12' }, { want: 'starts', search: '#12' }]);
   await answers(3, { pulls: listed([offeredPull()]) });
-  assert.deepEqual([starts.known().one.standing, numbers()], ['told', [1]]);
+  assert.deepEqual([starts.known().one.standing, names()], ['told', ['acme/widgets#1']]);
   starts.find(mac, '');
   assert.equal(starts.known().one.standing, 'unasked');
 });

@@ -27,7 +27,7 @@ const HOLDS = Object.freeze({
     }
     const second = secondOf(pull);
     return [
-      [FIELDS.pull, String(pull.number)],
+      [FIELDS.pull, pull.pr],
       [FIELDS.head, pull.head],
       [FIELDS.way, wayOf(point, pull)],
       ...(second !== null && point.agreed === markOf(pull) ? [/** @type {const} */ ([second, 'yes'])] : []),
@@ -52,7 +52,7 @@ function fromSent(filled) {
   return filled.text(FIELDS.pull) === '' ? {} : {
     from: {
       pull: {
-        number: Number(filled.text(FIELDS.pull)),
+        pr: filled.text(FIELDS.pull),
         head: filled.text(FIELDS.head),
         way: filled.text(FIELDS.way),
         agreed: { their_branch: filled.text('their_branch') !== '', fork_code: filled.text('fork_code') !== '' },

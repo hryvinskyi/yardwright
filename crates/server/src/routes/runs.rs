@@ -210,8 +210,8 @@ fn sessions(told: Value) -> Result<RunSessions, ApiError> {
 /// What the run was started with, under `began` of the body.
 fn began(told: Value) -> Result<Began, ApiError> {
     let rule = "it may have the 'base' and the 'profile' that were chosen, and 'from', where the run \
-                began: a 'pull' with its 'number', from 1, and its 'way', 'go_on' or 'beside', or the \
-                key of a 'run'";
+                began: a 'pull' with its 'pr', written '<owner>/<name>#<number>', and its 'way', \
+                'go_on' or 'beside', or the key of a 'run'";
     shaped("began", told, rule)
 }
 

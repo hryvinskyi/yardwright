@@ -10,7 +10,7 @@ export const HEAD = 'a'.repeat(40);
 
 /** An open pull request of bob's, in the same repository. @param {Partial<import('../src/kanban-starts.js').OfferedPull>} [over] @returns {import('../src/kanban-starts.js').OfferedPull} */
 export const offeredPull = (over = {}) => ({
-  number: 12, title: 'Round the bill', author: 'bob', branch: 'bob/round', base: 'main', head: HEAD, isOwn: false, isDraft: false, isFork: false, whyNot: null, ...over,
+  pr: 'acme/widgets#12', title: 'Round the bill', author: 'bob', branch: 'bob/round', base: 'main', head: HEAD, isOwn: false, isDraft: false, isFork: false, whyNot: null, ...over,
 });
 
 /** A run that is over without a pull request. @param {Partial<import('../src/kanban-starts.js').OfferedRun>} [over] @returns {import('../src/kanban-starts.js').OfferedRun} */

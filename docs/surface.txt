@@ -2030,7 +2030,7 @@ start_point::Agreed.fork_code
 start_point::Agreed.their_branch
 start_point::FromPull.agreed: start_point::Agreed
 start_point::FromPull.head
-start_point::FromPull.number
+start_point::FromPull.pr
 start_point::FromPull.way = go_on | beside
 start_point::StartsFrom.pull: start_point::FromPull
 start_point::StartsFrom.run
@@ -2041,7 +2041,7 @@ starts::OfferedPull.head
 starts::OfferedPull.is_draft
 starts::OfferedPull.is_fork
 starts::OfferedPull.is_own
-starts::OfferedPull.number
+starts::OfferedPull.pr
 starts::OfferedPull.title
 starts::OfferedPull.why_not (may be absent)
 starts::OfferedPulls.listed.pulls[]: starts::OfferedPull

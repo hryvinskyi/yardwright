@@ -109,15 +109,15 @@ const inReview = (over = {}) => card({
   areas: [billing], column: 'review', claim: claim(), pulls: [pullOf('acme/widgets#57')], ...over,
 });
 
-/** A pull request the form means by its number, on the machine that listens in `api`. @param {number} number */
-const numbered = (number) => ({ number, path: null, repositoryId: 'api' });
+/** A pull request the form means by its number. @param {number} number */
+const numbered = (number) => ({ number, path: null });
 
 /** @type {[string, Ground['goesOnIn'], import('../src/kanban-cards.js').Card, import('../src/kanban-cards.js').TakenArea['holder'], number, boolean][]} */
 const OWN_CLAIM = [
   ['goes on in the pull request of that claim', numbered(57), inReview(), alice, 7, true],
   ['begins elsewhere', null, inReview(), alice, 7, false],
   ['goes on in another pull request', numbered(157), inReview(), alice, 7, false],
-  ['goes on in one of that number in another repository', { number: 57, path: 'acme/web', repositoryId: null }, inReview(), alice, 7, false],
+  ['goes on in one of that number in another repository', { number: 57, path: 'acme/web' }, inReview(), alice, 7, false],
   ['goes on in one that the claim does not name', numbered(57), inReview({ pulls: [] }), alice, 7, false],
   ['finds the claim at work', numbered(57), inReview({ column: 'working' }), alice, 7, false],
   ['finds the claim with another run', numbered(57), inReview({ claim: claim({ byRun: true }) }), alice, 7, false],

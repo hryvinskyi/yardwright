@@ -86,7 +86,7 @@ export function Facts({ kanban, item, card, labels, writable, now }) {
  */
 function ToAgents({ kanban, card, title }) {
   const named = pullNamed(title);
-  return card === null || named === null || !mayBeginIn(card, { ...named, repositoryId: null })
+  return card === null || named === null || !mayBeginIn(card, named)
     ? null
     : h('button', { type: 'button', class: 'mini r', onClick: () => kanban.ask('claim', card.id, pullPicked(title)) }, 'Have agents work on it…');
 }

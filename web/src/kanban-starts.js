@@ -7,10 +7,10 @@
 import { flag, id, list, nullable, oneOf, oneWay, record, text } from './shape.js';
 
 /**
- * A pull request a machine tells of, `head` being the commit it shows; `whyNot` says why no run can begin
- * from it.
+ * A pull request a machine tells of, `pr` being its full name and `head` the commit it shows; `whyNot` says why
+ * no run can begin from it.
  * @typedef {object} OfferedPull
- * @property {number} number
+ * @property {string} pr
  * @property {string} title
  * @property {string | null} author
  * @property {string} branch
@@ -48,7 +48,7 @@ const RESTS = ['nothing', 'more', 'not_looked_at'];
 const offeredPull = (value, path) => {
   const raw = record(value, path);
   return {
-    number: id(raw.number, `${path}.number`),
+    pr: text(raw.pr, `${path}.pr`),
     title: text(raw.title, `${path}.title`),
     author: nullable(text)(raw.author, `${path}.author`),
     branch: text(raw.branch, `${path}.branch`),

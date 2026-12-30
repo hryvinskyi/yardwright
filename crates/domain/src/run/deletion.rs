@@ -9,7 +9,7 @@ use super::start_point::{BeganFrom, PullWay};
 use super::{KeptRun, RunReason, RunState};
 use crate::claim::Claim;
 use crate::commit::CommitSha;
-use crate::review::{PrRef, Review};
+use crate::review::PrRef;
 
 /// How the deletion of a run's work stands: its trees, its branch on that machine and what its programs
 /// printed. The run itself, and its branch on the forge, stay.
@@ -105,24 +105,20 @@ impl KeptRun {
         })
     }
 
-    /// The pull request the run went on in, when one of `claims` has it in review. The run knows it by
-    /// its number alone, and the claim says of which repository.
-    fn went_on_in<'a>(&self, claims: &'a [Claim]) -> Option<&'a PrRef> {
+    /// The pull request the run went on in, when one of `claims` has it in review.
+    fn went_on_in(&self, claims: &[Claim]) -> Option<&PrRef> {
         let went_on_in = match self.report.began.as_ref()?.from.as_ref()? {
             BeganFrom::Pull {
-                number,
+                pr,
                 way: PullWay::GoOn,
-            } => number.get(),
+            } => pr,
             BeganFrom::Pull {
                 way: PullWay::Beside,
                 ..
             }
             | BeganFrom::Run(_) => return None,
         };
-        claims
-            .iter()
-            .filter_map(|claim| claim.state.review())
-            .flat_map(Review::prs)
-            .find(|pull| pull.number() == went_on_in)
+        let is_in_review = claims.iter().any(|claim| claim.state.records(went_on_in));
+        is_in_review.then_some(went_on_in)
     }
 }

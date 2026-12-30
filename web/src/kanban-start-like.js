@@ -7,7 +7,6 @@
 import { withSignsShown } from './hidden-signs.js';
 import { tooOld } from './kanban-control.js';
 import { fitsPipeline } from './kanban-pipelines.js';
-import { pullNamed } from './kanban-pull-names.js';
 import { AT_BASE, pullAt } from './kanban-start-point.js';
 import { settle } from './kanban-start.js';
 
@@ -54,56 +53,22 @@ export const pullPicked = (name) => `pull ${name}`;
 const AFRESH = Object.freeze({ earlier: null, note: null, more: Object.freeze({ base: '', branch: '', opens: '' }), point: AT_BASE });
 
 /**
- * Where the pull request of an earlier start is looked for: among those of its item, and on the machines that
- * listen.
- * @typedef {{ pulls: readonly import('./kanban-pulls.js').Pull[], machines: readonly Machine[] }} Around
- */
-
-/**
- * The repository an earlier start was for, by its id in the project's settings; `null` when its machine does not
- * listen, or does so in several.
- * @param {readonly Machine[]} machines
- * @param {Earlier['where']} where
- * @returns {string | null}
- */
-function repositoryOf(machines, where) {
-  const [only, ...others] = new Set(machines.filter((one) => where?.isIt(one) === true).map(({ repository }) => repository));
-  return others.length > 0 ? null : only ?? null;
-}
-
-/**
- * The name of the pull request with this number that an earlier start was for: the full one where the item has it,
- * and else the number, which a machine reads in its own repository.
- * @param {number} number
- * @param {Earlier['where']} where
- * @param {Around} around
- * @returns {string}
- */
-function nameOf(number, where, { pulls, machines }) {
-  const repository = repositoryOf(machines, where);
-  const its = pulls.find(({ pr, repositoryId }) => repository !== null && repositoryId === repository && pullNamed(pr.title)?.number === number);
-  return its?.pr.title ?? String(number);
-}
-
-/**
  * The place that an earlier run was to begin from, as the form holds it. What the person agreed to for it they
  * are asked for again.
  * @param {Began['from']} place
- * @param {Earlier['where']} where
- * @param {Around} around
  * @returns {Point}
  */
-const copied = (place, where, around) => {
+const copied = (place) => {
   if (place === null) {
     return AT_BASE;
   }
   return place.kind === 'pull'
-    ? { ...AT_BASE, kind: 'pull', typed: nameOf(place.number, where, around), isCopied: true }
+    ? { ...AT_BASE, kind: 'pull', typed: place.pr, isCopied: true }
     : { ...AT_BASE, kind: 'run', run: place.run, isCopied: true };
 };
 
-/** @param {Run} run @param {Around} around @returns {Opened} */
-function likeRun({ machine, began, pipeline }, around) {
+/** @param {Run} run @returns {Opened} */
+function likeRun({ machine, began, pipeline }) {
   /** @type {Earlier['where']} */
   const where = machine === null ? null : { host: machine.host, isIt: ({ id }) => id === machine.id };
   return {
@@ -115,12 +80,12 @@ function likeRun({ machine, began, pipeline }, around) {
       unsaid: began === null ? 'That run did not say which agents it had and where it began. Look at both here.' : null,
     },
     more: { ...AFRESH.more, base: began?.base ?? '' },
-    point: copied(began?.from ?? null, where, around),
+    point: copied(began?.from ?? null),
   };
 }
 
-/** @param {Order} order @param {Around} around @returns {Opened} */
-function likeOrder({ asked, host, listener }, around) {
+/** @param {Order} order @returns {Opened} */
+function likeOrder({ asked, host, listener }) {
   if (asked === null) {
     return { ...AFRESH, note: 'The place the earlier start was to begin from is not known here. Choose it again.' };
   }
@@ -130,29 +95,24 @@ function likeOrder({ asked, host, listener }, around) {
     ...AFRESH,
     earlier: { where, profile: asked.profile, pipeline: asked.pipeline, unsaid: null },
     more: { base: asked.base ?? '', branch: asked.branch ?? '', opens: asked.opens ?? '' },
-    point: copied(asked.from, where, around),
+    point: copied(asked.from),
   };
 }
 
 /**
  * What the form of a start opens with, by what was picked.
  * @param {string} pick
- * @param {{
- *   item: Pick<Item, 'runs'> | null,
- *   card: Pick<import('./kanban-cards.js').Card, 'pulls'> | null,
- *   control: Pick<import('./kanban-control.js').Control, 'machines' | 'orders'>,
- * }} known
+ * @param {{ item: Pick<Item, 'runs'> | null, orders: readonly Order[] }} known
  * @returns {Opened}
  */
-export function openedWith(pick, { item, card, control: { machines, orders } }) {
-  const around = { pulls: card?.pulls ?? [], machines };
+export function openedWith(pick, { item, orders }) {
   const run = item?.runs.find((one) => likePicked(one.run) === pick);
   if (run !== undefined) {
-    return likeRun(run, around);
+    return likeRun(run);
   }
   const order = orders.find((one) => againPicked(one.id) === pick);
   if (order !== undefined) {
-    return likeOrder(order, around);
+    return likeOrder(order);
   }
   const typed = /^pull (.+)$/.exec(pick)?.[1];
   return typed === undefined ? AFRESH : { ...AFRESH, point: { ...AT_BASE, kind: 'pull', typed } };
@@ -239,7 +199,7 @@ const PLACE_GONE = Object.freeze({
   base: () => null,
   pull: (point, known) => {
     const pull = pullAt(point, known);
-    return pull === null || pull.whyNot === null ? null : `The earlier one was to begin from #${pull.number}, and none can now: ${withSignsShown(pull.whyNot)}`;
+    return pull === null || pull.whyNot === null ? null : `The earlier one was to begin from ${pull.pr}, and none can now: ${withSignsShown(pull.whyNot)}`;
   },
   run: (point, { told }, { host }) => {
     if (told === null || told.runs.some(({ run }) => run === point.run)) {

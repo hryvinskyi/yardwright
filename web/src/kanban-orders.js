@@ -27,7 +27,8 @@ const isOfRun = (order, { run }) => run !== null && order.run === run.run && isA
  * Whether a card tells of a request, by what was asked for. A start tells nothing once its run is on
  * the card; one that came to nothing tells nothing either once somebody claimed the item or a later run
  * of the viewer's is on it, unless it may have begun, or was for the pull request that the viewer has in
- * review. Going on, once it came to nothing, is no news of a run that goes on all the same.
+ * review and no run is at work on the item. Going on, once it came to nothing, is no news of a run that
+ * goes on all the same.
  * @type {Readonly<Record<OrderKind, (order: Order, card: Card) => boolean>>}
  */
 const TELLS = Object.freeze({

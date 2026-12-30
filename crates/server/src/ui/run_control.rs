@@ -41,7 +41,7 @@ use crate::views::{Done, reply};
 const UNFIT: &str = "Its description does not fit. yw run pipelines says why on that machine.";
 
 /// Where a run can begin that does not begin from its base.
-const FROM: &str = "it is a 'pull' with its 'number', from 1, the 'head' it showed, the 'way', 'go_on' or 'beside', and what was 'agreed', or the key of a 'run'";
+const FROM: &str = "it is a 'pull' with its 'pr', written '<owner>/<name>#<number>', the 'head' it showed, the 'way', 'go_on' or 'beside', and what was 'agreed', or the key of a 'run'";
 
 /// How a run opens its pull request.
 const OPENS: &str = "it is 'draft' or 'ready'";

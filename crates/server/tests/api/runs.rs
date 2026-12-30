@@ -131,7 +131,7 @@ async fn a_report_that_breaks_a_rule_is_refused_naming_the_field() {
             RUN,
             with(
                 "began",
-                json!({"from": {"pull": {"number": 0, "way": "beside"}}}),
+                json!({"from": {"pull": {"pr": "#12", "way": "beside"}}}),
             ),
             "began",
         ),

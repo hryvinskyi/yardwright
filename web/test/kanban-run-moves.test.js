@@ -192,7 +192,7 @@ test('the menu of an item that waits with an answer offers lifting its hold, and
 });
 
 const pulls = [pullOf('acme/widgets#12')];
-const twelve = { number: 12, path: 'acme/widgets', repositoryId: null };
+const twelve = { number: 12, path: 'acme/widgets' };
 const inReview = card({ column: 'review', claim: claim(), pulls });
 
 /** @type {[string, Card, boolean][]} */
@@ -219,9 +219,9 @@ test('a start that came to nothing is asked for again under a claim the viewer m
   const start = (/** @type {import('../src/kanban-began.js').Began['from']} */ from) => order({
     standing: 'refused', asked: { base: null, profile: null, from, pipeline: null, branch: null, opens: null },
   });
-  const inTwelve = start({ kind: 'pull', number: 12, way: 'go_on' });
+  const inTwelve = start({ kind: 'pull', pr: 'acme/widgets#12', way: 'go_on' });
   assert.equal(mayAskAgain(inReview, inTwelve), true);
   assert.equal(mayAskAgain(inReview, start(null)), false);
   assert.equal(mayAskAgain(card({ pulls }), start(null)), true, 'nobody holds the item');
-  assert.equal(mayAskAgain(card({ ...inReview, run: run({ state: 'stopped' }) }), inTwelve), false);
+  assert.equal(mayAskAgain(card({ ...inReview, run: run({ state: 'stopped' }) }), inTwelve), true, 'an earlier run is over');
 });

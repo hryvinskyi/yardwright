@@ -6,6 +6,7 @@ use super::*;
 use yw_domain::ids::RunOrderId;
 use yw_domain::report::MachineId;
 use yw_domain::retention::RunOrdersPast;
+use yw_domain::review::PrRef;
 use yw_domain::run::agents::{
     AgentChoice, AgentProgramName, AgentWord, MachineAgents, ProfileName, Profiles, Reviewer,
     RunAgent, RunAgents,
@@ -125,7 +126,7 @@ fn start_from_pull(item: ItemId) -> Wanted {
         profile: None,
         pipeline: None,
         from: Some(StartsFrom::Pull(FromPull {
-            number: 12.try_into().unwrap(),
+            pr: PrRef::parse("acme/widgets#12").unwrap(),
             head: head(),
             way: PullWay::Beside,
             agreed: Agreed {

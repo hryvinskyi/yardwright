@@ -7,7 +7,7 @@
 
 import { withSignsShown } from './hidden-signs.js';
 import { tooOld } from './kanban-control.js';
-import { pullNamed } from './kanban-pull-names.js';
+import { pullNamed, shortNameOf } from './kanban-pull-names.js';
 
 /** @typedef {import('./kanban-control.js').Machine} Machine */
 /** @typedef {import('./kanban-starts.js').OfferedPull} OfferedPull */
@@ -42,7 +42,7 @@ export const AT_BASE = Object.freeze({ kind: 'base', pull: null, typed: '', run:
 export const onAnother = (point) => ({ ...point, pull: null, run: point.isCopied ? point.run : null, agreed: null });
 
 /** What the word of a person is given for: a pull request as it was shown, at one commit. @param {OfferedPull} pull */
-export const markOf = ({ number, head }) => `${number} ${head}`;
+export const markOf = ({ pr, head }) => `${pr} ${head}`;
 
 /**
  * The pull request a run would begin from, as the machine told of it last; `null` while none is chosen or
@@ -58,7 +58,7 @@ export function pullAt({ kind, pull, typed }, { list: listed, one }) {
   if (typed.trim() !== '') {
     return one.standing === 'told' && one.sought === typed.trim() ? one.pulls[0] ?? null : null;
   }
-  return pull === null ? null : listed.pulls.find(({ number }) => number === pull.number) ?? pull;
+  return pull === null ? null : listed.pulls.find(({ pr }) => pr === pull.pr) ?? pull;
 }
 
 /**
@@ -86,23 +86,21 @@ export function wayOf({ agreed }, pull) {
 }
 
 /**
- * The pull request a run goes on in. One that is typed counts before it is read: the machine is only asked about
- * it while the form has the person's agents in reach.
+ * The pull request a run goes on in, by its full name once the machine told of it. One that is typed counts before
+ * that, as it is written: the machine is only asked about it while the form has the person's agents in reach.
  * @param {Point} point
  * @param {StartsKnown} known
- * @param {Pick<Machine, 'repository'> | null} on the machine chosen
- * @returns {import('./kanban-pulls.js').Meant | null}
+ * @returns {import('./kanban-pull-names.js').PullName | null}
  */
-export function goesOnIn(point, known, on) {
+export function goesOnIn(point, known) {
   if (point.kind !== 'pull') {
     return null;
   }
   const pull = pullAt(point, known);
-  if (pull !== null && wayOf(point, pull) !== 'go_on') {
-    return null;
+  if (pull === null) {
+    return pullNamed(point.typed);
   }
-  const named = pullNamed(point.typed) ?? (pull === null ? null : { number: pull.number, path: null });
-  return named === null ? null : { ...named, repositoryId: on?.repository ?? null };
+  return wayOf(point, pull) === 'go_on' ? pullNamed(pull.pr) : null;
 }
 
 /** @type {Readonly<Record<PointKind, string>>} */
@@ -132,10 +130,10 @@ function pullStops(point, known, { host }) {
     return typed === '' ? 'Choose a pull request.' : 'The pull request is not read yet.';
   }
   if (pull.whyNot !== null) {
-    return `No run can begin from #${pull.number}: ${withSignsShown(pull.whyNot)}`;
+    return `No run can begin from ${shortNameOf(pull.pr)}: ${withSignsShown(pull.whyNot)}`;
   }
   return secondOf(pull) === 'fork_code' && point.agreed !== markOf(pull)
-    ? `Agree first that the code of #${pull.number} runs on ${host}.`
+    ? `Agree first that the code of ${shortNameOf(pull.pr)} runs on ${host}.`
     : null;
 }
 

@@ -12,7 +12,7 @@ export const HEAD = 'c0ffee00'.repeat(5);
 
 /** An open pull request of bob's. @param {number} number @param {string} title @param {Record<string, unknown>} [over] */
 export const pullOf = (number, title, over = {}) => ({
-  number, title, author: 'bob', branch: `bob/${number}`, base: 'main', head: HEAD, is_own: false, is_draft: false, is_fork: false, ...over,
+  pr: `acme/widgets#${number}`, title, author: 'bob', branch: `bob/${number}`, base: 'main', head: HEAD, is_own: false, is_draft: false, is_fork: false, ...over,
 });
 
 /** @typedef {ReturnType<typeof pullOf>} Pull */
@@ -36,7 +36,7 @@ export const pullOf = (number, title, over = {}) => ({
  */
 function found(pulls, word) {
   const named = /^(?:#|acme\/widgets#)?(\d+)$/.exec(word)?.[1];
-  return pulls.filter(({ number, title }) => (named === undefined ? title.toLowerCase().includes(word.toLowerCase()) : String(number) === named));
+  return pulls.filter(({ pr, title }) => (named === undefined ? title.toLowerCase().includes(word.toLowerCase()) : pr === `acme/widgets#${named}`));
 }
 
 /**

@@ -18,8 +18,7 @@ pub struct AskedStart<'a> {
     /// What the item said to them.
     pub seen: &'a ItemDigest,
     /// The pull request the run is to begin from, and whose branch it is to work on; `None` for a run
-    /// that begins elsewhere, and when neither the claim on the item nor a run of the member on it has
-    /// that pull request.
+    /// that begins elsewhere.
     pub from: Option<(&'a PrRef, PullWay)>,
 }
 

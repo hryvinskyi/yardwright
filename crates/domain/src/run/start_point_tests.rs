@@ -12,6 +12,7 @@ use super::start_point::{
 use crate::commit::CommitSha;
 use crate::member::ExternalLogin;
 use crate::radar::BranchName;
+use crate::review::PrRef;
 
 fn branch(name: &str) -> BranchName {
     BranchName::parse(name).unwrap()
@@ -27,7 +28,7 @@ fn login(name: &str) -> ExternalLogin {
 
 fn from_pull(way: PullWay) -> FromPull {
     FromPull {
-        number: 12.try_into().unwrap(),
+        pr: PrRef::parse("acme/widgets#12").unwrap(),
         head: commit("a"),
         way,
         agreed: Agreed::default(),
@@ -225,7 +226,7 @@ fn where_a_run_begins_is_written_in_one_way_and_a_missing_word_agrees_to_nothing
         (
             StartsFrom::Pull(agreed),
             json!({"pull": {
-                "number": 12, "head": head, "way": "go_on",
+                "pr": "acme/widgets#12", "head": head, "way": "go_on",
                 "agreed": {"their_branch": true, "fork_code": false},
             }}),
         ),
@@ -234,7 +235,7 @@ fn where_a_run_begins_is_written_in_one_way_and_a_missing_word_agrees_to_nothing
         assert_eq!(serde_json::to_value(&from).unwrap(), written);
         assert_eq!(serde_json::from_value::<StartsFrom>(written).unwrap(), from);
     }
-    let unsaid = json!({"pull": {"number": 12, "head": head, "way": "beside"}});
+    let unsaid = json!({"pull": {"pr": "acme/widgets#12", "head": head, "way": "beside"}});
     assert_eq!(
         serde_json::from_value::<StartsFrom>(unsaid).unwrap(),
         StartsFrom::Pull(from_pull(PullWay::Beside))
@@ -244,7 +245,7 @@ fn where_a_run_begins_is_written_in_one_way_and_a_missing_word_agrees_to_nothing
 /// A person agreed to one commit, and what is short can come to name another one.
 #[test]
 fn a_pull_request_to_begin_from_names_its_commit_in_full() {
-    let short = json!({"pull": {"number": 12, "head": "a".repeat(12), "way": "beside"}});
+    let short = json!({"pull": {"pr": "acme/widgets#12", "head": "a".repeat(12), "way": "beside"}});
     assert!(serde_json::from_value::<StartsFrom>(short).is_err());
 }
 
@@ -264,7 +265,7 @@ fn a_run_tells_what_it_was_started_with_and_not_what_was_agreed_to() {
         from: Some(BeganFrom::from(&from)),
     };
     let written = json!({
-        "profile": "fast", "from": {"pull": {"number": 12, "way": "beside"}},
+        "profile": "fast", "from": {"pull": {"pr": "acme/widgets#12", "way": "beside"}},
     });
     assert_eq!(serde_json::to_value(&began).unwrap(), written);
     assert_eq!(serde_json::from_value::<Began>(written).unwrap(), began);

@@ -3,7 +3,7 @@
  * What a run was started with, as its machine or the request for it said it, parsed. Pure.
  */
 
-import { id, nullable, oneOf, oneWay, record, text } from './shape.js';
+import { nullable, oneOf, oneWay, record, text } from './shape.js';
 
 /**
  * What a run was started with. `null` stands for what its machine was left to decide, and for a run that
@@ -12,7 +12,8 @@ import { id, nullable, oneOf, oneWay, record, text } from './shape.js';
  * @typedef {object} Began
  * @property {string | null} base
  * @property {string | null} profile
- * @property {{ kind: 'pull', number: number, way: 'go_on' | 'beside' } | { kind: 'run', run: string } | null} from
+ * @property {{ kind: 'pull', pr: string, way: 'go_on' | 'beside' } | { kind: 'run', run: string } | null} from `pr` is
+ *   the full name of the pull request
  */
 
 const WAYS = Object.freeze(/** @type {const} */ (['go_on', 'beside']));
@@ -21,7 +22,7 @@ const WAYS = Object.freeze(/** @type {const} */ (['go_on', 'beside']));
 const from = oneWay(/** @type {Readonly<Record<string, import('./shape.js').Parse<NonNullable<Began['from']>>>>} */ ({
   pull: (value, path) => {
     const raw = record(value, path);
-    return { kind: 'pull', number: id(raw.number, `${path}.number`), way: oneOf(WAYS)(raw.way, `${path}.way`) };
+    return { kind: 'pull', pr: text(raw.pr, `${path}.pr`), way: oneOf(WAYS)(raw.way, `${path}.way`) };
   },
   run: (value, path) => ({ kind: 'run', run: text(value, path) }),
 }));

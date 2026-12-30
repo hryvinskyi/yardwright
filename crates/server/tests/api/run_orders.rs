@@ -309,7 +309,7 @@ async fn a_start_from_elsewhere_and_what_a_run_does_at_its_pull_request_reach_th
     let desk = Desk::new().await;
     desk.listens().await;
     let pull = json!({"pull": {
-        "number": 12, "head": "c".repeat(40), "way": "beside",
+        "pr": "acme/widgets#12", "head": "c".repeat(40), "way": "beside",
         "agreed": {"their_branch": false, "fork_code": true},
     }});
     let item = desk.world.item(&desk.alice, None, "Round the bill").await;
@@ -321,7 +321,7 @@ async fn a_start_from_elsewhere_and_what_a_run_does_at_its_pull_request_reach_th
     given["kind"] = json!("start_from");
     given.as_object_mut().unwrap().remove("listener");
     let asked_with = json!({
-        "from": {"pull": {"number": 12, "way": "beside"}}, "branch": "alice/42-round", "opens": "ready",
+        "from": {"pull": {"pr": "acme/widgets#12", "way": "beside"}}, "branch": "alice/42-round", "opens": "ready",
     });
     let reported = desk.world.item(&desk.alice, None, "Search is slow").await;
     desk.reports(reported, "waiting_for_person").await;
@@ -558,20 +558,24 @@ async fn a_field_that_breaks_a_rule_is_refused_naming_it_and_an_order_carries_no
     let mut by_no_name = start(1, &"a".repeat(64));
     by_no_name["pipeline"] = json!("--plan");
     assert_field(&desk.asks(by_no_name).await, "pipeline");
-    let pull = |number: u64, way: &str| json!({"pull": {"number": number, "head": "c".repeat(40), "way": way}});
+    let pull =
+        |pr: &str, way: &str| json!({"pull": {"pr": pr, "head": "c".repeat(40), "way": way}});
     for (chosen, field) in [
         (json!({"from": "a fork"}), "from"),
-        (json!({"from": pull(0, "beside")}), "from"),
+        (json!({"from": pull("#12", "beside")}), "from"),
         (json!({"from": {"run": "r-question"}}), "from"),
         (json!({"branch": "refs/heads/round"}), "branch"),
         (json!({"opens": "closed"}), "opens"),
-        (json!({"from": pull(12, "beside"), "base": "main"}), "base"),
         (
-            json!({"from": pull(12, "go_on"), "branch": "round"}),
+            json!({"from": pull("acme/widgets#12", "beside"), "base": "main"}),
+            "base",
+        ),
+        (
+            json!({"from": pull("acme/widgets#12", "go_on"), "branch": "round"}),
             "branch",
         ),
         (
-            json!({"from": pull(12, "go_on"), "opens": "draft"}),
+            json!({"from": pull("acme/widgets#12", "go_on"), "opens": "draft"}),
             "opens",
         ),
     ] {

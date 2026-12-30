@@ -13,7 +13,7 @@ const own = offeredPull({ isOwn: true });
 const bobs = offeredPull({ author: 'bob' });
 
 test('what a machine says a run can begin from is read, and another shape is refused where it differs', () => {
-  const pull = { number: 12, title: 'Round the bill', author: null, branch: 'bob/round', base: 'main', head: HEAD, is_own: false, is_draft: true, is_fork: true, why_not: 'It was closed.' };
+  const pull = { pr: 'acme/widgets#12', title: 'Round the bill', author: null, branch: 'bob/round', base: 'main', head: HEAD, is_own: false, is_draft: true, is_fork: true, why_not: 'It was closed.' };
   const starts = {
     pulls: { listed: { pulls: [pull], rest: 'more' } }, branches: ['main'], all_branches: false,
     runs: [{ run: RUN, item: 42, branch: 'alice/42-round', pull: 'acme/widgets#7' }, { run: 'r-ba9876543210', item: 43, branch: 'alice/43-tax' }], all_runs: true,
@@ -63,9 +63,9 @@ test('what came of a question is told in words, and what the machine said beside
 test('one pull request is found only when the answer is that one', () => {
   const found = (/** @type {readonly OfferedPull[]} */ pulls) => {
     const { look } = lookAfter(answered({ pulls: listed(pulls) }), { of: 'one', sought: '12', host: 'alice-mac' });
-    return [look.standing, pullAt({ ...AT_BASE, kind: 'pull', typed: '12' }, { ...NOT_ASKED, one: look })?.number ?? null];
+    return [look.standing, pullAt({ ...AT_BASE, kind: 'pull', typed: '12' }, { ...NOT_ASKED, one: look })?.pr ?? null];
   };
-  assert.deepEqual(found([own]), ['told', 12]);
+  assert.deepEqual(found([own]), ['told', 'acme/widgets#12']);
   assert.deepEqual(found([]), ['failed', null]);
   assert.deepEqual(found([own, bobs]), ['failed', null]);
 });

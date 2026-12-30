@@ -49,8 +49,8 @@ test('what goes and what stays is told before anything is asked, by whether the 
 test('only a run that went on in a pull request leaves its branch, and of a run that tells nothing of its start that is not known', () => {
   const began = { base: null, profile: null, from: null };
   assert.deepEqual([
-    branchOf({ ...began, from: { kind: 'pull', number: 12, way: 'go_on' } }),
-    branchOf({ ...began, from: { kind: 'pull', number: 12, way: 'beside' } }),
+    branchOf({ ...began, from: { kind: 'pull', pr: 'acme/widgets#12', way: 'go_on' } }),
+    branchOf({ ...began, from: { kind: 'pull', pr: 'acme/widgets#12', way: 'beside' } }),
     branchOf(began),
     branchOf(null),
   ], ['stays', 'goes', 'goes', 'unknown']);
@@ -85,6 +85,20 @@ test('a machine that is at it is asked on for the same, and told of as working',
   assert.deepEqual(waits(), [1000]);
   await ring();
   assert.deepEqual(wants(), [{ want: 'delete_work' }, { want: 'delete_work' }]);
+});
+
+test('a server that is busy while the machine is at it is no sign that nothing began', async () => {
+  const { deletion, hears, ring, words } = opened();
+  deletion.send();
+  await hears({ kind: 'busy' });
+  assert.equal(words().note, 'The server was busy with another change. Ask again.');
+  deletion.send();
+  await hears(told({ standing: 'deleting' }));
+  await ring();
+  await hears({ kind: 'busy' });
+  assert.deepEqual([words().note, words().stops], [
+    'The server was busy with another change. What alice-mac began goes on there. Ask again to see how far it is.', null,
+  ]);
 });
 
 test('work that stays says why in the words of its machine, and can be asked for again', async () => {

@@ -72,7 +72,7 @@ test('a run begins from a pull request of a fork that is found in the list, once
   await send.click();
   await expect(form).toHaveCount(0);
   await expect.poll(() => machine.orders).toMatchObject([{
-    kind: 'start_from', item, from: { pull: { number: 12, head: HEAD, way: 'beside', agreed: { their_branch: false, fork_code: true } } },
+    kind: 'start_from', item, from: { pull: { pr: 'acme/widgets#12', head: HEAD, way: 'beside', agreed: { their_branch: false, fork_code: true } } },
   }]);
   await machine.stop();
 });
@@ -122,7 +122,7 @@ test('while the forge does not answer the form says why, and one pull request is
   await expect(form).toContainText('Round the bill');
   await send.click();
   await expect(form).toHaveCount(0);
-  await expect.poll(() => machine.orders).toMatchObject([{ kind: 'start_from', from: { pull: { number: 12, head: HEAD, way: 'go_on' } } }]);
+  await expect.poll(() => machine.orders).toMatchObject([{ kind: 'start_from', from: { pull: { pr: 'acme/widgets#12', head: HEAD, way: 'go_on' } } }]);
   await machine.stop();
 });
 

@@ -32,7 +32,7 @@ const SENT = [
 
 for (const [what, point, expected] of SENT) {
   test(`a start: ${what}`, () => {
-    assert.deepEqual(sent(point), Object.keys(expected).length === 0 ? {} : { from: { pull: { number: 12, head: HEAD, ...expected } } });
+    assert.deepEqual(sent(point), Object.keys(expected).length === 0 ? {} : { from: { pull: { pr: 'acme/widgets#12', head: HEAD, ...expected } } });
   });
 }
 
