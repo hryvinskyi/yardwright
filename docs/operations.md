@@ -883,7 +883,8 @@ names another file, and `off` keeps no graphs at all.
 
 - **It is no store of record.** Everything in it is made from the code, and the next publications fill an empty file
   again. No snapshot holds it, a move to another server leaves it behind, and it needs no backup.
-- **Room.** The settings of a repository say how many generations of each branch are kept (`keep`, 5 by default). A
+- **Room.** The settings of a repository say how many generations of each branch are kept (`keep`, 5 by default). The
+  newest generation of a commit also stays while a kept branch, or one that is being published, is compared with it. A
   generation shares with the others what did not change. Once an hour the server deletes what no generation needs any
   more: older generations, publications that ended, branches other than the default one that nobody published to for 30
   days and no live claim records, and the graphs of projects and repositories that are gone. The file does not shrink;

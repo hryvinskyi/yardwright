@@ -53,6 +53,10 @@ When a name matches several definitions, use a position to choose one. Add `()` 
 `yw explore 'Catalog::items()'` where the class also has an `items` property. A trailing asterisk selects a prefix, as
 in `yw explore 'Transport::se*'`. Quote the pattern to keep the shell from expanding it.
 
+The name of a package, `crate` in Rust and the name of the repository may stand in front: `acme_kit::Wire` finds what
+stands at the root of the package. When the definition stands deeper, as when the root passes it on, the answer tells
+it and says that nothing of that name stands directly there. A PHP namespace has only what is declared in it.
+
 When the outer part of a name fits nothing, as `billing` in `billing::Queue::run`, the answer tells the definition and
 says which part did not fit. Asked for a place, it also says what is not known of the name there.
 
@@ -89,7 +93,7 @@ One question takes up to 16 names. Plain words that name definitions count too, 
 | Ways between them | The shortest way of uses from one name of the question to another |
 | What may run in its place | The implementations of a contract, and what chooses among them |
 | What may run in its place, for tests only | Implementations that only tests have |
-| Tests | Tests from which calls lead to the definition, or which a report saw run it |
+| Tests | Tests from which calls lead to the definition, or which a report saw run it. A test that only mentions it is among the uses |
 | Said by programs outside, and not checked | With `--verify`, what [programs that you allowed](#ask-programs-of-your-own) say beside the graph |
 | Code | The first lines of the definitions |
 | Not known | What the graph could not settle, with the place |
@@ -108,7 +112,7 @@ for implementations, tests and code. Besides definitions, these can be changed:
 | Told as | What it means | Who depends on it |
 |---|---|---|
 | `dependency changed` | A package was added or removed, or its version changed. The versions are the locked ones. They are the required ones when none is locked, or when the lock file holds the same version before and after | The imports that lead to the package, in the files of the package whose manifest needs it |
-| `configuration changed` | A manifest says something else that is not about a dependency | The files in which a name leads to another module by the new manifest, and those with code under a feature of `Cargo.toml` that switches on something else |
+| `configuration changed` | A manifest says something else that is not about a dependency | The files in which a name leads to another module by the new manifest, in the package itself and in those of the repository that are built from it, and those with code under a feature of `Cargo.toml` that switches on something else |
 | `configuration changed`, with an operation or a version behind the path | A [document of an interface](#documents-of-interfaces) describes the operation for the first time, no longer or otherwise, or it has another version | The documents of other repositories that describe the same operation. These commands read one checkout, so they name none |
 | `evidence changed` | The file is the same in both states, and the builds of the two say something else of it | Nobody: the code is the same |
 
@@ -117,10 +121,12 @@ is told once for each import, with all of its requirements and locked versions.
 
 - **`signature changed`** is also told of a definition that more or less of the code may name than before, such as one
   that its file does not export any more.
-- **A use leads nowhere** only when nothing that was not read or is not known could still hold its target. Otherwise the
-  use is listed without that, and "Not known" names the reason with its place.
+- **A use leads nowhere** only when nothing that was not read or is not known could still hold its target. That can be a
+  file, or a manifest or `tsconfig.json` that gives a name its meaning. Otherwise the use is listed without that, and
+  "Not known" names the reason with its place.
 - **A removal** from a file or a manifest that was not read whole says that it is not certain. When only one of the two
   states of a file could be read, the file is named under "Not known", and nothing in it is told as removed or added.
+  This holds for a renamed file too, when Git reports the rename.
 
 An empty answer has two forms. "There is no such definition" means that everything was looked at. "No such definition
 was found, and not everything is known" means that a part named under "Not known" may hide one. Neither is a failure:
@@ -199,19 +205,28 @@ A use is proven when the code leaves nothing else that could run there. In these
 |---|---|
 | Rust | A type and a trait of it both have a method of the name, and it is called on a value. Both are told. `<Type as Trait>::method` means the one of the trait |
 | Rust | `lib.rs` and `main.rs` stand in one directory, and a file is declared with `mod` by both or by neither. A name of the crate root may then be of either. A file that only one of them declares belongs to that one |
-| Rust | A file in `tests`, `examples` or `benches` deeper below `src` may be a program or a module. yw looks for its modules at both places, and tells both when both hold a file |
-| Rust, PHP | The only member of the name is private, and the code may not name it there |
-| Python | A value of a tuple is taken after a star, or with a number that is not written out. It may be any of the values. Otherwise a part of a tuple has the type of its place |
-| Python | A name is given by `from x import *` under a condition, or only under a condition after such an import. Without a condition, a later `from x import *` replaces a name that the module had before |
-| TypeScript, JavaScript | A member of an object is written before something that is spread in the object, which may replace it |
+| Rust | A file in `tests`, `examples` or `benches` below `src`, or a `build.rs` there, may be a program or a module. yw looks for its modules at both places, and tells both when both hold a file |
+| Rust | A block for every type (`impl<T> Trait for T`) has a method of the name, and the type has one itself, called on a value, or by another trait. Both are told where the package of the call is that of the trait or depends on it, directly or through other packages. yw does not look at whether a `use` in the file brings the trait in, nor at whether the type fits the bounds of the block |
+| Rust | The only member of the name is private, and the code may not name it there |
+| PHP | The nearest member of the name is private or protected, and the code may not name it there. What a class further up has is not told |
+| Python | A value of a tuple is taken after a star, or with a number that is not written out. It may be any of the values. Otherwise a part of a tuple has the type of its place. A tuple type with a star in it, as `tuple[A, *tuple[B, ...]]`, tells no place apart |
+| Python | A name is given by `from x import *` under a condition, or only under a condition after such an import. Without a condition, a later `from x import *` replaces a name that the module had before. Where the module also gives the name another value, the name stays possible |
+| Python | A name is imported and then given another value, by an assignment, a loop, `del`, or a function with `global`. `None` under a condition, as after `except ImportError`, does not count |
+| TypeScript, JavaScript | A member of an object is written before something that is spread in the object, which may replace it. This also holds for a whole module that is spread |
 | JavaScript | A file passes a default on with `Object.assign(exports, require(…))` or `...require(…)` |
+| JavaScript | A file passes on a module that it takes in with `require`, as in `module.exports = { make: require('./make') }`. The name may stand for the default of that module or for all of its names |
 | TypeScript, JavaScript | A namespace with the name of a class or an enum adds members to it, and another file uses such a member. "Not known" then says that it may be registered or replaced at run time |
 
 **Names of packages.** A name inside an npm package leads only to what its `exports` offers. Without `exports` it is the
-path of a file. The aliases of a `tsconfig.json` hold only for the files of its own package. `export *` does not pass on
-`default`. A Python directory is a package when `pyproject.toml` or `setup.cfg` names it or lists what it needs, or when
-a requirements file stands in it. Without a name it is called as its directory. Requirements that `setup.cfg` takes from
-another file are told as not known.
+path of a file. The aliases of a `tsconfig.json` hold only for the files of its own package. Of several entries or
+aliases, only the one that says the most of a name counts, also when nothing stands where it points. Names of a pattern
+that takes a name apart, such as `./*-icon`, lead nowhere, and "Not known" says so. `export *` does not pass on
+`default`.
+
+The name of a Rust package means its library. A `main.rs` beside `lib.rs` is not reached by that name, from a test or
+from another package. A Python directory is a package when `pyproject.toml` or `setup.cfg` names it or lists what it
+needs, or when a requirements file stands in it. Without a name it is called as its directory. Requirements that
+`setup.cfg` takes from another file are told as not known.
 
 ### What the graph does not see
 
@@ -225,7 +240,9 @@ A use is shown as proven, although something else may run in its place:
 | All | One module replaces a function of another while the program runs, for example with `require('./mail').send = other`. The graph still shows the original function as the one that is called |
 | TypeScript, JavaScript | An object gets a method from `Object.assign(this, options)`, or a class gets one from an object that is copied onto its prototype |
 | Python | An attribute whose type is stated is set through `self.__dict__` |
+| Python | An attribute is checked, and then the object is changed by code that got hold of it earlier or through another object, as in `form = Form(self)` and later `form.save()`. The check is taken to hold |
 | Python | A `with` block sets a variable and swallows an error that comes before that. The graph takes the variable for what the block sets |
+| Rust | A type has a method, and a trait from another package that it fulfils has one of the same name that takes the value itself, as `Iterator::count` does. The graph does not read that trait, so it shows the method of the type |
 | PHP | A function in another file takes a variable by reference and puts another object into it |
 
 A use or an implementation is not shown:
@@ -233,9 +250,13 @@ A use or an implementation is not shown:
 | Language | What the code does |
 |---|---|
 | PHP | A function or a method is called with other capital letters than it is declared with |
-| Python | An object is called that is an attribute of another object or comes from another file, as in `other.handler(1)`, or in `handler(1)` after `from .app import handler`. The use of `__call__` is not shown |
+| Python | An object is called that is an attribute of another object or comes from another file, as in `other.handler(1)`, or in `handler(1)` after `from .app import handler`. The use of `__call__` is not shown. The same holds for such an object as a decorator |
+| Python | A class is named in a string that is given to a function, as in `TypeVar('T', bound='Store')`. In an annotation and in `cast` such a name is shown |
 | TypeScript | A class has all members of an interface and does not name it with `implements`. A class that names it is shown, also when only its `static` members fit |
 | All | The file is in UTF-16. It counts as data |
+
+`yw impact` does not tell when only the visibility of a Rust module or of a re-export changes, as from `pub mod queue;`
+to `mod queue;` or from `pub use` to `pub(crate) use`. The compiler does.
 
 Between repositories, a use that only the index of a build knows, under another name than the definition has, is not
 found. Two documents of interfaces are compared by method and route alone: the address and the base path in `servers`
@@ -502,8 +523,9 @@ a 2 MiB file. Use an exact path from the Git root and a function name or a quali
 The command reports each entry in input order. For automation, read `all_unchanged` in the JSON report.
 A successful exit means the comparison ran. Review each paragraph with a changed, missing or uncertain entry.
 The comparison is of what the code says, in every language: comments and the spacing between tokens do not count. What
-stands in a literal does, and so does the indentation of a block in Python. This check covers the local declaration.
-Imports, dispatch, dependencies and configuration can change behavior while the declaration stays the same.
+stands in a literal does, and so does the indentation of a block in Python. A `;` in PHP, TypeScript and JavaScript
+counts where leaving it out could change where a statement ends. This check covers the local declaration. Imports,
+dispatch, dependencies and configuration can change behavior while the declaration stays the same.
 
 ## Keep the index small
 
@@ -542,9 +564,10 @@ yw code prune --rev HEAD
 The cache lives under the client's state directory, in `code/<worktree-key>/own`. In a
 [worktree of a pool](#in-a-worktree-of-a-pool) each hold has a directory of its own instead. Set `YW_STATE_DIR` to
 choose a different private location. One worktree keeps its working view, its staged view, the eight commits that were
-asked about last, and the commit at `HEAD` once it was asked about. Equal file contents at the same path share the
-parsed facts across those views. SQLite reuses freed pages. Allow extra temporary disk space during a rebuild or
-compaction.
+asked about last, and the commit at `HEAD` once it was asked about. A commit that a question is about stays until the
+question is answered. When another process gives it up meanwhile, yw reads it in again. Equal file contents at the same
+path share the parsed facts across those views. SQLite reuses freed pages. Allow extra temporary disk space during a
+rebuild or compaction.
 
 The built-in parsers cover Rust, PHP, Python, TypeScript, TSX, JavaScript and JSX. Hidden paths, symbolic links,
 dependency and build directories listed by `census` and source files over 2 MiB are skipped or marked incomplete.
@@ -553,22 +576,37 @@ The cache contains identifiers, paths, coordinates, fingerprints and relationshi
 though it does not store full source files. Keep sensitive source outside any checkout you expose to a client.
 
 Files whose names keys and passwords are kept under are never read, such as `.env`, `production.env`, `*.pem`,
-`*.tfvars`, `*.tfstate`, `secrets.yml` and `credentials.yml`.
+`*.tfvars`, `*.tfstate`, `secrets.yml` and `credentials.yml`. A source file is not left out because its name begins with
+`secret`, `credentials` or `id_`, as `SecretStore.java` does.
+
+A directory that yw may not open is named as a gap, because new files in it are not known. A directory that is left out
+anyway, such as `vendor`, is not named.
 
 Of a text file that no adapter reads, such as a YAML or a shell file, only the words are kept. They are published with
 the graph, also without `--texts`. An answer names such a file when it holds the name that was asked for. Words that may
-be secrets are left out:
+be secrets are left out. They are found by a word that speaks of a password, a secret, a token, a credential or a key:
 
-- When the name of a setting or of a section speaks of a password, a secret, a token, a credential or a key, the words
-  of its value are left out, with the rest of that line, the lines on which the value goes on and the settings below it.
-- The same holds for a `value` that stands beside a `name` or a `key` which speaks of one, as in `name: DB_PASSWORD`.
+- In settings, in data and in the scripts of a shell, everything behind such a word is left out to the end of the line,
+  with a sign between them or without one. Left out too are the lines on which the value goes on, the settings below
+  such a name, and the section that has such a name.
+- In a program or a template, only what the name is given is left out: from the first quoted text behind it, or from the
+  `=` or `:` that follows it. A line that only uses the name is kept.
+- A value goes on until every quote and every bracket that it opened is closed. When one is never closed, the rest of
+  the file is left out.
+- The same holds for a `value` that stands beside a `name` or a `key` which speaks of a secret, as in
+  `name: DB_PASSWORD`, whichever of the two comes first.
 - A private key is left out wherever it stands.
 
-`status` counts each file with such values. An answer does not say that a name may stand in one of them. A secret under
-a neutral name is still kept, as in `default = "…"` of Terraform or in the text of an XML element.
+The word itself and what stands before it on the line are kept. `status` counts each file with such values. An answer
+does not say that a name may stand in one of them.
 
- Of a [document of an interface](#documents-of-interfaces) in YAML the
-operations are read too, and the answer says that only these are.
+A secret that no such word tells of is still kept: a password inside an address, as in
+`DATABASE_URL=postgres://user:password@host`, a column of a CSV file or of a table, `IDENTIFIED BY '…'` in SQL, and the
+text of an XML element whose opening tag goes over several lines. So is one without a sign in a template of settings,
+such as `redis.conf.erb`, which is read as a program.
+
+Of a [document of an interface](#documents-of-interfaces) in YAML the operations are read too, and the answer says that
+only these are.
 
 ### Measure the graph
 
@@ -866,7 +904,8 @@ bytes that the graph was made of. What else it names is dropped, and "Not known"
 repository, an answer for another commit and a file that changed meanwhile are dropped too.
 
 What a program said of a commit is kept with that commit. What it said of local files is forgotten with the first
-change of any file.
+change of any file. Two questions that ask programs at the same time both keep what they were told, as long as the files
+are the same.
 
 All of that counts only for exactly the program that the entry allows now: its id and version, its file and that file's
 SHA-256, its `kind`, its `arguments`, its `environment` names, its `initialization` and `trust_checkout`. When one of
