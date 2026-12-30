@@ -466,7 +466,7 @@ POST /v1/runs/{run}/steps steps[].input
 POST /v1/runs/{run}/steps steps[].input.end
 POST /v1/runs/{run}/steps steps[].input.left_out
 POST /v1/runs/{run}/steps steps[].input.start (required)
-POST /v1/runs/{run}/steps steps[].kind = entered | said | thought | planned | called | answered | edited | helper_started | helper_ended | checked | asked | told | cut_off | lost (required)
+POST /v1/runs/{run}/steps steps[].kind = entered | said | thought | planned | called | answered | edited | helper_started | helper_ended | checked | asked | told | not_reviewed | cut_off | lost (required)
 POST /v1/runs/{run}/steps steps[].name
 POST /v1/runs/{run}/steps steps[].output
 POST /v1/runs/{run}/steps steps[].output.end
@@ -487,6 +487,8 @@ POST /v1/runs/{run}/steps steps[].review.findings[].text.end
 POST /v1/runs/{run}/steps steps[].review.findings[].text.left_out
 POST /v1/runs/{run}/steps steps[].review.findings[].text.start (required)
 POST /v1/runs/{run}/steps steps[].review.left_out
+POST /v1/runs/{run}/steps steps[].review.on_request
+POST /v1/runs/{run}/steps steps[].review.on_request.unshown (required)
 POST /v1/runs/{run}/steps steps[].role
 POST /v1/runs/{run}/steps steps[].round
 POST /v1/runs/{run}/steps steps[].seq (required)
@@ -509,10 +511,12 @@ POST /v1/runs/{run}/steps steps[].title
 POST /v1/runs/{run}/steps steps[].took_ms
 POST /v1/runs/{run}/steps steps[].tool
 POST /v1/runs/{run}/steps steps[].whole
+POST /v1/runs/{run}/steps steps[].why = stopped | limit | work_changed | failed
 POST /v1/runs/{run}/steps steps[].wish
 POST /v1/runs/{run}/steps steps[].wish.agents
 POST /v1/runs/{run}/steps steps[].wish.agents.profile
 POST /v1/runs/{run}/steps steps[].wish.new_session
+POST /v1/runs/{run}/steps steps[].wish.to = reviewer
 POST /v1/runs/{run}/words/heard key
 POST /v1/runs/{run}/words/take ?key
 POST /v1/runs/{run}/words/take ?pictures

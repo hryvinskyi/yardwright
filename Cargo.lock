@@ -5332,7 +5332,7 @@ dependencies = [
 
 [[package]]
 name = "yw-code-graph"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "prost",
  "rusqlite",
@@ -5444,7 +5444,7 @@ dependencies = [
 
 [[package]]
 name = "yw-ratchet"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "globset",
  "regex",
@@ -5593,7 +5593,7 @@ dependencies = [
 
 [[package]]
 name = "yw-settings-text"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "serde",
  "serde_json",
