@@ -2145,10 +2145,10 @@ name or the address of one. Without it all open pull requests are wanted. The an
 | `runs` | The runs whose work another can begin from, 50 at most, the last started first, whatever was sought. `all_runs` says whether these are all. |
 
 In a pull request `pr` is its full name, which `from.pull.pr` of a start names. `title`, `branch` and `base` are one
-line of 300 characters at most. `author` is `null` when the account is deleted. `head` is the commit it shows, by its full name, which
-`from.pull.head` of a start names. `is_own` says that the person who is signed in to GitHub on the machine opened it.
-`why_not` says why no run can begin from it, whatever the member agrees to, in one line of 1 to 500 characters; it is
-left out when one can.
+line of 300 characters at most. `author` is `null` when the account is deleted. `head` is the commit it shows, by its
+full name, which `from.pull.head` of a start names. `is_own` says that the person who is signed in to GitHub on the
+machine opened it. `why_not` says why no run can begin from it, whatever the member agrees to, in one line of 1 to 500
+characters; it is left out when one can.
 
 A run has the `item` it was started for and the `branch` its work is on. `pull` is its open pull request. A run that
 begins from it begins from what that pull request shows, and its own goes into that `branch`. `pull` is left out for a
