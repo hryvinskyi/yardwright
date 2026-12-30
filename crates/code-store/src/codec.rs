@@ -1,9 +1,10 @@
 //! How values of the model stand in the columns of a table.
 
+use std::error::Error;
 use std::str::FromStr;
 
 use rusqlite::Row;
-use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ToSql, ToSqlOutput, ValueRef};
+use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ToSql, ToSqlOutput, Type, ValueRef};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use yw_code_model::digest::Digest;
@@ -53,6 +54,11 @@ impl FromSql for Hash {
     fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
         <[u8; 32]>::column_result(value).map(|bytes| Self(Digest::from_bytes(bytes)))
     }
+}
+
+/// What stands in a column and cannot be understood.
+pub(crate) fn unreadable(cause: impl Into<Box<dyn Error + Send + Sync>>) -> rusqlite::Error {
+    rusqlite::Error::FromSqlConversionFailure(0, Type::Blob, cause.into())
 }
 
 /// The JSON value of a column.

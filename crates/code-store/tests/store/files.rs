@@ -104,16 +104,44 @@ fn pruning_does_not_wait_for_a_reader() {
 }
 
 #[test]
+fn what_neighbours_repeat_takes_little_space() {
+    let kept = Kept::new();
+    let mut checkout = Checkout::default();
+    let calls = "call shop::storage::Shelf::open\ncall Store.send\n".repeat(250);
+    for file in 0..40 {
+        // Another line each, so that no file has the facts of another one.
+        let text = format!("fn f{file}\n{calls}");
+        checkout.write(&format!("src/f{file}.rs"), &text);
+    }
+    kept.store
+        .synchronise(&working(), None, &checkout, &Reading::default())
+        .unwrap();
+    let status = kept.store.status(&working()).unwrap().unwrap();
+    let each = status.bytes / (40 * 500);
+    assert!(each < 100, "a reference takes {each} bytes");
+}
+
+#[test]
 fn what_cannot_be_understood_is_called_damaged_so_that_it_can_be_built_anew() {
-    let checkout = Checkout::of(&[("src/a.rs", "fn send")]);
+    let checkout = Checkout::of(&[("src/a.rs", "use mail::queue\nfn send\ncall open")]);
     let facts = |reader: &Reader| {
         let file = reader.file(&path("src/a.rs")).unwrap().unwrap().file.id;
         reader.facts(file).map(|_| ())
     };
     type Read = fn(&Reader) -> Result<(), ReadError>;
     let declarations: Read = |reader| reader.declarations_named("send", 1).map(|_| ());
+    let references: Read = |reader| reader.references_named("open", None, 9).map(|_| ());
+    let imports: Read = |reader| reader.imports_from("mail", 9).map(|_| ());
     for (damage, read) in [
-        ("UPDATE declarations SET declaration = '{'", declarations),
+        (
+            "UPDATE declarations SET declaration = x'0102'",
+            declarations,
+        ),
+        ("UPDATE imports SET import = x'0102'", imports),
+        ("UPDATE refs SET rows = x'0102'", references),
+        // A name leads to references that are nowhere.
+        ("DELETE FROM refs", references),
+        ("UPDATE uses SET locals = x'80'", references),
         ("UPDATE facts SET text = x'0102'", facts),
         // The text is one of facts, but not of these.
         ("UPDATE facts SET digest = randomblob(32)", facts),

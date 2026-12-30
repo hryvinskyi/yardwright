@@ -15,6 +15,7 @@
 )]
 
 mod archive;
+mod blocks;
 mod codec;
 mod conditions;
 mod connect;
@@ -25,6 +26,7 @@ mod kept;
 mod key;
 mod layout;
 mod lean;
+mod numbers;
 mod packed;
 #[cfg(test)]
 mod packed_tests;
@@ -37,6 +39,7 @@ mod report;
 mod restore;
 mod rows;
 mod source;
+mod squeezed;
 mod store;
 mod synchronise;
 mod texts;

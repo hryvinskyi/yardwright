@@ -1,12 +1,11 @@
 //! The facts of files.
 
-use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use yw_code_model::digest::Digest;
 use yw_code_model::facts::{FactsVersion, FileFacts, GrammarVersion};
 use yw_code_model::names::{Language, RelativePath};
 
-use crate::codec::{Hash, digest};
+use crate::codec::{Hash, digest, unreadable};
 use crate::error::StoreError;
 use crate::packed::{MOST_TEXT_BYTES, pack, unpack};
 use crate::rows::Rows;
@@ -114,15 +113,12 @@ pub(crate) fn get(db: &Connection, id: i64) -> rusqlite::Result<FileFacts> {
 /// text than that of the digest is as unreadable as none.
 pub(crate) fn read(row: &Row<'_>, first: usize) -> rusqlite::Result<FileFacts> {
     let kept = digest(row, first)?;
-    let text = first + 1;
-    let unreadable =
-        |cause: ExtractError| rusqlite::Error::FromSqlConversionFailure(text, Type::Blob, cause);
-    let packed = row.get_ref(text)?.as_blob()?;
-    let unpacked = unpack(packed, MOST_TEXT_BYTES).map_err(|error| unreadable(error.into()))?;
+    let packed = row.get_ref(first + 1)?.as_blob()?;
+    let unpacked = unpack(packed, MOST_TEXT_BYTES).map_err(unreadable)?;
     if Digest::of(unpacked.as_bytes()) != kept {
-        return Err(unreadable("the text has another digest".into()));
+        return Err(unreadable("the text has another digest"));
     }
-    serde_json::from_str(&unpacked).map_err(|error| unreadable(error.into()))
+    serde_json::from_str(&unpacked).map_err(unreadable)
 }
 
 /// Makes the rows of all facts that are kept.

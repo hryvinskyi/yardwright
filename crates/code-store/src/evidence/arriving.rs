@@ -51,7 +51,7 @@ impl<'db> Ends<'db> {
     }
 
     fn is_reference(&mut self, end: &FactsEnd) -> rusqlite::Result<bool> {
-        self.is_there(end, "SELECT 1 FROM refs WHERE facts = ?1 AND local = ?2")
+        self.is_there(end, "SELECT 1 FROM outlines WHERE facts = ?1 AND ?2 < refs")
     }
 
     fn is_declaration(&mut self, end: &FactsEnd) -> rusqlite::Result<bool> {

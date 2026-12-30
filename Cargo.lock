@@ -2371,6 +2371,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "lz4_flex"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8c3c60ef283d6bf3869b85affecc9245a1ea7ca0c428df9a4e201c2a8bf06d8c"
+
+[[package]]
 name = "macro_rules_attribute"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5392,6 +5398,7 @@ name = "yw-code-store"
 version = "0.9.0"
 dependencies = [
  "flate2",
+ "lz4_flex",
  "rusqlite",
  "serde",
  "serde_json",

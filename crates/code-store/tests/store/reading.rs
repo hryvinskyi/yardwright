@@ -21,7 +21,7 @@ use yw_code_store::{BoundPair, ObservedRun, ViewKey};
 
 use crate::support::{Checkout, Kept, Reading, path, revision, working};
 
-const FILES: [(&str, &str); 7] = [
+const FILES: [(&str, &str); 8] = [
     (
         "src/lib.rs",
         "child src::a if unix\nchild src::b\npub use src::a::send as go\nuse src::a::*\ncall go\n",
@@ -50,6 +50,16 @@ const FILES: [(&str, &str); 7] = [
     (
         "src-other/e.rs",
         "macro\nfn send_all\nfull stated\ncall send if test\n",
+    ),
+    // More references than are kept together, by two declarations in turn.
+    (
+        "src/z.rs",
+        "fn go\nfn sen\n\
+         call send\ncall open\ncall send\nback push\nback send\ncall mail::push\ncall send\ncall open\n\
+         call send\ncall open\ncall send\nback push\nback send\ncall mail::push\ncall open\ncall go\n\
+         call push\ncall open\ncall send\nback push\nback send\ncall mail::push\ncall send\ncall open\n\
+         call send\ncall open\ncall send\nback push\nback send\ncall mail::push\ncall open\ncall send\n\
+         back deliver\n",
     ),
 ];
 
@@ -378,6 +388,7 @@ fn names(both: &Both, name: &str) {
                         .map(yw_code_model::reader::ReferenceRow::id);
                     let last = !page.more || after.is_none();
                     pages.push(told(page, referred));
+                    assert!(pages.len() < 99, "it comes to no end");
                     if last {
                         break;
                     }
@@ -460,6 +471,7 @@ fn ids(both: &Both, file: usize, facts: &FileFacts) {
                         binding.source,
                     )
                 }));
+                assert!(pages.len() < 99, "it comes to no end");
                 if last {
                     break pages;
                 }

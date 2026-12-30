@@ -3,34 +3,50 @@
 -- What is asked of a file as a whole, beside its text and much shorter.
 CREATE TABLE outlines (
     facts INTEGER PRIMARY KEY REFERENCES facts ON DELETE CASCADE, shelf INTEGER NOT NULL,
+    -- How many references the file has, and the first of their blocks. What every row of a file is read
+    -- with stands in front of the long columns.
+    refs INTEGER NOT NULL, block INTEGER,
     module TEXT NOT NULL, whole INTEGER NOT NULL, children TEXT, lines TEXT NOT NULL,
     language TEXT NOT NULL, grammar TEXT NOT NULL
 );
 CREATE INDEX outlines_by_module ON outlines (shelf, module);
 
--- `declaration` and, below, `reference` leave out what the other columns say.
+-- `declaration` leaves out what the other columns say. It is squeezed, as `rows` of `refs` and `import`
+-- of `imports` are.
 CREATE TABLE declarations (
     id INTEGER PRIMARY KEY, facts INTEGER NOT NULL REFERENCES facts ON DELETE CASCADE,
     local INTEGER NOT NULL, shelf INTEGER NOT NULL, container INTEGER, start INTEGER NOT NULL,
     end INTEGER NOT NULL, name TEXT NOT NULL, qualified TEXT NOT NULL, signature BLOB NOT NULL,
-    body BLOB NOT NULL, declaration TEXT NOT NULL,
+    body BLOB NOT NULL, declaration BLOB NOT NULL,
     UNIQUE (facts, local)
 );
 CREATE INDEX declarations_by_name ON declarations (shelf, name, facts, local);
 CREATE INDEX declarations_by_container ON declarations (facts, container, local);
 
+-- The references of a file, eight neighbours in each block. The ids of the blocks of a file follow each
+-- other. What a block holds stands between `start` and `end`.
 CREATE TABLE refs (
     id INTEGER PRIMARY KEY, facts INTEGER NOT NULL REFERENCES facts ON DELETE CASCADE,
-    local INTEGER NOT NULL, shelf INTEGER NOT NULL, source INTEGER, start INTEGER NOT NULL,
-    end INTEGER NOT NULL, name TEXT NOT NULL, reference TEXT NOT NULL, UNIQUE (facts, local)
+    start INTEGER NOT NULL, end INTEGER NOT NULL, rows BLOB NOT NULL
 );
-CREATE INDEX refs_by_name ON refs (shelf, name, facts, local);
-CREATE INDEX refs_by_source ON refs (facts, source, local);
+CREATE INDEX refs_by_place ON refs (facts, start, end);
+-- Which references of a file have a name.
+CREATE TABLE uses (
+    shelf INTEGER NOT NULL, name TEXT NOT NULL,
+    facts INTEGER NOT NULL REFERENCES facts ON DELETE CASCADE, locals BLOB NOT NULL,
+    PRIMARY KEY (shelf, name, facts)
+) WITHOUT ROWID;
+CREATE INDEX uses_by_facts ON uses (facts);
+-- The references that a declaration makes, from `first` to `last` without one of another.
+CREATE TABLE runs (
+    facts INTEGER NOT NULL REFERENCES facts ON DELETE CASCADE, source INTEGER NOT NULL,
+    first INTEGER NOT NULL, last INTEGER NOT NULL, PRIMARY KEY (facts, source, first)
+) WITHOUT ROWID;
 
 -- `place` counts the imports of a file in the order in which they stand there.
 CREATE TABLE imports (
     facts INTEGER NOT NULL REFERENCES facts ON DELETE CASCADE, place INTEGER NOT NULL,
-    import TEXT NOT NULL, PRIMARY KEY (facts, place)
+    import BLOB NOT NULL, PRIMARY KEY (facts, place)
 ) WITHOUT ROWID;
 
 -- By which names something is found that is no declaration or reference of that name. `role` says

@@ -1,20 +1,18 @@
-//! Declarations and references as JSON without what other columns of their rows hold.
-//!
-//! There are more of these rows than of all others together, so what they say twice is most of what a
-//! store holds.
+//! Declarations, references and imports as JSON without what is known of them from elsewhere.
 
 use std::borrow::Cow;
 
 use rusqlite::Row;
 use serde::{Deserialize, Serialize};
 use yw_code_model::facts::{
-    Condition, Declaration, DeclarationKind, LocalId, NamePath, Parameter, Reference,
+    Condition, Declaration, DeclarationKind, Import, LocalId, NamePath, Parameter, Reference,
     ReferenceRole, Supertype, Target, Visibility,
 };
 use yw_code_model::place::{Place, Site, Span};
 use yw_code_model::terms::Term;
 
-use crate::codec::{digest, json};
+use crate::codec::digest;
+use crate::squeezed;
 
 /// A declaration without its id, container, name and place in the bytes, and without its digests.
 #[derive(Serialize, Deserialize)]
@@ -30,6 +28,10 @@ pub(crate) struct LeanDeclaration<'a> {
     /// Whether it is not replaceable, so that what is left out is what most of them are.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     fixed: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    rebound: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    on_type: bool,
     #[serde(default, skip_serializing_if = "is_empty")]
     conditions: Cow<'a, [Condition]>,
     place: Place,
@@ -63,6 +65,8 @@ impl<'a> LeanDeclaration<'a> {
             visibility,
             test,
             replaceable,
+            rebound,
+            on_type,
             conditions,
             site: Site { span: _, place },
             extent,
@@ -82,6 +86,8 @@ impl<'a> LeanDeclaration<'a> {
             visibility: *visibility,
             test: *test,
             fixed: !replaceable,
+            rebound: *rebound,
+            on_type: *on_type,
             conditions: conditions.into(),
             place: *place,
             extent: *extent,
@@ -98,7 +104,7 @@ impl<'a> LeanDeclaration<'a> {
 /// The declaration whose columns begin at `first`: `local`, `container`, `name`, `start`, `end`,
 /// `signature`, `body` and `declaration`.
 pub(crate) fn declaration(row: &Row<'_>, first: usize) -> rusqlite::Result<Declaration> {
-    let lean: LeanDeclaration<'_> = json(row, first + 7)?;
+    let lean: LeanDeclaration<'_> = squeezed::json(row, first + 7)?;
     Ok(Declaration {
         id: LocalId(row.get(first)?),
         container: row.get::<_, Option<u32>>(first + 1)?.map(LocalId),
@@ -109,6 +115,8 @@ pub(crate) fn declaration(row: &Row<'_>, first: usize) -> rusqlite::Result<Decla
         visibility: lean.visibility,
         test: lean.test,
         replaceable: !lean.fixed,
+        rebound: lean.rebound,
+        on_type: lean.on_type,
         conditions: lean.conditions.into_owned(),
         site: site(row, first + 3, lean.place)?,
         extent: lean.extent,
@@ -123,10 +131,15 @@ pub(crate) fn declaration(row: &Row<'_>, first: usize) -> rusqlite::Result<Decla
     })
 }
 
-/// The role of a reference, where it leads, its conditions, its line and its column. It is written as
-/// a list, for there are more references than anything else.
+/// A reference without its id: its source, its name, where its bytes start and end, its role, where it
+/// leads, its conditions, its line and its column. It is written as a list, for there are more
+/// references than anything else.
 #[derive(Serialize, Deserialize)]
 pub(crate) struct LeanReference<'a>(
+    Option<LocalId>,
+    Cow<'a, str>,
+    u32,
+    u32,
     ReferenceRole,
     Cow<'a, Target>,
     Cow<'a, [Condition]>,
@@ -138,15 +151,20 @@ impl<'a> LeanReference<'a> {
     pub(crate) fn of(reference: &'a Reference) -> Self {
         let Reference {
             id: _,
-            source: _,
-            name: _,
+            source,
+            name,
             role,
             target,
             conditions,
-            site: Site { span: _, place },
+            site,
         } = reference;
-        let Place { line, column } = *place;
+        let Site { span, place } = *site;
+        let (Span { start, end }, Place { line, column }) = (span, place);
         Self(
+            *source,
+            name.into(),
+            start,
+            end,
             *role,
             Cow::Borrowed(target),
             conditions.into(),
@@ -154,21 +172,85 @@ impl<'a> LeanReference<'a> {
             column,
         )
     }
+
+    /// The reference that has this id.
+    pub(crate) fn with(self, id: LocalId) -> Reference {
+        let Self(source, name, start, end, role, target, conditions, line, column) = self;
+        Reference {
+            id,
+            source,
+            name: name.into_owned(),
+            role,
+            target: target.into_owned(),
+            conditions: conditions.into_owned(),
+            site: Site {
+                span: Span { start, end },
+                place: Place { line, column },
+            },
+        }
+    }
 }
 
-/// The reference whose columns begin at `first`: `local`, `source`, `name`, `start`, `end` and
-/// `reference`.
-pub(crate) fn reference(row: &Row<'_>, first: usize) -> rusqlite::Result<Reference> {
-    let LeanReference(role, target, conditions, line, column) = json(row, first + 5)?;
-    Ok(Reference {
-        id: LocalId(row.get(first)?),
-        source: row.get::<_, Option<u32>>(first + 1)?.map(LocalId),
-        name: row.get(first + 2)?,
-        role,
-        target: target.into_owned(),
-        conditions: conditions.into_owned(),
-        site: site(row, first + 3, Place { line, column })?,
-    })
+/// An import: its name, whether others can take it on, what it takes in, whether that is everything of a
+/// module, its conditions, where its bytes start and end, its line and its column. It is written as a
+/// list, for a file has all its imports read at once.
+#[derive(Serialize, Deserialize)]
+pub(crate) struct LeanImport<'a>(
+    Option<Cow<'a, str>>,
+    bool,
+    Cow<'a, NamePath>,
+    bool,
+    Cow<'a, [Condition]>,
+    u32,
+    u32,
+    u32,
+    u32,
+);
+
+impl<'a> LeanImport<'a> {
+    pub(crate) fn of(import: &'a Import) -> Self {
+        let Import {
+            name,
+            exported,
+            path,
+            everything,
+            conditions,
+            site,
+        } = import;
+        let Site { span, place } = *site;
+        let (Span { start, end }, Place { line, column }) = (span, place);
+        Self(
+            name.as_deref().map(Cow::Borrowed),
+            *exported,
+            Cow::Borrowed(path),
+            *everything,
+            conditions.into(),
+            start,
+            end,
+            line,
+            column,
+        )
+    }
+
+    fn whole(self) -> Import {
+        let Self(name, exported, path, everything, conditions, start, end, line, column) = self;
+        Import {
+            name: name.map(Cow::into_owned),
+            exported,
+            path: path.into_owned(),
+            everything,
+            conditions: conditions.into_owned(),
+            site: Site {
+                span: Span { start, end },
+                place: Place { line, column },
+            },
+        }
+    }
+}
+
+/// The import in a column.
+pub(crate) fn import(row: &Row<'_>, column: usize) -> rusqlite::Result<Import> {
+    squeezed::json(row, column).map(LeanImport::whole)
 }
 
 fn site(row: &Row<'_>, first: usize, place: Place) -> rusqlite::Result<Site> {

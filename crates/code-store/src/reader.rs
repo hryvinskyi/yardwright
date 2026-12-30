@@ -1,5 +1,6 @@
 //! Reading one view as it was when the reader was opened.
 
+mod references;
 mod statements;
 
 use std::cell::{OnceCell, RefCell};
@@ -22,6 +23,7 @@ use yw_code_model::reader::{
 };
 use yw_code_model::snapshot::{ResolverVersion, Version};
 
+use self::references::Blocks;
 use crate::codec::{Json, digest, json, text};
 use crate::error::StoreError;
 use crate::evidence;
@@ -34,6 +36,9 @@ use crate::view::{self, View};
 use crate::words;
 
 type Answer<T> = Result<T, ReadError>;
+
+/// How many columns tell of the file of a row, before those of the row itself.
+const FILE_COLUMNS: usize = 9;
 
 /// Stands behind every name and every path that begins alike: its code point is no character.
 const LAST: &str = "\u{10FFFF}";
@@ -56,8 +61,9 @@ pub struct Reader {
     interfaces: OnceCell<Arc<[InterfaceFact]>>,
     /// What those who spoke of the view are as evidence, by their names.
     witnesses: OnceCell<BTreeMap<String, Evidence>>,
-    /// The files that rows were read of.
-    files: RefCell<HashMap<u64, Arc<SourceFile>>>,
+    /// The files that rows were read of, by their id.
+    files: RefCell<HashMap<u64, Known>>,
+    blocks: Blocks,
     /// Facts by their id.
     facts: RefCell<HashMap<i64, Arc<FileFacts>>>,
     /// The resolutions that are written when the reader ends.
@@ -83,6 +89,17 @@ fn behind(after: Option<ReferenceId>) -> (i64, i64) {
         let file = i64::try_from(after.file.0).unwrap_or(i64::MAX);
         (file, i64::from(after.local.0))
     })
+}
+
+/// A file of the view and where its references are.
+#[derive(Debug, Clone)]
+struct Known {
+    file: Arc<SourceFile>,
+    facts: i64,
+    /// How many references there are.
+    references: u32,
+    /// The first of their blocks; none when there are no references.
+    block: Option<i64>,
 }
 
 /// A part of the graph as the files from one path to before another one.
@@ -128,6 +145,7 @@ impl Reader {
             interfaces: OnceCell::new(),
             witnesses: OnceCell::new(),
             files: RefCell::default(),
+            blocks: Blocks::default(),
             facts: RefCell::default(),
             offered: RefCell::default(),
         })
@@ -198,10 +216,10 @@ impl Reader {
     }
 
     /// The file that the first columns of a row tell of. Rows of one file share it.
-    fn source(&self, row: &Row<'_>) -> rusqlite::Result<Arc<SourceFile>> {
+    fn known(&self, row: &Row<'_>) -> rusqlite::Result<Known> {
         let id = row.get(0)?;
-        if let Some(file) = self.files.borrow().get(&id) {
-            return Ok(Arc::clone(file));
+        if let Some(known) = self.files.borrow().get(&id) {
+            return Ok(known.clone());
         }
         let file = Arc::new(SourceFile {
             id: FileId(id),
@@ -211,37 +229,40 @@ impl Reader {
             conditions: json(row, 4)?,
             module: json(row, 5)?,
         });
-        self.files.borrow_mut().insert(id, Arc::clone(&file));
-        Ok(file)
+        let known = Known {
+            file,
+            facts: row.get(6)?,
+            references: row.get(7)?,
+            block: row.get(8)?,
+        };
+        self.files.borrow_mut().insert(id, known.clone());
+        Ok(known)
+    }
+
+    fn source(&self, row: &Row<'_>) -> rusqlite::Result<Arc<SourceFile>> {
+        self.known(row).map(|known| known.file)
     }
 
     fn file_row(&self, row: &Row<'_>) -> rusqlite::Result<FileRow> {
         Ok(FileRow {
             file: self.source(row)?,
-            facts: digest(row, 6)?,
-            lines: json(row, 7)?,
+            facts: digest(row, FILE_COLUMNS)?,
+            lines: json(row, FILE_COLUMNS + 1)?,
         })
     }
 
     fn declaration_row(&self, row: &Row<'_>) -> rusqlite::Result<DeclarationRow> {
         Ok(DeclarationRow {
             file: self.source(row)?,
-            qualified: row.get(6)?,
-            declaration: lean::declaration(row, 7)?,
-        })
-    }
-
-    fn reference_row(&self, row: &Row<'_>) -> rusqlite::Result<ReferenceRow> {
-        Ok(ReferenceRow {
-            file: self.source(row)?,
-            reference: lean::reference(row, 6)?,
+            qualified: row.get(FILE_COLUMNS)?,
+            declaration: lean::declaration(row, FILE_COLUMNS + 1)?,
         })
     }
 
     fn import_row(&self, row: &Row<'_>) -> rusqlite::Result<ImportRow> {
         Ok(ImportRow {
             file: self.source(row)?,
-            import: json(row, 6)?,
+            import: lean::import(row, FILE_COLUMNS)?,
         })
     }
 
@@ -412,7 +433,7 @@ impl GraphReader for Reader {
 
     fn imports(&self, file: FileId) -> Answer<Arc<[Import]>> {
         let of = params![self.view.id, file.0];
-        self.all(statements::IMPORTS, of, |row| json(row, 0))
+        self.all(statements::IMPORTS, of, |row| lean::import(row, 0))
             .map(Arc::from)
     }
 
@@ -423,8 +444,7 @@ impl GraphReader for Reader {
     }
 
     fn reference(&self, id: ReferenceId) -> Answer<Option<ReferenceRow>> {
-        let of = params![self.view.id, id.file.0, id.local.0];
-        self.one(statements::REFERENCE, of, |row| self.reference_row(row))
+        self.reference_of(id).map_err(unread)
     }
 
     fn references_named(
@@ -433,18 +453,7 @@ impl GraphReader for Reader {
         after: Option<ReferenceId>,
         most: usize,
     ) -> Answer<Page<ReferenceRow>> {
-        let (file, local) = behind(after);
-        let of = params![
-            self.view.id,
-            self.view.shelf,
-            name,
-            and_one(most),
-            file,
-            local
-        ];
-        self.page(statements::REFERENCES, of, most, |row| {
-            self.reference_row(row)
-        })
+        self.uses_of(name, after, most).map_err(unread)
     }
 
     fn references_from(
@@ -453,20 +462,11 @@ impl GraphReader for Reader {
         after: Option<ReferenceId>,
         most: usize,
     ) -> Answer<Page<ReferenceRow>> {
-        let (file, local) = behind(after);
-        let SymbolId {
-            file: of,
-            local: by,
-        } = source;
-        let of = params![self.view.id, of.0, by.0, file, local, and_one(most)];
-        self.page(statements::REFERENCES_FROM, of, most, |row| {
-            self.reference_row(row)
-        })
+        self.made_by(source, after, most).map_err(unread)
     }
 
     fn reference_at(&self, path: &RelativePath, offset: u32) -> Answer<Option<ReferenceRow>> {
-        let of = params![self.view.id, path.as_str(), offset];
-        self.one(statements::REFERENCE_AT, of, |row| self.reference_row(row))
+        self.reference_standing(path, offset).map_err(unread)
     }
 
     fn local_at(&self, path: &RelativePath, offset: u32) -> Answer<Option<Local>> {
@@ -565,7 +565,10 @@ impl GraphReader for Reader {
         let of = params![self.view.id, query, at_most(most)];
         self.all(statements::SEARCH, of, |row| {
             // The best match has the least rank.
-            Ok((self.declaration_row(row)?, -row.get::<_, f64>(15)?))
+            Ok((
+                self.declaration_row(row)?,
+                -row.get::<_, f64>(FILE_COLUMNS + 9)?,
+            ))
         })
     }
 
@@ -604,7 +607,11 @@ impl GraphReader for Reader {
         let ids: BTreeSet<FileId> = targets.chain([resolution.reference.file]).collect();
         let mut files = BTreeSet::new();
         for id in ids {
-            let known = self.files.borrow().get(&id.0).map(|file| file.path.clone());
+            let known = self
+                .files
+                .borrow()
+                .get(&id.0)
+                .map(|known| known.file.path.clone());
             let path = match known {
                 Some(path) => Some(path),
                 None => self.one(statements::PATH_OF, params![self.view.id, id.0], |row| {

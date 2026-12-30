@@ -9,7 +9,7 @@
 /// `files` and `o` of `outlines`.
 macro_rules! file {
     () => {
-        "f.id, f.path, f.content, f.language, f.conditions, o.module"
+        "f.id, f.path, f.content, f.language, f.conditions, o.module, f.facts, o.refs, o.block"
     };
 }
 
@@ -20,10 +20,15 @@ macro_rules! declaration {
     };
 }
 
-/// The columns that a reference is read from.
-macro_rules! reference {
-    () => {
-        "r.local, r.source, r.name, r.start, r.end, r.reference"
+/// A file and where its references are.
+macro_rules! known_file {
+    ($condition:literal) => {
+        concat!(
+            "SELECT ",
+            file!(),
+            " FROM files f JOIN outlines o ON o.facts = f.facts WHERE f.view = ?1 AND ",
+            $condition
+        )
     };
 }
 
@@ -39,51 +44,36 @@ macro_rules! file_row {
     };
 }
 
-/// Rows of `$table` that a page of ids named.
-macro_rules! paged {
-    ($table:literal, $columns:expr, $page:expr) => {
+/// Declarations by a condition on their name.
+macro_rules! declarations_by_name {
+    ($name:literal) => {
         concat!(
-            "WITH page AS MATERIALIZED (",
-            $page,
-            ") SELECT ",
+            "WITH page AS MATERIALIZED (
+                SELECT f.id AS file, d.id AS row FROM declarations d
+                    CROSS JOIN files f INDEXED BY files_by_facts ON f.facts = d.facts AND f.view = ?1
+                    WHERE d.shelf = ?2 AND ",
+            $name,
+            " ORDER BY f.id, d.local LIMIT ?4) SELECT ",
             file!(),
             ", ",
-            $columns,
-            " FROM page p CROSS JOIN ",
-            $table,
-            " r ON r.id = p.row CROSS JOIN files f ON f.view = ?1 AND f.id = p.file
+            declaration!(),
+            " FROM page p CROSS JOIN declarations r ON r.id = p.row
+                CROSS JOIN files f ON f.view = ?1 AND f.id = p.file
                 CROSS JOIN outlines o ON o.facts = f.facts ORDER BY p.file, r.local"
         )
     };
 }
 
-/// Declarations by a condition on their name.
-macro_rules! declarations_by_name {
-    ($name:literal) => {
-        paged!(
-            "declarations",
-            declaration!(),
-            concat!(
-                "SELECT f.id AS file, d.id AS row FROM declarations d
-                    CROSS JOIN files f INDEXED BY files_by_facts ON f.facts = d.facts AND f.view = ?1
-                    WHERE d.shelf = ?2 AND ",
-                $name,
-                " ORDER BY f.id, d.local LIMIT ?4"
-            )
-        )
-    };
-}
-
-/// Rows of `$table`, which is named `r`, that stand in one file, by a condition.
+/// Declarations of one file by a condition. `$rows` are `declarations`, which are named `r`.
 macro_rules! in_file {
-    ($table:literal, $columns:expr, $condition:literal) => {
+    ($rows:literal, $condition:literal) => {
         concat!(
             "SELECT ",
             file!(),
             ", ",
-            $columns,
+            declaration!(),
             " FROM files f CROSS JOIN outlines o ON o.facts = f.facts CROSS JOIN ",
-            $table,
+            $rows,
             " ON r.facts = f.facts WHERE f.view = ?1 AND ",
             $condition
         )
@@ -103,6 +93,8 @@ macro_rules! bindings {
     };
 }
 
+pub(super) const KNOWN: &str = known_file!("f.id = ?2");
+pub(super) const KNOWN_AT: &str = known_file!("f.path = ?2");
 pub(super) const FILE: &str = file_row!("f.path = ?2");
 pub(super) const FILES: &str = file_row!("f.path > ?2 ORDER BY f.path LIMIT ?3");
 pub(super) const FILES_OF: &str = concat!(
@@ -122,19 +114,13 @@ pub(super) const TEXT_AT: &str =
 pub(super) const NAMED: &str = declarations_by_name!("d.name = ?3");
 /// `?5` is the text before which all the names stand.
 pub(super) const STARTING: &str = declarations_by_name!("d.name >= ?3 AND d.name < ?5");
-pub(super) const DECLARATION: &str = in_file!(
-    "declarations r",
-    declaration!(),
-    "f.id = ?2 AND r.local = ?3"
-);
+pub(super) const DECLARATION: &str = in_file!("declarations r", "f.id = ?2 AND r.local = ?3");
 pub(super) const DECLARATION_AT: &str = in_file!(
     "declarations r",
-    declaration!(),
     "f.path = ?2 AND r.start <= ?3 AND ?3 < r.end ORDER BY r.local LIMIT 1"
 );
 pub(super) const MEMBERS: &str = in_file!(
     "declarations r INDEXED BY declarations_by_container",
-    declaration!(),
     "f.id = ?2 AND r.container = ?3 ORDER BY r.local"
 );
 /// `?3` is the code of a lead.
@@ -165,27 +151,17 @@ pub(super) const MENTIONS: &str = "SELECT f.path FROM leads l
     CROSS JOIN files f INDEXED BY files_by_facts ON f.facts = l.facts AND f.view = ?1
     WHERE l.shelf = ?2 AND l.role = ?3 AND l.name = ?4 ORDER BY f.id LIMIT ?5";
 
-/// `?5` and `?6` are the id behind which the rows stand.
-pub(super) const REFERENCES: &str = paged!(
-    "refs",
-    reference!(),
-    "SELECT f.id AS file, d.id AS row FROM refs d
-        CROSS JOIN files f INDEXED BY files_by_facts ON f.facts = d.facts AND f.view = ?1
-        WHERE d.shelf = ?2 AND d.name = ?3 AND (f.id, d.local) > (?5, ?6)
-        ORDER BY f.id, d.local LIMIT ?4"
-);
-/// `?4` and `?5` are the id behind which the rows stand.
-pub(super) const REFERENCES_FROM: &str = in_file!(
-    "refs r INDEXED BY refs_by_source",
-    reference!(),
-    "f.id = ?2 AND r.source = ?3 AND (f.id, r.local) > (?4, ?5) ORDER BY r.local LIMIT ?6"
-);
-pub(super) const REFERENCE: &str = in_file!("refs r", reference!(), "f.id = ?2 AND r.local = ?3");
-pub(super) const REFERENCE_AT: &str = in_file!(
-    "refs r",
-    reference!(),
-    "f.path = ?2 AND r.start <= ?3 AND ?3 < r.end ORDER BY r.local LIMIT 1"
-);
+/// The references of a name in each file from `?4` on.
+pub(super) const USES: &str = "SELECT f.id, u.locals FROM uses u
+    CROSS JOIN files f INDEXED BY files_by_facts ON f.facts = u.facts AND f.view = ?1
+    WHERE u.shelf = ?2 AND u.name = ?3 AND f.id >= ?4 ORDER BY f.id";
+/// The references that the declaration `?2` of the facts `?1` makes, those behind `?3`.
+pub(super) const RUNS: &str = "SELECT first, last FROM runs
+    WHERE facts = ?1 AND source = ?2 AND last > ?3 ORDER BY first";
+pub(super) const BLOCK: &str = "SELECT rows FROM refs WHERE id = ?1 AND facts = ?2";
+/// The blocks of the facts `?1` in which something may stand at the offset `?2`.
+pub(super) const BLOCKS_AT: &str = "SELECT id FROM refs
+    WHERE facts = ?1 AND start <= ?2 AND ?2 < end ORDER BY id";
 
 pub(super) const BINDINGS_FROM: &str =
     bindings!("r.view = ?1 AND r.file = ?2 AND b.reference = ?3");

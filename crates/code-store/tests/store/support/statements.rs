@@ -12,6 +12,7 @@
 //! pub use src::a::send as go   an import; what begins with `src` counts from the root
 //! use src::a::*
 //! call send                    a call by a bare name, `src::a::send` or `Store.send`
+//! back send                    a call by the declaration that stands before the last one
 //! ask subtypes Base            a reference whose text is a question of the test
 //! let store                    a local variable
 //! word hidden                  an identifier that no reference covers
@@ -141,6 +142,11 @@ fn state(facts: &mut FileFacts, line: &Written<'_>) {
             facts.imports.push(import(line, rest, true, conditions));
         }
         "call" => refer(facts, line, ReferenceRole::Call, rest, conditions),
+        "back" => {
+            refer(facts, line, ReferenceRole::Call, rest, conditions);
+            let reference = facts.references.last_mut().unwrap();
+            reference.source = Some(LocalId(reference.source.unwrap().0 - 1));
+        }
         "ask" => refer(facts, line, ReferenceRole::Value, rest, conditions),
         "let" => facts.locals.push(Local {
             name: rest.to_owned(),
@@ -193,6 +199,8 @@ fn declare(
         visibility: Visibility::Public,
         test: false,
         replaceable: true,
+        rebound: false,
+        on_type: false,
         conditions,
         site: line.site(name),
         extent: line.whole(),

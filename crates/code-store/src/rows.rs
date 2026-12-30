@@ -1,13 +1,19 @@
 //! The rows that are made of the facts of a file.
 
+use std::collections::BTreeMap;
+use std::io;
+
 use rusqlite::{Connection, params};
 use yw_code_model::digest::Digest;
-use yw_code_model::facts::{Declaration, DeclarationKind, FileFacts, Import};
+use yw_code_model::facts::{Declaration, DeclarationKind, FileFacts, Import, LocalId, Reference};
 use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::place::Span;
 
+use crate::blocks::{Block, blocks};
 use crate::codec::Hash;
-use crate::lean::{LeanDeclaration, LeanReference};
+use crate::lean::{LeanDeclaration, LeanImport};
+use crate::numbers;
+use crate::squeezed::squeeze;
 use crate::touched::names_of;
 use crate::words::{shelf_word, words_of};
 
@@ -50,9 +56,14 @@ pub(crate) struct Rows {
     language: String,
     grammar: String,
     declarations: Vec<DeclarationRow>,
-    references: Vec<ReferenceRow>,
+    /// How many references there are.
+    count: usize,
+    blocks: Vec<Block>,
+    /// The references of each name.
+    uses: Vec<(String, Vec<u8>)>,
+    runs: Vec<Run>,
     /// In the order in which they stand in the file.
-    imports: Vec<String>,
+    imports: Vec<Vec<u8>>,
     gaps: Vec<GapRow>,
     leads: Vec<(Lead, String, u32)>,
 }
@@ -65,17 +76,16 @@ struct DeclarationRow {
     qualified: String,
     signature: Digest,
     body: Digest,
-    json: String,
+    lean: Vec<u8>,
     /// The words of its name, those of the names that hold it, and that of its kind.
     words: (String, String, &'static str),
 }
 
-struct ReferenceRow {
-    local: u32,
-    source: Option<u32>,
-    span: Span,
-    name: String,
-    json: String,
+/// References of one declaration that stand behind each other.
+struct Run {
+    source: LocalId,
+    first: LocalId,
+    last: LocalId,
 }
 
 struct GapRow {
@@ -86,22 +96,13 @@ struct GapRow {
 
 impl Rows {
     /// Makes the rows of facts that were checked.
-    pub(crate) fn of(facts: &FileFacts) -> serde_json::Result<Self> {
+    pub(crate) fn of(facts: &FileFacts) -> io::Result<Self> {
         let mut leads = Vec::new();
         let declarations = facts
             .declarations
             .iter()
             .map(|declaration| DeclarationRow::of(facts, declaration, &mut leads))
             .collect::<serde_json::Result<_>>()?;
-        let references = facts.references.iter().map(|reference| {
-            Ok(ReferenceRow {
-                local: reference.id.0,
-                source: reference.source.map(|source| source.0),
-                span: reference.site.span,
-                name: reference.name.clone(),
-                json: serde_json::to_string(&LeanReference::of(reference))?,
-            })
-        });
         let gaps = facts.gaps.iter().map(|gap| {
             let (start, end) = ends(gap);
             Ok(GapRow {
@@ -124,7 +125,10 @@ impl Rows {
             language: facts.language.as_str().to_owned(),
             grammar: facts.grammar.0.clone(),
             declarations,
-            references: references.collect::<serde_json::Result<_>>()?,
+            count: facts.references.len(),
+            blocks: blocks(&facts.references)?,
+            uses: uses(&facts.references),
+            runs: runs(&facts.references),
             imports: imports(facts, &mut leads)?,
             gaps: gaps.collect::<serde_json::Result<_>>()?,
             leads,
@@ -137,10 +141,13 @@ impl Rows {
 
     /// Writes them for the facts of an id.
     pub(crate) fn write(&self, db: &Connection, id: i64, shelf: i64) -> rusqlite::Result<()> {
-        db.prepare_cached("INSERT INTO outlines VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")?
+        let first = self.write_blocks(db, id)?;
+        db.prepare_cached("INSERT INTO outlines VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)")?
             .execute(params![
                 id,
                 shelf,
+                self.count,
+                first,
                 self.module,
                 self.whole,
                 self.children,
@@ -149,22 +156,7 @@ impl Rows {
                 self.grammar
             ])?;
         self.write_declarations(db, id, shelf)?;
-        let mut insert = db.prepare_cached(
-            "INSERT INTO refs (facts, local, shelf, source, start, end, name, reference)
-                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-        )?;
-        for row in &self.references {
-            insert.execute(params![
-                id,
-                row.local,
-                shelf,
-                row.source,
-                row.span.start,
-                row.span.end,
-                row.name,
-                row.json
-            ])?;
-        }
+        self.write_references(db, id, shelf)?;
         let mut insert = db.prepare_cached("INSERT INTO imports VALUES (?1, ?2, ?3)")?;
         for (place, import) in (0_u32..).zip(&self.imports) {
             insert.execute(params![id, place, import])?;
@@ -178,6 +170,33 @@ impl Rows {
             db.prepare_cached("INSERT OR IGNORE INTO leads VALUES (?1, ?2, ?3, ?4, ?5)")?;
         for (lead, name, place) in &self.leads {
             insert.execute(params![shelf, lead.code(), name, id, place])?;
+        }
+        Ok(())
+    }
+
+    /// Writes the blocks of references under ids that follow each other, and gives the first of them.
+    fn write_blocks(&self, db: &Connection, id: i64) -> rusqlite::Result<Option<i64>> {
+        let mut insert = db.prepare_cached(
+            "INSERT INTO refs (id, facts, start, end, rows) VALUES (?1, ?2, ?3, ?4, ?5)",
+        )?;
+        let mut first = None;
+        for (block, place) in self.blocks.iter().zip(0_i64..) {
+            // SQLite gives the first one an id above all others.
+            let own = first.map(|first: i64| first + place);
+            insert.execute(params![own, id, block.start, block.end, block.rows])?;
+            first = first.or(Some(db.last_insert_rowid()));
+        }
+        Ok(first)
+    }
+
+    fn write_references(&self, db: &Connection, id: i64, shelf: i64) -> rusqlite::Result<()> {
+        let mut insert = db.prepare_cached("INSERT INTO uses VALUES (?1, ?2, ?3, ?4)")?;
+        for (name, ids) in &self.uses {
+            insert.execute(params![shelf, name, id, ids])?;
+        }
+        let mut insert = db.prepare_cached("INSERT INTO runs VALUES (?1, ?2, ?3, ?4)")?;
+        for run in &self.runs {
+            insert.execute(params![id, run.source.0, run.first.0, run.last.0])?;
         }
         Ok(())
     }
@@ -203,7 +222,7 @@ impl Rows {
                 row.qualified,
                 Hash(row.signature),
                 Hash(row.body),
-                row.json
+                row.lean
             ])?;
             let (name, holders, kind) = &row.words;
             index.execute(params![
@@ -250,7 +269,7 @@ impl DeclarationRow {
             name: declaration.name.clone(),
             signature: declaration.signature,
             body: declaration.body,
-            json: serde_json::to_string(&LeanDeclaration::of(declaration))?,
+            lean: squeeze(&serde_json::to_vec(&LeanDeclaration::of(declaration))?),
             words: (
                 words_of(&declaration.name),
                 holders,
@@ -261,15 +280,39 @@ impl DeclarationRow {
     }
 }
 
+/// The references of each name, in the order of the names.
+fn uses(references: &[Reference]) -> Vec<(String, Vec<u8>)> {
+    let mut uses = BTreeMap::<&str, Vec<LocalId>>::new();
+    for reference in references {
+        uses.entry(&reference.name).or_default().push(reference.id);
+    }
+    uses.into_iter()
+        .map(|(name, ids)| (name.to_owned(), numbers::of_ids(&ids)))
+        .collect()
+}
+
+fn runs(references: &[Reference]) -> Vec<Run> {
+    let of_one_source = references.chunk_by(|one, next| one.source == next.source);
+    let run = |run: &[Reference]| {
+        let (first, last) = (run.first()?, run.last()?);
+        Some(Run {
+            source: first.source?,
+            first: first.id,
+            last: last.id,
+        })
+    };
+    of_one_source.filter_map(run).collect()
+}
+
 fn imports(
     facts: &FileFacts,
     leads: &mut Vec<(Lead, String, u32)>,
-) -> serde_json::Result<Vec<String>> {
+) -> serde_json::Result<Vec<Vec<u8>>> {
     let mut imports: Vec<&Import> = facts.imports.iter().collect();
     imports.sort_by_key(|import| import.site.span.start);
     let mut rows = Vec::with_capacity(imports.len());
     for (place, import) in (0..).zip(imports) {
-        rows.push(serde_json::to_string(import)?);
+        rows.push(squeeze(&serde_json::to_vec(&LeanImport::of(import))?));
         if let Some(own) = &import.name {
             let names = names_of(&import.path).into_iter();
             let others = names.filter(|name| name != own);
