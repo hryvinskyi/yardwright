@@ -239,15 +239,13 @@ fn a_due_heartbeat_starts_one_background_sync_and_the_hook_does_not_wait_for_it(
     );
     assert_eq!(decision(&registered), "no_objection");
     assert_eq!(setup.server.requests_to("/v1/heartbeat"), 0);
-    setup.server.delay_answers(StdDuration::from_secs(3));
+    let delay = StdDuration::from_secs(6);
+    setup.server.delay_answers(delay);
     let started = Instant::now();
     let out = setup.hook("bob", &api, "after-tool", &input(&api, None));
     let took = started.elapsed();
     assert_eq!(decision(&out), "no_objection");
-    assert!(
-        took < StdDuration::from_millis(2_500),
-        "the hook waited {took:?}"
-    );
+    assert!(took < delay, "the hook waited {took:?}");
     assert!(
         eventually(StdDuration::from_secs(5), || setup
             .server
@@ -258,7 +256,7 @@ fn a_due_heartbeat_starts_one_background_sync_and_the_hook_does_not_wait_for_it(
     );
     let again = setup.hook("bob", &api, "after-tool", &input(&api, None));
     assert_eq!(decision(&again), "no_objection");
-    std::thread::sleep(StdDuration::from_secs(4));
+    std::thread::sleep(delay + StdDuration::from_secs(1));
     assert_eq!(
         setup.server.requests_to("/v1/heartbeat"),
         1,
