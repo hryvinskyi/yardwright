@@ -4,7 +4,7 @@
  * brought together with what the file says now, and that is told beside it. Pure.
  */
 
-import { NOT_SHOWN } from './machine-form-words.js';
+import { NOTHING, NOT_SHOWN } from './machine-form-words.js';
 import { rowsMoved, untouched } from './machine-rows.js';
 import { goneSaid, serverSaid } from './machine-tools-words.js';
 import { agentIn, givenIn, hasOtherServers, hasOtherVariables, inFile, isGivenOthers, keyOf, serverAsked, serversIn, wordsOf } from './machine-tools-form.js';
@@ -133,7 +133,7 @@ export const movedTo = (form, standing) => {
 };
 
 /** @param {readonly string[]} lines */
-const said = (lines) => lines.join('\n') || 'nothing';
+const said = (lines) => lines.join('\n') || NOTHING;
 
 /** What the file says now of an agent for which something else is typed. @param {ToolsForm} form @param {TypedAgent} agent @returns {readonly [string, string][]} */
 const agentSays = (form, agent) => {
@@ -146,7 +146,7 @@ const agentSays = (form, agent) => {
     ...(hasOtherVariables(agent.variables, its.variables)
       ? [/** @type {[string, string]} */ ([`${place}.variables`, its.variables === null ? NOT_SHOWN : said(its.variables.map(({ name, value }) => `${name}: ${value}`))])]
       : []),
-    ...(isGivenOthers(form, agent) ? [/** @type {[string, string]} */ ([`${place}.servers`, its.servers?.join(', ') || 'nothing'])] : []),
+    ...(isGivenOthers(form, agent) ? [/** @type {[string, string]} */ ([`${place}.servers`, its.servers?.join(', ') || NOTHING])] : []),
   ];
 };
 

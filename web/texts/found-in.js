@@ -30,7 +30,7 @@ export function foundIn(source) {
   const found = { texts: [], counted: [], unread: [], outside: [] };
   const rest = code.replaceAll(CALL, (call, how, first, second) => {
     const literal = how === 'Count' || how === 'Of' ? second : first;
-    if (literal === undefined || literal.includes('${')) {
+    if (literal === undefined || (literal.startsWith('`') && literal.includes('${'))) {
       found.unread.push(call);
       return '';
     }

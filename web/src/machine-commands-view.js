@@ -7,11 +7,12 @@ import { fileSays } from './machine-commands-moved.js';
 import { WITHOUT_FILE } from './machine-form-view.js';
 import { LED_BY_AN_OLDER_YW, NotOpen, SealedForm, SealedWhy, obstacleOf, obstaclesOf } from './machine-sealed-view.js';
 import { h } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./machine-commands-desk.js').CommandsDesk} CommandsDesk */
 /** @typedef {import('./machine-commands-desk.js').Card} Card */
 
-const OBSTACLES = obstaclesOf({ what: 'commands', file: '.git/yw/run.toml', own: WITHOUT_FILE });
+const OBSTACLES = obstaclesOf({ what: tr('commands'), file: '.git/yw/run.toml', own: WITHOUT_FILE });
 
 /**
  * What is said of the runs in the way of a change. The machine does not tell whether one that compares the
@@ -20,8 +21,8 @@ const OBSTACLES = obstaclesOf({ what: 'commands', file: '.git/yw/run.toml', own:
  */
 const IN_THE_WAY = Object.freeze({
   compares: {
-    which: 'These runs compare the commands with those they began with:',
-    becomes: 'A run at work that comes to publish with these commands in the file ends without a pull request: its work stays on its branch, and putting the commands back does not revive it. A run that was interrupted or waits for a person goes on once the commands are again what it began with.',
+    which: tr('These runs compare the commands with those they began with:'),
+    becomes: tr('A run at work that comes to publish with these commands in the file ends without a pull request: its work stays on its branch, and putting the commands back does not revive it. A run that was interrupted or waits for a person goes on once the commands are again what it began with.'),
   },
   led_by_an_older_yw: LED_BY_AN_OLDER_YW,
 });
@@ -42,8 +43,8 @@ const CommandsForm = ({ id, listener, card, desk }) => {
     id,
     listener,
     desk,
-    label: 'Commands of the runs there',
-    says: 'Kept in .git/yw/run.toml of that checkout. They run there as you. A change holds for the runs that begin next, also for those started in its terminal.',
+    label: tr('Commands of the runs there'),
+    says: tr('Kept in .git/yw/run.toml of that checkout. They run there as you. A change holds for the runs that begin next, also for those started in its terminal.'),
     card,
     refused,
     isNewToOlder: isNewToOlder(form),
@@ -62,5 +63,5 @@ export const MachineCommands = ({ id, listener, card, desk }) => (card.kind === 
   desk,
   card,
   obstacle: card.kind === 'reading' ? null : OBSTACLES.now[card.why],
-  waits: 'Asking the machine for its commands…',
+  waits: tr('Asking the machine for its commands…'),
 }));

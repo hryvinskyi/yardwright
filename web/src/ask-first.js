@@ -4,6 +4,7 @@
 import { FormDialog } from './kanban-form-dialog.js';
 import { Refusal } from './kanban-form-sending.js';
 import { h } from './preact.js';
+import { tr } from './translate.js';
 
 /**
  * While the change is on its way the dialog stays: what it answers may be shown only once.
@@ -28,7 +29,7 @@ export function AskFirst({ title, send, ends = false, stops = null, making: { bu
     stops,
     stays: busy,
     close: leave,
-    putAway: { words: 'Cancel', run: leave },
+    putAway: { words: tr('Cancel'), run: leave },
     submit,
     children: [children, h(Refusal, { key: 'why', why })],
   });

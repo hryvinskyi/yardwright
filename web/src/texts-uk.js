@@ -10,6 +10,9 @@
  */
 
 import { TEXTS as conversation } from './texts-uk-conversation.js';
+import { TEXTS as machines } from './texts-uk-machines.js';
+import { TEXTS as project } from './texts-uk-project.js';
 import { TEXTS as settings } from './texts-uk-settings.js';
+import { TEXTS as writing } from './texts-uk-writing.js';
 
-export const TEXTS = Object.freeze({ ...conversation, ...settings });
+export const TEXTS = Object.freeze({ ...conversation, ...machines, ...project, ...settings, ...writing });

@@ -1,6 +1,7 @@
 // @ts-check
 /** The part of the project's page with its name and its colour, which an admin changes for everybody. */
 
+import { COLOUR_NAMES } from './colour-names.js';
 import { SendButton } from './connection-view.js';
 import { Field } from './kanban-form-parts.js';
 import { Lock, Refusal } from './kanban-form-sending.js';
@@ -10,12 +11,13 @@ import { begun, colouredAs, followed, isMeanwhile, isUntouched, lookOf, namedAs 
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
 import { LONGEST_NAME } from './project-fields.js';
 import { Part } from './settings-part.js';
+import { tr, trWith } from './translate.js';
 import { useMaking } from './use-making.js';
 
 /** @typedef {import('./project-gateway.js').Project} Project */
 /** @typedef {import('./project-gateway.js').Look} Look */
 
-const PART = Object.freeze({ id: 'project-look', title: 'Name and colour', says: 'How everybody sees this project: in the left panel and in the title of each page.' });
+const PART = Object.freeze({ id: 'project-look', title: tr('Name and colour'), says: tr('How everybody sees this project: in the left panel and in the title of each page.') });
 
 /** The project as it is shown: its name, or its slug where it has none. @param {{ project: Pick<Project, 'slug' | 'look'> }} props */
 export const Shown = ({ project: { slug, look: { name, colour } } }) => h(Label, { label: { name: name ?? slug, colour } });
@@ -28,17 +30,20 @@ export const Shown = ({ project: { slug, look: { name, colour } } }) => h(Label,
 export const Colours = ({ name, chosen, choose }) => h(
   'fieldset',
   { class: 'choices colours' },
-  h('legend', {}, 'Colour'),
+  h('legend', {}, tr('Colour')),
   COLOURS.map((colour) => h(
     'label',
     { class: 'check', key: colour },
     h('input', { type: 'radio', name, value: colour, checked: colour === chosen, onInput: () => choose(colour) }),
-    h(Label, { label: { name: colour, colour } }),
+    h(Label, { label: { name: COLOUR_NAMES[colour], colour } }),
   )),
 );
 
 /** What the commands call the project. @param {{ slug: string }} props */
-const Slug = ({ slug }) => h('p', { class: 'hint' }, 'Commands, addresses and ', h('span', { class: 'mono' }, '.yw.toml'), ' call it ', h('span', { class: 'mono' }, slug), ', and that never changes.');
+const Slug = ({ slug }) => h('p', { class: 'hint' }, trWith('Commands, addresses and {file} call it {slug}, and that never changes.', {
+  file: h('span', { class: 'mono' }, '.yw.toml'),
+  slug: h('span', { class: 'mono' }, slug),
+}));
 
 /**
  * @param {{ desk: import('./project-desk.js').ProjectDesk, project: Project }} props
@@ -86,8 +91,8 @@ function LookForm({ desk, project }) {
         children: [
           h(Field, {
             id: 'project-name',
-            label: 'Name',
-            hint: `One line, ${LONGEST_NAME} characters at most. Without a name it is shown as ${slug}.`,
+            label: tr('Name'),
+            hint: tr('One line, {most} characters at most. Without a name it is shown as {slug}.', { most: LONGEST_NAME, slug }),
             children: h('input', {
               class: 'input',
               id: 'project-name',
@@ -107,13 +112,13 @@ function LookForm({ desk, project }) {
       },
     ),
     h('div', { class: 'project-meanwhile', role: 'status' }, isMoved
-      ? h('p', {}, 'Somebody changed it after you began. Now it is ', h(Shown, { project }), '. Nothing of yours is saved yet.')
+      ? h('p', {}, trWith('Somebody changed it after you began. Now it is {look}. Nothing of yours is saved yet.', { look: h(Shown, { project }) }))
       : null),
     h(Refusal, { why }),
     h(
       'div',
       { class: 'acts' },
-      h(SendButton, { type: 'submit', class: 'btn btn--pri', key: 'save', disabled: busy, 'aria-disabled': isIdle ? 'true' : undefined }, isMoved ? 'Save mine' : 'Save'),
+      h(SendButton, { type: 'submit', class: 'btn btn--pri', key: 'save', disabled: busy, 'aria-disabled': isIdle ? 'true' : undefined }, isMoved ? tr('Save mine') : tr('Save')),
       isMoved ? h('button', {
         type: 'button',
         class: 'btn',
@@ -123,8 +128,8 @@ function LookForm({ desk, project }) {
           edit(begun(look));
           field.current?.focus();
         },
-      }, 'Take theirs') : null,
-      h('span', { class: 'faint', key: 'saved', role: 'status' }, isSaved && isIdle ? 'Saved.' : null),
+      }, tr('Take theirs')) : null,
+      h('span', { class: 'faint', key: 'saved', role: 'status' }, isSaved && isIdle ? tr('Saved.') : null),
     ),
   );
 }

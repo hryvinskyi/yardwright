@@ -2,6 +2,7 @@
 /** The fields that say what a project is called, and what is said when the server does not take one. */
 
 import { LONGEST_SLUG } from './project-slug.js';
+import { tr } from './translate.js';
 
 /** The most characters of a name. */
 export const LONGEST_NAME = 60;
@@ -10,8 +11,8 @@ export const LONGEST_NAME = 60;
 
 /** What a refusal of each field says. @type {Readonly<Record<ProjectField, string>>} */
 export const RULES = Object.freeze({
-  name: `A name is one line of ${LONGEST_NAME} characters at most, with no invisible ones.`,
-  slug: `A slug is small letters, digits and -, ${LONGEST_SLUG} at most, with a letter or a digit first.`,
+  name: tr('A name is one line of {most} characters at most, with no invisible ones.', { most: LONGEST_NAME }),
+  slug: tr('A slug is small letters, digits and -, {most} at most, with a letter or a digit first.', { most: LONGEST_SLUG }),
 });
 
 /**

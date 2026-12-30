@@ -7,6 +7,7 @@
 import { ROLES } from './machine-roles.js';
 import { UNKNOWN_PROGRAM } from './machine-setup.js';
 import { inFile, originOfRest, profileOf, textOf } from './machine-setup-form.js';
+import { tr, trList, trOf } from './translate.js';
 
 /** @typedef {import('./machine-setup.js').SetAgent} SetAgent */
 /** @typedef {import('./machine-setup.js').AgentRest} AgentRest */
@@ -18,10 +19,10 @@ import { inFile, originOfRest, profileOf, textOf } from './machine-setup-form.js
 /** @typedef {import('./machine-setup.js').Program} Program */
 
 /** What each template is called. @type {Readonly<Record<import('./machine-setup.js').Template, string>>} */
-export const TEMPLATES = Object.freeze({ none: 'None', repository: 'The repository’s own', own: 'Mine' });
+export const TEMPLATES = Object.freeze({ none: trOf('a template', 'None'), repository: tr('The repository’s own'), own: tr('Mine') });
 
 /** What a program is called that the file names and yw does not know there. */
-export const UNKNOWN = 'A program yw does not know there';
+export const UNKNOWN = tr('A program yw does not know there');
 
 /** @param {string} id @param {readonly Program[]} programs */
 const programNamed = (id, programs) => (id === UNKNOWN_PROGRAM ? UNKNOWN : programs.find((one) => one.id === id)?.name ?? id);
@@ -29,27 +30,27 @@ const programNamed = (id, programs) => (id === UNKNOWN_PROGRAM ? UNKNOWN : progr
 /** An agent in the words of a person. @param {SetAgent | null} agent @param {readonly Program[]} programs @returns {string} */
 export const agentSaid = (agent, programs) => {
   const said = agent === null ? [] : [agent.program === '' ? '' : programNamed(agent.program, programs), agent.model, agent.effort].filter((word) => word !== '');
-  return said.length === 0 ? 'nothing named' : said.join(' · ');
+  return said.length === 0 ? tr('nothing named') : said.join(' · ');
 };
 
 /**
  * Where it is set what the agents of a machine are given beside their work.
  * @param {boolean} hasTools whether the page has a form for that: its button is named then, and else the file
  */
-const toolsAt = (hasTools) => (hasTools ? '“Agent tools…”' : '.git/yw/run.toml on that machine');
+const toolsAt = (hasTools) => (hasTools ? tr('“Agent tools…”') : tr('.git/yw/run.toml on that machine'));
 
 /** What agents are given beside their work, as far as one of these has it; `null` for nothing. @param {readonly Pick<AgentRest, 'hasVariables' | 'hasServers'>[]} agents */
 function givenTo(agents) {
-  const variables = agents.some(({ hasVariables }) => hasVariables) ? ['variables'] : [];
-  const servers = agents.some(({ hasServers }) => hasServers) ? ['tool servers'] : [];
+  const variables = agents.some(({ hasVariables }) => hasVariables) ? [tr('variables')] : [];
+  const servers = agents.some(({ hasServers }) => hasServers) ? [tr('tool servers')] : [];
   const given = [...variables, ...servers];
-  return given.length === 0 ? null : given.join(' and ');
+  return given.length === 0 ? null : trList(given);
 }
 
 /** That an agent of the file keeps what it is given beside its work; `null` where that is nothing. @param {FileAgent} agent @param {boolean} hasTools */
 export const staySaid = (agent, hasTools) => {
   const given = givenTo([agent]);
-  return given === null ? null : `Its ${given} are set in ${toolsAt(hasTools)} and stay.`;
+  return given === null ? null : tr('Its {given} are set in {place} and stay.', { given, place: toolsAt(hasTools) });
 };
 
 /**
@@ -64,14 +65,14 @@ export function toolsSaid(profile, role, setup, hasTools) {
   if (profile[role] === null) {
     const set = inFile(profile, role, setup);
     const lost = givenTo(set === null ? [] : [set]);
-    return lost === null ? null : `The ${lost} that ${toolsAt(hasTools)} sets for it here are not kept.`;
+    return lost === null ? null : tr('The {lost} that {place} sets for it here are not kept.', { lost, place: toolsAt(hasTools) });
   }
   const { whose, agent } = originOfRest(profile, role, setup);
   const given = givenTo([agent]);
   if (given === null || whose === 'its') {
     return staySaid(agent, hasTools);
   }
-  return `It gets the ${given} that ${toolsAt(hasTools)} sets for the usual one, if its program takes them.`;
+  return tr('It gets the {given} that {place} sets for the usual one, if its program takes them.', { given, place: toolsAt(hasTools) });
 }
 
 /**
@@ -85,7 +86,7 @@ export const goneSaid = ({ profiles }, setup, hasTools) => setup.profiles.flatMa
   const given = givenTo(ROLES.flatMap((role) => there[role] ?? []));
   return given === null || profiles.some(({ was }) => was === there.name)
     ? []
-    : [`Saving deletes the profile ${there.name} with the ${given} that ${toolsAt(hasTools)} sets for it.`];
+    : [tr('Saving deletes the profile {profile} with the {given} that {place} sets for it.', { profile: there.name, given, place: toolsAt(hasTools) })];
 });
 
 /**
@@ -94,20 +95,27 @@ export const goneSaid = ({ profiles }, setup, hasTools) => setup.profiles.flatMa
  * @param {FileAgent | null} its
  * @param {boolean} hasTools
  */
-const restSaid = (beside, its, hasTools) => (its === null ? '' : [
-  { was: beside.isTimed, is: its.isTimed, what: 'a time limit, which only the file sets' },
-  { was: beside.hasVariables, is: its.hasVariables, what: `variables, which ${toolsAt(hasTools)} sets` },
-  { was: beside.hasServers, is: its.hasServers, what: `tool servers, which ${toolsAt(hasTools)} sets` },
-].filter(({ was, is }) => was !== is).map(({ is, what }) => `, ${is ? 'with' : 'without'} ${what}`).join(''));
+const restSaid = (beside, its, hasTools) => {
+  const place = toolsAt(hasTools);
+  return its === null ? [] : [
+    { was: beside.isTimed, is: its.isTimed, has: tr('with a time limit, which only the file sets'), lacks: tr('without a time limit, which only the file sets') },
+    { was: beside.hasVariables, is: its.hasVariables, has: tr('with variables, which {place} sets', { place }), lacks: tr('without variables, which {place} sets', { place }) },
+    { was: beside.hasServers, is: its.hasServers, has: tr('with tool servers, which {place} sets', { place }), lacks: tr('without tool servers, which {place} sets', { place }) },
+  ].filter(({ was, is }) => was !== is).map(({ is, has, lacks }) => (is ? has : lacks));
+};
 
 /** What the file says of the base, and where that lies if the person saw it elsewhere. @param {Base} mine @param {Base} its */
 function baseSaid(mine, its) {
   if (its.kind !== 'branch') {
-    return 'something that only the file can change';
+    return tr('something that only the file can change');
   }
-  return mine.kind === 'branch' && mine.remote === its.remote
-    ? its.branch
-    : `${its.branch} on ${its.remote === null ? 'no remote' : `the remote ${its.remote}`}, which only the file changes`;
+  const { branch, remote } = its;
+  if (mine.kind === 'branch' && mine.remote === remote) {
+    return branch;
+  }
+  return remote === null
+    ? tr('{branch} on no remote, which only the file changes', { branch })
+    : tr('{branch} on the remote {remote}, which only the file changes', { branch, remote });
 }
 
 /** A place of the form: what is typed there, what the file says there, and that in the words of a person. @typedef {[place: string, mine: unknown, its: unknown, said: string]} Beside */
@@ -121,7 +129,7 @@ function baseSaid(mine, its) {
  */
 export function fileSays({ standing: { setup, programs, pipelines }, typed, hasMoved }, hasTools) {
   /** @param {string} place @param {Role} role @param {FileAgent | null} mine @param {FileAgent | null} its @returns {Beside} */
-  const agentBeside = (place, role, mine, its) => [place, mine, its, `${agentSaid(its, programs)}${restSaid(mine ?? setup[role], its, hasTools)}`];
+  const agentBeside = (place, role, mine, its) => [place, mine, its, [agentSaid(its, programs), ...restSaid(mine ?? setup[role], its, hasTools)].join(', ')];
   /** @type {Beside[]} */
   const places = [
     ...ROLES.map((role) => agentBeside(role, role, typed[role], setup[role])),
@@ -129,13 +137,13 @@ export function fileSays({ standing: { setup, programs, pipelines }, typed, hasM
       const its = profileOf(profile.was ?? profile.name, setup);
       return its === null ? [] : ROLES.map((role) => agentBeside(`${profile.key}.${role}`, role, profile[role], its[role]));
     }),
-    ['pipeline', typed.pipeline, setup.pipeline, pipelines.find(({ name }) => name === setup.pipeline)?.title ?? setup.pipeline ?? 'nothing yw can use'],
+    ['pipeline', typed.pipeline, setup.pipeline, pipelines.find(({ name }) => name === setup.pipeline)?.title ?? setup.pipeline ?? tr('nothing yw can use')],
     ['base', typed.base, setup.base, baseSaid(typed.base, setup.base)],
-    ['branch_prefix', typed.prefix, setup.prefix, setup.prefix === '' ? 'nothing, so your handle' : setup.prefix],
-    ['pull_request.describe', typed.describes, setup.describes, setup.describes ? 'on' : 'off'],
-    ['pull_request.draft', typed.drafts, setup.drafts, setup.drafts ? 'on' : 'off'],
+    ['branch_prefix', typed.prefix, setup.prefix, setup.prefix === '' ? tr('nothing, so your handle') : setup.prefix],
+    ['pull_request.describe', typed.describes, setup.describes, setup.describes ? tr('on') : tr('off')],
+    ['pull_request.draft', typed.drafts, setup.drafts, setup.drafts ? tr('on') : tr('off')],
     ['pull_request.template', typed.template, setup.template, TEMPLATES[setup.template]],
-    ...(typed.template === 'own' ? [/** @type {Beside} */ (['pull_request.own_template', typed.own, textOf(setup.own), setup.own ?? 'something yw cannot read'])] : []),
+    ...(typed.template === 'own' ? [/** @type {Beside} */ (['pull_request.own_template', typed.own, textOf(setup.own), setup.own ?? tr('something yw cannot read')])] : []),
   ];
   return new Map(places.flatMap(([place, mine, its, said]) => (hasMoved && JSON.stringify(mine) !== JSON.stringify(its) ? [[place, said]] : [])));
 }

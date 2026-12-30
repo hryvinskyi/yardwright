@@ -5,6 +5,8 @@
  * library of views nor the page.
  */
 
+import { tr } from './translate.js';
+
 /** @typedef {import('./formatted.js').Block} Block */
 /** @typedef {import('./formatted.js').Span} Span */
 
@@ -85,7 +87,7 @@ const asTyped = (text, name, { node }) => node('pre', { tabindex: '0', role: 'gr
  * @param {boolean} checked
  * @param {Drawing<Node>} drawing
  */
-const box = (checked, { node }) => node('span', { class: `fmt__box${checked ? ' is-done' : ''}`, role: 'img', 'aria-label': checked ? 'Done' : 'Not done' }, []);
+const box = (checked, { node }) => node('span', { class: `fmt__box${checked ? ' is-done' : ''}`, role: 'img', 'aria-label': checked ? tr('Done') : tr('Not done') }, []);
 
 /**
  * How each kind of block is drawn.
@@ -94,8 +96,8 @@ const box = (checked, { node }) => node('span', { class: `fmt__box${checked ? ' 
 const BLOCKS = {
   paragraph: ({ spans }, drawing) => drawing.node('p', {}, inline(spans, drawing)),
   heading: ({ spans }, drawing) => drawing.node('h4', {}, inline(spans, drawing)),
-  code: ({ text }, drawing) => asTyped(text, 'Code', drawing),
-  table: ({ text }, drawing) => asTyped(text, 'Table', drawing),
+  code: ({ text }, drawing) => asTyped(text, tr('Code'), drawing),
+  table: ({ text }, drawing) => asTyped(text, tr('Table'), drawing),
   list: ({ first, items }, drawing) => drawing.node(
     first === null ? 'ul' : 'ol',
     first === null || first === 1 ? {} : { start: String(first) },

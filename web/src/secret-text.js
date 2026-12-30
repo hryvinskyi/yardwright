@@ -2,6 +2,7 @@
 /** A secret that a page shows, as text alone, and the button that copies it. */
 
 import { h, useState } from './preact.js';
+import { tr } from './translate.js';
 
 /**
  * Copies a text, and answers whether it was copied.
@@ -9,7 +10,7 @@ import { h, useState } from './preact.js';
  */
 
 /** What the person hears of a copy, by whether it was made. */
-const COPIED = Object.freeze({ true: 'Copied', false: 'It could not be copied. Select it and copy it yourself.' });
+const COPIED = Object.freeze({ true: tr('Copied'), false: tr('It could not be copied. Select it and copy it yourself.') });
 
 /**
  * The way a page copies; `null` where it may not, as without HTTPS.
@@ -41,7 +42,7 @@ export function Secret({ secret, copy, copying }) {
         onClick: () => {
           copy(secret).then((isCopied) => setSaid(COPIED[`${isCopied}`]), () => setSaid(COPIED.false));
         },
-      }, 'Copy'),
+      }, tr('Copy')),
     ),
     h('p', { class: 'form-stops', role: 'status', key: 'said' }, said),
   ];

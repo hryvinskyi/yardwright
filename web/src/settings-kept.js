@@ -11,6 +11,7 @@ import { filledWith } from './kanban-filled.js';
 import { Lock, Refusal, entriesOf } from './kanban-form-sending.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
 import { Part } from './settings-part.js';
+import { tr } from './translate.js';
 import { useMaking } from './use-making.js';
 
 /** @typedef {import('./preact.js').ComponentChildren} Children */
@@ -94,14 +95,14 @@ export function keptPart(kind) {
 
     return h(
       'form',
-      { class: 'settings__form', ref: form, onSubmit, 'aria-label': one === null ? kind.words.adding : `Change ${one.name}` },
+      { class: 'settings__form', ref: form, onSubmit, 'aria-label': one === null ? kind.words.adding : tr('Change {name}', { name: one.name }) },
       h(Lock, { busy, children: kind.fields({ id: one === null ? newId : idOf('of', one.name), one }) }),
       h(Refusal, { why }),
       h(
         'div',
         { class: 'acts' },
-        h(SendButton, { type: 'submit', class: 'btn btn--pri', disabled: busy }, 'Save'),
-        h('button', { type: 'button', class: 'btn', disabled: busy, onClick: onCancel }, 'Cancel'),
+        h(SendButton, { type: 'submit', class: 'btn btn--pri', disabled: busy }, tr('Save')),
+        h('button', { type: 'button', class: 'btn', disabled: busy, onClick: onCancel }, tr('Cancel')),
       ),
     );
   }
@@ -116,14 +117,14 @@ export function keptPart(kind) {
     useLayoutEffect(() => cancel.current?.focus(), []);
     return h(
       'div',
-      { class: 'settings__form', role: 'group', 'aria-label': `Delete ${one.name}?` },
+      { class: 'settings__form', role: 'group', 'aria-label': tr('Delete {name}?', { name: one.name }) },
       h('p', {}, kind.asks(one)),
       h(Refusal, { why }),
       h(
         'div',
         { class: 'acts' },
-        h(SendButton, { type: 'button', class: 'btn btn--bad', disabled: busy, onClick: () => { make(() => desk.forget(one.name)).catch(broken); } }, 'Delete'),
-        h('button', { type: 'button', class: 'btn', ref: cancel, disabled: busy, onClick: onCancel }, 'Cancel'),
+        h(SendButton, { type: 'button', class: 'btn btn--bad', disabled: busy, onClick: () => { make(() => desk.forget(one.name)).catch(broken); } }, tr('Delete')),
+        h('button', { type: 'button', class: 'btn', ref: cancel, disabled: busy, onClick: onCancel }, tr('Cancel')),
       ),
     );
   }
@@ -139,8 +140,8 @@ export function keptPart(kind) {
     h(
       'div',
       { class: 'acts' },
-      h('button', { type: 'button', class: 'btn btn--small', id: idOf('change', one.name), 'aria-label': `Change ${one.name}`, onClick: () => open('change') }, 'Change'),
-      h('button', { type: 'button', class: 'btn btn--small', id: idOf('delete', one.name), 'aria-label': `Delete ${one.name}`, onClick: () => open('delete') }, 'Delete'),
+      h('button', { type: 'button', class: 'btn btn--small', id: idOf('change', one.name), 'aria-label': tr('Change {name}', { name: one.name }), onClick: () => open('change') }, tr('Change')),
+      h('button', { type: 'button', class: 'btn btn--small', id: idOf('delete', one.name), 'aria-label': tr('Delete {name}', { name: one.name }), onClick: () => open('delete') }, tr('Delete')),
     ),
   ];
 
@@ -200,7 +201,7 @@ export function keptPart(kind) {
         'p',
         { role: 'status' },
         said,
-        status === 'failed' ? [' ', h('button', { type: 'button', class: 'btn btn--small', key: 'again', onClick: lookAgain }, 'Look again')] : null,
+        status === 'failed' ? [' ', h('button', { type: 'button', class: 'btn btn--small', key: 'again', onClick: lookAgain }, tr('Look again'))] : null,
       ),
       status === 'shown' && rows.length === 0 && !adding ? h('p', {}, kind.words.none) : null,
       rows.length === 0 ? null : h('ul', { class: 'settings__kept' }, rows.map((row) => {

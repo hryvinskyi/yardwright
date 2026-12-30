@@ -9,6 +9,7 @@
 import { whoseFiles } from './files-place.js';
 import { fileRow, textRow } from './offer-list.js';
 import { namesTyped, offeredFor } from './text-at.js';
+import { tr } from './translate.js';
 
 /**
  * The files a person can call.
@@ -95,7 +96,7 @@ export function textSource(doc, saved, filesFrom, { show }) {
       return {
         at,
         typed,
-        label: whose === null ? 'Saved texts' : 'Saved texts and files',
+        label: whose === null ? tr('Saved texts') : tr('Saved texts and files'),
         rows: [
           ...offeredFor(saved.known(), typed).map(textRow),
           ...(named?.files ?? []).map((file) => fileRow(file, field.value.charAt(at - 1))),
