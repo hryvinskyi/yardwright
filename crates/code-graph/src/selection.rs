@@ -18,13 +18,29 @@ pub use rules::Exclusion;
 pub(crate) use rules::{RULES, exclusion};
 
 use crate::error::Result;
-use crate::git::{OnDisk, Repo, Stands, files};
+use crate::git::{OnDisk, Repo, Stands, list};
 use crate::texts::{Text, Texts};
 use crate::view::Fixed;
-use rules::is_without_code;
+use rules::{is_apart_directory, is_without_code};
 
 /// The largest manifest or lock file that is read, in bytes.
 const MOST_MANIFEST_BYTES: u64 = 64 * 1024 * 1024;
+
+fn is_below(path: &RelativePath, directory: &RelativePath) -> bool {
+    let mut parts = path.parts();
+    directory.parts().all(|part| parts.next() == Some(part))
+}
+
+fn closed_directory(path: &RelativePath) -> Gap {
+    Gap {
+        path: Some(path.clone()),
+        detail: Some(CLOSED_DIRECTORY.to_owned()),
+        ..Gap::new(GapReason::GrammarError)
+    }
+}
+
+const CLOSED_DIRECTORY: &str = "the directory was not opened, because its permissions do not allow it, \
+                                and new files in it are not known";
 
 /// The files of a view, as they were at one moment.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,6 +52,8 @@ pub(crate) struct Selection {
     pub(crate) left: BTreeMap<RelativePath, Left>,
     /// The files that are too large to be read.
     pub(crate) large: BTreeMap<RelativePath, Large>,
+    /// The directories that may not be opened. What Git tracks in them is among the files that are left.
+    closed_directories: BTreeSet<RelativePath>,
     /// How many files have a path that is none.
     nameless: u64,
 }
@@ -150,15 +168,18 @@ impl Selection {
             Fixed::Revision(revision) => revision.clone(),
             Fixed::Working | Fixed::Staged => repo.head()?,
         };
+        let listed = list(repo, view)?;
+        let closed = listed.closed.into_iter();
         let mut selection = Self {
             revision,
+            closed_directories: closed.filter(|path| !is_apart_directory(path)).collect(),
             files: BTreeMap::new(),
             left: BTreeMap::new(),
             large: BTreeMap::new(),
             nameless: 0,
         };
         let mut stored = Vec::new();
-        for place in files(repo, view)? {
+        for place in listed.files {
             let Some(path) = place.path else {
                 selection.nameless += 1;
                 continue;
@@ -277,13 +298,21 @@ impl Selection {
 
     /// What is not known because a file is not read.
     pub(crate) fn gaps(&self) -> impl Iterator<Item = Gap> {
-        self.left.keys().filter_map(|path| self.gap_of(path))
+        let closed = self.closed_directories.iter().map(closed_directory);
+        let left = self.left.keys().filter_map(|path| self.gap_of(path));
+        left.chain(closed)
     }
 
-    /// What is not known because this file is there and is not read; none when it is read, was left out
-    /// on purpose or is known to hold no code.
+    /// What is not known because this file is there and is not read, or may be there; none when it is
+    /// read, was left out on purpose or is known to hold no code.
     pub(crate) fn gap_of(&self, path: &RelativePath) -> Option<Gap> {
-        let (reason, detail) = self.left.get(path)?.gap()?;
+        let Some(left) = self.left.get(path) else {
+            let is_read = self.files.contains_key(path);
+            let mut closed = self.closed_directories.iter();
+            let around = closed.find(|closed| !is_read && is_below(path, closed));
+            return around.map(closed_directory);
+        };
+        let (reason, detail) = left.gap()?;
         Some(Gap {
             path: Some(path.clone()),
             detail: detail.map(str::to_owned),

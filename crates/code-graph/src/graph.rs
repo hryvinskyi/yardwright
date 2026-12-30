@@ -36,6 +36,9 @@ const LOCAL: &str = "local";
 /// How many commits are kept of those that were asked about, beside the one at `HEAD`.
 const MOST_COMMITS: usize = 8;
 
+/// How often a kept view is looked for that others give up meanwhile.
+pub(crate) const MOST_TRIES: usize = 3;
+
 /// The code of one checkout: its files as Git tells of them, what was learned of them before, and the
 /// questions to it. Clones share what is kept.
 #[derive(Clone)]
@@ -180,7 +183,7 @@ impl Graph {
             Ok((files, did.map_err(|error| self.cache.failed(error))?))
         })?;
         self.take_documents(&view, &files)?;
-        self.forget_for(is_new)?;
+        self.forget_for(is_new, &[&view])?;
         self.told(&view, &files, did, &Requirements::default())
     }
 
@@ -284,13 +287,24 @@ impl Graph {
 
     /// The files that a view has now, once the kept view holds them.
     pub(crate) fn brought<'g>(&'g self, view: &'g Fixed) -> Result<(Files<'g>, SyncReport)> {
+        self.brought_for(view, &[])
+    }
+
+    /// The same for a question about several views. What is brought in for one of them takes the place
+    /// of none of the others.
+    pub(crate) fn brought_for<'g>(
+        &'g self,
+        view: &'g Fixed,
+        asked: &[&Fixed],
+    ) -> Result<(Files<'g>, SyncReport)> {
         let is_new = self.is_new(view)?;
         let brought = self.with_programs(|| {
             let files = self.files(view)?;
             let did = self.take_in(view, &files)?;
             Ok((files, did))
         })?;
-        self.forget_for(is_new)?;
+        let stay: Vec<&Fixed> = asked.iter().copied().chain([view]).collect();
+        self.forget_for(is_new, &stay)?;
         Ok(brought)
     }
 
@@ -303,14 +317,17 @@ impl Graph {
     }
 
     /// Once a new commit was brought in, gives up the one that was asked about longest ago. The commit
-    /// at `HEAD` stays whenever that was: local files take from it what builds and reports said.
-    fn forget_for(&self, is_new: bool) -> Result<()> {
+    /// at `HEAD` stays whenever that was: local files take from it what builds and reports said. So do the
+    /// views that the question is about: that they were asked about is not noted while others write.
+    fn forget_for(&self, is_new: bool, asked: &[&Fixed]) -> Result<()> {
         if !is_new {
             return Ok(());
         }
-        let head = self.key(&Fixed::Revision(self.repo.head()?));
+        let head = Fixed::Revision(self.repo.head()?);
+        let stay = asked.iter().copied().chain([&head]);
+        let stay: Vec<ViewKey> = stay.map(|view| self.key(view)).collect();
         let store = self.cache.store()?;
-        match store.forget_revisions(&self.shelf, MOST_COMMITS, &[head]) {
+        match store.forget_revisions(&self.shelf, MOST_COMMITS, &stay) {
             // The next new commit takes it along.
             Ok(_) | Err(StoreError::Busy) => Ok(()),
             Err(error) => Err(self.cache.failed(error)),
@@ -385,7 +402,10 @@ impl Graph {
     /// Writes what the documents say when it is not what the view has. The code decides on it too, so
     /// that it is looked at again whichever file changed.
     fn take_documents(&self, view: &Fixed, files: &Files<'_>) -> Result<()> {
-        let reader = self.reader(view)?;
+        let Some(reader) = self.kept_reader(view)? else {
+            // Others gave the view up by now. Whoever reads it brings it in once more, with these.
+            return Ok(());
+        };
         let interfaces = files.documents()?.over(&reader)?;
         let is_kept = *reader.interfaces().map_err(EngineError::from)? == *interfaces;
         // A store in memory is not written to while somebody reads it.
@@ -394,15 +414,46 @@ impl Graph {
             return Ok(());
         }
         let store = self.cache.store()?;
-        store
-            .replace_interfaces(&self.key(view), &interfaces)
-            .map_err(|error| self.cache.failed(error))
+        match store.replace_interfaces(&self.key(view), &interfaces) {
+            Ok(()) | Err(StoreError::NoView) => Ok(()),
+            Err(error) => Err(self.cache.failed(error)),
+        }
     }
 
-    /// The view as it is kept, whatever is written meanwhile.
+    /// The view as it is kept, whatever is written meanwhile. It has to be brought in before.
+    ///
+    /// # Errors
+    /// As [`Graph::readers`].
     pub(crate) fn reader(&self, view: &Fixed) -> Result<Reader> {
-        let reader = self.cache.store()?.reader(&self.key(view));
-        reader.map_err(|error| self.cache.failed(error))
+        let [reader] = self.readers([view])?;
+        Ok(reader)
+    }
+
+    /// The same for all views of a question. Another process gives up views for its own questions, and
+    /// may have deleted one since it was brought in. It is brought in once more then.
+    ///
+    /// # Errors
+    /// [`StoreError::NoView`] when one of them is gone each time that it is looked for, and those of
+    /// bringing a view in.
+    pub(crate) fn readers<const VIEWS: usize>(
+        &self,
+        views: [&Fixed; VIEWS],
+    ) -> Result<[Reader; VIEWS]> {
+        for round in 0..MOST_TRIES {
+            if round > 0 {
+                for view in views {
+                    self.brought_for(view, &views)?;
+                }
+            }
+            let kept = views.iter().map(|view| self.kept_reader(view));
+            let kept: Vec<Reader> = kept.filter_map(Result::transpose).collect::<Result<_>>()?;
+            // Those that are there end here when one is missing: a store in memory cannot be written
+            // while somebody reads it.
+            if let Ok(readers) = kept.try_into() {
+                return Ok(readers);
+            }
+        }
+        Err(self.cache.failed(StoreError::NoView))
     }
 
     /// The view as it is kept; none when nothing is kept of it. Nothing is made for it.
@@ -423,7 +474,7 @@ impl Graph {
         };
         let status = store.status(&self.key(view));
         match status.map_err(|error| self.cache.failed(error))? {
-            Some(status) => Ok(Some((status, self.reader(view)?))),
+            Some(status) => Ok(self.kept_reader(view)?.map(|reader| (status, reader))),
             None => Ok(None),
         }
     }

@@ -16,11 +16,12 @@ use yw_code_model::snapshot::Revision;
 
 pub(crate) use disk::{Disk, OnDisk};
 pub use history::{Distance, History, Order};
-pub(crate) use listing::{Stands, files, is_listed};
+pub(crate) use listing::{Stands, files, is_listed, list};
 pub(crate) use objects::Objects;
 
 use crate::error::{Error, Result};
 use crate::view::Fixed;
+use listing::closed_directories;
 
 /// A checkout.
 #[derive(Debug, Clone)]
@@ -62,6 +63,16 @@ fn output(directory: &Path, args: &[&str]) -> Result<Vec<u8>> {
         return Err(Error::Git);
     }
     Ok(done.stdout)
+}
+
+/// The same, with what Git warned of. It does so in the language of the person when nobody says otherwise.
+fn output_and_warnings(directory: &Path, args: &[&str]) -> Result<(Vec<u8>, String)> {
+    let done = command(directory).env("LC_ALL", "C").args(args).output()?;
+    if !done.status.success() {
+        return Err(Error::Git);
+    }
+    let warnings = String::from_utf8_lossy(&done.stderr).into_owned();
+    Ok((done.stdout, warnings))
 }
 
 fn text(directory: &Path, args: &[&str]) -> Result<String> {
@@ -107,11 +118,12 @@ impl Repo {
 
     /// Whether the working tree and the staging area are what the commit has: nothing is changed, and
     /// nothing is new that Git does not ignore. A file that Git was told not to look at may be changed
-    /// without a word, so that a tree with one is not taken for the commit.
+    /// without a word, so that a tree with one is not taken for the commit. Neither is a tree with a
+    /// directory that Git could not open.
     ///
     /// Git runs the configured clean filters here, as every `git status` does.
     pub(crate) fn is_clean(&self) -> Result<bool> {
-        let changed = output(
+        let (changed, warnings) = output_and_warnings(
             &self.root,
             &[
                 "status",
@@ -120,7 +132,7 @@ impl Repo {
                 "--ignore-submodules=none",
             ],
         )?;
-        if !changed.is_empty() {
+        if !changed.is_empty() || closed_directories(&warnings).next().is_some() {
             return Ok(false);
         }
         let listed = output(&self.root, &["ls-files", "-v", "-z"])?;

@@ -1,8 +1,12 @@
 //! The files that Git lists for a view.
 
+#[cfg(test)]
+#[path = "listing_tests.rs"]
+mod tests;
+
 use yw_code_model::names::RelativePath;
 
-use super::{Repo, output};
+use super::{Repo, output, output_and_warnings};
 use crate::error::{Error, Result};
 use crate::view::Fixed;
 
@@ -42,27 +46,46 @@ pub(crate) fn is_listed(repo: &Repo, path: &RelativePath) -> Result<bool> {
     Ok(!listed.is_empty())
 }
 
+/// What Git lists of a view.
+#[derive(Debug, Default)]
+pub(crate) struct Listed {
+    pub(crate) files: Vec<Place>,
+    /// The directories of the working tree that Git could not open. It says nothing of the files in them
+    /// that it does not track.
+    pub(crate) closed: Vec<RelativePath>,
+}
+
 /// The files of a view. One with several sides of a merge is listed for each side.
 pub(crate) fn files(repo: &Repo, view: &Fixed) -> Result<Vec<Place>> {
+    Ok(list(repo, view)?.files)
+}
+
+/// The files of a view, and the directories that may hold others.
+pub(crate) fn list(repo: &Repo, view: &Fixed) -> Result<Listed> {
+    let mut closed = Vec::new();
     let listed = match view {
-        Fixed::Working => output(
-            &repo.root,
-            &[
-                "ls-files",
-                "-z",
-                "--cached",
-                "--others",
-                "--exclude-standard",
-                "--full-name",
-            ],
-        )?,
+        Fixed::Working => {
+            let (listed, warnings) = output_and_warnings(
+                &repo.root,
+                &[
+                    "ls-files",
+                    "-z",
+                    "--cached",
+                    "--others",
+                    "--exclude-standard",
+                    "--full-name",
+                ],
+            )?;
+            closed.extend(closed_directories(&warnings));
+            listed
+        }
         Fixed::Staged => output(&repo.root, &["ls-files", "-z", "--stage", "--full-name"])?,
         Fixed::Revision(revision) => output(
             &repo.root,
             &["ls-tree", "-rz", "--full-tree", revision.as_str()],
         )?,
     };
-    listed
+    let files = listed
         .split(|byte| *byte == 0)
         .filter(|row| !row.is_empty())
         .map(|row| match view {
@@ -89,7 +112,21 @@ pub(crate) fn files(repo: &Repo, view: &Fixed) -> Result<Vec<Place>> {
                 _ => Err(Error::Git),
             }),
         })
-        .collect()
+        .collect::<Result<_>>()?;
+    Ok(Listed { files, closed })
+}
+
+/// The directories that Git could not open, by its warnings.
+pub(super) fn closed_directories(warnings: &str) -> impl Iterator<Item = RelativePath> {
+    warnings.lines().filter_map(closed_directory)
+}
+
+/// The directory that a warning of Git says it could not open. One that is gone by now holds nothing.
+fn closed_directory(warning: &str) -> Option<RelativePath> {
+    let told = warning.strip_prefix("warning: could not open directory '")?;
+    let (directory, why) = told.rsplit_once("': ")?;
+    let is_gone = why == "No such file or directory";
+    path(directory.trim_end_matches('/').as_bytes()).filter(|_| !is_gone)
 }
 
 fn path(bytes: &[u8]) -> Option<RelativePath> {

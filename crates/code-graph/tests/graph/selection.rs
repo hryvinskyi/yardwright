@@ -116,7 +116,14 @@ fn a_file_that_may_not_be_opened_is_a_gap_and_the_others_are_read() {
     use std::fs::{Permissions, set_permissions};
     use std::os::unix::fs::PermissionsExt;
 
-    let closed = ["app.conf", "closed", "lost.py", "package.json"];
+    let closed = [
+        "app.conf",
+        "closed",
+        "fresh/new",
+        "lost.py",
+        "package.json",
+        "vendor",
+    ];
     let checkout = Checkout::of(&[
         ("src/a.py", "def alpha():\n    pass\n"),
         ("app.conf", "listen 80\n"),
@@ -125,6 +132,9 @@ fn a_file_that_may_not_be_opened_is_a_gap_and_the_others_are_read() {
         ("package.json", r#"{"name": "acme-web"}"#),
     ]);
     checkout.git(&["add", "."]);
+    // Git does not know what stands in these. One of them is left out whatever it holds.
+    checkout.write("fresh/new/own.py", "def lost():\n    pass\n");
+    checkout.write("vendor/own.py", "def lost():\n    pass\n");
     let set = |mode| {
         for name in closed {
             set_permissions(checkout.root.join(name), Permissions::from_mode(mode)).unwrap();
@@ -141,7 +151,15 @@ fn a_file_that_may_not_be_opened_is_a_gap_and_the_others_are_read() {
     assert_eq!(roots(&known.unwrap()), ["src/a.py#alpha"]);
     let lost = lost.unwrap();
     assert_eq!(lost.found(), Found::Incomplete);
-    let named = ["app.conf", "closed/own.py", "lost.py", "package.json"];
+    // In a directory with a file that Git knows there may be others.
+    let named = [
+        "app.conf",
+        "closed",
+        "closed/own.py",
+        "fresh/new",
+        "lost.py",
+        "package.json",
+    ];
     assert_eq!(
         gaps(&lost),
         named.map(|path| format!("GrammarError {path}"))
@@ -152,7 +170,11 @@ fn a_file_that_may_not_be_opened_is_a_gap_and_the_others_are_read() {
     // As soon as they may be opened they are read.
     assert_eq!(
         roots(&checkout.explore("lost()")),
-        ["closed/own.py#lost", "lost.py#lost"]
+        [
+            "closed/own.py#lost",
+            "fresh/new/own.py#lost",
+            "lost.py#lost"
+        ]
     );
 }
 
@@ -176,6 +198,21 @@ fn what_a_file_holds_that_only_one_state_could_read_is_neither_gone_nor_new() {
     };
     assert_eq!(changed(small, &large), unread());
     assert_eq!(changed(&large, small), unread());
+
+    // The same file under another name, which Git pairs with the one that it was.
+    let renamed = |before: &str, after: &str| {
+        let checkout = Checkout::of(&[("code.ts", before)]);
+        checkout.commit();
+        checkout.git(&["mv", "code.ts", "other.ts"]);
+        checkout.write("other.ts", after);
+        let answer = checkout.impact("HEAD", &View::Working, Limits::default());
+        (changes(&answer), gaps(&answer))
+    };
+    let unread = |path: &str| (Vec::<String>::new(), vec![format!("FileTooLarge {path}")]);
+    assert_eq!(
+        [renamed(small, &large), renamed(&large, small)],
+        [unread("other.ts"), unread("code.ts")]
+    );
 }
 
 #[cfg(unix)]
@@ -192,6 +229,26 @@ fn a_manifest_that_may_not_be_opened_has_not_lost_its_dependencies() {
     let answer = checkout.impact("HEAD", &View::Working, Limits::default());
     assert_eq!(changes(&answer), [""; 0]);
     assert_eq!(gaps(&answer), ["GrammarError package.json"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_git_forgot_in_a_directory_that_may_not_be_opened_is_not_gone() {
+    use std::fs::{Permissions, set_permissions};
+    use std::os::unix::fs::PermissionsExt;
+
+    let checkout = Checkout::of(&[("closed/own.py", "def lost():\n    pass\n")]);
+    checkout.commit();
+    checkout.git(&["rm", "-q", "--cached", "closed/own.py"]);
+    let closed = checkout.root.join("closed");
+    set_permissions(&closed, Permissions::from_mode(0o000)).unwrap();
+    let asking = Asking::default();
+    let answer = checkout.graph.impact("HEAD", &View::Working, &asking);
+    // A directory that nobody may open could not be deleted after the test.
+    set_permissions(&closed, Permissions::from_mode(0o755)).unwrap();
+    let answer = answer.unwrap();
+    assert_eq!(changes(&answer), [""; 0]);
+    assert_eq!(gaps(&answer), ["GrammarError closed"]);
 }
 
 #[test]

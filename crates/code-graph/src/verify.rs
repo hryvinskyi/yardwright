@@ -18,11 +18,11 @@ use yw_code_model::names::{AdapterId, Language, RelativePath};
 use yw_code_model::place::Site;
 use yw_code_model::reader::{BindingSource, BindingTarget, Budget, FileRow, GraphReader};
 use yw_code_model::snapshot::Revision;
-use yw_code_store::{BoundPair, Reader, StoreError};
+use yw_code_store::{Bound, BoundPair, Reader, SeenFiles, StoreError};
 
 use crate::asking::Asking;
 use crate::error::{Error, Result};
-use crate::graph::Graph;
+use crate::graph::{Graph, MOST_TRIES};
 use crate::ports::{AskedAt, Program, Sees};
 use crate::programs::{Seen, nobody};
 use crate::source::Files;
@@ -200,17 +200,21 @@ impl Graph {
     }
 
     /// Asks the programs about what an answer to these files leaves open, for as long as the question says,
-    /// and keeps what they say.
+    /// and keeps what they say. The other views of the question stay kept meanwhile, with what was said of
+    /// them.
     pub(crate) fn verify(
         &self,
         view: &Fixed,
         files: &Files<'_>,
         open: &Open,
+        others: &[&Fixed],
         asking: &Asking<'_>,
     ) -> Result<Heard> {
-        let sight = self.sight(view, files)?;
+        let sight = self.sight(view, files, others)?;
+        // Before anything is asked: what is kept when the answers come may be of other files by then.
+        let seen = self.reader(&sight.kept)?.seen_files();
+        let seen = seen.map_err(EngineError::from)?;
         let reader = self.reader(view)?;
-        let snapshot = reader.version().snapshot;
         let round = Round {
             graph: self,
             reader: &reader,
@@ -245,31 +249,47 @@ impl Graph {
         if words.is_empty() {
             return Ok(heard);
         }
-        let key = self.key(&sight.kept);
-        let store = self.cache().store()?;
-        // The files of a commit are the same for ever, so that only what is known of them can be other.
-        let snapshot = if sight.local {
-            snapshot
-        } else {
-            self.reader(&sight.kept)?.version().snapshot
-        };
-        match store.add_bindings(&key, &snapshot, &sight.revision, &words) {
+        match self.add(&sight, &seen, &words) {
             Ok(bound) => heard.is_new = bound.iter().any(|one| one.pairs > 0),
-            Err(StoreError::Moved) => return Ok(moved()),
-            Err(error) => return Err(self.cache().failed(error)),
+            Err(Error::Moved) => return Ok(moved()),
+            Err(error) => return Err(error),
         }
         Ok(heard)
     }
 
+    /// Keeps what programs said of these files. When others gave the view up while the programs worked, it
+    /// is brought in once more for it.
+    fn add(
+        &self,
+        sight: &Sight,
+        seen: &SeenFiles,
+        words: &[(BindingSource, Vec<BoundPair>)],
+    ) -> Result<Vec<Bound>> {
+        let key = self.key(&sight.kept);
+        let store = self.cache().store()?;
+        let add = || store.add_bindings(&key, seen, &sight.revision, words);
+        let mut added = add();
+        for _ in 1..MOST_TRIES {
+            match added {
+                Err(StoreError::NoView) => {
+                    drop(self.reader(&sight.kept)?);
+                    added = add();
+                }
+                other => return other.map_err(|error| self.cache().failed(error)),
+            }
+        }
+        added.map_err(|error| self.cache().failed(error))
+    }
+
     /// Which files a program sees when it is asked about a view.
-    fn sight(&self, view: &Fixed, files: &Files<'_>) -> Result<Sight> {
+    fn sight(&self, view: &Fixed, files: &Files<'_>, others: &[&Fixed]) -> Result<Sight> {
         let revision = files.selection().revision.clone();
         let commit = Fixed::Revision(revision.clone());
         Ok(match view {
             Fixed::Working => {
                 let is_commit = self.is_on_disk(&revision)?;
                 if is_commit {
-                    self.brought(&commit)?;
+                    self.brought_for(&commit, others)?;
                 }
                 Sight {
                     kept: if is_commit { commit } else { Fixed::Working },

@@ -198,7 +198,7 @@ fn a_use_is_broken_where_its_package_names_a_file_that_is_gone() {
 #[test]
 fn a_use_is_not_surely_broken_where_what_it_goes_by_is_not_known_any_more() {
     let named = "import { home } from \"kit/home-icon\";\nexport function go() { home(); }\n";
-    let rows: [(&[_], &[_], &str, &[_], _); 2] = [
+    let rows: [LeftOpen<'_>; 2] = [
         (
             &[
                 ("queue.ts", "export class Queue { start() {} stay() {} }\n"),
@@ -255,23 +255,205 @@ fn a_use_is_not_surely_broken_where_what_it_goes_by_is_not_known_any_more() {
             (GapReason::NamesUnread, "packages/kit/package.json"),
         ),
     ];
-    for (before, after, gone, expected, (reason, at)) in rows {
+    are_left_open(&rows);
+}
+
+/// The files before a change and those that it writes, the one that it takes away first, the calls
+/// that are told, and the gap that says why none of them is surely broken.
+type LeftOpen<'t> = (
+    &'t [(&'t str, &'t str)],
+    &'t [(&'t str, &'t str)],
+    &'t str,
+    &'t [&'t str],
+    (GapReason, &'t str),
+);
+
+/// Asks all the rows before it compares, so that each one that is wrong is seen.
+#[track_caller]
+fn are_left_open(rows: &[LeftOpen<'_>]) {
+    let told = rows.iter().map(|(before, after, gone, _, (reason, at))| {
         let checkout = Checkout::of(before);
         checkout.commit();
         checkout.remove(gone);
-        for (name, text) in after {
+        for (name, text) in *after {
             checkout.write(name, text);
         }
         let answer = checkout.impact("HEAD", &View::Working, WIDE);
         let mut told = consumers(&answer);
-        assert!(
-            told.iter().all(|one| !one.starts_with("broken")),
-            "{told:?}"
-        );
-        told.retain(|one| one.contains(" calls "));
+        told.retain(|one| one.starts_with("broken") || one.contains(" calls "));
         told.sort();
-        assert_eq!(told, expected);
-        let is_it = |gap: &Gap| gap.reason == reason && gap.path == Some(path(at));
-        assert!(answer.gaps().iter().any(is_it), "{:?}", answer.gaps());
-    }
+        let is_it = |gap: &Gap| gap.reason == *reason && gap.path == Some(path(at));
+        (*at, told, answer.gaps().iter().any(is_it))
+    });
+    let expected = rows.iter().map(|(_, _, _, calls, (_, at))| {
+        let calls = calls.iter().map(|one| (*one).to_owned());
+        (*at, calls.collect::<Vec<_>>(), true)
+    });
+    assert_eq!(told.collect::<Vec<_>>(), expected.collect::<Vec<_>>());
+}
+
+#[test]
+fn a_use_is_not_broken_where_a_manifest_on_its_way_cannot_be_read() {
+    let workspace = [
+        ("Cargo.toml", "[workspace]\nmembers = [\"app\", \"kit\"]\n"),
+        (
+            "app/Cargo.toml",
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n\
+             [dependencies]\nacme-kit = { path = \"../kit\" }\n",
+        ),
+        (
+            "kit/Cargo.toml",
+            "[package]\nname = \"acme-kit\"\nversion = \"0.1.0\"\n",
+        ),
+        (
+            "app/src/lib.rs",
+            "use acme_kit::send;\npub fn go() { send(); }\n",
+        ),
+        ("kit/src/lib.rs", "pub fn send() {}\n"),
+    ];
+    // The name is passed on from where it was, so that only a manifest keeps it from being found.
+    let moved = |manifest| {
+        [
+            ("kit/src/lib.rs", "mod queue;\npub use queue::send;\n"),
+            ("kit/src/queue.rs", "pub fn send() {}\n"),
+            (manifest, "[package\nname = \"acme\"\n"),
+        ]
+    };
+    let sent = ["before app/src/lib.rs#go calls kit/src/lib.rs#send"];
+    let (of_kit, of_app) = (moved("kit/Cargo.toml"), moved("app/Cargo.toml"));
+    let at = "kit/src/lib.rs";
+    let unread = |manifest| (GapReason::GrammarError, manifest);
+
+    let post = "export function post() {}\n";
+    let aliased: LeftOpen<'_> = (
+        &[
+            (
+                "package.json",
+                "{\"name\":\"top\",\"workspaces\":[\"packages/*\"]}",
+            ),
+            (
+                "tsconfig.base.json",
+                "{\"compilerOptions\":{\"paths\":{\"@/*\":[\"./packages/app/src/*\"]}}}",
+            ),
+            (
+                "packages/app/package.json",
+                "{\"name\":\"app\",\"version\":\"1.0.0\"}",
+            ),
+            (
+                "packages/app/tsconfig.json",
+                "{\"extends\":\"../../tsconfig.base.json\"}",
+            ),
+            (
+                "packages/app/src/relay.ts",
+                "import { post } from \"@/mail\";\nexport function go() { post(); }\n",
+            ),
+            ("packages/app/src/mail.ts", post),
+        ],
+        &[
+            ("tsconfig.base.json", "{\"compilerOptions\":{\"paths\":"),
+            ("packages/app/src/new/mail.ts", post),
+        ],
+        "packages/app/src/mail.ts",
+        &["before packages/app/src/relay.ts#go calls packages/app/src/mail.ts#post"],
+        (GapReason::GrammarError, "tsconfig.base.json"),
+    );
+    are_left_open(&[
+        (&workspace, &of_kit, at, &sent, unread("kit/Cargo.toml")),
+        (&workspace, &of_app, at, &sent, unread("app/Cargo.toml")),
+        aliased,
+    ]);
+}
+
+#[test]
+fn a_use_is_not_broken_where_the_file_that_it_names_now_is_too_large_to_be_read() {
+    let large = |text: &str| format!("{text}{}", " ".repeat(2 * 1024 * 1024));
+    let home = "export function home() {}\n";
+    let large_home = large(home);
+    let large_mail =
+        large("<?php\nnamespace Shop\\Post;\nclass Mail { public static function post() {} }\n");
+    let by_its_place: LeftOpen<'_> = (
+        &[
+            ("home.ts", home),
+            (
+                "user.ts",
+                "import { home } from \"./home\";\nexport function go() { home(); }\n",
+            ),
+        ],
+        &[
+            ("big/index.ts", &large_home),
+            (
+                "user.ts",
+                "import { home } from \"./big\";\nexport function go() { home(); }\n",
+            ),
+        ],
+        "home.ts",
+        &["before user.ts#go calls home.ts#home"],
+        (GapReason::FileTooLarge, "big/index.ts"),
+    );
+    // The manifest says in which file a class of this name stands.
+    let by_its_manifest: LeftOpen<'_> = (
+        &[
+            (
+                "composer.json",
+                "{\"name\":\"acme/shop\",\"autoload\":{\"psr-4\":{\"Shop\\\\\":\"src/\"}}}",
+            ),
+            (
+                "src/Mail.php",
+                "<?php\nnamespace Shop;\nclass Mail { public static function post() {} }\n",
+            ),
+            (
+                "src/User.php",
+                "<?php\nnamespace Shop;\nuse Shop\\Mail;\n\
+                 class User { function go() { Mail::post(); } }\n",
+            ),
+        ],
+        &[
+            ("src/Post/Mail.php", &large_mail),
+            (
+                "src/User.php",
+                "<?php\nnamespace Shop;\nuse Shop\\Post\\Mail;\n\
+                 class User { function go() { Mail::post(); } }\n",
+            ),
+        ],
+        "src/Mail.php",
+        &["before src/User.php#User::go calls src/Mail.php#Mail::post"],
+        (GapReason::FileTooLarge, "src/Post/Mail.php"),
+    );
+    // What the use names was read, and the type that it leads to by way of others was not.
+    let base = "export class Base { start() {} }\n";
+    let large_base = large(base);
+    let [queue, shop] = [
+        "export class Queue extends Base { go() { this.start(); } }",
+        "export class Shop { base: Base; }",
+    ]
+    .map(|text| {
+        let from = |module: &str| format!("import {{ Base }} from \"{module}\";\n{text}\n");
+        (from("./base"), from("./big"))
+    });
+    let by_a_type: LeftOpen<'_> = (
+        &[
+            ("base.ts", base),
+            ("queue.ts", &queue.0),
+            ("shop.ts", &shop.0),
+            (
+                "user.ts",
+                "import { Queue } from \"./queue\";\nimport { Shop } from \"./shop\";\n\
+                 export function inherited(q: Queue) { q.start(); }\n\
+                 export function kept(s: Shop) { s.base.start(); }\n",
+            ),
+        ],
+        &[
+            ("big.ts", &large_base),
+            ("queue.ts", &queue.1),
+            ("shop.ts", &shop.1),
+        ],
+        "base.ts",
+        &[
+            "before queue.ts#Queue::go calls base.ts#Base::start",
+            "before user.ts#inherited calls base.ts#Base::start",
+            "before user.ts#kept calls base.ts#Base::start",
+        ],
+        (GapReason::FileTooLarge, "big.ts"),
+    );
+    are_left_open(&[by_its_place, by_its_manifest, by_a_type]);
 }

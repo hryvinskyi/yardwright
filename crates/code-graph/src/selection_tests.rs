@@ -53,6 +53,9 @@ fn a_file_is_left_out_for_the_first_rule_that_its_path_breaks() {
         ("src/secrets.rs", true, None),
         ("src/id_map.rs", true, None),
         ("src/credentials.php", true, None),
+        // Code in a language that nothing reads is no less code.
+        ("java/SecretStore.java", false, None),
+        ("web/SecretBox.vue", false, None),
         ("environment.rs", true, None),
         // A place in a file is written with these.
         ("src/a:b.rs", true, NAME),

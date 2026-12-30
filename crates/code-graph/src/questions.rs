@@ -19,6 +19,7 @@ use crate::asking::Asking;
 use crate::base::{Base, over};
 use crate::error::{Error, Result};
 use crate::graph::Graph;
+use crate::selection::Selection;
 use crate::source::Files;
 use crate::verify::Open;
 use crate::view::{Fixed, View};
@@ -45,7 +46,7 @@ impl Graph {
         let mut answer = explored(asking.budget)?;
         if let Some(budget) = asking.verifying() {
             let open = Open::of_exploration(&answer.result, question);
-            let heard = self.verify(&fixed, &files, &open, asking)?;
+            let heard = self.verify(&fixed, &files, &open, &[], asking)?;
             if heard.is_new {
                 answer = explored(budget)?;
             }
@@ -120,8 +121,8 @@ impl Graph {
         let base = self.repo.revision(base)?;
         let (old, new) = (Fixed::Revision(base.clone()), self.fix(view)?);
         // Both are written before one is read: a store in memory cannot be written while it is.
-        let (files_before, _) = self.brought(&old)?;
-        let (files, _) = self.brought(&new)?;
+        let (files_before, _) = self.brought_for(&old, &[&new])?;
+        let (files, _) = self.brought_for(&new, &[&old])?;
         let renamed = self.repo.renamed(&base, &new)?;
         let compared = |budget| {
             let more = asking.more;
@@ -131,8 +132,8 @@ impl Graph {
         let mut answer = compared(asking.budget)?;
         if let Some(budget) = asking.verifying() {
             let (open_before, open) = Open::of_impact(&answer.result);
-            let heard_before = self.verify(&old, &files_before, &open_before, asking)?;
-            let heard = self.verify(&new, &files, &open, asking)?;
+            let heard_before = self.verify(&old, &files_before, &open_before, &[&new], asking)?;
+            let heard = self.verify(&new, &files, &open, &[&old], asking)?;
             if heard_before.is_new || heard.is_new {
                 answer = compared(budget)?;
             }
@@ -164,9 +165,9 @@ impl Graph {
         more: Option<&Continuation>,
         budget: &dyn Budget,
     ) -> Result<Answer<Impact>> {
-        let (before, after) = (self.reader(old)?, self.reader(new)?);
+        let [before, after] = self.readers([old, new])?;
         let mut delta = Delta::between(&before, &after)?;
-        let unread = set_unread_apart(&mut delta, files_before, files);
+        let unread = set_unread_apart(&mut delta, (files_before, files), renamed);
         for (old, new) in renamed {
             delta = delta.with_renamed(old, new);
         }
@@ -205,10 +206,24 @@ impl Graph {
 }
 
 /// Takes out of what changed all that comes from a file which both states have and only one of them could
-/// read, as one that grew over the limit. What such a file says is neither gone nor new. Gives the gap of
-/// each.
-fn set_unread_apart(delta: &mut Delta, before: &Files<'_>, after: &Files<'_>) -> BTreeSet<Gap> {
+/// read, as one that grew over the limit. What such a file says is neither gone nor new. The two may have
+/// it under two paths, which are a pair of `renamed`. Gives the gap of each.
+fn set_unread_apart(
+    delta: &mut Delta,
+    (before, after): (&Files<'_>, &Files<'_>),
+    renamed: &[(RelativePath, RelativePath)],
+) -> BTreeSet<Gap> {
     let (before, after) = (before.selection(), after.selection());
+    let gap_after = |old: &RelativePath| {
+        let mut new = renamed.iter().filter(|(from, _)| from == old);
+        let own = after.gap_of(old);
+        own.or_else(|| new.find_map(|(_, new)| after.gap_of(new)))
+    };
+    let gap_before = |new: &RelativePath| {
+        let mut old = renamed.iter().filter(|(_, to)| to == new);
+        let own = before.gap_of(new);
+        own.or_else(|| old.find_map(|(old, _)| before.gap_of(old)))
+    };
     let mut gaps = BTreeSet::new();
     let mut is_known = |gap: Option<Gap>| {
         let is_known = gap.is_none();
@@ -217,15 +232,15 @@ fn set_unread_apart(delta: &mut Delta, before: &Files<'_>, after: &Files<'_>) ->
     };
     delta.files.retain(|file| {
         is_known(match (&file.before, &file.after) {
-            (Some(gone), None) => after.gap_of(gone),
-            (None, Some(new)) => before.gap_of(new),
+            (Some(gone), None) => gap_after(gone),
+            (None, Some(new)) => gap_before(new),
             (Some(_), Some(_)) | (None, None) => None,
         })
     });
     let of_manifest = |path: &RelativePath| {
-        let unread = [after, before].into_iter();
-        let mut unread = unread.filter(|selection| !selection.files.contains_key(path));
-        unread.find_map(|selection| selection.gap_of(path))
+        let is_in = |selection: &Selection| selection.files.contains_key(path);
+        let now = (!is_in(after)).then(|| gap_after(path)).flatten();
+        now.or_else(|| (!is_in(before)).then(|| gap_before(path)).flatten())
     };
     delta
         .dependencies

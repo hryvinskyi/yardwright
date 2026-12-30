@@ -253,28 +253,43 @@ fn a_program_decides_what_the_code_leaves_open_and_only_when_it_is_asked() {
 
 #[test]
 fn no_program_is_asked_about_a_method_that_the_text_only_implies() {
-    let text = "class Stamp:\n    def __call__(self): pass\n\
-                class Seal:\n    def __call__(self): pass\n\
-                def run(stamp: Stamp | Seal):\n    stamp()\n";
-    let checkout = Checkout::of(&[("app.py", text)]);
-    let root = checkout.root.clone();
-    // At the bracket of the call it speaks of the name before it.
-    let play = Play {
-        locates: Arc::new(move |_, _| Ok(at(vec![named(&root, "app.py", "run", 0)]))),
-        ..Play::default()
-    };
-    let server = Program {
-        languages: BTreeSet::from([Language::parse("python").unwrap()]),
-        ..program("server", &[Operation::Definition])
-    };
-    let (graph, log) = hosted(&checkout, &[server], &play);
-    let answer = verified(&graph, &View::Working, "app.py#Stamp::__call__");
-    assert_eq!(
-        uses(&answer),
-        ["app.py#run may call app.py#Stamp::__call__"]
-    );
-    let log = log.lock().unwrap();
-    assert!(!log.iter().any(|line| line.starts_with("definition")));
+    // Where the call stands a program speaks of the name that is called: of the one before the bracket,
+    // or of the one at the very place, which may be longer than that of the method.
+    for (language, file, text, method) in [
+        (
+            "python",
+            "app.py",
+            "class Stamp:\n    def __call__(self): pass\n\
+             class Seal:\n    def __call__(self): pass\n\
+             def run(stamp: Stamp | Seal):\n    stamp()\n",
+            "__call__",
+        ),
+        (
+            "php",
+            "app.php",
+            "<?php\nclass Stamp { public function __invoke() {} }\n\
+             /** @param Stamp $stampOfToday */\n\
+             function run($stampOfToday) { $stampOfToday(); }\n",
+            "__invoke",
+        ),
+    ] {
+        let checkout = Checkout::of(&[(file, text)]);
+        let root = checkout.root.clone();
+        let play = Play {
+            locates: Arc::new(move |_, _| Ok(at(vec![named(&root, file, "run", 0)]))),
+            ..Play::default()
+        };
+        let server = Program {
+            languages: BTreeSet::from([Language::parse(language).unwrap()]),
+            ..program("server", &[Operation::Definition])
+        };
+        let (graph, log) = hosted(&checkout, &[server], &play);
+        let method = format!("{file}#Stamp::{method}");
+        let answer = verified(&graph, &View::Working, &method);
+        assert_eq!(uses(&answer), [format!("{file}#run may call {method}")]);
+        let log = log.lock().unwrap();
+        assert!(!log.iter().any(|line| line.starts_with("definition")));
+    }
 }
 
 #[test]
@@ -458,6 +473,36 @@ fn nothing_is_kept_of_an_answer_when_a_file_changed_while_it_was_given() {
         let later = graph.explore(&View::Working, "one.php#send", &Asking::default());
         assert_eq!(words(&later.unwrap())[0].0, Confidence::Possible);
     }
+}
+
+#[test]
+fn what_programs_say_to_two_questions_at_one_time_is_kept_of_both() {
+    let two = "<?php\nfunction send() {}\nfunction draw() {}\n";
+    let client = "<?php\nfunction run() { send(); }\nfunction show() { draw(); }\n";
+    let checkout = Checkout::of(&[("one.php", two), ("two.php", two), ("client.php", client)]);
+    let asks = program("server", &[Operation::Definition]);
+    let root = checkout.root.clone();
+    let draws = Play {
+        locates: Arc::new(move |_, _| Ok(at(vec![named(&root, "one.php", "draw", 0)]))),
+        ..Play::default()
+    };
+    let (other, _) = hosted(&checkout, std::slice::from_ref(&asks), &draws);
+    let right = leads_to_one(&checkout).locates;
+    let sends = Play {
+        // The other question is asked and answered while the program works on this one.
+        locates: Arc::new(move |operation, asked| {
+            verified(&other, &View::Working, "one.php#draw");
+            right(operation, asked)
+        }),
+        ..Play::default()
+    };
+    let (graph, _) = hosted(&checkout, &[asks], &sends);
+
+    let answer = verified(&graph, &View::Working, "one.php#send");
+    assert_eq!(faults(&answer), []);
+    assert_eq!(words(&answer), proven_by(&["code", "server 1.2~"]));
+    let later = graph.explore(&View::Working, "one.php#draw", &Asking::default());
+    assert_eq!(words(&later.unwrap()), proven_by(&["code", "server 1.2~"]));
 }
 
 #[test]

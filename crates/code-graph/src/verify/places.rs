@@ -16,6 +16,7 @@ use yw_code_model::reader::{FileRow, GraphReader};
 use yw_code_store::Reader;
 
 use crate::error::Result;
+use crate::local::part;
 use crate::ports::{Program, Sees};
 use crate::programs::OTHER_VERSION;
 use crate::source::Files;
@@ -212,9 +213,12 @@ impl<'a, 'g> Texts<'a, 'g> {
     }
 
     /// The references whose bytes are exactly these. A member that the text only implies, as the one that
-    /// a call of a value uses, is left out: at its bracket a program answers for the word beside it.
+    /// a call of a value uses, is left out: a program answers for the name that stands there or beside it.
+    ///
+    /// # Errors
+    /// Those of [`Texts::get`].
     pub(super) fn references_at(
-        &self,
+        &mut self,
         reader: &Reader,
         row: &FileRow,
         site: Site,
@@ -223,12 +227,13 @@ impl<'a, 'g> Texts<'a, 'g> {
         let Some(facts) = facts else {
             return Ok(Vec::new());
         };
-        let length = usize::try_from(site.span.len()).unwrap_or(usize::MAX);
-        let is_implied = facts.references.iter().any(|one| {
-            let is_longer =
-                matches!(&one.target, Target::Member { name, .. } if name.len() > length);
-            one.site == site && is_longer
+        let mut members = facts.references.iter().filter_map(|one| match &one.target {
+            Target::Member { name, .. } if one.site == site => Some(name),
+            Target::Member { .. } | Target::Path(_) | Target::Dynamic => None,
         });
+        let text = self.get(&row.file.path, row.file.content)?;
+        let written = text.as_deref().and_then(|text| part(text, site.span));
+        let is_implied = members.any(|name| !written.is_some_and(|text| names_it(text, name)));
         Ok(if is_implied {
             Vec::new()
         } else {
@@ -255,6 +260,14 @@ impl<'a, 'g> Texts<'a, 'g> {
             })
             .ok_or(Why::Nowhere))
     }
+}
+
+/// Whether a name is written in this text, whole and with whatever signs around it.
+fn names_it(text: &str, name: &str) -> bool {
+    let is_sign = |letter: char| !letter.is_alphanumeric() && letter != '_';
+    let is_apart = |letter: char| is_sign(letter) && letter != '$';
+    let bare = |text: &str| text.trim_matches(is_sign) == name.trim_matches(is_sign);
+    bare(text) || text.split(is_apart).any(bare)
 }
 
 /// The names of the declarations. That of an implementation is the name of its type, which is declared

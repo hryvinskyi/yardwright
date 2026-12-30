@@ -1,6 +1,7 @@
 //! The rules by which the path of a file decides whether it is read.
 
 use serde::Serialize;
+use yw_code_languages::is_program;
 use yw_code_model::names::RelativePath;
 use yw_code_model::snapshot::SelectionVersion;
 
@@ -48,7 +49,8 @@ const OF_SECRETS: [&str; 13] = [
     ".tfstate.backup",
 ];
 
-/// The beginnings of such names that source code has too, as `id_map.rs`.
+/// The beginnings of such names that source code has too, as `id_map.rs`. They count for settings, for data
+/// and for a name without an ending.
 const OF_SECRETS_OR_CODE: [&str; 3] = ["id_", "credentials", "secret"];
 
 /// The names of documents that have no ending, or one that says whose they are.
@@ -98,11 +100,20 @@ pub(crate) fn exclusion(path: &RelativePath, is_source: bool) -> Option<Exclusio
     if is_secret(path.file_name(), is_source) {
         return Some(Exclusion::Secret);
     }
-    let is_apart = |part: &str| part.starts_with('.') || NOT_WRITTEN_HERE.contains(&part);
     let mut above = path.parts();
     let name = above.next_back();
     let is_hidden = name.is_some_and(|name| name.starts_with('.'));
     (is_hidden || above.any(is_apart)).then_some(Exclusion::Directory)
+}
+
+/// Whether every file below a directory is left out.
+pub(crate) fn is_apart_directory(path: &RelativePath) -> bool {
+    path.as_str().contains(['\\', ':']) || path.parts().any(is_apart)
+}
+
+/// Whether this part of a path is a directory for dependencies or for what is built, or a hidden one.
+fn is_apart(part: &str) -> bool {
+    part.starts_with('.') || NOT_WRITTEN_HERE.contains(&part)
 }
 
 /// Whether keys or passwords are kept under this name.
@@ -112,7 +123,7 @@ fn is_secret(name: &str, is_source: bool) -> bool {
     OF_SECRETS.iter().any(|ending| name.ends_with(ending))
         || name.starts_with(".env")
         || name == "auth.json"
-        || !is_source && OF_SECRETS_OR_CODE.iter().any(begins)
+        || !(is_source || is_program(&name)) && OF_SECRETS_OR_CODE.iter().any(begins)
 }
 
 /// Whether a file that nothing reads is known to hold no code, so that not even its names are told.

@@ -134,3 +134,91 @@ fn a_feature_that_switches_on_something_else_reaches_the_files_with_code_under_i
         ["before src/lib.rs#<file> depends on Cargo.toml#post"]
     );
 }
+
+#[test]
+fn a_manifest_that_leads_its_names_elsewhere_reaches_the_packages_that_import_them() {
+    let kit = |more: &str| format!("{{\"name\":\"kit\",\"version\":\"1.0.0\"{more}}}");
+    let button = |module: &str| {
+        format!("import {{ button }} from \"{module}\";\nexport function go() {{ button(); }}\n")
+    };
+    let npm = |manifest: &str, users: &[(&str, &str)]| {
+        let checkout = Checkout::of(users);
+        for (name, text) in [
+            (
+                "package.json",
+                "{\"name\":\"top\",\"workspaces\":[\"packages/*\"]}",
+            ),
+            (
+                "packages/app/package.json",
+                "{\"name\":\"app\",\"version\":\"1.0.0\",\"dependencies\":{\"kit\":\"^1.0.0\"}}",
+            ),
+            ("packages/kit/package.json", manifest),
+            (
+                "packages/kit/src/button.ts",
+                "export function button() {}\n",
+            ),
+            ("packages/kit/src/index.ts", "export function other() {}\n"),
+        ] {
+            checkout.write(name, text);
+        }
+        checkout.commit();
+        checkout
+    };
+    let told = |checkout: &Checkout| {
+        consumers(&checkout.impact("HEAD", &View::Working, Limits::default()))
+    };
+
+    let closed = npm(
+        &kit(""),
+        &[("packages/app/user.ts", &button("kit/src/button"))],
+    );
+    let exports = ",\"exports\":{\".\":\"./src/index.ts\"}";
+    closed.write("packages/kit/package.json", &kit(exports));
+
+    // The other file is there, and does not have the name. Who takes in all of it finds it.
+    let turned = npm(
+        &kit(",\"main\":\"src/button.ts\""),
+        &[
+            ("packages/app/user.ts", &button("kit")),
+            ("packages/app/whole.ts", "import * as kit from \"kit\";\n"),
+        ],
+    );
+    let main = ",\"main\":\"src/index.ts\"";
+    turned.write("packages/kit/package.json", &kit(main));
+
+    // A Python package is looked for below `src` as soon as there is such a directory.
+    let python = Checkout::of(&[
+        (
+            "app/pyproject.toml",
+            "[project]\nname = \"app\"\nversion = \"1.0\"\ndependencies = [\"kit\"]\n\n\
+             [tool.uv.sources]\nkit = { path = \"../kit\" }\n",
+        ),
+        (
+            "app/app/user.py",
+            "from kit.mail import post\n\ndef go():\n    post()\n",
+        ),
+        (
+            "kit/pyproject.toml",
+            "[project]\nname = \"kit\"\nversion = \"1.0\"\n",
+        ),
+        ("kit/kit/mail.py", "def post():\n    pass\n"),
+    ]);
+    python.commit();
+    python.write("kit/src/other.py", "def other():\n    pass\n");
+    let user = "broken before packages/app/user.ts#<file> depends on packages/kit/package.json#kit";
+    assert_eq!(
+        [&closed, &turned, &python].map(|checkout| {
+            let mut told = told(checkout);
+            told.sort();
+            told
+        }),
+        [
+            vec![user],
+            vec![
+                "before packages/app/whole.ts#<file> depends on packages/kit/package.json#kit",
+                user,
+            ],
+            vec!["broken before app/app/user.py#<file> depends on kit/pyproject.toml#kit"],
+        ]
+    );
+}
