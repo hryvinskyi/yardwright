@@ -15,8 +15,11 @@ import { transformSync } from 'esbuild';
 const STRING = String.raw`"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|${'`(?:[^`\\\\]|\\\\.)*`'}`;
 const CALL = new RegExp(String.raw`\btr(Of|With|Count)?\(\s*(?:(${STRING})(?:\s*,\s*(${STRING}))?)?`, 'g');
 
-/** Words in a row that begin with a capital, or a sentence: no name of a class, a key or an address. */
-const PROSE = /^[A-Z][a-z]+(?:$|[ ,.:…’'])|^[AI] [a-z]|[a-z] [a-z]+[.?!:…]|[a-z]{2} \$\{/;
+/**
+ * Words in a row that begin with a capital or stand beside a value, or a sentence. Words in small letters alone
+ * read like the names of classes.
+ */
+const PROSE = /^[A-Z][a-z]+(?:$|[ ,.:…’'])|^[AI] [a-z]|[a-z] [a-z]+[.?!:…]|[a-z]{2} \$\{|\$\{[^}]*\} [a-z]{2,}(?:$|[ ,.:…])/;
 
 /** What a sign after a `\` stands for when it is not itself. */
 const ESCAPED = new Map([['n', '\n'], ['t', '\t']]);

@@ -59,6 +59,7 @@ export const TEXTS = Object.freeze({
   'Type {handle}': 'Введіть {handle}',
   'Type {handle} to remove them.': 'Щоб вилучити, введіть {handle}.',
   'What their runs did, step by step, is deleted for good. Their tokens stop working and their browser sessions end. Their messages and the history of items stay, and nobody else can take their handle.': 'Покроковий запис прогонів цього учасника буде видалено назавжди. Токени перестануть діяти, сеанси в браузерах завершаться. Повідомлення та історія задач лишаться, а цей нік більше ніхто не зможе взяти.',
+  '{handle} is removed': 'Вилучено: {handle}',
   'They hold nothing now.': 'Зараз нічого не взято.',
   '{count} items they hold become free.': {
     one: '{count} взята задача звільниться.',
@@ -66,12 +67,8 @@ export const TEXTS = Object.freeze({
     many: '{count} взятих задач звільняться.',
     other: '{count} взятої задачі звільниться.',
   },
-  'They leave the slots {slots}.': {
-    one: 'Звільниться слот {slots}.',
-    few: 'Звільняться слоти {slots}.',
-    many: 'Звільняться слоти {slots}.',
-    other: 'Звільняться слоти {slots}.',
-  },
+  'They leave the slot {slots}.': 'Звільниться слот {slots}.',
+  'They leave the slots {slots}.': 'Звільняться слоти {slots}.',
   '{count} worktrees they hold are given back.': {
     one: '{count} взяте дерево буде повернено.',
     few: '{count} взяті дерева буде повернено.',
@@ -98,18 +95,10 @@ export const TEXTS = Object.freeze({
   },
   'They held nothing.': 'Нічого не було взято.',
   'Free now: {label} {title}.': 'Тепер вільна: {label} {title}.',
-  'They left the slots {slots}.': {
-    one: 'Звільнився слот {slots}.',
-    few: 'Звільнилися слоти {slots}.',
-    many: 'Звільнилися слоти {slots}.',
-    other: 'Звільнилися слоти {slots}.',
-  },
-  'They wait no more for the slots {slots}.': {
-    one: 'Знято з черги на слот {slots}.',
-    few: 'Знято з черги на слоти {slots}.',
-    many: 'Знято з черги на слоти {slots}.',
-    other: 'Знято з черги на слоти {slots}.',
-  },
+  'They left the slot {slots}.': 'Звільнився слот {slots}.',
+  'They left the slots {slots}.': 'Звільнилися слоти {slots}.',
+  'They wait no more for the slot {slots}.': 'Знято з черги на слот {slots}.',
+  'They wait no more for the slots {slots}.': 'Знято з черги на слоти {slots}.',
   '{count} worktrees are given back.': {
     one: '{count} дерево повернено.',
     few: '{count} дерева повернено.',

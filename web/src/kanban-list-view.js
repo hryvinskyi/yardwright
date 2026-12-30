@@ -4,21 +4,22 @@
  * is not dragged: where it stands follows from what the item is.
  */
 
-import { ageText } from './age-text.js';
+import { ageText, isJustNow } from './age-text.js';
 import { clockText } from './clock-text.js';
 import { MarkBox, Meta, MoreButton, OpenCardMenu, PAGE, PartOf, ShowMore, TitleLink, counted } from './kanban-card-parts.js';
 import { columnName } from './kanban-columns.js';
 import { CardLabels } from './kanban-label-view.js';
 import { AreaTag, Hidden, Icon, Priority, Reference } from './kanban-parts.js';
 import { h, useState } from './preact.js';
+import { tr, trOf } from './translate.js';
 
 /** @typedef {import('./kanban-card-parts.js').CardDrawing} CardDrawing */
 /** @typedef {import('./kanban-list.js').Group} Group */
 
 /** How old an item is. @param {{ at: Date, now: Date }} props */
 function Age({ at, now }) {
-  const age = ageText(at, now);
-  return h('span', { class: 'age', title: `Created ${clockText(at, now)}` }, age === 'just now' ? 'new' : `${age} old`);
+  const age = isJustNow(at, now) ? trOf('an item', 'new') : tr('{age} old', { age: ageText(at, now) });
+  return h('span', { class: 'age', title: `Created ${clockText(at, now)}` }, age);
 }
 
 /**

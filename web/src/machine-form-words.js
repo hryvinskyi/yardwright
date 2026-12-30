@@ -12,6 +12,9 @@ export const NOT_SHOWN = tr('something that this form does not show');
 /** What the file is told to say where it says nothing. */
 export const NOTHING = tr('nothing');
 
+/** What the file is told to say of how many worktrees there are where it has no pool. */
+export const NO_POOL = tr('no pool');
+
 /** What is said at a row that is made of none of the file, or of one that another row is made of too. */
 export const ORIGIN_UNKNOWN = tr('The machine does not know which row of its file this was. Remove it and add it again.');
 

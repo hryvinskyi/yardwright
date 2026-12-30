@@ -5,7 +5,7 @@
  * and decide nothing.
  */
 
-import { ageText } from './age-text.js';
+import { ageText, isJustNow } from './age-text.js';
 import { clockText } from './clock-text.js';
 import { formatted } from './formatted.js';
 import { drawn, linkClass } from './formatted-view.js';
@@ -13,6 +13,7 @@ import { isPlainClick } from './inspect-input.js';
 import { spotAt } from './kanban-paths.js';
 import { runFacts, runLabel } from './kanban-runs.js';
 import { h, useMemo } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./preact.js').ComponentChildren} Children */
 
@@ -181,12 +182,12 @@ export function Formatted({ text, open, class: kind = '' }) {
  * @param {{ at: Date, now: Date, age?: boolean }} props
  */
 export function When({ at, now, age = false }) {
-  const ago = ageText(at, now);
+  const passed = ageText(at, now);
   return h(
     'span',
     {},
     h('time', { dateTime: at.toISOString() }, clockText(at, now)),
-    age ? h('span', { class: 'faint' }, ` · ${ago === 'just now' ? ago : `${ago} ago`}`) : null,
+    age ? h('span', { class: 'faint' }, ` · ${isJustNow(at, now) ? passed : tr('{age} ago', { age: passed })}`) : null,
   );
 }
 

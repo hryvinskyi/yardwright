@@ -13,7 +13,7 @@ import { alsoFilledWith } from './kanban-filled.js';
 import { leftText } from './kanban-left-text.js';
 import { BROKEN, SESSION_ENDED, askedAbout, createdItem, goneIn, lackingText, refusalText, saidOf, similarIn, unansweredText } from './kanban-outcomes.js';
 import { changeOf } from './kanban-requests.js';
-import { isUnsent } from './server-door.js';
+import { isUnheard } from './server-door.js';
 
 /** @typedef {import('./kanban-requests.js').Ask} Ask */
 /** @typedef {import('./kanban-filled.js').Entries} Entries */
@@ -301,7 +301,7 @@ export function createSending({ deliver, readBack, namesNow, files, newKey, stor
             readBeside(ask);
           }
           const lacking = files.gone(form, goneIn(answer));
-          return refuse(form, isUnsent(answer) ? 'unsent' : 'refused', {
+          return refuse(form, isUnheard(answer) ? 'unsent' : 'refused', {
             why: lacking.length === 0 ? refusalText(answer) : lackingText(lacking.length),
             similar: askedAbout(similar, similarIn(answer.details)),
             ...(lacking.length === 0 ? {} : { lacking }),

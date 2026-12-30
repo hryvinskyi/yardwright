@@ -262,22 +262,23 @@ test('a read of the changes that failed is made again when it is asked for', asy
   assert.deepEqual(kanban.state().changes, { status: 'shown', told: 1, value: { base: 'b45e', head: '4ead', files: [], tally: { files: 0, added: 0, removed: 0 } } });
 });
 
-test('remarks go to the agent as one request, again as it was when no answer came, until the server has them', async () => {
-  let asked = 0;
-  const { kanban, sent } = harness({
-    change: () => {
-      asked += 1;
-      return asked === 1 ? { kind: 'unknown' } : { kind: 'ok', body: {} };
-    },
-  });
+test('remarks go to the agent as one request, again as it was when no answer came, until the server looks at them', async () => {
+  /** @param {string} code @returns {import('../src/server-door.js').ChangeOutcome} */
+  const refused = (code) => ({ kind: 'refused', code, message: 'Not now.', details: {} });
+  /** @type {import('../src/server-door.js').ChangeOutcome[]} */
+  const left = [{ kind: 'unknown' }, refused('form_expired'), refused('store_busy'), refused('words_wait')];
+  const { kanban, sent } = harness({ change: () => left.shift() ?? { kind: 'ok', body: {} } });
   kanban.remarks.write('r-1', { kind: 'line', path: 'src/fees.rs', side: 'now', line: 3, quote: 'total', text: 'Round it up.', commit: '4ead' });
   kanban.remarks.keep('r-1');
   const say = () => kanban.remarkSending.say({ id: 1, label: '#1' }, 'r-1', { text: 'Round it up.', insteadOf: '7' });
+  while (left.length > 0) {
+    await say();
+    assert.equal(kanban.remarks.of('r-1').length, 1);
+  }
   await say();
-  assert.equal(kanban.remarks.of('r-1').length, 1);
-  await say();
-  const request = { method: 'PUT', path: '/runs/r-1/words', body: { text: 'Round it up.', instead_of: '7', key: '1' } };
-  assert.deepEqual(sent, [request, request]);
+  /** @param {string} key */
+  const request = (key) => ({ method: 'PUT', path: '/runs/r-1/words', body: { text: 'Round it up.', instead_of: '7', key } });
+  assert.deepEqual(sent, [request('1'), request('1'), request('1'), request('1'), request('2')]);
   assert.deepEqual(kanban.remarks.of('r-1'), []);
 });
 

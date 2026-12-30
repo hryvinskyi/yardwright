@@ -22,6 +22,9 @@ export function faultsOf(language, texts, { texts: all, counted }) {
     if ((typeof own === 'object') !== counted.includes(text)) {
       return [`${typeof own === 'object' ? 'has a text for each amount, and depends on none' : 'has one text for all amounts'}: ${text}`];
     }
+    if (typeof own === 'object' && !text.includes('{count}')) {
+      return [`goes by an amount that it does not tell: ${text}`];
+    }
     const forms = typeof own === 'object' ? amounts.map((amount) => own[amount]) : [own];
     return forms.some((form) => form === undefined || placesOf(form) !== placesOf(text)) ? [`lacks an amount or a value: ${text}`] : [];
   });

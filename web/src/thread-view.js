@@ -77,6 +77,21 @@ function tellsMore(rendered, shown) {
 }
 
 /**
+ * Writes into a message who acknowledged it by now. The rest of it stays as it is, with the focus in it.
+ * @param {Element} shown
+ * @param {Element} next the message as it is by now
+ */
+function takeAcks(shown, next) {
+  const acks = next.querySelector('[data-ack-list]');
+  if (acks !== null) {
+    shown.querySelector('[data-ack-list]')?.replaceWith(acks);
+  }
+  if (next.querySelector('form[data-ack-form]') === null) {
+    shown.querySelectorAll('form[data-ack-form]').forEach((form) => form.remove());
+  }
+}
+
+/**
  * Mounts the live behaviour on a conversation's root. Mounting the same element again does nothing.
  * @param {HTMLElement} root the element carrying `data-thread-view`
  * @param {ThreadDeps} deps
@@ -169,6 +184,9 @@ export function mount(root, deps) {
 
   /** @param {Element} region */
   const catchUp = (region) => {
+    if (find(region, '[data-thread-view]', HTMLElement)?.dataset.threadId !== root.dataset.threadId) {
+      return;
+    }
     /** The message shown above the one looked at. @type {Element | null} */
     let above = null;
     for (const [id, rendered] of renderedMessages(region)) {
@@ -180,12 +198,13 @@ export function mount(root, deps) {
       }
       const next = forPage(doc, rendered, clock);
       if (shown !== null) {
-        shown.replaceWith(next);
+        takeAcks(shown, next);
+        above = shown;
       } else {
         list.insertBefore(next, above === null ? list.firstElementChild : above.nextElementSibling);
         count(anchor);
+        above = next;
       }
-      above = next;
     }
   };
 

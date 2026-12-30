@@ -72,6 +72,16 @@ const UNSENT = Object.freeze({
 /** Whether a change did not go to the server at all. @param {ChangeOutcome} outcome */
 export const isUnsent = (outcome) => outcome.kind === 'refused' && outcome.code === UNSENT.code;
 
+/** The refusals that come before the server looks at what is asked. */
+const BEFORE_THE_WORK = new Set([UNSENT.code, 'form_expired', 'store_busy']);
+
+/**
+ * Whether a change was refused before anybody looked at it. Such a refusal says nothing of an earlier sending of
+ * the same change whose answer was lost.
+ * @param {ChangeOutcome} outcome
+ */
+export const isUnheard = (outcome) => outcome.kind === 'refused' && BEFORE_THE_WORK.has(outcome.code);
+
 /** The failures after which the change may have been made all the same. */
 const UNSETTLED = new Set(['timeout', 'internal']);
 

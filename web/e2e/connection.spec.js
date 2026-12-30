@@ -12,7 +12,7 @@ import { expect, test } from './fixtures.js';
 import { TITLES, seedWidgets } from './seed.js';
 import { expectSameDocument, markDocument } from './same-document.js';
 import { signIn } from './sign-in.js';
-import { CHECKOUTS, ackMessage, claimFrom, importItems, listenForRuns, postMessage } from './yw-api.js';
+import { CHECKOUTS, ackMessage, addMember, claimFrom, importItems, listenForRuns, postMessage, startThread } from './yw-api.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
 
@@ -167,6 +167,74 @@ test('a conversation whose events do not arrive takes what it missed when the pa
   await expect(page.getByText('1 new message', { exact: false })).toBeVisible();
   await expect(field).toHaveValue('Yes, go ahead.');
   await expectSameDocument(page);
+});
+
+test('an acknowledgement that was missed is written into its message, and the focus in it stays', async ({ page, context, yw }) => {
+  const carol = await addMember(yw.url, yw.adminToken, 'carol');
+  const thread = await startThread(yw.url, yw.adminToken, { subject: 'The freeze', to: ['bob', 'carol'], body: 'No merges until noon.', ack_required: true });
+  await page.route('**/ui/events/stream*', (route) => route.fulfill({ status: 503 }));
+  await signIn(page, yw.url, yw.memberToken);
+  await page.goto(`${yw.url}/ui/inbox/${thread}`);
+  const message = page.locator('[data-messages] > li');
+  const ack = message.getByRole('button', { name: 'Acknowledge' });
+  await expect(message.locator('[data-ack-member="carol"]')).toContainText('waiting');
+
+  await context.setOffline(true);
+  await expect(strip(page)).toContainText('Not connected.', SOON);
+  await ack.press('Enter');
+  await ackMessage(yw.url, carol, Number((await message.getAttribute('id'))?.replace('m-', '')));
+  await context.setOffline(false);
+  await expect(message.locator('[data-ack-member="carol"]')).toHaveText(/carol acked \S+$/, SOON);
+  await expect(ack).toBeFocused();
+});
+
+test('a conversation takes nothing from another one whose address the page has already', async ({ page, yw }) => {
+  const start = (/** @type {string} */ subject) => startThread(yw.url, yw.adminToken, { subject, to: ['bob'], body: `About ${subject}.` });
+  const [first, second] = [await start('the freeze'), await start('the release')];
+  await signIn(page, yw.url, yw.memberToken);
+  await page.goto(`${yw.url}/ui/inbox/${first}`);
+  await page.locator('[data-region="list"] a[data-inspect]').filter({ hasText: 'the release' }).click();
+  const messages = page.locator('[data-messages] > li');
+  await expect(messages).toHaveText([/About the release\./]);
+
+  /** @type {import('@playwright/test').Route[]} */
+  const asked = [];
+  await page.route(`**/ui/inbox/${first}*`, (route) => {
+    asked.push(route);
+    return asked.length === 1 ? undefined : route.continue();
+  });
+  await page.goBack();
+  await expect.poll(() => asked.length).toBe(1);
+  const read = page.waitForResponse((response) => new URL(response.url()).pathname === `/ui/inbox/${first}`);
+  await postMessage(yw.url, yw.adminToken, second, 'It is out.');
+  await (await read).finished();
+  await expect(messages).toHaveText([/About the release\./, /It is out\./]);
+  await asked[0]?.continue();
+  await expect(messages).toHaveText([/About the freeze\./]);
+});
+
+test('a stream that the browser opens again by itself, and that brings nothing, is opened anew as well', async ({ page, yw }) => {
+  await seedWidgets(yw);
+  await signIn(page, yw.url, yw.memberToken);
+  // The page behind the sign-in follows a stream of its own.
+  await page.goto('about:blank');
+  let opened = 0;
+  await page.route('**/ui/events/stream*', (route) => {
+    opened += 1;
+    if (opened === 1) {
+      return route.fulfill({ contentType: 'text/event-stream', body: 'retry: 50\nevent: alive\ndata: 1\n\n' });
+    }
+    return opened === 2 ? undefined : route.continue();
+  });
+  await page.clock.install();
+  await page.goto(`${yw.url}/ui/kanban`);
+  await expect(card(page, TITLES.review)).toBeVisible();
+  await expect.poll(() => opened).toBe(2);
+  await page.clock.fastForward(16_000);
+  await expect.poll(() => opened).toBe(3);
+  await importItems(yw.url, yw.adminToken, [{ ref: 'gh:acme/widgets#4', title: 'Export orders' }]);
+  await expect(card(page, 'Export orders')).toBeVisible();
+  await expect(strip(page)).toBeEmpty(SOON);
 });
 
 test('a stream that is open and brings nothing for a while is opened anew, and the page says nothing of it', async ({ page, yw }) => {

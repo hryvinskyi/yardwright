@@ -32,7 +32,9 @@ const withdrawnText = (invitations) => trCount(
 export const heldLines = ({ items, slots, worktrees, runsAtWork, savedTexts, invitations }) => {
   const lines = [
     ...line(items, () => trCount('1 item they hold becomes free.', '{count} items they hold become free.', items)),
-    ...line(slots.length, () => trCount('They leave the slot {slots}.', 'They leave the slots {slots}.', slots.length, { slots: trList(slots) })),
+    ...line(slots.length, () => (slots.length === 1
+      ? tr('They leave the slot {slots}.', { slots: trList(slots) })
+      : tr('They leave the slots {slots}.', { slots: trList(slots) }))),
     ...line(worktrees, () => trCount('1 worktree they hold is given back.', '{count} worktrees they hold are given back.', worktrees)),
     ...line(runsAtWork, () => trCount('1 run of theirs stops at its next request.', '{count} runs of theirs stop at their next request.', runsAtWork)),
     ...line(savedTexts, () => trCount('1 text they saved is deleted.', '{count} texts they saved are deleted.', savedTexts)),
@@ -80,13 +82,12 @@ export const releasedLines = ({ items, slots: { held, waited, offered }, worktre
   ];
   const lines = [
     ...items.map(({ label, title }) => tr('Free now: {label} {title}.', { label, title })),
-    ...line(held.length, () => trCount('They left the slot {slots}.', 'They left the slots {slots}.', held.length, { slots: trList(held) })),
-    ...line(awaited.length, () => trCount(
-      'They wait no more for the slot {slots}.',
-      'They wait no more for the slots {slots}.',
-      awaited.length,
-      { slots: trList(awaited) },
-    )),
+    ...line(held.length, () => (held.length === 1
+      ? tr('They left the slot {slots}.', { slots: trList(held) })
+      : tr('They left the slots {slots}.', { slots: trList(held) }))),
+    ...line(awaited.length, () => (awaited.length === 1
+      ? tr('They wait no more for the slot {slots}.', { slots: trList(awaited) })
+      : tr('They wait no more for the slots {slots}.', { slots: trList(awaited) }))),
     ...line(worktrees, () => trCount('1 worktree is given back.', '{count} worktrees are given back.', worktrees)),
     ...line(invitations, () => withdrawnText(invitations)),
   ];

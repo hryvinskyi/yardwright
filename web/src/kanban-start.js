@@ -6,6 +6,7 @@
 
 import { hasInReview } from './kanban-card-work.js';
 import { LISTEN, isOpen } from './kanban-control.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-control.js').Machine} Machine */
 /** @typedef {import('./kanban-control.js').Known} Known */
@@ -59,12 +60,21 @@ const placeOf = (named, added) => (named.length > 0
   : { repositories: repositoriesOf(added), areas: 'The areas you added' });
 
 /**
- * What a machine that cannot open pull requests lacks, and what changes it.
- * @type {Readonly<Record<import('./kanban-control.js').Lack, { says: string, remedy: Remedy }>>}
+ * What a machine that cannot open pull requests lacks: said beside its name, or `of` it by its name with the
+ * words of the remedy, and what changes it.
+ * @type {Readonly<Record<import('./kanban-control.js').Lack, { says: string, of: (host: string) => string, remedy: Remedy }>>}
  */
 export const LACKING = Object.freeze({
-  forge_tool: { says: 'gh is not installed', remedy: { words: 'Install the GitHub CLI there, then run:', command: 'gh auth login' } },
-  forge_sign_in: { says: 'gh is not signed in', remedy: { words: 'Sign it in there:', command: 'gh auth login' } },
+  forge_tool: {
+    says: tr('There gh is not installed, so a run could not open its pull request.'),
+    of: (host) => tr('{host} listens, but gh is not installed. Install the GitHub CLI there, then run:', { host }),
+    remedy: { words: tr('Install the GitHub CLI there, then run:'), command: 'gh auth login' },
+  },
+  forge_sign_in: {
+    says: tr('There gh is not signed in, so a run could not open its pull request.'),
+    of: (host) => tr('{host} listens, but gh is not signed in. Sign it in there:', { host }),
+    remedy: { words: tr('Sign it in there:'), command: 'gh auth login' },
+  },
 });
 
 /**
@@ -84,7 +94,7 @@ const fitting = ({ repositories, areas }) => (machine) => {
   }
   const lack = lackOf(machine);
   if (lack !== null) {
-    return { machine, fits: false, note: `There ${lack.says}, so a run could not open its pull request.`, remedy: lack.remedy };
+    return { machine, fits: false, note: lack.says, remedy: lack.remedy };
   }
   return { machine, fits: true, note: machine.room === 0 ? 'No room now: it starts once another run there ends.' : null, remedy: null };
 };

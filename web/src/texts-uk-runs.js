@@ -4,6 +4,9 @@
 export const TEXTS = Object.freeze({
   // Times, lengths and sizes
   'just now': 'щойно',
+  '{age} ago': '{age} тому',
+  '{age} old': '{age} тому',
+  'new [an item]': 'нова',
   '{count} s': '{count} с',
   '{count} min': '{count} хв',
   '{count} h': '{count} год',

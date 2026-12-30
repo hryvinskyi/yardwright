@@ -50,10 +50,11 @@ const TOKEN_GOES = Object.freeze({
 function Left({ handle, removed, close }) {
   const read = useRef(/** @type {HTMLButtonElement | null} */ (null));
   useLayoutEffect(() => read.current?.focus(), []);
+  const title = tr('{handle} is removed', { handle });
   return h(
     'div',
-    { class: 'settings__one', role: 'group', 'aria-label': `${handle} is removed` },
-    h('h3', {}, `${handle} is removed`),
+    { class: 'settings__one', role: 'group', 'aria-label': title },
+    h('h3', {}, title),
     h(SaidLines, { lines: releasedLines(removed) }),
     h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn btn--small', ref: read, onClick: close }, tr('Close'))),
   );

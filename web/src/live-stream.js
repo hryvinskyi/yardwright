@@ -99,6 +99,9 @@ export function follow({ config, link, signal, backgroundAlerts = () => false, o
         checkSession().catch((error) => {
           console.error('yw: the session could not be checked', error);
         });
+      } else {
+        // The browser opens it again by itself.
+        link.opening();
       }
     }, { signal });
   };

@@ -181,7 +181,7 @@ function MachineCard({ machine, listens, desks, places }) {
     h('h3', {}, `${host} · ${repository}`),
     h('p', { class: 'dim' }, listens ? roomWords(room) : tr('Does not listen now'), ' · ', h('a', { class: 'mini', href: runsOn(id) }, tr('Runs on {host}', { host }))),
     h(MachinePlace, { machine, places }),
-    lack === null ? null : h('p', { class: 'field-error' }, tr('There {says}, so a run could not open its pull request.', { says: lack.says }), h(ToRun, { remedy: lack.remedy })),
+    lack === null ? null : h('p', { class: 'field-error' }, lack.says, h(ToRun, { remedy: lack.remedy })),
     open !== null || agents.length === 0 ? null : h('dl', {}, agents.map((pair) => h(
       'div',
       { key: pair.profile ?? '' },

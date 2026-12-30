@@ -27,7 +27,8 @@ export const TEXTS = Object.freeze({
   'Once a computer of yours listens, this says what is missing on it.': 'Коли ваш комп’ютер слухатиме, тут буде сказано, чого на ньому бракує.',
   '{host} listens. {why} To see all that is wrong, run there:': '{host} слухає. {why} Щоб побачити все, що не так, виконайте там:',
   '{host} listens, but its yw does not say which agents it has. Update it there, then have it listen again:': '{host} слухає, але тамтешній yw не каже, які агенти там є. Оновіть його там і запустіть слухання знову:',
-  '{host} listens, but {says}. {words}': '{host} слухає, але {says}. {words}',
+  '{host} listens, but gh is not installed. Install the GitHub CLI there, then run:': '{host} слухає, але gh там не встановлено. Встановіть там GitHub CLI, потім виконайте:',
+  '{host} listens, but gh is not signed in. Sign it in there:': '{host} слухає, але вхід у gh там не виконано. Увійдіть там:',
   'See your machines': 'До ваших машин',
   'Take a run to a pull request': 'Доведіть прогін до pull request',
   'Open an item on the board and have your agents work on it.': 'Відкрийте задачу на дошці й доручіть її своїм агентам.',
@@ -68,7 +69,7 @@ export const TEXTS = Object.freeze({
   'Write your own words here.': 'Напишіть тут своїми словами.',
 
   // What can be done from the search
-  'Do [a list of commands]': 'Зробити',
+  'Do [a list of commands]': 'Дії',
   'New item': 'Нова задача',
   'Go to {name}': 'Перейти: {name}',
   'shortcuts help': 'скорочення довідка',

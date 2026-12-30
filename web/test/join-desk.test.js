@@ -41,6 +41,8 @@ function deskWith(answers, secret = 'yw_secret') {
   const stood = [];
   /** @type {string[]} */
   const forgotten = [];
+  /** Whose words are noted to be forgotten, each with what the server had been asked by then. @type {[string, string[]][]} */
+  const noted = [];
   const desk = joinDesk({
     secret,
     key: 'yw_key',
@@ -48,11 +50,11 @@ function deskWith(answers, secret = 'yw_secret') {
       asked.push({ path, body });
       return left.shift() ?? assert.fail('the server was asked once more');
     },
-    note: () => {},
+    note: (member) => noted.push([member, asked.map(({ path }) => path)]),
     forget: (member) => forgotten.push(member),
     onChange: () => stood.push(desk.state().at),
   });
-  return { desk, asked, stood, forgotten };
+  return { desk, asked, stood, forgotten, noted };
 }
 
 test('a link shows what it leads into, and whoever joins gets their token', async () => {
@@ -161,6 +163,16 @@ test('what somebody typed here stays while they may be signed in still', async (
   await desk.look();
   await desk.join({ ...FIELDS, agrees: true });
   assert.equal(desk.state().at, 'joined');
+  assert.deepEqual(forgotten, []);
+});
+
+test('whoever is signed out by a joining is noted before the server is asked, for when its answer is lost', async () => {
+  const { desk, asked, forgotten, noted } = deskWith([ok({ ...LOOKED, signed_in: ERIN }), LOST, LOST]);
+  await desk.look();
+  const before = asked.map(({ path }) => path);
+  await desk.join({ ...FIELDS, agrees: true });
+  assert.equal(desk.state().at, 'lost');
+  assert.deepEqual(noted, [['5', before]]);
   assert.deepEqual(forgotten, []);
 });
 

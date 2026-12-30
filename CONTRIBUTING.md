@@ -143,7 +143,7 @@ text without a translation, so change the table with it.
   `trCount` takes an amount, `trWith` a value that is drawn rather than written, and `trOf` tells two uses of one
   English word apart. Write the text out in the call: `npm --prefix web run texts` finds it there, and names those that
   a table lacks and those that no script holds. `node web/texts/check.js <script>` lists what in a script is not
-  translated.
+  translated; words in small letters alone, like `no pool`, it takes for names of classes.
 - In a template or in the server's code, `tr!("Runs on {host}", host = host)` does the same in the language of the
   request that is being answered, and does not compile when a table lacks the text. `tr_count!` takes an amount,
   `tr_pieces!` a value that is drawn rather than written, and `tr_of!` tells two uses of one English word apart.

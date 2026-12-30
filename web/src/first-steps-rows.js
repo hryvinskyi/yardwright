@@ -76,8 +76,8 @@ function readyThere({ host, because }) {
   if (because.kind === 'untold') {
     return { says: tr('{host} listens, but its yw does not say which agents it has. Update it there, then have it listen again:', { host }), command: 'yw self-update' };
   }
-  const { says, remedy } = LACKING[because.lack];
-  return { says: tr('{host} listens, but {says}. {words}', { host, says, words: remedy.words }), command: remedy.command };
+  const { of, remedy } = LACKING[because.lack];
+  return { says: of(host), command: remedy.command };
 }
 
 /**

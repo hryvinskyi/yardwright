@@ -119,6 +119,21 @@ export async function keepProject(baseUrl, token) {
 }
 
 /**
+ * Adds a member to the project.
+ * @param {string} baseUrl
+ * @param {string} token an admin's bearer token
+ * @param {string} handle
+ * @returns {Promise<string>} the member's token
+ */
+export async function addMember(baseUrl, token, handle) {
+  const body = await post(baseUrl, token, '/v1/admin/members', { handle, display_name: handle });
+  if (!isRecord(body) || typeof body.token !== 'string') {
+    throw new Error('the new member has no token');
+  }
+  return body.token;
+}
+
+/**
  * Gives a person the role they do not have.
  * @param {string} baseUrl
  * @param {string} token an admin's bearer token
