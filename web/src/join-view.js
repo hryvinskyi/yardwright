@@ -12,6 +12,7 @@ import { h, useLayoutEffect, useRef } from './preact.js';
 import { Shown } from './project-look.js';
 import { calledText } from './project-words.js';
 import { Secret } from './secret-text.js';
+import { tr, trOf, trWith } from './translate.js';
 
 /** @typedef {import('./join-desk.js').JoinDesk} JoinDesk */
 /** @typedef {import('./join-desk.js').JoinState} JoinState */
@@ -31,11 +32,11 @@ const broken = (error) => console.error('yw: joining the project failed', error)
 const FIELDS = [
   {
     name: 'handle',
-    label: 'Handle',
-    hint: 'The others write to you by it, and it cannot be changed later. Small letters, digits and -, 32 at most.',
+    label: tr('Handle'),
+    hint: tr('The others write to you by it, and it cannot be changed later. Small letters, digits and -, 32 at most.'),
     attributes: { class: 'input mono', required: true, autocomplete: 'off', autocapitalize: 'none', spellcheck: false },
   },
-  { name: 'name', label: 'Name', hint: 'How the others see you.', attributes: { class: 'input', required: true, autocomplete: 'name' } },
+  { name: 'name', label: trOf('a person', 'Name'), hint: tr('How the others see you.'), attributes: { class: 'input', required: true, autocomplete: 'name' } },
 ];
 
 /** @param {{ field: typeof FIELDS[number], why: string | null }} props `why` it was refused */
@@ -50,18 +51,26 @@ const JoinField = ({ field: { name, label, hint, attributes }, why }) => {
   );
 };
 
+/** What the person is invited as. @type {Readonly<Record<Invitation['role'], (name: string) => string>>} */
+const INVITES = Object.freeze({
+  admin: (name) => tr('{name} invites you as an admin, who manages the project.', { name }),
+  member: (name) => tr('{name} invites you as a member.', { name }),
+});
+
 /** Who invites, as what, and until when. @param {{ invitation: Invitation }} props */
 const Invited = ({ invitation: { by, role, until } }) => h(
   'p',
   {},
-  `${calledText(by)} invites you as ${role === 'admin' ? 'an admin, who manages the project' : 'a member'}. The link works once, until ${clockText(until, new Date())}.`,
+  INVITES[role](calledText(by)),
+  ' ',
+  tr('The link works once, until {time}.', { time: clockText(until, new Date()) }),
 );
 
 /** What is said while the form cannot be sent, by where the page stands. @type {Readonly<Partial<Record<JoinState['at'], string>>>} */
 const WAITS = Object.freeze({
-  joining: 'Joining…',
-  checking: 'No answer came. Checking whether you joined already…',
-  lost: 'No answer came again, so you may or may not have joined. Check again: nobody joins twice.',
+  joining: tr('Joining…'),
+  checking: tr('No answer came. Checking whether you joined already…'),
+  lost: tr('No answer came again, so you may or may not have joined. Check again: nobody joins twice.'),
 });
 
 /** @param {{ desk: JoinDesk, state: Extract<JoinState, { invitation: Invitation }>, keepsWords: KeepsWords, isUsed: boolean }} props */
@@ -89,7 +98,7 @@ function JoinForm({ desk, state, keepsWords, isUsed }) {
   return h(
     'form',
     { class: 'login__card', onSubmit },
-    h(Title, { isUsed, children: ['Join ', h(Shown, { project: invitation })] }),
+    h(Title, { isUsed, children: trWith('Join {project}', { project: h(Shown, { project: invitation }) }) }),
     h(Invited, { invitation }),
     h(Lock, {
       busy: isLocked,
@@ -101,8 +110,8 @@ function JoinForm({ desk, state, keepsWords, isUsed }) {
     h('p', { class: 'form-stops', role: 'status' }, WAITS[at] ?? null),
     h(Refusal, { why: refused?.field === null ? refused.why : '' }),
     at === 'lost'
-      ? h('button', { type: 'button', class: 'btn btn--pri', key: 'again', onClick: () => { desk.checkAgain().catch(broken); } }, 'Check again')
-      : h('button', { type: 'submit', class: 'btn btn--pri', key: 'send', id: SEND_ID, 'aria-disabled': isLocked ? 'true' : undefined }, 'Join'),
+      ? h('button', { type: 'button', class: 'btn btn--pri', key: 'again', onClick: () => { desk.checkAgain().catch(broken); } }, tr('Check again'))
+      : h('button', { type: 'submit', class: 'btn btn--pri', key: 'send', id: SEND_ID, 'aria-disabled': isLocked ? 'true' : undefined }, tr('Join')),
   );
 }
 
@@ -110,15 +119,17 @@ function JoinForm({ desk, state, keepsWords, isUsed }) {
 const Joined = ({ state: { invitation, handle, token, isSignedIn }, copy }) => h(
   'div',
   { class: 'login__card' },
-  h(Title, { isUsed: true, children: ['You joined ', h(Shown, { project: invitation })] }),
-  h('p', {}, 'You are ', h('b', {}, handle), ' here. This is your token. It is shown once, so keep it in a password manager:'),
+  h(Title, { isUsed: true, children: trWith('You joined {project}', { project: h(Shown, { project: invitation }) }) }),
+  h('p', {}, trWith('You are {handle} here. This is your token. It is shown once, so keep it in a password manager:', { handle: h('b', {}, handle) })),
   h(Secret, { secret: token, copy }),
-  h('p', {}, 'It signs you in where you work. In a checkout of the project run ', h('span', { class: 'mono run__command' }, 'yw login'), ' and paste it.'),
+  h('p', {}, trWith('It signs you in where you work. In a checkout of the project run {command} and paste it.', {
+    command: h('span', { class: 'mono run__command' }, 'yw login'),
+  })),
   isSignedIn
-    ? h('a', { class: 'btn btn--pri', href: '/ui/kanban' }, 'Open the board')
+    ? h('a', { class: 'btn btn--pri', href: '/ui/kanban' }, tr('Open the board'))
     : [
-      h('p', { key: 'out' }, 'This browser is not signed in yet. Sign in with the token.'),
-      h('a', { class: 'btn btn--pri', key: 'in', href: '/ui/login' }, 'Sign in'),
+      h('p', { key: 'out' }, tr('This browser is not signed in yet. Sign in with the token.')),
+      h('a', { class: 'btn btn--pri', key: 'in', href: '/ui/login' }, tr('Sign in')),
     ],
 );
 
@@ -127,15 +138,15 @@ function Card({ desk, copy, keepsWords, isUsed }) {
   const state = desk.state();
   switch (state.at) {
     case 'reading':
-      return h('p', { role: 'status' }, 'Reading the invitation…');
+      return h('p', { role: 'status' }, tr('Reading the invitation…'));
     case 'unread':
     case 'over':
       return h(
         'div',
         { class: 'login__card' },
-        h(Title, { isUsed, children: 'Join a project' }),
+        h(Title, { isUsed, children: tr('Join a project') }),
         h('p', { role: 'status' }, state.why),
-        state.at === 'unread' ? h('button', { type: 'button', class: 'btn', onClick: () => { desk.look().catch(broken); } }, 'Look again') : null,
+        state.at === 'unread' ? h('button', { type: 'button', class: 'btn', onClick: () => { desk.look().catch(broken); } }, tr('Look again')) : null,
       );
     case 'joined':
       return h(Joined, { state, copy });

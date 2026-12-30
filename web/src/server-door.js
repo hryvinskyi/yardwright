@@ -15,6 +15,7 @@
  */
 
 import { ContractError, isRecord } from './shape.js';
+import { tr } from './translate.js';
 
 /** How long an answer may take, in milliseconds: longer than the server lets a request run. */
 const TIMEOUT_MS = 12_000;
@@ -65,7 +66,7 @@ const MEMBER_HEADER = 'x-page-member';
 
 /** What becomes of a change while the server does not answer. */
 const UNSENT = Object.freeze({
-  kind: /** @type {const} */ ('refused'), code: 'not_sent', message: 'Nothing was sent: there was no connection.', details: Object.freeze({}),
+  kind: /** @type {const} */ ('refused'), code: 'not_sent', message: tr('Nothing was sent: there was no connection.'), details: Object.freeze({}),
 });
 
 /** Whether a change did not go to the server at all. @param {ChangeOutcome} outcome */

@@ -3,6 +3,7 @@
 
 import { labelNamed } from './kanban-labels.js';
 import { keptDesk } from './kept-desk.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-labels.js').ProjectLabel} ProjectLabel */
 
@@ -31,13 +32,13 @@ export function labelDesk(deps) {
           ...(insteadOf === null ? {} : { instead_of: insteadOf.name }),
         },
       },
-      'No answer came, so it may or may not be saved. Save it again as it is: it is saved once.',
+      tr('No answer came, so it may or may not be saved. Save it again as it is: it is saved once.'),
     ),
 
     /** Deletes a label, and takes it off its items. @param {string} name */
     forget: (name) => make(
       { method: 'DELETE', path: `/labels?${new URLSearchParams({ name })}` },
-      'No answer came, so it may or may not be deleted. Delete it again to be sure.',
+      tr('No answer came, so it may or may not be deleted. Delete it again to be sure.'),
     ),
   };
 }

@@ -16,6 +16,7 @@ import { MachineTools } from './machine-tools-view.js';
 import { h, useLayoutEffect, useRef } from './preact.js';
 import { MachinePlace } from './settings-machine-place.js';
 import { Part } from './settings-part.js';
+import { tr, trCount } from './translate.js';
 
 /** @typedef {import('./kanban-control.js').Known} Known */
 /** @typedef {import('./kanban-control.js').Machine} Machine */
@@ -94,16 +95,16 @@ const form = ({ id, deskIn, view, ...words }) => {
 /** The forms, in the order of their buttons. @type {Readonly<Record<FormName, Form>>} */
 const FORMS = Object.freeze({
   setups: form({
-    id: 'setup', button: 'Change…', does: 'Change how runs work', saved: 'Saved. The runs that begin next work so.', isSealed: false, deskIn: ({ setups }) => setups, view: (props, offered) => h(MachineSetup, { ...props, hasTools: offered.includes('tools') }),
+    id: 'setup', button: tr('Change…'), does: tr('Change how runs work'), saved: tr('Saved. The runs that begin next work so.'), isSealed: false, deskIn: ({ setups }) => setups, view: (props, offered) => h(MachineSetup, { ...props, hasTools: offered.includes('tools') }),
   }),
   commands: form({
-    id: 'commands', button: 'Commands…', does: 'Change the commands', saved: 'Saved. The runs that begin next use these commands.', isSealed: true, deskIn: ({ commands }) => commands, view: (props) => h(MachineCommands, props),
+    id: 'commands', button: tr('Commands…'), does: tr('Change the commands'), saved: tr('Saved. The runs that begin next use these commands.'), isSealed: true, deskIn: ({ commands }) => commands, view: (props) => h(MachineCommands, props),
   }),
   pools: form({
-    id: 'pool', button: 'Worktrees…', does: 'Change the worktrees', saved: 'Saved. The runs that begin next work in this pool.', isSealed: true, deskIn: ({ pools }) => pools, view: (props) => h(MachinePool, props),
+    id: 'pool', button: tr('Worktrees…'), does: tr('Change the worktrees'), saved: tr('Saved. The runs that begin next work in this pool.'), isSealed: true, deskIn: ({ pools }) => pools, view: (props) => h(MachinePool, props),
   }),
   tools: form({
-    id: 'tools', button: 'Agent tools…', does: 'Change what the agents get', saved: 'Saved. The runs that begin next give their agents this.', isSealed: true, deskIn: ({ tools }) => tools, view: (props) => h(MachineTools, props),
+    id: 'tools', button: tr('Agent tools…'), does: tr('Change what the agents get'), saved: tr('Saved. The runs that begin next give their agents this.'), isSealed: true, deskIn: ({ tools }) => tools, view: (props) => h(MachineTools, props),
   }),
 });
 
@@ -113,7 +114,7 @@ const NAMES = /** @type {readonly FormName[]} */ (Object.keys(FORMS));
 const offeredBy = ({ takesCommands }) => NAMES.filter((name) => takesCommands || !FORMS[name].isSealed);
 
 /** How many more runs a machine takes. @param {number} room */
-const roomWords = (room) => (room === 0 ? 'Takes no more runs now' : `Takes ${room} more ${room === 1 ? 'run' : 'runs'} now`);
+const roomWords = (room) => (room === 0 ? tr('Takes no more runs now') : trCount('Takes 1 more run now', 'Takes {count} more runs now', room));
 
 /** The buttons of the forms, to which the focus comes back. @typedef {{ current: Partial<Record<FormName, HTMLButtonElement | null>> }} Openers */
 
@@ -143,7 +144,7 @@ const Changing = ({ machine, desks, openers }) => {
       ref: (/** @type {HTMLButtonElement | null} */ button) => {
         openers.current[name] = button;
       },
-      'aria-label': `${FORMS[name].does} on ${host} · ${repository}`,
+      'aria-label': tr('{does} on {machine}', { does: FORMS[name].does, machine: `${host} · ${repository}` }),
       onClick: () => open(name),
     }, FORMS[name].button))),
     takesCommands ? null : h('p', { class: 'hint', key: 'files' }, h(Told, { obstacle: IN_FILES })),
@@ -178,13 +179,13 @@ function MachineCard({ machine, listens, desks, places }) {
     'li',
     { class: 'settings__machine' },
     h('h3', {}, `${host} · ${repository}`),
-    h('p', { class: 'dim' }, listens ? roomWords(room) : 'Does not listen now', ' · ', h('a', { class: 'mini', href: runsOn(id) }, `Runs on ${host}`)),
+    h('p', { class: 'dim' }, listens ? roomWords(room) : tr('Does not listen now'), ' · ', h('a', { class: 'mini', href: runsOn(id) }, tr('Runs on {host}', { host }))),
     h(MachinePlace, { machine, places }),
-    lack === null ? null : h('p', { class: 'field-error' }, `There ${lack.says}, so a run could not open its pull request.`, h(ToRun, { remedy: lack.remedy })),
+    lack === null ? null : h('p', { class: 'field-error' }, tr('There {says}, so a run could not open its pull request.', { says: lack.says }), h(ToRun, { remedy: lack.remedy })),
     open !== null || agents.length === 0 ? null : h('dl', {}, agents.map((pair) => h(
       'div',
       { key: pair.profile ?? '' },
-      h('dt', {}, pair.profile ?? 'As the machine is set'),
+      h('dt', {}, pair.profile ?? tr('As the machine is set')),
       h('dd', {}, pairWords(pair).map((line) => h('p', { key: line }, line))),
     ))),
     h('p', { class: 'setup__saved', role: 'status' }, savedWords(desks, listener)),
@@ -195,7 +196,7 @@ function MachineCard({ machine, listens, desks, places }) {
 }
 
 /** @type {Readonly<Record<Known['status'], string | null>>} */
-const READ = Object.freeze({ reading: 'Looking which of your machines listen…', failed: 'Which of your machines listen is not known now.', shown: null });
+const READ = Object.freeze({ reading: tr('Looking which of your machines listen…'), failed: tr('Which of your machines listen is not known now.'), shown: null });
 
 /** @param {{ known: Known, desks: Desks, places: import('./settings-machine-place.js').Places }} props */
 export function Machines({ known: { status, machines }, desks, places }) {
@@ -206,14 +207,14 @@ export function Machines({ known: { status, machines }, desks, places }) {
     Part,
     {
       id: 'settings-machines',
-      title: 'My machines',
-      says: 'What the checkouts that listen say of themselves. Only you see them here, and only you change them.',
+      title: tr('My machines'),
+      says: tr('What the checkouts that listen say of themselves. Only you see them here, and only you change them.'),
     },
     read === null ? null : h('p', { role: 'status' }, read),
     status === 'shown' && shown.length === 0
       ? [
-        h('p', {}, 'None of your machines listens.', h(ToRun, { remedy: { words: 'To have one listen, run in its checkout:', command: LISTEN } })),
-        h('p', {}, h('a', { class: 'lnk lnk--help', href: '/ui/help/machines' }, 'How a machine listens')),
+        h('p', {}, tr('None of your machines listens.'), h(ToRun, { remedy: { words: tr('To have one listen, run in its checkout:'), command: LISTEN } })),
+        h('p', {}, h('a', { class: 'lnk lnk--help', href: '/ui/help/machines' }, tr('How a machine listens'))),
       ]
       : null,
     h('ul', { class: 'settings__machines' }, shown.map((machine) => h(MachineCard, {

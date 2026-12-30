@@ -80,6 +80,49 @@ export const TEXTS = Object.freeze({
   'Write a host, like build.example.com, with a user before @ and a port after : where they are needed. A computer with an IPv6 address needs a name in ~/.ssh/config.': 'Напишіть хост, наприклад build.example.com; за потреби користувача перед @ і порт після «:». Комп’ютерові з адресою IPv6 потрібне ім’я в ~/.ssh/config.',
   Cancel: 'Скасувати',
 
+  // The labels of the project
+  Labels: 'Мітки',
+  'What the items of this project are sorted by. Every member can add, change and delete them, and a change shows on every item that has the label. The labels of an issue in the tracker are its own.': 'За ними розкладають задачі цього проєкту. Кожен учасник може додавати, змінювати й видаляти їх, і зміну видно на всіх задачах із цією міткою. Мітки тікета в трекері — окремі.',
+  'Reading the labels…': 'Читаю мітки…',
+  'The labels could not be read.': 'Не вдалося прочитати мітки.',
+  'The project has none yet.': 'У проєкті їх ще немає.',
+  'Add a label': 'Додати мітку',
+  'A new label': 'Нова мітка',
+  'On no item': 'Немає на жодній задачі',
+  'On {count} items': { one: 'На {count} задачі', few: 'На {count} задачах', many: 'На {count} задачах', other: 'На {count} задачі' },
+  'Delete {name}? No item has it.': 'Видалити {name}? Її немає на жодній задачі.',
+  'Delete {name}? {count} items have it, and will not have it any more.': {
+    one: 'Видалити {name}? Вона зникне з {count} задачі.',
+    few: 'Видалити {name}? Вона зникне з {count} задач.',
+    many: 'Видалити {name}? Вона зникне з {count} задач.',
+    other: 'Видалити {name}? Вона зникне з {count} задачі.',
+  },
+  'Kept in small letters.': 'Зберігається малими літерами.',
+  Colour: 'Колір',
+  gray: 'сірий',
+  red: 'червоний',
+  orange: 'помаранчевий',
+  green: 'зелений',
+  teal: 'бірюзовий',
+  blue: 'синій',
+  violet: 'фіолетовий',
+  pink: 'рожевий',
+
+  // The texts a person saved
+  'Saved texts': 'Заготовки',
+  'What you write often. In a comment, a message or any other field of several lines, type @ and the first letters of a name to put its text in. Kept on the server: no other member sees them here, but whoever runs the server can.': 'Те, що ви пишете часто. У коментарі, повідомленні чи будь-якому полі на кілька рядків введіть @ і перші літери назви, щоб вставити її текст. Зберігаються на сервері: інші учасники їх тут не бачать, але той, хто веде сервер, може.',
+  'Reading your texts…': 'Читаю ваші заготовки…',
+  'Your texts could not be read.': 'Не вдалося прочитати ваші заготовки.',
+  'You have none yet.': 'У вас їх ще немає.',
+  'Add a text': 'Додати заготовку',
+  'A new text': 'Нова заготовка',
+  'Delete {name}? What you wrote with it stays as it is.': 'Видалити {name}? Те, що ви з нею написали, лишиться як є.',
+  'Letters, digits, - and _. You call the text by @ and this name.': 'Літери, цифри, - та _. Заготовку викликають через @ і цю назву.',
+  'Words [a saved text]': 'Текст',
+  "The name of a saved text is 1 to 40 letters, digits, '-' and '_', with no spaces.": 'Назва заготовки — від 1 до 40 літер, цифр, «-» та «_», без пробілів.',
+  'No answer came, so it may or may not be saved. Save it again as it is: it is saved once.': 'Відповідь не надійшла, тож невідомо, чи це збережено. Збережіть ще раз так, як є: двічі воно не збережеться.',
+  'No answer came, so it may or may not be deleted. Delete it again to be sure.': 'Відповідь не надійшла, тож невідомо, чи це видалено. Для певності видаліть ще раз.',
+
   // Alerts
   Alerts: 'Сповіщення',
   'Kept for this tab, so that several tabs do not call you at once.': 'Зберігається для цієї вкладки, щоб кілька вкладок не кликали вас одночасно.',
@@ -127,4 +170,11 @@ export const TEXTS = Object.freeze({
   'Go on to where reports are taken': 'Перейти туди, де їх приймають',
   'Copy the text': 'Скопіювати текст',
   Close: 'Закрити',
+
+  // What is kept under a name: a label, a saved text
+  Change: 'Змінити',
+  'Change {name}': 'Змінити: {name}',
+  Delete: 'Видалити',
+  'Delete {name}': 'Видалити: {name}',
+  'Delete {name}?': 'Видалити {name}?',
 });

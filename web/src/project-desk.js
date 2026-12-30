@@ -9,6 +9,7 @@ import { newestRead } from './newest-read.js';
 import { changesWith } from './project-change.js';
 import { RULES, fieldOf } from './project-fields.js';
 import { look, memberPath, parseInvited, parseRemoved, parseToken, parseWithdrawn } from './project-gateway.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./project-gateway.js').Project} Project */
 /** @typedef {import('./project-gateway.js').Look} Look */
@@ -102,7 +103,7 @@ export function projectDesk({ gateway, onChange, onSignedOut }) {
       const answer = await make(
         { method: 'PATCH', path: '/project', body: { ...to, was } },
         (body) => look(body, 'saved'),
-        'No answer came, so it may or may not be saved. Save it again as it is.',
+        tr('No answer came, so it may or may not be saved. Save it again as it is.'),
       );
       if (answer.kind === 'made') {
         looks(answer.value);
@@ -133,7 +134,7 @@ export function projectDesk({ gateway, onChange, onSignedOut }) {
       const answer = await make(
         { method: 'PATCH', path: memberPath(handle), body: { role, was } },
         () => null,
-        'No answer came, so it may or may not be changed. Look at the list before you try again.',
+        tr('No answer came, so it may or may not be changed. Look at the list before you try again.'),
       );
       await read();
       return answer.kind === 'made' ? '' : answer.why;
@@ -143,21 +144,21 @@ export function projectDesk({ gateway, onChange, onSignedOut }) {
     remove: (handle) => makeAndRead(
       { method: 'DELETE', path: memberPath(handle) },
       parseRemoved,
-      'No answer came, so they may or may not be removed. Look at the list before you try again.',
+      tr('No answer came, so they may or may not be removed. Look at the list before you try again.'),
     ),
 
     /** Takes the tokens of a member back and issues a new one, which is answered. @param {string} handle */
     newToken: (handle) => makeAndRead(
       { method: 'POST', path: `${memberPath(handle)}/tokens` },
       parseToken,
-      'No answer came. The tokens they have may not work any more, and nobody has a new one. Make a new token again.',
+      tr('No answer came. The tokens they have may not work any more, and nobody has a new one. Make a new token again.'),
     ),
 
     /** Adds an integration and answers its token. @param {{ name: string, handle: string }} integration */
     addIntegration: ({ name, handle }) => makeAndRead(
       { method: 'POST', path: '/project/members', body: { handle, display_name: name, role: 'importer' } },
       parseToken,
-      `No answer came. If ${handle} is in the list now, make a new token for it. If it is not, add it again.`,
+      tr('No answer came. If {handle} is in the list now, make a new token for it. If it is not, add it again.', { handle }),
     ),
 
     /**
@@ -167,14 +168,14 @@ export function projectDesk({ gateway, onChange, onSignedOut }) {
     invite: ({ role, email }) => makeAndRead(
       { method: 'POST', path: '/project/invitations', body: { role, ...(email === '' ? {} : { email }) } },
       parseInvited,
-      'No answer came. If there is a new invitation in the list, nobody was shown its link: withdraw it, and invite again.',
+      tr('No answer came. If there is a new invitation in the list, nobody was shown its link: withdraw it, and invite again.'),
     ),
 
     /** Withdraws an invitation, and answers who had joined with it by then. @param {number} id */
     withdraw: (id) => makeAndRead(
       { method: 'DELETE', path: `/project/invitations/${id}` },
       parseWithdrawn,
-      'No answer came, so it may or may not be withdrawn. Look at the list before you try again.',
+      tr('No answer came, so it may or may not be withdrawn. Look at the list before you try again.'),
     ),
 
     /**
@@ -186,7 +187,7 @@ export function projectDesk({ gateway, onChange, onSignedOut }) {
       const answer = await make(
         { method: 'POST', path: '/project/end', body: { slug } },
         () => null,
-        'No answer came. If a notice above says that the project is to be deleted, it began. If there is none, try again.',
+        tr('No answer came. If a notice above says that the project is to be deleted, it began. If there is none, try again.'),
       );
       await read();
       return answer.kind === 'made' ? '' : answer.why;

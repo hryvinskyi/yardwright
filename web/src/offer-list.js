@@ -9,6 +9,7 @@
 
 import { wordsAfter } from './repository-files.js';
 import { overBy, placeFor } from './text-at.js';
+import { trCount } from './translate.js';
 
 const LIST_ID = 'text-offer';
 
@@ -56,7 +57,7 @@ export const areSameRows = (one, other) => one.length === other.length
  */
 function drawn(doc, { name, under, isWhole, label }, over, index) {
   const row = doc.createElement('div');
-  const unfit = over === 0 ? null : `Too long for this field by ${over} ${over === 1 ? 'character' : 'characters'}`;
+  const unfit = over === 0 ? null : trCount('Too long for this field by 1 character', 'Too long for this field by {count} characters', over);
   row.id = `${LIST_ID}-${index}`;
   row.classList.toggle('is-whole', isWhole);
   row.setAttribute('role', 'option');

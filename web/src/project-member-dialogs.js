@@ -11,6 +11,7 @@ import { Lock, entriesOf } from './kanban-form-sending.js';
 import { h, useLayoutEffect, useState } from './preact.js';
 import { calledText, heldLines } from './project-words.js';
 import { SaidLines } from './said-lines.js';
+import { tr } from './translate.js';
 import { useMaking } from './use-making.js';
 
 /** @typedef {import('./project-desk.js').ProjectDesk} ProjectDesk */
@@ -22,18 +23,18 @@ const broken = (error) => console.error('yw: the people of the project could not
 
 /** What a person is told before a role is changed: of somebody else, or of their own. */
 const ROLE_WORDS = Object.freeze({
-  admin: 'An admin adds and removes people, makes new tokens, changes roles and how the project looks, and can have the project deleted.',
-  member: 'They go on with their work, and lose what only an admin can do. The invitations they made that nobody used yet are withdrawn.',
-  own: 'You go on with your work, and lose what only an admin can do. The invitations you made that nobody used yet are withdrawn. Only another admin can take this back.',
+  admin: tr('An admin adds and removes people, makes new tokens, changes roles and how the project looks, and can have the project deleted.'),
+  member: tr('They go on with their work, and lose what only an admin can do. The invitations they made that nobody used yet are withdrawn.'),
+  own: tr('You go on with your work, and lose what only an admin can do. The invitations you made that nobody used yet are withdrawn. Only another admin can take this back.'),
 });
 
 /** @param {{ desk: ProjectDesk, one: Person, isOwn: boolean, close: () => void }} props */
 export function ChangeRole({ desk, one, isOwn, close }) {
   const making = useMaking(close);
   const role = one.role === 'admin' ? 'member' : 'admin';
-  const words = role === 'admin' ? 'Make an admin' : 'Make a member';
+  const words = role === 'admin' ? tr('Make an admin') : tr('Make a member');
   return h(AskFirst, {
-    title: isOwn ? 'Stop being an admin?' : `${words}: ${calledText(one)}`,
+    title: isOwn ? tr('Stop being an admin?') : `${words}: ${calledText(one)}`,
     send: words,
     making,
     submit: () => { making.make(() => desk.changeRole(one, role)).catch(broken); },
@@ -45,13 +46,13 @@ export function ChangeRole({ desk, one, isOwn, close }) {
 /** What a new token undoes, for a person and for a program. */
 const TOKEN_UNDOES = Object.freeze({
   person: [
-    'Every token they have stops working at once, on every machine.',
-    'Their browser sessions end.',
-    'Their notification channels are unlinked, and they confirm each one again.',
-    'What they asked of their machines and has not begun is forgotten.',
-    'The invitations they made that nobody used yet are withdrawn.',
+    tr('Every token they have stops working at once, on every machine.'),
+    tr('Their browser sessions end.'),
+    tr('Their notification channels are unlinked, and they confirm each one again.'),
+    tr('What they asked of their machines and has not begun is forgotten.'),
+    tr('The invitations they made that nobody used yet are withdrawn.'),
   ],
-  integration: ['Every token it has stops working at once, so the program needs the new one.'],
+  integration: [tr('Every token it has stops working at once, so the program needs the new one.')],
 });
 
 /**
@@ -60,8 +61,8 @@ const TOKEN_UNDOES = Object.freeze({
 export function NewToken({ desk, one, onIssued, close }) {
   const making = useMaking(() => {});
   return h(AskFirst, {
-    title: `Make a new token for ${calledText(one)}`,
-    send: 'Make a new token',
+    title: tr('Make a new token for {name}', { name: calledText(one) }),
+    send: tr('Make a new token'),
     making,
     submit: () => {
       making.make(async () => {
@@ -95,7 +96,7 @@ function useHoldings(desk, handle) {
 }
 
 /** Why somebody cannot be removed yet, while it is not told what they hold. */
-const UNTOLD = Object.freeze({ reading: 'Reading what they hold…', failed: 'What they hold could not be read.' });
+const UNTOLD = Object.freeze({ reading: tr('Reading what they hold…'), failed: tr('What they hold could not be read.') });
 
 /**
  * @param {{
@@ -110,10 +111,10 @@ export function Remove({ desk, one, onRemoved, close }) {
   const { held, read } = useHoldings(desk, one.handle);
   const [typed, setTyped] = useState('');
   const untold = typeof held === 'string' ? UNTOLD[held] : null;
-  const stops = untold ?? (typed.trim() === one.handle ? null : `Type ${one.handle} to remove them.`);
+  const stops = untold ?? (typed.trim() === one.handle ? null : tr('Type {handle} to remove them.', { handle: one.handle }));
   return h(AskFirst, {
-    title: `Remove ${calledText(one)}`,
-    send: 'Remove',
+    title: tr('Remove {name}', { name: calledText(one) }),
+    send: tr('Remove'),
     ends: true,
     stops,
     making,
@@ -130,14 +131,14 @@ export function Remove({ desk, one, onRemoved, close }) {
     close,
     children: [
       h('div', { key: 'held', class: 'held', 'aria-live': 'polite' }, typeof held === 'string' ? null : h(SaidLines, { lines: heldLines(held) })),
-      held === 'failed' ? h('p', { key: 'again' }, h('button', { type: 'button', class: 'btn btn--small', onClick: read }, 'Ask again')) : null,
-      h('p', { key: 'gone' }, 'What their runs did, step by step, is deleted for good. Their tokens stop working and their browser sessions end. Their messages and the history of items stay, and nobody else can take their handle.'),
+      held === 'failed' ? h('p', { key: 'again' }, h('button', { type: 'button', class: 'btn btn--small', onClick: read }, tr('Ask again'))) : null,
+      h('p', { key: 'gone' }, tr('What their runs did, step by step, is deleted for good. Their tokens stop working and their browser sessions end. Their messages and the history of items stay, and nobody else can take their handle.')),
       h(Lock, {
         key: 'handle',
         busy: making.busy,
         children: h(Field, {
           id: 'remove-handle',
-          label: `Type ${one.handle}`,
+          label: tr('Type {handle}', { handle: one.handle }),
           children: h('input', {
             class: 'input mono',
             id: 'remove-handle',
@@ -162,8 +163,8 @@ export function Remove({ desk, one, onRemoved, close }) {
 export function AddIntegration({ desk, onIssued, close }) {
   const making = useMaking(() => {});
   return h(AskFirst, {
-    title: 'Add an integration',
-    send: 'Add it',
+    title: tr('Add an integration'),
+    send: tr('Add it'),
     making,
     submit: ({ currentTarget }) => {
       if (!(currentTarget instanceof HTMLFormElement)) {
@@ -184,18 +185,18 @@ export function AddIntegration({ desk, onIssued, close }) {
     children: h(Lock, {
       busy: making.busy,
       children: [
-        h('p', { key: 'says' }, 'A program that brings items in from another tracker, under a name and a token of its own. People join by an invitation.'),
+        h('p', { key: 'says' }, tr('A program that brings items in from another tracker, under a name and a token of its own. People join by an invitation.')),
         h(Field, {
           key: 'name',
           id: 'integration-name',
-          label: 'Name',
+          label: tr('Name'),
           children: h('input', { class: 'input', id: 'integration-name', name: 'name', required: true, autocomplete: 'off' }),
         }),
         h(Field, {
           key: 'handle',
           id: 'integration-handle',
-          label: 'Handle',
-          hint: 'Small letters, digits and -, 32 at most. It cannot be changed later.',
+          label: tr('Handle'),
+          hint: tr('Small letters, digits and -, 32 at most. It cannot be changed later.'),
           children: h('input', {
             class: 'input mono',
             id: 'integration-handle',

@@ -25,6 +25,7 @@ import { isInField } from './key-taken.js';
 import { swapKeepingPlace } from './region-swap.js';
 import { pathOf, sameOrigin, samePath } from './page-addresses.js';
 import { findRegion, swapRegion } from './region-on-page.js';
+import { tr } from './translate.js';
 
 /** What a pushed history entry carries, so the page can tell its own entries. */
 const HISTORY_STATE = Object.freeze({ dibsInspect: true });
@@ -256,7 +257,7 @@ export function mountInspector(app, deps) {
 
   const takeKeysBack = keyHelp.offer(() => (findRegion(app, OPENED_REGION) === null
     ? []
-    : [{ title: 'On this page', rows: [{ keys: [keySign('Escape')], words: 'Close what is open beside the list' }] }]));
+    : [{ title: tr('On this page'), rows: [{ keys: [keySign('Escape')], words: tr('Close what is open beside the list') }] }]));
 
   return () => {
     takeKeysBack();

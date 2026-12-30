@@ -13,6 +13,7 @@ import { refusalText } from './kanban-outcomes.js';
 import { look, role } from './project-gateway.js';
 import { flag, instant, nullable, record, text } from './shape.js';
 import { namedOf, signedIn } from './signed-in-here.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./server-door.js').ChangeOutcome} ChangeOutcome */
 
@@ -49,23 +50,23 @@ import { namedOf, signedIn } from './signed-in-here.js';
  */
 
 /** What a person reads on a page that lacks the secret of the link, or is too old to use it. */
-const OPEN_AGAIN = 'Open the link of your invitation again, as it was given to you. This page alone cannot be used, as after it was loaded again.';
+const OPEN_AGAIN = tr('Open the link of your invitation again, as it was given to you. This page alone cannot be used, as after it was loaded again.');
 
 /** The refusals after which nobody joins from the page. @type {Readonly<Record<string, string>>} */
 const ENDS = Object.freeze({
-  invitation_gone: 'This link lets nobody join. It was used, it was withdrawn, or it is too old. Ask whoever invited you for a new one.',
-  project_moved: 'This project moved to another server, so nobody joins it here. Ask whoever invited you for a link there.',
-  project_ends: 'This project is to be deleted, so nobody joins it now. Ask whoever invited you.',
+  invitation_gone: tr('This link lets nobody join. It was used, it was withdrawn, or it is too old. Ask whoever invited you for a new one.'),
+  project_moved: tr('This project moved to another server, so nobody joins it here. Ask whoever invited you for a link there.'),
+  project_ends: tr('This project is to be deleted, so nobody joins it now. Ask whoever invited you.'),
   form_expired: OPEN_AGAIN,
 });
 
 /** What a link that is used up means to somebody who may have used it themself. */
-const GONE_AFTER_LOST = 'This link lets nobody join any more. If you joined with it, ask an admin for a new token. If you did not, ask for a new link.';
+const GONE_AFTER_LOST = tr('This link lets nobody join any more. If you joined with it, ask an admin for a new token. If you did not, ask for a new link.');
 
 /** @type {Readonly<Record<FieldName, string>>} */
 const RULES = Object.freeze({
-  handle: 'Small letters, digits and -, 32 at most, with a letter or a digit first.',
-  name: 'A name has 1 to 100 characters.',
+  handle: tr('Small letters, digits and -, 32 at most, with a letter or a digit first.'),
+  name: tr('A name has 1 to 100 characters.'),
 });
 
 /** The fields by their names in a request. @type {Readonly<Record<string, FieldName>>} */
@@ -75,7 +76,7 @@ const FIELDS = Object.freeze({ handle: 'handle', display_name: 'name' });
 const refusedAt = (refusal) => {
   const { code, details } = refusal;
   if (code === 'handle_taken') {
-    return { why: 'This handle is taken in this project. Choose another.', field: 'handle' };
+    return { why: tr('This handle is taken in this project. Choose another.'), field: 'handle' };
   }
   const field = code === 'invalid_request' ? FIELDS[String(details.field)] ?? null : null;
   return { why: field === null ? refusalText(refusal) : RULES[field], field };
@@ -144,7 +145,7 @@ export function joinDesk({ secret, key, send, forget, onChange }) {
     }
     const end = outcome.kind === 'refused' ? ENDS[outcome.code] : undefined;
     stand(end === undefined
-      ? { at: 'unread', why: outcome.kind === 'refused' ? refusalText(outcome) : 'No answer came.' }
+      ? { at: 'unread', why: outcome.kind === 'refused' ? refusalText(outcome) : tr('No answer came.') }
       : { at: 'over', why: end });
   };
 
@@ -172,7 +173,7 @@ export function joinDesk({ secret, key, send, forget, onChange }) {
       stand({
         at: 'form',
         invitation: { ...invitation, signedIn: signedIn(details.signed_in, 'details.signed_in') },
-        refused: { why: 'Somebody else signed in in this browser meanwhile. Say whether they may be signed out here.', field: null },
+        refused: { why: tr('Somebody else signed in in this browser meanwhile. Say whether they may be signed out here.'), field: null },
       });
     } else if (isUnsure && code === 'invitation_gone') {
       stand({ at: 'over', why: GONE_AFTER_LOST });

@@ -10,6 +10,7 @@ import { Segment } from './choices-view.js';
 import { h, useState } from './preact.js';
 import { RunsFilters } from './runs-filters.js';
 import { RunsView } from './runs-view.js';
+import { tr, trCount } from './translate.js';
 
 /** @typedef {import('./agents-place.js').View} View */
 
@@ -23,7 +24,7 @@ function Views({ place, unseen, turnTo }) {
     on: place.view === view,
     pick: () => turnTo(view),
   });
-  return h(Segment, { label: 'View', choices: [choice('office', 'Office'), choice('runs', unseen === 0 ? 'Runs' : `Runs · ${unseen} new`)] });
+  return h(Segment, { label: tr('View'), choices: [choice('office', tr('Office')), choice('runs', unseen === 0 ? tr('Runs') : `${tr('Runs')} · ${trCount('1 new', '{count} new', unseen)}`)] });
 }
 
 /**
@@ -45,7 +46,7 @@ export function AgentsPage({ agents, runs, turnTo, follow, sight, now }) {
     h(
       'div',
       { key: 'top', class: 'bar-top' },
-      h('h1', { tabIndex: -1 }, 'Agents'),
+      h('h1', { tabIndex: -1 }, tr('Agents')),
       h(Views, { place: listed.place, unseen: listed.unseen, turnTo }),
       inOffice ? h(OfficeTop, { state, calm: sight.calm, halted, setHalted }) : h(RunsFilters, { runs, state: listed }),
     ),

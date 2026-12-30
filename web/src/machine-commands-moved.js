@@ -6,7 +6,7 @@
 
 import { PARTS, ofEach } from './machine-commands.js';
 import { isSame, rowsIn } from './machine-commands-form.js';
-import { NOT_SHOWN } from './machine-form-words.js';
+import { NOTHING, NOT_SHOWN } from './machine-form-words.js';
 import { rowsMoved } from './machine-rows.js';
 
 /** @typedef {import('./machine-commands.js').Words} Words */
@@ -57,5 +57,5 @@ export const fileSays = ({ standing: { parts }, typed, hasMoved }) => new Map(PA
   if (!hasMoved || mine === null || isUntouched(mine, its)) {
     return [];
   }
-  return [[part, its === null ? NOT_SHOWN : rowsSaid(its) || 'nothing']];
+  return [[part, its === null ? NOT_SHOWN : rowsSaid(its) || NOTHING]];
 }));

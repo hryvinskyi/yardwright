@@ -7,6 +7,7 @@
 import { changesWith } from './project-change.js';
 import { RULES, fieldOf } from './project-fields.js';
 import { parseToken } from './project-gateway.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./project-fields.js').ProjectField} ProjectField */
 
@@ -23,10 +24,10 @@ import { parseToken } from './project-gateway.js';
  */
 
 /** What is said of a slug that another project has. @param {string} slug */
-const takenText = (slug) => `There is a project called ${slug} on this server already. Choose another slug.`;
+const takenText = (slug) => tr('There is a project called {slug} on this server already. Choose another slug.', { slug });
 
 /** The same after an answer was lost: the project may be the one the person asked for. @param {string} slug */
-const maybeYoursText = (slug) => `There is a project called ${slug} on this server. If it is the one you asked for, its token cannot be shown any more: ask the operator of the server for a new one. If it is not, choose another slug.`;
+const maybeYoursText = (slug) => tr('There is a project called {slug} on this server. If it is the one you asked for, its token cannot be shown any more: ask the operator of the server for a new one. If it is not, choose another slug.', { slug });
 
 /** @typedef {ReturnType<typeof newProjectDesk>} NewProjectDesk */
 
@@ -45,7 +46,7 @@ export function newProjectDesk(deps) {
       const answer = await change(
         { method: 'POST', path: '/projects', body: { name: name.trim() === '' ? null : name.trim(), slug, colour, key } },
         parseToken,
-        'No answer came, so the project may or may not be made. Send this again as it is: it is made once.',
+        tr('No answer came, so the project may or may not be made. Send this again as it is: it is made once.'),
       );
       if (answer.kind !== 'refused') {
         return answer;
@@ -70,7 +71,7 @@ export function newProjectDesk(deps) {
       const answer = await change(
         { method: 'POST', path: '/session', body: { token } },
         () => null,
-        'No answer came, so this browser may be signed in there or still here. Load the page again to see.',
+        tr('No answer came, so this browser may be signed in there or still here. Load the page again to see.'),
       );
       return answer.kind === 'made' ? '' : answer.why;
     },

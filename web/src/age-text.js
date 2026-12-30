@@ -1,6 +1,8 @@
 // @ts-check
 /** How long ago something was, in the words the pages use beside a time. */
 
+import { tr } from './translate.js';
+
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
@@ -15,10 +17,10 @@ const DAY = 24 * HOUR;
 export function ageText(at, now) {
   const passed = now.getTime() - at.getTime();
   if (passed < MINUTE) {
-    return 'just now';
+    return tr('just now');
   }
   if (passed < HOUR) {
-    return `${Math.floor(passed / MINUTE)} min`;
+    return tr('{count} min', { count: Math.floor(passed / MINUTE) });
   }
-  return passed < DAY ? `${Math.floor(passed / HOUR)} h` : `${Math.floor(passed / DAY)} d`;
+  return passed < DAY ? tr('{count} h', { count: Math.floor(passed / HOUR) }) : tr('{count} d', { count: Math.floor(passed / DAY) });
 }

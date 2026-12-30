@@ -8,6 +8,7 @@
 import { LISTEN, lack } from './kanban-control.js';
 import { LACKING } from './kanban-start.js';
 import { list, nullable, oneOf, oneWay, record, text } from './shape.js';
+import { tr } from './translate.js';
 
 /** @typedef {'signed_in' | 'listens' | 'agent_ready' | 'pull_request'} Step */
 
@@ -61,7 +62,7 @@ export function parseWay(body) {
 export const goesOn = ({ taken }) => STEPS.some((step) => !taken.includes(step));
 
 /** What the settings say of the machines. */
-const YOUR_MACHINES = Object.freeze({ words: 'See your machines', to: '/ui/settings#settings-machines' });
+const YOUR_MACHINES = Object.freeze({ words: tr('See your machines'), to: '/ui/settings#settings-machines' });
 
 /**
  * What to do where no agent is ready, by what stands in the way.
@@ -70,13 +71,13 @@ const YOUR_MACHINES = Object.freeze({ words: 'See your machines', to: '/ui/setti
  */
 function readyThere({ host, because }) {
   if (because.kind === 'no_agent') {
-    return { says: `${host} listens. ${because.why} To see all that is wrong, run there:`, command: 'yw run preflight', link: YOUR_MACHINES };
+    return { says: tr('{host} listens. {why} To see all that is wrong, run there:', { host, why: because.why }), command: 'yw run preflight', link: YOUR_MACHINES };
   }
   if (because.kind === 'untold') {
-    return { says: `${host} listens, but its yw does not say which agents it has. Update it there, then have it listen again:`, command: 'yw self-update' };
+    return { says: tr('{host} listens, but its yw does not say which agents it has. Update it there, then have it listen again:', { host }), command: 'yw self-update' };
   }
   const { says, remedy } = LACKING[because.lack];
-  return { says: `${host} listens, but ${says}. ${remedy.words}`, command: remedy.command };
+  return { says: tr('{host} listens, but {says}. {words}', { host, says, words: remedy.words }), command: remedy.command };
 }
 
 /**
@@ -89,20 +90,20 @@ export function serverRows({ taken, unready: held }, install) {
   /** @type {Readonly<Record<Step, { title: string, how: How }>>} */
   const steps = {
     signed_in: {
-      title: 'Sign in on your computer',
-      how: { says: 'Install yw, then run this in a checkout of the project. It asks for your token.', command: 'yw login', link: { words: 'How to install yw', to: install } },
+      title: tr('Sign in on your computer'),
+      how: { says: tr('Install yw, then run this in a checkout of the project. It asks for your token.'), command: 'yw login', link: { words: tr('How to install yw'), to: install } },
     },
     listens: {
-      title: 'Have your computer listen',
-      how: { says: 'Runs are then started and steered from these pages. Leave it open in the same checkout:', command: LISTEN },
+      title: tr('Have your computer listen'),
+      how: { says: tr('Runs are then started and steered from these pages. Leave it open in the same checkout:'), command: LISTEN },
     },
     agent_ready: {
-      title: 'Have an agent ready there',
-      how: held === null ? { says: 'Once a computer of yours listens, this says what is missing on it.' } : readyThere(held),
+      title: tr('Have an agent ready there'),
+      how: held === null ? { says: tr('Once a computer of yours listens, this says what is missing on it.') } : readyThere(held),
     },
     pull_request: {
-      title: 'Take a run to a pull request',
-      how: { says: 'Open an item on the board and have your agents work on it.', link: { words: 'Open the board', to: '/ui/kanban' } },
+      title: tr('Take a run to a pull request'),
+      how: { says: tr('Open an item on the board and have your agents work on it.'), link: { words: tr('Open the board'), to: '/ui/kanban' } },
     },
   };
   return STEPS.map((step) => ({ id: step, title: steps[step].title, how: taken.includes(step) ? null : steps[step].how }));
@@ -117,12 +118,12 @@ export function serverRows({ taken, unready: held }, install) {
 export const browserRows = ({ hasEditor, isCalled }) => [
   {
     id: 'editor',
-    title: 'Choose your editor',
-    how: hasEditor ? null : { says: 'The files of a run open in it.', link: { words: 'Choose an editor', to: '/ui/settings#settings-editor' } },
+    title: tr('Choose your editor'),
+    how: hasEditor ? null : { says: tr('The files of a run open in it.'), link: { words: tr('Choose an editor'), to: '/ui/settings#settings-editor' } },
   },
   {
     id: 'alerts',
-    title: 'Hear when a run needs you',
-    how: isCalled ? null : { says: 'Alerts and their sound are set for each tab.', link: { words: 'Turn on alerts', to: '/ui/settings#settings-alerts' } },
+    title: tr('Hear when a run needs you'),
+    how: isCalled ? null : { says: tr('Alerts and their sound are set for each tab.'), link: { words: tr('Turn on alerts'), to: '/ui/settings#settings-alerts' } },
   },
 ];

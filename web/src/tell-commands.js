@@ -6,6 +6,7 @@
 
 import { clockText } from './clock-text.js';
 import { answerAt } from './kanban-back-words.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./offer-list.js').Row} Row */
 /** @typedef {import('./kanban-turns.js').Place} Place */
@@ -47,7 +48,7 @@ const IN_SIGHT = 8;
  */
 function placeRow({ place, at }, { run, steps, now, goBack }) {
   const name = clockText(at, now);
-  const under = place.kind === 'return' ? 'Where it was before you went back' : answerAt(run, place, steps);
+  const under = place.kind === 'return' ? tr('Where it was before you went back') : answerAt(run, place, steps);
   return {
     key: `${place.kind} ${place.number}`,
     name,
@@ -79,25 +80,25 @@ function placesOf({ turns, returns }, now) {
 const COMMANDS = Object.freeze([
   {
     name: 'new',
-    says: 'Choose whether the agent goes on in a new session.',
+    says: tr('Choose whether the agent goes on in a new session.'),
     opens: ({ choice, choose }) => (choice === null || choice.session === null || choice.session.fixed ? null : { act: () => choose('session') }),
   },
   {
     name: 'agent',
-    says: 'Choose which agent goes on.',
+    says: tr('Choose which agent goes on.'),
     opens: ({ choice, choose }) => (choice?.agents?.rows.some(({ out, on }) => !out && !on) === true ? { act: () => choose('agents') } : null),
   },
   {
     name: 'back',
-    says: 'Choose an earlier answer to go back to.',
+    says: tr('Choose an earlier answer to go back to.'),
     opens: (now) => {
       const { back } = now;
-      return back?.kind === 'can' ? { list: () => ({ label: 'Where to go back to', rows: placesOf(back, now) }) } : null;
+      return back?.kind === 'can' ? { list: () => ({ label: tr('Where to go back to'), rows: placesOf(back, now) }) } : null;
     },
   },
   {
     name: 'review',
-    says: 'Ask another agent to look at the pull request.',
+    says: tr('Ask another agent to look at the pull request.'),
     opens: ({ askReview }) => (askReview === null ? null : { act: askReview }),
   },
 ]);
@@ -130,7 +131,7 @@ export function tellOffer(typed, now) {
   return named !== undefined && 'list' in named
     ? named.list()
     : {
-      label: 'What you can do now',
+      label: tr('What you can do now'),
       rows: can.filter(({ command }) => command.name.startsWith(sought)).map(({ command, opens }) => commandRow(command, opens)),
     };
 }

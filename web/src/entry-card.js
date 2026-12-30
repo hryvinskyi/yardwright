@@ -3,6 +3,7 @@
 
 import { isFocusLost } from './focus-lost.js';
 import { h, useLayoutEffect, useRef } from './preact.js';
+import { tr, trWith } from './translate.js';
 
 /** Whether the tab keeps words that a member typed in it and did not send. @typedef {(member: string) => boolean} KeepsWords */
 
@@ -27,6 +28,11 @@ export function Title({ isUsed, children }) {
 export const GivesUp = ({ signedIn: { handle, project }, losesWords }) => h(
   'div',
   { class: 'entry__held' },
-  h('p', {}, 'In this browser ', h('b', {}, handle), ' of ', h('b', {}, project), ' is signed in.', losesWords ? ' What they typed in this tab and did not send is forgotten when they are signed out.' : null),
-  h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'agrees', value: 'yes', required: true }), `Sign ${handle} out here`),
+  h(
+    'p',
+    {},
+    trWith('In this browser {handle} of {project} is signed in.', { handle: h('b', {}, handle), project: h('b', {}, project) }),
+    losesWords ? [' ', tr('What they typed in this tab and did not send is forgotten when they are signed out.')] : null,
+  ),
+  h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'agrees', value: 'yes', required: true }), tr('Sign {handle} out here', { handle })),
 );

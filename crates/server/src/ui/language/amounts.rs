@@ -4,7 +4,6 @@ use std::fmt;
 
 use yw_domain::item::{FileSize, ReadSize, SizeUnit};
 
-use crate::ui::counted::Counted;
 use crate::ui::language::Language;
 
 /// Something that says how many there are.
@@ -53,12 +52,6 @@ impl Amount for usize {
 impl Amount for i64 {
     fn amount(&self) -> u64 {
         self.unsigned_abs()
-    }
-}
-
-impl Amount for Counted {
-    fn amount(&self) -> u64 {
-        self.count.amount()
     }
 }
 

@@ -11,6 +11,7 @@ import { refusalText } from './kanban-outcomes.js';
 import { look } from './project-gateway.js';
 import { id, nullable, record, text } from './shape.js';
 import { namedOf, signedIn } from './signed-in-here.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./signed-in-here.js').SignedIn} SignedIn */
 
@@ -42,14 +43,14 @@ import { namedOf, signedIn } from './signed-in-here.js';
 
 /** @type {End} */
 const OPEN_AGAIN = Object.freeze({
-  why: 'This page alone signs nobody in, as after it was loaded again.', warning: null, mayBeIn: false,
+  why: tr('This page alone signs nobody in, as after it was loaded again.'), warning: null, mayBeIn: false,
 });
 
 /** The refusals after which nobody signs in from the page. @type {Readonly<Record<string, End>>} */
 const ENDS = Object.freeze({
   ticket_gone: {
-    why: 'This link signs nobody in any more. It works once and for one minute, and a newer one ends it.',
-    warning: 'If you did not open it before, somebody else may have. Then have an admin of your project make a new token for you.',
+    why: tr('This link signs nobody in any more. It works once and for one minute, and a newer one ends it.'),
+    warning: tr('If you did not open it before, somebody else may have. Then have an admin of your project make a new token for you.'),
     mayBeIn: false,
   },
   form_expired: OPEN_AGAIN,
@@ -61,17 +62,17 @@ const ENDS = Object.freeze({
  * @type {End}
  */
 const COOKIE_LOST = Object.freeze({
-  why: 'This browser kept no cookie of this page, so nobody can sign in here. Older versions of Safari keep none from an address that begins with http://.',
-  warning: 'Open it in another browser: yw open --print shows a link at a terminal.',
+  why: tr('This browser kept no cookie of this page, so nobody can sign in here. Older versions of Safari keep none from an address that begins with http://.'),
+  warning: tr('Open it in another browser: yw open --print shows a link at a terminal.'),
   mayBeIn: false,
 });
 
 /** What a ticket that is used up means to somebody who may have used it themself. @type {End} */
 const GONE_AFTER_LOST = Object.freeze({
-  why: 'This link is used up, so you may be signed in already. Open the page to see.', warning: null, mayBeIn: true,
+  why: tr('This link is used up, so you may be signed in already. Open the page to see.'), warning: null, mayBeIn: true,
 });
 
-const NO_ANSWER = 'No answer came. Sign in again.';
+const NO_ANSWER = tr('No answer came. Sign in again.');
 
 /** @param {unknown} body @returns {Entry} */
 const parseEntry = (body) => {
@@ -137,7 +138,7 @@ export function enterDesk({ ticket, isPlain, send, forget, leave, onChange }) {
         return;
       }
       if (outcome.kind !== 'refused') {
-        stand({ at: 'unread', why: 'No answer came.' });
+        stand({ at: 'unread', why: tr('No answer came.') });
         return;
       }
       const end = isPlain && outcome.code === 'form_expired' ? COOKIE_LOST : ENDS[outcome.code];
@@ -170,7 +171,7 @@ export function enterDesk({ ticket, isPlain, send, forget, leave, onChange }) {
         stand({
           at: 'form',
           entry: { ...entry, signedIn: signedIn(details.signed_in, 'details.signed_in') },
-          refused: 'Somebody else signed in in this browser meanwhile. Say whether they may be signed out here.',
+          refused: tr('Somebody else signed in in this browser meanwhile. Say whether they may be signed out here.'),
         });
         return;
       }

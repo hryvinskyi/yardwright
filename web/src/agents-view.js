@@ -18,6 +18,7 @@ import { PORTRAIT, drawPortrait } from './office-drawing.js';
 import { paintsOf } from './office-pixels.js';
 import { pageColours } from './page-colours.js';
 import { h, useEffect, useMemo, useRef, useState } from './preact.js';
+import { tr, trWith } from './translate.js';
 
 /** @typedef {import('./agents-crew.js').Agent} Agent */
 /** @typedef {import('./agents-store.js').Agents} Agents */
@@ -52,7 +53,7 @@ function DoesNow({ feed: { steps }, live }) {
     return null;
   }
   const { words, literal } = doingWords(doing.on);
-  return h('p', { class: `agent__now${literal ? ' mono' : ''}` }, live ? null : h('span', {}, 'Last seen '), words);
+  return h('p', { class: `agent__now${literal ? ' mono' : ''}` }, live ? null : h('span', {}, `${tr('Last seen')} `), words);
 }
 
 /**
@@ -83,13 +84,13 @@ function AgentRow({ agent, feed, live: followed, dark, pointed, point, now }) {
       h(
         'p',
         { class: 'agent__facts' },
-        started === null ? null : h('span', {}, 'started ', h(When, { at: started, now, age: true })),
+        started === null ? null : h('span', {}, trWith('started {time}', { time: h(When, { at: started, now, age: true }) })),
         (run === null ? [] : runFacts(run.standing)).map((fact) => h('span', { key: fact }, fact)),
         mine || owner === null ? null : h(Who, { person: owner }),
       ),
       run === null || helpers.length === 0
         ? null
-        : h('ul', { class: 'agent__helpers', 'aria-label': `Helpers of ${name}` }, helpers.map(({ helper, title: task }) => h(
+        : h('ul', { class: 'agent__helpers', 'aria-label': tr('Helpers of {name}', { name }) }, helpers.map(({ helper, title: task }) => h(
           'li',
           { key: helper },
           h('i', { class: `s s--${live ? 'working' : 'stale'}`, 'aria-hidden': 'true' }),
@@ -111,10 +112,10 @@ export function OfficeTop({ state: { board, crew, isOver }, calm, halted, setHal
   }
   const { busy, waiting } = talliesOf(crew);
   return [
-    crew.length === 0 ? null : h('p', { class: 'dim agents__sum' }, `${busy} at work, ${waiting} waiting for you`),
+    crew.length === 0 ? null : h('p', { class: 'dim agents__sum' }, tr('{busy} at work, {waiting} waiting for you', { busy, waiting })),
     calm || !isLive
       ? null
-      : h('button', { type: 'button', class: 'btn agents__halt', onClick: () => setHalted(!halted) }, h(Icon, { name: halted ? 'play' : 'pause' }), halted ? 'Play' : 'Pause'),
+      : h('button', { type: 'button', class: 'btn agents__halt', onClick: () => setHalted(!halted) }, h(Icon, { name: halted ? 'play' : 'pause' }), halted ? tr('Play') : tr('Pause')),
   ];
 }
 
@@ -127,8 +128,8 @@ export function OfficeView({ agents, state, sight: { calm, dark }, halted, now }
   const live = useConnection().link === 'live' && !isOver;
   if (board === null) {
     return failed || isOver
-      ? h('p', { class: 'note', role: 'alert' }, 'The agents could not be read. ', isOver ? null : h('button', { type: 'button', class: 'mini', onClick: () => agents.refresh() }, 'Read them again'))
-      : h('p', { class: 'note', role: 'status' }, 'Looking who is here…');
+      ? h('p', { class: 'note', role: 'alert' }, tr('The agents could not be read.'), ' ', isOver ? null : h('button', { type: 'button', class: 'mini', onClick: () => agents.refresh() }, tr('Read them again')))
+      : h('p', { class: 'note', role: 'status' }, tr('Looking who is here…'));
   }
   return h(
     'div',
@@ -140,7 +141,7 @@ export function OfficeView({ agents, state, sight: { calm, dark }, halted, now }
     ),
     crew.length === 0
       ? h(Nobody, {})
-      : h('ul', { class: 'agents__list', 'aria-label': 'Agents' }, crew.map((agent) => h(AgentRow, {
+      : h('ul', { class: 'agents__list', 'aria-label': tr('Agents') }, crew.map((agent) => h(AgentRow, {
         key: agent.key,
         agent,
         feed: feedOf(feeds, agent),

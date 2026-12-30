@@ -22,7 +22,7 @@ pub use amounts::{Amount, size_words};
 pub use events::event_words;
 pub use reasons::{granted_because, lands_first_because};
 
-/// The cookie the script writes the language into.
+/// The cookie that names the language of the pages, `uk` for Ukrainian.
 pub const LANGUAGE_COOKIE: &str = "yw_language";
 
 /// The texts of a language that is not English.
@@ -39,7 +39,7 @@ tokio::task_local! {
     static OF_THE_REQUEST: Language;
 }
 
-/// Answers a request in the language its browser asks for.
+/// Answers a request in the language that its cookie names.
 pub async fn answer(request: Request, next: Next) -> Response {
     let language = Language::of(request.headers());
     OF_THE_REQUEST.scope(language, next.run(request)).await

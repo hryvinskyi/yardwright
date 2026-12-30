@@ -7,8 +7,9 @@ import { Notes, PickSpot, TextBox, idAt } from './machine-setup-fields.js';
 import { MOST } from './machine-tools-bounds.js';
 import { Cell, NO_TEXTS, Pair, called, whole } from './machine-tools-fields.js';
 import { withHeader, withHeaderWords, withServer, withServerWords, withoutHeader, withoutServer } from './machine-tools-form.js';
-import { FULL, longerThanForm } from './machine-tools-words.js';
+import { FULL, LONGER_THAN_FORM } from './machine-tools-words.js';
 import { h } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./preact.js').ComponentChildren} Children */
 /** @typedef {import('./machine-tools-fields.js').Filling} Filling */
@@ -35,9 +36,9 @@ function Headers({ filling, server: { key, headers } }) {
   };
   return h(
     'div',
-    { class: 'setup__part', role: 'group', 'aria-label': 'Headers', ...spot },
-    h('p', { class: 'setup__does' }, 'Headers'),
-    h('p', { class: 'hint', id: `${spot.id}-hint` }, 'Each is sent with the whole value of a variable, so a word such as Bearer stands in that value too. The variable is one that the agent has, or one under “Variables passed on” in “Commands…”.'),
+    { class: 'setup__part', role: 'group', 'aria-label': tr('Headers'), ...spot },
+    h('p', { class: 'setup__does' }, tr('Headers')),
+    h('p', { class: 'hint', id: `${spot.id}-hint` }, tr('Each is sent with the whole value of a variable, so a word such as Bearer stands in that value too. The variable is one that the agent has, or one under “Variables passed on” in “Commands…”.')),
     headers.length === 0 ? null : h('ul', { class: 'setup__rows' }, headers.map(({ key: header, name, variable }, at) => {
       const place = `${list}.${header}`;
       const type = (/** @type {Partial<import('./machine-tools.js').Header>} */ words) => filling.type((typed) => withHeaderWords(typed, key, header, words));
@@ -48,41 +49,41 @@ function Headers({ filling, server: { key, headers } }) {
           remove: {
             filling,
             place: `${place}.remove`,
-            words: `Remove ${called(name, `header ${at + 1}`)}`,
+            words: tr('Remove {called}', { called: called(name, tr('header {at}', { at: at + 1 })) }),
             act: () => {
               goTo(afterRow(list, headers, header, 'name'));
               filling.type((typed) => withoutHeader(typed, key, header));
             },
           },
         },
-        h(Cell, { filling, place: `${place}.name`, label: `Name of header ${at + 1}`, value: name, placeholder: 'Authorization', isLong: false, type: (value) => type({ name: value }) }),
-        h(Cell, { filling, place: `${place}.variable`, label: `Variable of header ${at + 1}`, value: variable, placeholder: 'TRACKER_AUTH', isLong: false, type: (value) => type({ variable: value }) }),
+        h(Cell, { filling, place: `${place}.name`, label: tr('Name of header {at}', { at: at + 1 }), value: name, placeholder: 'Authorization', isLong: false, type: (value) => type({ name: value }) }),
+        h(Cell, { filling, place: `${place}.variable`, label: tr('Variable of header {at}', { at: at + 1 }), value: variable, placeholder: 'TRACKER_AUTH', isLong: false, type: (value) => type({ variable: value }) }),
       );
     })),
     h(Notes, { filling, place: list }),
-    h(AddRow, { filling, list, words: 'Add a header', full: headers.length >= MOST.headers ? FULL.headers : null, add }),
+    h(AddRow, { filling, list, words: tr('Add a header'), full: headers.length >= MOST.headers ? FULL.headers : null, add }),
   );
 }
 
 /** The kinds of a tool server, and what each is called. @type {readonly { value: Kind, label: string }[]} */
-const KINDS = Object.freeze([{ value: 'program', label: 'A program' }, { value: 'address', label: 'An address' }]);
+const KINDS = Object.freeze([{ value: 'program', label: tr('A program') }, { value: 'address', label: tr('An address') }]);
 
 /** What is said of the arguments: a program is started in the tree of its run, and only a path that is all of an argument is made whole. */
-const ARGUMENTS = 'One on each line. A path to a file, such as tools/server.sh, leads to the main checkout. Inside an option, such as config=tools/x.json, it does not: write the whole path there.';
+const ARGUMENTS = tr('One on each line. A path to a file, such as tools/server.sh, leads to the main checkout. Inside an option, such as config=tools/x.json, it does not: write the whole path there.');
 
 /** What says how a server of a kind is reached. @type {Readonly<Record<Kind, (props: { filling: Filling, server: TypedServer, type: (words: { command?: string, arguments?: string, url?: string }) => void }) => Children>>} */
 const REACHED = Object.freeze({
   program: ({ filling, server, type }) => [
     h(Labelled, {
-      key: 'command', filling, place: `servers.${server.key}.command`, label: 'Program', value: server.command, placeholder: './bin/tracker-tools', isMono: true, type: (command) => type({ command }),
+      key: 'command', filling, place: `servers.${server.key}.command`, label: tr('Program'), value: server.command, placeholder: './bin/tracker-tools', isMono: true, type: (command) => type({ command }),
     }),
     h(Labelled, {
-      key: 'arguments', filling, place: `servers.${server.key}.arguments`, label: 'Arguments', hint: ARGUMENTS, value: server.arguments, isMono: true, type: (text) => type({ arguments: text }),
+      key: 'arguments', filling, place: `servers.${server.key}.arguments`, label: tr('Arguments'), hint: ARGUMENTS, value: server.arguments, isMono: true, type: (text) => type({ arguments: text }),
     }),
   ],
   address: ({ filling, server, type }) => [
     h(Labelled, {
-      key: 'url', filling, place: `servers.${server.key}.url`, label: 'Address', value: server.url, placeholder: 'https://tools.example.com/mcp', isMono: true, type: (url) => type({ url }),
+      key: 'url', filling, place: `servers.${server.key}.url`, label: tr('Address'), value: server.url, placeholder: 'https://tools.example.com/mcp', isMono: true, type: (url) => type({ url }),
     }),
     h(Headers, { key: 'headers', filling, server }),
   ],
@@ -93,7 +94,7 @@ const Server = ({ filling, server, at, remove }) => {
   const { key, name, kind } = server;
   const place = `servers.${key}`;
   const type = (/** @type {Parameters<typeof withServerWords>[2]} */ words) => filling.type((typed) => withServerWords(typed, key, words));
-  const says = called(name, `Tool server ${at + 1}`);
+  const says = called(name, tr('Tool server {at}', { at: at + 1 }));
   return h(
     'li',
     {},
@@ -103,11 +104,11 @@ const Server = ({ filling, server, at, remove }) => {
       h(
         'div',
         { class: 'setup__named' },
-        h(Labelled, { filling, place: `${place}.name`, label: 'Name', value: name, placeholder: 'tracker', isLong: false, isMono: true, type: (value) => type({ name: value }) }),
+        h(Labelled, { filling, place: `${place}.name`, label: tr('Name'), value: name, placeholder: 'tracker', isLong: false, isMono: true, type: (value) => type({ name: value }) }),
         h(PickSpot, {
           filling,
           place: `${place}.kind`,
-          label: 'What it is',
+          label: tr('What it is'),
           value: kind,
           options: KINDS,
           pick: (value) => {
@@ -117,7 +118,7 @@ const Server = ({ filling, server, at, remove }) => {
             }
           },
         }),
-        h(RowButton, { filling, place: `${place}.remove`, icon: 'cross', words: `Remove ${says}`, act: remove }),
+        h(RowButton, { filling, place: `${place}.remove`, icon: 'cross', words: tr('Remove {called}', { called: says }), act: remove }),
       ),
       REACHED[kind]({ filling, server, type }),
     ),
@@ -138,13 +139,13 @@ export function Servers({ filling }) {
   return h(
     'fieldset',
     { class: 'setup__part', ...spot },
-    h('legend', {}, 'Tool servers'),
+    h('legend', {}, tr('Tool servers')),
     h(
       'p',
       { class: 'hint', id: `${spot.id}-hint` },
-      'A program is started on that machine as you, outside the limits of the agent: it can do what you can, git push and your files included. The name, the program, its arguments and the address are kept openly with each run, so write no passwords there.',
+      tr('A program is started on that machine as you, outside the limits of the agent: it can do what you can, git push and your files included. The name, the program, its arguments and the address are kept openly with each run, so write no passwords there.'),
     ),
-    standing.servers === null ? h('p', { class: 'setup__closed' }, `${longerThanForm('tool servers')} From here an agent can only lose one that it has.`) : null,
+    standing.servers === null ? h('p', { class: 'setup__closed' }, `${LONGER_THAN_FORM.servers} ${tr('From here an agent can only lose one that it has.')}`) : null,
     servers === null || servers.length === 0 ? null : h('ul', { class: 'setup__servers' }, servers.map((server, at) => h(Server, {
       key: server.key,
       filling,
@@ -156,6 +157,6 @@ export function Servers({ filling }) {
       },
     }))),
     h(Notes, { filling, place: 'servers' }),
-    servers === null ? null : h(AddRow, { filling, list: 'servers', words: 'Add a tool server', full: servers.length >= MOST.servers ? FULL.servers : null, add }),
+    servers === null ? null : h(AddRow, { filling, list: 'servers', words: tr('Add a tool server'), full: servers.length >= MOST.servers ? FULL.servers : null, add }),
   );
 }

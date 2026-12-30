@@ -31,6 +31,8 @@ const PLACE = /\{(\w+)\}/;
  */
 export function translationIn(language, texts) {
   const amounts = new Intl.PluralRules(language);
+  // American English has a comma before the last name of a list.
+  const listing = language === 'en' ? 'en-GB' : language;
   /** @param {string} text @param {Intl.LDMLPluralRule} [amount] */
   const own = (text, amount = 'other') => {
     const found = Object.hasOwn(texts, text) ? texts[text] : undefined;
@@ -76,7 +78,13 @@ export function translationIn(language, texts) {
       { ...values, count },
     ).join(''),
 
+    /** A number as the language writes it. @param {number} value @param {Intl.NumberFormatOptions} [form] */
+    trNumber: (value, form) => new Intl.NumberFormat(language, form).format(value),
+
     /** Names in a row, as in `a, b and c`. @param {readonly string[]} names */
-    trList: (names) => new Intl.ListFormat(language, { type: 'conjunction' }).format(names),
+    trList: (names) => new Intl.ListFormat(listing, { type: 'conjunction' }).format(names),
+
+    /** Names of which one is meant, as in `a, b or c`. @param {readonly string[]} names */
+    trAnyOf: (names) => new Intl.ListFormat(listing, { type: 'disjunction' }).format(names),
   };
 }

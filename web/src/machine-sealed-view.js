@@ -9,6 +9,7 @@ import { LISTEN, LISTEN_FOR_COMMANDS } from './kanban-control.js';
 import { Field } from './kanban-form-parts.js';
 import { MachineForm, NoForm, NotSaved, tooOldFor, unheardWhile } from './machine-form-view.js';
 import { h, useLayoutEffect, useRef } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./preact.js').ComponentChildren} Children */
 /** @typedef {import('./machine-form-view.js').Obstacle} Obstacle */
@@ -22,9 +23,9 @@ import { h, useLayoutEffect, useRef } from './preact.js';
 
 /** How to change what a machine executes that takes no change of it from here. @type {Obstacle} */
 export const IN_FILES = Object.freeze({
-  words: 'The worktrees, what the agents get and the commands of this machine are changed in its files.',
+  words: tr('The worktrees, what the agents get and the commands of this machine are changed in its files.'),
   remedy: {
-    words: 'To change them from here too, run yw self-update there if its yw does not know --commands-from-browser, then have it listen with:',
+    words: tr('To change them from here too, run yw self-update there if its yw does not know --commands-from-browser, then have it listen with:'),
     command: LISTEN_FOR_COMMANDS,
   },
 });
@@ -44,20 +45,20 @@ export function obstaclesOf({ what, file, own }) {
     not_understood: tooOldFor(LISTEN_FOR_COMMANDS),
     commands: IN_FILES,
     insecure: {
-      words: `This browser cannot seal what it sends from a page without HTTPS, so the ${what} stay closed here. Open yw at an address that begins with https://, or change the ${what} on the machine.`,
+      words: tr('This browser cannot seal what it sends from a page without HTTPS, so the {what} stay closed here. Open yw at an address that begins with https://, or change the {what} on the machine.', { what }),
       remedy: null,
     },
-    no_code: { words: `The machine shows its ${what} to whoever has its code.`, remedy: null },
-    not_opened: { words: 'The machine has another code now.', remedy: null },
-    unread: { words: 'The machine answered something that this page does not know. Reload the page: it may be older than the yw there.', remedy: null },
+    no_code: { words: tr('The machine shows its {what} to whoever has its code.', { what }), remedy: null },
+    not_opened: { words: tr('The machine has another code now.'), remedy: null },
+    unread: { words: tr('The machine answered something that this page does not know. Reload the page: it may be older than the yw there.'), remedy: null },
   };
   return {
     now,
     after: {
       ...now,
       commands: {
-        words: `The machine says that it takes no commands from here now. What it has stands in its ${file}.`,
-        remedy: { words: 'To look from here, have it listen again with:', command: LISTEN_FOR_COMMANDS },
+        words: tr('The machine says that it takes no commands from here now. What it has stands in its {file}.', { file }),
+        remedy: { words: tr('To look from here, have it listen again with:'), command: LISTEN_FOR_COMMANDS },
       },
     },
   };
@@ -65,9 +66,9 @@ export function obstaclesOf({ what, file, own }) {
 
 /** Why a code opened nothing. @type {Readonly<Record<CodeRefused['why'], string>>} */
 const CODE_REFUSED = Object.freeze({
-  no_code: 'This is no code. A code has 16 letters and digits, in four groups.',
-  not_opened: `Not this code. The right one stands in the terminal where ${LISTEN_FOR_COMMANDS} runs now.`,
-  restarted: `The command there was started again, so its code is another one. The new one stands in the terminal where ${LISTEN_FOR_COMMANDS} runs.`,
+  no_code: tr('This is no code. A code has 16 letters and digits, in four groups.'),
+  not_opened: tr('Not this code. The right one stands in the terminal where {command} runs now.', { command: LISTEN_FOR_COMMANDS }),
+  restarted: tr('The command there was started again, so its code is another one. The new one stands in the terminal where {command} runs.', { command: LISTEN_FOR_COMMANDS }),
 });
 
 /**
@@ -84,8 +85,8 @@ function CodeField({ id, listener, desk }) {
   }, [refused]);
   return h(Field, {
     id,
-    label: `Code from the terminal of ${LISTEN}`,
-    hint: 'The code is another one each time the command starts. Whoever has it and your token changes what the runs there execute and reads what their agents are given, passwords too, so give it to nobody.',
+    label: tr('Code from the terminal of {command}', { command: LISTEN }),
+    hint: tr('The code is another one each time the command starts. Whoever has it and your token changes what the runs there execute and reads what their agents are given, passwords too, so give it to nobody.'),
     children: [
       h('input', {
         id,
@@ -114,7 +115,7 @@ const CodeStep = ({ id, listener, desk }) => h(
   'form',
   {
     class: 'setup',
-    'aria-label': 'The code of the machine',
+    'aria-label': tr('The code of the machine'),
     noValidate: true,
     onSubmit: (/** @type {SubmitEvent} */ event) => {
       event.preventDefault();
@@ -125,8 +126,8 @@ const CodeStep = ({ id, listener, desk }) => h(
   h(
     'div',
     { class: 'acts' },
-    h('button', { type: 'submit', class: 'btn btn--pri' }, 'Open'),
-    h('button', { type: 'button', class: 'btn', onClick: () => desk.close(listener) }, 'Cancel'),
+    h('button', { type: 'submit', class: 'btn btn--pri' }, tr('Open')),
+    h('button', { type: 'button', class: 'btn', onClick: () => desk.close(listener) }, tr('Cancel')),
   ),
 );
 
@@ -152,8 +153,8 @@ export function ReadFirst({ of, says, children }) {
 
 /** What is said where the file begins to say what the yw of a run does not know. @type {WhyInTheWay} */
 export const LED_BY_AN_OLDER_YW = Object.freeze({
-  which: 'An older yw leads these runs, and it cannot read the file after this change:',
-  becomes: 'One that comes to publish with such a file ends without a pull request: its work stays on its branch.',
+  which: tr('An older yw leads these runs, and it cannot read the file after this change:'),
+  becomes: tr('One that comes to publish with such a file ends without a pull request: its work stays on its branch.'),
 });
 
 /**
@@ -162,7 +163,7 @@ export const LED_BY_AN_OLDER_YW = Object.freeze({
  */
 const InTheWay = ({ runs, whys }) => h(
   ReadFirst,
-  { of: runs, says: 'Not saved. Runs are in the way.' },
+  { of: runs, says: tr('Not saved. Runs are in the way.') },
   Object.entries(whys).map(([why, words]) => ({ why, words, of: runs.filter((one) => one.why === why) })).filter(({ of }) => of.length > 0).map(({ why, words, of }) => h(
     'p',
     { key: why },
@@ -170,7 +171,7 @@ const InTheWay = ({ runs, whys }) => h(
     of.map(({ run }, at) => [at === 0 ? null : ', ', h('span', { class: 'mono', key: run }, run)]),
     `. ${words.becomes}`,
   )),
-  h('p', {}, 'Wait until they are over, or save anyway.'),
+  h('p', {}, tr('Wait until they are over, or save anyway.')),
 );
 
 /**
@@ -237,7 +238,7 @@ export const SealedForm = ({ listener, desk, card, ...form }) => h(MachineForm, 
   ...form,
   card,
   instead: card.unsaved?.is === 'runs_at_work' ? {
-    words: 'Save anyway',
+    words: tr('Save anyway'),
     act: () => {
       desk.saveAnyway(listener).catch((error) => console.error('yw: a form could not be saved on a machine', error));
     },

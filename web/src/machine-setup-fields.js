@@ -8,6 +8,7 @@ import { hasHiddenSigns } from './hidden-signs.js';
 import { Field } from './kanban-form-parts.js';
 import { HIDDEN_SIGNS } from './machine-form-words.js';
 import { h } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./preact.js').ComponentChildren} Children */
 /** @typedef {import('./machine-setup-form.js').Typed} Typed */
@@ -41,7 +42,7 @@ export const Notes = ({ filling, place }) => {
   const says = filling.says.get(place);
   const why = filling.refused?.place === place ? filling.refused.why : null;
   return [
-    says === undefined ? null : h('p', { key: 'file', class: 'setup__says', id: `${id}-file` }, `The file says now: ${says}`),
+    says === undefined ? null : h('p', { key: 'file', class: 'setup__says', id: `${id}-file` }, tr('The file says now: {says}', { says })),
     why === null ? null : h('p', { key: 'why', class: 'field-error', id: `${id}-why` }, why),
   ];
 };

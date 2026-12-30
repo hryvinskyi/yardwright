@@ -11,6 +11,7 @@ import { isComposing, keyName } from './key-name.js';
 import { commandKeyOf, onMac } from './platform.js';
 import { h, useLayoutEffect, useMemo, useRef, useState } from './preact.js';
 import { putIn } from './put-in.js';
+import { tr, trCount, trOf } from './translate.js';
 import { withAddresses } from './web-addresses.js';
 import { MARKS } from './writing.js';
 
@@ -21,11 +22,11 @@ import { MARKS } from './writing.js';
  * @type {readonly { mark: Mark, name: string, key: string | null }[]}
  */
 const BUTTONS = Object.freeze([
-  { mark: 'bold', name: 'Bold', key: 'b' },
-  { mark: 'italic', name: 'Italic', key: 'i' },
-  { mark: 'code', name: 'Code', key: null },
-  { mark: 'list', name: 'List', key: null },
-  { mark: 'numbered', name: 'Numbered list', key: null },
+  { mark: 'bold', name: tr('Bold'), key: 'b' },
+  { mark: 'italic', name: tr('Italic'), key: 'i' },
+  { mark: 'code', name: trOf('a mark', 'Code'), key: null },
+  { mark: 'list', name: trOf('a mark', 'List'), key: null },
+  { mark: 'numbered', name: tr('Numbered list'), key: null },
 ]);
 
 /**
@@ -109,7 +110,7 @@ export function WritingBar({ field, disabled = false }) {
       {
         class: 'writing__marks',
         role: 'toolbar',
-        'aria-label': 'Formatting',
+        'aria-label': tr('Formatting'),
         // The focus stays in the field, and so does what is selected there.
         onMouseDown: (/** @type {MouseEvent} */ event) => event.preventDefault(),
       },
@@ -123,7 +124,7 @@ export function WritingBar({ field, disabled = false }) {
         onClick: () => press(mark),
       }, h(Icon, { name: mark }))),
     ),
-    h('p', { class: 'hint', role: 'status' }, over === 0 ? null : `No room for that here: ${over} ${over === 1 ? 'character' : 'characters'} too many.`),
+    h('p', { class: 'hint', role: 'status' }, over === 0 ? null : trCount('No room for that here: 1 character too many.', 'No room for that here: {count} characters too many.', over)),
   );
 }
 
@@ -137,9 +138,9 @@ function Preview({ text }) {
   const pieces = useMemo(() => withAddresses(words), [words]);
   return h(
     'div',
-    { class: 'draft__shown', role: 'group', 'aria-label': 'Preview', tabIndex: 0 },
+    { class: 'draft__shown', role: 'group', 'aria-label': tr('Preview'), tabIndex: 0 },
     words === ''
-      ? h('p', { class: 'dim' }, 'Nothing to show yet.')
+      ? h('p', { class: 'dim' }, tr('Nothing to show yet.'))
       : h(Formatted, { text: pieces, open: null, class: 'prose' }),
   );
 }
@@ -174,9 +175,9 @@ export function LongText({ id, name, label, rows, value, maxLength, hint, files 
         h(WritingBar, { field, disabled: isShown }),
         h(
           'div',
-          { class: 'seg', role: 'group', 'aria-label': 'What to show' },
-          h('button', { type: 'button', 'aria-pressed': String(!isShown), onClick: () => setShown(null) }, 'Write'),
-          h('button', { type: 'button', 'aria-pressed': String(isShown), onClick: () => setShown(field.current?.value ?? '') }, 'Preview'),
+          { class: 'seg', role: 'group', 'aria-label': tr('What to show') },
+          h('button', { type: 'button', 'aria-pressed': String(!isShown), onClick: () => setShown(null) }, tr('Write')),
+          h('button', { type: 'button', 'aria-pressed': String(isShown), onClick: () => setShown(field.current?.value ?? '') }, tr('Preview')),
         ),
       ),
       h(

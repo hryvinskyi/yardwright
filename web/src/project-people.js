@@ -13,6 +13,7 @@ import { releasedLines } from './project-words.js';
 import { SaidLines } from './said-lines.js';
 import { Part } from './settings-part.js';
 import { ShownOnce } from './shown-once.js';
+import { tr, trWith } from './translate.js';
 
 /** @typedef {import('./preact.js').ComponentChildren} Children */
 /** @typedef {import('./project-desk.js').ProjectDesk} ProjectDesk */
@@ -26,15 +27,20 @@ const YOU = '/ui/settings#settings-you';
 /** Where the focus goes when the row it was on is gone. */
 const ADD_ID = 'project-add-integration';
 
-const PEOPLE = Object.freeze({ id: 'project-people', title: 'People', says: 'Who works in this project. Everybody in it sees this list.' });
+const PEOPLE = Object.freeze({ id: 'project-people', title: tr('People'), says: tr('Who works in this project. Everybody in it sees this list.') });
 
 /** The id of the title over the integrations. */
 const INTEGRATIONS_ID = 'project-integrations';
 
 /** Where a token goes, by whose it is. */
 const TOKEN_GOES = Object.freeze({
-  person: h('p', {}, 'Give it to them through a password manager, not in a chat or a mail. In a checkout of this project they run ', h('span', { class: 'mono run__command' }, 'yw login'), ' and paste it.'),
-  integration: h('p', {}, 'Keep it where the program reads its secrets. A program that calls ', h('span', { class: 'mono' }, 'yw'), ' is given it in ', h('span', { class: 'mono' }, 'YW_TOKEN'), '.'),
+  person: h('p', {}, trWith('Give it to them through a password manager, not in a chat or a mail. In a checkout of this project they run {command} and paste it.', {
+    command: h('span', { class: 'mono run__command' }, 'yw login'),
+  })),
+  integration: h('p', {}, trWith('Keep it where the program reads its secrets. A program that calls {yw} is given it in {variable}.', {
+    yw: h('span', { class: 'mono' }, 'yw'),
+    variable: h('span', { class: 'mono' }, 'YW_TOKEN'),
+  })),
 });
 
 /**
@@ -49,7 +55,7 @@ function Left({ handle, removed, close }) {
     { class: 'settings__one', role: 'group', 'aria-label': `${handle} is removed` },
     h('h3', {}, `${handle} is removed`),
     h(SaidLines, { lines: releasedLines(removed) }),
-    h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn btn--small', ref: read, onClick: close }, 'Close')),
+    h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn btn--small', ref: read, onClick: close }, tr('Close'))),
   );
 }
 
@@ -70,7 +76,7 @@ const Row = ({ one, tags, more, menu }) => [
     h('span', { class: 'ref' }, one.handle),
     tags.map((tag) => h('span', { class: 'tag', key: tag }, tag)),
   ),
-  h('span', { class: 'r' }, [...more, `since ${dayText(one.since)}`].join(' · ')),
+  h('span', { class: 'r' }, [...more, tr('since {day}', { day: dayText(one.since) })].join(' · ')),
   menu,
 ];
 
@@ -90,11 +96,11 @@ export function People({ desk, project: { people, integrations }, me, mayChange,
 
   /** What can be done to anybody but oneself. @param {Person | Integration} one @returns {import('./menu.js').Entry[]} */
   const others = (one) => [
-    { label: 'New token…', run: () => setOpen({ act: 'token', one }) },
-    { label: 'Remove…', run: () => setOpen({ act: 'remove', one }) },
+    { label: tr('New token…'), run: () => setOpen({ act: 'token', one }) },
+    { label: tr('Remove…'), run: () => setOpen({ act: 'remove', one }) },
   ];
   /** @param {Person | Integration} one @param {readonly import('./menu.js').Entry[]} entries */
-  const menu = (one, entries) => h(MoreMenu, { label: `What to do with ${one.handle}`, entries: mayChange ? entries : [] });
+  const menu = (one, entries) => h(MoreMenu, { label: tr('What to do with {handle}', { handle: one.handle }), entries: mayChange ? entries : [] });
 
   /** @param {Open} open */
   const dialog = (open) => {
@@ -121,7 +127,7 @@ export function People({ desk, project: { people, integrations }, me, mayChange,
       case 'add':
         return h(AddIntegration, { desk, onIssued: (handle, token) => setOpen({ act: 'issued', handle, whose: 'integration', token }), close });
       default:
-        return h(ShownOnce, { title: `The token of ${open.handle}`, secret: open.token, copy, close, children: TOKEN_GOES[open.whose] });
+        return h(ShownOnce, { title: tr('The token of {handle}', { handle: open.handle }), secret: open.token, copy, close, children: TOKEN_GOES[open.whose] });
     }
   };
 
@@ -138,19 +144,19 @@ export function People({ desk, project: { people, integrations }, me, mayChange,
     }),
     h('ul', { class: 'rowlist present', key: 'people', 'aria-labelledby': PEOPLE.id }, people.map((one) => h('li', { key: one.handle }, h(Row, {
       one,
-      tags: [...(one.role === 'admin' ? ['Admin'] : []), ...(one.handle === me ? ['You'] : [])],
+      tags: [...(one.role === 'admin' ? [tr('Admin')] : []), ...(one.handle === me ? [tr('You')] : [])],
       more: one.login === null ? [] : [one.login],
       menu: menu(one, [
-        { label: one.role === 'admin' ? 'Make a member…' : 'Make an admin…', run: () => setOpen({ act: 'role', one }) },
+        { label: one.role === 'admin' ? tr('Make a member…') : tr('Make an admin…'), run: () => setOpen({ act: 'role', one }) },
         ...(one.handle === me ? [] : others(one)),
       ]),
     })))),
-    mayChange ? h('p', { class: 'hint', key: 'own' }, 'Your own token is renewed elsewhere: ', h('a', { class: 'lnk', href: YOU }, 'You'), ' in the settings says how.') : null,
-    integrations.length === 0 && !mayChange ? null : h('h3', { key: 'title', id: INTEGRATIONS_ID }, 'Integrations'),
+    mayChange ? h('p', { class: 'hint', key: 'own' }, trWith('Your own token is renewed elsewhere: {you} in the settings says how.', { you: h('a', { class: 'lnk', href: YOU }, tr('You')) })) : null,
+    integrations.length === 0 && !mayChange ? null : h('h3', { key: 'title', id: INTEGRATIONS_ID }, tr('Integrations')),
     integrations.length === 0
-      ? (mayChange ? h('p', { class: 'hint', key: 'none' }, 'None. An integration is a program that brings items in from another tracker.') : null)
+      ? (mayChange ? h('p', { class: 'hint', key: 'none' }, tr('None. An integration is a program that brings items in from another tracker.')) : null)
       : h('ul', { class: 'rowlist present', key: 'integrations', 'aria-labelledby': INTEGRATIONS_ID }, integrations.map((one) => h('li', { key: one.handle }, h(Row, { one, tags: [], more: [], menu: menu(one, others(one)) })))),
-    mayChange ? h('button', { type: 'button', class: 'btn', id: ADD_ID, key: 'add', onClick: () => setOpen({ act: 'add' }) }, 'Add an integration…') : null,
+    mayChange ? h('button', { type: 'button', class: 'btn', id: ADD_ID, key: 'add', onClick: () => setOpen({ act: 'add' }) }, tr('Add an integration…')) : null,
     open === null ? null : dialog(open),
   );
 }

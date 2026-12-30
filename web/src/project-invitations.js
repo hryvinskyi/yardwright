@@ -15,6 +15,7 @@ import { h, useState } from './preact.js';
 import { mailText } from './project-words.js';
 import { Part } from './settings-part.js';
 import { ShownOnce } from './shown-once.js';
+import { tr } from './translate.js';
 import { useMaking } from './use-making.js';
 
 /** @typedef {import('./project-desk.js').ProjectDesk} ProjectDesk */
@@ -22,30 +23,30 @@ import { useMaking } from './use-making.js';
 /** @typedef {import('./project-gateway.js').Invited} Invited */
 /** @typedef {import('./project-gateway.js').Role} Role */
 
-const PART = Object.freeze({ id: 'project-invitations', title: 'Invitations', says: 'A link that lets one person join. It works once, for 7 days.' });
+const PART = Object.freeze({ id: 'project-invitations', title: tr('Invitations'), says: tr('A link that lets one person join. It works once, for 7 days.') });
 
 /** Where the focus goes when the row it was on is gone. */
 const INVITE_ID = 'project-invite';
 
 /** What each role lets somebody do who joins with it. @type {readonly { value: Role, title: string, says: readonly string[] }[]} */
 const ROLES = [
-  { value: 'member', title: 'Member', says: ['They take items and work on them.'] },
-  { value: 'admin', title: 'Admin', says: ['Whoever opens the link first manages the project: its people, their tokens, its name and its end.'] },
+  { value: 'member', title: tr('Member'), says: [tr('They take items and work on them.')] },
+  { value: 'admin', title: tr('Admin'), says: [tr('Whoever opens the link first manages the project: its people, their tokens, its name and its end.')] },
 ];
 
 /** What is said when the page itself went wrong. @param {unknown} error */
 const broken = (error) => console.error('yw: the invitations could not be changed', error);
 
 /** Until when somebody can join. @param {Date} until */
-const untilText = (until) => `until ${clockText(until, new Date())}`;
+const untilText = (until) => tr('until {time}', { time: clockText(until, new Date()) });
 
 /** @param {{ desk: ProjectDesk, sendsMail: boolean, onInvited: (invited: Invited) => void, close: () => void }} props */
 function Invite({ desk, sendsMail, onInvited, close }) {
   const making = useMaking(() => {});
   const [role, setRole] = useState(/** @type {Role} */ ('member'));
   return h(AskFirst, {
-    title: 'Invite somebody',
-    send: 'Make the link',
+    title: tr('Invite somebody'),
+    send: tr('Make the link'),
     making,
     submit: ({ currentTarget }) => {
       if (!(currentTarget instanceof HTMLFormElement)) {
@@ -67,15 +68,15 @@ function Invite({ desk, sendsMail, onInvited, close }) {
       children: [
         h(ChoiceRows, {
           key: 'role',
-          legend: 'What they are here',
+          legend: tr('What they are here'),
           name: 'role',
           rows: ROLES.map((row) => ({ ...row, out: false, on: row.value === role, choose: () => setRole(row.value) })),
         }),
         sendsMail ? h(Field, {
           key: 'email',
           id: 'invite-email',
-          label: 'Mail the link to',
-          hint: 'Leave it empty to give them the link yourself.',
+          label: tr('Mail the link to'),
+          hint: tr('Leave it empty to give them the link yourself.'),
           children: h('input', { class: 'input', id: 'invite-email', name: 'email', type: 'email', autocomplete: 'off', 'aria-describedby': 'invite-email-hint' }),
         }) : null,
       ],
@@ -86,18 +87,20 @@ function Invite({ desk, sendsMail, onInvited, close }) {
 /** What goes with the link of an invitation. @param {{ invited: Invited }} props */
 const LinkGoes = ({ invited: { invitation: { role, until, mailedTo }, mail } }) => [
   mail === null || mailedTo === null ? null : h('p', { key: 'mail' }, mailText(mail, mailedTo)),
-  h('p', { key: 'goes' }, `Whoever opens it first can join as ${role === 'admin' ? 'an admin' : 'a member'}, ${untilText(until)}. Then it works no more.`),
+  h('p', { key: 'goes' }, role === 'admin'
+    ? tr('Whoever opens it first can join as an admin, {until}. Then it works no more.', { until: untilText(until) })
+    : tr('Whoever opens it first can join as a member, {until}. Then it works no more.', { until: untilText(until) })),
 ];
 
 /**
  * @param {{ one: Invitation, isBusy: boolean, withdraw: () => void }} props
  */
 const Row = ({ one: { role, by, until, mailedTo }, isBusy, withdraw }) => {
-  const whose = mailedTo ?? 'By link';
+  const whose = mailedTo ?? tr('By link');
   return [
-    h('span', { class: 'present__who' }, h('b', {}, whose), role === 'admin' ? h('span', { class: 'tag' }, 'Admin') : null),
-    h('span', { class: 'r' }, `by ${by} · ${untilText(until)}`),
-    h(SendButton, { type: 'button', class: 'btn btn--small', 'aria-disabled': isBusy ? 'true' : undefined, onClick: withdraw }, 'Withdraw'),
+    h('span', { class: 'present__who' }, h('b', {}, whose), role === 'admin' ? h('span', { class: 'tag' }, tr('Admin')) : null),
+    h('span', { class: 'r' }, tr('by {by} · {until}', { by, until: untilText(until) })),
+    h(SendButton, { type: 'button', class: 'btn btn--small', 'aria-disabled': isBusy ? 'true' : undefined, onClick: withdraw }, tr('Withdraw')),
   ];
 };
 
@@ -129,7 +132,7 @@ export function Invitations({ desk, project: { invitations, sendsMail }, mayChan
       if (answer.kind === 'refused') {
         return answer.why;
       }
-      setSaid(answer.value === null ? 'The invitation is withdrawn.' : `${answer.value} joined with it before it was withdrawn.`);
+      setSaid(answer.value === null ? tr('The invitation is withdrawn.') : tr('{name} joined with it before it was withdrawn.', { name: answer.value }));
       return '';
     }).catch(broken);
   };
@@ -139,7 +142,7 @@ export function Invitations({ desk, project: { invitations, sendsMail }, mayChan
       Part,
       { ...PART, key: 'part' },
       invitations.length === 0
-        ? h('p', { class: 'hint', key: 'none' }, 'Nobody is invited now.')
+        ? h('p', { class: 'hint', key: 'none' }, tr('Nobody is invited now.'))
         : h('ul', { class: 'rowlist present', key: 'open', 'aria-labelledby': PART.id }, invitations.map((one) => h(
           'li',
           { key: one.id },
@@ -156,12 +159,12 @@ export function Invitations({ desk, project: { invitations, sendsMail }, mayChan
           setSaid('');
           setOpen('invite');
         },
-      }, 'Invite…'),
+      }, tr('Invite…')),
     ) : null,
     open === 'invite' ? h(Invite, { key: 'form', desk, sendsMail, onInvited: setOpen, close }) : null,
     open === null || open === 'invite' ? null : h(ShownOnce, {
       key: 'link',
-      title: 'The link of the invitation',
+      title: tr('The link of the invitation'),
       secret: linkWith(open.secret),
       copy,
       close,

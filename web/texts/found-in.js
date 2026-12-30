@@ -16,11 +16,14 @@ const STRING = String.raw`"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|${'`(?:[^`\\\\
 const CALL = new RegExp(String.raw`\btr(Of|With|Count)?\(\s*(?:(${STRING})(?:\s*,\s*(${STRING}))?)?`, 'g');
 
 /** Words in a row that begin with a capital, or a sentence: no name of a class, a key or an address. */
-const PROSE = /^[A-Z][a-z]+(?:$|[ ,.:…’'])|[a-z] [a-z]+[.?!:…]|[a-z]{2} \$\{/;
+const PROSE = /^[A-Z][a-z]+(?:$|[ ,.:…’'])|^[AI] [a-z]|[a-z] [a-z]+[.?!:…]|[a-z]{2} \$\{/;
+
+/** What a sign after a `\` stands for when it is not itself. */
+const ESCAPED = new Map([['n', '\n'], ['t', '\t']]);
 
 /** @param {string} literal @returns {string} */
 const textOf = (literal) => literal.slice(1, -1).replace(/\\(u\{?([0-9a-fA-F]+)\}?|.)/g, (_, sign, code) => (
-  code === undefined ? { n: '\n', t: '\t' }[/** @type {string} */ (sign)] ?? sign : String.fromCodePoint(Number.parseInt(code, 16))
+  code === undefined ? ESCAPED.get(sign) ?? sign : String.fromCodePoint(Number.parseInt(code, 16))
 ));
 
 /** @param {string} source of a module @returns {Found} */
@@ -30,7 +33,7 @@ export function foundIn(source) {
   const found = { texts: [], counted: [], unread: [], outside: [] };
   const rest = code.replaceAll(CALL, (call, how, first, second) => {
     const literal = how === 'Count' || how === 'Of' ? second : first;
-    if (literal === undefined || literal.includes('${')) {
+    if (literal === undefined || (literal.startsWith('`') && literal.includes('${'))) {
       found.unread.push(call);
       return '';
     }

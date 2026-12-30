@@ -14,6 +14,7 @@ import { Colours } from './project-look.js';
 import { LONGEST_SLUG, slugOf } from './project-slug.js';
 import { Part } from './settings-part.js';
 import { ShownOnce } from './shown-once.js';
+import { tr } from './translate.js';
 import { useMaking } from './use-making.js';
 
 /** @typedef {import('./new-project-desk.js').NewProjectDesk} NewProjectDesk */
@@ -31,8 +32,8 @@ import { useMaking } from './use-making.js';
 
 const PART = Object.freeze({
   id: 'project-new',
-  title: 'Another project',
-  says: 'A project of its own on this server, with people, items and settings apart from this one. You are its first admin.',
+  title: tr('Another project'),
+  says: tr('A project of its own on this server, with people, items and settings apart from this one. You are its first admin.'),
 });
 
 /** What is said when the page itself went wrong. @param {unknown} error */
@@ -77,8 +78,8 @@ function Make({ desk, draft, edit, newKey, onMade, close }) {
     },
   });
   return h(AskFirst, {
-    title: 'New project',
-    send: isLost ? 'Send it again' : 'Make the project',
+    title: tr('New project'),
+    send: isLost ? tr('Send it again') : tr('Make the project'),
     making: { busy: making.busy, why: making.busy || !isLost ? making.why : lost },
     submit: () => {
       setRefused(null);
@@ -105,15 +106,15 @@ function Make({ desk, draft, edit, newKey, onMade, close }) {
         h(Field, {
           key: 'name',
           id: 'new-project-name',
-          label: 'Name',
-          hint: `How everybody sees it: one line, ${LONGEST_NAME} characters at most. An admin can change it at any time.`,
+          label: tr('Name'),
+          hint: tr('How everybody sees it: one line, {most} characters at most. An admin can change it at any time.', { most: LONGEST_NAME }),
           children: h('input', { class: 'input', id: 'new-project-name', autocomplete: 'off', value: name, ...typing('name', (typed) => edit({ name: typed })) }),
         }),
         h(Field, {
           key: 'slug',
           id: 'new-project-slug',
-          label: 'Slug',
-          hint: `What commands and addresses call it: small letters, digits and -, ${LONGEST_SLUG} at most. It never changes.`,
+          label: tr('Slug'),
+          hint: tr('What commands and addresses call it: small letters, digits and -, {most} at most. It never changes.', { most: LONGEST_SLUG }),
           children: h('input', {
             class: 'input mono',
             id: 'new-project-slug',
@@ -136,14 +137,14 @@ function Make({ desk, draft, edit, newKey, onMade, close }) {
 function GoThere({ desk, here, made, leaving, close }) {
   const making = useMaking(leaving.toBoard);
   return h(AskFirst, {
-    title: `Open the board of ${made.slug}?`,
-    send: 'Open its board',
+    title: tr('Open the board of {slug}?', { slug: made.slug }),
+    send: tr('Open its board'),
     making,
     submit: () => { making.make(() => desk.signInAs(made.token)).catch(broken); },
     close,
     children: [
-      h('p', { key: 'leaves' }, `This browser signs out of ${here} and in to ${made.slug}: it is in one project at a time. To come back, sign in with your token for ${here}.`),
-      leaving.losesWords() ? h('p', { key: 'words' }, 'What you typed in this tab and did not send is forgotten.') : null,
+      h('p', { key: 'leaves' }, tr('This browser signs out of {here} and in to {slug}: it is in one project at a time. To come back, sign in with your token for {here}.', { here, slug: made.slug })),
+      leaving.losesWords() ? h('p', { key: 'words' }, tr('What you typed in this tab and did not send is forgotten.')) : null,
     ],
   });
 }
@@ -176,9 +177,9 @@ export function NewProject({ desk, here, mayMake, newKey, copy, leaving }) {
       Part,
       { ...PART, key: 'part' },
       h('p', { key: 'made', class: 'project-meanwhile', role: 'status' }, slug !== null && step.at === 'none'
-        ? `${slug} is made. Sign in with your token for it to work there.`
+        ? tr('{slug} is made. Sign in with your token for it to work there.', { slug })
         : null),
-      h('button', { type: 'button', class: 'btn', key: 'new', onClick: () => setStep({ at: 'form' }) }, 'New project…'),
+      h('button', { type: 'button', class: 'btn', key: 'new', onClick: () => setStep({ at: 'form' }) }, tr('New project…')),
     ) : null,
     step.at === 'form' ? h(Make, {
       key: 'form',
@@ -200,11 +201,11 @@ export function NewProject({ desk, here, mayMake, newKey, copy, leaving }) {
     }) : null,
     step.at === 'token' ? h(ShownOnce, {
       key: 'token',
-      title: `Your token for ${step.made.slug}`,
+      title: tr('Your token for {slug}', { slug: step.made.slug }),
       secret: step.made.token,
       copy,
       close: () => setStep({ at: 'leaving', made: step.made }),
-      children: h('p', {}, `You sign in to ${step.made.slug} with it, here and on your machines. It is another one than your token for ${here}.`),
+      children: h('p', {}, tr('You sign in to {slug} with it, here and on your machines. It is another one than your token for {here}.', { slug: step.made.slug, here })),
     }) : null,
     step.at === 'leaving' ? h(GoThere, { key: 'leaving', desk, here, made: step.made, leaving, close }) : null,
   ];

@@ -7,7 +7,7 @@
  * named beside it, and never typed for the person.
  */
 
-import { NOT_SHOWN } from './machine-form-words.js';
+import { NOTHING, NOT_SHOWN } from './machine-form-words.js';
 import { FIELDS, TEXT_FIELDS, ofTexts } from './machine-pool.js';
 
 /** @typedef {import('./machine-pool.js').Field} Field */
@@ -153,6 +153,6 @@ export const fileSays = (form) => {
   const texts = TEXT_FIELDS.filter((field) => (its[field] === null ? typed[field] !== null : textAsked(form, field) !== (isBlank(its[field]) ? null : its[field])));
   return new Map([
     ...(typed.count.trim() === its.count ? [] : [/** @type {const} */ (['count', its.count === '' ? 'no pool' : its.count])]),
-    ...texts.map((field) => /** @type {const} */ ([field, its[field] === null ? NOT_SHOWN : its[field] || 'nothing'])),
+    ...texts.map((field) => /** @type {const} */ ([field, its[field] === null ? NOT_SHOWN : its[field] || NOTHING])),
   ]);
 };

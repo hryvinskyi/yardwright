@@ -12,6 +12,7 @@ import { isNewToOlder, placesOf } from './machine-setup-form.js';
 import { Branches, PullRequests, Steps } from './machine-setup-look.js';
 import { fileSays } from './machine-setup-words.js';
 import { h } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./machine-setup-desk.js').SetupDesk} SetupDesk */
 /** @typedef {import('./machine-setup-desk.js').Card} Card */
@@ -22,12 +23,12 @@ const OBSTACLES = Object.freeze({ ...unheardWhile(LISTEN), ...WITHOUT_FILE });
 /** Which runs are in the way of a change, and what a person does about them. @type {Readonly<Record<import('./machine-setup.js').InTheWay, { words: string, advice: string }>>} */
 const IN_THE_WAY = Object.freeze({
   described: {
-    words: 'These runs began with a text that tells why the change is made, and would not go on without it',
-    advice: 'Wait until each has opened its pull request and works no more, or stop them.',
+    words: tr('These runs began with a text that tells why the change is made, and would not go on without it'),
+    advice: tr('Wait until each has opened its pull request and works no more, or stop them.'),
   },
   led_by_an_older_yw: {
-    words: 'An older yw leads these runs, and they would not go on after the change',
-    advice: 'Wait until they are over, or stop them.',
+    words: tr('An older yw leads these runs, and they would not go on after the change'),
+    advice: tr('Wait until they are over, or stop them.'),
   },
 });
 
@@ -35,7 +36,7 @@ const IN_THE_WAY = Object.freeze({
 const Why = ({ unsaved, isShown }) => {
   if (unsaved.is === 'runs_at_work') {
     const { words, advice } = IN_THE_WAY[unsaved.why];
-    return h(Refusal, { why: `Not saved. ${words}: ${unsaved.runs.join(', ')}. ${advice}` });
+    return h(Refusal, { why: tr('Not saved. {words}: {runs}. {advice}', { words, runs: unsaved.runs.join(', '), advice }) });
   }
   const obstacle = unsaved.is === 'unknown' || unsaved.is === 'unheard' || unsaved.is === 'closed' ? OBSTACLES[unsaved.why] : null;
   return h(NotSaved, { unsaved, isShown, obstacle, command: LISTEN });
@@ -52,7 +53,7 @@ export function MachineSetup({ id, listener, card, desk, hasTools }) {
     return h(NoForm, {
       kind: card.kind,
       obstacle: card.kind === 'reading' ? null : OBSTACLES[card.why],
-      waits: 'Asking the machine how its runs work…',
+      waits: tr('Asking the machine how its runs work…'),
       again: () => desk.again(listener),
       close,
     });
@@ -69,8 +70,8 @@ export function MachineSetup({ id, listener, card, desk, hasTools }) {
   };
   return h(MachineForm, {
     id,
-    label: 'How runs work there',
-    says: 'Kept in .git/yw/run.toml of that checkout. A change holds for the runs that begin next, also for those started in its terminal. The limits and the remotes are changed in that file alone, and the commands in a form of their own.',
+    label: tr('How runs work there'),
+    says: tr('Kept in .git/yw/run.toml of that checkout. A change holds for the runs that begin next, also for those started in its terminal. The limits and the remotes are changed in that file alone, and the commands in a form of their own.'),
     card,
     refused,
     isNewToOlder: isNewToOlder(form),

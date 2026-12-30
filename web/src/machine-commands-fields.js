@@ -8,6 +8,7 @@ import { IN_FILE } from './machine-form-words.js';
 import { AddRow, RowButton, afterRow, useNextFocus } from './machine-rows-view.js';
 import { Notes, TextBox, told } from './machine-setup-fields.js';
 import { h } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./machine-commands.js').Part} Part */
 /** @typedef {import('./machine-commands-form.js').TypedRow} TypedRow */
@@ -36,7 +37,7 @@ const Spot = ({ label, hint, ...spot }) => h(TextBox, { ...spot, named: { 'aria-
 const Row = ({ filling, part, row, at, isLast, act }) => {
   const { key, name, text } = row;
   const place = `${part}.${key}`;
-  const called = [name ?? text, text].find((one) => one.trim() !== '') ?? `row ${at + 1}`;
+  const called = [name ?? text, text].find((one) => one.trim() !== '') ?? tr('row {at}', { at: at + 1 });
   const label = WORDS[part].text;
   /** @param {Act} kind @param {import('./kanban-parts.js').IconName} icon @param {string} words @param {boolean} disabled */
   const button = (kind, icon, words, disabled) => h(RowButton, { filling, place: `${place}.${kind}`, icon, words, disabled, act: () => act(kind) });
@@ -50,8 +51,8 @@ const Row = ({ filling, part, row, at, isLast, act }) => {
         key: 'name',
         filling,
         place: `${place}.name`,
-        label: `Name of row ${at + 1}`,
-        hint: 'Name',
+        label: tr('Name of row {at}', { at: at + 1 }),
+        hint: tr('Name'),
         value: name,
         isLong: false,
         isMono: false,
@@ -61,7 +62,7 @@ const Row = ({ filling, part, row, at, isLast, act }) => {
         key: 'text',
         filling,
         place: `${place}.text`,
-        label: name === null ? `${label} ${at + 1}` : `${label} of row ${at + 1}`,
+        label: name === null ? `${label} ${at + 1}` : tr('{label} of row {at}', { label, at: at + 1 }),
         hint: label,
         value: text,
         isLong: BOUNDS[part].isNamed,
@@ -72,9 +73,9 @@ const Row = ({ filling, part, row, at, isLast, act }) => {
     h(
       'div',
       { class: 'setup__moves' },
-      button('up', 'up', `Move ${called} up`, at === 0),
-      button('down', 'down', `Move ${called} down`, isLast),
-      button('remove', 'cross', `Remove ${called}`, false),
+      button('up', 'up', tr('Move {called} up', { called }), at === 0),
+      button('down', 'down', tr('Move {called} down', { called }), isLast),
+      button('remove', 'cross', tr('Remove {called}', { called }), false),
     ),
   );
 };

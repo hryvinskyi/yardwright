@@ -11,7 +11,7 @@
 </div></li>
 {% endfor %}</ol>
 <template data-message-template><li class="msg"><span class="av" aria-hidden="true"></span><div class="msg__in">
-  <div class="msg__head"><b data-field="author"></b> <span class="faint mono" data-field="session"></span><span class="tag tag--warn" data-importance="{{ tr!("high") }}" hidden>{{ tr!("high") }}</span><span class="tag tag--bad" data-importance="{{ tr!("urgent") }}" hidden>{{ tr!("urgent") }}</span><time data-field="time" data-clock></time></div>
+  <div class="msg__head"><b data-field="author"></b> <span class="faint mono" data-field="session"></span><span class="tag tag--warn" data-importance="high" hidden>{{ tr!("high") }}</span><span class="tag tag--bad" data-importance="urgent" hidden>{{ tr!("urgent") }}</span><time data-field="time" data-clock></time></div>
   <div class="fmt msg__body" data-field="body" data-formatted></div>
   <div class="talk__ack" data-ack hidden>
     <span class="label">{{ tr!("Acknowledgement requested") }}</span>

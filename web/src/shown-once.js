@@ -7,6 +7,7 @@
 
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
 import { Secret } from './secret-text.js';
+import { tr } from './translate.js';
 
 /**
  * @param {{
@@ -63,13 +64,13 @@ export function ShownOnce({ title, secret, copy, close, children }) {
       { class: 'dlg__body' },
       h(Secret, { secret, copy, copying }),
       children,
-      h('p', { class: 'form-stops', role: 'alert' }, isAsked ? 'Do you have it? It is shown here once, and nobody can look it up later.' : null),
+      h('p', { class: 'form-stops', role: 'alert' }, isAsked ? tr('Do you have it? It is shown here once, and nobody can look it up later.') : null),
     ),
     h(
       'div',
       { class: 'dlg__foot' },
-      isAsked ? h('button', { type: 'button', class: 'btn', onClick: () => { setAsked(false); (copying.current ?? box.current)?.focus(); } }, 'Not yet') : null,
-      h('button', { type: 'button', class: 'btn btn--pri', key: 'have', ref: having, onClick: close }, 'I have it'),
+      isAsked ? h('button', { type: 'button', class: 'btn', onClick: () => { setAsked(false); (copying.current ?? box.current)?.focus(); } }, tr('Not yet')) : null,
+      h('button', { type: 'button', class: 'btn btn--pri', key: 'have', ref: having, onClick: close }, tr('I have it')),
     ),
   );
 }
