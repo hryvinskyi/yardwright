@@ -13,8 +13,8 @@ use yw_app::error::Duplicate;
 use yw_app::named::Refusal;
 use yw_app::ports::StoreError;
 use yw_app::{
-    AppError, LabelRefused, RunOrderRefused, RunPictureRefused, SavedTextRefused,
-    TrackerTokenRefused, WordPictureRefused,
+    AppError, LabelRefused, MembershipRefused, RunOrderRefused, RunPictureRefused,
+    SavedTextRefused, TrackerTokenRefused, WordPictureRefused,
 };
 use yw_domain::claim::{ClaimRefused, ForceReleaseRefused, HolderOnly, TakeoverRefused};
 use yw_domain::delivery::DeliveryRefused;
@@ -25,10 +25,12 @@ use yw_domain::grant::{AskRefused, GrantRefused, RevokeRefused};
 use yw_domain::handle::Handle;
 use yw_domain::ids::ItemId;
 use yw_domain::import::BatchRefused;
+use yw_domain::invitation::{Invitation, InvitationRefused};
 use yw_domain::item::{
     AttachedFile, CreateRefused, ExternalRef, FileRefused, ItemError, NoteRefused, ParentRefused,
 };
 use yw_domain::label::{LabellingRefused, MOST_LABELS};
+use yw_domain::member::RoleRefused;
 use yw_domain::message::{AckRefused, RecipientsError};
 use yw_domain::review::{DropRefused, ReviewRefused};
 use yw_domain::run::words::WordPictures;
@@ -43,6 +45,18 @@ use crate::views::tracker::IssueView;
 
 use items::{file_status, item_status};
 use tracker::{tracker_details, tracker_status, tracker_token_status};
+
+const fn membership_status(refused: &MembershipRefused) -> StatusCode {
+    match refused {
+        MembershipRefused::Role(_)
+        | MembershipRefused::OnlyAdmin { .. }
+        | MembershipRefused::Invitation(InvitationRefused::Full) => StatusCode::CONFLICT,
+        MembershipRefused::Invitation(InvitationRefused::MailsLimited) => {
+            StatusCode::TOO_MANY_REQUESTS
+        }
+        MembershipRefused::InvitationGone => StatusCode::NOT_FOUND,
+    }
+}
 
 const fn picture_status(refused: RunPictureRefused) -> StatusCode {
     match refused {
@@ -93,7 +107,7 @@ pub(super) fn status_of(error: &AppError) -> StatusCode {
             reason: SlotRefused::UnknownSlot { .. },
             ..
         }) => StatusCode::NOT_FOUND,
-        AppError::Duplicate(Duplicate::Project(_) | Duplicate::Handle(_))
+        AppError::Duplicate(Duplicate::Project(_) | Duplicate::Handle(_) | Duplicate::Login(_))
         | AppError::ItemClosed { .. }
         | AppError::Claim(Refusal {
             reason:
@@ -193,6 +207,7 @@ pub(super) fn status_of(error: &AppError) -> StatusCode {
         | AppError::SelfRemoval => StatusCode::CONFLICT,
         AppError::CursorExpired { .. } => StatusCode::GONE,
         AppError::Item(refused) => item_status(refused),
+        AppError::Membership(refused) => membership_status(refused),
         AppError::File(refused) => file_status(refused),
         AppError::RunPicture(refused) => picture_status(*refused),
         AppError::WordPicture(refused) => word_picture_status(refused),
@@ -396,6 +411,13 @@ pub(super) fn details_of(error: &AppError) -> Map<String, Value> {
         AppError::WordPicture(refused) => word_picture_details(refused, &mut details),
         AppError::SavedText(SavedTextRefused::Full) => details.put("limit", MOST_TEXTS),
         AppError::Label(refused) => label_details(refused, &mut details),
+        AppError::Duplicate(Duplicate::Login(login)) => details.put("login", login),
+        AppError::Membership(MembershipRefused::Role(RoleRefused::ChangedMeanwhile { now })) => {
+            details.put("now", now);
+        }
+        AppError::Membership(MembershipRefused::Invitation(InvitationRefused::Full)) => {
+            details.put("limit", Invitation::MOST_OPEN);
+        }
         AppError::Area(AreaLookupError::Ambiguous { candidates, .. }) => {
             details.put("candidates", candidates);
         }
@@ -471,7 +493,8 @@ pub(super) fn details_of(error: &AppError) -> Map<String, Value> {
         AppError::Unauthorized
         | AppError::Forbidden
         | AppError::NotFound(_)
-        | AppError::Duplicate(_)
+        | AppError::Duplicate(Duplicate::Project(_) | Duplicate::Handle(_))
+        | AppError::Membership(_)
         | AppError::NotARecipient(_)
         | AppError::NotAuthor
         | AppError::Ack(_)
@@ -598,6 +621,7 @@ mod tests {
     use yw_domain::area::QualifiedArea;
     use yw_domain::ids::{FileId, MemberId, SessionId};
     use yw_domain::item::SendingKey;
+    use yw_domain::member::{ExternalLogin, Role};
     use yw_domain::saved_text::TextName;
 
     use super::super::ApiError;
@@ -784,6 +808,26 @@ mod tests {
             ),
             (AppError::SelfRemoval, StatusCode::CONFLICT, "self_removal"),
             (
+                AppError::Membership(RoleRefused::Fixed.into()),
+                StatusCode::CONFLICT,
+                "role_fixed",
+            ),
+            (
+                AppError::Membership(RoleRefused::LastAdmin.into()),
+                StatusCode::CONFLICT,
+                "last_admin",
+            ),
+            (
+                AppError::Membership(InvitationRefused::MailsLimited.into()),
+                StatusCode::TOO_MANY_REQUESTS,
+                "invitations_limited",
+            ),
+            (
+                AppError::Membership(MembershipRefused::InvitationGone),
+                StatusCode::NOT_FOUND,
+                "invitation_gone",
+            ),
+            (
                 AppError::NothingToConfirm,
                 StatusCode::NOT_FOUND,
                 "nothing_to_confirm",
@@ -875,6 +919,36 @@ mod tests {
         let key = ApiError::from(AppError::RunOrder(RunOrderRefused::Key));
         assert_eq!(key.status(), StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(key.details()["field"], "run");
+    }
+
+    #[test]
+    fn whoever_changes_the_people_of_a_project_is_told_what_stands_in_the_way() {
+        let changed = RoleRefused::ChangedMeanwhile { now: Role::Admin };
+        let login = ExternalLogin::parse("octo-carol").unwrap();
+        for (refused, code, details) in [
+            (
+                AppError::Membership(changed.into()),
+                "role_changed_meanwhile",
+                json!({"now": "admin"}),
+            ),
+            (
+                AppError::Membership(InvitationRefused::Full.into()),
+                "invitations_full",
+                json!({"limit": 50}),
+            ),
+            (
+                AppError::Duplicate(Duplicate::Login(login)),
+                "login_taken",
+                json!({"login": "octo-carol"}),
+            ),
+        ] {
+            let answer = ApiError::from(refused);
+            assert_eq!(
+                (answer.status(), answer.code()),
+                (StatusCode::CONFLICT, code)
+            );
+            assert_eq!(Value::Object(answer.details().clone()), details);
+        }
     }
 
     #[test]

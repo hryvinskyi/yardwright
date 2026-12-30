@@ -8,7 +8,7 @@ use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::ports::{Clock, Store, TokenGenerator, TokenHasher};
-use crate::records::UiSessionRecord;
+use crate::records::{InProject, UiSessionRecord};
 use crate::token::SecretToken;
 use crate::use_cases::authenticate::authenticate_in;
 use crate::work::Work;
@@ -29,7 +29,8 @@ pub struct OpenedUiSession {
 
 /// Opens a browser session for the person a token authenticates. The session is bound to that
 /// token, so revoking the token ends it. A browser that signs in again with the token of its live
-/// session keeps that session, since the pages it has open rely on it. Expired sessions of every
+/// session keeps that session, since the pages it has open rely on it; one that signs in with another
+/// token gives up the session it had, which nobody could end any more. Expired sessions of every
 /// project are swept on each sign-in.
 pub struct OpenUiSession {
     store: Arc<dyn Store>,
@@ -67,21 +68,19 @@ impl OpenUiSession {
         let mut work = Work::adopt(tx, actor.project);
         work.delete_expired_ui_sessions(now).await?;
         let expires_at = now + UI_SESSION_LIFETIME;
-        let secret = if let Some(kept) = self.of_token(&mut work, &actor, held).await? {
-            let hash = self.hasher.hash(&kept);
-            work.extend_ui_session(actor.project, &hash, expires_at)
-                .await?;
-            kept
-        } else {
-            let opened = self.tokens.generate();
-            let record = UiSessionRecord {
-                hash: self.hasher.hash(&opened),
-                member: actor.member,
-                token: actor.token.clone(),
-                expires_at,
-            };
-            work.insert_ui_session(actor.project, &record).await?;
-            opened
+        let secret = match self.held(&mut work, held).await? {
+            Some((kept, found)) if found.record.token == actor.token => {
+                work.extend_ui_session(actor.project, &found.record.hash, expires_at)
+                    .await?;
+                kept
+            }
+            replaced => {
+                if let Some((_, found)) = replaced {
+                    work.delete_ui_session(found.project, &found.record.hash)
+                        .await?;
+                }
+                self.opened(&mut work, &actor, expires_at).await?
+            }
         };
         work.commit_despite_move().await?;
         Ok(OpenedUiSession {
@@ -91,20 +90,35 @@ impl OpenUiSession {
         })
     }
 
-    /// The session the browser has, when the token that signs in now opened it.
-    async fn of_token(
+    /// The secret of a new session for whoever signs in.
+    async fn opened(
         &self,
         work: &mut Work,
         actor: &Actor,
+        expires_at: OffsetDateTime,
+    ) -> Result<SecretToken, AppError> {
+        let secret = self.tokens.generate();
+        let record = UiSessionRecord {
+            hash: self.hasher.hash(&secret),
+            member: actor.member,
+            token: actor.token.clone(),
+            expires_at,
+        };
+        work.insert_ui_session(actor.project, &record).await?;
+        Ok(secret)
+    }
+
+    /// The live session of the id the browser sent, whichever token opened it.
+    async fn held(
+        &self,
+        work: &mut Work,
         held: Option<&str>,
-    ) -> Result<Option<SecretToken>, AppError> {
+    ) -> Result<Option<(SecretToken, InProject<UiSessionRecord>)>, AppError> {
         let Some(secret) = held.and_then(|text| SecretToken::parse(text).ok()) else {
             return Ok(None);
         };
         let found = work.ui_session(&self.hasher.hash(&secret)).await?;
-        Ok(found
-            .is_some_and(|found| found.record.token == actor.token)
-            .then_some(secret))
+        Ok(found.map(|found| (secret, found)))
     }
 }
 
@@ -207,6 +221,13 @@ mod tests {
         assert_eq!(end, START + Duration::hours(1) + UI_SESSION_LIFETIME);
         let another = open.execute(tokens[1].expose(), browsers).await.unwrap();
         assert_ne!(another.secret.expose(), first.secret.expose());
+        let mut tx = env.deps.store.read().await.unwrap();
+        assert_eq!(
+            tx.ui_session(&hash).await.unwrap(),
+            None,
+            "the browser no longer has the session it replaced"
+        );
+        drop(tx);
         let unknown = format!("yw_{}", "u".repeat(43));
         for ended in ["garbage", unknown.as_str()] {
             let opened = open.execute(tokens[0].expose(), Some(ended)).await.unwrap();

@@ -23,6 +23,7 @@ use crate::ports::{
     UsableToken, VerifyError,
 };
 use crate::tracker_token::{TrackerToken, missing_scopes};
+use crate::use_cases::common::is_login_taken;
 use crate::use_cases::writing::{Posted, SystemPost, system_body};
 use crate::work::Work;
 
@@ -188,14 +189,7 @@ impl SetTrackerToken {
         let login = verified.login;
         let mut work = Work::begin_for(&*self.store, actor).await?;
         let members = work.members(actor.project).await?;
-        let known_by_another = members.iter().any(|member| {
-            member.id != actor.member
-                && member.is_present()
-                && member
-                    .external_login
-                    .as_ref()
-                    .is_some_and(|known| known.is_same_as(&login))
-        });
+        let known_by_another = is_login_taken(&members, &login, Some(actor.member));
         let stored_by_another = work
             .tracker_token_holder(actor.project, &login)
             .await?

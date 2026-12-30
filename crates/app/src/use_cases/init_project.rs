@@ -50,11 +50,7 @@ impl InitProject {
             store: deps.store.clone(),
             clock: deps.clock.clone(),
             ids: deps.ids.clone(),
-            enrolment: Enrolment {
-                ids: deps.ids.clone(),
-                tokens: deps.tokens.clone(),
-                hasher: deps.hasher.clone(),
-            },
+            enrolment: Enrolment::new(deps),
         }
     }
 
@@ -76,7 +72,10 @@ impl InitProject {
             .enrolment
             .add_member(&mut work, input.admin, Role::Admin, now)
             .await?;
-        let token = self.enrolment.issue_token(&mut work, admin.id, now).await?;
+        let token = self
+            .enrolment
+            .issue_token(&mut work, admin.id, None, now)
+            .await?;
         work.commit_quietly().await?;
         Ok(InitializedProject {
             project,

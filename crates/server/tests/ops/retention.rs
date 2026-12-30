@@ -64,6 +64,7 @@ impl Served {
             ref_schemes: Arc::new(RefSchemeRegistry::standard()),
             channels: notify.channels,
             link_inbox: notify.link_inbox,
+            mailer: None,
             public_url: notify.public_url,
             tracker_tokens: TrackerTokens::Off(TrackerOff::NoKey),
             tracker: None,

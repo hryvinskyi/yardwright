@@ -303,7 +303,7 @@ pub struct TokenRecord {
     /// When it was revoked, if it was.
     pub revoked_at: Option<OffsetDateTime>,
     /// The hash of the key it was asked for with, when the request had one: the same request sent
-    /// again is known by it. Unique among all tokens.
+    /// again is known by it.
     pub again_key: Option<TokenHash>,
 }
 

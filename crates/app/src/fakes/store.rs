@@ -29,7 +29,7 @@ use yw_domain::item::{
     Link, ModuleName, QaOutcome, Rank, Severity, Stage, Summary, WorkType,
 };
 use yw_domain::label::LabelName;
-use yw_domain::member::ExternalLogin;
+use yw_domain::member::{ExternalLogin, PersonRole};
 use yw_domain::message::{Ack, Importance, Recipients, SessionLabel, speaks_for};
 use yw_domain::notify::{ChannelKind, NotifySubject};
 use yw_domain::paths::{RelPath, RepoPath};
@@ -941,6 +941,18 @@ impl MemberRows for MemoryTx {
         Ok(())
     }
 
+    async fn set_member_role(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+        role: PersonRole,
+    ) -> StoreResult<()> {
+        if let Some(record) = self.work.members.get_mut(&(project, member)) {
+            record.role = role.into();
+        }
+        Ok(())
+    }
+
     async fn remove_member(
         &mut self,
         project: ProjectId,
@@ -999,10 +1011,11 @@ impl MemberRows for MemoryTx {
 impl TokenRows for MemoryTx {
     async fn insert_token(&mut self, project: ProjectId, token: &TokenRecord) -> StoreResult<()> {
         let taken = self.work.tokens.contains_key(&token.hash)
-            || self.work.tokens.values().any(|t| {
-                (t.project == project && t.record.prefix == token.prefix)
-                    || (token.again_key.is_some() && t.record.again_key == token.again_key)
-            });
+            || self
+                .work
+                .tokens
+                .values()
+                .any(|t| t.project == project && t.record.prefix == token.prefix);
         if taken {
             return Err(StoreError::Duplicate);
         }
@@ -1021,16 +1034,6 @@ impl TokenRows for MemoryTx {
         hash: &TokenHash,
     ) -> StoreResult<Option<InProject<TokenRecord>>> {
         Ok(self.work.tokens.get(hash).cloned())
-    }
-
-    async fn token_by_again_key(
-        &mut self,
-        key: &TokenHash,
-    ) -> StoreResult<Option<InProject<TokenRecord>>> {
-        let mut tokens = self.work.tokens.values();
-        Ok(tokens
-            .find(|token| token.record.again_key.as_ref() == Some(key))
-            .cloned())
     }
 
     async fn token_by_prefix(

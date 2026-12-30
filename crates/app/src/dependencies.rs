@@ -6,9 +6,9 @@ use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ref_scheme::RefSchemeRegistry;
 
 use crate::ports::{
-    BoardCatalog, ChannelRegistry, Clock, EventNotifier, IdGen, ItemSimilarity, LinkInbox, Pacer,
-    ReviewReader, Store, TokenGenerator, TokenHasher, Tracker, TrackerCredentials, TrackerForge,
-    TrackerIngest, TrackerTokens,
+    BoardCatalog, ChannelRegistry, Clock, EventNotifier, IdGen, ItemSimilarity, LinkInbox, Mailer,
+    Pacer, ReviewReader, Store, TokenGenerator, TokenHasher, Tracker, TrackerCredentials,
+    TrackerForge, TrackerIngest, TrackerTokens,
 };
 use crate::public_url::PublicUrl;
 use crate::use_cases::StoredCredentials;
@@ -40,8 +40,10 @@ pub struct Dependencies {
     /// The inbox the server's bot reads the messages that link a chat from; `None` when no bot
     /// links chats.
     pub link_inbox: Option<Arc<dyn LinkInbox>>,
-    /// The address members open yw at, which every notice links below; `None` when no channel
-    /// is configured.
+    /// Sends invitations by mail; `None` when the server sends no mail.
+    pub mailer: Option<Arc<dyn Mailer>>,
+    /// The address members open yw at, which every notice and every mail links below; `None` when no
+    /// channel is configured.
     pub public_url: Option<PublicUrl>,
     /// Whether members' tokens for the outside tracker are kept, and the cipher and tracker they
     /// are kept with.

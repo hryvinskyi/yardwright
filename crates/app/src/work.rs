@@ -10,6 +10,7 @@ use yw_domain::event::EventKind;
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::{EventId, ItemId, MemberId, ProjectId};
 use yw_domain::item::{Fact, Item, returns_work, stage_after};
+use yw_domain::member::Role;
 use yw_domain::review::PrRef;
 use yw_domain::settings::ProjectSettings;
 
@@ -18,6 +19,7 @@ use crate::authority::AdminAuthority;
 use crate::error::{AppError, Missing};
 use crate::outbox;
 use crate::ports::{EventNotifier, Store, StoreError, Tx};
+use crate::records::MemberRecord;
 
 /// A transaction scoped to one project that remembers the events it appended and the person, if
 /// any, whose change they record.
@@ -33,46 +35,68 @@ impl Work {
     /// Opens a transaction for a member's request, in their project. A member removed since their
     /// request was signed in is refused as signed out: whatever they ask is decided in the same
     /// order as their removal, before it or not at all, so nothing is ever done in a removed
-    /// member's name.
+    /// member's name. The same holds for an admin who is none any more: what they asked as an admin
+    /// is refused, and their next request is a member's.
     ///
     /// # Errors
     /// [`AppError::Unauthorized`] when the member is no longer in the project;
-    /// [`AppError::Store`] when the store fails.
+    /// [`AppError::Forbidden`] when they are no admin any more; [`AppError::Store`] when the store
+    /// fails.
     pub(crate) async fn begin_for(store: &dyn Store, actor: &Actor) -> Result<Self, AppError> {
-        let mut work = Self::begin_present(store, actor.project, Some(actor.member)).await?;
+        let work = Self::over(store.begin().await?, actor.project, Some(actor.member));
+        let mut work = work.present(actor.member, actor.role).await?;
         if !actor.role.is_person() {
             work.author = None;
         }
         Ok(work)
     }
 
-    /// Opens a transaction that only reads, for a member's request in their project, refusing a
-    /// member removed since they signed in as [`Work::begin_for`] does. It takes no write lock and
-    /// is never committed: dropping it ends it.
+    /// Opens a transaction that only reads, for a member's request in their project, refusing whom
+    /// [`Work::begin_for`] refuses. It takes no write lock and is never committed: dropping it ends
+    /// it.
     ///
     /// # Errors
     /// [`AppError::Unauthorized`] when the member is no longer in the project;
-    /// [`AppError::Store`] when the store fails.
+    /// [`AppError::Forbidden`] when they are no admin any more; [`AppError::Store`] when the store
+    /// fails.
     pub(crate) async fn begin_reading_for(
         store: &dyn Store,
         actor: &Actor,
     ) -> Result<Self, AppError> {
         let work = Self::over(store.read().await?, actor.project, None);
-        work.present(actor.member).await
+        work.present(actor.member, actor.role).await
     }
 
-    /// Opens a transaction for whoever administers a project: an admin, who must still be in it
-    /// as [`Work::begin_for`] requires, or the operator of the service.
+    /// Opens a transaction for whoever administers a project: an admin, who must still be one as
+    /// [`Work::begin_for`] requires, or the operator of the service.
     ///
     /// # Errors
-    /// [`AppError::Forbidden`] unless `by` may administer a project; [`AppError::Unauthorized`]
-    /// when the admin is no longer in it; [`AppError::Store`] when the store fails.
+    /// [`AppError::Forbidden`] unless `by` may administer a project, or when they may no more;
+    /// [`AppError::Unauthorized`] when the admin is no longer in it; [`AppError::Store`] when the
+    /// store fails.
     pub(crate) async fn begin_administering(
         store: &dyn Store,
         by: &impl AdminAuthority,
     ) -> Result<Self, AppError> {
         let project = by.administered_project()?;
-        Self::begin_present(store, project, by.acting_member()).await
+        let work = Self::over(store.begin().await?, project, by.acting_member());
+        work.administered(by).await
+    }
+
+    /// Opens a transaction that only reads, for whoever administers a project, refusing whom
+    /// [`Work::begin_administering`] refuses. It is never committed.
+    ///
+    /// # Errors
+    /// [`AppError::Forbidden`] unless `by` may administer a project, or when they may no more;
+    /// [`AppError::Unauthorized`] when the admin is no longer in it; [`AppError::Store`] when the
+    /// store fails.
+    pub(crate) async fn begin_reading_administered(
+        store: &dyn Store,
+        by: &impl AdminAuthority,
+    ) -> Result<Self, AppError> {
+        let project = by.administered_project()?;
+        let work = Self::over(store.read().await?, project, None);
+        work.administered(by).await
     }
 
     /// Opens a transaction the service starts for nobody: creating a project, a sweep, the
@@ -84,7 +108,7 @@ impl Work {
         store: &dyn Store,
         project: ProjectId,
     ) -> Result<Self, AppError> {
-        Self::begin_present(store, project, None).await
+        Ok(Self::over(store.begin().await?, project, None))
     }
 
     /// Opens a transaction the service starts to finish a write `author` asked for earlier, or
@@ -102,30 +126,26 @@ impl Work {
         Ok(Self::over(store.begin().await?, project, author))
     }
 
-    async fn begin_present(
-        store: &dyn Store,
-        project: ProjectId,
-        member: Option<MemberId>,
-    ) -> Result<Self, AppError> {
-        let work = Self::over(store.begin().await?, project, member);
-        match member {
-            Some(member) => work.present(member).await,
-            None => Ok(work),
+    /// The transaction, once the admin `by` acts as is found still to be one. The operator is no
+    /// member, so there is nobody to look for.
+    async fn administered(self, by: &impl AdminAuthority) -> Result<Self, AppError> {
+        match by.acting_member() {
+            Some(admin) => self.present(admin, Role::Admin).await,
+            None => Ok(self),
         }
     }
 
-    /// The transaction, once `member` is found still in its project.
-    async fn present(mut self, member: MemberId) -> Result<Self, AppError> {
-        let present = self
-            .tx
-            .member(self.project, member)
-            .await?
-            .is_some_and(|record| record.is_present());
-        if present {
-            Ok(self)
-        } else {
-            Err(AppError::Unauthorized)
+    /// The transaction, once `member` is found still in its project, and still an admin when they
+    /// came as one.
+    async fn present(mut self, member: MemberId, came_as: Role) -> Result<Self, AppError> {
+        let member = self.tx.member(self.project, member).await?;
+        let member = member
+            .filter(MemberRecord::is_present)
+            .ok_or(AppError::Unauthorized)?;
+        if came_as.is_admin() && !member.role.is_admin() {
+            return Err(AppError::Forbidden);
         }
+        Ok(self)
     }
 
     /// Scopes a transaction opened before its project was known (while authenticating) to that
@@ -263,7 +283,7 @@ impl Work {
         }
     }
 
-    /// Commits a transaction that changes nothing the event log records (members, tokens, sessions,
+    /// Commits a transaction that changes nothing the event log records (tokens, sessions,
     /// read marks, heartbeats), so there is nobody to wake.
     ///
     /// # Errors

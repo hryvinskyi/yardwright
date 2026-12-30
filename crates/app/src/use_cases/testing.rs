@@ -19,16 +19,18 @@ use yw_domain::settings::SettingsDocument;
 use yw_domain::wide::WideReason;
 
 use crate::actor::Actor;
+use crate::authority::Operator;
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::fakes::Fakes;
 use crate::ports::Store;
 use crate::public_url::PublicUrl;
 use crate::records::{ChannelRecord, ChannelState, Moved};
+use crate::token::SecretToken;
 use crate::use_cases::{
     ApplySettings, Authenticate, ClaimItem, ClaimItemInput, CreateItem, CreateItemInput,
-    CreateMember, CreateMemberInput, InitProject, InitProjectInput, NewMember, RegisterSession,
-    RegisterSessionInput, WideInput,
+    CreateMember, CreateMemberInput, CreatedMember, InitProject, InitProjectInput, JoinInput,
+    JoinProject, NewMember, RegisterSession, RegisterSessionInput, WideInput,
 };
 use yw_domain::member::DisplayName;
 use yw_domain::project::ProjectSlug;
@@ -71,6 +73,11 @@ pub(crate) fn new_member(handle: &str) -> NewMember {
 
 pub(crate) fn document(json: &str) -> SettingsDocument {
     serde_json::from_str(json).unwrap()
+}
+
+/// The key of the page this digit names.
+pub(crate) fn page_key(page: char) -> SecretToken {
+    SecretToken::parse(&format!("yw_{}", page.to_string().repeat(43))).unwrap()
 }
 
 /// A member with one session.
@@ -164,6 +171,39 @@ impl Env {
             },
             importer,
         }
+    }
+
+    /// Adds a member of this handle and role, and answers them signed in.
+    pub(crate) async fn signed_in(&self, handle: &str, role: Role) -> Actor {
+        let input = CreateMemberInput {
+            member: new_member(handle),
+            role,
+        };
+        let created = CreateMember::new(&self.deps)
+            .execute(&self.alice.actor, input)
+            .await
+            .unwrap();
+        let authenticate = Authenticate::new(&self.deps);
+        authenticate.execute(created.token.expose()).await.unwrap()
+    }
+
+    /// Sends the join of `handle` with an invitation's secret from the page this digit names.
+    pub(crate) async fn joins(
+        &self,
+        secret: &str,
+        handle: &str,
+        page: char,
+    ) -> Result<CreatedMember, AppError> {
+        let input = JoinInput {
+            member: new_member(handle),
+            key: page_key(page),
+        };
+        JoinProject::new(&self.deps).join(secret, input).await
+    }
+
+    /// The operator of the service, acting on the project.
+    pub(crate) fn operator(&self) -> Operator {
+        Operator::of(self.project)
     }
 
     /// Creates an item with this reference and title, as alice.

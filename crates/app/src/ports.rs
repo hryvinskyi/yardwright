@@ -15,6 +15,7 @@ mod ingest_rows;
 mod invitations;
 mod items;
 mod labels;
+mod mailer;
 mod members;
 mod news;
 mod notes;
@@ -66,6 +67,7 @@ pub use ingest_rows::{DeploymentProgress, MergedPull, SeenDeployment, TrackerIng
 pub use invitations::InvitationRows;
 pub use items::{ItemAggregateRows, ItemFacts, ItemRows};
 pub use labels::LabelRows;
+pub use mailer::{Letter, Mailer};
 pub use members::{MemberRows, TokenRows, UiSessionRows};
 pub use news::NewsRows;
 pub use notes::NoteRows;

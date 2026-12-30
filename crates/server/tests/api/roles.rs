@@ -314,17 +314,20 @@ async fn an_integration_sees_no_conversation_in_the_feed() {
         .thread(&alice, json!("project"), "Everyone", "Hello all")
         .await;
     let item = world.item(&alice, None, "After the threads").await;
+    let since_all_joined = |body: &Value| -> Vec<Value> {
+        let events = body["events"].as_array().unwrap().iter();
+        let joined = |event: &&Value| event["kind"] == "member_joined";
+        events.skip_while(joined).cloned().collect()
+    };
     let kinds = |body: &Value| -> Vec<String> {
-        body["events"]
-            .as_array()
-            .unwrap()
-            .iter()
+        let events = since_all_joined(body).into_iter();
+        events
             .map(|e| e["kind"].as_str().unwrap().to_owned())
             .collect()
     };
     let boards = world.get(&board, "/v1/events").await;
     assert_eq!(kinds(&boards.body), ["item_created"]);
-    assert_eq!(boards.body["events"][0]["payload"]["item"], item);
+    assert_eq!(since_all_joined(&boards.body)[0]["payload"]["item"], item);
     let carols = world.get(&carol, "/v1/events").await;
     assert_eq!(
         kinds(&carols.body),

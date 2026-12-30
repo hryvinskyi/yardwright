@@ -325,14 +325,9 @@ mod tests {
                 .collect()
         };
         assert_eq!(events(&first), all[..2]);
-        assert!(first.events.iter().all(|named| {
-            named
-                .members
-                .values()
-                .map(|h| h.as_str())
-                .collect::<Vec<_>>()
-                == ["alice"]
-        }));
+        let named = first.events.iter().flat_map(|event| event.members.values());
+        let named: Vec<&str> = named.map(Handle::as_str).collect();
+        assert_eq!(named, ["alice", "bob"], "who set the rules, and who joined");
         let rest = list
             .execute(&env.importer, EventCursor::After(first.next.unwrap()), 100)
             .await

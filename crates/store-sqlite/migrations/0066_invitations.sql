@@ -12,7 +12,6 @@ ALTER TABLE projects ADD COLUMN erasing_since INTEGER
 -- The hash of the key a token was asked for with, so that the same request sent again finds what it
 -- made. NULL for a token no such request made.
 ALTER TABLE tokens ADD COLUMN again_key TEXT;
-CREATE UNIQUE INDEX tokens_by_again_key ON tokens (again_key) WHERE again_key IS NOT NULL;
 
 -- An invitation into a project, its secret kept as a hash. made_by is NULL when the operator made it.
 -- mailed_at stays when the address goes: how many were sent is counted by it. ended_at is when somebody

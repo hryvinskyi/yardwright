@@ -693,7 +693,6 @@ mod archive {
             &file,
             "DROP TABLE invitations; \
              DROP INDEX ui_sessions_by_member; \
-             DROP INDEX tokens_by_again_key; \
              ALTER TABLE tokens DROP COLUMN again_key; \
              ALTER TABLE projects DROP COLUMN erasing_since; \
              ALTER TABLE projects DROP COLUMN ends_by; \

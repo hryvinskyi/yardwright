@@ -5,7 +5,7 @@ use time::OffsetDateTime;
 
 use yw_domain::handle::Handle;
 use yw_domain::ids::{MemberId, ProjectId};
-use yw_domain::member::ExternalLogin;
+use yw_domain::member::{ExternalLogin, PersonRole};
 
 use super::store::StoreResult;
 use crate::records::{InProject, MemberRecord, TokenRecord, UiSessionRecord};
@@ -37,6 +37,13 @@ pub trait MemberRows: Send {
         project: ProjectId,
         member: MemberId,
         login: &ExternalLogin,
+    ) -> StoreResult<()>;
+    /// Gives the member another role.
+    async fn set_member_role(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+        role: PersonRole,
     ) -> StoreResult<()>;
     /// Marks the member removed at `at`; a member removed before keeps their first time.
     async fn remove_member(
@@ -74,11 +81,6 @@ pub trait TokenRows: Send {
     async fn token_by_hash(
         &mut self,
         hash: &TokenHash,
-    ) -> StoreResult<Option<InProject<TokenRecord>>>;
-    /// The token that was asked for with the key of this hash, in whichever project it is.
-    async fn token_by_again_key(
-        &mut self,
-        key: &TokenHash,
     ) -> StoreResult<Option<InProject<TokenRecord>>>;
     /// The token of this prefix.
     async fn token_by_prefix(

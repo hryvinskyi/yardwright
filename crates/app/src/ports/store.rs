@@ -8,8 +8,7 @@
 //!
 //! Every method takes the project first, so tenancy is in the signature. The only exceptions find a
 //! record by a key unique across projects and return the project with it ([`TokenRows::token_by_hash`],
-//! [`TokenRows::token_by_again_key`], [`InvitationRows::invitation_by_secret`],
-//! [`UiSessionRows::ui_session`]), create, look up or list projects themselves ([`ProjectRows`]),
+//! [`InvitationRows::invitation_by_secret`], [`UiSessionRows::ui_session`]), create, look up or list projects themselves ([`ProjectRows`]),
 //! sweep expired browser sessions of every project ([`UiSessionRows::delete_expired_ui_sessions`]),
 //! or find the projects whose slots are in use ([`SlotRows::busy_slot_projects`]), the worktree
 //! pools with a hold ([`WorktreeRows::busy_worktree_pools`]), the projects whose claims wait for

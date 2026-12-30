@@ -70,20 +70,6 @@ impl TokenRows for SqliteTx {
         row.as_ref().map(in_project).transpose()
     }
 
-    async fn token_by_again_key(
-        &mut self,
-        key: &TokenHash,
-    ) -> StoreResult<Option<InProject<TokenRecord>>> {
-        let statement = sqlx::query(concat!(
-            "SELECT project_id, ",
-            token_cols!(),
-            " FROM tokens WHERE again_key = ?1"
-        ))
-        .bind(key.as_str().to_owned());
-        let row = self.optional(statement).await?;
-        row.as_ref().map(in_project).transpose()
-    }
-
     async fn token_by_prefix(
         &mut self,
         project: ProjectId,

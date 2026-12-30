@@ -7,6 +7,7 @@ use yw_domain::event::{self, EventKind, MemberRemoved};
 use yw_domain::handle::Handle;
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::item::ItemStatus;
+use yw_domain::member::leaves_no_admin;
 use yw_domain::message::{Author, Importance, Recipients};
 use yw_domain::ref_scheme::RefSchemeRegistry;
 use yw_domain::slot::{RemovedFromSlots, SlotName, decide_member_removed};
@@ -15,13 +16,13 @@ use yw_domain::worktree::decide_member_removed as worktrees_member_removed;
 
 use crate::authority::AdminAuthority;
 use crate::dependencies::Dependencies;
-use crate::error::AppError;
+use crate::error::{AppError, MembershipRefused};
 use crate::named::{ItemName, Names};
 use crate::outbox;
 use crate::ports::{Clock, EventNotifier, IdGen, Store};
 use crate::records::{MemberRecord, NotificationState};
 use crate::use_cases::claim_ending::{Ending, end_claim};
-use crate::use_cases::common::{existing_item, present_member_by_handle};
+use crate::use_cases::common::{existing_item, other_admins, present_member_by_handle};
 use crate::use_cases::handover::Handovers;
 use crate::use_cases::slots::Scene;
 use crate::use_cases::worktrees::PoolScene;
@@ -43,6 +44,8 @@ pub struct RemovedMember {
     pub tokens_revoked: u64,
     /// How many of their browser sessions ended.
     pub ui_sessions_ended: u64,
+    /// How many of their invitations were withdrawn.
+    pub invitations_withdrawn: u64,
 }
 
 /// Removes a member from a project, for an admin of it — never the admin themself — or for the
@@ -53,7 +56,7 @@ pub struct RemovedMember {
 /// what they changed and each story of a change that only the member could read, with its pictures, are
 /// deleted, with the notes they wrote about their runs, what they asked of their machines and the
 /// listeners on those; what they follow and what they read of its news is forgotten, and the texts they
-/// saved for themself are deleted; their
+/// saved for themself are deleted; the invitations they made that are open are withdrawn; their
 /// outside channels go and every notification still to be sent to them is withdrawn, so nothing more
 /// reaches them there; each of their claims is released, its item open again (`force_released`);
 /// their holds on slots end and their places in queues and the offers to them go, the freed slots
@@ -89,7 +92,8 @@ impl RemoveMember {
     /// # Errors
     /// [`AppError::Forbidden`] unless `by` may administer the project; [`AppError::NotFound`] when
     /// the project has no such member, or removed them before; [`AppError::SelfRemoval`] when an
-    /// admin names themself; [`AppError::Store`] when the store fails.
+    /// admin names themself; [`AppError::Membership`] when the operator names the only admin;
+    /// [`AppError::Store`] when the store fails.
     pub async fn execute(
         &self,
         by: &impl AdminAuthority,
@@ -102,6 +106,10 @@ impl RemoveMember {
         let member = present_member_by_handle(&mut work, handle).await?;
         if admin == Some(member.id) {
             return Err(AppError::SelfRemoval);
+        }
+        if leaves_no_admin(member.role, other_admins(&mut work, member.id).await?) {
+            let member = member.handle;
+            return Err(MembershipRefused::OnlyAdmin { member }.into());
         }
         work.remove_member(project, member.id, now).await?;
         let mut tokens_revoked = 0;
@@ -119,6 +127,9 @@ impl RemoveMember {
         work.delete_tracker_token(project, member.id).await?;
         work.forget_news_of(project, member.id).await?;
         work.delete_saved_texts_of(project, member.id).await?;
+        let invitations_withdrawn = work
+            .withdraw_invitations_of(project, member.id, now)
+            .await?;
         outbox::block_unfinished(&mut *work, project, member.id, now, MEMBER_REMOVED).await?;
         for notification in work.pending_notifications(project).await? {
             if notification.member == member.id {
@@ -210,6 +221,7 @@ impl RemoveMember {
             worktrees,
             tokens_revoked,
             ui_sessions_ended,
+            invitations_withdrawn,
         })
     }
 }

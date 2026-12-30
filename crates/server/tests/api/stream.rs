@@ -297,8 +297,13 @@ async fn a_conversation_reaches_only_the_streams_of_its_readers() {
     assert_eq!(carols.event(QUIET).await, None);
 
     let (_, mut replay) = Client::connect(address, &carol, "/v1/events/stream?after=0", None).await;
-    let everything = replay.events(1).await;
-    assert_eq!(everything[0].data["payload"]["item"], sentinel);
+    let everything = replay.events(3).await;
+    let kinds = everything.iter().map(|e| e.data["kind"].as_str().unwrap());
+    assert_eq!(
+        kinds.collect::<Vec<_>>(),
+        ["member_joined", "member_joined", "item_created"]
+    );
+    assert_eq!(everything[2].data["payload"]["item"], sentinel);
     assert_eq!(replay.event(QUIET).await, None);
     assert!(!format!("{everything:?}").contains("Private"));
 }
