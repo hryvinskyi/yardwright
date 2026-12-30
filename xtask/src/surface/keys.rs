@@ -366,8 +366,13 @@ mod tests {
 
     #[test]
     fn a_key_read_in_a_way_that_is_not_known_here_is_refused_rather_than_left_out() {
-        let text = "struct File { #[serde(getter = \"rest\")] rest: Rest }";
-        let refused = keys(&Source::of(text), &[Form::new("", "File")], &Words::new());
-        assert!(matches!(refused, Err(SurfaceError::Unread(_))));
+        for attribute in [r#"getter = "rest""#, r#"getter(deserialize = "rest")"#] {
+            let text = format!("struct File {{ #[serde({attribute})] rest: Rest }}");
+            let refused = keys(&Source::of(&text), &[Form::new("", "File")], &Words::new());
+            assert!(
+                matches!(&refused, Err(SurfaceError::Unread(what)) if what.contains("'getter'")),
+                "{attribute}"
+            );
+        }
     }
 }

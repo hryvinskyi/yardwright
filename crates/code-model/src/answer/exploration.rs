@@ -6,6 +6,12 @@ use super::{Address, Found, Link, Node, NodeKey};
 use crate::evidence::{Confidence, Evidence};
 use crate::place::{Site, Span};
 
+/// The most lines of the text of a definition that an answer shows.
+const MOST_LINES: usize = 12;
+
+/// The most bytes of such a text. A generated file may hold all it has on one line.
+const MOST_BYTES: usize = 2_000;
+
 /// Definitions, what stands around them, and how they are joined.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Exploration {
@@ -148,6 +154,20 @@ pub struct Fragment {
     /// the same definition, and where there is no working tree to look at.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local: Option<LocalDifference>,
+}
+
+/// The beginning of a definition's text, as much of it as an answer shows: its first lines without the
+/// last line break, and of long lines what fits. No letter is cut.
+pub fn beginning(text: &str) -> String {
+    let lines: String = text.split_inclusive('\n').take(MOST_LINES).collect();
+    let mut told = String::new();
+    for letter in lines.trim_end_matches(['\n', '\r']).chars() {
+        if told.len() + letter.len_utf8() > MOST_BYTES {
+            break;
+        }
+        told.push(letter);
+    }
+    told
 }
 
 /// What the working tree has instead of a definition.

@@ -4,12 +4,15 @@ use std::process::Command;
 use yw_code_languages::Languages;
 use yw_code_model::answer::TextOrigin;
 
-use super::{MOST_BYTES, of};
+use super::of;
 use crate::asking::Asking;
 use crate::git::Repo;
 use crate::graph::Graph;
 use crate::source::Files;
 use crate::view::{Fixed, View};
+
+/// So many letters that no answer shows a line of them whole.
+const LONG: usize = 10_000;
 
 #[test]
 fn a_text_is_only_given_of_the_file_that_was_read_and_never_a_whole_long_line() {
@@ -20,7 +23,7 @@ fn a_text_is_only_given_of_the_file_that_was_read_and_never_a_whole_long_line() 
         .args(["init", "-q"])
         .status();
     assert!(made.unwrap().success());
-    write(&format!("fn a() {{ \"{}\"; }}\n", "é".repeat(MOST_BYTES)));
+    write(&format!("fn a() {{ \"{}\"; }}\n", "é".repeat(LONG)));
     let graph = Graph::open(temp.path(), None, Languages::standard()).unwrap();
     let answer = graph.explore(&View::Working, "a()", &Asking::default());
     let definition = answer.unwrap().result.nodes.remove(0);
@@ -33,12 +36,9 @@ fn a_text_is_only_given_of_the_file_that_was_read_and_never_a_whole_long_line() 
 
     let text = texts().text.unwrap();
     assert!(text.starts_with("fn a() { \"éé"), "{text}");
-    assert!((MOST_BYTES - 1..=MOST_BYTES).contains(&text.len()));
+    assert!(text.len() < LONG, "{}", text.len());
 
-    write(&format!(
-        "fn b() {{ \"{}\"; }}\n",
-        "e".repeat(2 * MOST_BYTES)
-    ));
+    write(&format!("fn b() {{ \"{}\"; }}\n", "e".repeat(2 * LONG)));
     let gone = texts();
     assert_eq!((gone.text, gone.origin), (None, TextOrigin::None));
 }

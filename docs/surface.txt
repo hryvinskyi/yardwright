@@ -123,6 +123,8 @@ title (required)
 /v1/admin/worktrees/force-release POST
 /v1/claims GET
 /v1/code GET
+/v1/code/{repo}/explore GET
+/v1/code/{repo}/impact GET
 /v1/code/{repo}/publications POST
 /v1/code/{repo}/publications/{id} DELETE
 /v1/code/{repo}/publications/{id}/missing GET
@@ -131,6 +133,7 @@ title (required)
 /v1/code/{repo}/snapshots/{digest} GET
 /v1/code/{repo}/snapshots/{digest}/packs/{kind} GET
 /v1/code/{repo}/targets/back POST
+/v1/code/{repo}/type GET
 /v1/edit-check POST
 /v1/escalations POST
 /v1/events GET
@@ -247,9 +250,25 @@ DELETE /v1/items/{id}/links ?reason
 DELETE /v1/items/{id}/links ?to
 DELETE /v1/labels ?name
 DELETE /v1/runs/{run}/words ?key
+GET /v1/code/{repo}/explore ?across
+GET /v1/code/{repo}/explore ?branch
+GET /v1/code/{repo}/explore ?continue
+GET /v1/code/{repo}/explore ?depth
+GET /v1/code/{repo}/explore ?limit
+GET /v1/code/{repo}/explore ?query
+GET /v1/code/{repo}/explore ?revision
+GET /v1/code/{repo}/impact ?across
+GET /v1/code/{repo}/impact ?base
+GET /v1/code/{repo}/impact ?branch
+GET /v1/code/{repo}/impact ?continue
+GET /v1/code/{repo}/impact ?depth
+GET /v1/code/{repo}/impact ?limit
 GET /v1/code/{repo}/publications/{id}/missing ?after
 GET /v1/code/{repo}/publications/{id}/missing ?kind = facts | texts (required)
 GET /v1/code/{repo}/snapshots/{digest}/packs/{kind} ?after
+GET /v1/code/{repo}/type ?at
+GET /v1/code/{repo}/type ?branch
+GET /v1/code/{repo}/type ?revision
 GET /v1/events ?after
 GET /v1/events ?limit
 GET /v1/events/stream ?after
@@ -833,6 +852,21 @@ PUT /v1/texts/{name} words
 PUT /v1/tracker/token (bytes)
 
 [what the API answers]
+address::Address.digest
+address::Address.extent: place::Span
+address::Address.module: modules::FileModule
+address::Address.path
+address::Address.qualified
+address::Address.repository
+address::Address.site: place::Site
+address::Node.address: address::Address
+address::Node.body
+address::Node.conditions[] (may be absent)
+address::Node.key
+address::Node.kind = function | method | field | constant | type | interface | trait | enum | variant | alias | module | implementation | other
+address::Node.package (may be absent)
+address::Node.signature
+address::Node.test
 admin::DeletedAnswer.messages
 admin::DeletedAnswer.thread_id
 admin::EnrolledAnswer.member: views::MemberView
@@ -870,6 +904,8 @@ ask::RunWant.want = files
 ask::RunWant.want = open_tree
 ask::RunWant.want = outputs
 ask::RunWant.want = trees
+asks::TeamAnswer.answer: envelope::Answer
+asks::TeamAnswer.branch: branches::DefaultBranch (may be absent)
 branches::DefaultBranch.ground = settings | forge | assumed
 branches::DefaultBranch.name
 catalogue::Catalogue.repositories[]: catalogue::RepositoryEntry
@@ -1038,6 +1074,18 @@ document::TrackerDocument.publish: document::PublishDocument (may be absent)
 document::TrackerDocument.reader
 document::TrackerDocument.repos[]
 edit_check::CheckAnswer.verdicts[]: views::PathVerdictView
+envelope::Answer.actual: snapshot::Version
+envelope::Answer.also[]: snapshot::Version (may be absent)
+envelope::Answer.base: snapshot::Version (may be absent)
+envelope::Answer.found = yes | no | ambiguous | incomplete
+envelope::Answer.gaps[]: gaps::Gap (may be absent)
+envelope::Answer.more (may be absent)
+envelope::Answer.requested: envelope::Requested
+envelope::Answer.restricted
+envelope::Answer.result
+envelope::Answer.stopped = depth | nodes | time | size | other (may be absent)
+envelope::Requested
+envelope::Requested: snapshot::Version
 escalation::EscalationSubject.item
 escalation::EscalationSubject.slot
 escalation::EscalationSubject.thread
@@ -1471,6 +1519,81 @@ event::YieldUnescalated.reason = no_arbiters
 event::YieldUnescalated.to
 events::EventsAnswer.events[]: views::EventView
 events::EventsAnswer.next (may be null)
+evidence::Evidence(adapter).id
+evidence::Evidence(adapter).revision
+evidence::Evidence(adapter).version
+evidence::Evidence(build).build
+evidence::Evidence(build).indexer
+evidence::Evidence(build).revision
+evidence::Evidence(build).version
+evidence::Evidence(coverage).report
+evidence::Evidence(coverage).result = passed | failed | unknown
+evidence::Evidence(coverage).revision
+evidence::Evidence(coverage).test (may be absent)
+evidence::Evidence(declared).steps[]: evidence::Step
+evidence::Evidence(interface).provided: evidence::InterfaceDocument
+evidence::Evidence(interface).used: evidence::InterfaceDocument
+evidence::Evidence(manifest).locked[] (may be absent)
+evidence::Evidence(manifest).package
+evidence::Evidence(manifest).path
+evidence::Evidence(manifest).provided (may be absent)
+evidence::Evidence(manifest).required (may be absent)
+evidence::Evidence(name)
+evidence::Evidence(other)
+evidence::Evidence.kind = adapter
+evidence::Evidence.kind = build
+evidence::Evidence.kind = coverage
+evidence::Evidence.kind = declared
+evidence::Evidence.kind = interface
+evidence::Evidence.kind = manifest
+evidence::Evidence.kind = name
+evidence::Evidence.kind = other
+evidence::InterfaceDocument.document
+evidence::InterfaceDocument.repository
+evidence::InterfaceDocument.version (may be absent)
+evidence::Step.address: address::Address (may be absent)
+evidence::Step.origin = declared | inferred | assumed
+evidence::Step.path
+evidence::Step.site: place::Site
+evidence::Step.what = same_file | import | same_module | glob | ambient | reexport | dependency | type | result | member | supertype | implementation | element | awaited | narrowed | argument | bound | other
+exploration::Exploration.fragments[]: exploration::Fragment (may be absent)
+exploration::Exploration.implementations[]: exploration::Implementation (may be absent)
+exploration::Exploration.links[]: link::Link
+exploration::Exploration.meaning = used | off | not_ready (may be absent)
+exploration::Exploration.nodes[]: address::Node
+exploration::Exploration.paths[]: exploration::PathBetween (may be absent)
+exploration::Exploration.roots[]: exploration::Root
+exploration::Exploration.tests[]: exploration::RelatedTest (may be absent)
+exploration::Fragment.address: address::Address
+exploration::Fragment.local: exploration::LocalDifference (may be absent)
+exploration::Fragment.origin = checkout | revision | archive | none
+exploration::Fragment.text (may be absent)
+exploration::Implementation.chosen_by (may be absent)
+exploration::Implementation.confidence = proven | observed | possible
+exploration::Implementation.contract
+exploration::Implementation.evidence[]: evidence::Evidence
+exploration::Implementation.implementation
+exploration::LocalDifference(changed).extent: place::Span
+exploration::LocalDifference(changed).site: place::Site
+exploration::LocalDifference(changed).text
+exploration::LocalDifference(definition_missing)
+exploration::LocalDifference(file_missing)
+exploration::LocalDifference(not_compared)
+exploration::LocalDifference.state = changed
+exploration::LocalDifference.state = definition_missing
+exploration::LocalDifference.state = file_missing
+exploration::LocalDifference.state = not_compared
+exploration::PathBetween.found = yes | no | ambiguous | incomplete
+exploration::PathBetween.from
+exploration::PathBetween.links[]: link::Link (may be absent)
+exploration::PathBetween.to
+exploration::RelatedTest.evidence[]: evidence::Evidence
+exploration::RelatedTest.name (may be absent)
+exploration::RelatedTest.observed
+exploration::RelatedTest.of
+exploration::RelatedTest.test (may be absent)
+exploration::Root.address: address::Address
+exploration::Root.found_by = address | name | words | meaning | other
 fault::Fault(coverage).files
 fault::Fault(coverage).language
 fault::Fault(covered).path
@@ -1516,6 +1639,11 @@ files::FileView.size
 files::FilesAnswer.digest
 files::FilesAnswer.files[]: files::FileView
 files::RemovedAnswer.removed
+gaps::Gap.detail (may be absent)
+gaps::Gap.path (may be absent)
+gaps::Gap.reason = unknown_language | grammar_error | file_too_large | too_many_facts | term_too_large | conditional | macro_call | dynamic_name | dynamic_registration | unknown_receiver | unresolved_name | member_not_here | not_stated | external_package | several_targets | type_cycle | conflicting_evidence | no_semantic_index | adapter_missing | adapter_failed | adapter_silent | version_unknown | base_moved | no_snapshot | text_unavailable | restricted | operations_unread | other
+gaps::Gap.repository (may be absent)
+gaps::Gap.site: place::Site (may be absent)
 grants::AskAnswer.area
 grants::AskAnswer.decided = holder | untouched | in_review | idle | waited (may be null)
 grants::AskAnswer.grant_id (may be null)
@@ -1553,6 +1681,41 @@ hold::UntilCommit.environment
 hold::UntilCommit.repo
 hold::UntilItem.item
 hold::UntilItem.reaches
+impact::Before(compared).version: snapshot::Version
+impact::Before(missing): impact::MissingBase
+impact::Before.state = compared
+impact::Before.state = missing
+impact::BranchImpact.actual: snapshot::Version
+impact::BranchImpact.before: impact::Before
+impact::BranchImpact.branch
+impact::BranchImpact.impact: envelope::Answer (may be absent)
+impact::BranchImpact.related: related::RelatedWork (may be absent)
+impact::Change.after: address::Address (may be absent)
+impact::Change.before: address::Address (may be absent)
+impact::Change.dependency: impact::DependencyChange (may be absent)
+impact::Change.detail (may be absent)
+impact::Change.grounds[] = same_body | same_signature | file_renamed | other (may be absent)
+impact::Change.kind = added | removed | signature | body | renamed | moved | dependency | configuration | evidence | other
+impact::Change.partners[]: address::Address (may be absent)
+impact::Change.path (may be absent)
+impact::Consumer.broken
+impact::Consumer.link: link::Link
+impact::Consumer.side = before | after
+impact::DependencyChange.after[] (may be absent)
+impact::DependencyChange.before[] (may be absent)
+impact::DependencyChange.ecosystem
+impact::DependencyChange.package
+impact::Impact.after: snapshot::Version
+impact::Impact.before: snapshot::Version
+impact::Impact.changes[]: impact::Change
+impact::Impact.consumers[]: impact::Consumer
+impact::Impact.fragments[]: exploration::Fragment (may be absent)
+impact::Impact.implementations[]: exploration::Implementation (may be absent)
+impact::Impact.nodes[]: address::Node
+impact::Impact.tests[]: exploration::RelatedTest (may be absent)
+impact::MissingBase.command (may be absent)
+impact::MissingBase.gap: gaps::Gap
+impact::MissingBase.revision (may be null)
 item_batches::DroppedHintView.area
 item_batches::DroppedHintView.reason = malformed | undeclared | ambiguous
 item_batches::RefusalView.code
@@ -1743,6 +1906,14 @@ labels::LabelView.colour = gray | red | orange | green | teal | blue | violet | 
 labels::LabelView.items
 labels::LabelView.name
 labels::LabelsAnswer.labels[]: labels::LabelView
+link::Link.at: place::Site
+link::Link.confidence = proven | observed | possible
+link::Link.distance
+link::Link.evidence[]: evidence::Evidence
+link::Link.from
+link::Link.path
+link::Link.relation = defines | references | implements | calls | may_call | depends_on | tested_by | other
+link::Link.to
 manifest::Manifest.built_at (may be absent)
 manifest::Manifest.inputs: snapshot::SnapshotInputs
 manifest::Manifest.packs.<name>: pack::PackSummary
@@ -1767,6 +1938,8 @@ messages::DeliveredAnswer.delivery: views::DeliveryView
 messages::StatusAnswer.message: views::MessageView
 messages::StatusAnswer.recipients[]: views::RecipientStatusView
 messages::StatusAnswer.thread: views::ThreadView
+modules::FileModule.named[]
+modules::FileModule.tree[]
 news::FollowAnswer.following
 news::NewsAnswer.more
 news::NewsAnswer.news[]: news::NewsView
@@ -1810,6 +1983,12 @@ pack::PackSummary.packs
 pack::PackSummary.rows
 place::FieldRefused.field
 place::FieldRefused.why
+place::Place.column
+place::Place.line
+place::Site.place: place::Place
+place::Site.span: place::Span
+place::Span.end
+place::Span.start
 publishing::PublicationView.begun
 publishing::PublicationView.by (may be absent)
 publishing::PublicationView.faults: fault::Faults
@@ -1826,6 +2005,16 @@ radar::LiveClaimView.branches.<name>
 radar::LiveClaimView.holder
 radar::LiveClaimView.item
 radar::LiveClaimView.state
+related::RelatedItem.branch
+related::RelatedItem.item
+related::RelatedItem.more_shared
+related::RelatedItem.repository (may be absent)
+related::RelatedItem.shared[]: related::Shared
+related::RelatedWork.items[]: related::RelatedItem
+related::RelatedWork.left_out
+related::RelatedWork.not_compared
+related::Shared.ground = declaration | consumer | contract | other
+related::Shared.path
 report::DayCounts.counts.<name>
 report::DayCounts.durations[]: report::HookDurations
 report::Feedback(conflict).area (may be null)
@@ -2106,6 +2295,16 @@ slots::WaiterView.member
 slots::WaiterView.purpose
 slots::WaiterView.since
 slots::WaiterView.slot
+snapshot::Layer(other)
+snapshot::Layer(published).generation
+snapshot::Layer(revision)
+snapshot::Layer(staged)
+snapshot::Layer(working)
+snapshot::Layer.kind = other
+snapshot::Layer.kind = published
+snapshot::Layer.kind = revision
+snapshot::Layer.kind = staged
+snapshot::Layer.kind = working
 snapshot::SnapshotInputs.adapters.<name>
 snapshot::SnapshotInputs.artifacts.<name>
 snapshot::SnapshotInputs.build (may be absent)
@@ -2118,6 +2317,11 @@ snapshot::SnapshotInputs.repository
 snapshot::SnapshotInputs.resolver
 snapshot::SnapshotInputs.revision
 snapshot::SnapshotInputs.selection
+snapshot::Version.built_at (may be absent)
+snapshot::Version.layer: snapshot::Layer
+snapshot::Version.repository
+snapshot::Version.revision
+snapshot::Version.snapshot
 state::Liveness(run).run
 state::Liveness(session)
 state::Liveness(until_run).sha
@@ -2265,6 +2469,15 @@ tree::RunTrees.opened: tree::OpenedTree
 tree::RunTrees.own (may be null)
 tree_files::TreeFiles.names[]
 tree_files::TreeFiles.whole
+types::Location.path
+types::Location.site: place::Site
+types::TypeAnswer.at: types::Location
+types::TypeAnswer.steps[]: evidence::Step
+types::TypeAnswer.variants[]: types::Variant
+types::Variant.address: address::Address (may be absent)
+types::Variant.confidence = proven | observed | possible
+types::Variant.name
+types::Variant.steps[]: evidence::Step (may be absent)
 version::VersionAnswer.latest_client (may be null)
 version::VersionAnswer.min_client (may be null)
 version::VersionAnswer.sending_keys

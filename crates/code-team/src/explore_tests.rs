@@ -215,6 +215,18 @@ async fn other_repositories_are_read_at_their_default_branch_or_at_the_revision_
     assert_eq!(also(at_a_revision).await, [old]);
 }
 
+#[tokio::test]
+async fn the_repository_that_is_asked_is_not_named_again_among_the_others() {
+    let team = Team::with(OPEN).await;
+    team.put("widgets", "main", 'a', TOTALS);
+    let twice = ExploreAsk {
+        across: Some(BTreeMap::from([(repo("widgets"), commit('a'))])),
+        ..asks(At::Default)
+    };
+    let refused = explore(&team, &team.bob.actor, twice).await;
+    assert_eq!(refusal(refused).0, "invalid_question");
+}
+
 /// The first part of an answer over both repositories, with what goes on with it.
 async fn first_part(team: &Team, who: &Actor) -> (TeamAnswer<Exploration>, Continuation) {
     let ask = ExploreAsk {

@@ -19,6 +19,7 @@ pub mod adapters;
 pub mod auth;
 pub mod cli;
 pub mod client_ip;
+pub mod code_answer;
 pub mod code_graphs;
 pub mod commands;
 pub mod config;

@@ -24,7 +24,7 @@ pub use continuation::{Continuation, ContinuationRefused, Cursor, Resumption};
 pub use envelope::{Answer, Found, Requested};
 pub use exploration::{
     Exploration, FoundBy, Fragment, Implementation, LocalDifference, Meaning, PathBetween,
-    RelatedTest, Root, TextOrigin,
+    RelatedTest, Root, TextOrigin, beginning,
 };
 pub use impact::{Change, ChangeKind, Consumer, DependencyChange, Impact, PairGround, ViewSide};
 pub use link::{Link, LinkParts};

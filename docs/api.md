@@ -135,11 +135,11 @@ cause of an internal failure and answers `internal`.
 | `410` | `cursor_expired` (details: `pruned_through`), `view_expired` (a snapshot of a code graph that is not kept) |
 | `413` | `body_too_large`, `file_too_large` (`limit`, in bytes), `pack_too_large` (`limit`, in bytes), `publication_too_large` |
 | `415` | `unsupported_media_type` |
-| `422` | `invalid_request` (details: `field`; `why` too for a field of a wanted setup), `unknown_area` (`area`), `invalid_area`, `ambiguous_area` (`candidates`), `unknown_repo` (`repo`), `unlisted_repository` (`remote`; `pr` for a review; `repo` for a claim's `branches`), `self_grant`, `not_a_recipient`, `no_recipients`, `invalid_settings`, `self_dependency`, `own_parent`, `batch_too_large` (`max`), `invalid_batch`, `duplicate_ref` (`ref`), `worktree_names_invalid` (`worktree`, for a name given twice), `channel_address_invalid`, `channel_unreachable`, `confirm_wrong` (`left`), `confirm_expired`, `confirm_exhausted`, `unknown_module`, `unknown_environment`, `unknown_work_type` (each message names the names the project's settings list), `unknown_label` (`label`, `labels`), `link_to_itself`, `repository_differs_from_ref` (`repo`), `run_answer_incomplete`, `invalid_severity`, `invalid_name`, `invalid_summary`, `invalid_note`, `invalid_reason`, `invalid_evidence`, `invalid_environment`, `invalid_hold_text`, `invalid_milestone`, `invalid_link_kind`, `invalid_answer`, `invalid_stage`, `invalid_rank`, `ranks_out_of_order`, `picture_mismatch`, `not_a_picture`, `token_refused`, `token_scope_missing` (`missing`), `unknown_board_option` (`kind`, `name`, `options`; `field` for a value), `repo_unreadable` (`repo`), `invalid_publication`, `invalid_pack`, `invalid_question` (a question about code that is empty or too long), `no_such_place` (a question about code names a declaration, a file or a place that is not in it) |
+| `422` | `invalid_request` (details: `field`; `why` too for a field of a wanted setup), `unknown_area` (`area`), `invalid_area`, `ambiguous_area` (`candidates`), `unknown_repo` (`repo`), `unlisted_repository` (`remote`; `pr` for a review; `repo` for a claim's `branches`), `self_grant`, `not_a_recipient`, `no_recipients`, `invalid_settings`, `self_dependency`, `own_parent`, `batch_too_large` (`max`), `invalid_batch`, `duplicate_ref` (`ref`), `worktree_names_invalid` (`worktree`, for a name given twice), `channel_address_invalid`, `channel_unreachable`, `confirm_wrong` (`left`), `confirm_expired`, `confirm_exhausted`, `unknown_module`, `unknown_environment`, `unknown_work_type` (each message names the names the project's settings list), `unknown_label` (`label`, `labels`), `link_to_itself`, `repository_differs_from_ref` (`repo`), `run_answer_incomplete`, `invalid_severity`, `invalid_name`, `invalid_summary`, `invalid_note`, `invalid_reason`, `invalid_evidence`, `invalid_environment`, `invalid_hold_text`, `invalid_milestone`, `invalid_link_kind`, `invalid_answer`, `invalid_stage`, `invalid_rank`, `ranks_out_of_order`, `picture_mismatch`, `not_a_picture`, `token_refused`, `token_scope_missing` (`missing`), `unknown_board_option` (`kind`, `name`, `options`; `field` for a value), `repo_unreadable` (`repo`), `invalid_publication`, `invalid_pack`, `invalid_question` (a question about code that is empty or too long, has a limit out of range, or names the asked repository among the others), `no_such_place` (a question about code names a declaration, a file or a place that is not in it) |
 | `426` | `client_too_old` (details: `min_client`) |
 | `429` | `too_many_attempts` (details: `retry_after`), `importance_limited` (`limit`, `frees_at`), `code_too_soon` (`retry_at`), `code_graph_busy` (`retry_after`), `too_many_publications` |
 | `500` | `internal`, `stage_mismatch` (an item whose stage and status disagree in the store) |
-| `503` | `store_busy` (another change held the database for 5 seconds, and the change asked for was not made: send it again), `timeout`, `too_many_streams`, `too_many_uploads`, `too_many_downloads`, `tracker_unavailable` (`until` while the caller's token is paused), `code_graph_unavailable`, `question_stopped` (a question about code took longer than one may) |
+| `503` | `store_busy` (another change held the database for 5 seconds, and the change asked for was not made: send it again), `timeout`, `too_many_streams`, `too_many_uploads`, `too_many_downloads`, `tracker_unavailable` (`until` while the caller's token is paused), `code_graph_unavailable`, `question_stopped` (a question about code took longer than one may, or its answer would be larger than one may be; the message says which) |
 
 ## Routes
 
@@ -285,6 +285,9 @@ cause of an internal failure and answers `internal`.
 | `POST /v1/code/{repo}/targets/back` | any | Make a branch stand at an earlier generation. |
 | `GET /v1/code/{repo}/snapshots/{digest}` | any | What a published snapshot consists of. |
 | `GET /v1/code/{repo}/snapshots/{digest}/packs/{kind}` | any | A pack of a published snapshot. |
+| `GET /v1/code/{repo}/explore` | any | What stands around the definitions that a question names, over several repositories when asked. |
+| `GET /v1/code/{repo}/impact` | any | What a published branch changes, whom that reaches, and who else works there. |
+| `GET /v1/code/{repo}/type` | any | Which type stands at a place. |
 | `POST /v1/admin/members` | admin | Add a member. |
 | `DELETE /v1/admin/members/{handle}` | admin | Remove a member, releasing everything they held. |
 | `POST /v1/admin/members/{handle}/tokens` | admin | Rotate a member's token. |
@@ -3446,6 +3449,115 @@ last row: base64url without padding of a JSON object such as `{"place":1,"passed
 Refusals: `view_expired` (`410`) for a snapshot that no branch has any more; read the catalogue again. `texts_off`
 (`409`) for `texts` while the settings keep none, whatever was published before. `invalid_pack` (`422`) for an `after`
 that is no such place.
+
+#### Ask about published code
+
+Three routes answer from what is published, without a checkout. They ask the questions of `yw explore` and `yw impact`,
+and the [guide](code-graph.md) says how to read the answers.
+
+| Route | Query | Answer |
+|---|---|---|
+| `GET /v1/code/{repo}/explore` | `query`, and optionally `branch` or `revision`, `depth`, `limit`, `across`, `continue` | The definitions that the question names, who uses them, what they use, and the tests |
+| `GET /v1/code/{repo}/impact` | `branch`, and optionally `base`, `depth`, `limit`, `across`, `continue` | What the branch changes, who depends on that, and which live claims work on the same places |
+| `GET /v1/code/{repo}/type` | `at`, and optionally `branch` or `revision` | The types that a value may have at a place |
+
+| Field | Meaning |
+|---|---|
+| `query` | The question, at most 2000 characters, such as `Transport::send`. |
+| `branch` | A published branch, at what it names now. |
+| `revision` | The full name of a commit that is published on a branch. `explore` and `type` take a branch or a revision and not both. Without either they read the default branch, and `branch` of the answer names it with its `ground`. |
+| `base` | The full name of the commit to compare the branch with. Without it, the one at which the branch left the default branch. |
+| `depth` | How many steps are followed, from 0 to 8; 2 when it is left out. |
+| `limit` | The most definitions of one part of an answer, from 1 to 200; 40 when it is left out. |
+| `across` | Without it the answer stays in the repository. `all` goes on into every other repository that you read, at its default branch. `web@<commit>,docs@<commit>` does so too, and reads these repositories at these commits. |
+| `continue` | What `more` of the part before says. Send every other field as it was. |
+| `at` | The place, as `path:line:column`, both counted from 1. A column counts UTF-8 bytes. |
+
+`explore` and `type` answer like this, here without most of the result:
+
+```json
+{
+  "branch": { "name": "main", "ground": "settings" },
+  "answer": {
+    "requested": "main",
+    "actual": { "repository": "api", "revision": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+                "layer": { "kind": "published", "generation": 4 }, "snapshot": "<64 hexadecimal digits>" },
+    "found": "yes",
+    "stopped": "nodes",
+    "more": "<text>",
+    "restricted": true,
+    "result": { "roots": [], "nodes": [], "links": [] }
+  }
+}
+```
+
+- `actual` is the state that answered, and `also` names those of the other repositories.
+- `found` is `yes`, `no`, `ambiguous` (several definitions fit: name one of them) or `incomplete`. Only `no` says that
+  there is none.
+- `gaps` lists what is not known. A repository of `across` without a snapshot stands there with the reason
+  `no_snapshot`. One that is closed to you is told in the same way when you name it, as is one that does not exist.
+- `restricted` says that some repository of the project is closed to you. It says nothing of whether anything in it
+  belongs to the answer, and nothing else tells of it: no name, no path and no count.
+- A link has a `confidence`. A use of a library in another repository is `proven` when that repository locks the
+  version that answers. With another version, or an unknown one, it is `possible`, and a gap names both versions.
+- `fragments` holds the first lines of the definitions while the settings keep `texts` of their repository and the
+  snapshot was published with them. Otherwise `origin` is `none`, and the `address` gives the file, the range and the
+  digest of the file, by which your own copy is known to be the right one.
+
+`impact` answers the same parts under `impact`:
+
+```json
+{
+  "branch": "feat/refunds",
+  "actual": { "repository": "api", "revision": "…" },
+  "before": { "state": "compared", "version": { "repository": "api", "revision": "…" } },
+  "impact": { "result": { "changes": [], "consumers": [] } },
+  "related": {
+    "items": [
+      { "item": 7, "branch": "feat/carts", "repository": "api",
+        "shared": [{ "ground": "consumer", "path": "api:src/cart.rs" }], "more_shared": 0 }
+    ],
+    "left_out": 0,
+    "not_compared": 1
+  }
+}
+```
+
+- `before` is `{ "state": "missing", "revision": …, "gap": …, "command": … }` when the commit to compare with is not
+  published. `impact` and `related` are left out then. The branch is not compared with a newer state of the default
+  branch: the changes of others would look like its own. `command` publishes what is missing.
+- `related` lists the live claims whose branches change the places that this part of the answer names. The `ground` is
+  `declaration` (they change a file that this branch changes), `consumer` (they change a file that uses what this branch
+  changes) or `contract` (this branch changes a declared contract that they change too or rely on). At most 50 items are
+  listed with 20 places each; `left_out` and `more_shared` count the rest. `repository` is left out when its graph is
+  closed to you.
+- `not_compared` counts the live claims of which it is not known, or not whole, what they change. An empty list is
+  therefore no promise that nobody works there.
+
+**Go on with an answer.** An answer that a limit ended has `more`. The server keeps the snapshots of such an answer for
+15 minutes from the last part that you asked for, whatever is published meanwhile.
+
+**Ask again.** An answer carries an `ETag` and `Cache-Control: private, no-cache`. Send the tag as `If-None-Match`. The
+server makes the answer again, with your rights and the claims of that moment, and answers `304` without a body when it
+is the same.
+
+**Limits.** A question may take 3 seconds, and its answer has at most 256 KiB.
+
+Refusals:
+
+- `invalid_request` (`422`; details: `field`): a field is missing or cannot be read.
+- `invalid_question` (`422`): the question is empty, too long or names too much, `depth` or `limit` is out of range, or
+  `across` names the repository that is asked.
+- `no_such_place` (`422`): the snapshot has no such file, or the file no such line or column.
+- `not_found` (`404`): there is no such repository, or it is closed to you.
+- `no_snapshot` (`404`): nothing is published of the branch or the commit.
+- `invalid_continuation` (`400`): `continue` is damaged or belongs to another question. Ask without it.
+- `scope_changed` (`409`): what you may read is not what it was when the answer began. Ask without `continue`.
+- `view_expired` (`410`): the snapshots of the answer are no longer kept. Ask without `continue`.
+- `question_stopped` (`503`): the message names the limit that was met. After *the limit of size* ask with a smaller
+  `limit`, and after *the limit of time* with a smaller `depth` too.
+
+No text of a question is written to the log.
 
 ### Settings
 

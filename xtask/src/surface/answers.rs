@@ -78,6 +78,18 @@ struct Answered {
     is_json: bool,
 }
 
+impl Answered {
+    /// The names of the types that `ty`, a part of an answer, is written with.
+    fn within(ty: &Type) -> Vec<String> {
+        let mut answered = Self {
+            is_json: true,
+            ..Self::default()
+        };
+        answered.visit_type(ty);
+        answered.within
+    }
+}
+
 impl<'ast> Visit<'ast> for Answered {
     fn visit_type_path(&mut self, path: &'ast TypePath) {
         let ty = Type::Path(path.clone());
@@ -106,8 +118,7 @@ struct Told<'a> {
 }
 
 impl<'a> Told<'a> {
-    /// Reads what a handler in the file `place` gives back. What such a type is written with is read too:
-    /// the type itself does not name what it was given to hold.
+    /// Reads what a handler in the file `place` gives back.
     fn answered(&mut self, answered: &Answered, place: Place) -> Result<(), SurfaceError> {
         for name in &answered.whole {
             let missing = || SurfaceError::Missing(format!("type {name}"));
@@ -115,7 +126,13 @@ impl<'a> Told<'a> {
                 .declared(name, Some(place))?
                 .ok_or_else(missing)?;
         }
-        for name in &answered.within {
+        self.written_with(&answered.within, place)
+    }
+
+    /// Reads the types that the file `place` calls by these `names`, those that a generic type is given
+    /// to hold among them: its own declaration does not name them.
+    fn written_with(&mut self, names: &[String], place: Place) -> Result<(), SurfaceError> {
+        for name in names {
             if let Some(found) = self.source.declared(name, Some(place))? {
                 self.table_of(found)?;
             }
@@ -213,6 +230,7 @@ impl<'a> Told<'a> {
     /// What a key says of the type it holds: the words such a value is, or the name of a table, whose keys
     /// are read too.
     fn held(&mut self, held: &Type, from: Place) -> Result<String, SurfaceError> {
+        self.written_with(&Answered::within(held), from)?;
         let name = name_of(held).unwrap_or_default();
         let Some(found) = self.source.declared(&name, Some(from))? else {
             return Ok(String::new());
@@ -314,14 +332,18 @@ mod tests {
         let source = Source::of_files(&[
             (
                 ROUTES,
-                "use yw_code_model::publication::{Page, Target};
+                "use yw_code_model::publication::{Board, Page, Target};
                 fn list() -> Result<(StatusCode, Json<Page<Target>>), ApiError> {}
+                fn board() -> Json<Board> {}
                 fn take(body: Json<Never>) -> StatusCode {}",
             ),
             (
                 "crates/code-model/src/publication/target.rs",
-                "#[derive(Serialize)] struct Target { branch: String }
-                #[derive(Serialize)] struct Page<T> { rows: Vec<T>, more: bool }",
+                r#"#[derive(Serialize)] struct Target { branch: String }
+                #[derive(Serialize)] #[serde(bound(deserialize = "T: Deserialize<'de>"))]
+                struct Page<T> { rows: Vec<T>, more: bool }
+                #[derive(Serialize)] #[serde(bound = "")] struct Board { own: Option<Page<Slot>> }
+                #[derive(Serialize)] struct Slot { name: String }"#,
             ),
             (
                 "crates/code-model/src/facts/reference.rs",
@@ -332,9 +354,11 @@ mod tests {
         assert_eq!(
             found,
             [
+                "target::Board.own: target::Page (may be null)",
                 "target::Page.more",
                 "target::Page.rows[]",
-                "target::Target.branch"
+                "target::Slot.name",
+                "target::Target.branch",
             ]
         );
 

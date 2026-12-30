@@ -3,6 +3,8 @@
 //! connection.
 
 #[cfg(test)]
+mod captured;
+#[cfg(test)]
 mod publisher;
 #[cfg(test)]
 mod support;
@@ -17,6 +19,8 @@ mod auth;
 mod claims;
 #[cfg(test)]
 mod code_publish;
+#[cfg(test)]
+mod code_read;
 #[cfg(test)]
 mod deliveries;
 #[cfg(test)]

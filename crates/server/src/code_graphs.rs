@@ -13,8 +13,8 @@ use thiserror::Error;
 
 use yw_code_store::{Purpose, Store, StoreError};
 use yw_code_team::{
-    Abandon, BeginPublication, Catalog, Dependencies, GoBack, MissingFacts, Publish, RestorePacks,
-    ResumeChecks, SendPack, SweepSnapshots,
+    Abandon, BeginPublication, Catalog, Dependencies, ExploreTeam, GoBack, ImpactOfBranches,
+    MissingFacts, Publish, RestorePacks, ResumeChecks, SendPack, SweepSnapshots, TypeInTeam,
 };
 
 use crate::error::ApiError;
@@ -91,6 +91,9 @@ pub struct Graphs {
     pub(crate) abandon: Abandon,
     pub(crate) go_back: GoBack,
     pub(crate) restore: RestorePacks,
+    pub(crate) explore: ExploreTeam,
+    pub(crate) impact: ImpactOfBranches,
+    pub(crate) type_at: TypeInTeam,
     /// The packs on their way.
     pub(crate) packs: FileTraffic,
     resume: ResumeChecks,
@@ -161,6 +164,9 @@ impl Graphs {
             abandon: Abandon::new(&deps),
             go_back: GoBack::new(&deps),
             restore: RestorePacks::new(&deps),
+            explore: ExploreTeam::new(&deps),
+            impact: ImpactOfBranches::new(&deps),
+            type_at: TypeInTeam::new(&deps),
             packs: FileTraffic::new(FileTrafficOptions {
                 uploads: limits.packs_in,
                 downloads: limits.packs_out,

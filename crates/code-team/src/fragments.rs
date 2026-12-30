@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use yw_code_model::answer::{Address, Fragment, TextOrigin};
+use yw_code_model::answer::{Address, Fragment, TextOrigin, beginning};
 use yw_code_model::digest::Digest;
 use yw_code_model::names::RepositoryId;
 use yw_code_model::publication::{SnapshotReads, SnapshotRef};
@@ -11,12 +11,6 @@ use crate::error::CodeError;
 
 /// The most definitions of one answer whose texts are given.
 const MOST: usize = 8;
-
-/// The most lines of one text.
-const MOST_LINES: usize = 12;
-
-/// The most bytes of one text. A generated file may hold all it has on one line.
-const MOST_BYTES: usize = 2_000;
 
 /// The snapshots whose texts the caller may see now, by their repositories.
 pub(crate) type Shown = BTreeMap<RepositoryId, SnapshotRef>;
@@ -57,17 +51,4 @@ fn beginning_of(address: &Address, bytes: Vec<u8>) -> Option<String> {
     let start = usize::try_from(address.extent.start).ok()?;
     let end = usize::try_from(address.extent.end).ok()?;
     text.get(start..end).map(beginning)
-}
-
-/// The beginning of a text, as much of it as an answer shows.
-fn beginning(text: &str) -> String {
-    let lines: String = text.split_inclusive('\n').take(MOST_LINES).collect();
-    let mut told = String::new();
-    for letter in lines.trim_end_matches(['\n', '\r']).chars() {
-        if told.len() + letter.len_utf8() > MOST_BYTES {
-            break;
-        }
-        told.push(letter);
-    }
-    told
 }

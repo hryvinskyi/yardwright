@@ -1,4 +1,4 @@
-use super::{Answer, Found, LocalDifference, Meaning, Requested, TextOrigin};
+use super::{Answer, Found, LocalDifference, Meaning, Requested, TextOrigin, beginning};
 use crate::digest::Digest;
 use crate::evidence::{Evidence, Relation, TestResult};
 use crate::gaps::{Gap, GapReason, StopReason};
@@ -102,4 +102,22 @@ fn an_answer_of_a_newer_version_is_read_and_claims_no_more_than_is_understood() 
         serde_json::from_str::<Evidence>(r#"{"kind":"oracle","certainty":1}"#).unwrap(),
         Evidence::Other
     );
+}
+
+#[test]
+fn the_beginning_of_a_text_ends_with_a_whole_line_or_a_whole_letter() {
+    let lines = |count: usize| "one\r\n".repeat(count);
+    let twelve = lines(12);
+    let twelve = twelve.strip_suffix("\r\n").unwrap();
+    let long = "é".repeat(1_000);
+    for (text, shown) in [
+        (lines(12), twelve),
+        (lines(13), twelve),
+        (long.clone(), &*long),
+        (format!("{long}e"), &*long),
+        // The last letter would end one byte behind the limit.
+        (format!("e{long}"), &format!("e{}", "é".repeat(999))),
+    ] {
+        assert_eq!(beginning(&text), shown);
+    }
 }

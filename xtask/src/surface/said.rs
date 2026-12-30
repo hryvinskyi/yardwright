@@ -1,7 +1,8 @@
 //! What the attributes of a declaration say about how it is read and written.
 
+use syn::meta::ParseNestedMeta;
 use syn::punctuated::Punctuated;
-use syn::{Attribute, LitStr, Path, Token};
+use syn::{Attribute, LitStr, Path, Token, token};
 
 use super::SurfaceError;
 
@@ -72,7 +73,14 @@ impl Said {
         let mut unread = None;
         for attr in attrs.iter().filter(|attr| attr.path().is_ident("serde")) {
             let read = attr.parse_nested_meta(|meta| {
+                if meta.path.is_ident("bound") {
+                    return bound(&meta);
+                }
                 let name = meta.path.get_ident().map(ToString::to_string);
+                if meta.input.peek(token::Paren) {
+                    let name = name.unwrap_or_default();
+                    return Err(meta.error(format!("'{name}' with a list in brackets")));
+                }
                 let value = match meta.value() {
                     Ok(value) => Some(value.parse::<LitStr>()?.value()),
                     Err(_) => None,
@@ -122,6 +130,15 @@ impl Said {
                 "{ident}, spelled in {other},"
             ))),
         }
+    }
+}
+
+/// Passes over what a type parameter has to be able to do. It says nothing of the form of a value.
+fn bound(meta: &ParseNestedMeta<'_>) -> syn::Result<()> {
+    if meta.input.peek(token::Paren) {
+        meta.parse_nested_meta(|way| way.value()?.parse::<LitStr>().map(drop))
+    } else {
+        meta.value()?.parse::<LitStr>().map(drop)
     }
 }
 

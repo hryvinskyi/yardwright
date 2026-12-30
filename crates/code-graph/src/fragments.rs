@@ -7,17 +7,13 @@ mod tests;
 use yw_code_model::answer::{Fragment, Node, TextOrigin};
 use yw_code_model::digest::Digest;
 
+pub(crate) use yw_code_model::answer::beginning;
+
 use crate::local::{WorkingTree, part};
 use crate::source::Files;
 
 /// The most definitions of one answer whose texts are given.
 const MOST: usize = 8;
-
-/// The most lines of one text.
-const MOST_LINES: usize = 12;
-
-/// The most bytes of one text. A generated file may hold all it has on one line.
-const MOST_BYTES: usize = 2_000;
 
 /// The texts of the first definitions, each with what the working tree has instead when the view is
 /// another one.
@@ -48,17 +44,4 @@ fn fragment(of: &Node, files: &Files<'_>, working: Option<&mut WorkingTree<'_>>)
         local: text.and_then(|text| working?.difference(of, text)),
         text: text.map(beginning),
     }
-}
-
-/// The beginning of a text, as much of it as an answer shows.
-pub(crate) fn beginning(text: &str) -> String {
-    let lines: String = text.split_inclusive('\n').take(MOST_LINES).collect();
-    let mut told = String::new();
-    for letter in lines.trim_end_matches(['\n', '\r']).chars() {
-        if told.len() + letter.len_utf8() > MOST_BYTES {
-            break;
-        }
-        told.push(letter);
-    }
-    told
 }

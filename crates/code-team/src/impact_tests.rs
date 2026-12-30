@@ -3,6 +3,7 @@ use time::Duration;
 use yw_code_model::digest::Digest;
 use yw_code_model::gaps::GapReason;
 use yw_code_model::names::RelativePath;
+use yw_domain::ids::ItemId;
 
 use crate::testing::graphs::Files;
 use crate::testing::{OPEN, Person, Team, base_of, commit, named, repo};
@@ -252,4 +253,41 @@ async fn the_work_of_others_is_named_with_the_place_it_shares_and_the_ground_for
     let later = impact(&team, &team.bob, of("feature")).await.unwrap();
     let later = later.related.unwrap();
     assert_eq!((later.items, later.not_compared), (vec![], 0));
+}
+
+#[tokio::test]
+async fn of_many_items_and_places_the_first_are_told_and_how_many_more_there_are() {
+    let team = Team::with(OPEN).await;
+    let names: Vec<String> = (10..31).map(|number| format!("src/f{number}.rs")).collect();
+    let state = |text: &'static str| -> Files {
+        let files = names.iter();
+        let files = files.map(|name| (&*String::leak(name.clone()), text));
+        Vec::leak(files.collect())
+    };
+    team.put("widgets", "main", 'a', state("fn total { 1 }"));
+    team.put_over("feature", 'f', 'a', state("fn total { 2 }"));
+    let paths: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut claimed = Vec::new();
+    for number in 0..51 {
+        let name = format!("other-{number}");
+        let item = team.claim(&team.carol, &[("widgets", &name)]).await;
+        let changed = if number == 0 {
+            &paths[..]
+        } else {
+            &paths[..20]
+        };
+        team.footprint(item, ("widgets", &name), changed, true)
+            .await;
+        claimed.push(item);
+    }
+
+    let related = impact(&team, &team.bob, of("feature")).await.unwrap();
+    let related = related.related.unwrap();
+    let places = |related: &RelatedItem| (related.shared.len(), related.more_shared);
+    let places: Vec<(usize, usize)> = related.items.iter().map(places).take(2).collect();
+    let items: Vec<ItemId> = related.items.iter().map(|related| related.item).collect();
+    assert_eq!(
+        (&places[..], related.left_out, &items[..]),
+        (&[(20, 1), (20, 0)][..], 1, &claimed[..50])
+    );
 }

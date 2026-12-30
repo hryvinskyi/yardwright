@@ -428,6 +428,18 @@ pub fn router(
         )
         .route("/v1/code/{repo}/targets/back", post(routes::code::go_back))
         .route(
+            "/v1/code/{repo}/explore",
+            get(routes::code::questions::explore),
+        )
+        .route(
+            "/v1/code/{repo}/impact",
+            get(routes::code::questions::impact),
+        )
+        .route(
+            "/v1/code/{repo}/type",
+            get(routes::code::questions::type_at),
+        )
+        .route(
             "/v1/code/{repo}/snapshots/{digest}",
             get(routes::code::packs::manifest),
         )

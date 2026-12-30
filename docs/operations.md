@@ -893,7 +893,9 @@ names another file, and `off` keeps no graphs at all.
   `503 code_graph_unavailable`. The log says why, in a line with *the file named by YW_CODE_DATABASE cannot be used*. For
   a damaged file, or one that a newer release wrote: stop the server, move the file away with its `-wal` and `-shm`
   files, and start the server. For a file that another process holds, give this server one of its own.
-- **A proxy of your own** in front of the server has to let a body of 2 MiB through and wait 30 seconds for it.
+- **A proxy of your own** in front of the server has to let a body of 2 MiB through and wait 30 seconds for it. It also
+  has to take a long address: a question about code stands in the address of its request, and 2000 characters can make
+  24 KB of it. The server writes no question to its log. Many proxies write whole addresses to theirs.
 
 ## Snapshots
 

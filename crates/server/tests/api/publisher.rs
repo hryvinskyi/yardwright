@@ -15,11 +15,16 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use yw_code_model::digest::Digest;
-use yw_code_model::facts::{DeclarationKind, FactsVersion, FileFacts, FileModule, GrammarVersion};
-use yw_code_model::fakes::{FactsBuilder, segments};
+use yw_code_model::facts::{
+    self, DeclarationKind, FactsVersion, FileFacts, FileModule, GrammarVersion, ModuleRef,
+    NameGround, ReferenceRole,
+};
+use yw_code_model::fakes::{FactsBuilder, leads_to, segments};
 use yw_code_model::names::{Language, RelativePath, RepositoryId};
+use yw_code_model::packages::Package;
 use yw_code_model::publication::{
-    Manifest, NewPublication, Pack, PackCursor, PackKind, Pointer, Requirements, Target,
+    Manifest, NewPublication, Pack, PackCursor, PackKind, PackRows, Pointer, Requirements, Target,
+    TextPart,
 };
 use yw_code_model::reader::Page;
 use yw_code_model::snapshot::{Layer, Revision, SelectionVersion, Shelf};
@@ -30,7 +35,8 @@ use yw_code_store::{
 
 use crate::support::{Answer, PEER, Person, World};
 
-/// The files of a commit: each line of one declares the function that is its second word.
+/// The files of a commit. Each line of one declares the function that is its second word. In the body of
+/// it the word `src/total#total` calls a function of another file, and `far::post` one of a package.
 pub const FILES: [(&str, &str); 3] = [
     ("src/bill.rs", "fn bill"),
     ("src/cart.rs", "fn checkout"),
@@ -41,6 +47,7 @@ pub const FILES: [(&str, &str); 3] = [
 struct Commit {
     revision: Revision,
     files: BTreeMap<String, String>,
+    packages: Vec<Package>,
 }
 
 impl ViewSource for Commit {
@@ -56,7 +63,7 @@ impl ViewSource for Commit {
             at: None,
             selection: SelectionVersion(1),
             files: files.collect(),
-            packages: Vec::new(),
+            packages: self.packages.clone(),
             gaps: Vec::new(),
             unread: 0,
         })
@@ -97,6 +104,20 @@ impl Extractor for Lines {
             let name = line.split(' ').nth(1).unwrap();
             facts.declare(DeclarationKind::Function, line, name);
         }
+        for word in text.split_whitespace() {
+            // The name stands behind the sign, and what is before it may hold it too.
+            let (piece, name, module) = if let Some((file, name)) = word.split_once('#') {
+                let file: Vec<&str> = file.split('/').collect();
+                (format!("#{name}"), name, ModuleRef::Tree(segments(&file)))
+            } else if let Some((package, name)) = word.split_once("::") {
+                let package = ModuleRef::Absolute(segments(&[package]));
+                (format!("::{name}"), name, package)
+            } else {
+                continue;
+            };
+            let called = facts::Target::Path(leads_to(module, name, NameGround::Import));
+            facts.refer(ReferenceRole::Call, &piece, name, called);
+        }
         Ok(facts.build().unwrap())
     }
 }
@@ -105,6 +126,8 @@ impl Extractor for Lines {
 pub struct Machine {
     store: Store,
     key: ViewKey,
+    /// The texts of the files, when they are published too.
+    texts: Option<BTreeMap<Digest, String>>,
     _directory: TempDir,
 }
 
@@ -121,18 +144,31 @@ pub fn main_branch() -> Target {
 impl Machine {
     /// Reads the commit [`revision`] of [`FILES`], with `changed` in place of those of these paths.
     pub fn reads(digit: char, changed: &[(&str, &str)]) -> Self {
-        let files = FILES.iter().chain(changed);
+        let files: Vec<(&str, &str)> = FILES.iter().chain(changed).copied().collect();
+        Self::reads_of("api", digit, &files, Vec::new())
+    }
+
+    /// Reads the commit [`revision`] of a repository with these files and packages. Of two files at one
+    /// path the second counts.
+    pub fn reads_of(
+        repository: &str,
+        digit: char,
+        files: &[(&str, &str)],
+        packages: Vec<Package>,
+    ) -> Self {
+        let files = files.iter();
         let files = files.map(|(path, text)| ((*path).to_owned(), (*text).to_owned()));
         let commit = Commit {
             revision: revision(digit),
             files: files.collect(),
+            packages,
         };
         let directory = tempfile::tempdir().unwrap();
         let store = Store::open(&directory.path().join("graph.db"), Purpose::Machine).unwrap();
         let key = ViewKey {
             shelf: Shelf {
                 project: "local".to_owned(),
-                repository: RepositoryId::parse("api").unwrap(),
+                repository: RepositoryId::parse(repository).unwrap(),
             },
             name: ViewName::Revision(commit.revision.clone()),
         };
@@ -140,20 +176,42 @@ impl Machine {
         Self {
             store,
             key,
+            texts: None,
             _directory: directory,
         }
     }
 
+    /// The same graph, published with the texts of these files, which it was read from.
+    pub fn with_texts_of(mut self, files: &[(&str, &str)]) -> Self {
+        let texts = files.iter();
+        let texts = texts.map(|(_, text)| (Digest::of(text.as_bytes()), (*text).to_owned()));
+        self.texts = Some(texts.collect());
+        self
+    }
+
     /// What the snapshot consists of.
     pub fn manifest(&self) -> Manifest {
-        self.store.manifest(&self.key).unwrap()
+        Manifest {
+            texts: self.texts.is_some(),
+            ..self.store.manifest(&self.key).unwrap()
+        }
     }
 
     /// The announcement of the snapshot as `target`.
     pub fn announces(&self, target: Target, replaces: Option<Pointer>) -> Value {
+        self.announces_over(target, None, replaces)
+    }
+
+    /// The announcement of the snapshot as `target`, whose revision left the default branch at `base`.
+    fn announces_over(
+        &self,
+        target: Target,
+        base: Option<Revision>,
+        replaces: Option<Pointer>,
+    ) -> Value {
         let new = NewPublication {
             target,
-            base: None,
+            base,
             replaces,
             out_of_order: false,
             requirements: Requirements::default(),
@@ -176,6 +234,17 @@ impl Machine {
     /// The facts of these digests.
     pub fn facts(&self, digests: &[Digest]) -> Vec<Pack> {
         self.store.facts_for(&self.key, digests).unwrap()
+    }
+
+    /// The texts of these digests.
+    fn texts_of(&self, digests: &[Digest]) -> Pack {
+        let texts = self.texts.as_ref().unwrap();
+        let parts = digests.iter();
+        let parts = parts.flat_map(|digest| TextPart::cut(texts[digest].as_bytes()));
+        Pack {
+            place: 0,
+            rows: PackRows::Texts(parts.collect()),
+        }
     }
 }
 
@@ -215,22 +284,21 @@ impl Outcome {
     }
 }
 
-/// Somebody who publishes the graphs of the repository `api`.
+/// Somebody who publishes graphs.
 pub struct Publisher<'a> {
     pub world: &'a World,
     pub who: &'a Person,
 }
 
 impl Publisher<'_> {
-    /// Announces the snapshot and answers the path of the publication.
+    /// Announces the snapshot to its repository and answers the path of the publication.
     pub async fn announce(&self, body: Value) -> String {
-        let begun = self
-            .world
-            .post(self.who, "/v1/code/api/publications", body)
-            .await;
+        let repository = body["manifest"]["inputs"]["repository"].as_str().unwrap();
+        let publications = format!("/v1/code/{repository}/publications");
+        let begun = self.world.post(self.who, &publications, body).await;
         assert_eq!(begun.status, StatusCode::OK, "{}", begun.body);
         let id = begun.body["id"].as_str().unwrap();
-        format!("/v1/code/api/publications/{id}")
+        format!("{publications}/{id}")
     }
 
     /// Sends these bytes as the pack of this digest.
@@ -257,7 +325,11 @@ impl Publisher<'_> {
 
     /// The facts that the server still asks for.
     pub async fn missing(&self, publication: &str) -> Vec<Digest> {
-        let path = format!("{publication}/missing?kind=facts");
+        self.missing_of(publication, "facts").await
+    }
+
+    async fn missing_of(&self, publication: &str, kind: &str) -> Vec<Digest> {
+        let path = format!("{publication}/missing?kind={kind}");
         let missing = self.world.get(self.who, &path).await;
         assert_eq!(missing.status, StatusCode::OK, "{}", missing.body);
         let page: Page<Digest> = serde_json::from_value(missing.body).unwrap();
@@ -274,6 +346,17 @@ impl Publisher<'_> {
     /// Publishes the graph of a machine on `main`.
     pub async fn publish(&self, machine: &Machine, replaces: Option<Pointer>) -> Outcome {
         let new = machine.announces(main_branch(), replaces);
+        self.publish_as(machine, new).await
+    }
+
+    /// Publishes the graph of a machine on the branch of this name, which left `main` at `base`.
+    pub async fn publish_branch(&self, machine: &Machine, name: &str, base: Revision) {
+        let target = Target::Branch(name.to_owned());
+        let new = machine.announces_over(target, Some(base), None);
+        self.publish_as(machine, new).await.pointer();
+    }
+
+    async fn publish_as(&self, machine: &Machine, new: Value) -> Outcome {
         let publication = self.announce(new).await;
         for pack in machine.promised() {
             self.send(&publication, &pack).await;
@@ -281,6 +364,10 @@ impl Publisher<'_> {
         let missing = self.missing(&publication).await;
         for pack in machine.facts(&missing) {
             self.send(&publication, &pack).await;
+        }
+        if machine.texts.is_some() {
+            let asked = self.missing_of(&publication, "texts").await;
+            self.send(&publication, &machine.texts_of(&asked)).await;
         }
         Outcome {
             asked: missing.len(),

@@ -1,6 +1,7 @@
 //! The graphs of code that a team shares: `GET /v1/code` tells what is published, and
 //! `POST /v1/code/{repo}/targets/back` turns a branch to an older snapshot of it. How a snapshot is
-//! published stands in [`publications`], and how what it consists of comes and goes in [`packs`].
+//! published stands in [`publications`], how what it consists of comes and goes in [`packs`], and what can
+//! be asked of it in [`questions`].
 
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection};
@@ -19,6 +20,7 @@ use crate::http::AppState;
 
 pub mod packs;
 pub mod publications;
+pub mod questions;
 
 /// The repository that a path names. A text that is no name of one is answered as a repository that is
 /// not there.
