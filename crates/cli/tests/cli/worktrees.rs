@@ -53,9 +53,9 @@ use crate::support::{API_REMOTE, Setup, git, json, make_checkout, status, text, 
 
 /// A checkout `widgets` lending a pool of `count` worktrees, the scripts its commands run, and the
 /// log those scripts write.
-struct Pool {
-    setup: Setup,
-    checkout: PathBuf,
+pub(crate) struct Pool {
+    pub(crate) setup: Setup,
+    pub(crate) checkout: PathBuf,
     kit: PathBuf,
     log: PathBuf,
 }
@@ -96,7 +96,7 @@ echo "idle $YW_WORKTREE_NAME|$YW_WORKTREE_PATH|$YW_WORKTREE_BASE|$YW_CHECKOUT|$(
 const IDLE_AFTER: Duration = Duration::from_secs(1);
 
 impl Pool {
-    fn new(count: u8) -> Self {
+    pub(crate) fn new(count: u8) -> Self {
         let setup = Setup::new();
         let server = setup.server.url();
         Self::on(setup, &server, count)
@@ -159,7 +159,7 @@ impl Pool {
     }
 
     /// `yw` as alice, in `cwd`.
-    fn yw_in(&self, cwd: &Path, args: &[&str]) -> Output {
+    pub(crate) fn yw_in(&self, cwd: &Path, args: &[&str]) -> Output {
         self.setup
             .yw(&self.setup.alice, cwd)
             .args(args)
@@ -168,12 +168,12 @@ impl Pool {
     }
 
     /// `yw` as alice, in the checkout.
-    fn yw(&self, args: &[&str]) -> Output {
+    pub(crate) fn yw(&self, args: &[&str]) -> Output {
         self.yw_in(&self.checkout, args)
     }
 
     /// A take by `agent` that must succeed; answers the path it printed as its last line.
-    fn take(&self, agent: &str) -> PathBuf {
+    pub(crate) fn take(&self, agent: &str) -> PathBuf {
         let out = self.yw(&["worktree", "take", "--agent", agent]);
         assert_eq!(status(&out), 0);
         last_line(&out)
@@ -201,7 +201,7 @@ impl Pool {
         waiting
     }
 
-    fn release(&self, name: &str) {
+    pub(crate) fn release(&self, name: &str) {
         let out = self.yw(&["worktree", "release", name]);
         assert_eq!(status(&out), 0);
     }
@@ -355,28 +355,28 @@ impl Pool {
         locked(&self.lock_file(name))
     }
 
-    fn listed(&self) -> serde_json::Value {
+    pub(crate) fn listed(&self) -> serde_json::Value {
         let out = self.yw(&["worktree", "list", "--json"]);
         assert_eq!(status(&out), 0);
         json(&out)
     }
 
     /// `yw worktree upkeep --json`, which must succeed; answers what it printed.
-    fn upkeep(&self) -> serde_json::Value {
+    pub(crate) fn upkeep(&self) -> serde_json::Value {
         let out = self.yw(&["worktree", "upkeep", "--json"]);
         assert_eq!(status(&out), 0);
         json(&out)
     }
 
     /// Leaves a sign of life in a worktree through the command line.
-    fn beat(&self, name: &str) {
+    pub(crate) fn beat(&self, name: &str) {
         let out = self.yw(&["worktree", "beat", name]);
         assert_eq!(status(&out), 0);
     }
 
     /// `yw hook neutral <event>` in `cwd`, for the hook session `sess-1234-abcd`, with the
     /// event's own `fields`.
-    fn hook(&self, cwd: &Path, event: &str, fields: serde_json::Value) -> Output {
+    pub(crate) fn hook(&self, cwd: &Path, event: &str, fields: serde_json::Value) -> Output {
         let mut input = serde_json::json!({
             "protocol": 1,
             "session": "sess-1234-abcd",
@@ -394,7 +394,7 @@ impl Pool {
     }
 
     /// The decision of a hook's reply, which exits 0.
-    fn decided(out: &Output) -> serde_json::Value {
+    pub(crate) fn decided(out: &Output) -> serde_json::Value {
         assert_eq!(status(out), 0, "{}", text(&out.stderr));
         json(out)
     }

@@ -257,9 +257,12 @@ yw code prune --rev HEAD
   before. A failed parse pass or interrupted transaction leaves the previous complete view available.
 - `prune` refreshes the selected view and compacts SQLite, discarding other cached views and their imported
   semantics. Without `--rev` or `--staged` it keeps the working files. The repository and build artifacts stay intact.
+  It also deletes the files `graph.sqlite3` and `graph-v3.sqlite3` that lie directly in `code/<worktree-key>`, and what
+  is kept there for holds that are over.
 
-The cache lives under the client's state directory, in `code/<worktree-key>`. Set `YW_STATE_DIR` to choose a
-different private location. One worktree can retain its working view, its staged view, a selected revision and
+The cache lives under the client's state directory, in `code/<worktree-key>/own`. In a
+[worktree of a pool](#in-a-worktree-of-a-pool) each hold has a directory of its own instead. Set `YW_STATE_DIR` to
+choose a different private location. One worktree can retain its working view, its staged view, a selected revision and
 an impact base. Equal file contents at the same path share the parsed facts across those views. SQLite reuses
 freed pages. Allow extra temporary disk space during a rebuild or compaction.
 
@@ -273,6 +276,27 @@ Files whose names keys and passwords are kept under, such as `.env`, `*.pem` and
 Of a text file that no adapter reads, such as a YAML or a shell file, only the words are kept. An answer names such a
 file when it holds the name that was asked for. Of a [document of an interface](#documents-of-interfaces) in YAML the
 operations are read too, and the answer says that only these are.
+
+### In a worktree of a pool
+
+A worktree that `yw worktree take` lends goes from one holder to the next. What one session has not committed is never
+told to another:
+
+| The worktree | What `yw explore`, `yw impact` and `yw code` do |
+|---|---|
+| Your session holds it | They keep what they learn in `code/<worktree-key>/<hold>`. The name `<hold>` is made of the session, the agent and the time of the take. |
+| Another session holds it | They refuse with exit status 1 and say who holds it. |
+| Nobody holds it, this machine has no record of the hold, or the worktree is still being reset | They answer, keep nothing on the disk, and say so on standard error. Each command reads the files anew. |
+
+Your session is the one that `yw worktree take` acts as in the same shell. In a run of `yw run` it is the session of the
+run. All agents of one session may ask in a worktree that one of them holds.
+
+When a worktree is taken or given back, or its hold ends in another way, yw deletes what earlier holds left. A take that
+gives the same holder their worktree back deletes nothing of that hold. What cannot be deleted is named, and is never
+read again, because its name is that of another hold. On Windows this happens while a program still has the cache open.
+The next change of the hold deletes it.
+
+The programs that you allowed, in `code.toml`, belong to the machine and stay.
 
 ## Add semantic bindings for a commit
 
@@ -526,7 +550,7 @@ change of any file.
 All of that counts only for exactly the program that the entry allows now: its id and version, its file and that file's
 SHA-256, its `arguments`, its `environment` names and `trust_checkout`. When one of them changes, or the entry goes, the
 next question forgets where the program said that names lead, and the files that it read are read anew. `yw code mcp`
-reads the entries when it starts, so start it again after a change.
+reads the entries when it starts and when the hold of its worktree changes, so start it again after a change.
 
 yw cannot see any other change, such as one in a script, in the value of a variable or in a file of settings. After such
 a change run `yw code index`, which reads every file of the selected view anew. With `--rev` or `--staged` it does so
@@ -546,7 +570,7 @@ answer that yw is waiting for at that moment may still take its `timeout_ms`.
 
 A program that is missing, has another SHA-256 or version, speaks another version of the contract, breaks off or gives
 no answer in time is named under "Not known", with the reason. It is not asked again until the next command, or for as
-long as `yw code mcp` runs. Files that it was to read are read without it.
+long as `yw code mcp` runs under the same hold. Files that it was to read are read without it.
 
 Programs run in a process group of their own. yw ends them, and what they started, at the end of the command, when they
 take too long, and when yw itself is interrupted. A process that puts itself into another group can escape when the
@@ -592,4 +616,9 @@ files, including uncommitted changes. Impact compares them to HEAD. Before each 
 cache up to date. They return the same JSON as `yw --json explore` and `yw --json impact`, in smaller parts. They take
 no `--continue` text: use the command line for a longer answer. They cannot select another repository, run a build or
 change source. Keep the process scoped to one trusted session. Stop it before handing the worktree to another person.
+
+In a [worktree of a pool](#in-a-worktree-of-a-pool) the server looks at the hold before each request. While the same hold
+stands, the cache and the programs stay. When the hold is another one, or none, it ends the programs, forgets what it
+read, and answers as the table above says. A refused request does not end it.
+
 The usual coordination server started by `yw mcp` keeps its existing tool set.

@@ -1,6 +1,8 @@
 //! The worktrees of the checkout's pool, as the tools take them, give them back and list them, and
 //! which of them the tools of a session may give back.
 
+use std::sync::{Mutex, PoisonError};
+
 use yw_client::Client;
 use yw_client::api::{WorktreeRelease, WorktreeReleased};
 use yw_client::state::WorktreeHoldRecord;
@@ -31,6 +33,17 @@ pub struct WorktreeTaken {
     pub taken: TakenWorktree,
     /// What the take said while it ran: work rescued onto a branch, a preparation that was
     /// started.
+    pub notes: Vec<String>,
+}
+
+/// A worktree given back, and what the release did along the way.
+#[derive(Debug, serde::Serialize)]
+pub struct WorktreeGivenBack {
+    /// The hold that ended.
+    #[serde(flatten)]
+    pub released: WorktreeReleased,
+    /// What of the ended hold could not be deleted on this machine.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
 }
 
@@ -83,7 +96,7 @@ impl Link {
     pub async fn worktree_release(
         &self,
         input: WorktreeReleaseInput,
-    ) -> Result<WorktreeReleased, Failure> {
+    ) -> Result<WorktreeGivenBack, Failure> {
         let releasing = input.releasing()?;
         let pool = self.pool()?;
         let release = match releasing {
@@ -105,7 +118,31 @@ impl Link {
             },
         };
         let machine = worktree::machine(&self.locations)?;
-        worktree::release_hold(&self.connection, &pool, machine, self.session, release).await
+        let notes = Mutex::new(Vec::new());
+        let note = |text: &str| {
+            let mut notes = notes.lock().unwrap_or_else(PoisonError::into_inner);
+            notes.push(text.to_owned());
+        };
+        let released = worktree::release_hold(
+            &self.connection,
+            &pool,
+            machine,
+            self.session,
+            release,
+            &note,
+        )
+        .await;
+        let notes = notes.into_inner().unwrap_or_else(PoisonError::into_inner);
+        match released {
+            Ok(released) => Ok(WorktreeGivenBack { released, notes }),
+            Err(mut failure) => {
+                for note in notes {
+                    failure.message.push(' ');
+                    failure.message.push_str(&note);
+                }
+                Err(failure)
+            }
+        }
     }
 
     /// Every worktree of the checkout's pool and where it stands: prepared or not, who holds it

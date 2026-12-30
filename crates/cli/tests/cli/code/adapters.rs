@@ -17,7 +17,7 @@ use yw_code_model::reader::Budget;
 
 use super::{Checkout, status, text};
 
-const SEND: &str = "<?php\nfunction send() {}\n";
+pub(super) const SEND: &str = "<?php\nfunction send() {}\n";
 const CLIENT: &str = "<?php\nfunction run() { send(); }\n";
 
 /// A call that two functions fit.
@@ -45,7 +45,8 @@ fn script(checkout: &Checkout, name: &str, body: &str) -> PathBuf {
 }
 
 /// A program that does these operations and answers each method with one text of JSON-RPC. `WORD` in an
-/// answer stands for what the file holds that its first argument names.
+/// answer stands for what the file holds that its first argument names. It leaves its process id in
+/// the file that its second one names.
 fn guide(checkout: &Checkout, operations: &[&str], answers: &[(&str, Value)]) -> PathBuf {
     let hello = json!({"result": {
         "protocol": 1, "adapter": {"id": "guide", "version": "1.2"},
@@ -59,6 +60,7 @@ fn guide(checkout: &Checkout, operations: &[&str], answers: &[(&str, Value)]) ->
     }
     let body = format!(
         "word=$(cat \"$1\" 2>/dev/null)
+if [ -n \"$2\" ]; then echo $$ > \"$2\"; fi
 while read -r line; do
   id=$(printf '%s' \"$line\" | sed -n 's/.*\"id\":\\([0-9]*\\).*/\\1/p')
   case \"$line\" in
@@ -83,7 +85,7 @@ fn leads_to_one(checkout: &Checkout) -> PathBuf {
 
 /// A program that reads `one.php`, and says that it declares the function which its argument names.
 /// Gives the entry without the argument.
-fn reads_one(checkout: &Checkout) -> String {
+pub(super) fn reads_one(checkout: &Checkout) -> String {
     let path = RelativePath::parse("one.php").unwrap();
     let languages = Languages::standard();
     let adapter = languages.of(&path).unwrap();
@@ -108,7 +110,7 @@ fn finds(checkout: &Checkout, name: &str) -> bool {
     answer["found"] == "yes"
 }
 
-fn settings(checkout: &Checkout) -> PathBuf {
+pub(super) fn settings(checkout: &Checkout) -> PathBuf {
     checkout.repo().join(".git/yw/code.toml")
 }
 

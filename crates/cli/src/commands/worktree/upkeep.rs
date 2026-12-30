@@ -99,6 +99,7 @@ pub async fn upkeep(ctx: &Context) -> Result<(), Failure> {
         pool: &pool,
         commands: &ShellCommands,
         clock: &clock,
+        tell: &|text| ctx.printer.warn(text),
     };
     keeper.keep(holds.as_ref(), &mut upkept).await;
     upkept.beyond = pool.beyond_count();
@@ -148,11 +149,14 @@ async fn server_holds(
         }
         Err(failure) => return Err(failure),
     };
+    let printer = ctx.printer;
     let beats = Beats {
         client: &connection.client,
         state: pool.state(),
         sender: session,
         machine: &machine,
+        state_base: locations.state_dir(),
+        tell: &|text| printer.warn(text),
     };
     match beats.send(clock.now()).await {
         Ok(sent) => upkept.beats = sent,
@@ -194,6 +198,8 @@ struct Keeper<'a, P: ProjectCommands> {
     pool: &'a Pool,
     commands: &'a P,
     clock: &'a dyn Clock,
+    /// Who is told what was learned under a hold that is over and could not be deleted.
+    tell: &'a dyn Fn(&str),
 }
 
 impl<P: ProjectCommands> Keeper<'_, P> {
@@ -205,7 +211,7 @@ impl<P: ProjectCommands> Keeper<'_, P> {
             if let (Some(held), Some(holds)) = (&record, holds)
                 && let_go(held, holds.held.contains(&name), holds.asked)
             {
-                if let Err(error) = files.forget_hold(&name) {
+                if let Err(error) = self.pool.forget_hold(&name, self.tell) {
                     tracing::debug!(error = %error, "a worktree's holder could not be forgotten");
                 }
                 upkept.let_go.push(name.clone());

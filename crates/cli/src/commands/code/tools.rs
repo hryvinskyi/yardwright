@@ -6,18 +6,22 @@ use rmcp::model::{CallToolResult, ContentBlock, ServerCapabilities, ServerConfig
 use rmcp::schemars::{self, JsonSchema};
 use rmcp::{ServerHandler, ServiceExt, tool, tool_handler, tool_router};
 use serde::Deserialize;
+use std::sync::Arc;
 use std::time::Duration;
 use yw_code_graph::{Asking, Graph, Limits, View};
 use yw_code_model::reader::Budget;
 
-use super::Patience;
+use super::desk::{self, Desk};
+use super::{Patience, failure};
+use crate::hosts::FollowedSession;
 
 /// How long one question is worked on.
 const MOST_TIME: Duration = Duration::from_secs(3);
 
 #[derive(Clone)]
 struct Tools {
-    graph: Graph,
+    desk: Arc<Desk>,
+    caller: Option<Arc<FollowedSession>>,
     tool_router: ToolRouter<Self>,
 }
 #[derive(Deserialize, JsonSchema)]
@@ -51,16 +55,26 @@ fn failed(message: &str) -> CallToolResult {
     CallToolResult::error(vec![ContentBlock::text(message)])
 }
 
-async fn answer<T: serde::Serialize + Send + 'static>(
-    work: impl FnOnce() -> yw_code_graph::Result<T> + Send + 'static,
-) -> CallToolResult {
-    match tokio::task::spawn_blocking(work).await {
-        Ok(Ok(value)) => match serde_json::to_value(value) {
-            Ok(json) => CallToolResult::structured(json),
-            Err(_) => failed("The graph result could not be encoded."),
-        },
-        Ok(Err(e)) => failed(&e.to_string()),
-        Err(_) => failed("Local analysis stopped."),
+impl Tools {
+    /// Answers with the graph for the hold that stands now.
+    async fn answer<T: serde::Serialize + Send + 'static>(
+        &self,
+        work: impl FnOnce(&Graph) -> yw_code_graph::Result<T> + Send + 'static,
+    ) -> CallToolResult {
+        let (desk, caller) = (self.desk.clone(), self.caller.clone());
+        let answered = tokio::task::spawn_blocking(move || {
+            let caller = caller.map(|caller| caller.current());
+            let graph = desk.graph(caller.as_ref())?;
+            work(&graph).map_err(failure)
+        });
+        match answered.await {
+            Ok(Ok(value)) => match serde_json::to_value(value) {
+                Ok(json) => CallToolResult::structured(json),
+                Err(_) => failed("The graph result could not be encoded."),
+            },
+            Ok(Err(failure)) => failed(&failure.message),
+            Err(_) => failed("Local analysis stopped."),
+        }
     }
 }
 
@@ -71,8 +85,7 @@ impl Tools {
         annotations(read_only_hint = true)
     )]
     async fn yw_explore(&self, Parameters(q): Parameters<Query>) -> CallToolResult {
-        let graph = self.graph.clone();
-        answer(move || {
+        self.answer(move |graph| {
             let limits = Limits {
                 depth: 2,
                 limit: 16,
@@ -89,8 +102,7 @@ impl Tools {
         annotations(read_only_hint = true)
     )]
     async fn yw_impact(&self, Parameters(q): Parameters<Compared>) -> CallToolResult {
-        let graph = self.graph.clone();
-        answer(move || {
+        self.answer(move |graph| {
             let limits = Limits {
                 depth: 2,
                 limit: 12,
@@ -111,7 +123,20 @@ impl ServerHandler for Tools {
     }
 }
 
-pub(super) fn serve(graph: Graph) -> Result<(), Failure> {
+/// Serves the tools until the client leaves. A tree that another session holds now may be free or the
+/// caller's by the next request, so that alone does not end them.
+///
+/// # Errors
+/// A [`Failure`] when the graph or the settings of its programs cannot be read, or the client not be
+/// spoken to.
+pub(super) fn serve(desk: Desk, caller: Option<FollowedSession>) -> Result<(), Failure> {
+    let first = caller.as_ref().map(FollowedSession::current);
+    if let Err(failure) = desk.graph(first.as_ref())
+        && failure.code != desk::HELD
+    {
+        return Err(failure);
+    }
+    let (desk, caller) = (Arc::new(desk), caller.map(Arc::new));
     let problem = || {
         Failure::config(
             "code_transport",
@@ -124,13 +149,16 @@ pub(super) fn serve(graph: Graph) -> Result<(), Failure> {
         .map_err(|_| problem())?;
     runtime.block_on(async {
         let service = Tools {
-            graph,
+            desk: desk.clone(),
+            caller: caller.clone(),
             tool_router: Tools::tool_router(),
         }
         .serve(rmcp::transport::stdio())
         .await
         .map_err(|_| problem())?;
-        service.waiting().await.map_err(|_| problem())?;
-        Ok(())
-    })
+        service.waiting().await.map_err(|_| problem())
+    })?;
+    let last = caller.map(|caller| caller.current());
+    desk.close(last.as_ref());
+    Ok(())
 }

@@ -101,7 +101,8 @@ impl Mcp {
         Self::spawn(setup.process_as(handle, cwd))
     }
 
-    fn spawn(mut command: std::process::Command) -> Self {
+    /// Starts `command mcp` and performs the handshake.
+    pub(crate) fn spawn(mut command: std::process::Command) -> Self {
         let mut child = command
             .arg("mcp")
             .stdin(Stdio::piped())

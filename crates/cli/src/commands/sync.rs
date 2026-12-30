@@ -223,6 +223,7 @@ async fn sync_now(args: SyncArgs, ctx: &Context) -> Result<(), Failure> {
         on: on.as_ref(),
         timings: &timings,
         machine: machine.as_ref(),
+        state_base: locations.state_dir(),
     };
     let result = run(&remote, &client, &checked, session.as_ref(), due, now).await;
     let recommended = if update_due {
@@ -334,8 +335,8 @@ fn notify_only(latest: &Version) -> String {
 }
 
 /// The checkout a sync runs in, what the guard remembers of its project, the token the checkout
-/// is named by and the branch it is on when its heartbeat names them, the machine's hook timings
-/// and its id.
+/// is named by and the branch it is on when its heartbeat names them, the machine's hook timings,
+/// its id and the state directory of the client.
 struct Checked<'a> {
     checkout: &'a Checkout,
     cache: &'a StateCache,
@@ -343,6 +344,7 @@ struct Checked<'a> {
     on: Option<&'a OnBranch>,
     timings: &'a HookTimings,
     machine: Option<&'a MachineId>,
+    state_base: &'a Path,
 }
 
 async fn run(
@@ -410,6 +412,8 @@ async fn run(
             state: &remote.state,
             sender,
             machine,
+            state_base: checked.state_base,
+            tell: &|text| tracing::warn!("{text}"),
         };
         synced.worktree_beats = beats.send(now).await?.beats;
     }

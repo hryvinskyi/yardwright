@@ -219,7 +219,8 @@ impl Lease {
                     .is_some_and(|hold| self.local_hold(&hold))
             {
                 self.clear_copied(trees)?;
-                files.forget_hold(&self.worktree).map_err(local_state)?;
+                pool.forget_hold(&self.worktree, &|text| ctx.printer.warn(text))
+                    .map_err(local_state)?;
                 files
                     .mark_free(&self.worktree, SystemClock.now())
                     .map_err(local_state)?;
@@ -231,7 +232,7 @@ impl Lease {
         }
         self.check_pool(&pool)?;
         self.clear_copied(trees)?;
-        release_session(connection, &pool, self.machine.clone(), self.session).await
+        release_session(connection, &pool, self.machine.clone(), self.session, ctx).await
     }
 
     fn clear_copied(&self, trees: &Trees) -> Result<(), Failure> {
@@ -280,7 +281,7 @@ impl Lease {
         {
             return Err(lease_lost());
         }
-        release_session(connection, &pool, machine, session).await
+        release_session(connection, &pool, machine, session, ctx).await
     }
 
     fn local_pool(&self, ctx: &Context) -> Result<Pool, Failure> {
@@ -354,12 +355,15 @@ async fn release_session(
     pool: &Pool,
     machine: MachineId,
     session: SessionId,
+    ctx: &Context,
 ) -> Result<(), Failure> {
+    let printer = ctx.printer;
+    let tell = |text: &str| printer.warn(text);
     let release = WorktreeRelease::Holder {
         holder_session: session,
         agent: None,
     };
-    match release_hold(connection, pool, machine, session, release).await {
+    match release_hold(connection, pool, machine, session, release, &tell).await {
         Ok(_) => Ok(()),
         Err(error) if error.code == "worktree_not_held" => Ok(()),
         Err(error) => Err(error),

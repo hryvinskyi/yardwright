@@ -1,7 +1,8 @@
 //! Questions to the code of one checkout. What is learned of it is kept in the state directory of the
-//! client, and no session is needed.
+//! client, and no server is asked.
 
 mod adapters;
+mod desk;
 mod telling;
 mod tools;
 
@@ -10,7 +11,7 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use yw_client::locations::Locations;
-use yw_code_graph::{Anchor, Asking, Error, Graph, Languages, Synchronised, View, worktree_key};
+use yw_code_graph::{Anchor, Asking, Error, Graph, Synchronised, View};
 use yw_code_model::answer::{Continuation, Link, ViewSide};
 use yw_code_model::evidence::Confidence;
 use yw_code_model::gaps::StopReason;
@@ -18,8 +19,10 @@ use yw_code_model::publication::Requirements;
 use yw_code_model::reader::Budget;
 use yw_secret::model::shown;
 
+use self::desk::Desk;
 use crate::cli::{CodeCommand, CodeOperation, Walk};
 use crate::failure::Failure;
+use crate::hosts;
 use crate::output::Printer;
 
 /// A budget of time. It begins when it is first asked, so that reading the files of a large checkout
@@ -62,14 +65,26 @@ pub fn run(
         | CodeOperation::Explore { .. }
         | CodeOperation::Impact { .. }) => other,
     };
-    let key = worktree_key(&directory).map_err(failure)?;
-    let cache = state.state_dir().join("code").join(key);
-    let languages = Languages::standard();
-    let graph = match adapters::host(&directory, env)? {
-        Some(host) => Graph::open_with(&directory, Some(&cache), languages, host),
-        None => Graph::open(&directory, Some(&cache), languages),
-    };
-    let graph = graph.map_err(failure)?;
+    let state_dir = state.state_dir();
+    let desk = Desk::new(directory, state_dir.to_owned(), env, printer)?;
+    let var = |name: &str| env.get(name).cloned();
+    if let CodeOperation::Code(CodeCommand::Mcp) = operation {
+        return tools::serve(desk, hosts::session_of_server(var, state_dir));
+    }
+    let caller = hosts::session_of_shell(var, state_dir);
+    let graph = desk.graph(caller.as_ref())?;
+    let prunes = matches!(operation, CodeOperation::Code(CodeCommand::Prune(_)));
+    let done = answer(operation, &graph, printer);
+    drop(graph);
+    desk.close(caller.as_ref());
+    if prunes && done.is_ok() {
+        desk.clear();
+    }
+    done
+}
+
+/// Answers with the graph of the checkout.
+fn answer(operation: CodeOperation, graph: &Graph, printer: Printer) -> Result<(), Failure> {
     match operation {
         CodeOperation::Code(command) => maintain(command, graph, printer),
         CodeOperation::Explore {
@@ -83,7 +98,7 @@ pub fn run(
             let answer = graph.explore(&source.view(), &query.join(" "), &asking);
             let answer = answer.map_err(failure)?;
             let mut links = answer.result.links.iter();
-            let could = !walk.verify && more.is_none() && links.any(|link| can_ask(&graph, link));
+            let could = !walk.verify && more.is_none() && links.any(|link| can_ask(graph, link));
             printer.show_foreign(&answer, || telling::exploration(&answer, could));
             Ok(())
         }
@@ -97,7 +112,7 @@ pub fn run(
             let mut links = consumers
                 .filter(|one| one.side == ViewSide::After)
                 .map(|one| &one.link);
-            let could = !walk.verify && more.is_none() && links.any(|link| can_ask(&graph, link));
+            let could = !walk.verify && more.is_none() && links.any(|link| can_ask(graph, link));
             printer.show_foreign(&answer, || telling::impact(&answer, could));
             Ok(())
         }
@@ -125,10 +140,10 @@ fn asking<'a>(
     }
 }
 
-fn maintain(command: CodeCommand, graph: Graph, printer: Printer) -> Result<(), Failure> {
+fn maintain(command: CodeCommand, graph: &Graph, printer: Printer) -> Result<(), Failure> {
     type Work = fn(&Graph, &View) -> yw_code_graph::Result<Synchronised>;
     let synchronised = |work: Work, view: &View| -> Result<(), Failure> {
-        let done = work(&graph, view).map_err(failure)?;
+        let done = work(graph, view).map_err(failure)?;
         printer.show_foreign(&done, || telling::synchronised(&done));
         Ok(())
     };
@@ -184,8 +199,7 @@ fn maintain(command: CodeCommand, graph: Graph, printer: Printer) -> Result<(), 
             printer.show_foreign(&observed, || telling::observed(&observed));
         }
         // Answered before the graph is opened.
-        CodeCommand::Adapters { .. } => {}
-        CodeCommand::Mcp => return tools::serve(graph),
+        CodeCommand::Adapters { .. } | CodeCommand::Mcp => {}
     }
     Ok(())
 }

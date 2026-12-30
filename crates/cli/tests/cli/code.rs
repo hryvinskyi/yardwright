@@ -2,6 +2,7 @@
 
 mod adapters;
 mod evidence;
+mod kept_code;
 
 use std::path::PathBuf;
 use std::process::{Command, Output};
@@ -53,13 +54,14 @@ const MANIFEST: &str = "[package]\nname = \"post\"\nversion = \"0.1.0\"\n";
 /// A checkout nobody is signed in to, with a state directory beside it that does not exist yet.
 struct Checkout {
     root: TempDir,
+    repo: PathBuf,
 }
 
 impl Checkout {
     fn of(files: &[(&str, &str)]) -> Self {
-        let checkout = Self {
-            root: tempfile::tempdir().unwrap(),
-        };
+        let root = tempfile::tempdir().unwrap();
+        let repo = root.path().join("repo");
+        let checkout = Self { root, repo };
         std::fs::create_dir(checkout.repo()).unwrap();
         git(&checkout.repo(), &["init", "-q"]);
         for (path, content) in files {
@@ -69,7 +71,7 @@ impl Checkout {
     }
 
     fn repo(&self) -> PathBuf {
-        self.root.path().join("repo")
+        self.repo.clone()
     }
 
     fn state(&self) -> PathBuf {
