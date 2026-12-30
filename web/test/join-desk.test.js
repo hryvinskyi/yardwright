@@ -48,6 +48,7 @@ function deskWith(answers, secret = 'yw_secret') {
       asked.push({ path, body });
       return left.shift() ?? assert.fail('the server was asked once more');
     },
+    note: () => {},
     forget: (member) => forgotten.push(member),
     onChange: () => stood.push(desk.state().at),
   });

@@ -13,6 +13,7 @@ const CASES = [
   ['a page of the server', answered(200, 'text/html; charset=utf-8'), 'heard'],
   ['the server that says it is busy', answered(503, 'application/json'), 'heard'],
   ['a proxy that reaches no server', answered(503, 'text/html'), 'unanswered'],
+  ['a proxy with a status of its own for that', answered(522, 'text/html'), 'unanswered'],
   ['no connection', () => Promise.reject(new TypeError('Failed to fetch')), 'unanswered'],
   ['an answer that does not come in time', () => Promise.reject(new DOMException('', 'TimeoutError')), 'unanswered'],
   ['a request that the page gave up', () => Promise.reject(new DOMException('', 'AbortError')), null],

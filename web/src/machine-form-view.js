@@ -171,7 +171,7 @@ export function MachineForm({ id, label, says, card, refused, isNewToOlder, why,
   };
   const act = instead === null
     ? h(SendButton, { key: 'save', type: 'submit', class: 'btn btn--pri', ref: goesOn, disabled: busy !== null }, isUnknown ? tr('Look again') : tr('Save'))
-    : h('button', { key: 'instead', type: 'button', class: 'btn btn--pri', ref: goesOn, onClick: () => sends(instead.act) }, instead.words);
+    : h(SendButton, { key: 'instead', type: 'button', class: 'btn btn--pri', ref: goesOn, onClick: () => sends(instead.act) }, instead.words);
   return h(
     'form',
     { class: 'setup', ref: element, onSubmit, 'aria-label': label, noValidate: true },

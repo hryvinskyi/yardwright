@@ -132,7 +132,7 @@ test('a redirect to another page of the service is read like any page', async ()
 
 test('a 500, a 403, and a 200 that is not HTML, fail', async (t) => {
   t.mock.method(console, 'error', () => {});
-  for (const response of [answer(500), answer(403), answer(200, { contentType: 'application/json' })]) {
+  for (const response of [answer(500, { contentType: 'application/json' }), answer(403), answer(200, { contentType: 'application/json' })]) {
     const { fetchImpl } = fetchAnswering(response);
     const result = await requestRegions(PAGE, WANTED, pageWith(WANTED), { fetchImpl, ...LOGIN });
     assert.deepEqual(result, { kind: 'failed' }, String(response.status));

@@ -116,10 +116,11 @@ const joinedAs = (body, invitation) => {
  * @param {string | null} deps.secret of the link; `null` where the address had none
  * @param {string} deps.key by which the server knows a request of this page that comes again
  * @param {(change: import('./server-door.js').Change) => Promise<ChangeOutcome>} deps.send
+ * @param {(member: string) => void} deps.note has the tab note that somebody else signs in in a member's place
  * @param {(member: string) => void} deps.forget has the tab forget what a member typed in it, who is signed out
  * @param {() => void} deps.onChange
  */
-export function joinDesk({ secret, key, send, forget, onChange }) {
+export function joinDesk({ secret, key, send, note, forget, onChange }) {
   /** @type {JoinState} */
   let state = { at: 'reading' };
   /**
@@ -212,6 +213,9 @@ export function joinDesk({ secret, key, send, forget, onChange }) {
       const { invitation } = state;
       const signsOut = agrees ? invitation.signedIn : null;
       sent = { body: { secret, key, handle: handle.trim(), display_name: name.trim(), signs_out: namedOf(signsOut) }, signsOut };
+      if (signsOut !== null) {
+        note(signsOut.member);
+      }
       stand({ at: 'joining', invitation });
       if (!await ask(invitation)) {
         await check(invitation);

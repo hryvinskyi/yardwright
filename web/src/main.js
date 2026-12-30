@@ -15,7 +15,7 @@
  * the page's session-ended notice, whose link has the person come back once they signed in. While the server
  * does not answer, or the page cannot follow the work, a strip above the work says so, and nothing is sent.
  * The form to sign out notes who asked for it, so that what they typed and did not send goes once they are
- * signed out.
+ * signed out; what was noted before the page is settled first.
  */
 
 import { browserAlerts } from './browser-alerts.js';
@@ -42,6 +42,7 @@ import { mountPageKeys } from './page-keys.js';
 import { pageNotices } from './page-notices.js';
 import { mountPalette } from './palette.js';
 import { commandKeyOf } from './platform.js';
+import { drawFirstSteps, drawOwnScreen } from './own-screens.js';
 import { questionNotifications } from './question-notifications.js';
 import { mountRailFold } from './rail-fold.js';
 import { mountRailMenu } from './rail-menu.js';
@@ -53,7 +54,7 @@ import { doorOf } from './screen-config.js';
 import { mountScreen } from './screen-view.js';
 import { sendKey } from './send-key.js';
 import { mountSignInLinks } from './sign-in-link.js';
-import { mountSignOut } from './sign-out.js';
+import { mountSignOut, settleSignOuts } from './sign-out.js';
 import { catchingUp } from './stream-catch-up.js';
 import { textSource } from './text-offer.js';
 import { mount as mountThread } from './thread-view.js';
@@ -76,80 +77,6 @@ const CATCH_UP_EVENTS = 512;
 
 /** The system's clock, given to the modules that write times against the current one. */
 const clock = Object.freeze({ now: () => new Date() });
-
-/**
- * Draws the board of the page that has one. Its modules are loaded once a page needs them.
- * @param {HTMLElement} board
- * @param {HTMLElement} app
- * @param {Omit<import('./kanban.js').BoardDeps, 'clock' | 'window'>} deps
- * @returns {void}
- */
-function startBoard(board, app, deps) {
-  import('./kanban.js')
-    .then(({ mountKanban }) => mountKanban(board, app, { ...deps, clock, window }))
-    .catch((error) => {
-      console.error('yw: the board could not be drawn', error);
-    });
-}
-
-/**
- * Draws the agents of the page that shows them. Its modules are loaded once a page needs them.
- * @param {HTMLElement} office
- * @param {HTMLElement} app
- * @param {Omit<import('./agents.js').AgentsPageDeps, 'clock' | 'window'>} deps
- * @returns {void}
- */
-function startOffice(office, app, deps) {
-  import('./agents.js')
-    .then(({ mountAgents }) => mountAgents(office, app, { ...deps, clock, window }))
-    .catch((error) => {
-      console.error('yw: the agents could not be drawn', error);
-    });
-}
-
-/**
- * Draws the settings of the page that shows them. Its modules are loaded once a page needs them.
- * @param {HTMLElement} settings
- * @param {HTMLElement} app
- * @param {Omit<import('./settings.js').SettingsPageDeps, 'window'>} deps
- * @returns {void}
- */
-function startSettings(settings, app, deps) {
-  import('./settings.js')
-    .then(({ mountSettings }) => mountSettings(settings, app, { ...deps, window }))
-    .catch((error) => {
-      console.error('yw: the settings could not be drawn', error);
-    });
-}
-
-/**
- * Draws the project of the page that shows it. Its modules are loaded once a page needs them.
- * @param {HTMLElement} project
- * @param {HTMLElement} app
- * @param {Omit<import('./project.js').ProjectPageDeps, 'window'>} deps
- * @returns {void}
- */
-function startProject(project, app, deps) {
-  import('./project.js')
-    .then(({ mountProject }) => mountProject(project, app, { ...deps, window }))
-    .catch((error) => {
-      console.error('yw: the project could not be drawn', error);
-    });
-}
-
-/**
- * Draws the card that leads a new member to their first run. Its modules are loaded once a page needs them.
- * @param {HTMLElement} card
- * @param {Omit<import('./first-steps.js').FirstStepsDeps, 'window'>} deps
- * @returns {void}
- */
-function startFirstSteps(card, deps) {
-  import('./first-steps.js')
-    .then(({ mountFirstSteps }) => mountFirstSteps(card, { ...deps, window }))
-    .catch((error) => {
-      console.error('yw: the first steps could not be drawn', error);
-    });
-}
 
 /**
  * Reads the person's saved texts. The door it goes through is loaded once somebody calls one.
@@ -190,7 +117,9 @@ function startScreen(app, look) {
   if (login !== undefined) {
     mountSignInLinks(doc, { login, address });
   }
-  mountSignOut(doc, () => window.sessionStorage);
+  const tab = () => window.sessionStorage;
+  settleSignOuts(tab, door.member);
+  mountSignOut(doc, tab);
   const railMenu = mountRailMenu(app);
   mountRailFold(app, look);
   const sends = sendKey(window);
@@ -220,7 +149,7 @@ function startScreen(app, look) {
     location: window.location,
     toast: doc.querySelector('[data-toast]'),
   });
-  /** The conversations mounted, by root, with their teardowns. @type {Map<HTMLElement, () => void>} */
+  /** The conversations mounted, by root. @type {Map<HTMLElement, import('./thread-view.js').Conversation>} */
   const conversations = new Map();
   /** @type {import('./stream-catch-up.js').SubscribeAfter} */
   let subscribe = () => () => {};
@@ -230,9 +159,9 @@ function startScreen(app, look) {
    * @param {ParentNode} scope
    */
   const mountConversations = (scope) => {
-    for (const [root, teardown] of conversations) {
+    for (const [root, conversation] of conversations) {
       if (!root.isConnected) {
-        teardown();
+        conversation.teardown();
         conversations.delete(root);
       }
     }
@@ -257,18 +186,22 @@ function startScreen(app, look) {
     mountConversations(region);
   };
 
-  const screen = mountScreen(app, { fetchRegions: pages, location: window.location, onSwap, backgroundAlerts: alerts.active, connection });
+  const screen = mountScreen(app, {
+    fetchRegions: pages,
+    location: window.location,
+    onSwap,
+    onLeft: (region, incoming) => conversations.forEach((conversation, root) => {
+      if (region.contains(root)) {
+        conversation.catchUp(incoming);
+      }
+    }),
+    backgroundAlerts: alerts.active,
+    connection,
+  });
   subscribe = catchingUp(screen.subscribe, CATCH_UP_EVENTS);
   const newsRead = newsReadNotice(window, screen.refresh);
-  const ofPage = { connection, door, onSignedOut: signedOut };
   const releases = releaseNews(window, required(app.dataset, 'release'));
-  /** What draws and refreshes itself, by the element it is drawn in. @type {Readonly<Record<string, (element: HTMLElement) => void>>} */
-  const ownScreens = {
-    '[data-kanban]': (board) => startBoard(board, app, { ...ofPage, subscribe, alerts, editors: editorChoice(window), places: machinePlaces(window), keyHelp, commands, offerActions: actions.offer }),
-    '[data-agents]': (office) => startOffice(office, app, { ...ofPage, subscribe, look }),
-    '[data-settings]': (settings) => startSettings(settings, app, { ...ofPage, subscribe, look, releases, sends, editors: editorChoice(window), alerts, showHelp }),
-    '[data-project-page]': (project) => startProject(project, app, { ...ofPage, subscribe }),
-  };
+  const ofPage = { connection, door, onSignedOut: signedOut, editors: editorChoice(window), alerts, window };
   /** Wires a page whose regions the server draws. */
   const startServed = () => {
     mountInspector(app, {
@@ -294,16 +227,14 @@ function startScreen(app, look) {
       onForm: newsRead.tellFromNextPage,
     });
   };
-  const own = Object.entries(ownScreens).flatMap(([where, begin]) => {
-    const element = app.querySelector(where);
-    return element instanceof HTMLElement ? [() => begin(element)] : [];
+  const drawsItself = drawOwnScreen(app, {
+    ...ofPage, clock, subscribe, look, releases, sends, showHelp, places: machinePlaces(window), keyHelp, commands, offerActions: actions.offer,
   });
-  (own.length === 0 ? [startServed] : own).forEach((begin) => begin());
-  mountReleaseNews(app, releases);
-  const firstSteps = app.querySelector('[data-first-steps]');
-  if (firstSteps instanceof HTMLElement) {
-    startFirstSteps(firstSteps, { ...ofPage, editors: editorChoice(window), alerts });
+  if (!drawsItself) {
+    startServed();
   }
+  mountReleaseNews(app, releases);
+  drawFirstSteps(app, ofPage);
   mountKeyLabels(doc, app);
   mountPalette(doc, app, {
     fetchRegions: pages,

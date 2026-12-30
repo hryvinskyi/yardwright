@@ -12,15 +12,17 @@
  * (`change-following.js`), when a refresh runs (`refresh-scheduler.js`), how an answer's regions
  * are applied and held (`region-apply.js`), how a region is swapped (`region-swap.js`), the
  * notices (`page-notices.js`) and the stream's listeners (`stream-listeners.js`). An answer for an
- * address the page no longer shows is dropped and asked for again, and an in-place navigation
- * aborts the refresh in flight. When the session is gone, the page's session-ended notice shows
- * and nothing is fetched any more.
+ * address the page no longer shows is dropped and asked for again, one that lands after a newer one is
+ * dropped, and an in-place navigation aborts every refresh in flight. When the session is gone, the page's
+ * session-ended notice shows and nothing is fetched any more.
  */
 
 import { answerStillWanted } from './answer-address.js';
 import { asksItsAddress, isRelevant, reloadAddress } from './change-following.js';
+import { inOrder } from './in-order.js';
 import { follow } from './live-stream.js';
 import { pageNotices } from './page-notices.js';
+import { PAGE_TIMER } from './page-timer.js';
 import { scheduleRefreshes } from './refresh-scheduler.js';
 import { regionApplier } from './region-apply.js';
 import { findRegion } from './region-on-page.js';
@@ -45,13 +47,15 @@ const SCREEN_REGIONS = Object.freeze(['rail', 'standing', 'list', 'inspector']);
  * @property {Pick<Location, 'href'>} location
  * @property {() => boolean} backgroundAlerts whether a hidden tab needs new questions
  * @property {(region: Element) => void} onSwap called with each region swapped in
+ * @property {(region: Element, incoming: Element) => void} onLeft called with each region that its own script
+ *   keeps current, and what the server says of it now
  * @property {Pick<import('./page-connection.js').PageConnection, 'stream' | 'part' | 'over'>} connection
  */
 
 /**
  * @typedef {object} Screen
  * @property {() => void} teardown
- * @property {() => void} onNavigate drops the refresh in flight; called when the page navigates in
+ * @property {() => void} onNavigate drops the refreshes in flight; called when the page navigates in
  *   place
  * @property {() => void} refresh reads the regions again, for a change that no event tells of
  * @property {(listener: StreamListener) => () => void} subscribe hands the stream to `listener`
@@ -86,7 +90,7 @@ export function mountScreen(app, deps) {
     return inert();
   }
   mounted.add(app);
-  const { fetchRegions, location, onSwap, connection } = deps;
+  const { fetchRegions, location, onSwap, onLeft, connection } = deps;
   const { kinds } = config;
   const refreshing = asksItsAddress(kinds);
   const doc = app.ownerDocument;
@@ -98,17 +102,17 @@ export function mountScreen(app, deps) {
     console.error('yw: a listener of the stream failed', error);
   });
   let ended = false;
-  /** @type {AbortController | null} */
-  let inflight = null;
+  /** The refreshes in flight: the scheduler makes one at a time, and the page's connection makes its own. @type {Set<AbortController>} */
+  const inflight = new Set();
+  const reads = inOrder();
+
+  const dropReads = () => inflight.forEach((one) => one.abort());
 
   const showChanged = () => notices.showChanged(reloadAddress(kinds, location.href));
 
   const refreshes = scheduleRefreshes({
     windowMs: BURST_MS,
-    timer: {
-      set: (run, ms) => setTimeout(run, ms),
-      clear: (handle) => clearTimeout(handle),
-    },
+    timer: PAGE_TIMER,
     state: () => ({ ended, hidden: doc.hidden && !deps.backgroundAlerts() }),
     run: () => refresh(),
     onError: (error) => {
@@ -122,7 +126,7 @@ export function mountScreen(app, deps) {
     }
     ended = true;
     refreshes.stop();
-    inflight?.abort();
+    dropReads();
     stream.abort();
     connection.over();
     notices.showEnded();
@@ -131,6 +135,7 @@ export function mountScreen(app, deps) {
 
   const regions = regionApplier(app, {
     swap: (current, incoming) => onSwap(swapKeepingPlace(current, incoming)),
+    leave: onLeft,
     onReleased: () => refreshes.request(),
     signal,
   });
@@ -151,25 +156,24 @@ export function mountScreen(app, deps) {
       return;
     }
     const fetchedFor = location.href;
+    const turn = reads.begin();
     const mine = new AbortController();
-    inflight = mine;
+    inflight.add(mine);
     /** @type {import('./region-answer.js').RegionsAnswer} */
     let answer;
     try {
       answer = await fetchRegions(fetchedFor, names, { signal: AbortSignal.any([signal, mine.signal]) });
     } catch (error) {
-      if (mine.signal.aborted || signal.aborted) {
+      if (mine.signal.aborted || signal.aborted || turn.isLate()) {
         return;
       }
       console.error('yw: the screen could not be refreshed', error);
       part.read(false);
       return;
     } finally {
-      if (inflight === mine) {
-        inflight = null;
-      }
+      inflight.delete(mine);
     }
-    if (ended || mine.signal.aborted || signal.aborted) {
+    if (ended || mine.signal.aborted || signal.aborted || turn.isLate()) {
       return;
     }
     if (!answerStillWanted(fetchedFor, location.href)) {
@@ -177,6 +181,7 @@ export function mountScreen(app, deps) {
       return;
     }
     if (answer.kind === 'ok') {
+      turn.isShown();
       part.read(true);
       doc.title = answer.title;
       if (regions.apply(answer.regions, names)) {
@@ -222,13 +227,13 @@ export function mountScreen(app, deps) {
       controller.abort();
       part.leave();
       refreshes.stop();
-      inflight?.abort();
+      dropReads();
       listeners.clear();
       mounted.delete(app);
     },
     onNavigate: () => {
-      if (inflight !== null) {
-        inflight.abort();
+      if (inflight.size > 0) {
+        dropReads();
         refreshes.request();
       }
     },
