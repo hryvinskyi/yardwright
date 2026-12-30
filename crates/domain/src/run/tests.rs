@@ -1,4 +1,5 @@
 use super::agents::{AgentProgramName, RunAgent};
+use super::drift::ToldDrift;
 use super::listener::RunMachine;
 use super::pipeline::{PipelineName, PipelinePlace};
 use super::sessions::{RunSession, RunSessions, SessionNumber};
@@ -9,6 +10,7 @@ use super::*;
 use crate::claim::ClaimInstance;
 use crate::ids::MemberId;
 use crate::item::SendingKey;
+use crate::radar::BranchName;
 use crate::report::MachineId;
 use crate::review::PrRef;
 use crate::session::HostName;
@@ -46,7 +48,17 @@ fn report(seq: u64) -> RunReport {
         pipeline: None,
         sessions: None,
         began: None,
+        drift: None,
     }
+}
+
+/// The run keeps work that its pull request does not show, and nothing else differs.
+fn unpublished() -> Option<PullDrift> {
+    let told = ToldDrift {
+        unpublished: true,
+        ..ToldDrift::default()
+    };
+    told.drift()
 }
 
 /// The step `number` of two, called `step`, of the pipeline `bug`.
@@ -234,12 +246,13 @@ fn a_later_report_moves_the_run_when_others_see_it_differ() {
     for (index, change) in seen.into_iter().enumerate() {
         assert_eq!(moved(change), Reported::Taken { moved: true }, "{index}");
     }
-    let unseen: [fn(&mut RunReport); 5] = [
+    let unseen: [fn(&mut RunReport); 6] = [
         |next| next.reason = RunReason::of("the disk is full"),
         |next| next.machine = Some(alice_mac()),
         |next| next.spending = Some(RunSpending::default()),
         |next| next.sessions = Some(sessions(1)),
         |next| next.began = Some(Began::default()),
+        |next| next.drift = unpublished(),
     ];
     for (index, change) in unseen.into_iter().enumerate() {
         assert_eq!(moved(change), Reported::Taken { moved: false }, "{index}");
@@ -309,16 +322,46 @@ fn a_story_is_told_to_another_member_only_when_it_is_shared() {
 }
 
 #[test]
-fn the_machine_the_spending_the_sessions_and_the_start_of_a_run_are_told_to_its_own_member_alone() {
+fn what_only_the_member_who_runs_it_may_know_of_a_run_is_told_to_nobody_else() {
     let mut run = kept("r-1", ALICE, 0, 0, None);
     run.report.machine = Some(alice_mac());
     run.report.spending = Some(RunSpending::default());
     run.report.sessions = Some(sessions(0));
     run.report.began = Some(Began::default());
+    run.report.drift = unpublished();
     let theirs = run.clone().as_read_by(BOB).report;
     assert_eq!((theirs.machine, theirs.spending), (None, None));
     assert_eq!((theirs.sessions, theirs.began), (None, None));
+    assert_eq!(theirs.drift, None);
     assert_eq!(run.clone().as_read_by(ALICE).report, run.report);
+}
+
+#[test]
+fn how_a_pull_request_went_apart_from_its_run_is_news_to_its_member_whenever_it_differs() {
+    let told = |drift| {
+        let mut run = kept("r-1", ALICE, 0, 0, None);
+        run.report.drift = drift;
+        run
+    };
+    let moved = || {
+        let target = Some(BranchName::parse("release/2").unwrap());
+        ToldDrift {
+            target,
+            ..ToldDrift::default()
+        }
+        .drift()
+    };
+    assert!(told(moved()).tells_of_drift_since(None), "a first report");
+    for (before, after, is_news) in [
+        (None, moved(), true),
+        (moved(), unpublished(), true),
+        (moved(), None, true),
+        (moved(), moved(), false),
+        (None, None, false),
+    ] {
+        let told = told(after.clone()).tells_of_drift_since(Some(&told(before.clone())));
+        assert_eq!(told, is_news, "{before:?} to {after:?}");
+    }
 }
 
 #[test]
@@ -333,10 +376,10 @@ fn a_report_is_read_and_written_without_the_fields_it_has_nothing_to_say_in() {
     let written = serde_json::to_value(report(1)).unwrap();
     assert_eq!(
         [
-            "machine", "spending", "story", "pipeline", "sessions", "began"
+            "machine", "spending", "story", "pipeline", "sessions", "began", "drift"
         ]
         .map(|field| written.get(field)),
-        [None; 6]
+        [None; 7]
     );
     assert_eq!(
         serde_json::from_value::<RunReport>(written).unwrap(),

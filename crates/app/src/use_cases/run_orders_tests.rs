@@ -241,6 +241,7 @@ fn report(item: ItemId, state: RunState, host: Option<&str>) -> RunReport {
         pipeline: None,
         sessions: None,
         began: None,
+        drift: None,
     }
 }
 

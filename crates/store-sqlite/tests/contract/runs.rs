@@ -13,6 +13,7 @@ use yw_domain::run::agents::{AgentProgramName, AgentWord, ProfileName, RunAgent}
 use yw_domain::run::changes::{
     ChangeKind, ChangedFile, ChangedPath, ChangedSoFar, FilePatch, RunChanges,
 };
+use yw_domain::run::drift::ToldDrift;
 use yw_domain::run::listener::RunMachine;
 use yw_domain::run::pipeline::{PipelineName, PipelinePlace};
 use yw_domain::run::sessions::{RunSession, RunSessions, SessionContext, SessionNumber};
@@ -138,6 +139,12 @@ pub(super) fn over(name: &str, items: &[ItemId], started: i64) -> KeptRun {
                 profile: None,
                 from: Some(BeganFrom::Run(key("r-0123456789ab"))),
             }),
+            drift: ToldDrift {
+                target: Some(BranchName::parse("release/3").unwrap()),
+                head: Some(CommitSha::parse(&"b".repeat(40)).unwrap()),
+                unpublished: true,
+            }
+            .drift(),
         },
         started_at: at(started),
         reported_at: at(started + 1),
@@ -194,6 +201,7 @@ async fn a_run_is_kept_whole_and_replaced_whole(store: Arc<dyn Store>) {
             pipeline: None,
             sessions: None,
             began: None,
+            drift: None,
         },
         ended_at: None,
         ..first
@@ -657,7 +665,8 @@ async fn what_only_a_member_may_read_of_their_runs_goes_and_no_other_members(
     let took: fn(&RunReport) -> bool = |report| report.spending.is_some();
     let talked: fn(&RunReport) -> bool = |report| report.sessions.is_some();
     let began: fn(&RunReport) -> bool = |report| report.began.is_some();
-    for theirs_alone in [took, talked, began] {
+    let apart: fn(&RunReport) -> bool = |report| report.drift.is_some();
+    for theirs_alone in [took, talked, began, apart] {
         assert_eq!(told_with(&store, &runs, theirs_alone).await, ["r-bobs"]);
     }
 }

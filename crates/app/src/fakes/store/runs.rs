@@ -214,6 +214,7 @@ impl RunRows for MemoryTx {
                 run.report.spending = None;
                 run.report.sessions = None;
                 run.report.began = None;
+                run.report.drift = None;
             }
         }
         Ok(())

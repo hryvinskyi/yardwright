@@ -68,6 +68,7 @@ impl Scene {
             pipeline: None,
             sessions: None,
             began: None,
+            drift: None,
         };
         let reports = &self.app.reported_runs;
         let bob = &self.env.bob.actor;

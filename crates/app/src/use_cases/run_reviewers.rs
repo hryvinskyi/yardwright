@@ -266,6 +266,7 @@ mod tests {
             pipeline: None,
             sessions: None,
             began: None,
+            drift: None,
         };
         let runs = ReportedRuns::new(&env.deps);
         let bob = &env.bob.actor;

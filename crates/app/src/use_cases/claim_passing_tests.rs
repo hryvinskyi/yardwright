@@ -155,6 +155,7 @@ async fn a_claim_passes_to_no_run_while_another_is_reported_at_work_or_its_sessi
         pipeline: None,
         sessions: None,
         began: None,
+        drift: None,
     };
     let alice = &scene.env.alice.actor;
     let reports = ReportedRuns::new(&scene.env.deps);

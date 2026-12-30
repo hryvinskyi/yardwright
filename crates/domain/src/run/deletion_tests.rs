@@ -44,6 +44,7 @@ fn run(state: RunState) -> KeptRun {
             pipeline: None,
             sessions: None,
             began: None,
+            drift: None,
         },
         started_at: at(0),
         reported_at: at(60),

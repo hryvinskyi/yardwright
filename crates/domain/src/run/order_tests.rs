@@ -459,6 +459,7 @@ fn run(member: MemberId, state: RunState, claimed: Option<i64>) -> KeptRun {
             pipeline: None,
             sessions: None,
             began: None,
+            drift: None,
         },
         started_at: PLACED,
         reported_at: PLACED,

@@ -20,6 +20,7 @@ pub mod commands;
 pub mod conflicts;
 pub mod copied;
 pub mod deletion;
+pub mod drift;
 pub mod foreign_line;
 mod helpers;
 mod kept;
@@ -50,6 +51,7 @@ pub mod view;
 pub mod wishes;
 pub mod words;
 
+use drift::PullDrift;
 pub use helpers::{HelperNews, HelperWord, RunHelper};
 pub use kept::{KeptRun, run_of_claim};
 pub use kept_steps::KeptSteps;
@@ -66,6 +68,8 @@ mod agents_tests;
 mod copied_tests;
 #[cfg(test)]
 mod deletion_tests;
+#[cfg(test)]
+mod drift_tests;
 #[cfg(test)]
 mod listener_tests;
 #[cfg(test)]
@@ -460,6 +464,10 @@ pub struct RunReport {
     /// it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub began: Option<Began>,
+    /// How its open pull request differs from what it knows of it, for the person who runs it alone;
+    /// `None` when nothing differs and from a yw that does not tell it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drift: Option<PullDrift>,
 }
 
 impl RunReport {

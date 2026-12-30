@@ -135,6 +135,7 @@ async fn a_report_that_breaks_a_rule_is_refused_naming_the_field() {
             ),
             "began",
         ),
+        (RUN, with("drift", json!({"head": "main"})), "drift"),
     ] {
         let answer = world.put(&alice, path, body).await;
         assert_error(&answer, StatusCode::UNPROCESSABLE_ENTITY, "invalid_request");

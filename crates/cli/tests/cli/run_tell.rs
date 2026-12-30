@@ -55,6 +55,7 @@ fn report(setup: &Setup, item: u64) {
         pipeline: None,
         sessions: Some(sessions.with_turns(turns).taking(WishKind::all().collect())),
         began: None,
+        drift: None,
     };
     let (client, run) = bobs_client(setup);
     done(client.report_run(&run, &report)).unwrap();

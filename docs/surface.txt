@@ -753,6 +753,7 @@ PUT /v1/runs/{run} began
 PUT /v1/runs/{run} checks
 PUT /v1/runs/{run} checks.passed
 PUT /v1/runs/{run} checks.total
+PUT /v1/runs/{run} drift
 PUT /v1/runs/{run} held_up
 PUT /v1/runs/{run} items[]
 PUT /v1/runs/{run} items[].claimed_at

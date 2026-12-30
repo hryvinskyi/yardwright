@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use yw_domain::run::agents::{AgentProgramName, AgentWord, ProfileName};
+use yw_domain::run::drift::{PullDrift, ToldDrift};
 use yw_domain::run::pipeline::{PipelineName, PipelinePlace};
 use yw_domain::run::sessions::{RunSessions, SessionNumber};
 use yw_domain::run::spending::{Amount, Measure, RunSpending};
@@ -66,6 +67,7 @@ pub struct ReportBody {
     pipeline: Option<Value>,
     sessions: Option<Value>,
     began: Option<Value>,
+    drift: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -213,6 +215,14 @@ fn began(told: Value) -> Result<Began, ApiError> {
     shaped("began", told, rule)
 }
 
+/// How the pull request of the run differs from what the run knows of it, under `drift` of the body.
+fn drift(told: Value) -> Result<Option<PullDrift>, ApiError> {
+    let rule = "it may have the 'target', the branch the pull request goes into, the 'head', the commit \
+                its branch shows, in 4 to 64 hexadecimal digits, and 'unpublished', whether the run keeps \
+                work that it does not show";
+    shaped("drift", told, rule).map(ToldDrift::drift)
+}
+
 impl ReportBody {
     fn report(self) -> Result<RunReport, ApiError> {
         let seq = required("seq", self.seq)?;
@@ -248,6 +258,7 @@ impl ReportBody {
             pipeline: self.pipeline.map(pipeline).transpose()?,
             sessions: self.sessions.map(sessions).transpose()?,
             began: self.began.map(began).transpose()?,
+            drift: self.drift.map(drift).transpose()?.flatten(),
         })
     }
 }

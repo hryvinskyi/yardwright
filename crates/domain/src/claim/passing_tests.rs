@@ -89,6 +89,7 @@ fn working(run: &str, member: MemberId, state: RunState) -> KeptRun {
             pipeline: None,
             sessions: None,
             began: None,
+            drift: None,
         },
         started_at: at(60),
         reported_at: at(60),

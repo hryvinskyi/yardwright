@@ -130,7 +130,7 @@ INSERT INTO runs VALUES
     ({p}, 'r-0123456789ab', ~11, 4, 'failed', 1, 2, 3, 4, 'The disk is full', 1102, 1103, 1104, 1, 2,
         1, 'fedcba9876543210fedcba9876543210', 'desktop',
         '{"fixes":4}', '{"title":"Round the bill"}', '{"name":"bug"}', 3, '{"current":1}',
-        '{"profile":"fast"}');
+        '{"profile":"fast"}', '{"unpublished":true}');
 INSERT INTO run_marks VALUES
     ({p}, 'r-0123456789ab', 'The first try', 'Ask Bob about the fee.', 1, 3, 2,
         '{"1":"The rounding"}');

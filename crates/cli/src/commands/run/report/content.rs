@@ -104,6 +104,7 @@ pub(super) fn report(record: &Record, seq: u64, machine: Option<&RunMachine>) ->
         pipeline: run.place_in_pipeline(),
         sessions: sessions(record),
         began: None,
+        drift: None,
     })
 }
 
