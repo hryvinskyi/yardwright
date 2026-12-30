@@ -33,12 +33,6 @@ pub enum MembershipRefused {
         "this link lets nobody join: it was used or withdrawn, its time ran out, or a part of it is missing; ask whoever sent it for a new one"
     )]
     InvitationGone,
-    /// Joining signs the browser in as the new member, and whoever is signed in there did not agree to
-    /// be signed out.
-    #[error(
-        "this browser is signed in already, and joining would sign it out; agree to that first, or open the link in another browser"
-    )]
-    SignedInAlready,
 }
 
 impl MembershipRefused {
@@ -57,7 +51,6 @@ impl MembershipRefused {
             },
             Self::MailOff => "mail_off",
             Self::InvitationGone => "invitation_gone",
-            Self::SignedInAlready => "signed_in_already",
         }
     }
 }

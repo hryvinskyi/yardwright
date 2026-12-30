@@ -210,6 +210,7 @@ title (required)
 /v1/search GET
 /v1/sessions POST
 /v1/sessions/{id}/end POST
+/v1/sign-in-tickets POST
 /v1/slots GET
 /v1/slots/{name} GET
 /v1/slots/{name}/heartbeat POST
@@ -2032,6 +2033,8 @@ setup_ask::SetupWant.want = files
 setup_ask::SetupWant.want = read
 setup_ask::SetupWant.want = sealed
 setup_ask::SetupWant.want = starts
+sign_in_tickets::TicketAnswer.expires_at
+sign_in_tickets::TicketAnswer.ticket
 slots::EndedAnswer.released: slots::HoldView
 slots::EndedAnswer.slot: slots::SlotView
 slots::ForcedAnswer.holder
@@ -2680,6 +2683,7 @@ store_busy
 taken_over
 text_name_taken
 texts_full
+ticket_gone
 timeout
 token_login_mismatch
 token_login_taken

@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * The server's JSON API as the cases use it: apply settings, among them the project's own
- * repository and areas; start a conversation and post a message as a member, each
+ * repository and areas; make a link that signs a browser in; start a conversation and post a message as a member, each
  * optionally raised in importance or asking to be acknowledged; acknowledge a message; import
  * items as an integration does; open a session and claim an item from it, or give areas of a
  * claim up; search the items; record a pull request on a claim; send a session's heartbeat from a
@@ -128,6 +128,21 @@ export async function keepProject(baseUrl, token) {
  */
 export async function changeRole(baseUrl, token, handle, role) {
   await send(baseUrl, token, 'PATCH', `/v1/admin/members/${handle}`, { role, was: role === 'admin' ? 'member' : 'admin' }, 200);
+}
+
+/**
+ * The link that signs a browser in as a member, which their terminal makes.
+ * @param {string} baseUrl
+ * @param {string} token the member's token
+ * @param {string} next the page it leads to
+ * @returns {Promise<string>}
+ */
+export async function signInLink(baseUrl, token, next) {
+  const body = await post(baseUrl, token, '/v1/sign-in-tickets', {});
+  if (!isRecord(body) || typeof body.ticket !== 'string') {
+    throw new Error('the answer holds no ticket');
+  }
+  return `${baseUrl}/ui/enter?${new URLSearchParams({ next })}#${body.ticket}`;
 }
 
 /**

@@ -116,7 +116,15 @@ pub(crate) async fn authenticate_in(
     now: OffsetDateTime,
 ) -> Result<Actor, AppError> {
     let token = SecretToken::parse(token).map_err(|_| AppError::Unauthorized)?;
-    let hash = hasher.hash(&token);
+    authenticate_hash_in(tx, hasher.hash(&token), now).await
+}
+
+/// Authenticates the token of this hash inside an open transaction.
+pub(crate) async fn authenticate_hash_in(
+    tx: &mut dyn Tx,
+    hash: TokenHash,
+    now: OffsetDateTime,
+) -> Result<Actor, AppError> {
     let found = tx
         .token_by_hash(&hash)
         .await?

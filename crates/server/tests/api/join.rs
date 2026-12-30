@@ -1,36 +1,26 @@
 //! Joining a project with the link of an invitation, from a page that needs no session: what the page
 //! shows before, who may ask, what every link that lets nobody join answers, and the session after.
 
-use axum::http::{Method, StatusCode, header};
+use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use time::Duration;
 
 use yw_server::http::HttpOptions;
 use yw_server::rate_limit::LimitPolicy;
-use yw_server::ui::{JOIN_COOKIE, SESSION_COOKIE};
+use yw_server::ui::JOIN_COOKIE;
 
 use crate::captured::Captured;
 use crate::support::{Answer, Person, World, assert_error};
-use crate::ui_support::{Browser, fetch, sign_in};
+use crate::ui_support::{Browser, fetch, is_live, opened_entrance, session_of, sign_in};
 
 /// A secret no invitation has.
 const UNKNOWN: &str = "yw_zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz";
 
 /// The page that joins, opened in a browser that has these cookies besides.
 async fn opened(world: &World, held: Option<&str>) -> Browser {
-    let shown = fetch(world, Method::GET, "/ui/join", held, None).await;
-    assert_eq!(shown.status, StatusCode::OK, "{}", shown.text);
-    assert_eq!(shown.headers[header::REFERRER_POLICY], "no-referrer");
-    assert_eq!(shown.headers[header::CACHE_CONTROL], "no-store");
-    let given = shown.set_cookie(JOIN_COOKIE).unwrap();
-    let (_, token) = shown.text.split_once(r#" data-form-token=""#).unwrap();
-    let (token, _) = token.split_once('"').unwrap();
-    assert_eq!(token, given);
-    let own = format!("{JOIN_COOKIE}={given}");
-    Browser {
-        cookie: held.map_or_else(|| own.clone(), |held| format!("{held}; {own}")),
-        token: token.to_owned(),
-    }
+    opened_entrance(world, "/ui/join", JOIN_COOKIE, held)
+        .await
+        .0
 }
 
 /// The secret of an invitation of a member that `admin` makes.
@@ -64,15 +54,6 @@ async fn joins(world: &World, page: &Browser, body: Value) -> Answer {
 async fn handles(world: &World, who: &Person) -> Vec<String> {
     let members = world.app.list_members.execute(&who.actor).await.unwrap();
     members.iter().map(|one| one.handle.to_string()).collect()
-}
-
-/// The session cookie an answer sets, as a browser sends it back.
-fn session_of(answer: &Answer) -> String {
-    let set = answer.headers.get_all(header::SET_COOKIE).iter();
-    let session = set
-        .filter_map(|line| line.to_str().ok()?.split(';').next())
-        .find(|pair| pair.starts_with(&format!("{SESSION_COOKIE}=")));
-    session.unwrap().to_owned()
 }
 
 #[tokio::test]
@@ -221,15 +202,8 @@ async fn a_browser_that_is_signed_in_changes_its_member_only_when_the_person_agr
     body["signs_out"] = json!({"handle": "erin", "project": "globex"});
     let joined = joins(&world, &page, body).await;
     assert_eq!(joined.status, StatusCode::CREATED, "{}", joined.body);
-    let is_live = async |cookie: &str| {
-        let path = "/ui/session";
-        fetch(&world, Method::GET, path, Some(cookie), None)
-            .await
-            .status
-            .is_success()
-    };
-    assert!(is_live(&session_of(&joined)).await);
-    assert!(!is_live(&elsewhere.cookie).await);
+    assert!(is_live(&world, &session_of(&joined)).await);
+    assert!(!is_live(&world, &elsewhere.cookie).await);
 }
 
 #[tokio::test]

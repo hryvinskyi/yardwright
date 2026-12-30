@@ -5,7 +5,7 @@
  */
 
 import { clockText } from './clock-text.js';
-import { isFocusLost } from './focus-lost.js';
+import { GivesUp, Title } from './entry-card.js';
 import { filledWith } from './kanban-filled.js';
 import { Lock, Refusal, entriesOf } from './kanban-form-sending.js';
 import { h, useLayoutEffect, useRef } from './preact.js';
@@ -17,8 +17,7 @@ import { Secret } from './secret-text.js';
 /** @typedef {import('./join-desk.js').JoinState} JoinState */
 /** @typedef {import('./join-desk.js').Invitation} Invitation */
 /** @typedef {import('./join-desk.js').FieldName} FieldName */
-
-/** Whether the tab keeps words that a member typed in it and did not send. @typedef {(member: string) => boolean} KeepsWords */
+/** @typedef {import('./entry-card.js').KeepsWords} KeepsWords */
 
 /** The id of the control of a field. @param {FieldName} name */
 const idOf = (name) => `join-${name}`;
@@ -27,20 +26,6 @@ const SEND_ID = 'join-send';
 
 /** What is said when the page itself went wrong. @param {unknown} error */
 const broken = (error) => console.error('yw: joining the project failed', error);
-
-/**
- * The title of the page's card. One that comes in place of what the person used takes the focus.
- * @param {{ isUsed: boolean, children: import('./preact.js').ComponentChildren }} props
- */
-function Title({ isUsed, children }) {
-  const title = useRef(/** @type {HTMLHeadingElement | null} */ (null));
-  useLayoutEffect(() => {
-    if (isUsed && isFocusLost()) {
-      title.current?.focus();
-    }
-  }, []);
-  return h('h1', { tabIndex: -1, ref: title }, children);
-}
 
 /** What the fields of the form ask for. @type {readonly { name: FieldName, label: string, hint: string, attributes: Readonly<Record<string, unknown>> }[]} */
 const FIELDS = [
@@ -64,14 +49,6 @@ const JoinField = ({ field: { name, label, hint, attributes }, why }) => {
     h('p', { class: why === null ? 'hint' : 'field-error', id: `${id}-hint` }, why ?? hint),
   );
 };
-
-/** Whose session joining ends in this browser. @param {{ signedIn: import('./join-desk.js').SignedIn, losesWords: boolean }} props */
-const GivesUp = ({ signedIn: { handle, project }, losesWords }) => h(
-  'div',
-  { class: 'join__held' },
-  h('p', {}, 'In this browser ', h('b', {}, handle), ' of ', h('b', {}, project), ' is signed in.', losesWords ? ' What they typed in this tab and did not send is forgotten when they are signed out.' : null),
-  h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'agrees', value: 'yes', required: true }), `Sign ${handle} out here`),
-);
 
 /** Who invites, as what, and until when. @param {{ invitation: Invitation }} props */
 const Invited = ({ invitation: { by, role, until } }) => h(

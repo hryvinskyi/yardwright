@@ -12,7 +12,7 @@ use yw_domain::member::{DisplayName, PersonRole, SENT_AGAIN_WITHIN};
 use yw_domain::project::{ProjectLook, ProjectSlug};
 
 use crate::dependencies::Dependencies;
-use crate::error::{AppError, MembershipRefused};
+use crate::error::{AppError, MembershipRefused, SignInRefused};
 use crate::ports::{Clock, EventNotifier, Store, TokenHasher, Tx};
 use crate::records::InProject;
 use crate::token::{SecretToken, TokenHash};
@@ -106,9 +106,9 @@ impl JoinProject {
     /// their browser in: whoever joined with the invitation is asked nothing for their own session.
     ///
     /// # Errors
-    /// [`AppError::Membership`] when nobody joins with the secret, or somebody else stays signed in where
-    /// they join from; [`AppError::Duplicate`] when the handle is taken in the project; both of these
-    /// leave the invitation open. [`AppError::ProjectMoved`] or [`AppError::ProjectEnds`] when the
+    /// [`AppError::Membership`] when nobody joins with the secret; [`AppError::SignIn`] when somebody else
+    /// stays signed in where they join from, and [`AppError::Duplicate`] when the handle is taken in the
+    /// project; both of these leave the invitation open. [`AppError::ProjectMoved`] or [`AppError::ProjectEnds`] when the
     /// project takes no changes; [`AppError::Store`] when the store fails.
     pub async fn join(&self, secret: &str, input: JoinInput) -> Result<CreatedMember, AppError> {
         let now = self.clock.now();
@@ -120,7 +120,7 @@ impl JoinProject {
         match invitation.end {
             None if invitation.is_open(now) => {
                 if input.stays_signed_in.is_some() {
-                    return Err(MembershipRefused::SignedInAlready.into());
+                    return Err(SignInRefused::SignedInAlready.into());
                 }
                 let new = NewMember {
                     handle: input.handle,
@@ -207,7 +207,7 @@ impl JoinProject {
         let is_theirs =
             |held: InProject<MemberId>| held.project == project && held.record == member.id;
         if !stays_signed_in.is_none_or(is_theirs) {
-            return Err(MembershipRefused::SignedInAlready.into());
+            return Err(SignInRefused::SignedInAlready.into());
         }
         work.commit_quietly().await?;
         Ok(CreatedMember { member, token })

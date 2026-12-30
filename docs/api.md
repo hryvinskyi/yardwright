@@ -133,7 +133,7 @@ cause of an internal failure and answers `internal`.
 | `400` | `invalid_json` (the body is not JSON of the shape the route expects), `invalid_query`, `invalid_token_body` |
 | `401` | `unauthorized` |
 | `403` | `forbidden`, `form_expired` (a request of a page under `/ui/api` without the form token of its session), `not_holder` (details: `holder`; for a slot and a review too), `not_grantor`, `not_a_recipient` (an acknowledgement or a delivery for somebody a message did not reach), `not_author` |
-| `404` | `not_found` (also: a record of another project, and a conversation the caller may not read), `invitation_gone`, `unknown_slot` (`slot`), `nothing_to_confirm`, `hold_not_found` |
+| `404` | `not_found` (also: a record of another project, and a conversation the caller may not read), `invitation_gone`, `ticket_gone`, `unknown_slot` (`slot`), `nothing_to_confirm`, `hold_not_found` |
 | `405` | `method_not_allowed` |
 | `409` | `picture_not_named`, `run_note_changed`, `run_review_changed`, `nobody_listens`, `run_setup_unsupported` (the checkout listens with a yw that does not tell how its runs work), `files_unsupported` (the checkout listens with a yw that does not name its files), `starts_unsupported` (it listens with a yw that does not do what `begins_from` stands for, see *Runs asked for in the browser* under [Claims](#claims)), `run_profile_unknown`, `run_pipeline_unknown`, `run_order_open`, `run_order_taken`, `run_order_gone`, `run_over`, `run_not_over`, `run_pull_open` (the pull request of the run is open), `run_asks`, `run_words_wait`, `run_words_heard`, `run_words_not_understood`, `run_not_waiting`, `too_many_sessions`, `run_turn_unknown`, `run_files_moved`, `run_session_unknown`, `too_many_pictures` (`limit`), `picture_gone` (`pictures`, their keys), `run_item_held`, `run_at_work`, `run_waits_there` (another run of yours waits for you at that pull request), `run_item_changed`, `run_session_mismatch`, `run_worktree_required`, `run_claim_conflict`, `run_claim_changed` (the claim was renewed or made anew since), `run_merge_pending`, `held` (details: `holder`, `since`, `last_seen`), `stale` (`holder`, `last_seen`), `area_held` (`area`, `holder`, `item`, `item_ref`; for an area another claim waits for also `waiting`, `own`), `wide_overlap` (`area`, `holder`, `item`, `item_ref`), `kind_fixed` (`kind`), `not_stale` (`holder`, `last_seen`), `nothing_to_take`, `own_claim`, `no_claim`, `item_closed` (`status`), `grantee_has_no_claim`, `handle_taken`, `login_taken` (`login`), `role_fixed`, `role_changed_meanwhile` (`now`), `last_admin`, `invitations_full` (`limit`), `mail_off`, `signed_in_already` (`signed_in`), `project_exists`, `dependency_cycle`, `parent_cycle`, `link_stays`, `ack_not_required`, `holds_other_slot` (`held`), `slot_not_held`, `not_waiting`, `own_hold`, `not_stalled` (`holder`, `last_seen`), `run_ended`, `taken_over` (`holder`), `delivered` (`session_id`, `at`), `reserved` (`until`), `offer_gone`, `no_arbiters`, `already_escalated` (`thread_id`), `self_removal`, `claim_stale`, `pr_recorded` (`item`, `item_ref`, `holder`), `pr_not_recorded` (`pr`), `worktree_not_held`, `channel_unavailable`, `claimed_item_cannot_be_dropped`, `item_not_open`, `invalid_stage_move`, `evidence_not_accepted`, `qa_not_accepted` (`status`), `similar_items_need_answers` (`similar`), `tracker_off`, `tracker_owns_items`, `tracker_owns_forge`, `tracker_action_state` (`action`, `state`), `token_login_taken` (`login`), `token_login_mismatch` (`login`), `tracker_token_missing` (`member`), `not_publishable` (`ref` for an item whose reference names an issue elsewhere), `comment_key_taken` (`key`), `tracker_label_conflict`, `hold_already_met`, `note_stays`, `note_edited_meanwhile`, `item_edited_meanwhile`, `too_many_files` (`limit`), `files_full` (`limit`, `used`, in bytes), `file_gone` (`files`), `text_name_taken`, `texts_full` (`limit`), `label_name_taken`, `labels_full` (`limit`), `project_moved` (`moved_to` when the address is known), `project_ends` (`at`; `by`, `null` for the operator), `project_being_erased`, `project_changed_meanwhile` (`now`: `name`, `colour`), `slug_differs` |
 | `410` | `cursor_expired` (details: `pruned_through`) |
@@ -155,6 +155,7 @@ cause of an internal failure and answers `internal`.
 | `GET /v1/version` | any | The server's version, the oldest client it serves and the client it recommends; answered to a client of any version. |
 | `GET /v1/me` | any | The caller, their project and its settings. |
 | `GET /v1/members` | any | The project's members. |
+| `POST /v1/sign-in-tickets` | people | A ticket that signs a browser in as you, once and within a minute. |
 | `POST /v1/projects` | admin | Make another project on the server, when it lets admins do so. |
 | `GET /v1/project/items.csv` | people | Every item of the project as a table. |
 | `GET /v1/project/items.json` | people | Every item of the project as a document. |
@@ -422,6 +423,22 @@ an admin's token: an admin begins one in the browser, the operator on the server
 [operations](operations.md#delete-a-project)).
 
 `GET /v1/members` answers `{ "members": [member, …] }`, ordered by handle.
+
+### Signing a browser in
+
+`POST /v1/sign-in-tickets` takes no body and answers `201` with a ticket, by which a person who has their token in one
+place, such as their terminal, signs a browser in without pasting it:
+
+```json
+{ "ticket": "yw_…", "expires_at": "2026-03-02T09:01:00Z" }
+```
+
+The browser opens `<address of the server>/ui/enter?next=<page>#<ticket>`, where `next` is the path of a page such as
+`/ui/kanban`. A browser sends no server what stands behind the `#`. The page names the member and the project, and signs
+nobody in before the person says so.
+
+A ticket works once and for a minute, and a member has one: a newer one ends it. The server keeps its hash, in memory
+alone, so a restart ends it too. It is no token: no other route takes it. An integration is answered `403 forbidden`.
 
 ### Outside channels
 
@@ -4137,6 +4154,7 @@ gives an admin the form that keeps it.
 | `GET /ui/inbox/{thread}` | Inbox, with that conversation and its reply form in the inspector; reading it marks it read. |
 | `GET /ui/project` | The project: its name and colour, its people and integrations, the download of its items and, for an admin, the invitations and the forms that change all of it, make another project and delete this one. It is drawn from `GET /ui/api/project`. |
 | `GET /ui/join` | The page an invitation's link opens, the same for every link and for everybody, with a one-hour cookie (`yw_join`) tying what it sends to this browser. It needs no session. Its script reads the secret behind the `#`, which the browser does not send with the address. |
+| `GET /ui/enter` | The page a [sign-in ticket](#signing-a-browser-in) is used on, the same for every ticket and for everybody, with a one-hour cookie (`yw_enter`). Its script reads the ticket behind the `#`. Once the browser is signed in it leads to the page `next` names in its query, or to `/ui/`. |
 | `GET /ui/settings` | Settings: who the viewer is for the project; how the pages look, which key sends what is typed, which editor opens the files of a run and what calls the viewer, all of it kept by their browser; what `GET /ui/api/run-control` says of the viewer's machines; the texts the viewer saved, from `GET /ui/api/texts`, and the project's labels, from `GET /ui/api/labels`, with the forms that change them. |
 | `GET /ui/questions` | Questions: what the viewer's runs ask, with the form that answers each turn, and which channels tell the viewer of a question. |
 | `GET /ui/search` | Search: claims, pull requests, tickets in the queue, branches, areas, people, conversations and slots. |
@@ -4246,8 +4264,10 @@ its session ended.
 | `POST /ui/api/threads` | Writes to one member about an item: `{ "item": 42, "to": "bob", "subject": "…", "body": "…", "key": "…" }`. Answers and refuses as `POST /v1/threads`; `item` and `to` are required. |
 | `POST /ui/api/items`, `PATCH /ui/api/items/{id}`, `POST /ui/api/items/{id}/move`, `…/dependencies`, `…/links`, `…/holds`, `…/notes`, `…/stage`, `…/drop`, `…/release`, `…/review`, `…/review/drop`, `DELETE /ui/api/items/{id}/holds/{hold}`, `…/dependencies`, `…/links`, `PATCH` and `DELETE /ui/api/items/{id}/notes/{note}`, `PUT` and `DELETE …/notes/{note}/reactions/{reaction}` and `…/follow`, `POST …/files` and `DELETE …/files/{file}` | What the same route under `/v1` answers: the body, the refusals and the statuses are the same. |
 
-The page that joins has two routes of its own. They need no session but the cookie and the form token of the page, in
-`x-form-token`, and take 8 KiB at most. A link that was used, withdrawn, is too old or was never made is
+The page that joins and the page that signs in with a ticket have two routes each. They need no session but the cookie
+and the form token of their page, in `x-form-token`, and take 8 KiB at most.
+
+A link that was used, withdrawn, is too old or was never made is
 `404 invitation_gone`, the same for each, and counts among the failed attempts of the address (see
 [Authentication](#authentication)). An open invitation into a project that is to be deleted is `409 project_ends`, and
 into one that moved `409 project_moved`; these two do not count.
@@ -4256,6 +4276,14 @@ into one that moved `409 project_moved`; these two do not count.
 |---|---|
 | `POST /ui/api/join/look` | What the link of `{ "secret": "yw_…" }` leads into: `project` (`slug`, `name`, `colour`), `by` (`handle`, `name`), `role`, `expires_at` and `signed_in`, whom this browser is signed in as (`member`, the id; `handle`; `project`; `null` for nobody). It uses nothing up. |
 | `POST /ui/api/join` | Makes the person a member: `{ "secret", "handle", "display_name", "key", "signs_out" }`. `key` is a secret of the page, by which the same request sent again within 10 minutes answers the same member with another token. `signs_out` is `{ "handle", "project" }`: whom the person agrees to sign out of this browser, as `signed_in` named them, or `null`. While somebody else is signed in, the answer is `signed_in_already` (`409`, details: `signed_in`, as above); whoever joined with this link needs no such word. Answers `201` with `member`, `token` (in this answer only) and `is_signed_in`, whether the browser is signed in as them now. Refusals: `handle_taken`, `invalid_request`. |
+
+A ticket that was used, replaced by a newer one, is too old, was never issued, or whose token works no more is
+`404 ticket_gone`, the same for each, and counts among the failed attempts of the address too.
+
+| Route | Answers |
+|---|---|
+| `POST /ui/api/enter/look` | Whom `{ "ticket": "yw_…" }` signs in: `member` (the id), `handle`, `name`, `project` and `signed_in`, both as for a link of an invitation. It uses nothing up. |
+| `POST /ui/api/enter` | Signs the browser in: `{ "ticket", "signs_out" }`, with `signs_out` as above. While another member is signed in whom it does not name, the answer is `signed_in_already` (`409`, details: `signed_in`), and the ticket stays as it is. Answers `{ "member": 9 }` and sets the cookie. The session is one of the token that asked for the ticket, so it ends when that token is replaced or revoked. |
 
 **The stream and the session check.** The pages follow `GET /ui/events/stream` from the position they were rendered at,
 which the service reads before it reads what the page shows. A page's script asks `GET /ui/session?after=<cursor>` when

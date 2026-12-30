@@ -10,6 +10,7 @@ mod run_pictures;
 mod run_words;
 mod saved_text;
 mod sentences;
+mod sign_in;
 mod tracker;
 mod tracker_token;
 mod word_pictures;
@@ -54,6 +55,7 @@ pub use run_orders::RunOrderRefused;
 pub use run_pictures::RunPictureRefused;
 pub use run_words::RunWordsRefused;
 pub use saved_text::SavedTextRefused;
+pub use sign_in::SignInRefused;
 pub use tracker::TrackerRefused;
 pub use tracker_token::TrackerTokenRefused;
 pub use word_pictures::WordPictureRefused;
@@ -267,6 +269,9 @@ pub enum AppError {
     /// Nobody is invited, joins, or gets another role.
     #[error(transparent)]
     Membership(#[from] MembershipRefused),
+    /// A link signs nobody in.
+    #[error(transparent)]
+    SignIn(#[from] SignInRefused),
     /// An admin asked to remove themself.
     #[error("you cannot remove yourself from the project; another admin, or the operator, can")]
     SelfRemoval,
@@ -503,6 +508,7 @@ impl AppError {
             Self::ProjectEnds { .. } => "project_ends",
             Self::Project(refused) => refused.code(),
             Self::Membership(refused) => refused.code(),
+            Self::SignIn(refused) => refused.code(),
             Self::SelfRemoval => "self_removal",
             Self::CursorExpired { .. } => "cursor_expired",
             Self::ChannelUnavailable => "channel_unavailable",

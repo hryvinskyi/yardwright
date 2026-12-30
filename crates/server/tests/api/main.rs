@@ -20,6 +20,8 @@ mod deliveries;
 #[cfg(test)]
 mod edit_check;
 #[cfg(test)]
+mod enter;
+#[cfg(test)]
 mod events;
 #[cfg(test)]
 mod files;

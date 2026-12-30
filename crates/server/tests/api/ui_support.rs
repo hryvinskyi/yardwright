@@ -212,6 +212,45 @@ impl Browser {
     }
 }
 
+/// The page at `path` that lets somebody in with a link, opened in a browser that has the cookies `held`
+/// besides `cookie`, which ties what the page asks to that browser.
+pub(crate) async fn opened_entrance(
+    world: &World,
+    path: &str,
+    cookie: &str,
+    held: Option<&str>,
+) -> (Browser, Page) {
+    let shown = fetch(world, Method::GET, path, held, None).await;
+    assert_eq!(shown.status, StatusCode::OK, "{}", shown.text);
+    assert_eq!(shown.headers[header::REFERRER_POLICY], "no-referrer");
+    assert_eq!(shown.headers[header::CACHE_CONTROL], "no-store");
+    let given = shown.set_cookie(cookie).unwrap();
+    let (_, token) = shown.text.split_once(r#" data-form-token=""#).unwrap();
+    let (token, _) = token.split_once('"').unwrap();
+    assert_eq!(token, given);
+    let own = format!("{cookie}={given}");
+    let browser = Browser {
+        cookie: held.map_or_else(|| own.clone(), |held| format!("{held}; {own}")),
+        token: given,
+    };
+    (browser, shown)
+}
+
+/// The session cookie an answer sets, as a browser sends it back.
+pub(crate) fn session_of(answer: &Answer) -> String {
+    let set = answer.headers.get_all(header::SET_COOKIE).iter();
+    let session = set
+        .filter_map(|line| line.to_str().ok()?.split(';').next())
+        .find(|pair| pair.starts_with(&format!("{SESSION_COOKIE}=")));
+    session.unwrap().to_owned()
+}
+
+/// Whether the session a browser has under these cookies is a live one.
+pub(crate) async fn is_live(world: &World, cookie: &str) -> bool {
+    let checked = fetch(world, Method::GET, "/ui/session", Some(cookie), None).await;
+    checked.status.is_success()
+}
+
 /// Renders the sign-in form and posts `token` with the form's cookie; answers the post's answer.
 pub(crate) async fn post_sign_in(world: &World, token: &str) -> Page {
     post_sign_in_at(world, "/ui/login", token).await

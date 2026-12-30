@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-use yw_app::error::Duplicate;
+use yw_app::error::{Duplicate, SignInRefused};
 use yw_app::named::Refusal;
 use yw_app::ports::StoreError;
 use yw_app::{
@@ -52,7 +52,6 @@ const fn membership_status(refused: &MembershipRefused) -> StatusCode {
         MembershipRefused::Role(_)
         | MembershipRefused::OnlyAdmin { .. }
         | MembershipRefused::MailOff
-        | MembershipRefused::SignedInAlready
         | MembershipRefused::Invitation(InvitationRefused::Full) => StatusCode::CONFLICT,
         MembershipRefused::Invitation(InvitationRefused::MailsLimited) => {
             StatusCode::TOO_MANY_REQUESTS
@@ -219,6 +218,10 @@ pub(super) fn status_of(error: &AppError) -> StatusCode {
         AppError::CursorExpired { .. } => StatusCode::GONE,
         AppError::Item(refused) => item_status(refused),
         AppError::Membership(refused) => membership_status(refused),
+        AppError::SignIn(refused) => match refused {
+            SignInRefused::TicketGone => StatusCode::NOT_FOUND,
+            SignInRefused::SignedInAlready => StatusCode::CONFLICT,
+        },
         AppError::File(refused) => file_status(refused),
         AppError::RunPicture(refused) => picture_status(*refused),
         AppError::WordPicture(refused) => word_picture_status(refused),
@@ -515,6 +518,7 @@ pub(super) fn details_of(error: &AppError) -> Map<String, Value> {
         | AppError::NotFound(_)
         | AppError::Duplicate(Duplicate::Project(_) | Duplicate::Handle(_))
         | AppError::Membership(_)
+        | AppError::SignIn(_)
         | AppError::NotARecipient(_)
         | AppError::NotAuthor
         | AppError::Ack(_)

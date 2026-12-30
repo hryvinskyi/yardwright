@@ -119,6 +119,7 @@ mod run_words;
 mod saved_texts;
 mod sent_status;
 mod set_stage;
+mod sign_in_tickets;
 mod slots;
 mod start_thread;
 mod status;
@@ -303,6 +304,7 @@ pub use run_words::{RunWordsKept, Saying};
 pub use saved_texts::SavedTexts;
 pub use sent_status::{RecipientStatus, SentStatus, SentStatusView};
 pub use set_stage::{SetStage, SetStageInput, StageSet};
+pub use sign_in_tickets::{IssuedTicket, SignInTickets, TICKET_LIFETIME};
 pub use slots::{
     EndedHold, ForceReleaseSlot, ForceReleaseSlotInput, ForcedHold, HoldMode, LeaveSlotQueue,
     NamedHold, NamedOffer, NamedWaiter, ReleaseSlot, ReleaseSlotInput, RunFinishedInput, SlotLine,
@@ -585,6 +587,8 @@ pub struct UseCases {
     pub force_release: ForceRelease,
     /// See [`OpenUiSession`].
     pub open_ui_session: OpenUiSession,
+    /// See [`SignInTickets`].
+    pub sign_in_tickets: SignInTickets,
     /// See [`ResolveUiSession`].
     pub resolve_ui_session: ResolveUiSession,
     /// See [`CloseUiSession`].
@@ -778,6 +782,7 @@ impl UseCases {
             apply_settings: ApplySettings::new(deps),
             force_release: ForceRelease::new(deps),
             open_ui_session: OpenUiSession::new(deps),
+            sign_in_tickets: SignInTickets::new(deps),
             resolve_ui_session: ResolveUiSession::new(deps),
             close_ui_session: CloseUiSession::new(deps),
             take_slot: TakeSlot::new(deps),

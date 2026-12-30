@@ -10,6 +10,8 @@
 //!   to the page `next` names, and out again;
 //! - `GET /ui/join`, `POST /ui/api/join/look` and `POST /ui/api/join`: joining a project with the link
 //!   of an invitation ([`join`]);
+//! - `GET /ui/enter`, `POST /ui/api/enter/look` and `POST /ui/api/enter`: signing in with the link that
+//!   a terminal makes ([`enter`]);
 //! - `GET /ui/` (Now; `GET /ui` answers `308` to it), `GET /ui/claims`, `GET /ui/claims/{item}`,
 //!   `GET /ui/queue`, `GET /ui/queue/{item}`, `GET /ui/areas`, `GET /ui/areas/{repo}:{area}`,
 //!   `GET /ui/inbox`, `GET /ui/inbox/{thread}` and `GET /ui/search`: the screens, and the object
@@ -58,6 +60,8 @@ mod claims;
 mod conversation;
 mod cookies;
 mod counted;
+mod enter;
+mod entrance;
 pub mod files;
 mod inbox;
 mod item;
@@ -107,6 +111,7 @@ use crate::percent::query_value;
 
 pub use api::{FORM_TOKEN_HEADER, PAGE_MEMBER_HEADER};
 pub use assets::BUNDLE_HASH;
+pub use enter::ENTER_COOKIE;
 pub use join::JOIN_COOKIE;
 pub use look::{RAIL_COOKIE, THEME_COOKIE};
 pub use session::SESSION_COOKIE;
@@ -173,11 +178,14 @@ pub fn routes(state: AppState) -> Router<AppState> {
         .route("/ui/login", get(sign_in::form).post(sign_in::sign_in))
         .route("/ui/logout", post(sign_in::sign_out))
         .route("/ui/join", get(join::page))
+        .route("/ui/enter", get(enter::page))
         .merge(
             Router::new()
                 .route("/ui/api/join/look", post(join::look))
                 .route("/ui/api/join", post(join::join))
-                .route_layer(DefaultBodyLimit::max(join::JOIN_BODY_LIMIT)),
+                .route("/ui/api/enter/look", post(enter::look))
+                .route("/ui/api/enter", post(enter::enter))
+                .route_layer(DefaultBodyLimit::max(entrance::BODY_LIMIT)),
         )
         .route("/ui/board", get(board_to_claims))
         .route("/ui/threads", get(to_inbox))

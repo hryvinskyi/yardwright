@@ -11,14 +11,12 @@
 
 import { refusalText } from './kanban-outcomes.js';
 import { look, role } from './project-gateway.js';
-import { flag, id, instant, nullable, record, text } from './shape.js';
+import { flag, instant, nullable, record, text } from './shape.js';
+import { namedOf, signedIn } from './signed-in-here.js';
 
 /** @typedef {import('./server-door.js').ChangeOutcome} ChangeOutcome */
 
-/**
- * Who is signed in in this browser; `member` is the id by which the tab keeps what they typed.
- * @typedef {{ member: string, handle: string, project: string }} SignedIn
- */
+/** @typedef {import('./signed-in-here.js').SignedIn} SignedIn */
 
 /**
  * What a link leads into, and whom this browser is signed in as.
@@ -81,16 +79,6 @@ const refusedAt = (refusal) => {
   }
   const field = code === 'invalid_request' ? FIELDS[String(details.field)] ?? null : null;
   return { why: field === null ? refusalText(refusal) : RULES[field], field };
-};
-
-/** @type {import('./shape.js').Parse<SignedIn>} */
-const signedIn = (value, path) => {
-  const who = record(value, path);
-  return {
-    member: String(id(who.member, `${path}.member`)),
-    handle: text(who.handle, `${path}.handle`),
-    project: text(who.project, `${path}.project`),
-  };
 };
 
 /** @param {unknown} body @returns {Invitation} */
@@ -222,8 +210,7 @@ export function joinDesk({ secret, key, send, forget, onChange }) {
       }
       const { invitation } = state;
       const signsOut = agrees ? invitation.signedIn : null;
-      const named = signsOut === null ? null : { handle: signsOut.handle, project: signsOut.project };
-      sent = { body: { secret, key, handle: handle.trim(), display_name: name.trim(), signs_out: named }, signsOut };
+      sent = { body: { secret, key, handle: handle.trim(), display_name: name.trim(), signs_out: namedOf(signsOut) }, signsOut };
       stand({ at: 'joining', invitation });
       if (!await ask(invitation)) {
         await check(invitation);

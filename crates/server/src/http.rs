@@ -193,6 +193,7 @@ pub fn router(
         .route("/v1/members", get(routes::members::list))
         .route("/v1/sessions", post(routes::sessions::register))
         .route("/v1/sessions/{id}/end", post(routes::sessions::end))
+        .route("/v1/sign-in-tickets", post(routes::sign_in_tickets::issue))
         .route("/v1/heartbeat", post(routes::sessions::heartbeat))
         .route(
             "/v1/items",
