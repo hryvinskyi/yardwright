@@ -15,7 +15,7 @@ use crate::ports::{
 };
 use crate::public_url::PublicUrl;
 use crate::records::Moved;
-use crate::utc_text::{utc_minute, utc_time};
+use crate::utc_text::utc_time;
 
 /// A project exported.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,16 +36,11 @@ pub enum ExportError {
     NoProject(ProjectSlug),
     /// The project is to be deleted. Its file would say so nowhere, and the project imported from it
     /// would go on.
-    #[error(
-        "the project '{slug}' is to be deleted, and it is erased on {}; take that back first, then export it",
-        utc_minute(*at)
-    )]
-    Ends {
-        /// The project.
-        slug: ProjectSlug,
-        /// When it is erased.
-        at: OffsetDateTime,
-    },
+    #[error("the project '{0}' is to be deleted; take that back first, then export it")]
+    Ends(ProjectSlug),
+    /// The erasing of the project began, so it is not whole any more.
+    #[error("the project '{0}' is being erased, so it cannot be exported any more")]
+    BeingErased(ProjectSlug),
     /// Writes to the outside tracker are not finished.
     #[error("{}", unsent_sentence(counts))]
     Unsent {
@@ -219,9 +214,10 @@ impl ExportProject {
             .await?
             .ok_or_else(|| ExportError::NoProject(slug.clone()))?;
         if let Some(ends) = project.ends {
-            return Err(ExportError::Ends {
-                slug: project.slug,
-                at: ends.at,
+            return Err(if ends.may_be_taken_back() {
+                ExportError::Ends(project.slug)
+            } else {
+                ExportError::BeingErased(project.slug)
             });
         }
         refuse_unsent(&mut *tx, project.id).await?;

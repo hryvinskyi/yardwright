@@ -14,7 +14,6 @@ use yw_app::use_cases::{
     ChangeProjectInput, ExportProject, Exported, ImportError, ImportProject, Imported,
     ReopenProject, UseCases,
 };
-use yw_app::utc_text::utc_minute;
 use yw_domain::handle::Handle;
 use yw_domain::project::ProjectLook;
 use yw_store_sqlite::{SqliteArchives, SqliteStore, is_export};
@@ -26,7 +25,7 @@ use crate::cli::{
     ProjectCommand, ProjectExportArgs, ProjectImportArgs, ProjectReopenArgs, ProjectSetArgs,
 };
 use crate::token_key::{NamedBy, load};
-use deletion::{delete, erase, keep};
+use deletion::{delete, erase, keep, time_left};
 use refusals::{Advised, refused};
 
 /// What opens and encrypts the GitHub tokens of a project that comes to this server; by default
@@ -195,19 +194,10 @@ async fn reopen(args: ProjectReopenArgs, store: Arc<SqliteStore>) -> Result<(), 
         None => {
             println!("The project '{project}' is served here again, and its members can change it.")
         }
-        Some(ends) => {
-            let at = utc_minute(ends.at);
-            let left = if ends.is_over(SystemClock.now()) {
-                format!(
-                    "its time ran out on {at}, so nobody can open it, and the next daily pass erases it"
-                )
-            } else {
-                format!("on {at} it is erased, and until then it can only be read")
-            };
-            println!(
-                "The project '{project}' is served here again, and is still to be deleted: {left}. To keep it, run yw-server admin project keep {project}."
-            );
-        }
+        Some(ends) => println!(
+            "The project '{project}' is served here again, and is still to be deleted. {}",
+            time_left(project, &ends, SystemClock.now())
+        ),
     }
     let delete = match ends {
         None => "Delete them.",

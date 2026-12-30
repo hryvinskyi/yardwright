@@ -277,7 +277,7 @@ async fn admin_on(
                 .await
                 .map_err(refused)?;
             println!(
-                "Removed '{}' from the project '{}': {} token(s) revoked, {} browser session(s) ended, {} claim(s) released, {} slot hold(s) ended, {} queue place(s) and {} offer(s) given up. Their messages stay.",
+                "Removed '{}' from the project '{}': {} token(s) revoked, {} browser session(s) ended, {} claim(s) released, {} slot hold(s) ended, {} queue place(s) and {} offer(s) given up, {} open invitation(s) withdrawn. Their messages stay.",
                 removed.member.handle,
                 args.project,
                 removed.tokens_revoked,
@@ -285,7 +285,8 @@ async fn admin_on(
                 removed.released.len(),
                 removed.slots.held.len(),
                 removed.slots.waited.len(),
-                removed.slots.offered.len()
+                removed.slots.offered.len(),
+                removed.invitations_withdrawn
             );
         }
         AdminCommand::Thread(ThreadCommand::Delete(args)) => {

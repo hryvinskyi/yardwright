@@ -125,7 +125,7 @@ async fn a_project_whose_time_ran_out_is_kept_on_the_file_before_a_server_starts
 }
 
 #[tokio::test]
-async fn reopening_a_project_whose_time_ran_out_says_that_only_keeping_it_opens_it_to_anybody() {
+async fn a_project_whose_time_ran_out_is_said_to_be_open_to_nobody_until_it_is_kept() {
     let place = Place::new();
     init(&place.database());
     let file = place.path("widgets.yw");
@@ -133,15 +133,16 @@ async fn reopening_a_project_whose_time_ran_out_says_that_only_keeping_it_opens_
     assert_said(&project(&place, &export), &["another file"]);
     project(&place, &["delete", "widgets"]);
     let_its_time_run_out(&place).await;
-    let reopened = project(&place, &["reopen", "widgets"]);
-    assert_said(
-        &reopened,
-        &[
-            "its time ran out",
-            "nobody can open it",
-            "yw-server admin project keep widgets",
-        ],
-    );
+    for asked in [["reopen", "widgets"], ["delete", "widgets"]] {
+        assert_said(
+            &project(&place, &asked),
+            &[
+                "Its time ran out",
+                "nobody can open it",
+                "yw-server admin project keep widgets",
+            ],
+        );
+    }
 }
 
 #[test]

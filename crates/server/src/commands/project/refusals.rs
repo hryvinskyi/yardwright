@@ -64,10 +64,9 @@ impl Advised for ExportError {
             Self::MovedBefore { slug, .. } => Some(format!(
                 "export it again, or, only when no server imported any file of it, make it writable with yw-server admin project reopen {slug}"
             )),
-            Self::Ends { slug, .. } => {
-                Some(format!("yw-server admin project keep {slug} takes it back"))
-            }
+            Self::Ends(slug) => Some(format!("yw-server admin project keep {slug} takes it back")),
             Self::NoProject(_)
+            | Self::BeingErased(_)
             | Self::Unsent { .. }
             | Self::PassRunning { .. }
             | Self::Overtaken
@@ -170,6 +169,18 @@ mod tests {
         assert_names(
             &said(&before),
             &["export it again", "only when no server imported", reopen],
+        );
+    }
+
+    #[test]
+    fn a_project_being_erased_is_not_reopened_and_the_file_of_its_export_is_to_be_kept() {
+        let slug = ProjectSlug::parse("widgets").unwrap();
+        assert_names(
+            &said(&ReopenError::BeingErased(slug)),
+            &[
+                "'widgets' is being erased",
+                "keep the file it was exported to",
+            ],
         );
     }
 

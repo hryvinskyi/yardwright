@@ -8,12 +8,13 @@ use async_trait::async_trait;
 use time::Duration;
 
 use yw_domain::ids::{ItemId, ProjectId};
+use yw_domain::project::Ends;
 use yw_domain::tracker::{PASS_HOLD, TrackerPass};
 
 use super::*;
 use crate::fakes::{ArchiveCall, ArchiveStep, FakeArchives};
 use crate::ports::{StoreResult, Tx};
-use crate::use_cases::testing::{Env, START, file_write, writes_in};
+use crate::use_cases::testing::{Env, START, file_write, set_ends, writes_in};
 
 const NEW_HOME: &str = "https://yw.example.com";
 
@@ -82,12 +83,28 @@ async fn a_project_to_be_deleted_is_kept_before_it_is_exported() {
     let refused = leaving.export(None).await.unwrap_err();
     assert_eq!(
         refused.to_string(),
-        "the project 'widgets' is to be deleted, and it is erased on 1970-01-08 00:00 UTC; take that \
-         back first, then export it"
+        "the project 'widgets' is to be deleted; take that back first, then export it"
     );
     assert_eq!(leaving.archives.files(), Vec::<PathBuf>::new());
     let stored = env.stored().await;
     assert_eq!((stored.moved, stored.ends), (None, Some(ends)));
+}
+
+#[tokio::test]
+async fn a_project_whose_erasing_began_is_not_exported() {
+    let leaving = Leaving::new().await;
+    let env = &leaving.env;
+    let erasing = Ends {
+        erasing_since: Some(env.now()),
+        ..Ends::begun(env.now(), None)
+    };
+    set_ends(&*env.deps.store, env.project, Some(erasing)).await;
+    let refused = leaving.export(None).await.unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "the project 'widgets' is being erased, so it cannot be exported any more"
+    );
+    assert_eq!(leaving.archives.files(), Vec::<PathBuf>::new());
 }
 
 /// What an export refused for one write in `state` calls it; `None` when it refuses nothing.
