@@ -193,6 +193,10 @@ pub const TEXTS: &[(&str, [&str; 3])] = &[
         ["{count} причина", "{count} причини", "{count} причин"],
     ),
     (
+        "{count} free",
+        ["{count} вільна", "{count} вільні", "{count} вільних"],
+    ),
+    (
         "{area} is held by {count} claims",
         [
             "{area}: займає {count} взята задача",

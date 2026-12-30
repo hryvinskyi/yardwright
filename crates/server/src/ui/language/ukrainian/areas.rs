@@ -6,7 +6,6 @@ pub const TEXTS: &[(&str, &str)] = &[
         "{held} held · {free} free",
         "зайнято {held} · вільно {free}",
     ),
-    ("{count} free", "{count} вільних"),
     ("Find an area", "Знайти ділянку"),
     (
         "held for a finished ticket",

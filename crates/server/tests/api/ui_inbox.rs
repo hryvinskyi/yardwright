@@ -3,13 +3,14 @@
 //! filter, a conversation in the inspector with what its live view needs, a message yw wrote,
 //! where a reply and an acknowledgement land, and a conversation the viewer cannot read.
 
-use axum::http::StatusCode;
+use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
 use yw_domain::member::Role;
+use yw_server::ui::LANGUAGE_COOKIE;
 
 use crate::support::{Person, World, checkout_of};
-use crate::ui_support::{Browser, Page, claim, sign_in, team};
+use crate::ui_support::{Browser, Page, claim, fetch, sign_in, team};
 
 /// A project whose repository `api` is `acme/widgets` on GitHub, with the areas `billing` and
 /// `search`.
@@ -556,6 +557,25 @@ async fn yws_notices_are_found_by_the_name_the_screens_show_it_by() {
         "the hit names yw as the conversation's sender: {}",
         searched.text
     );
+}
+
+#[tokio::test]
+async fn a_conversation_in_another_language_keeps_the_codes_its_script_looks_for() {
+    let seeded = Seeded::new().await;
+    let thread = seeded
+        .world
+        .thread(&seeded.bob, json!(["alice"]), "Totals", "Ready?")
+        .await;
+    let cookie = format!("{}; {LANGUAGE_COOKIE}=uk", seeded.browser.cookie);
+    let path = format!("/ui/inbox/{thread}");
+    let page = fetch(&seeded.world, Method::GET, &path, Some(&cookie), None).await;
+    let shown = inspector(&page);
+    for badge in [
+        r#"data-importance="high" hidden>важливо<"#,
+        r#"data-importance="urgent" hidden>терміново<"#,
+    ] {
+        assert!(shown.contains(badge), "{badge} in {shown}");
+    }
 }
 
 #[tokio::test]

@@ -19,7 +19,8 @@ pub fn event_words(kind: &EventKind, names: &BTreeMap<MemberId, Handle>) -> Stri
     }
 }
 
-/// In the present tense, which fits a person of any gender.
+/// In the present tense, which fits a person of any gender. The history puts `yw` before an event without a
+/// doer: such a one says what yw does then, or that it records what happened without it.
 fn in_ukrainian(kind: &EventKind, names: &BTreeMap<MemberId, Handle>) -> String {
     let claim_of = |member: &MemberId| {
         names.get(member).map_or_else(
@@ -132,7 +133,7 @@ fn in_ukrainian(kind: &EventKind, names: &BTreeMap<MemberId, Handle>) -> String 
         EventKind::ReviewEnded(_) => "закінчує рев’ю",
         EventKind::ItemReopened(_) => "відкриває її знову",
         EventKind::AreasHandedOn(_) => "передає її ділянки далі",
-        EventKind::AreasReturned(_) => "повертає ділянки",
+        EventKind::AreasReturned(_) => "звільняє ділянки, яких робота не торкнулася",
         EventKind::Reserved(_) => "резервує ділянки",
         EventKind::Granted(_) => "дає дозвіл на ділянку",
         EventKind::GrantRevoked(_) => "відкликає дозвіл на ділянку",
@@ -147,30 +148,32 @@ fn in_ukrainian(kind: &EventKind, names: &BTreeMap<MemberId, Handle>) -> String 
         EventKind::SlotTaken(_) => "займає слот",
         EventKind::SlotRenewed(_) => "продовжує слот",
         EventKind::SlotQueued(_) => "стає в чергу до слота",
-        EventKind::SlotLeft(_) => "виходить із черги до слота",
-        EventKind::SlotOffered(_) => "отримує пропозицію зайняти слот",
-        EventKind::SlotOfferLapsed(_) => "не приймає пропозицію зайняти слот вчасно",
+        EventKind::SlotLeft(_) => "записує вихід із черги до слота",
+        EventKind::SlotOffered(_) => "пропонує зайняти слот",
+        EventKind::SlotOfferLapsed(_) => "скасовує пропозицію зайняти слот: її не прийняли вчасно",
         EventKind::SlotReleased(_) => "звільняє слот",
-        EventKind::SlotExpired(_) => "втрачає слот: час вийшов",
+        EventKind::SlotExpired(_) => "звільняє слот: його час вийшов",
         EventKind::SlotForceReleased(_) => "примусово звільняє слот",
-        EventKind::SlotStalled(_) => "тримає слот, але замовкає",
-        EventKind::SlotResumed(_) => "знову працює у слоті",
+        EventKind::SlotStalled(_) => "записує, що робота у слоті замовкла",
+        EventKind::SlotResumed(_) => "записує, що робота у слоті знову йде",
         EventKind::SlotStallTakenOver(_) => "перебирає слот, що замовк",
         EventKind::Pruned(_) => "прибирає старі записи",
-        EventKind::PrMerged(_) => "зливає pull request",
-        EventKind::PrClosed(_) => "закриває pull request",
+        EventKind::PrMerged(_) => "записує, що pull request злито",
+        EventKind::PrClosed(_) => "записує, що pull request закрито",
         EventKind::PrDropped(_) => "відв’язує pull request",
-        EventKind::PrStateReported(_) => "повідомляє стан pull request",
-        EventKind::PrHeadChanged(_) => "оновлює гілку pull request",
+        EventKind::PrStateReported(_) => "записує, чи pull request зливається без конфлікту",
+        EventKind::PrHeadChanged(_) => "записує новий останній коміт pull request",
         EventKind::BranchRecorded(_) => "записує гілку",
-        EventKind::FootprintChanged(_) => "змінює набір файлів гілки",
+        EventKind::FootprintChanged(_) => "записує, які файли тепер змінює гілка",
         EventKind::OverlapFound(_) => "знаходить перетин",
         EventKind::OverlapOrdered(_) => "визначає порядок у перетині",
         EventKind::YieldRequested(_) => "просить поступитися ділянкою",
-        EventKind::YieldUnescalated(_) => "знімає звернення щодо ділянки",
+        EventKind::YieldUnescalated(_) => {
+            "не може передати арбітрові прохання поступитися ділянкою"
+        }
         EventKind::AreaHandedOver(_) => "передає ділянку",
         EventKind::ClaimNarrowed(_) => "звужує взяту задачу",
-        EventKind::WaitWithdrawn(_) => "припиняє чекати на ділянку",
+        EventKind::WaitWithdrawn(_) => "записує, що на ділянку більше не чекають",
         EventKind::HookReported(_) => "передає звіт інтеграції",
         EventKind::FeedbackGiven(_) => "надсилає відгук",
         EventKind::WorktreeTaken(_) => "займає дерево",
