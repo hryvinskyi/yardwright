@@ -17,6 +17,7 @@ use super::super::journal::record::{
 use super::super::report::{LastWord, ReportedWork, is_due, settle_in_turn};
 use super::claims::review_identity;
 use super::destination::GH;
+use super::gone_back::is_kept_from_going_back;
 use super::handoff::{self, label_pending};
 use super::layout::run_trees;
 use super::legacy_review;
@@ -51,7 +52,7 @@ pub(super) async fn settle_a_review(journal: &Journal, ctx: &Context) -> Result<
     let Some(_turn) = journal.look().map_err(unheld)? else {
         return Ok(());
     };
-    let seen = Seen::of(&read(journal, key)?);
+    let seen = Seen::of(&read(journal, key)?, journal);
     let Some(driving) = settle_in_turn(journal).await.map_err(unheld)? else {
         return Ok(());
     };
@@ -81,24 +82,24 @@ impl Seen {
     /// Looks at the pull request of a run that only waits for its review; none for any other run.
     /// That can take as long as GitHub does, and it changes nothing, so nobody has to hold the run
     /// meanwhile.
-    pub(super) fn of(record: &Record) -> Option<Self> {
+    pub(super) fn of(record: &Record, journal: &Journal) -> Option<Self> {
         let State::WaitingForPerson(pull) = record.progress.run.state() else {
             return None;
         };
         waits_for_a_review(record)
-            .then(|| Self::at(record, pull))
+            .then(|| Self::at(record, journal, pull))
             .flatten()
     }
 
     /// Looks at `pull`; none while its publication is not finished.
-    fn at(record: &Record, pull: &PrRef) -> Option<Self> {
+    fn at(record: &Record, journal: &Journal, pull: &PrRef) -> Option<Self> {
         let shown = match &record.publication {
             Some(attempt) if handoff::handoffs_complete(record) => {
                 let forge = GhForge::new(Path::new(GH), &record.checkout);
                 let look = |target: &PublicationTarget| forge.checked_pull(target, pull);
                 by_its_base_now(&attempt.target, look)
                     .map(|(observed, goes)| {
-                        let apart = apart(record, &forge, &observed, goes);
+                        let apart = apart(record, journal, &forge, &observed, goes);
                         (attempt.clone(), observed, apart)
                     })
                     .map_err(|error| PendingNotice::forge(&error, PendingCode::StatusRead))
@@ -137,7 +138,7 @@ pub(super) async fn reconcile_review(
     record: &mut Record,
     pull: &PrRef,
 ) -> Result<(), Failure> {
-    match Seen::at(record, pull) {
+    match Seen::at(record, journal, pull) {
         Some(seen) => settle_by(connection, journal, record, pull, seen.shown).await,
         None => Ok(()),
     }
@@ -147,6 +148,7 @@ pub(super) async fn reconcile_review(
 /// the base that it has on the forge.
 fn apart(
     record: &Record,
+    journal: &Journal,
     forge: &GhForge,
     observed: &ObservedPull,
     goes: PublicationTarget,
@@ -168,7 +170,8 @@ fn apart(
     let is_moved = is_moved.is_some_and(|attempt| attempt.target.base != goes.base);
     SeenApart {
         base: is_moved.then_some(goes.base),
-        head: is_of_others.then(|| observed.head.clone()),
+        head: (is_of_others || is_kept_from_going_back(record, journal, &observed.head))
+            .then(|| observed.head.clone()),
     }
 }
 

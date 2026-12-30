@@ -13,8 +13,8 @@ use yw_domain::run::turns::{FilesWentBack, TurnNumber};
 
 use super::super::run_reports::kept;
 use super::super::{Lab, before_git, git, text, tree};
-use super::told_again::{prompt, resume, sessions_of};
-use super::went_apart::{branch_gets, by_hand, drift, release_begins};
+use super::told_again::{cut_short, prompt, resume, sessions_of};
+use super::went_apart::{branch_gets, by_hand, drift, merged_on_the_forge, release_begins};
 use super::{key_of_the_run, mended_on_the_base, published, tell_of_the_button, waiting, watched};
 
 fn told(lab: &Lab, key: &str, words: &[&str]) {
@@ -48,14 +48,27 @@ fn whose_return_failed(lab: &Lab, number: u32) -> (String, String) {
     tell_of_the_button(lab, &key);
     resume(lab, &key);
     let second = published(lab, &item);
+    fails_to_go_back(lab, &key);
+    assert_eq!(published(lab, &item), second);
+    (item, key)
+}
+
+/// Has the run asked to go back to its first turn with the files, and git fail at that.
+fn fails_to_go_back(lab: &Lab, key: &str) {
     let full = lab.bin.join("full");
     fs::write(&full, "").unwrap();
     before_git(lab, &fails_to_commit_while(&full));
-    told(lab, &key, &["Only the label.", "--back-to", "1", "--files"]);
-    let failed = resume(lab, &key);
+    told(lab, key, &["Only the label.", "--back-to", "1", "--files"]);
+    let failed = resume(lab, key);
     assert!(failed.contains("its work failed"), "{failed}");
-    assert_eq!(published(lab, &item), second);
-    (item, key)
+}
+
+/// What the run says that does not go on.
+#[track_caller]
+fn stays(lab: &Lab, key: &str) -> String {
+    let resumed = lab.yw(&["run", "resume", key]);
+    assert!(!resumed.status.success(), "{}", text(&resumed.stdout));
+    text(&resumed.stderr)
 }
 
 /// What the status of the runs prints.
@@ -239,7 +252,7 @@ fn a_return_that_failed_is_done_when_the_run_goes_on_and_nobody_says_anything_ag
 
 /// It is the push that refuses what was made for the base before.
 #[test]
-fn a_run_whose_base_was_changed_on_the_forge_goes_back_first_and_then_keeps_to_that_base() {
+fn a_run_that_is_to_go_back_does_so_only_while_its_pull_request_goes_into_its_base() {
     let lab = watched("", "");
     release_begins(&lab);
     branch_gets(&lab, "release/2", "release.rs");
@@ -249,23 +262,53 @@ fn a_run_whose_base_was_changed_on_the_forge_goes_back_first_and_then_keeps_to_t
     )
     .unwrap();
     let (item, key) = whose_return_failed(&lab, 136);
-    fs::write(lab.bin.join("retargeted"), "release/2").unwrap();
-    let keep = format!("yw run retarget {key} --base 'release/2'");
-    let says = status(&lab);
-    assert!(says.contains("resume to go back"), "{says}");
-    assert!(!says.contains(&keep), "{says}");
+    let retargeted = lab.bin.join("retargeted");
+    fs::write(&retargeted, "release/2").unwrap();
+    for says in [stays(&lab, &key), status(&lab)] {
+        for part in ["release/2", "main", "go on there by hand"] {
+            assert!(says.contains(part), "{part}: {says}");
+        }
+        assert!(!says.contains("yw run retarget"), "{says}");
+    }
+    let elsewhere = ToldDrift {
+        target: Some("release/2".parse().unwrap()),
+        goes_back: true,
+        ..ToldDrift::default()
+    };
+    assert_eq!(drift(&lab, &item, &key), elsewhere);
+    assert_eq!(lab.calls("implement"), 2);
 
+    fs::remove_file(retargeted).unwrap();
+    let says = status(&lab);
+    assert!(says.contains(&format!("yw run resume {key}")), "{says}");
     resume(&lab, &key);
     assert_eq!(steps_of(&lab, &key).0, [FilesWentBack::Brought]);
-    let says = status(&lab);
-    assert!(says.contains(&keep), "{says}");
-    // Its work ended before it was done with it, so an agent is at it once more.
-    fs::write(lab.bin.join("does-4"), "echo more > more.rs\n").unwrap();
-    let kept = lab.yw(&["run", "retarget", &key, "--base", "release/2"]);
-    assert!(kept.status.success(), "{}", text(&kept.stderr));
     let label = "fn refund() { skip_zero() }\nfn label() {}\n";
     assert_eq!(shows(&lab, &item, "refund.rs"), label);
-    assert_eq!(shows(&lab, &item, "release.rs"), "release.rs");
+}
+
+/// The files of an earlier turn lack what that base brought, so a return would take it out again.
+#[test]
+fn a_run_does_not_go_back_where_the_forge_merged_another_base_in() {
+    let lab = watched("", "");
+    release_begins(&lab);
+    branch_gets(&lab, "release/2", "release.rs");
+    let item = lab.item(137, "Skip refunds of zero");
+    let key = Lab::key(&lab.yw(&["run", &item]));
+    tell_of_the_button(&lab, &key);
+    resume(&lab, &key);
+    fs::write(lab.bin.join("retargeted"), "release/2").unwrap();
+    let merge = merged_on_the_forge(&lab, &item, "release/2");
+    told(
+        &lab,
+        &key,
+        &["Only the label.", "--back-to", "1", "--files"],
+    );
+    let says = stays(&lab, &key);
+    let keep = format!("yw run retarget {key} --base 'release/2'");
+    assert!(says.contains(&keep), "{says}");
+    assert_eq!(lab.calls("implement"), 2);
+    assert_eq!(published(&lab, &item), merge);
 }
 
 /// Neither can be had before the other: it takes no commit of others until it went back, and its return would
@@ -274,14 +317,52 @@ fn a_run_whose_base_was_changed_on_the_forge_goes_back_first_and_then_keeps_to_t
 fn a_run_that_is_to_go_back_below_a_commit_of_others_is_left_to_its_person() {
     let lab = watched("", "");
     let (item, key) = whose_return_failed(&lab, 135);
-    by_hand(&lab, &item, "one.rs");
-    let resumed = lab.yw(&["run", "resume", &key]);
-    assert!(!resumed.status.success(), "{}", text(&resumed.stdout));
-    for says in [text(&resumed.stderr), status(&lab)] {
+    let head = by_hand(&lab, &item, "one.rs");
+    for says in [stays(&lab, &key), status(&lab)] {
         assert!(says.contains("o on there by hand"), "{says}");
         assert!(!says.contains("go-on-from"), "{says}");
     }
-    assert_eq!(drift(&lab, &item, &key), ToldDrift::default());
+    let below = ToldDrift {
+        head: Some(head.parse().unwrap()),
+        goes_back: true,
+        ..ToldDrift::default()
+    };
+    assert_eq!(drift(&lab, &item, &key), below);
+}
+
+/// Such work is a commit before the return begins, so nothing of it is lost with the tree.
+#[test]
+fn a_return_that_failed_is_done_as_well_from_work_that_was_not_published() {
+    let lab = watched("", "");
+    let label = "echo 'fn label() {}' >> refund.rs\n";
+    fs::write(lab.bin.join("does-3"), label).unwrap();
+    let item = lab.item(139, "Skip refunds of zero");
+    let key = Lab::key(&lab.yw(&["run", &item]));
+    tell_of_the_button(&lab, &key);
+    cut_short(&lab, &key, "review");
+    fails_to_go_back(&lab, &key);
+
+    resume(&lab, &key);
+    let label = "fn refund() { skip_zero() }\nfn label() {}\n";
+    assert_eq!(shows(&lab, &item, "refund.rs"), label);
+    assert_eq!(steps_of(&lab, &key).0, [FilesWentBack::Brought]);
+}
+
+/// What it left here is on what the pull request showed before, and a return brings no two branches together.
+#[test]
+fn a_run_that_left_work_beside_the_forges_merge_is_not_told_to_go_back() {
+    let lab = watched("", "");
+    let item = lab.item(138, "Skip refunds of zero");
+    let key = Lab::key(&lab.yw(&["run", &item]));
+    tell_of_the_button(&lab, &key);
+    cut_short(&lab, &key, "review");
+    fails_to_go_back(&lab, &key);
+    branch_gets(&lab, "main", "other.rs");
+    merged_on_the_forge(&lab, &item, "main");
+    for says in [status(&lab), stays(&lab, &key), status(&lab)] {
+        assert!(says.contains("o on there by hand"), "{says}");
+        assert!(!says.contains("to go back as you asked"), "{says}");
+    }
 }
 
 #[test]

@@ -148,7 +148,10 @@ pub async fn status(ctx: &Context) -> Result<(), Failure> {
         }
         let seen = if waits {
             let server = connection.get_or_init(|| async { ctx.connect().await.ok() });
-            server.await.as_ref().and_then(|_| Seen::of(&current))
+            server
+                .await
+                .as_ref()
+                .and_then(|_| Seen::of(&current, journal))
         } else {
             None
         };

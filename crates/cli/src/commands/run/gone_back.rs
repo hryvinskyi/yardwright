@@ -1,15 +1,18 @@
 //! The return of a run whose pull request waits for its person, once its branch is in a tree again: the one
 //! they ask for now, or the one that an earlier stretch of the run left undone.
 
+use yw_domain::commit::CommitSha;
 use yw_domain::run::RunKey;
 use yw_domain::run::sessions::{RunSessions, WhyPutOff};
 use yw_run::{BackRequest, GoingBack, Run, Workplace};
 use yw_run_local::{NoWayBack, Progress, Trees, going_back, going_on_back, way_back_at};
 
+use super::super::journal::Journal;
 use super::super::journal::record::Record;
 use super::super::takeover::Refused;
 use super::super::wording::released_for_a_run_beside;
-use super::open_pull::not_brought_back;
+use super::open_pull::{OpenPull, left_here, not_brought_back};
+use super::start::may_take_its_base;
 use crate::failure::Failure;
 
 /// A run that waits for its person, with its branch in a tree again.
@@ -79,15 +82,48 @@ pub(super) fn is_to_go_back_first(run: &Run) -> Result<(), Failure> {
     ))
 }
 
-/// That the work here and what the pull request shows went apart before the run in `record` went back. That
-/// pull request is open, and the item waits in review with it.
-pub(super) fn apart(record: &Record) -> Failure {
-    let key = record.progress.run.key();
+/// Whether the commit that the open pull request has `shown` keeps the run in `record` from the return that it
+/// is still to make: what the run left here is not on that commit, or the commit may hold the code of a fork
+/// that came into the base and that nobody agreed to.
+pub(super) fn is_kept_from_going_back(
+    record: &Record,
+    journal: &Journal,
+    shown: &CommitSha,
+) -> bool {
+    let its_own = record
+        .in_a_pull()
+        .filter(|_| record.progress.run.going_back().is_some());
+    its_own.is_some_and(|(target, _)| {
+        left_here(record, &target.branch).is_some_and(|kept| kept.on != *shown)
+            || (*shown != target.head && may_take_its_base(record, journal).is_err())
+    })
+}
+
+/// That the run in `record` makes its return only while its `pull` request goes into the base it had.
+pub(super) fn goes_back_only_to(record: &Record, pull: &OpenPull) -> Failure {
+    let (before, now) = (&pull.target.base, &pull.base);
+    let (key, anew) = (record.progress.run.key(), or_beside(record));
+    Failure::refused(
+        "run_pull_retargeted",
+        format!(
+            "Run {key} is still to go back as you asked, which it does only while its pull request goes into {before}. That goes into {now} now. Give it {before} back as its base on the forge, then use yw run resume {key}. Or go on there by hand{anew}."
+        ),
+    )
+}
+
+/// How the work goes on without the run in `record`, beside going on by hand in its pull request.
+pub(super) fn or_beside(record: &Record) -> String {
     let anew = record.shown_in().map(|pull| {
         let anew = released_for_a_run_beside(record, pull);
         format!(", or {anew}")
     });
-    let anew = anew.unwrap_or_default();
+    anew.unwrap_or_default()
+}
+
+/// That the work here and what the pull request shows went apart before the run in `record` went back. That
+/// pull request is open, and the item waits in review with it.
+pub(super) fn apart(record: &Record) -> Failure {
+    let (key, anew) = (record.progress.run.key(), or_beside(record));
     Failure::refused(
         "run_branches_apart",
         format!(

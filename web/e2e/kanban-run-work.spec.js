@@ -188,6 +188,21 @@ test('a target that was changed on GitHub is taken on as it is there', async ({ 
   await machine.stop();
 });
 
+test('a run that is still to go back is asked for that at its branch, and for nothing else there', async ({ page, yw }) => {
+  const item = await readyItem(yw);
+  const waits = await waitingRun(yw, item);
+  await waits({ unpublished: true, goes_back: true });
+  const machine = await listening(yw.url, yw.adminToken, RUN, NEW);
+  const branches = part(await openWindow(page, yw, item), 'Branches');
+  await expect(branches).toContainText('still to go back to an earlier turn');
+  await expect(branches.getByRole('button')).toHaveText(['Have it go on…', 'Which files conflict…']);
+  await branches.getByRole('button', { name: 'Have it go on…' }).click();
+  const form = page.getByRole('dialog').filter({ hasText: 'the return you asked for' });
+  await form.locator('button[type="submit"]').click();
+  await expect.poll(() => machine.orders).toMatchObject([{ kind: 'resume', run: RUN }]);
+  await machine.stop();
+});
+
 test('commits that are nowhere else are deleted with the work of a run only with a second word', async ({ page, yw }) => {
   const item = await readyItem(yw);
   const report = await startRun(yw.url, yw.adminToken, item, MACHINE.host, RUN);

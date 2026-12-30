@@ -6,6 +6,7 @@
 
 import { hasOldYw, isOpen } from './kanban-control.js';
 import { driftOf } from './kanban-drift.js';
+import { GO_ON } from './kanban-moves.js';
 import { mayAsk } from './kanban-next-steps.js';
 import { isAtWork } from './kanban-runs.js';
 import { ownRun } from './kanban-whose.js';
@@ -16,7 +17,7 @@ import { ownRun } from './kanban-whose.js';
 
 /**
  * One thing to do: a request with a form of its own, or showing which files conflict.
- * @typedef {{ label: string, request: 'publish' | 'retarget' | 'go-on-from' | 'bring-in-base' } | { label: string, shows: 'conflicts' }} BranchWay
+ * @typedef {{ label: string, request: 'publish' | 'retarget' | 'go-on-from' | 'bring-in-base' | 'resume' } | { label: string, shows: 'conflicts' }} BranchWay
  */
 
 /** Whether a run was asked for something that is still to be done. @param {Pick<Known, 'orders'>} control @param {string | undefined} run */
@@ -32,26 +33,31 @@ const mayBeBehind = ({ branches }) => {
   return apart === null || apart.behind > 0;
 };
 
+/** Whether the run of a card is still to go back, and does nothing else at its branch before that. @param {Pick<Item, 'runs'>} item @param {Card} card */
+const goesBackFirst = (item, { run }) => run !== null && driftOf(item, run.run)?.goesBack === true;
+
 /**
  * Whether the viewer has a run that can bring the base in, and was asked for nothing that is still to be done.
+ * @param {Pick<Item, 'runs'>} item
  * @param {Card} card
  * @param {Pick<Known, 'orders'>} control
  */
-export const canBringBaseIn = (card, control) => mayAsk(card, 'bring_in_base') && !isAsked(control, card.run?.run);
+export const canBringBaseIn = (item, card, control) => mayAsk(card, 'bring_in_base') && !isAsked(control, card.run?.run) && !goesBackFirst(item, card);
 
 /**
  * Whether the viewer has reason to have the base brought in, and a run that can do that.
- * @param {Pick<Item, 'branches'>} item
+ * @param {Pick<Item, 'branches' | 'runs'>} item
  * @param {Card | null} card
  * @param {Pick<Known, 'orders'>} control
  * @returns {boolean}
  */
-export const mayBringBaseIn = (item, card, control) => card !== null && canBringBaseIn(card, control) && mayBeBehind(item);
+export const mayBringBaseIn = (item, card, control) => card !== null && canBringBaseIn(item, card, control) && mayBeBehind(item);
 
 /**
  * What can be done at the branch of the viewer's run: what the run cannot go on without stands first, and
  * of that a target that was changed on GitHub, since the pull request takes nothing of the run before that is
- * settled. No other target is offered until then, for the same reason.
+ * settled. No other target is offered until then, for the same reason. A run that is still to go back is offered
+ * that alone, and only where it can do it.
  * @param {Pick<Item, 'branches' | 'pullRequests' | 'runs'>} item
  * @param {Card | null} card
  * @param {Known} control
@@ -66,22 +72,25 @@ export function branchWays(item, card, control) {
   const isWaiting = mayAsk(card, 'publish');
   const takes = isNew && isWaiting && !isAsked(control, run.run);
   const drift = driftOf(item, run.run);
+  const goesBack = goesBackFirst(item, card);
+  const isFree = takes && !goesBack;
   const pulls = item.pullRequests.filter(({ state }) => state === 'open');
   const mayConflict = pulls.length > 0 && (pulls.some(({ conflicts }) => conflicts) || (isWaiting && mayBeBehind(item)));
   /** @type {readonly (readonly [boolean, BranchWay])[]} */
   const ways = [
-    [takes && typeof drift?.target === 'string', { label: 'Go on with that target…', request: 'retarget' }],
-    [takes && typeof drift?.head === 'string', { label: 'Go on from your commits…', request: 'go-on-from' }],
-    [takes && drift?.unpublished === true, { label: 'Publish the work it left…', request: 'publish' }],
+    [takes && goesBack && drift?.target === null && drift.head === null, { label: GO_ON.label, request: 'resume' }],
+    [isFree && typeof drift?.target === 'string', { label: 'Go on with that target…', request: 'retarget' }],
+    [isFree && typeof drift?.head === 'string', { label: 'Go on from your commits…', request: 'go-on-from' }],
+    [isFree && drift?.unpublished === true, { label: 'Publish the work it left…', request: 'publish' }],
     [mayBringBaseIn(item, card, control), { label: 'Bring the base in…', request: 'bring-in-base' }],
     [isNew && mayConflict, { label: 'Which files conflict…', shows: 'conflicts' }],
-    [takes && typeof drift?.target !== 'string', { label: 'Change its target…', request: 'retarget' }],
+    [isFree && typeof drift?.target !== 'string', { label: 'Change its target…', request: 'retarget' }],
   ];
   return ways.flatMap(([isPossible, way]) => (isPossible ? [way] : []));
 }
 
 /** Whether there is anything to say of how a run and its pull request went apart. @param {import('./kanban-drift.js').Drift | null} drift */
-const isApart = (drift) => drift !== null && (drift.target !== null || drift.head !== null || drift.unpublished);
+const isApart = (drift) => drift !== null && (drift.target !== null || drift.head !== null || drift.unpublished || drift.goesBack);
 
 /**
  * Whether there is something to do at the branch of the viewer's run, or to say of how its pull request went

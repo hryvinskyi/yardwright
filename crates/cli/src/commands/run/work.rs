@@ -42,10 +42,16 @@ mod gone_back;
 mod handoff;
 #[path = "handover.rs"]
 mod handover;
+#[path = "its_base.rs"]
+mod its_base;
 #[path = "layout.rs"]
 mod layout;
+#[path = "left_standing.rs"]
+mod left_standing;
 #[path = "legacy_review.rs"]
 mod legacy_review;
+#[path = "limits.rs"]
+mod limits;
 #[path = "looked_over.rs"]
 mod looked_over;
 #[path = "lost_claim.rs"]
@@ -166,7 +172,7 @@ async fn tell(
             Ok(())
         }
         State::WaitingForPerson(pull_request) => {
-            taken_up::leave_standing(connection, trees, journal, record, false, ctx).await?;
+            left_standing::leave_standing(connection, trees, journal, record, false, ctx).await?;
             give_back_or_owe(connection, journal, record).await;
             if record.publication.is_some() {
                 return release_tree(connection, trees, journal, record, ctx).await;

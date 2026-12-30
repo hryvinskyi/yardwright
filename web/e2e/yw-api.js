@@ -688,7 +688,7 @@ export async function endOrder(baseUrl, token, order, checkout, refused = null) 
 
 /**
  * Where a run stands, as its machine reports it; what is left out reads as a first round at work.
- * @typedef {{ state: string, held_up?: boolean, round?: number, checks?: { passed: number, total: number }, pipeline?: { name: string, step: string, number: number, of: number }, reason?: string, machine?: Machine, spending?: Record<string, { taken: number, partial?: boolean, limit?: number }>, sessions?: { current: number, list: readonly Record<string, unknown>[], takes?: readonly string[], put_off?: { key: string, why: string }, turns?: readonly object[], returns?: readonly object[] }, story?: RunStory, began?: Record<string, unknown>, drift?: { target?: string, head?: string, unpublished?: true } }} RunStanding
+ * @typedef {{ state: string, held_up?: boolean, round?: number, checks?: { passed: number, total: number }, pipeline?: { name: string, step: string, number: number, of: number }, reason?: string, machine?: Machine, spending?: Record<string, { taken: number, partial?: boolean, limit?: number }>, sessions?: { current: number, list: readonly Record<string, unknown>[], takes?: readonly string[], put_off?: { key: string, why: string }, turns?: readonly object[], returns?: readonly object[] }, story?: RunStory, began?: Record<string, unknown>, drift?: { target?: string, head?: string, unpublished?: true, goes_back?: true } }} RunStanding
  */
 
 /**

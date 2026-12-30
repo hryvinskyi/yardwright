@@ -30,7 +30,7 @@ function standing({ on = waiting, behind = 0, conflicts = false, hasPull = true,
   const told = item({
     branches: [{ branch: named('yw/round-7', 'yw/round-7'), paths: 1, truncated: false, base: 'main', ofRun: true, apart: behind === null ? null : { ahead: 1, behind } }],
     pullRequests: hasPull ? [{ pr: named('#12', 'acme/widgets#12'), state: 'open', deployedTo: [], conflicts }] : [],
-    runs: [itemRun({ drift: apart === undefined ? null : { target: null, head: null, unpublished: false, ...apart } })],
+    runs: [itemRun({ drift: apart === undefined ? null : { target: null, head: null, unpublished: false, goesBack: false, ...apart } })],
   });
   return /** @type {const} */ ([told, on, control]);
 }
@@ -44,6 +44,7 @@ const PUBLISH = 'Publish the work it left…';
 const GO_THERE = 'Go on with that target…';
 const GO_ON = 'Go on from your commits…';
 const RETARGET = 'Change its target…';
+const GO_BACK = 'Have it go on…';
 
 /** @type {[string, Parameters<typeof standing>[0], string[]][]} */
 const STATES = [
@@ -57,6 +58,9 @@ const STATES = [
   ['waits while its pull request goes elsewhere on GitHub', { drift: { target: 'release/2' } }, [GO_THERE]],
   ['waits while others pushed to its branch', { drift: { head: HEAD } }, [GO_ON, RETARGET]],
   ['waits with all of that at once', { behind: 2, drift: { target: 'release/2', head: HEAD, unpublished: true } }, [GO_THERE, GO_ON, PUBLISH, BRING, CONFLICTS]],
+  ['waits and is still to go back', { behind: 2, drift: { unpublished: true, goesBack: true } }, [GO_BACK, CONFLICTS]],
+  ['is still to go back while its pull request goes elsewhere on GitHub', { drift: { target: 'release/2', goesBack: true } }, []],
+  ['is still to go back while others pushed to its branch', { drift: { head: HEAD, goesBack: true } }, []],
   ['was asked for something already', { behind: 2, drift: { unpublished: true }, control: known([NEW], [order({ kind: 'retarget', run: RUN })]) }, [CONFLICTS]],
   ['is over', { on: over, behind: 2, conflicts: true, drift: { unpublished: true } }, []],
   ['works for somebody else', { on: card({ ...waiting, claim: claim({ byRun: true, mine: false, holder: bob }) }), behind: 2, conflicts: true }, []],
@@ -76,6 +80,7 @@ const TOLD = [
   ['works while its pull request goes elsewhere on GitHub', { on: atWork, drift: { target: 'release/2' } }, true],
   ['works while others pushed to its branch', { on: atWork, drift: { head: HEAD } }, true],
   ['works and keeps work it did not publish', { on: atWork, drift: { unpublished: true } }, true],
+  ['cannot go back as it is still to', { drift: { head: HEAD, goesBack: true } }, true],
   ['works, and its pull request shows all it did', { on: atWork, drift: {} }, false],
   ['works, and nobody compared the two', { on: atWork }, false],
 ];
@@ -87,6 +92,6 @@ for (const [what, given, isTold] of TOLD) {
 }
 
 test('how a pull request and its run went apart is read, whatever of it there is', () => {
-  assert.deepEqual(drift({ target: 'release/2' }, '$'), { target: 'release/2', head: null, unpublished: false });
-  assert.deepEqual(drift({ head: HEAD, unpublished: true }, '$'), { target: null, head: HEAD, unpublished: true });
+  assert.deepEqual(drift({ target: 'release/2' }, '$'), { target: 'release/2', head: null, unpublished: false, goesBack: false });
+  assert.deepEqual(drift({ head: HEAD, unpublished: true, goes_back: true }, '$'), { target: null, head: HEAD, unpublished: true, goesBack: true });
 });

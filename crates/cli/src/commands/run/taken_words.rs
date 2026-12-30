@@ -32,6 +32,8 @@ pub(super) struct Judge<'a> {
     pub issues: &'a [u64],
     /// Whether the work it left here and what its pull request shows went apart.
     pub is_beside: bool,
+    /// Whether it does nothing now but go back.
+    pub only_goes_back: bool,
     pub aim: &'a Aim,
 }
 
@@ -39,10 +41,11 @@ impl Judge<'_> {
     /// Whether the agent of the run, whose branch is in the tree at `place`, takes what was `said`.
     pub(super) fn takes(&self, said: &SaidToRun, place: &Workplace) -> Result<bool, LeftWaiting> {
         let Progress { run, sessions, .. } = self.progress;
-        if !can_be_next(said, run, self.aim) {
+        let is_return = request_in(said).is_some();
+        if !can_be_next(said, run, self.aim) || (self.only_goes_back && !is_return) {
             return Ok(false);
         }
-        if self.is_beside && request_in(said).is_some() {
+        if self.is_beside && is_return {
             return Err(Refused::branches_apart().leaves(&said.key));
         }
         let here = (self.trees, place);
@@ -59,7 +62,9 @@ pub(super) fn judged(
 ) -> Result<bool, LeftWaiting> {
     let Progress { run, sessions, .. } = &record.progress;
     let is_taken = takeovers.takes(said, run, sessions.as_ref())?;
-    if request_in(said).is_some() && is_beside(left_here(record, pull).as_ref(), pull) {
+    if request_in(said).is_some()
+        && is_beside(left_here(record, &pull.target.branch).as_ref(), pull)
+    {
         return Err(Refused::branches_apart().leaves(&said.key));
     }
     Ok(is_taken)

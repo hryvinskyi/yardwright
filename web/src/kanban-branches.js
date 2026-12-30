@@ -40,6 +40,19 @@ export function branchWords({ paths, truncated, base, apart }) {
 const IN_SIGHT = 2;
 
 /**
+ * What is said of a run that is still to go back: when it does that, or that it cannot.
+ * @param {import('./kanban-drift.js').Drift} drift
+ */
+function backWords({ target, head }) {
+  if (head !== null) {
+    return 'The run is still to go back to an earlier turn, and cannot do that on top of this commit. Go on there by hand.';
+  }
+  return target === null
+    ? 'The run is still to go back to an earlier turn. It does that before anything else here.'
+    : 'The run is still to go back to an earlier turn. It does that only once its pull request has its old target again.';
+}
+
+/**
  * How the pull request of a run differs on GitHub from what the run knows of it.
  * @param {{ drift: import('./kanban-drift.js').Drift | null }} props
  */
@@ -49,6 +62,7 @@ const Drifted = ({ drift }) => (drift === null ? null : [
     ? null
     : h('p', { key: 'head', class: 'dim' }, 'Its branch on GitHub is at ', h('span', { class: 'mono', title: drift.head }, shortCommit(drift.head)), ', which the run did not push.'),
   drift.unpublished ? h('p', { key: 'left', class: 'dim' }, 'The run keeps work that its pull request does not show.') : null,
+  drift.goesBack ? h('p', { key: 'back', class: 'dim' }, backWords(drift)) : null,
 ]);
 
 /**
@@ -111,7 +125,7 @@ function AtRun({ kanban, item, card, control, conflicts, copy, run, branch }) {
       told: conflicts,
       names: branch === null ? null : { branch: branch.branch.label, base: branch.base },
       waits: mayAsk(card, 'publish'),
-      bring: canBringBaseIn(card, control) ? () => kanban.ask('bring-in-base', item.id, run.run) : null,
+      bring: canBringBaseIn(item, card, control) ? () => kanban.ask('bring-in-base', item.id, run.run) : null,
       look,
       copy,
     }),

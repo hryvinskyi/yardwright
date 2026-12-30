@@ -14,7 +14,6 @@ use yw_run_local::{CheckedPrStatus, GhForge, RunSettings, Standing, TreeError, T
 use super::super::agents::programs;
 use super::super::journal::Journal;
 use super::super::journal::record::{KeptWork, Record, SeenApart};
-use super::super::wording::{by_hand, spent, without_its_agent};
 use super::crew::{Crew, Team};
 use super::destination::GH;
 use super::gone_back::apart;
@@ -23,8 +22,7 @@ use super::policy::{is_reviewed, pin_policy, saved_settings};
 use super::resume::Aim;
 use super::reviewed::reconcile_review;
 use super::saved::checkpoint;
-use super::start::may_take_its_base;
-use super::told_apart::{another_commit, goes_elsewhere, others_pushed, to_go_on_from};
+use super::told_apart::{another_commit, others_pushed, to_go_on_from};
 use super::tree::{missing_lease, pooled, release_tree, standalone_tree, take_slot};
 use super::{passing, publication};
 use crate::context::{Connection, Context};
@@ -112,8 +110,8 @@ impl Taking<'_> {
         Ok(())
     }
 
-    /// Writes down that others put commits on the `pull` request.
-    fn sees_others(&self, record: &mut Record, pull: &OpenPull) -> Result<(), Failure> {
+    /// Writes down that the `pull` request shows what the run cannot go on from by itself.
+    pub fn sees_others(&self, record: &mut Record, pull: &OpenPull) -> Result<(), Failure> {
         let now = SeenApart {
             head: Some(pull.head.clone()),
             ..record.apart.clone()
@@ -135,7 +133,11 @@ impl Taking<'_> {
         let again = aim.command(record.progress.run.key());
         passing::verify_for_more(self.connection, record, &again).await?;
         if self.shows_its_own(record, settings, pull)? {
-            return Ok(());
+            let now = SeenApart {
+                head: None,
+                ..record.apart.clone()
+            };
+            return self.sees(record, now);
         }
         self.sees_others(record, pull)?;
         // It goes on from no commit of others before it went back.
@@ -289,56 +291,9 @@ impl Taking<'_> {
     }
 }
 
-/// Refuses work that is not about the base of the `pull` request while others have given it another one, or
-/// while that base holds the code of a fork to which the person of the run in `record` did not agree.
-pub(super) fn keeps_its_base(
-    record: &Record,
-    pull: &OpenPull,
-    journal: &Journal,
-) -> Result<(), Failure> {
-    if pull.base != pull.target.base {
-        return Err(goes_elsewhere(record.progress.run.key(), pull));
-    }
-    may_take_its_base(record, journal)
-}
-
-/// Refuses a run that has spent one of its limits and cannot go on for this `aim` any more.
-pub(super) fn within_its_limits(record: &Record, aim: &Aim) -> Result<(), Failure> {
-    let instead = without_its_agent(record);
-    match aim {
-        Aim::GoOn => has_limits_left(record, "work on what you said", &instead),
-        Aim::BringInBase => has_limits_left(record, "bring its base in", &instead),
-        Aim::Publish => {
-            let place = record.progress.run.workplace();
-            let by_hand = place.map_or(instead, |place| by_hand(&place.branch));
-            has_limits_left(record, "publish what it left", &by_hand)
-        }
-        Aim::Retarget { .. } => {
-            has_limits_left(record, "take its pull request to another base", &instead)
-        }
-        Aim::GoOnFrom { .. } => {
-            has_limits_left(record, "go on from the commits of others", &instead)
-        }
-    }
-}
-
-/// Refuses a run that has spent one of its limits, which cannot do `what` any more: its person can do what
-/// `instead` says.
-pub(super) fn has_limits_left(record: &Record, what: &str, instead: &str) -> Result<(), Failure> {
-    let run = &record.progress.run;
-    let Some(limit) = run.limit_before_agent() else {
-        return Ok(());
-    };
-    let (key, spent) = (run.key(), spent(limit));
-    Err(Failure::refused(
-        "run_limit_spent",
-        format!("Run {key} cannot {what}: {spent}. {instead}"),
-    ))
-}
-
-/// The work that the run left on its branch, when the branch still stands there.
-pub(super) fn left_here(record: &Record, pull: &OpenPull) -> Option<KeptWork> {
-    let stands_at = stands_at(&record.checkout, &pull.target.branch);
+/// The work that the run left on its `branch`, when the branch still stands there.
+pub(super) fn left_here(record: &Record, branch: &BranchName) -> Option<KeptWork> {
+    let stands_at = stands_at(&record.checkout, branch);
     let kept = record.kept.as_ref();
     kept.filter(|kept| stands_at.as_ref() == Some(&kept.head))
         .cloned()

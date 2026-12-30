@@ -264,7 +264,7 @@ for (const [what, kind, on, orders, why] of IDLE) {
 test('a run that left its pull request to people goes on with what it was told or asked for since', () => {
   const ask = runAsk('resume', card({ ...atWork, run: run({ state: 'waiting_for_person' }) }), RUN, HEARD);
   assert.equal(ask.stops, null);
-  assert.match(ask.says, /what you told it, or with the review you asked for, in the same pull request/);
+  assert.match(ask.says, /what you told it, or with the review or the return you asked for, in the same pull request/);
 });
 
 test('the base is brought into a run whose pull request waits, by its machine or by the command there', () => {

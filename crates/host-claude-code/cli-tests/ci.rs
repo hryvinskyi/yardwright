@@ -19,7 +19,7 @@ pub(super) mod gone_back;
 #[path = "looked_over.rs"]
 mod looked_over;
 #[path = "told_again.rs"]
-mod told_again;
+pub(super) mod told_again;
 #[path = "went_apart.rs"]
 pub(super) mod went_apart;
 #[path = "word_pictures.rs"]

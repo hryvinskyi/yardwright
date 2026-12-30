@@ -17,7 +17,9 @@ use super::super::takeover::{LeftWaiting, Looker, Refused, Takeovers};
 use super::super::wording::without_its_agent;
 use super::super::words::{let_go, take};
 use super::crew::Team;
-use super::open_pull::{Taking, has_limits_left, keeps_its_base, left_here, not_brought_back};
+use super::its_base::keeps_its_base;
+use super::limits::has_limits_left;
+use super::open_pull::{Taking, left_here, not_brought_back};
 use super::rescue::can_rescue_ending_tree;
 use super::resume::Aim;
 use super::saved::checkpoint;
@@ -63,7 +65,7 @@ pub(super) async fn take_a_look(
         let so = "so no reviewer looks at it for the run any more. Have it reviewed there.";
         with.is_the_runs(record, &team.settings, &pull, &Aim::GoOn, so)
             .await?;
-        let left = left_here(record, &pull);
+        let left = left_here(record, &pull.target.branch);
         if left.as_ref().is_some_and(|kept| kept.on != pull.head) {
             return Ok(Asked::Waits(Refused::branches_apart().leaves(&key)));
         }

@@ -9,6 +9,8 @@ import { flag, nullable, record, text } from './shape.js';
  *   keeps to
  * @property {string | null} head the commit its branch shows, when the run did not push it and nobody agreed to it
  * @property {boolean} unpublished whether the run keeps work on its machine that the pull request does not show
+ * @property {boolean} goesBack whether the run is still to go back to an earlier turn, which it does before anything
+ *   else there
  */
 
 /** @type {import('./shape.js').Parse<Drift>} */
@@ -18,6 +20,7 @@ export const drift = (value, path) => {
     target: nullable(text)(raw.target ?? null, `${path}.target`),
     head: nullable(text)(raw.head ?? null, `${path}.head`),
     unpublished: flag(raw.unpublished ?? false, `${path}.unpublished`),
+    goesBack: flag(raw.goes_back ?? false, `${path}.goes_back`),
   };
 };
 

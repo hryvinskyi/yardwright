@@ -11,31 +11,27 @@ use yw_domain::run::sessions::RunSessions;
 use yw_domain::run::wishes::WordsWish;
 use yw_domain::run::words::SaidToRun;
 use yw_run::{
-    Bringing, PublicationTarget, ReviewRequest, Run, StartCommit, State, Step, TakenUp, Workplace,
+    Bringing, PublicationTarget, ReviewRequest, StartCommit, State, Step, TakenUp, Workplace,
 };
 use yw_run_local::{Standing, Trees};
 
 use super::super::journal::Journal;
-use super::super::journal::record::{KeptWork, NewBase, Record};
+use super::super::journal::record::{KeptWork, Record};
 use super::super::takeover::{LeftWaiting, Takeovers, outlasts_work};
 use super::super::way_back::request_in;
 use super::super::words::{let_go, look, take};
 use super::crew::Team;
-use super::gone_back::{InATree, apart, is_to_go_back_first};
-use super::looked_over::{Asked, give_back, take_a_look};
+use super::gone_back::{InATree, apart, is_kept_from_going_back, is_to_go_back_first};
+use super::its_base::{held_until_the_push, keeps_its_base};
+use super::limits::within_its_limits;
+use super::looked_over::{Asked, take_a_look};
 use super::new_base::Chosen;
-use super::open_pull::{
-    OpenPull, Taking, keeps_its_base, left_here, not_brought_back, stands_at, within_its_limits,
-};
-use super::publication;
-use super::questions::{lift_question, said_beside};
-use super::rescue::rescue_work;
+use super::open_pull::{OpenPull, Taking, left_here, not_brought_back, stands_at};
 use super::resume::Aim;
 use super::saved::checkpoint;
-use super::start::{ForkRuns, may_go_onto};
+use super::start::{ForkRuns, may_go_onto, shows_what_is_agreed};
 use super::stepping::settle;
 use super::taken_words::{Judge, can_be_next, is_beside, judged};
-use crate::context::{Connection, Context};
 use crate::failure::Failure;
 
 /// Gives the run what its person said since its pull request became theirs, and what it had written
@@ -153,7 +149,12 @@ async fn work_on(
     let to = if let Aim::Retarget { base } = aim {
         let trees = with.looking(record, &pull);
         let mut chosen = Chosen::of(base, &key, &settings.base, &pull, &trees)?;
-        chosen.has_fork_code = may_go_onto(base, record, &ForkRuns::of(&journal.beside()))?;
+        let fork_runs = ForkRuns::of(&journal.beside());
+        // What the forge merged in of the base before stays in it under another one.
+        if pull.head != pull.target.head {
+            shows_what_is_agreed(record, &fork_runs)?;
+        }
+        chosen.has_fork_code = may_go_onto(base, record, &fork_runs)?;
         Some(chosen)
     } else {
         None
@@ -170,30 +171,29 @@ async fn work_on(
         },
         None => None,
     };
-    let so = "so its agent does not work on it any more.";
-    match aim {
-        // They agree to the commit first, whatever there is to say of the base.
-        Aim::GoOnFrom { commit } => {
-            with.goes_on_from(record, settings, &mut pull, commit)
-                .await?;
+    // They agree to the commit first, whatever there is to say of the base.
+    if let Aim::GoOnFrom { commit } = aim {
+        with.goes_on_from(record, settings, &mut pull, commit)
+            .await?;
+    }
+    let goes_back =
+        record.progress.run.going_back().is_some() || waits.as_ref().and_then(request_in).is_some();
+    let held = if goes_back {
+        held_until_the_push(record, &pull, journal)?
+    } else {
+        if to.is_none() {
             keeps_its_base(record, &pull, journal)?;
         }
-        Aim::Retarget { .. } => with.is_the_runs(record, settings, &pull, aim, so).await?,
-        Aim::GoOn | Aim::BringInBase | Aim::Publish => {
-            // A return takes nothing of the base, and no other base comes before it is made: with that in the
-            // branch, its files could not come back. The push asks about the base again.
-            let asks_for_a_return = waits.as_ref().and_then(request_in).is_some();
-            if !asks_for_a_return && record.progress.run.going_back().is_none() {
-                keeps_its_base(record, &pull, journal)?;
-            }
-            with.is_the_runs(record, settings, &pull, aim, so).await?;
-        }
-    }
-    let left = left_here(record, &pull);
-    let is_beside = is_beside(left.as_ref(), &pull);
-    if is_beside && record.progress.run.going_back().is_some() {
+        None
+    };
+    let so = "so its agent does not work on it any more.";
+    with.is_the_runs(record, settings, &pull, aim, so).await?;
+    if is_kept_from_going_back(record, journal, &pull.head) {
+        with.sees_others(record, &pull)?;
         return Err(apart(record));
     }
+    let left = left_here(record, &pull.target.branch);
+    let is_beside = is_beside(left.as_ref(), &pull);
     let trees = with.trees(record, &pull, aim).await?;
     let base = to.as_ref().map_or(&pull.target.base, |to| &to.branch);
     let target = PublicationTarget {
@@ -239,6 +239,7 @@ async fn work_on(
                     progress: &record.progress,
                     issues: settings.referred(&pull.target.issues),
                     is_beside,
+                    only_goes_back: held.is_some(),
                     aim,
                 };
                 work_for(with, up, &judge).await
@@ -256,7 +257,10 @@ async fn work_on(
                     leave(journal, record, Some(&left))?;
                     Err(left.into_failure(&key))
                 }
-                (_, None) => Ok(None),
+                (_, None) => match held.filter(|_| !stop.load(Ordering::Relaxed)) {
+                    Some(refused) => Err(refused),
+                    None => Ok(None),
+                },
             };
         }
     };
@@ -332,7 +336,7 @@ fn puts_off(journal: &Journal, record: &mut Record, left: Option<&LeftWaiting>) 
 
 /// Refuses to publish for a run that left nothing on its branch which its `pull` request lacks.
 fn left_to_publish(record: &Record, pull: &OpenPull) -> Result<(), Failure> {
-    let left = left_here(record, pull);
+    let left = left_here(record, &pull.target.branch);
     if left.as_ref().is_some_and(KeptWork::stays_off) {
         return Ok(());
     }
@@ -416,8 +420,8 @@ fn coming(
 }
 
 /// `up`, whose words are those its person was seen to have said, with what they say now in their
-/// place; none when there is nothing to do. Beside it, the words that wait on as this machine cannot do what
-/// they ask for. Words that ask to go back become the return that the run is to make.
+/// place; none when there is nothing to do, or nothing that it may do now. Beside it, the words that wait on as
+/// this machine cannot do what they ask for. Words that ask to go back become the return that the run is to make.
 async fn work_for(
     with: Taking<'_>,
     up: TakenUp,
@@ -451,134 +455,15 @@ async fn work_for(
         None => (said, in_a_tree.left_undone()?),
     };
     let is_return = goes_back.is_some() || run.going_back().is_some();
-    let is_work = is_return
-        || said.is_some()
+    let is_other_work = said.is_some()
         || run.has_work_left()
         || has_base(up.brings.as_ref())
         || up.as_it_is.is_some();
+    let is_work = is_return || (is_other_work && !judge.only_goes_back);
     let up = TakenUp {
         said,
         goes_back,
         ..up
     };
     Ok((is_work.then_some(up), left))
-}
-
-/// Gives the pull request back to its person as it was last published when work on it ended there.
-/// Whether that work was cut short: what there is of it is kept on the run's local branch. An agent
-/// that was only asked something adds nothing to what was kept there before. What the agent said is
-/// printed, of work that was cut short only when it `was_heard` in this stretch: its last words may be
-/// of an earlier one. After a review that its person asked for, all is as it was before that.
-pub(super) async fn leave_standing(
-    connection: &Connection,
-    trees: &Trees,
-    journal: &Journal,
-    record: &mut Record,
-    was_heard: bool,
-    ctx: &Context,
-) -> Result<bool, Failure> {
-    if !ended_on_standing(record) {
-        return Ok(false);
-    }
-    if record.look.is_some() {
-        give_back(connection, trees, journal, record, ctx).await?;
-        // Whatever the checks or its work before still ask for waits for the person as well.
-        return Ok(true);
-    }
-    let cut_short = record.progress.run.unfinished().is_some();
-    if cut_short {
-        rescue_work(connection, trees, journal, record, ctx).await?;
-    }
-    // Work that was not owed may have been brought together with what the pull request got.
-    record.kept = if record.new_base.is_some() {
-        gives_up_its_base(record, trees, journal)
-    } else {
-        kept(record, trees)
-    };
-    if let Some(said) = said_beside(record).filter(|_| was_heard || !cut_short) {
-        print!("{said}");
-    }
-    if !cut_short && record.kept.is_some() {
-        println!("The work it left before is on its branch and not in the pull request yet.");
-    }
-    lift_question(connection, journal, record, "ended").await?;
-    record.publication = record.standing.take();
-    record.shown = None;
-    record.pending = None;
-    checkpoint(journal, record)?;
-    Ok(cut_short)
-}
-
-/// Takes the base that the pull request was to get out of the branch again, with all that was done on top of
-/// it: the pull request keeps the base it has, and nothing of the other one may reach that with later work.
-/// What the run had left on its branch before stays there.
-fn gives_up_its_base(record: &mut Record, trees: &Trees, journal: &Journal) -> Option<KeptWork> {
-    let new = record.new_base.take()?;
-    let place = record.progress.run.workplace()?.clone();
-    let at = match trees.put_branch_back(&place.tree, &place.branch, &new.began) {
-        Ok(at) => at,
-        Err(error) => {
-            tracing::debug!(%error, "the run's branch could not be put back");
-            None
-        }
-    };
-    let NewBase { branch, began, .. } = new;
-    let Some(at) = at else {
-        journal.note(&format!("its branch still has {branch} in it"));
-        println!(
-            "The branch {} still has {branch} in it: its worktree could not be put back to commit {began}.",
-            place.branch
-        );
-        return None;
-    };
-    record.progress.run.stands_on(new.counted_from);
-    if at != began {
-        journal.note(&format!("the work with {branch} in it was commit {at}"));
-        println!("The work with {branch} in it is not on the branch any more: it was commit {at}.");
-    }
-    let kept = record.kept.take().filter(|kept| kept.head == began)?;
-    Some(KeptWork {
-        goes_along: false,
-        ..kept
-    })
-}
-
-/// Whether what `run` leaves on its branch is published also when nothing is added to it, as all work on an
-/// item that is still owed is. What was left there `before` and is not owed stays so, whatever was said of
-/// it.
-pub(super) fn is_owed(run: &Run, before: Option<&KeptWork>) -> bool {
-    run.owes_its_item() || (!run.told().is_empty() && before.is_none_or(|kept| kept.owed))
-}
-
-/// What the run's branch holds on this machine and its pull request does not show, when only the run
-/// has worked on it.
-fn kept(record: &Record, trees: &Trees) -> Option<KeptWork> {
-    let run = &record.progress.run;
-    let place = run.workplace().filter(|_| !run.tree_changed())?;
-    let head = stands_at(&record.checkout, &place.branch)?;
-    let on = publication::replaced(record)?;
-    // Work that is not owed stays so while nothing is added to it, whatever was said of it. That it was
-    // brought together with what the pull request shows adds nothing.
-    let is_still = |kept: &KeptWork| {
-        kept.head == head
-            || trees.joins(&head, &kept.head, &on).unwrap_or_else(|error| {
-                tracing::debug!(%error, "what the run's branch joins could not be read");
-                false
-            })
-    };
-    let before = record.kept.as_ref().filter(|kept| is_still(kept));
-    let owed = is_owed(run, before);
-    (head != on).then_some(KeptWork {
-        head,
-        on,
-        owed,
-        goes_along: false,
-    })
-}
-
-/// Whether work on the run's open pull request ended before it was published.
-pub(super) fn ended_on_standing(record: &Record) -> bool {
-    record.standing.is_some()
-        && record.publication.is_none()
-        && matches!(record.progress.run.state(), State::WaitingForPerson(_))
 }

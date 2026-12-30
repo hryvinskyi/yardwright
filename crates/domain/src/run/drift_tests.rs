@@ -13,6 +13,7 @@ fn a_pull_request_went_apart_from_its_run_when_one_difference_is_told_and_only_w
         json!({"target": "release/2"}),
         json!({"head": "0123456789abcdef0123456789abcdef01234567"}),
         json!({"unpublished": true}),
+        json!({"goes_back": true}),
     ] {
         let drift = drift(told.clone());
         assert_eq!(serde_json::to_value(&drift).unwrap(), told);

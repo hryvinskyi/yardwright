@@ -13,7 +13,8 @@ use super::super::sample::{
     asked_for_in_a_pull, begun_in_a_pull, published, record, with_settings,
 };
 use super::drive::ready;
-use super::open_pull::within_its_limits;
+use super::left_standing::is_owed;
+use super::limits::within_its_limits;
 use super::resume::Aim;
 use super::{ci, handoff, publication, reviewed, taken_up};
 
@@ -131,10 +132,10 @@ fn a_run_that_owes_its_item_is_gone_on_with_and_what_it_leaves_is_published() {
     };
     let begun = begun_in_a_pull();
     assert!(taken_up::has_more(&begun, &Aim::GoOn));
-    assert!(taken_up::is_owed(&begun.progress.run, Some(&kept(false))));
+    assert!(is_owed(&begun.progress.run, Some(&kept(false))));
     let own = published(CiOutcome::Accepted, false);
     assert!(!taken_up::has_more(&own, &Aim::GoOn));
-    assert!(!taken_up::is_owed(&own.progress.run, Some(&kept(true))));
+    assert!(!is_owed(&own.progress.run, Some(&kept(true))));
 }
 
 /// Its person can still take the work out by hand, or have a run of another item begin there: its own is in

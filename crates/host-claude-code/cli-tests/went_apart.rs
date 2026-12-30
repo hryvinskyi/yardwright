@@ -57,6 +57,19 @@ pub(super) fn branch_gets(lab: &Lab, branch: &str, file: &str) {
     }
 }
 
+/// Has the forge merge the branch `base` into the pull request of `item`, and answers what that shows then.
+pub(in super::super) fn merged_on_the_forge(lab: &Lab, item: &str, base: &str) -> String {
+    let branch = lab.branch(item);
+    let forge = lab.root.path().join("forge");
+    let add = ["worktree", "add", "-q", "--detach", forge.to_str().unwrap()];
+    git(&lab.api, &[&add[..], &[&published(lab, item)]].concat());
+    let by_the_forge = ["-c", "user.email=noreply@github.com"];
+    let merge = ["merge", "-q", "--no-edit", base];
+    git(&forge, &[&by_the_forge[..], &merge].concat());
+    git(&forge, &["push", "-q", "origin", &format!("HEAD:{branch}")]);
+    published(lab, item)
+}
+
 /// Has `release/2` begin here, on the forge too.
 pub(in super::super) fn release_begins(lab: &Lab) {
     git(&lab.api, &["branch", "release/2"]);

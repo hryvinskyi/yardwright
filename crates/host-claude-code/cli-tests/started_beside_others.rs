@@ -2,8 +2,9 @@
 
 use std::process::Output;
 
+use super::super::ci::told_again::cut_short;
 use super::super::ci::watched;
-use super::super::ci::went_apart::by_hand;
+use super::super::ci::went_apart::{by_hand, merged_on_the_forge};
 use super::super::diagnostics::settings;
 use super::super::run_reports;
 use super::started_from_pull::carried_out;
@@ -103,6 +104,24 @@ fn a_fork_gets_the_name(lab: &Lab, item: &str) -> String {
     );
     opened("release/3 ready");
     Lab::key(&ran)
+}
+
+/// Says `words` to run `key`, or what their options ask for together with them.
+fn tells(lab: &Lab, key: &str, words: &[&str]) {
+    let told = lab.yw(&[&["run", "tell", key][..], words].concat());
+    assert!(told.status.success(), "{}", text(&told.stderr));
+}
+
+/// A run of a new item `number` that goes to `release/3`, which waits for its person after a second turn: the
+/// item and the run.
+fn waits_on_release(lab: &Lab, number: u32) -> (String, String) {
+    release_begins_beside_a_fork(lab);
+    let (item, _) = new_item(lab, number);
+    let key = Lab::key(&lab.yw(&["run", &item, "--base", "release/3"]));
+    // In a file of its own it conflicts with no other run's work.
+    write(&lab.bin, "does-2", "echo button > button.rs\n");
+    tells(lab, &key, &["Keep the old button."]);
+    (item, key)
 }
 
 /// Has each run copy a file of the checkout that git ignores into its tree, and write down whether that is
@@ -404,24 +423,17 @@ fn a_run_gets_no_code_of_a_fork_that_came_into_its_base_after_it_began() {
 #[test]
 fn a_run_goes_back_as_it_was_told_to_and_gets_another_base_than_one_with_the_code_of_a_fork() {
     let lab = lab(true);
-    release_begins_beside_a_fork(&lab);
-    let [(item, _), (with_it, _)] = [293, 294].map(|number| new_item(&lab, number));
-    let key = Lab::key(&lab.yw(&["run", &item, "--base", "release/3"]));
-    let tells = |words: &[&str]| {
-        let told = lab.yw(&[&["run", "tell", &key][..], words].concat());
-        assert!(told.status.success(), "{}", text(&told.stderr));
-    };
-    fs::write(
-        lab.bin.join("does-2"),
-        "echo 'fn button() {}' >> refund.rs\n",
-    )
-    .unwrap();
-    tells(&["Keep the old button."]);
+    let (item, key) = waits_on_release(&lab, 293);
+    let (with_it, _) = new_item(&lab, 294);
     let worked = said(&lab.yw(&["run", "resume", &key]));
     assert!(worked.contains("waits for you on acme/api#8"), "{worked}");
 
     let left_there = a_fork_gets_the_name(&lab, &with_it);
-    tells(&["Only the label.", "--back-to", "1", "--files"]);
+    tells(
+        &lab,
+        &key,
+        &["Only the label.", "--back-to", "1", "--files"],
+    );
     fs::write(
         lab.bin.join("does-4"),
         "echo 'fn label() {}' >> refund.rs\n",
@@ -440,15 +452,68 @@ fn a_run_goes_back_as_it_was_told_to_and_gets_another_base_than_one_with_the_cod
         retargeted.contains("waits for you on acme/api#8"),
         "{retargeted}"
     );
-    let shown = format!("{}:refund.rs", lab.branch(&item));
-    let shown = git(&lab.remote(), &["show", &shown]);
-    assert!(
-        shown.contains("label") && !shown.contains("button"),
-        "{shown}"
-    );
+    let shown = lab.branch(&item);
+    let refund = git(&lab.remote(), &["show", &format!("{shown}:refund.rs")]);
+    assert!(refund.contains("label"), "{refund}");
+    let files = git(&lab.remote(), &["ls-tree", "--name-only", &shown]);
+    assert!(!files.contains("button.rs"), "{files}");
 }
 
 /// The check accepts what has the file that the fork adds.
+/// Such code would run on this machine with whatever is done on top of it, a return without files included.
+#[test]
+fn nothing_is_done_at_a_pull_request_that_the_forge_merged_the_code_of_a_fork_into() {
+    let lab = lab(true);
+    let (item, key) = waits_on_release(&lab, 297);
+    let (with_it, _) = new_item(&lab, 298);
+    lab.yw(&["run", "resume", &key]);
+    let left_there = a_fork_gets_the_name(&lab, &with_it);
+    merged_on_the_forge(&lab, &item, "release/3");
+    tells(&lab, &key, &["Only the label.", "--back-to", "1"]);
+    let refused = |args: &[&str]| {
+        let ran = lab.yw(args);
+        assert!(!ran.status.success(), "{args:?}: {}", said(&ran));
+        for part in [left_there.as_str(), "Go on there by hand"] {
+            assert!(said(&ran).contains(part), "{args:?}: {}", said(&ran));
+        }
+        assert_eq!(lab.calls("implement"), 3, "{args:?}: {}", said(&ran));
+    };
+    refused(&["run", "resume", &key]);
+    // Another base takes nothing of it out again.
+    write(&lab.bin, "opened", "main ready");
+    refused(&["run", "retarget", &key, "--base", "main"]);
+}
+
+/// The run left work, so there is something to do whatever becomes of the words.
+#[test]
+fn words_said_instead_of_a_return_wait_where_the_base_has_the_code_of_a_fork() {
+    let lab = lab(true);
+    let (_, key) = waits_on_release(&lab, 299);
+    let (with_it, _) = new_item(&lab, 300);
+    cut_short(&lab, &key, "review");
+    let left_there = a_fork_gets_the_name(&lab, &with_it);
+    let back = ["--json", "run", "tell", &key, "Only the label."];
+    let told = lab.yw(&[&back[..], &["--back-to", "1"]].concat());
+    let told: Value = serde_json::from_slice(&told.stdout).unwrap();
+    let page = lab.server.browser(&lab.alice).unwrap();
+    let words = format!("/ui/api/runs/{key}/words");
+    let instead = json!({
+        "key": "w-2",
+        "text": "And the label.",
+        "wish": null,
+        "instead_of": told["key"],
+    });
+    lab.server
+        .meanwhile("GET", &format!("/v1/runs/{key}/words"), move || {
+            page.put(&words, &instead).unwrap();
+        });
+    let resumed = lab.yw(&["run", "resume", &key]);
+    assert!(!resumed.status.success(), "{}", said(&resumed));
+    assert!(said(&resumed).contains(&left_there), "{}", said(&resumed));
+    assert_eq!(lab.calls("implement"), 3, "{}", said(&resumed));
+    tells(&lab, &key, &["--take-back"]);
+}
+
 #[test]
 fn a_base_that_would_end_a_refusal_is_not_brought_in_where_it_has_the_code_of_a_fork() {
     let lab = watched("", "person = [\"advisories\"]\nbring_in_base = true");

@@ -50,17 +50,14 @@ mod related;
 #[path = "start/source.rs"]
 mod source;
 
-pub(super) use fork_code::{ForkRuns, may_go_onto, may_take_its_base};
-use fork_code::{agreed_beside, agreed_to};
+pub(super) use fork_code::{ForkRuns, may_go_onto, may_take_its_base, shows_what_is_agreed};
+use fork_code::{agreed_beside, agreed_to, told_of_consent};
 use initial::InitialRun;
 #[cfg(test)]
 pub(super) use initial::initial_journal;
 pub(in crate::commands::run) use offered::offered_here;
 use related::claims_on;
 use source::{Asking, Found, Source, alone_in};
-
-/// What a person is told who agreed to the code of a fork where no journal tells of any.
-const UNKNOWN_CODE: &str = "yw knows of no code of a fork there. As you agreed to such code, the run gets no private file of the checkout, and whoever begins from its work is asked again.";
 
 /// A run to start.
 pub struct Start {
@@ -249,10 +246,8 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
     let agents = profile.map_or_else(String::new, |name| format!(" with the profile {name}"));
     journal.note(&format!("started for #{item}{agents}{by}"));
     println!("Run {key} of #{item} started{by}; yw run log {key} shows what it does.");
-    let agreed = record.agreed_fork_code.as_ref();
-    let is_unknown = agreed.is_some_and(|code| code.run.is_none());
-    let unknown = is_unknown.then(|| UNKNOWN_CODE.to_owned());
-    for told in [works_beside, perhaps_there, unknown].into_iter().flatten() {
+    let consent = told_of_consent(&record);
+    for told in [works_beside, perhaps_there, consent].into_iter().flatten() {
         println!("{told}");
     }
     let (stop, _signals) = stop_on_signals(&journal);

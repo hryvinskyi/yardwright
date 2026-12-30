@@ -144,6 +144,7 @@ pub(super) fn over(name: &str, items: &[ItemId], started: i64) -> KeptRun {
                 target: Some(BranchName::parse("release/3").unwrap()),
                 head: Some(CommitSha::parse(&"b".repeat(40)).unwrap()),
                 unpublished: true,
+                goes_back: true,
             }
             .drift(),
         },

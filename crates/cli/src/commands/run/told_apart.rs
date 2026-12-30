@@ -9,6 +9,7 @@ use yw_run::RunKey;
 
 use super::super::journal::record::Record;
 use super::open_pull::OpenPull;
+use super::resume::Aim;
 use crate::failure::Failure;
 
 /// The name of a `branch` as a shell takes it for one word.
@@ -29,22 +30,26 @@ pub(super) fn to_go_on_from(key: &RunKey, commit: &CommitSha) -> String {
 /// What there is to do about each way in which the run and its pull request went apart, and before all of them
 /// about a return that the run did not make yet.
 pub(super) fn advice(record: &Record) -> Option<String> {
-    let run = &record.progress.run;
-    if run.going_back().is_some() {
-        let is_below_others = record.seen_drift().head.is_some();
-        let way = if is_below_others {
-            "; it is still to go back, and others put commits on its pull request: go on there by hand"
-        } else {
-            ", resume to go back as you asked"
-        };
-        return Some(way.to_owned());
-    }
-    let key = run.key();
+    let key = record.progress.run.key();
     let ToldDrift {
         target,
         head,
         unpublished,
+        goes_back,
     } = record.told_drift();
+    if goes_back {
+        let again = Aim::GoOn.command(key);
+        return Some(match (head, target.zip(record.in_a_pull())) {
+            (Some(_), _) => "; it is still to go back, and its pull request got what its branch here does not have: go on there by hand".to_owned(),
+            (None, Some((now, (its_own, _)))) => {
+                let before = &its_own.base;
+                format!(
+                    "; it is still to go back, which it does only while its pull request goes into {before}, and that goes into {now} now: give it {before} back as its base on the forge, then use {again}, or go on there by hand"
+                )
+            }
+            (None, None) => format!("; it is still to go back as you asked: {again}"),
+        });
+    }
     let target = target.map(|base| {
         let keep = to_retarget(key, &base);
         format!("; its pull request goes into {base} now, keep to that by {keep}")

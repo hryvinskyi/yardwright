@@ -22,7 +22,7 @@ use super::questions::{said_beside, what_is_asked};
 use super::saved::checkpoint;
 use super::telling::line;
 use super::tree::release_tree;
-use super::{ci, handoff, passing, taken_up, tell};
+use super::{ci, handoff, left_standing, passing, tell};
 use crate::context::{Connection, Context};
 use crate::failure::Failure;
 
@@ -166,7 +166,8 @@ async fn drive_once(
     pull_request::publish(&stretch, &mut record).await?;
     let was_heard = record.progress.replies != replies;
     let left =
-        taken_up::leave_standing(connection, trees, journal, &mut record, was_heard, ctx).await?;
+        left_standing::leave_standing(connection, trees, journal, &mut record, was_heard, ctx)
+            .await?;
     passing::give_back_or_owe(connection, journal, &mut record).await;
     if record.publication.is_some() {
         pull_request::hand_over(&stretch, &mut record).await?;

@@ -1,4 +1,5 @@
-//! How the open pull request of a run went apart from what the run knows of it, as its machine last saw it.
+//! What of the open pull request of a run is left to its person: how it went apart from what the run knows of it,
+//! as its machine last saw it.
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -17,7 +18,8 @@ pub struct ToldDrift {
     /// The branch the pull request goes into on the forge, when that is not the one the run keeps to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<BranchName>,
-    /// The commit its branch shows, by its full name, when others pushed to it.
+    /// The commit its branch shows, by its full name, when others pushed to it or the run cannot go back
+    /// below it.
     #[serde(
         default,
         deserialize_with = "read_full_if_any",
@@ -27,6 +29,9 @@ pub struct ToldDrift {
     /// Whether the run keeps work on its machine that the pull request does not show.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unpublished: bool,
+    /// Whether the run is still to go back to an earlier turn, which it does before anything else there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub goes_back: bool,
 }
 
 /// A text that names no difference where there is to be one.

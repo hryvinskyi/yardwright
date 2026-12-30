@@ -63,7 +63,7 @@ const SAYS = Object.freeze({
   stop: afterStop,
   resume: (_, { standing }) => {
     if (isWithPeople(standing)) {
-      return 'It goes on with what you told it, or with the review you asked for, in the same pull request.';
+      return 'It goes on with what you told it, or with the review or the return you asked for, in the same pull request.';
     }
     return isHeldUp(standing)
       ? 'It goes on from where it stopped. Settle what held it up first.'

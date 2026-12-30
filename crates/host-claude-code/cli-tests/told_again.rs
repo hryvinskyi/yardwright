@@ -17,6 +17,7 @@ use super::super::diagnostics::{prepared_slot, prepared_slots};
 use super::super::profiles::configured;
 use super::super::run_reports::kept;
 use super::super::{Lab, git, text, tree};
+use super::went_apart::merged_on_the_forge;
 use super::{
     key_of_the_run, mend_the_base, mended_on_the_base, published, said, tell_of_the_button,
     waiting, watched,
@@ -43,7 +44,7 @@ fn wait_for(lab: &Lab, file: &str) {
 
 /// Has run `key` go on with what it was told and stops it while an agent is at `piece` of the work:
 /// `implement`, once something is written, or `review`.
-pub(super) fn cut_short(lab: &Lab, key: &str, piece: &str) -> String {
+pub(in super::super) fn cut_short(lab: &Lab, key: &str, piece: &str) -> String {
     cut_short_at(lab, &["run", "resume", key], piece)
 }
 
@@ -262,7 +263,11 @@ pub(super) fn left_beside_the_forges_merge(lab: &Lab, item: &str) -> (String, St
     let key = Lab::key(&lab.yw(&["run", item]));
     let left = git(&lab.api, &["rev-parse", &lab.branch(item)]);
     mend_the_base(lab);
-    (key, left.trim().to_owned(), merged_on_the_forge(lab, item))
+    (
+        key,
+        left.trim().to_owned(),
+        merged_on_the_forge(lab, item, "main"),
+    )
 }
 
 #[test]
@@ -330,19 +335,6 @@ fn work_left_before_a_base_whose_conflicts_were_cut_short_stays_off_the_pull_req
     assert_eq!(lab.calls("review"), reviews);
 }
 
-/// Has the forge merge the base into the pull request of `item`, and answers what that shows then.
-fn merged_on_the_forge(lab: &Lab, item: &str) -> String {
-    let branch = lab.branch(item);
-    let forge = lab.root.path().join("forge");
-    let add = ["worktree", "add", "-q", "--detach", forge.to_str().unwrap()];
-    git(&lab.api, &[&add[..], &[&published(lab, item)]].concat());
-    let by_the_forge = ["-c", "user.email=noreply@github.com"];
-    let merge = ["merge", "-q", "--no-edit", "main"];
-    git(&forge, &[&by_the_forge[..], &merge].concat());
-    git(&forge, &["push", "-q", "origin", &format!("HEAD:{branch}")]);
-    published(lab, item)
-}
-
 /// Puts `text` in `file` of the base on the forge.
 fn base_gets(lab: &Lab, file: &str, text: &str) -> String {
     fs::write(lab.api.join(file), text).unwrap();
@@ -408,7 +400,7 @@ fn a_newer_base_comes_in_after_what_the_forge_put_beside_the_work_that_was_left(
     cut_short(&lab, &key, "review");
     let left = git(&lab.api, &["rev-parse", &lab.branch(&item)]);
     mend_the_base(&lab);
-    let merge = merged_on_the_forge(&lab, &item);
+    let merge = merged_on_the_forge(&lab, &item, "main");
     let base = base_gets(&lab, "other.rs", "fn other() {}\n");
     let reviews = lab.calls("review");
 

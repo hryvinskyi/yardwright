@@ -286,12 +286,29 @@ fn a_run_takes_from_its_base_the_code_of_no_fork_that_its_person_did_not_agree_t
         gets_what_is_agreed(&run, &runs)
     };
     let of_a_fork = from_a_pull(|then| then.from_fork = true);
-    for beginning in [None, Some(&of_a_fork)] {
+    let [without, with_it] = [false, true].map(|has_it| {
+        let mut beginning = from_a_run(has_it);
+        if let Beginning::Run(then) = &mut beginning {
+            then.run = "r-00000000000b".parse().unwrap();
+        }
+        beginning
+    });
+    // Whoever begins from such code agrees to that, and not to all that the base gets.
+    for (beginning, covers_the_base) in [
+        (None, true),
+        (Some(&without), true),
+        (Some(&of_a_fork), false),
+        (Some(&with_it), false),
+    ] {
         let refused = takes("alice/1-work", beginning, None).unwrap_err();
         assert_eq!(refused.code, OF_A_FORK, "{beginning:?}");
         assert!(refused.message.contains("r-00000000000a"), "{beginning:?}");
         takes("release/2", beginning, None).unwrap();
-        takes("alice/1-work", beginning, agreed("alice/1-work", None)).unwrap();
+        let another = agreed("alice/1-work", Some("r-00000000000d"));
+        let gets_another = takes("alice/1-work", beginning, another);
+        assert_eq!(gets_another.is_ok(), covers_the_base, "{beginning:?}");
+        let this_one = agreed("alice/1-work", Some("r-00000000000a"));
+        takes("alice/1-work", beginning, this_one).unwrap();
         // Its pull request went into another base then.
         takes("alice/1-work", beginning, agreed("main", None)).unwrap_err();
     }
@@ -380,4 +397,27 @@ fn what_a_person_agrees_to_beside_the_place_a_run_begins_from_is_written_down_wi
     assert!(refused.message.contains(command), "{}", refused.message);
     let written = towards("alice/1-work", Some(&of_a_fork), true).unwrap();
     assert_eq!(written, agreed("alice/1-work", Some(first)));
+}
+
+#[test]
+fn a_person_is_told_whose_code_their_consent_covers_beside_what_they_named() {
+    let told = |beginning: Option<Beginning>, agreed_fork_code| {
+        told_of_consent(&Record {
+            agreed_fork_code,
+            ..of_widgets("r-00000000000c", beginning)
+        })
+    };
+    let known = || agreed("release/3", Some("r-00000000000a"));
+    for (beginning, later) in [
+        (None, "and such code that"),
+        (Some(from_a_run(true)), "and no such code that"),
+    ] {
+        let said = told(beginning, known()).unwrap();
+        for part in ["release/3", "r-00000000000a", later] {
+            assert!(said.contains(part), "{part}: {said}");
+        }
+    }
+    let unknown = told(None, agreed("release/3", None)).unwrap();
+    assert!(unknown.contains("knows of no code"), "{unknown}");
+    assert_eq!(told(Some(from_a_run(true)), None), None);
 }

@@ -33,7 +33,8 @@ pub struct SeenApart {
     /// The branch it goes into.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base: Option<BranchName>,
-    /// The commit of others that its branch is at, on top of the work of the run.
+    /// The commit that its branch is at on top of the work of the run, when others put it there or the run
+    /// cannot go back below it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub head: Option<CommitSha>,
 }
@@ -46,18 +47,9 @@ impl SeenApart {
 }
 
 impl Record {
-    /// How the pull request went apart from the run, as far as its person is to settle that. A run that is
-    /// still to go back does this first, and refuses until then whatever settles it.
-    pub fn told_drift(&self) -> ToldDrift {
-        if self.progress.run.going_back().is_some() {
-            return ToldDrift::default();
-        }
-        self.seen_drift()
-    }
-
     /// How the pull request went apart from the run while that waits for its person. A run at its work, and one
     /// that goes on with what it left by itself, has nothing to ask them.
-    pub fn seen_drift(&self) -> ToldDrift {
+    pub fn told_drift(&self) -> ToldDrift {
         let waits = matches!(self.progress.run.state(), State::WaitingForPerson(_));
         let Some((target, _)) = self.in_a_pull().filter(|_| waits) else {
             return ToldDrift::default();
@@ -67,6 +59,7 @@ impl Record {
             target: base.filter(|base| *base != target.base),
             head: head.filter(|head| *head != target.head),
             unpublished: self.kept.as_ref().is_some_and(|kept| kept.stays_off()),
+            goes_back: self.progress.run.going_back().is_some(),
         }
     }
 

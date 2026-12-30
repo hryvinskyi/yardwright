@@ -14,6 +14,7 @@ use super::claims::claim_held_up;
 use super::crew::{Crew, Team};
 use super::drive::drive;
 use super::layout::checkout_of;
+use super::left_standing::ended_on_standing;
 use super::looked_over::gone_on_with;
 use super::open_pull::Taking;
 use super::policy::{
@@ -24,7 +25,6 @@ use super::questions::what_is_asked;
 use super::reviewed::reconcile_review;
 use super::saved::{checkpoint, lock_run, principal, read};
 use super::stop::stop_on_signals;
-use super::taken_up::ended_on_standing;
 use super::telling::{at_rest, line};
 use super::told_apart::{to_go_on_from, to_retarget};
 use super::tree::pooled;

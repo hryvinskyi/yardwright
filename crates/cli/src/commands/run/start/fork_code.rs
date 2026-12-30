@@ -13,8 +13,12 @@ use yw_run::{ForgeBranch, PullRequest, RunKey};
 use super::super::super::journal::Journal;
 use super::super::super::journal::record::{AgreedCode, Beginning, Destination, PullThen, Record};
 use super::super::branch_names::Named;
+use super::super::gone_back::or_beside;
 use super::super::told_apart::quoted;
 use crate::failure::Failure;
+
+/// What a person is told who agreed to the code of a fork where no journal tells of any.
+const UNKNOWN_CODE: &str = "yw knows of no code of a fork there. As you agreed to such code, the run gets no private file of the checkout, and whoever begins from its work is asked again.";
 
 /// Its person did not agree that the code of a fork runs here once more.
 const OF_A_FORK: &str = "run_from_fork";
@@ -174,6 +178,34 @@ pub(super) fn agreed_beside(
     Err(Failure::refused(OF_A_FORK, why))
 }
 
+/// Whether who agreed to the code of a fork for a run with this `beginning` agreed to all such code that its base
+/// gets. They did where they named the base alone, or a run without such code. A pull request, and the work of a
+/// run with such code, they agreed to as it was then.
+const fn covers_its_base(beginning: Option<&Beginning>) -> bool {
+    match beginning {
+        None => true,
+        Some(Beginning::Run(then)) => !then.fork_code,
+        Some(Beginning::Pull(_)) => false,
+    }
+}
+
+/// What the person of the run in `record` is told of the consent they gave for what is beside the place that it
+/// begins from; none where they gave no such consent.
+pub(super) fn told_of_consent(record: &Record) -> Option<String> {
+    let AgreedCode { base, run } = record.agreed_fork_code.as_ref()?;
+    let Some(run) = run else {
+        return Some(UNKNOWN_CODE.to_owned());
+    };
+    let later = if covers_its_base(record.beginning.as_ref()) {
+        "and such code that the base gets later"
+    } else {
+        "and no such code that the base gets later"
+    };
+    Some(format!(
+        "The base {base} holds the work of run {run}, which worked with the code of a fork. Your consent covers that work too, {later}."
+    ))
+}
+
 /// How a command begins a run with this `beginning`, or from its `base` where it has none.
 fn begins_by(beginning: Option<&Beginning>, base: &str) -> String {
     match beginning {
@@ -195,19 +227,9 @@ pub(in super::super) fn may_take_its_base(
     gets_what_is_agreed(record, &ForkRuns::of(&journal.beside()))
 }
 
-/// Whether all that the `fork_runs` left in the base of the run in `record` is agreed to. Whoever agreed to
-/// such code in a base agreed to what comes there too; whoever agreed to a pull request or to the work of a run,
-/// to that and to what came of it.
+/// Whether all that the `fork_runs` left in the base of the run in `record` is agreed to.
 fn gets_what_is_agreed(record: &Record, fork_runs: &ForkRuns) -> Result<(), Failure> {
-    let Some(Destination { repository, base }) = record.goes_to() else {
-        return Ok(());
-    };
-    let agreed = record.agreed_fork_code.as_ref();
-    if agreed.is_some_and(|agreed| agreed.base == base) {
-        return Ok(());
-    }
-    let there = fork_runs.on(&repository, &base);
-    let Some(by) = there.filter(|by| !fork_runs.has_led_to(by, record.fork_run())) else {
+    let Some((base, by)) = not_agreed_to(record, fork_runs) else {
         return Ok(());
     };
     let run = &record.progress.run;
@@ -228,6 +250,38 @@ fn gets_what_is_agreed(record: &Record, fork_runs: &ForkRuns) -> Result<(), Fail
         "Run {key} does not go on: its base {base} holds the work of run {by} by now, which worked with the code of a fork, and you did not agree to that when the run began. {instead}"
     );
     Err(Failure::refused(OF_A_FORK, why))
+}
+
+/// Whether the pull request of the run in `record`, which shows more than the run published, can have got no code
+/// of a fork from its base that is not agreed to.
+///
+/// # Errors
+/// The refusal that names the run which left such code there, and how the work goes on without this run.
+pub(in super::super) fn shows_what_is_agreed(
+    record: &Record,
+    fork_runs: &ForkRuns,
+) -> Result<(), Failure> {
+    let Some((base, by)) = not_agreed_to(record, fork_runs) else {
+        return Ok(());
+    };
+    let (key, anew) = (record.progress.run.key(), or_beside(record));
+    let why = format!(
+        "Run {key} does not go on: its base {base} holds the work of run {by} by now, which worked with the code of a fork, and its pull request shows more than the run published, which may be that. You did not agree to such code when the run began, and another base does not take it out again. Go on there by hand{anew}."
+    );
+    Err(Failure::refused(OF_A_FORK, why))
+}
+
+/// The base of the run in `record`, and the one of the `fork_runs` that left work there which its person did not
+/// agree to: none where they agreed to all that the base gets, and where the run has that work already.
+fn not_agreed_to<'a>(record: &Record, fork_runs: &'a ForkRuns) -> Option<(String, &'a RunKey)> {
+    let Destination { repository, base } = record.goes_to()?;
+    let agreed = record.agreed_fork_code.as_ref();
+    let is_covered = covers_its_base(record.beginning.as_ref())
+        && agreed.is_some_and(|agreed| agreed.base == base);
+    let by = fork_runs.on(&repository, &base).filter(|_| !is_covered)?;
+    let agreed = agreed.and_then(|agreed| agreed.run.as_ref());
+    let has_it = |from: Option<&RunKey>| fork_runs.has_led_to(by, from);
+    (!has_it(record.fork_run()) && !has_it(agreed)).then_some((base, by))
 }
 
 /// Whether the branch `to`, which the pull request of the run in `record` is to go into, holds the code of a

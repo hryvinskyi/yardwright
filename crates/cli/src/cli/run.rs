@@ -89,9 +89,9 @@ pub struct RunArgs {
     /// secrets of the repository. The files of `run.copy` are not copied. With `--pull` this holds for the commit
     /// that the pull request shows now. With `--base` it holds for whatever the branch has each time the run
     /// takes it. With `--from` a run that worked with such code it holds for the work of that run, and not for
-    /// such code that comes into the base later; with `--from` any other run it holds as with `--base`. It holds
-    /// for this run only: whoever begins from its work is asked again. Without it, nothing of the fork is
-    /// fetched.
+    /// such code that comes into the base later; with `--from` any other run it holds as with `--base`. Where the
+    /// base has the work of another such run already, it holds for that work too. It holds for this run only:
+    /// whoever begins from its work is asked again. Without it, nothing of the fork is fetched.
     #[arg(long, requires = WHERE_IT_BEGINS)]
     pub run_fork_code: bool,
     /// Another run of this machine to begin from, by its key. While its pull request is open, the run
