@@ -75,9 +75,6 @@ export function underRun(card) {
 /** Whether the viewer claimed the item of a card by hand. @param {Pick<Card, 'claim'>} card */
 const isHeldByHand = ({ claim }) => claim?.mine === true && !claim.byRun;
 
-/** Whether the viewer claimed the item of a card by hand, and no run is on it. @param {Card} card */
-export const isWithoutRun = (card) => isHeldByHand(card) && card.run === null;
-
 /**
  * Whether the viewer has a pull request in review under a claim that they made themselves.
  * @param {Card} card
@@ -86,6 +83,19 @@ export const isWithoutRun = (card) => isHeldByHand(card) && card.run === null;
  */
 export const hasInReview = (card, meant) => isHeldByHand(card) && card.column === 'review'
   && card.pulls.some((pull) => pull.state === 'open' && isMeant(pull, meant));
+
+/**
+ * Whether a start was to go on in the pull request that the viewer has in review, with no run on it: that is the
+ * one start which a claim made by hand leaves possible.
+ * @param {Card} card
+ * @param {import('./kanban-control.js').Order} order
+ * @returns {boolean}
+ */
+export function wasForReview(card, { asked }) {
+  const from = asked?.from ?? null;
+  return card.run === null && from?.kind === 'pull' && from.way === 'go_on'
+    && hasInReview(card, { number: from.number, path: null, repositoryId: null });
+}
 
 /** Whether a card has a run, at work or over. @param {Card} card */
 export const hasRun = (card) => card.run !== null || underRun(card);

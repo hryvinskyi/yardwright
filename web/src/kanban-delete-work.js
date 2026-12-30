@@ -53,6 +53,7 @@ const PROBLEMS = Object.freeze({
   nobody: (host) => `Nothing listens in the run’s checkout on ${host}, so it cannot be asked from here.`,
   silent: (host) => `Nothing came from ${host} in time, and it may have begun. ${GOES_ON}`,
   missing: () => 'The server has no such run of yours.',
+  busy: () => 'The server was busy with another change. Ask again.',
   refused: (host, says) => says ?? `The server does not ask ${host} for this now.`,
   failed: () => `The server did not answer, and the machine may have begun. ${GOES_ON}`,
   'signed-out': () => 'Your session ended, so nothing was asked.',

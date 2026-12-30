@@ -28,10 +28,10 @@ const saidOn = (on, starts) => (on !== null && starts.listener === on.listener ?
 /**
  * Where the run begins, as the person says it. It outlives the choice of a machine, and what was asked of the
  * machines is given up when the form goes.
- * @param {Pick<import('./kanban-dialog.js').BodyProps, 'kanban' | 'pick' | 'item' | 'control'>} props
+ * @param {Pick<import('./kanban-dialog.js').BodyProps, 'kanban' | 'pick' | 'item' | 'card' | 'control'>} props
  */
-export function useBeginning({ kanban, pick, item, control }) {
-  const [opened] = useState(() => openedWith(pick, item, control.orders));
+export function useBeginning({ kanban, pick, item, card, control }) {
+  const [opened] = useState(() => openedWith(pick, { item, card, control }));
   const [point, setPoint] = useState(opened.point);
   const [search, setSearch] = useState('');
   const more = useMore(opened.more);

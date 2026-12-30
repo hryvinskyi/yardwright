@@ -5,7 +5,7 @@ import { planMove } from '../src/kanban-moves.js';
 import { cardActions } from '../src/kanban-menu.js';
 import { mayAsk, mayAskAgain, mayBeginIn, needsViewer, nextSteps } from '../src/kanban-next-steps.js';
 import { RUN_STATES, runLabel } from '../src/kanban-runs.js';
-import { alice, bob, card, checked, claim, held, pullOf, run, standing } from './kanban-sample.js';
+import { alice, bob, card, checked, claim, held, order, pullOf, run, standing } from './kanban-sample.js';
 
 /** @typedef {import('../src/kanban-cards.js').Card} Card */
 
@@ -215,9 +215,13 @@ test('a claim lets agents into the pull request it has in review, and into no ot
   assert.equal(mayBeginIn(inReview, { ...twelve, number: 13 }), false);
 });
 
-test('a start that came to nothing is asked for again under a claim the viewer made by hand, as long as no run is on it', () => {
-  assert.equal(mayAskAgain(inReview, 'start'), true);
-  assert.equal(mayAskAgain(inReview, 'stop'), false);
-  assert.equal(mayAskAgain(card({ ...inReview, run: run({ state: 'stopped' }) }), 'start'), false);
-  assert.equal(mayAskAgain(card({ ...inReview, claim: claim({ holder: bob, mine: false }) }), 'start'), false);
+test('a start that came to nothing is asked for again under a claim the viewer made by hand only in the pull request which that has in review', () => {
+  const start = (/** @type {import('../src/kanban-began.js').Began['from']} */ from) => order({
+    standing: 'refused', asked: { base: null, profile: null, from, pipeline: null, branch: null, opens: null },
+  });
+  const inTwelve = start({ kind: 'pull', number: 12, way: 'go_on' });
+  assert.equal(mayAskAgain(inReview, inTwelve), true);
+  assert.equal(mayAskAgain(inReview, start(null)), false);
+  assert.equal(mayAskAgain(card({ pulls }), start(null)), true, 'nobody holds the item');
+  assert.equal(mayAskAgain(card({ ...inReview, run: run({ state: 'stopped' }) }), inTwelve), false);
 });

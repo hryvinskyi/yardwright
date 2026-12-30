@@ -164,7 +164,7 @@ test('another output is asked for in place of the one that is read', async () =>
   assert.deepEqual([now().isGone, text()], [true, undefined]);
 });
 
-test('a machine that does not answer is asked again after a while, and a run nobody has is not', async () => {
+test('a machine that does not answer is asked again after a while, as a busy server is, and a run nobody has is not', async () => {
   const { feed, asks, hears, ring, waits, now, seen } = reading();
   feed.show(1, false);
   await hears(told([output(1)], { number: 1, from: 0, text: 'done' }));
@@ -178,6 +178,9 @@ test('a machine that does not answer is asked again after a while, and a run nob
   await ring();
   await hears({ kind: 'missing' });
   assert.deepEqual([now().status, waits()], ['missing', []]);
+  feed.again();
+  await hears({ kind: 'busy' });
+  assert.deepEqual([now().status, waits()], ['busy', [10_000]]);
   feed.again();
   await hears({ kind: 'signed-out' });
   assert.deepEqual([now().status, seen.signedOut, waits()], ['signed-out', 1, []]);
@@ -326,6 +329,7 @@ test('why nobody answered is told apart', async (t) => {
   for (const [made, reads, kind] of /** @type {const} */ ([
     [refused('nobody_listens'), [], 'nobody'],
     [refused('not_found'), [], 'missing'],
+    [refused('store_busy'), [], 'busy'],
     [{ kind: 'unknown' }, [], 'failed'],
     [{ kind: 'signed-out' }, [], 'signed-out'],
     [{ kind: 'ok', body: {} }, [], 'failed'],

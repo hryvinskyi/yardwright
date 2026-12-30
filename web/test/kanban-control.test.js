@@ -148,7 +148,11 @@ test('a request that waits can be taken back, one that was taken cannot, and one
 
 const free = card();
 const taken = card({ column: 'working', claim: claim({ holder: bob, mine: false }) });
-const byHand = card({ column: 'review', claim: claim() });
+const byHand = card({ column: 'review', claim: claim(), pulls: [pullOf('acme/widgets#12')] });
+
+/** A start that was refused. @param {import('../src/kanban-began.js').Began['from']} from where it was to begin @returns {Partial<Order>} */
+const refusedAt = (from) => ({ standing: 'refused', asked: { base: null, profile: null, from, pipeline: null, branch: null, opens: null } });
+const inTwelve = refusedAt({ kind: 'pull', number: 12, way: 'go_on' });
 const atWork = card({ column: 'working', claim: claim({ byRun: true }), run: run() });
 const carried = card({ ...atWork, run: run({}, { tended: 'carried' }) });
 const resting = card({ ...atWork, run: run({}, { tended: 'resting' }) });
@@ -162,9 +166,12 @@ const SHOWN = [
   ['a start whose run is on the card, which speaks for itself', atWork, { standing: 'taken', run: RUN }, false],
   ['a start that waits while the item is claimed, so that it can be taken back', taken, {}, true],
   ['a start that was refused, once somebody claimed the item', taken, { standing: 'refused' }, false],
-  ['a start that was refused, under a claim the viewer made by hand', byHand, { standing: 'refused' }, true],
-  ['a start that was refused, under a claim that a run of theirs made', card({ ...byHand, claim: claim({ byRun: true }) }), { standing: 'refused' }, false],
-  ['a start that was refused, while a run is on the claim they made', card({ ...byHand, run: run() }), { standing: 'refused' }, false],
+  ['a start in the pull request the viewer has in review, which was refused', byHand, inTwelve, true],
+  ['a start in another pull request than the one the viewer has in review, which was refused', byHand, refusedAt({ kind: 'pull', number: 13, way: 'go_on' }), false],
+  ['a start beside the pull request the viewer has in review, which was refused', byHand, refusedAt({ kind: 'pull', number: 12, way: 'beside' }), false],
+  ['a start from the base that was refused, once the viewer claimed the item by hand', byHand, refusedAt(null), false],
+  ['a start that was refused, under a claim that a run of theirs made', card({ ...byHand, claim: claim({ byRun: true }) }), inTwelve, false],
+  ['a start that was refused, while a run is on the claim they made', card({ ...byHand, run: run() }), inTwelve, false],
   ['a start nobody took, once somebody claimed the item', taken, { standing: 'lapsed' }, false],
   ['a start that may have begun, though somebody claimed the item', taken, { standing: 'unheard' }, true],
   ['a start of an item that is done', card({ column: 'history', done: { by: bob, at: new Date('2026-03-01T10:00:00Z') } }), {}, false],

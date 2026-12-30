@@ -37,7 +37,7 @@ export function OrderView({ kanban, card, order, control, writable }) {
   const { label, note, command, undo } = orderLine(order, control);
   const pick = String(order.id);
   const { sending, refusal } = kanban.progress('withdraw', card.id, pick);
-  const again = !isOpen(order) && mayAskAgain(card, order.kind) ? FORMS[order.kind] : null;
+  const again = !isOpen(order) && mayAskAgain(card, order) ? FORMS[order.kind] : null;
 
   const takeAway = () => {
     if (!sending) {

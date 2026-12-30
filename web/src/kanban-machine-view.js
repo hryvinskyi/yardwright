@@ -26,6 +26,7 @@ const WHY = Object.freeze({
   ],
   silent: ({ host }) => `Nothing came from ${host} in time. It is asked again by itself.`,
   missing: () => 'The server has no such run of yours.',
+  busy: () => 'The server was busy with another change. It is asked again by itself.',
   refused: ({ host, says }) => says ?? `The server does not ask ${host} for this now.`,
   failed: () => 'The server did not answer. It is asked again by itself.',
   'signed-out': () => SESSION_ENDED,

@@ -5,7 +5,7 @@
  */
 
 import {
-  OVER, claimPage, claimable, decision, handedOver, hasInReview, isLeftToPerson, isMine, isWithoutRun, runToAsk, standsStill, stoppable, underRun,
+  OVER, claimPage, claimable, decision, handedOver, hasInReview, isLeftToPerson, isMine, runToAsk, standsStill, stoppable, underRun, wasForReview,
   waitsWithAnswer,
 } from './kanban-card-work.js';
 import { GO_ON, LIFT_IT, STOP_IT, planMove } from './kanban-moves.js';
@@ -128,13 +128,12 @@ const POSSIBLE = Object.freeze({
 export const mayAsk = (card, kind) => POSSIBLE[kind](card);
 
 /**
- * Whether the viewer may ask for the same once more after it came to nothing. A start they may ask for under
- * their own claim too, since it may have been for the pull request which that claim has in review.
+ * Whether the viewer may ask for the same once more after it came to nothing.
  * @param {Card} card
- * @param {import('./kanban-control.js').OrderKind} kind
+ * @param {import('./kanban-control.js').Order} order
  * @returns {boolean}
  */
-export const mayAskAgain = (card, kind) => mayAsk(card, kind) || (kind === 'start' && isWithoutRun(card));
+export const mayAskAgain = (card, order) => mayAsk(card, order.kind) || (order.kind === 'start' && wasForReview(card, order));
 
 /**
  * Whether agents can be given a pull request of an item: the item is free for them, or the viewer has that very

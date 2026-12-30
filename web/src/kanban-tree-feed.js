@@ -21,7 +21,7 @@ export const NOT_ASKED = Object.freeze({ status: 'unasked', says: null, trees: n
 
 /**
  * The problems after which the same is not wanted still: the machine was asked nothing, or, where the session
- * was `cut-off`, hears of the ask although nobody reads its answer.
+ * was `cut-off`, hears of the ask although nobody reads its answer. A server that is busy takes the same ask later.
  * @type {ReadonlySet<import('./kanban-machine.js').Problem>}
  */
 const SETTLED = new Set(/** @type {const} */ (['nobody', 'missing', 'refused', 'signed-out', 'cut-off']));
