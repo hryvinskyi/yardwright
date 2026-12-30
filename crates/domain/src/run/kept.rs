@@ -4,6 +4,7 @@
 use time::{Duration, OffsetDateTime};
 
 use super::changes::ChangedSoFar;
+use super::start_point::{BeganFrom, PullWay};
 use super::{KeptSteps, RunKey, RunReport, RunState};
 use crate::claim::{Claim, ClaimInstance};
 use crate::ids::MemberId;
@@ -142,15 +143,23 @@ impl KeptRun {
         }
     }
 
-    /// Whether the run waits for its member with `pull`. No other run goes on in that pull request then:
-    /// both would push to its branch, and the work of one would not reach it.
-    pub fn waits_with(&self, pull: &PrRef) -> bool {
-        self.report.standing.state == RunState::WaitingForPerson
-            && self
-                .report
-                .story
-                .as_ref()
-                .is_some_and(|story| story.pull == *pull)
+    /// The pull request the run works in: the one that shows its work, or, before it published any, the
+    /// one it went on in. `None` for a run that has none yet.
+    pub fn pull(&self) -> Option<&PrRef> {
+        if let Some(story) = &self.report.story {
+            return Some(&story.pull);
+        }
+        match self.report.began.as_ref()?.from.as_ref()? {
+            BeganFrom::Pull {
+                pr,
+                way: PullWay::GoOn,
+            } => Some(pr),
+            BeganFrom::Pull {
+                way: PullWay::Beside,
+                ..
+            }
+            | BeganFrom::Run(_) => None,
+        }
     }
 }
 

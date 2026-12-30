@@ -35,6 +35,7 @@ use yw_domain::run::{
 contract!(
     a_run_is_kept_whole_and_replaced_whole,
     a_run_is_found_by_each_item_it_works_on_the_last_started_first,
+    the_runs_of_a_member_that_are_not_over_are_read_the_last_started_first,
     a_run_naming_a_missing_member_or_item_fails_the_commit,
     steps_are_read_a_page_at_a_time_from_either_end_and_a_helpers_apart,
     steps_of_one_session_are_read_apart_and_those_of_no_told_one_are_of_the_first,
@@ -229,6 +230,34 @@ async fn a_run_is_found_by_each_item_it_works_on_the_last_started_first(store: A
     assert_eq!(found(&[SECOND]).await, ["r-both"]);
     assert_eq!(found(&[FIRST, SECOND]).await, ["r-both", "r-early"]);
     assert!(found(&[THIRD]).await.is_empty());
+}
+
+async fn the_runs_of_a_member_that_are_not_over_are_read_the_last_started_first(
+    store: Arc<dyn Store>,
+) {
+    seed(&store).await;
+    let going_on = |name: &str, member, items: &[ItemId], started| {
+        let mut run = over(name, items, started);
+        run.report.standing.state = RunState::WaitingForPerson;
+        KeptRun {
+            member,
+            ended_at: None,
+            ..run
+        }
+    };
+    let early = going_on("r-early", ALICE, &[FIRST], 10);
+    let late = going_on("r-late", ALICE, &[SECOND, FIRST], 20);
+    for run in [
+        &early,
+        &late,
+        &over("r-over", &[FIRST], 30),
+        &going_on("r-bobs", BOB, &[FIRST], 40),
+    ] {
+        save(&store, A, run).await;
+    }
+    let mut tx = store.read().await.unwrap();
+    assert_eq!(tx.open_runs_of(A, ALICE).await.unwrap(), [late, early]);
+    assert_eq!(tx.open_runs_of(B, ALICE).await.unwrap(), []);
 }
 
 async fn a_run_naming_a_missing_member_or_item_fails_the_commit(store: Arc<dyn Store>) {

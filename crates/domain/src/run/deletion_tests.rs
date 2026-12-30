@@ -11,7 +11,7 @@ use crate::ids::ItemId;
 use crate::review::{ClaimState, PrRef, Review};
 use crate::testing::{ALICE, at, claim};
 
-fn pull(number: u64) -> PrRef {
+pub(super) fn pull(number: u64) -> PrRef {
     pull_named(&format!("acme/widgets#{number}"))
 }
 
@@ -20,7 +20,7 @@ fn pull_named(name: &str) -> PrRef {
 }
 
 /// A run in `state` that published pull request 7, and was over at minute 60 if it is.
-fn run(state: RunState) -> KeptRun {
+pub(super) fn run(state: RunState) -> KeptRun {
     let story = Story::new("Round the bill", "Cents get lost.", &[], &[]).unwrap();
     let items = vec![RunItem {
         item: ItemId(42),
@@ -148,19 +148,35 @@ fn the_work_of_a_run_is_deleted_once_it_is_over_and_no_pull_request_of_it_is_ope
 
 #[test]
 fn a_run_that_went_on_in_a_pull_request_and_published_nothing_has_that_pull_request() {
-    let open = Err(WorkStays::PullOpen { pull: pull(7) });
-    for (what, way, recorded, decided) in [
-        ("it went on in it", PullWay::GoOn, "acme/widgets#7", open),
+    let open = || Err(WorkStays::PullOpen { pull: pull(7) });
+    let on_claim = |name: &str| vec![in_review_with(pull_named(name))];
+    for (what, way, claims, read_open, decided) in [
+        (
+            "it went on in it",
+            PullWay::GoOn,
+            on_claim("acme/widgets#7"),
+            None,
+            open(),
+        ),
+        (
+            "no claim has it, and the forge shows it open",
+            PullWay::GoOn,
+            Vec::new(),
+            Some(at(59)),
+            open(),
+        ),
         (
             "one of that number in another repository is on the claim",
             PullWay::GoOn,
-            "acme/api#7",
+            on_claim("acme/api#7"),
+            None,
             Ok(()),
         ),
         (
             "it worked beside it",
             PullWay::Beside,
-            "acme/widgets#7",
+            on_claim("acme/widgets#7"),
+            None,
             Ok(()),
         ),
     ] {
@@ -170,7 +186,7 @@ fn a_run_that_went_on_in_a_pull_request_and_published_nothing_has_that_pull_requ
             from: Some(BeganFrom::Pull { pr: pull(7), way }),
             ..Began::default()
         });
-        let answer = run.may_lose_its_work(&[in_review_with(pull_named(recorded))], None);
+        let answer = run.may_lose_its_work(&claims, read_open);
         assert_eq!(answer, decided, "{what}");
     }
 }

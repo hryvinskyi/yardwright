@@ -1,7 +1,6 @@
 //! A claim in review passes to a run that goes on in its pull request, and comes back when the run
 //! ends with nothing published.
 
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use time::OffsetDateTime;
@@ -22,7 +21,7 @@ use crate::error::{AppError, RunOrderRefused};
 use crate::named::{ItemName, NamedClaim, Names, refuse};
 use crate::ports::{Clock, EventNotifier, IdGen, Store};
 use crate::records::ItemRecord;
-use crate::use_cases::common::{existing_item, own_session};
+use crate::use_cases::common::{existing_item, open_runs, own_session};
 use crate::use_cases::radar::Radar;
 use crate::use_cases::run_claim::{is_session_of, owns_another, works_in_pool};
 use crate::work::Work;
@@ -96,7 +95,7 @@ impl ClaimPassing {
     /// the item; [`AppError::Claim`] when a run owns the claim or this run owns another one;
     /// [`AppError::DropPr`] when the claim did not record the pull request;
     /// [`AppError::RunClaimChanged`] when the claim is not as the member saw it;
-    /// [`AppError::RunOrder`] when another run of theirs is at work on the item or waits with that pull
+    /// [`AppError::RunOrder`] when another run of theirs is at work on the item or is in that pull
     /// request; [`AppError::StoredSettings`] and [`AppError::Store`] when what is stored cannot be read.
     pub async fn take_on(
         &self,
@@ -119,9 +118,7 @@ impl ClaimPassing {
             is_session_of(&session, run)?;
         }
         let current = work.claim(project, item.id).await?;
-        let runs = work
-            .runs_on_items(project, &BTreeSet::from([item.id]))
-            .await?;
+        let own_runs = open_runs(&mut work, actor.member).await?;
         let asking = AskingRun {
             run: input.run,
             member: actor.member,
@@ -129,7 +126,7 @@ impl ClaimPassing {
             host: session.host,
             in_pool: input.in_pool,
         };
-        match decide_take_on(current.as_ref(), &runs, &asking, &input.seen, now) {
+        match decide_take_on(current.as_ref(), &own_runs, &asking, &input.seen, now) {
             Ok(passed) => {
                 let event = if asking.in_pool {
                     EventKind::ClaimPassed(ClaimPassed {
@@ -234,12 +231,7 @@ async fn refused(work: &mut Work, reason: TakeOnRefused) -> AppError {
             refuse(work, DropRefused::NotRecorded { pr: pull }).await
         }
         TakeOnRefused::Changed => AppError::RunClaimChanged,
-        TakeOnRefused::WaitsThere { pull, run, machine } => RunOrderRefused::WaitsThere {
-            run,
-            host: machine.map(|machine| machine.host),
-            pull,
-        }
-        .into(),
+        TakeOnRefused::PullTaken(taken) => RunOrderRefused::from(taken).into(),
         TakeOnRefused::AtWork { run, machine } => RunOrderRefused::AtWork {
             run,
             host: machine.map(|machine| machine.host),

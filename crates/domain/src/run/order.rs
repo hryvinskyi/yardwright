@@ -12,12 +12,13 @@ use time::{Duration, OffsetDateTime};
 use super::agents::ProfileName;
 use super::listener::{RunListener, RunMachine};
 use super::pipeline::PipelineName;
-use super::start_point::{NewBranchName, OpensAs, StartsFrom};
+use super::start_point::{FromPull, NewBranchName, OpensAs, PullWay, StartsFrom};
 use super::{RunKey, RunReason};
 use crate::area::QualifiedArea;
 use crate::commit::CommitSha;
 use crate::ids::{ItemId, MemberId, RunOrderId};
 use crate::radar::BranchName;
+use crate::review::PrRef;
 use crate::session::{CheckoutToken, HostName};
 use crate::text::{is_sha256, string_value};
 
@@ -160,6 +161,35 @@ impl Wanted {
         }
     }
 
+    /// The pull request that the run of a start is to go on in; `None` for a run that is to have one of
+    /// its own, and for an order about a run there is.
+    pub const fn goes_on_in(&self) -> Option<&PrRef> {
+        let from = match self {
+            Self::Start { from, .. } => from,
+            Self::Stop { .. }
+            | Self::Resume { .. }
+            | Self::BringInBase { .. }
+            | Self::Publish { .. }
+            | Self::Retarget { .. }
+            | Self::GoOnFrom { .. } => return None,
+        };
+        match from {
+            Some(StartsFrom::Pull(FromPull {
+                pr,
+                way: PullWay::GoOn,
+                ..
+            })) => Some(pr),
+            Some(
+                StartsFrom::Pull(FromPull {
+                    way: PullWay::Beside,
+                    ..
+                })
+                | StartsFrom::Run(_),
+            )
+            | None => None,
+        }
+    }
+
     /// The run it is about, and what it does to it.
     const fn done_to_a_run(&self) -> Option<(&RunKey, Done)> {
         match self {
@@ -249,7 +279,7 @@ pub enum OrderRefusal {
     Gone,
     /// Taking it needs the key of the run it begins, or has no use for one.
     Key,
-    /// One that asks the same, or the opposite, is still open.
+    /// One that asks the same, or the opposite, or for a run in the same pull request, is still open.
     Open,
     /// Its machine is carrying it out.
     Taken,
@@ -394,7 +424,8 @@ impl RunOrder {
     /// # Errors
     /// [`OrderRefusal::Open`] when it stands against `new`: it is open and asks the same, or is a stop of
     /// the run that is to go on, or both have the run work at its pull request, which it does for one
-    /// order at a time.
+    /// order at a time, or both begin a run that [goes on in](Wanted::goes_on_in) one pull request: the
+    /// run of the first is known only once its machine reports it.
     pub fn gives_way_to(&self, new: &Wanted, now: OffsetDateTime) -> Result<bool, OrderRefusal> {
         let unless_open = |goes: bool| {
             if self.is_open(now) {
@@ -406,6 +437,13 @@ impl RunOrder {
         let (kept, asked) = match (&self.wanted, new) {
             (Wanted::Start { item: kept, .. }, Wanted::Start { item: new, .. }) if kept == new => {
                 return unless_open(true);
+            }
+            (kept, new)
+                if kept
+                    .goes_on_in()
+                    .is_some_and(|pull| new.goes_on_in() == Some(pull)) =>
+            {
+                return unless_open(false);
             }
             (kept, new) => match (kept.done_to_a_run(), new.done_to_a_run()) {
                 (Some((kept_run, kept)), Some((run, asked))) if kept_run == run => (kept, asked),
