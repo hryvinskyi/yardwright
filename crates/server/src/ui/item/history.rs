@@ -13,11 +13,9 @@ use yw_domain::item::{FieldChange, ItemField, Stage};
 
 use crate::percent::query_value;
 use crate::ui::item::view::stage_words;
+use crate::ui::language::event_words;
 use crate::ui::links::PersonView;
 use crate::ui::moments::{Moment, moment};
-
-/// What an absent value is called.
-const NOTHING: &str = "not set";
 
 /// A page of the history.
 #[derive(Debug, Serialize)]
@@ -88,13 +86,13 @@ impl HistoryRow {
             .map(FieldChange::shown)
             .map(|change| ChangeRow {
                 field: field_words(change.field),
-                before: change.before.unwrap_or_else(|| NOTHING.to_owned()),
-                after: change.after.unwrap_or_else(|| NOTHING.to_owned()),
+                before: change.before.unwrap_or_else(|| tr!("not set").to_owned()),
+                after: change.after.unwrap_or_else(|| tr!("not set").to_owned()),
             })
             .collect::<Vec<_>>();
         if let (Some(from), Some(to)) = (stage_of(payload, "from"), stage_of(payload, "to")) {
             changes.push(ChangeRow {
-                field: "Stage",
+                field: tr!("Stage"),
                 before: stage_words(from).to_owned(),
                 after: stage_words(to).to_owned(),
             });
@@ -113,7 +111,7 @@ impl HistoryRow {
 
 /// What an event did, in words. What a check found is part of it: the words alone say only how it ended.
 fn label_of(named: &NamedEvent) -> String {
-    let words = named.event.kind.words(&named.members);
+    let words = event_words(&named.event.kind, &named.members);
     if let EventKind::QaTold(told) = &named.event.kind {
         format!("{words}: {}", told.summary)
     } else {
@@ -136,17 +134,17 @@ fn stage_of(payload: &Value, key: &str) -> Option<Stage> {
 }
 
 /// A field's name as the page shows it.
-const fn field_words(field: ItemField) -> &'static str {
+fn field_words(field: ItemField) -> &'static str {
     match field {
-        ItemField::Title => "Title",
-        ItemField::Priority => "Priority",
-        ItemField::Severity => "Severity",
-        ItemField::Module => "Module",
-        ItemField::Environment => "Environment",
-        ItemField::WorkType => "Work type",
-        ItemField::Summary => "Description",
-        ItemField::AreasHint => "Areas",
-        ItemField::Parent => "Part of",
-        ItemField::Labels => "Labels",
+        ItemField::Title => tr!("Title"),
+        ItemField::Priority => tr!("Priority"),
+        ItemField::Severity => tr!("Severity"),
+        ItemField::Module => tr!("Module"),
+        ItemField::Environment => tr!("Environment"),
+        ItemField::WorkType => tr!("Work type"),
+        ItemField::Summary => tr!("Description"),
+        ItemField::AreasHint => tr!("Areas"),
+        ItemField::Parent => tr!("Part of"),
+        ItemField::Labels => tr!("Labels"),
     }
 }

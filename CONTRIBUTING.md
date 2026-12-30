@@ -136,7 +136,7 @@ npm --prefix web run guide:pictures   # writes docs/guide/images
 ### The language of the pages
 
 The code and the templates hold the English text, and each other language a table by it: `web/src/texts-uk*.js` for the
-scripts and `crates/server/src/ui/language/ukrainian.rs` for what the server draws. A text whose English changed is a
+scripts and `crates/server/src/ui/language/ukrainian/` for what the server draws. A text whose English changed is a
 text without a translation, so change the table with it.
 
 - In a script, `tr('Runs on {host}', { host })` from `translate.js` gives the text in the language of the page.
@@ -144,8 +144,11 @@ text without a translation, so change the table with it.
   English word apart. Write the text out in the call: `npm --prefix web run texts` finds it there, and names those that
   a table lacks and those that no script holds. `node web/texts/check.js <script>` lists what in a script is not
   translated.
-- In a template or in the server's code, `tr!(look, "Runs on {host}", host = host)` does the same, and does not compile
-  when a table lacks the text.
+- In a template or in the server's code, `tr!("Runs on {host}", host = host)` does the same in the language of the
+  request that is being answered, and does not compile when a table lacks the text. `tr_count!` takes an amount,
+  `tr_pieces!` a value that is drawn rather than written, and `tr_of!` tells two uses of one English word apart.
+- A word that a script compares, like the state of a pull request, stays a code in what the server sends; the server
+  sends the words of it beside the code.
 - Say a whole sentence in one call. A sentence put together from pieces cannot be said in another language.
 - Commands, codes, what people and agents write, the help and the change log are not translated.
 

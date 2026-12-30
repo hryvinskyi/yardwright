@@ -8,6 +8,7 @@ use yw_domain::program::Sender;
 use crate::ui::inbox::list::Mailbox;
 use crate::ui::inbox::marking::Marking;
 use crate::ui::inbox::query::ListQuery;
+use crate::ui::language::event_words;
 use crate::ui::links::{PersonView, TicketView};
 use crate::ui::matching::matches;
 use crate::ui::moments::{Moment, moment};
@@ -81,18 +82,18 @@ fn marking(rows: &[NewsRow], list: &NewsList, through: EventId) -> Option<Markin
         fields: vec![("through", through.to_string())],
     };
     if !narrowed && !list.more {
-        return Some(up_to("Mark all as read"));
+        return Some(up_to(tr!("Mark all as read")));
     }
     let unread: Vec<String> = (rows.iter().filter(|row| !row.read))
         .map(|row| row.event.to_string())
         .collect();
     if !unread.is_empty() {
         return Some(Marking {
-            label: "Mark these as read",
+            label: tr!("Mark these as read"),
             fields: vec![("events", unread.join(","))],
         });
     }
-    (!narrowed).then(|| up_to("Mark older news as read"))
+    (!narrowed).then(|| up_to(tr!("Mark older news as read")))
 }
 
 fn row(entry: &NewsEntry, mail: &Mailbox<'_>) -> NewsRow {
@@ -101,7 +102,7 @@ fn row(entry: &NewsEntry, mail: &Mailbox<'_>) -> NewsRow {
     NewsRow {
         event: event.event.id,
         who: entry.by.as_ref().map(PersonView::of),
-        words: event.event.kind.words(&event.members),
+        words: event_words(&event.event.kind, &event.members),
         title: entry.item.title.to_string(),
         href: format!("{}/items/{}", Screen::Kanban.path(), entry.item.id),
         ticket: ticket(&entry.item),

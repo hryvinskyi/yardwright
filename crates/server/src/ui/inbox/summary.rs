@@ -84,13 +84,7 @@ impl ConversationSummary {
     /// The text a list's filter matches against: the subject, who started it, the recipients and
     /// the full reference of the ticket.
     pub(crate) fn text(&self) -> String {
-        let subject: String = self
-            .subject
-            .subject
-            .pieces
-            .iter()
-            .map(|piece| piece.text.as_str())
-            .collect();
+        let subject = self.subject.subject.plain();
         [subject, self.sender().to_string()]
             .into_iter()
             .chain(

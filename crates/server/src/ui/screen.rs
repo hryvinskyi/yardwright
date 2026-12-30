@@ -118,22 +118,22 @@ impl Screen {
     }
 
     /// The screen's name in the navigation.
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::Now => "Now",
-            Self::Kanban => "Kanban",
-            Self::Agents => "Agents",
-            Self::Claims => "Claims",
-            Self::Queue => "Queue",
-            Self::Areas => "Areas",
-            Self::Inbox => "Inbox",
-            Self::Questions => "Questions",
-            Self::Search => "Search",
-            Self::Item => "Item",
-            Self::Project => "Project",
-            Self::Settings => "Settings",
-            Self::Releases => "What is new",
-            Self::Help => "Help",
+            Self::Now => tr!("Now"),
+            Self::Kanban => tr!("Kanban"),
+            Self::Agents => tr!("Agents"),
+            Self::Claims => tr!("Claims"),
+            Self::Queue => tr!("Queue"),
+            Self::Areas => tr!("Areas"),
+            Self::Inbox => tr!("Inbox"),
+            Self::Questions => tr!("Questions"),
+            Self::Search => tr!("Search"),
+            Self::Item => tr!("Item"),
+            Self::Project => tr!("Project"),
+            Self::Settings => tr!("Settings"),
+            Self::Releases => tr!("What is new"),
+            Self::Help => tr!("Help"),
         }
     }
 

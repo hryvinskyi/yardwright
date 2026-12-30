@@ -7,7 +7,8 @@
  * reload; no template can be chosen for a text that is not told. When the file changed meanwhile, or the
  * machine stopped listening, what was typed stays and the page says what happened. A refused field says
  * why and takes the focus, also in a profile that was folded, and a profile never folds by itself. A change nobody answered is looked after, and one that was made is told as
- * saved. A machine with an older yw says how to update it.
+ * saved. A machine with an older yw says how to update it. An address that names the machines shows them also when
+ * they are read late, unless the person has gone elsewhere on the page by then.
  */
 
 import { expect, test } from './fixtures.js';
@@ -314,4 +315,46 @@ test('a machine that stopped listening keeps what was typed, and one with an old
   }).toPass();
   await expect(change(page)).toHaveCount(0);
   await older.stop();
+});
+
+/**
+ * Opens the settings at the address of the machines, on a screen too low for all of them, and holds back what the page
+ * reads.
+ * @param {Page} page @param {RunningServer} yw
+ * @returns {Promise<{ release: () => void, machine: Awaited<ReturnType<typeof setUp>> }>} `release` lets the page have it
+ */
+async function openAtMachines(page, yw) {
+  const machine = await setUp(yw.url, yw.adminToken);
+  await page.setViewportSize({ width: 1200, height: 420 });
+  await signIn(page, yw.url, yw.adminToken);
+  /** @type {() => void} */
+  let release = () => {};
+  const released = new Promise((resolve) => { release = () => resolve(undefined); });
+  await page.route('**/ui/api/**', async (route) => {
+    await released;
+    await route.continue();
+  });
+  await page.goto(`${yw.url}/ui/settings#settings-machines`);
+  await expect(page.getByRole('heading', { name: 'My machines' })).toBeInViewport();
+  return { release, machine };
+}
+
+test('an address that names the machines shows them also when they are read after the page is drawn', async ({ page, yw }) => {
+  const { release, machine } = await openAtMachines(page, yw);
+  release();
+  await expect(change(page)).toBeInViewport();
+  await machine.stop();
+});
+
+test('a person who has gone elsewhere on the page is not taken back to what its address names', async ({ page, yw }) => {
+  const { release, machine } = await openAtMachines(page, yw);
+  const top = page.getByRole('heading', { name: 'Settings', level: 1 });
+  await page.mouse.move(600, 200);
+  await page.mouse.wheel(0, -5000);
+  await expect(top).toBeInViewport();
+  release();
+  await expect(change(page)).toBeVisible();
+  await expect(change(page)).not.toBeInViewport();
+  await expect(top).toBeInViewport();
+  await machine.stop();
 });

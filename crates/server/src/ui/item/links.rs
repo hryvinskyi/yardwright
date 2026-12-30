@@ -60,15 +60,15 @@ impl LinkRow {
 
 /// How a link of this kind reads before the other item's name, for the item it was recorded on
 /// (`outgoing`) or the item it points to.
-const fn relation(kind: LinkKind, outgoing: bool) -> &'static str {
+fn relation(kind: LinkKind, outgoing: bool) -> &'static str {
     match (kind, outgoing) {
-        (LinkKind::Same, _) => "Same work as",
-        (LinkKind::FollowUp, true) => "Follows up on",
-        (LinkKind::FollowUp, false) => "Followed up by",
-        (LinkKind::Sibling, _) => "Sibling of",
-        (LinkKind::Twin, _) => "Twin of",
-        (LinkKind::FoundAt, true) => "Found while working on",
-        (LinkKind::FoundAt, false) => "Found while working on this item",
-        (LinkKind::Differs, _) => "Looks alike, is not the same as",
+        (LinkKind::Same, _) => tr!("Same work as"),
+        (LinkKind::FollowUp, true) => tr!("Follows up on"),
+        (LinkKind::FollowUp, false) => tr!("Followed up by"),
+        (LinkKind::Sibling, _) => tr!("Sibling of"),
+        (LinkKind::Twin, _) => tr!("Twin of"),
+        (LinkKind::FoundAt, true) => tr!("Found while working on"),
+        (LinkKind::FoundAt, false) => tr!("Found while working on this item"),
+        (LinkKind::Differs, _) => tr!("Looks alike, is not the same as"),
     }
 }

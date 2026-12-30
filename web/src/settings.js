@@ -22,6 +22,7 @@ import { poolDesk } from './machine-pool-desk.js';
 import { sealing } from './machine-seal.js';
 import { setupDesk } from './machine-setup-desk.js';
 import { toolsDesk } from './machine-tools-desk.js';
+import { showNamedPart } from './named-part.js';
 import { newKeyOf } from './new-key.js';
 import { PAGE_TIMER } from './page-timer.js';
 import { commandKeyOf } from './platform.js';
@@ -130,9 +131,7 @@ export function mountSettings(root, app, { window, subscribe, connection, door, 
 
   root.replaceChildren();
   draw();
-  // The parts are drawn after the browser looked for the one its address names.
-  document.getElementById(window.location.hash.slice(1))?.scrollIntoView();
-  read();
+  showNamedPart(window, read());
   const leaveStream = subscribe({
     onEvent: (event) => {
       if (isRelevant(event, SHOWN_CHANGES)) {

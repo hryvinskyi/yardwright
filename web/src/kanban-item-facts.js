@@ -65,7 +65,7 @@ export function Facts({ kanban, item, card, labels, writable, now }) {
         : (card?.areas ?? item.areas).map((area) => h(AreaTag, { key: area.full, area })),
     }),
     item.details
-      .filter((detail) => detail.value !== null && detail.label !== 'Priority')
+      .filter((detail) => detail.value !== null)
       .map((detail) => h(Fact, { key: detail.label, name: detail.label, children: detail.value })),
     h(Fact, {
       name: 'Created by',

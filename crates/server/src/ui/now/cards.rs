@@ -19,6 +19,7 @@ use yw_domain::radar::{OverlapKind, OverlapOrder};
 use crate::ui::claims::classify::{finished, held_over_a_week, other_ticket, silent};
 use crate::ui::claims::view::{ClaimView, OtherTicket, Scene};
 use crate::ui::inbox::summary::{ConversationSummary, unread_people, waiting_grants};
+use crate::ui::language::lands_first_because;
 use crate::ui::links::{
     AreaView, BranchView, ConversationView, LinkContext, PersonView, TicketView,
 };
@@ -249,7 +250,7 @@ impl PairOrder {
                 let (first, _) = named.items.iter().find(|(named, _)| named.id == *item)?;
                 Some(Self::First {
                     ticket: TicketView::of(first.id, first.external_ref.as_ref(), links),
-                    why: because.why(),
+                    why: lands_first_because(*because),
                 })
             }
         }

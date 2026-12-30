@@ -29,8 +29,6 @@ import { ContractError } from './shape.js';
  *   me: string,
  *   sender: string,
  *   systemAuthor: string,
- *   newMessageLabel: string,
- *   newMessagesLabel: string,
  *   ackAction: string,
  * }} ThreadConfig
  */
@@ -78,8 +76,6 @@ export function parseThreadConfig(data) {
     me: required(data, 'me'),
     sender: (data.sender ?? '').trim(),
     systemAuthor: required(data, 'systemAuthor'),
-    newMessageLabel: required(data, 'newMessageLabel'),
-    newMessagesLabel: required(data, 'newMessagesLabel'),
     ackAction: placeholder(data, 'ackAction', '{message}'),
   };
 }
@@ -107,16 +103,4 @@ function placeholder(data, name, mark) {
  */
 export function isLocalPath(value) {
   return value.startsWith('/') && !value.startsWith('//') && !value.includes('\\') && /^[\x21-\x7e]+$/.test(value);
-}
-
-/**
- * The label for a number of new messages: `one` for a single one, otherwise `many` with every
- * `{count}` replaced by the number.
- * @param {number} count
- * @param {string} one
- * @param {string} many
- * @returns {string}
- */
-export function countLabel(count, one, many) {
-  return count === 1 ? one : many.replaceAll('{count}', String(count));
 }

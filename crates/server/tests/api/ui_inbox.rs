@@ -593,8 +593,6 @@ async fn the_inspector_links_a_message_carries_what_its_live_view_needs_and_mark
         format!(r#"data-thread-id="{thread}""#),
         r#"data-me="alice""#.to_owned(),
         format!(r#"data-after="{after}""#),
-        r#"data-new-message-label="1 new message""#.to_owned(),
-        r#"data-new-messages-label="{count} new messages""#.to_owned(),
         format!(r#"data-ack-action="/ui/threads/{thread}/messages/{{message}}/ack""#),
         r#"data-sender="bob""#.to_owned(),
         r#"data-system-author="from yw""#.to_owned(),

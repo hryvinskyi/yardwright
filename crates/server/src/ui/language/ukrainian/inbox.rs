@@ -1,0 +1,76 @@
+//! The page Inbox and a conversation.
+
+pub const TEXTS: &[(&str, &str)] = &[
+    ("Grants", "Дозволи"),
+    ("From yw", "Від yw"),
+    ("News", "Новини"),
+    ("Subject, person, ticket", "Тема, людина, тікет"),
+    ("Filter conversations", "Фільтрувати розмови"),
+    ("Mark all as read", "Позначити все прочитаним"),
+    ("Mark these as read", "Позначити ці прочитаними"),
+    (
+        "Mark older news as read",
+        "Позначити старіші новини прочитаними",
+    ),
+    ("Mark as read", "Позначити прочитаним"),
+    ("urgent", "терміново"),
+    ("high", "важливо"),
+    ("to {people}", "кому: {people}"),
+    ("Last message {time} UTC", "Останнє повідомлення {time} UTC"),
+    ("A grant request", "Запит на дозвіл"),
+    (
+        "asks for {area} for {ticket} · your claim {claim}",
+        "просить {area} для {ticket} · ваша взята задача {claim}",
+    ),
+    ("Asked {time} UTC", "Запит {time} UTC"),
+    ("{count} unread", "непрочитаних: {count}"),
+    ("Last notice {time} UTC", "Останнє сповіщення {time} UTC"),
+    (
+        "A notice from yw also shows on its claim.",
+        "Сповіщення yw видно й біля його взятої задачі.",
+    ),
+    ("Older news is not shown.", "Старіших новин не показано."),
+    ("Nothing here.", "Тут нічого немає."),
+    (
+        "What others did to the items you follow. Open one to see it on the board.",
+        "Що інші зробили із задачами, за якими ви стежите. Відкрийте новину, щоб побачити задачу на дошці.",
+    ),
+    (
+        "Pick a conversation. Messages from people come first; what yw reports is folded onto each claim.",
+        "Виберіть розмову. Спочатку йдуть повідомлення від людей, а сповіщення yw зібрано біля кожної взятої задачі.",
+    ),
+    (
+        "That conversation is not one you can read.",
+        "Цю розмову ви читати не можете.",
+    ),
+    ("no ticket", "без тікета"),
+    ("From", "Від кого"),
+    ("To", "Кому"),
+    ("Last message", "Останнє повідомлення"),
+    ("Acknowledge", "Підтвердити"),
+    // The conversation
+    ("Messages", "Повідомлення"),
+    ("Messages, oldest first", "Повідомлення, від найстаріших"),
+    ("from yw", "від yw"),
+    ("Acknowledgement requested", "Просять підтвердити"),
+    ("Acknowledgements", "Підтвердження"),
+    ("(you)", "(ви)"),
+    ("{member} acked {time}", "{member}: підтверджено {time}"),
+    ("{member} waiting", "{member}: ще не підтверджено"),
+    ("Reply", "Відповідь"),
+    ("Message", "Повідомлення"),
+    (
+        "Write a message before sending.",
+        "Спочатку напишіть повідомлення.",
+    ),
+    (
+        "This message is longer than 16 KiB; shorten it or split it in two.",
+        "Повідомлення довше за 16 КБ. Скоротіть його або поділіть на два.",
+    ),
+    (
+        "This message holds a character that can't be sent; remove it and try again.",
+        "У повідомленні є символ, який не можна надіслати. Приберіть його й спробуйте ще раз.",
+    ),
+    ("Send", "Надіслати"),
+    ("Ask everyone to acknowledge", "Просити всіх підтвердити"),
+];

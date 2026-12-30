@@ -36,6 +36,7 @@ pub use aggregate::{
 pub use error::ItemError;
 pub use file::{
     AttachedFile, FileKind, FileName, FilePlace, FileRefused, FileRoom, FileSize, NoteFiles,
+    ReadSize, SizeUnit,
 };
 pub use hold::{
     DeploymentContents, Fact, Hold, HoldKind, ItemMilestone, LiftReason, Lifts, NeedsPerson,

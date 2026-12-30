@@ -591,7 +591,7 @@ async fn a_worktree_holds_purpose_links_its_references_and_escapes_the_rest() {
     );
     assert!(
         held.contains(
-            r#"<b>alice</b></a>'s agent on <span class="mono">laptop</span> · 5 min</span>"#
+            r#"<b>alice</b></a>&#39;s agent on <span class="mono">laptop</span> · 5 min</span>"#
         ),
         "{held}"
     );

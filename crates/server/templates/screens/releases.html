@@ -1,4 +1,4 @@
 {% extends "shell.html" %}
-{% block title %}What is new{% endblock %}
-{% block list %}<div class="bar-top"><h1 tabindex="-1">What is new</h1></div>
-<article class="doc"><p class="hint">This server runs yw {{ shell.release }}.</p>{{ releases|safe }}</article>{% endblock %}
+{% block title %}{{ tr!("What is new") }}{% endblock %}
+{% block list %}<div class="bar-top"><h1 tabindex="-1">{{ tr!("What is new") }}</h1></div>
+<article class="doc"><p class="hint">{{ tr!("This server runs yw {release}.", release = self.shell.release) }}</p>{{ releases|safe }}</article>{% endblock %}

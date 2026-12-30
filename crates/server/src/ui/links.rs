@@ -34,9 +34,6 @@ use yw_domain::text_refs::{RefContext, TextRef, scan};
 use crate::percent::query_value;
 use crate::ui::queue::listing::listed;
 
-/// How the arrow beside a ticket names the page it leads to.
-const TRACKER: &str = "the tracker";
-
 /// The characters after which a handle's second initial is taken.
 const NAME_SEPARATORS: &[char] = &['-', '_', '.'];
 
@@ -277,7 +274,7 @@ impl TicketView {
             title,
             main,
             out,
-            out_name: TRACKER,
+            out_name: tr!("the tracker"),
         }
     }
 
@@ -576,6 +573,14 @@ pub struct LinkedPiece {
 }
 
 impl LinkedText {
+    /// The text as it was written.
+    pub fn plain(&self) -> String {
+        self.pieces
+            .iter()
+            .map(|piece| piece.text.as_str())
+            .collect()
+    }
+
     /// The text with its references linked; `home` is the repository a bare `#N` or a commit hash
     /// belongs to, when the text is about one.
     ///
@@ -607,6 +612,11 @@ impl LinkedText {
         }
         Self { pieces }
     }
+}
+
+/// What a link out of the pages is called: the thing it shows, and whose page that is.
+pub(crate) fn titled_on(title: &str, name: &str) -> String {
+    tr!("{title} on {name}", title = title, name = name)
 }
 
 #[cfg(test)]
