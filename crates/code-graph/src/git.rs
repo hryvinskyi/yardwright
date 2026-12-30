@@ -2,6 +2,7 @@
 //! written.
 
 mod disk;
+mod history;
 mod listing;
 mod objects;
 mod remotes;
@@ -13,6 +14,7 @@ use yw_code_model::names::RelativePath;
 use yw_code_model::snapshot::Revision;
 
 pub(crate) use disk::{Disk, OnDisk};
+pub use history::{Distance, History, Order};
 pub(crate) use listing::{Stands, files, is_listed};
 pub(crate) use objects::Objects;
 

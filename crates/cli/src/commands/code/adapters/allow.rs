@@ -18,7 +18,7 @@ use super::host::{self, Hello};
 use super::listing::Listed;
 use super::settings::{self, Entry, Kind};
 use crate::cli::AllowAdapter;
-use crate::commands::secret_input::TokenInput;
+use crate::commands::secret_input::{TokenInput, is_yes};
 use crate::commands::work::quoted;
 use crate::failure::Failure;
 
@@ -178,7 +178,7 @@ fn ask(
     }
     let line = input.visible_line("Allow it? Write yes: ");
     let line = line.map_err(|error| unfit(&error.to_string()))?;
-    if ["y", "yes"].contains(&line.trim().to_ascii_lowercase().as_str()) {
+    if is_yes(&line) {
         return Ok(());
     }
     Err(Failure::refused(

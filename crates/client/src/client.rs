@@ -15,6 +15,7 @@
 //! their own.
 
 mod claims;
+mod code;
 mod escalations;
 mod event_stream;
 mod events;
@@ -58,6 +59,7 @@ use crate::server_url::ServerUrl;
 use crate::token::Token;
 use time::OffsetDateTime;
 
+pub use code::PackedPack;
 pub use event_stream::Followed;
 use repeat::{Again, Repeat, again, lost};
 

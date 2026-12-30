@@ -1,23 +1,28 @@
 //! What a change reaches.
 
 use yw_code_model::answer::{Answer, Change, Consumer, DependencyChange, Impact, ViewSide};
+use yw_code_model::names::RepositoryId;
 use yw_secret::model::shown;
 
-use super::answers::{Nodes, head, said, surroundings, tail, verify};
-use super::{Parts, at, definition};
+use super::answers::{Beside, Nodes, head, said, surroundings, tail, verify};
+use super::{Parts, at, definition, named};
 
-pub(in crate::commands::code) fn impact(answer: &Answer<Impact>, can_verify: bool) -> String {
+pub(in crate::commands::code) fn impact(answer: &Answer<Impact>, beside: &Beside<'_>) -> String {
     let result = &answer.result;
-    let nodes = Nodes::of(&result.nodes);
+    let home = &answer.actual.repository;
+    let nodes = Nodes::of(&result.nodes, home);
     let mut told = Parts::new(format!(
         "Before  {}\nAfter   {}",
         result.before.revision,
-        head(answer)
+        head(answer, beside.restored)
     ));
     if result.changes.is_empty() {
         told.say("Nothing changed that the graph knows of.");
     }
-    told.add("Changed", result.changes.iter().map(change));
+    told.add(
+        "Changed",
+        result.changes.iter().map(|one| change(one, home)),
+    );
     let (broken, others): (Vec<_>, Vec<_>) = result.consumers.iter().partition(|one| one.broken);
     let line = |one: &Consumer| {
         let side = match one.side {
@@ -37,21 +42,21 @@ pub(in crate::commands::code) fn impact(answer: &Answer<Impact>, can_verify: boo
         &result.fragments,
     );
     said(&mut told, answer);
-    tail(&mut told, answer);
-    verify(&mut told, can_verify);
+    tail(&mut told, answer, beside);
+    verify(&mut told, beside);
     told.end()
 }
 
-fn change(change: &Change) -> String {
+fn change(change: &Change, home: &RepositoryId) -> String {
     let mut told = change.kind.words().to_owned();
     match (&change.before, &change.after) {
         (Some(before), Some(after)) if !change.grounds.is_empty() => {
             let grounds: Vec<_> = change.grounds.iter().map(|one| one.words()).collect();
-            let (before, after) = (definition(before), definition(after));
+            let (before, after) = (definition(before, home), definition(after, home));
             told = format!("{told}  {before} → {after}  {}", grounds.join(", "));
         }
         (_, Some(address)) | (Some(address), None) => {
-            told = format!("{told}  {}", definition(address));
+            told = format!("{told}  {}", definition(address, home));
         }
         (None, None) => {}
     }
@@ -66,7 +71,7 @@ fn change(change: &Change) -> String {
     }
     for partner in &change.partners {
         let place = at(&partner.path, partner.site);
-        let name = shown(&partner.qualified);
+        let name = named(partner, home);
         told = format!("{told}\n      may be the same as {name}  {place}");
     }
     told

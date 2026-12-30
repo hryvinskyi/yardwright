@@ -32,6 +32,8 @@ mod rebuilt;
 #[cfg(test)]
 mod reports;
 #[cfg(test)]
+mod restored;
+#[cfg(test)]
 mod selection;
 #[cfg(test)]
 mod support;

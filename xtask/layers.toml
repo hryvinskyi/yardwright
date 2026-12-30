@@ -30,7 +30,7 @@ yw-tracker-github = ["yw-app", "yw-domain"]
 
 # What a machine reaches the outside through.
 yw-agent-host = ["yw-domain"]
-yw-client = ["yw-domain", "yw-settings-text"]
+yw-client = ["yw-code-model", "yw-domain", "yw-settings-text"]
 yw-host-claude-code = ["yw-agent-host", "yw-run"]
 yw-host-codex = ["yw-agent-host", "yw-run"]
 yw-run-local = ["yw-domain", "yw-run", "yw-settings-text"]

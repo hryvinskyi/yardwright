@@ -169,7 +169,8 @@ impl Graph {
         let base = self.base_of(new, files)?;
         let known = (over(&before, None), over(&after, base.as_ref()));
         // What builds say of local files they said of the commit under them.
-        let spoken_of = base.as_ref().map_or(&after, Base::reader);
+        let commit = base.as_ref().filter(|base| !base.is_restored());
+        let spoken_of = commit.map_or(&after, Base::reader);
         for path in spoken_of
             .bound_otherwise(&before)
             .map_err(EngineError::from)?

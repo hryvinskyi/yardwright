@@ -15,6 +15,8 @@ mod checkouts;
 #[cfg(test)]
 mod code;
 #[cfg(test)]
+mod code_team;
+#[cfg(test)]
 mod config_files;
 #[cfg(test)]
 mod edits;

@@ -1,4 +1,4 @@
-# Find callers and review a change locally
+# Find callers and review a change
 
 From a Git checkout, ask about a symbol or compare the current files with a commit.
 
@@ -13,6 +13,9 @@ The first query builds a private SQLite index. Later queries refresh it automati
 language server or project build is needed. yw asks a program of your own only when you [allowed
 it](#ask-programs-of-your-own) on this machine. The indexer reads Git objects directly for a commit and leaves the
 current branch alone.
+
+A team can also [share the graph of a commit](#share-the-graph-with-your-team) through its yw server. Then a machine
+reads only the files that differ from it, and published code can be asked about without a checkout.
 
 ## Pick the code to inspect
 
@@ -184,6 +187,9 @@ yw --json impact --base main
 - `result.links[]` joins `from` and `to`, which are keys of `result.nodes[]`. The place in `at` and `path` belongs to
   `from`. `distance` counts steps from the start. `confidence` is `proven`, `observed` or `possible`, and `evidence`
   holds the steps.
+- `base` is the published commit that the files lie on, when one was [restored](#start-from-a-published-commit), and
+  `restored` says how they differ: `head` is `same`, `after`, `before`, `apart` or `unknown`, `commits` counts what each
+  side has alone, and `differing` counts the files.
 - `result.implementations[]` has `chosen_by`, and `result.fragments[]` the code. A fragment has `local` when the
   working tree differs: its `state` is `changed`, `definition_missing`, `file_missing` or `not_compared`.
 - In an impact answer, `result.changes[]` holds what changed, and `result.consumers[]` the uses. `side` says whether a
@@ -195,6 +201,143 @@ yw --json impact --base main
 
 In the text form, control characters and characters that change the direction of text are written out, such as
 `⟨U+202E⟩`. In JSON they are escaped, and a program reads the text as it is in the file.
+
+## Share the graph with your team
+
+This needs a yw server that keeps graphs, and a checkout with a `.yw.toml` in which you are signed in. The settings of
+the project say who reads the graph of a repository (`readers`, see [the API](api.md#settings)). Only commits are
+published, never working files. What builds and [programs that you allowed](#ask-programs-of-your-own) said of the
+commit is published with it. What a program said of your working files is not.
+
+### Publish a commit
+
+```sh
+yw code publish
+yw code publish --rev v1.2.0
+yw code publish --target feature/refunds
+yw code publish --require rust=semantic
+```
+
+Without options, the commit at `HEAD` is published as the default branch. An admin and the importer publish every
+branch. A member publishes the branches of their live claims.
+
+- `--target <branch>` publishes the commit as this branch. For a branch other than the default one, the commit at which
+  it left the default one is published first when the server does not have it, because `impact` compares the two.
+- Without `--target`, the commit has to be on the default branch, as far as your clone knows. Any other commit is
+  refused with exit status 2, so that nobody publishes a change as the default branch before it was merged. When you
+  mean the default branch all the same, name it: `--target main`.
+- `--require <language>=<level>` publishes only when every file of the language is covered so well.
+- `--texts` sends the texts of the files too. The settings of the repository have to allow it. Without them the graph
+  has names, paths, places and digests.
+
+Only facts are sent that the server does not have. When a publication breaks off, run the same command again within 24
+hours: it goes on with the same publication. Publishing the same snapshot twice gives the same generation.
+While the server has no room, `publish` and `restore` wait and ask again.
+
+**An older commit does not replace a newer one.** yw compares the commit with the published one in the history of your
+clone:
+
+| The commit | What happens |
+|---|---|
+| Is the published one or comes after it | It is published |
+| Comes before the published one | Nothing is published, both commits are named, and the exit status is 0 |
+| Went apart from the published one | It is refused with exit status 1. For a branch other than the default one, it is published when the branch stands at it now, as after a rebase |
+| Cannot be compared, because the clone does not have the published commit or its history is cut off | It is refused with exit status 1. Fetch the history first. For a branch other than the default one, it is published when `origin` says that the branch stands at it at this moment |
+
+A branch stands at what your clone last fetched of it from `origin`, or at a commit of yours that follows that. Push a
+rebased branch before you publish it. When `origin` has to be asked, it has 10 seconds to answer, and Git does not ask
+you for a password. Without an answer the commit stays refused.
+
+`--replace` publishes the commit all the same. It asks you first, at a terminal. A job has nobody to ask, so it names
+the commit that it replaces: `--replace <published commit>`. When somebody publishes while your commit is being sent,
+the two are compared once more.
+
+### See what is published, and go back
+
+```sh
+yw code catalog
+yw code publications
+yw code publications --give-up <id>
+yw code back main 3
+```
+
+- `catalog` lists the repositories that are open to you, their branches with the generations that are kept, and who
+  moved a branch to which commit. It needs no checkout.
+- `publications` lists those that have not ended. You can have two of one repository. `--give-up` ends one of yours.
+- `back` makes a branch stand at an earlier generation.
+
+`publications` and `back` take `--repo` outside of a checkout.
+
+### Start from a published commit
+
+```sh
+yw code restore
+```
+
+This takes the last published commit of the default branch that `HEAD` contains, and puts your files over it. Only files
+that differ are read here. The words of builds that came with the commit count as they would for [a build of your
+own](#bindings-and-local-changes). `--target <branch>` looks among the commits of another branch, and `--rev <commit>`
+begins at another commit than `HEAD`.
+
+After that, every answer from your files names the published commit, how `HEAD` stands to it, and how many files differ.
+The restored commit stays until you restore another one. When no published commit is one that your checkout lies on, the
+command says which one there is, and reads your files as always.
+
+A snapshot is not trusted because the server sent it. Every part is checked against its digest, and every file against
+the commit in your clone. When something does not fit, all of it is refused, and what was there before stays. What was
+restored is kept apart from what your machine read. `yw code sync --force` reads every file here all the same, and a
+commit that you publish is always read on your machine.
+
+In a [worktree of a pool](#in-a-worktree-of-a-pool) that nobody holds, nothing is kept, so nothing is restored. Take the
+worktree first. Publishing works there.
+
+### Ask without a checkout
+
+```sh
+yw explore --repo api 'Transport::send'
+yw explore --repo acme/api 'Transport::send' --branch feature/refunds
+yw impact --repo api --branch feature/refunds
+yw explore --repo api 'Transport::send' --across all
+```
+
+`--repo` takes the id of the repository in the settings, or the end of its address. The default branch answers, unless
+`--branch` or `--rev` names another state; `--rev` takes the full name of a published commit. `impact` compares a
+published branch with the commit it left, or with `--base <commit>`, and names the live claims that work on the same
+places. When the commit it left is not published, the answer says which command publishes it.
+
+`--across` goes on into other repositories: `all` that you read, or some at a published commit each, as in
+`--across web@<commit>,docs@<commit>`. The answer names the commit that was read of each, and says of every definition
+outside of the repository you asked in which one it stands.
+
+The server decides how long it works on a question, so `--time`, `--verify` and `--staged` are not for `--repo`. When an
+answer cannot be gone on with, because the snapshots changed meanwhile, it begins anew and says so.
+
+### Publish from continuous integration
+
+Let a job publish the default branch after each merge, and each branch after a push. It needs the whole history, since a
+shallow clone does not know which of two commits is newer. Give it the token of an importer as the secret `YW_TOKEN`:
+
+```sh
+git fetch --unshallow origin || git fetch origin
+git fetch origin main:refs/remotes/origin/main
+
+# On the default branch
+yw code publish --rev "$COMMIT"
+
+# On any other branch
+yw code publish --rev "$COMMIT" --target "$BRANCH"
+```
+
+- `$COMMIT` and `$BRANCH` stand for what your service calls the commit and the branch of the job.
+- Import what a build says of the commit before you publish it, with [`yw code
+  import-scip`](#add-semantic-bindings-for-a-commit), and ask for it with `--require`.
+- A job of an older commit that ends late publishes nothing and succeeds.
+- A job that builds a proposed change, such as one of a pull request, names the branch with `--target`. Without it the
+  commit is refused, because it is not on the default branch.
+- After a force push, the job's clone does not have the commit that was published before. The job then asks `origin`
+  where the branch stands, so Git needs access to it there. The job of the last commit publishes. A repeated job of an
+  earlier commit fails and names the published one.
+- After a force push of the default branch, or when `origin` cannot be asked, pass `--replace <published commit>`.
 
 ## Check code cited by a note
 
@@ -247,18 +390,22 @@ yw code prune --rev HEAD
   the chosen set of files, so adding a second definition can make an old call ambiguous without reparsing its file.
   With `--require <language>=<level>`, such as `--require rust=semantic`, it names each file of the language that is
   covered below the level, and the exit status is 1. The levels are `syntax`, `declared` and `semantic`. Repeat the
-  option for more languages.
+  option for more languages. When a [published commit](#start-from-a-published-commit) would have saved work, it says so
+  in one line. `--force` reads every file here, whatever is kept or was restored.
 - `status` names the requested commit and the indexed one and says whether the graph is current. It shows the coverage
   of each language, the builds and the reports of coverage that were imported, the files that a build no longer covers,
   and why files were last read anew. It counts the places that a file does not tell by itself, by reason. Where a name
   leads in other files is settled only when a question asks for it, so `status` does not count those. When a program
   outside is allowed, "No allowed program is asked for" names the operations that none of them does, for each language.
+  In a checkout with a yw server it also shows what is published: the commit of the default branch, its age, its
+  coverage, how many commits `HEAD` is ahead of it or behind it, and the publications that have not ended. The server is
+  waited for 2 seconds at most. Without its answer this part is left out.
 - `index` forces a fresh parse. An imported binding stays while the files at both of its ends give the same facts as
   before. A failed parse pass or interrupted transaction leaves the previous complete view available.
 - `prune` refreshes the selected view and compacts SQLite, discarding other cached views and their imported
-  semantics. Without `--rev` or `--staged` it keeps the working files. The repository and build artifacts stay intact.
-  It also deletes the files `graph.sqlite3` and `graph-v3.sqlite3` that lie directly in `code/<worktree-key>`, and what
-  is kept there for holds that are over.
+  semantics. Without `--rev` or `--staged` it keeps the working files and the restored commit under them. The
+  repository and build artifacts stay intact. It also deletes the files `graph.sqlite3` and `graph-v3.sqlite3` that lie
+  directly in `code/<worktree-key>`, and what is kept there for holds that are over.
 
 The cache lives under the client's state directory, in `code/<worktree-key>/own`. In a
 [worktree of a pool](#in-a-worktree-of-a-pool) each hold has a directory of its own instead. Set `YW_STATE_DIR` to

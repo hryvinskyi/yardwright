@@ -1,6 +1,7 @@
 //! The graph of one checkout.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::iter;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -191,8 +192,12 @@ impl Graph {
                 let base = self.base_of(&view, &files)?;
                 let is_allowed = self.programs.allows_all(&reader)?
                     && match &base {
-                        Some(base) => self.programs.allows_all(base.reader())?,
-                        None => true,
+                        // What was restored has the word of the publisher's programs, which this machine
+                        // need not allow.
+                        Some(base) if !base.is_restored() => {
+                            self.programs.allows_all(base.reader())?
+                        }
+                        Some(_) | None => true,
                     };
                 let current = is_allowed && is_current(&status, &reader, &files, &view, &adapters)?;
                 let levels = levels(&reader, base.as_ref())?;
@@ -235,17 +240,20 @@ impl Graph {
             .collect()
     }
 
-    /// Brings a view up to date and deletes every other one, with what builds said of them, and what
-    /// earlier versions of this program kept.
+    /// Brings a view up to date and deletes every other one but the restored snapshot that it lies on,
+    /// with what builds said of them, and what earlier versions of this program kept.
     ///
     /// # Errors
     /// Those of [`Graph::synchronise`].
     pub fn prune(&self, view: &View) -> Result<Synchronised> {
         let view = self.fix(view)?;
         let (files, did) = self.brought(&view)?;
+        // What lends its facts to the view belongs to it.
+        let lender = self.lender_of(&view)?;
+        let kept: Vec<_> = iter::once(self.key(&view)).chain(lender).collect();
         self.cache
             .store()?
-            .prune(&[self.key(&view)])
+            .prune(&kept)
             .map_err(|error| self.cache.failed(error))?;
         self.cache.delete_earlier()?;
         self.told(&view, &files, did, &Requirements::default())
@@ -301,6 +309,7 @@ impl Graph {
     fn take_in(&self, view: &Fixed, files: &Files<'_>) -> Result<SyncReport> {
         self.take_in_under(view, files)?;
         let _turn = self.programs.look_at(files);
+        let lender = self.lender_of(view)?;
         let store = self.cache.store()?;
         let read = files.hear_documents(|key| {
             let said = store.said_by_document(&self.shelf, key);
@@ -310,7 +319,7 @@ impl Graph {
         let adapters = Adapters::of(&self.languages);
         let did = store.synchronise_own(
             &self.key(view),
-            None,
+            lender.as_ref(),
             files,
             &adapters,
             &self.programs.allowed(),

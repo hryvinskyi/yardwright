@@ -23,8 +23,8 @@ pub struct Catalogue {
     pub repositories: Vec<RepositoryEntry>,
 }
 
-/// What is published of a repository. Whoever publishes and does not read it is told only where the
-/// targets stand that they may publish.
+/// What is published of a repository. Whoever publishes and does not read it is told of the targets
+/// that they may publish, and of these only where they stand.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RepositoryEntry {
     /// The repository.
@@ -33,9 +33,8 @@ pub struct RepositoryEntry {
     pub readable: bool,
     /// Whether texts of its source are kept.
     pub texts: bool,
-    /// Its default branch.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub branch: Option<DefaultBranch>,
+    /// Its default branch. A publisher needs it for the commit at which another branch left it.
+    pub branch: DefaultBranch,
     /// What is published, target by target.
     pub targets: Vec<TargetEntry>,
     /// The publications that have not ended.
@@ -120,7 +119,7 @@ fn catalogue(
                 repository: repo.clone(),
                 readable: true,
                 texts: view.has_texts(repo),
-                branch: Some(view.default_branch(repo)?),
+                branch: view.default_branch(repo)?,
                 targets: targets.map(|state| whole(state, view)).collect(),
                 publications: open.map(|one| PublicationView::of(one, view)).collect(),
             });
@@ -131,7 +130,7 @@ fn catalogue(
                 repository: repo.clone(),
                 readable: false,
                 texts: view.has_texts(repo),
-                branch: None,
+                branch: view.default_branch(repo)?,
                 targets: own.map(pointer_only).collect(),
                 publications: Vec::new(),
             });

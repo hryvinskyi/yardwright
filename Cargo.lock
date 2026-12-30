@@ -5346,6 +5346,7 @@ dependencies = [
  "url",
  "windows-native-keyring-store",
  "windows-permissions",
+ "yw-code-model",
  "yw-domain",
  "yw-fake-endpoints",
  "yw-settings-text",

@@ -2,48 +2,56 @@
 
 use std::collections::BTreeMap;
 
+use yw_code_graph::Over;
 use yw_code_model::answer::{
     Answer, Exploration, Found, Fragment, Implementation, Link, LocalDifference, Node, NodeKey,
     PathBetween, RelatedTest, TypeAnswer,
 };
 use yw_code_model::evidence::{Confidence, Evidence, Step};
 use yw_code_model::gaps::StopReason;
+use yw_code_model::names::RepositoryId;
 use yw_code_model::place::Span;
 use yw_code_model::terms::Origin;
 use yw_secret::model::{shown, shown_lines};
 
-use super::{Parts, at, count, definition, gap, view};
+use super::team::over;
+use super::{Parts, at, count, definition, gap, named, view};
 use crate::commands::work::quoted;
 
 /// The most gaps that are told one by one.
 const MOST_GAPS: usize = 20;
 
 /// The definitions of an answer by the names that its other parts have for them.
-pub(super) struct Nodes<'a>(BTreeMap<&'a NodeKey, &'a Node>);
+pub(super) struct Nodes<'a> {
+    by_key: BTreeMap<&'a NodeKey, &'a Node>,
+    /// The repository that was asked.
+    home: &'a RepositoryId,
+}
 
 impl<'a> Nodes<'a> {
-    pub(super) fn of(nodes: &'a [Node]) -> Self {
-        Self(nodes.iter().map(|node| (&node.key, node)).collect())
+    pub(super) fn of(nodes: &'a [Node], home: &'a RepositoryId) -> Self {
+        let by_key = nodes.iter().map(|node| (&node.key, node)).collect();
+        Self { by_key, home }
     }
 
     /// The name of a definition; its key when the answer does not describe it.
     fn name(&self, key: &NodeKey) -> String {
-        match self.0.get(key) {
-            Some(node) => shown(&node.address.qualified),
+        match self.by_key.get(key) {
+            Some(node) => named(&node.address, self.home),
             None => shown(key.as_str()),
         }
     }
 
     /// The name and the place.
     fn definition(&self, key: &NodeKey) -> String {
-        match self.0.get(key) {
-            Some(node) => definition(&node.address),
+        match self.by_key.get(key) {
+            Some(node) => definition(&node.address, self.home),
             None => shown(key.as_str()),
         }
     }
 
     fn is_test(&self, key: &NodeKey) -> bool {
-        self.0.get(key).is_some_and(|node| node.test)
+        self.by_key.get(key).is_some_and(|node| node.test)
     }
 
     /// One use, with the place that says so.
@@ -74,13 +82,25 @@ impl<'a> Nodes<'a> {
     }
 }
 
+/// What an answer is told with that does not stand in it.
+#[derive(Default)]
+pub(in crate::commands::code) struct Beside<'a> {
+    /// Whether an allowed program may settle uses that are only possible.
+    pub can_verify: bool,
+    /// The published commit under the files that answered.
+    pub restored: Option<&'a Over>,
+    /// The options with which published code was asked, as they are typed.
+    pub options: Option<&'a str>,
+}
+
 pub(in crate::commands::code) fn exploration(
     answer: &Answer<Exploration>,
-    can_verify: bool,
+    beside: &Beside<'_>,
 ) -> String {
     let result = &answer.result;
-    let nodes = Nodes::of(&result.nodes);
-    let mut told = Parts::new(head(answer));
+    let home = &answer.actual.repository;
+    let nodes = Nodes::of(&result.nodes, home);
+    let mut told = Parts::new(head(answer, beside.restored));
     let first = result.roots.first();
     match answer.found() {
         Found::Yes => {}
@@ -91,7 +111,10 @@ pub(in crate::commands::code) fn exploration(
                 let place = address.site.place;
                 let place = format!("{}:{}:{}", address.path, place.line, place.column);
                 let place = shown(&quoted(&place));
-                sentence = format!("{sentence} Ask for one by its place: yw explore {place}");
+                let options = beside.options.map(|options| format!("{} ", shown(options)));
+                let options = options.unwrap_or_default();
+                sentence =
+                    format!("{sentence} Ask for one by its place: yw explore {options}{place}");
             }
             told.say(&sentence);
         }
@@ -100,7 +123,7 @@ pub(in crate::commands::code) fn exploration(
         }
     }
     let roots = result.roots.iter();
-    told.add("Found", roots.map(|root| definition(&root.address)));
+    told.add("Found", roots.map(|root| definition(&root.address, home)));
     let is_sure = |link: &&Link| match link.confidence() {
         Confidence::Proven | Confidence::Observed => true,
         Confidence::Possible => false,
@@ -121,16 +144,16 @@ pub(in crate::commands::code) fn exploration(
         &result.fragments,
     );
     said(&mut told, answer);
-    tail(&mut told, answer);
-    verify(&mut told, can_verify);
+    tail(&mut told, answer, beside);
+    verify(&mut told, beside);
     told.end()
 }
 
-pub(in crate::commands::code) fn types(answer: &Answer<TypeAnswer>) -> String {
+pub(in crate::commands::code) fn types(answer: &Answer<TypeAnswer>, beside: &Beside<'_>) -> String {
     let result = &answer.result;
     let mut told = Parts::new(format!(
         "{}\n{}",
-        head(answer),
+        head(answer, beside.restored),
         at(&result.at.path, result.at.site)
     ));
     match answer.found() {
@@ -151,16 +174,28 @@ pub(in crate::commands::code) fn types(answer: &Answer<TypeAnswer>) -> String {
     });
     told.add("Types", variants);
     told.add("What says so", result.steps.iter().map(step));
-    tail(&mut told, answer);
+    tail(&mut told, answer, beside);
     told.end()
 }
 
-/// The state that answered.
-pub(super) fn head<T>(answer: &Answer<T>) -> String {
+/// The state that answered, the published one that it lies on, and those of the other repositories that were
+/// read.
+pub(super) fn head<T>(answer: &Answer<T>, restored: Option<&Over>) -> String {
     let version = &answer.actual;
     let snapshot = version.snapshot.to_string();
     let files = view(version.layer, &version.revision);
-    format!("{files} · snapshot {snapshot:.12}")
+    let mut told = format!("{files} · snapshot {snapshot:.12}");
+    if let Some(restored) = restored {
+        told = format!("{told}\n{}", over(restored));
+    }
+    for other in &answer.also {
+        let files = view(other.layer, &other.revision);
+        told = format!(
+            "{told}\nwith {} · {files}",
+            shown(other.repository.as_str())
+        );
+    }
+    told
 }
 
 /// What may run in the place of a definition, the tests, and the code.
@@ -189,7 +224,10 @@ pub(super) fn surroundings(
     let for_tests = for_tests.into_iter().map(line);
     told.add("What may run in its place, for tests only", for_tests);
     told.add("Tests", tests.iter().map(|one| test(one, nodes)));
-    told.add("Code", fragments.iter().map(fragment));
+    told.add(
+        "Code",
+        fragments.iter().map(|one| fragment(one, nodes.home)),
+    );
 }
 
 /// What programs outside said that is no part of the graph.
@@ -198,7 +236,7 @@ pub(super) fn said<T>(told: &mut Parts, answer: &Answer<T>) {
         let mut head = format!("{} {}", one.program, shown(&one.version));
         head = format!("{head}  {}", one.operation.words());
         if let Some(about) = &one.about {
-            head = format!("{head} of {}", definition(about));
+            head = format!("{head} of {}", definition(about, &answer.actual.repository));
         }
         let places = one.places.iter();
         let places = places.map(|place| format!("  {}", at(&place.path, place.site)));
@@ -209,14 +247,14 @@ pub(super) fn said<T>(told: &mut Parts, answer: &Answer<T>) {
 }
 
 /// The way to more, where a program may settle what is only possible.
-pub(super) fn verify(told: &mut Parts, can_verify: bool) {
-    if can_verify {
+pub(super) fn verify(told: &mut Parts, beside: &Beside<'_>) {
+    if beside.can_verify {
         told.say("--verify asks the allowed programs about the uses that are only possible.");
     }
 }
 
 /// What is not known, and how to see more.
-pub(super) fn tail<T>(told: &mut Parts, answer: &Answer<T>) {
+pub(super) fn tail<T>(told: &mut Parts, answer: &Answer<T>, beside: &Beside<'_>) {
     let gaps = answer.gaps();
     let others = gaps.len().saturating_sub(MOST_GAPS);
     let others = (others > 0).then(|| format!("and {others} more, which --json tells"));
@@ -225,6 +263,10 @@ pub(super) fn tail<T>(told: &mut Parts, answer: &Answer<T>) {
     if let Some(reason) = answer.stopped() {
         let way = match reason {
             StopReason::Depth => "--depth takes it further.",
+            // The server decides how long it works on a question.
+            StopReason::Time if beside.options.is_some() => {
+                "A smaller --depth may bring all of it."
+            }
             StopReason::Time => "--time gives it more seconds.",
             StopReason::Nodes | StopReason::Size | StopReason::Other => {
                 "There is more than one part holds."
@@ -339,9 +381,9 @@ fn test(test: &RelatedTest, nodes: &Nodes<'_>) -> String {
 }
 
 /// The text of a definition, and what the working tree has instead.
-fn fragment(fragment: &Fragment) -> String {
+fn fragment(fragment: &Fragment, home: &RepositoryId) -> String {
     let address = &fragment.address;
-    let told = definition(address);
+    let told = definition(address, home);
     let Some(text) = &fragment.text else {
         return format!("{told}\n    the file is no longer the one that was read");
     };

@@ -1,4 +1,5 @@
-//! The commit that local files lie on, for what builds and reports said of it.
+//! What local files lie on, for what builds and reports said of it: the commit under them, or the
+//! snapshot that was restored.
 
 use std::collections::BTreeSet;
 
@@ -17,6 +18,7 @@ use crate::view::Fixed;
 pub(crate) struct Base {
     reader: Reader,
     unheld: Unheld,
+    is_restored: bool,
 }
 
 /// The commit that the files of a view lie on; none for a commit itself.
@@ -28,26 +30,45 @@ pub(crate) fn commit_under(view: &Fixed, files: &Files<'_>) -> Option<Fixed> {
 }
 
 impl Graph {
-    /// The commit that the files of a view lie on; none for a commit itself, and none when neither a
-    /// build nor a report spoke of it.
+    /// What the files of a view lie on; none for a commit itself, and none when neither a build nor a
+    /// report spoke of it. What this machine was told of the commit under them comes before what a team
+    /// published of an earlier one.
     pub(crate) fn base_of(&self, view: &Fixed, files: &Files<'_>) -> Result<Option<Base>> {
-        let Some(base) = commit_under(view, files) else {
+        let Some(commit) = commit_under(view, files) else {
             return Ok(None);
         };
-        let Some(reader) = self.kept_reader(&base)? else {
+        if let Some(reader) = self.kept_reader(&commit)?
+            && reader.is_spoken_of().map_err(EngineError::from)?
+        {
+            return Ok(Some(Base {
+                reader,
+                unheld: unheld(&self.files(&commit)?, files)?,
+                is_restored: false,
+            }));
+        }
+        let Some((published, reader)) = self.ground_of(view)? else {
             return Ok(None);
         };
         if !reader.is_spoken_of().map_err(EngineError::from)? {
             return Ok(None);
         }
-        let unheld = unheld(&self.files(&base)?, files)?;
-        Ok(Some(Base { reader, unheld }))
+        let commit = Fixed::Revision(published.version.revision);
+        Ok(Some(Base {
+            reader,
+            unheld: unheld(&self.files(&commit)?, files)?,
+            is_restored: true,
+        }))
     }
 }
 
 impl Base {
     pub(crate) const fn reader(&self) -> &Reader {
         &self.reader
+    }
+
+    /// Whether a team published it, and this machine did not read it.
+    pub(crate) const fn is_restored(&self) -> bool {
+        self.is_restored
     }
 }
 

@@ -164,6 +164,10 @@ macro_rules! nobody_needs_them {
     };
 }
 
+/// How many facts are left that no view holds, the last ones made. A branch that is gone back to is
+/// then not parsed again, and a file that is saved all day does not fill the disk.
+pub(crate) const MOST_UNUSED: u32 = 1000;
+
 /// Deletes the facts that nothing needs but for the last `most` of them, and says how many went.
 pub(crate) fn sweep(db: &Connection, most: u32) -> rusqlite::Result<u64> {
     delete_unused(db, &unused(db, most)?)

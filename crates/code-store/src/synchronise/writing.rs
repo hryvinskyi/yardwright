@@ -19,10 +19,6 @@ use crate::touched::{Side, touched};
 use crate::view::{self, View};
 use crate::{evidence, kept, positions};
 
-/// How many facts are left that no view holds, the last ones made. A branch that is gone back to is
-/// then not parsed again, and a file that is saved all day does not fill the disk.
-const MOST_UNUSED_FACTS: u32 = 1000;
-
 /// The id of the facts of a file, and the conditions it stands under.
 type State = (i64, Vec<Condition>);
 
@@ -94,7 +90,7 @@ impl Plan<'_> {
             .collect();
         view::write_listing(db, view, task.listing, task.versions, &self.report)?;
         view::seal(db, view, &task.order.key.shelf.repository)?;
-        facts::sweep(db, MOST_UNUSED_FACTS)?;
+        facts::sweep(db, facts::MOST_UNUSED)?;
         Ok(self.report)
     }
 

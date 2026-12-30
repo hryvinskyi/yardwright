@@ -29,7 +29,7 @@ async fn a_reader_is_told_what_is_published_and_by_whom() {
     assert_eq!(told.len(), 1);
     let widgets = &told[0];
     assert_eq!(widgets.repository, repo("widgets"));
-    assert_eq!(widgets.branch.as_ref().unwrap().name.as_str(), "main");
+    assert_eq!(widgets.branch.name.as_str(), "main");
     let main = &widgets.targets[0];
     assert_eq!(main.generations[0].revision, commit('a'));
     let by = main.moves[0].by.as_ref().unwrap();
@@ -40,7 +40,8 @@ async fn a_reader_is_told_what_is_published_and_by_whom() {
 }
 
 #[tokio::test]
-async fn who_publishes_and_does_not_read_is_told_the_pointers_of_their_targets_only() {
+async fn who_publishes_and_does_not_read_is_told_the_default_branch_and_the_pointers_of_their_targets()
+ {
     let team = Team::with(CLOSED).await;
     let shelf = team.shelf("gadgets");
     let all = [branch("main"), branch("feature"), base_of("feature")];
@@ -61,7 +62,9 @@ async fn who_publishes_and_does_not_read_is_told_the_pointers_of_their_targets_o
         let gadgets = told.iter().find(|one| one.repository == repo("gadgets"));
         let gadgets = gadgets.unwrap();
         assert_eq!(targets(gadgets), known);
-        assert!(!gadgets.readable && gadgets.branch.is_none());
+        assert!(!gadgets.readable);
+        // Without it they could not tell at which commit their branch left it.
+        assert_eq!(gadgets.branch.name.as_str(), "main");
         assert!(gadgets.publications.is_empty());
         for target in &gadgets.targets {
             assert_eq!(target.pointer.revision, commit('a'));

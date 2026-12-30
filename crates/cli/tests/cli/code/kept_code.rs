@@ -145,6 +145,9 @@ fn the_code_of_a_worktree_that_nobody_holds_is_told_and_not_kept() {
     assert_eq!(status(&out), 0);
     assert_eq!(json(&out)["found"], "yes");
     assert!(text(&out.stderr).contains("Nothing is kept"));
+    let refused = pool.yw_in(&tree, &["code", "restore"]);
+    assert_eq!(status(&refused), 1);
+    assert!(text(&refused.stderr).contains("yw worktree take"));
     assert!(!pool.learned().exists());
 }
 

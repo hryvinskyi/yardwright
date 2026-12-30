@@ -4,6 +4,7 @@ use yw_code_model::publication::{
     ArchiveError, AskedKind, Checked, Moment, PublicationState, Retention, ShelfRetention,
     SnapshotArchive, SnapshotRef, Swept, Target,
 };
+use yw_code_store::{ViewKey, ViewName};
 
 use crate::support::{Archive, Endless, Machine, branch, main_branch, publisher, shelf};
 
@@ -250,7 +251,7 @@ fn everything_of_a_shelf_that_is_not_named_goes_and_nothing_of_another() {
 }
 
 #[test]
-fn views_are_pruned_without_what_is_published_or_on_its_way() {
+fn no_view_is_deleted_that_is_published_or_on_its_way() {
     let archive = Archive::new();
     let machine = Machine::at('a', &[("src/a.rs", "fn send")]);
     archive.publish(&main_branch(), &machine);
@@ -259,9 +260,15 @@ fn views_are_pruned_without_what_is_published_or_on_its_way() {
     let id = archive.begin("bob", &new);
     archive.send(&id, &other);
 
+    let published = archive.named(&main_branch());
+    let key = ViewKey {
+        shelf: published.shelf.clone(),
+        name: ViewName::Snapshot(published.snapshot),
+    };
+    archive.store.forget(&key).unwrap();
     let pruned = archive.store.prune(&[]).unwrap();
 
     assert_eq!((pruned.views, pruned.facts), (0, 0));
-    assert!(!is_gone(&archive, &archive.named(&main_branch())));
+    assert!(!is_gone(&archive, &published));
     assert_eq!(archive.store.check(&id, &Endless).unwrap(), Checked::Whole);
 }

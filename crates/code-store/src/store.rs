@@ -25,6 +25,14 @@ use crate::synchronise::{Order, synchronise};
 use crate::view::{self, View};
 use crate::{documents, facts, kept, layout, texts};
 
+/// That a view `v` is neither published nor on its way.
+macro_rules! nobody_published_it {
+    () => {
+        "NOT EXISTS (SELECT 1 FROM generations WHERE view = v.id)
+            AND NOT EXISTS (SELECT 1 FROM publications WHERE view = v.id)"
+    };
+}
+
 /// Kept graphs: views of code, each of which is read and written as one whole.
 ///
 /// It can be used from several threads, and its file from several processes. Each call takes a
@@ -312,6 +320,28 @@ impl Store {
         Reader::open(self.connect()?, key)
     }
 
+    /// Deletes a view and what was said of it, and does nothing when there is none. What was published
+    /// stays, and what is on its way.
+    ///
+    /// # Errors
+    /// [`StoreError`] when the store cannot be written; nothing is deleted then.
+    pub fn forget(&self, key: &ViewKey) -> Result<(), StoreError> {
+        let mut db = self.connect()?;
+        let writing = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if let Some(view) = View::find(&writing, key)? {
+            writing.execute(
+                concat!(
+                    "DELETE FROM views AS v WHERE v.id = ?1 AND ",
+                    nobody_published_it!()
+                ),
+                [view.id],
+            )?;
+            facts::sweep(&writing, facts::MOST_UNUSED)?;
+        }
+        writing.commit()?;
+        Ok(())
+    }
+
     /// Deletes all views but these, and the facts that none of these holds, and gives the space back.
     /// What was published stays, and what is on its way. The space waits for the next time when somebody reads or writes meanwhile.
     ///
@@ -334,10 +364,10 @@ fn delete_all_but(db: &mut Connection, keep: &[ViewKey]) -> Result<Pruned, Store
         kept.extend(View::find(&writing, key)?.map(|view| view.id));
     }
     let all = writing
-        .prepare(
-            "SELECT id FROM views v WHERE NOT EXISTS (SELECT 1 FROM generations WHERE view = v.id)
-                AND NOT EXISTS (SELECT 1 FROM publications WHERE view = v.id)",
-        )?
+        .prepare(concat!(
+            "SELECT v.id FROM views v WHERE ",
+            nobody_published_it!()
+        ))?
         .query_map([], |row| row.get(0))?
         .collect::<rusqlite::Result<BTreeSet<i64>>>()?;
     let mut pruned = Pruned::default();

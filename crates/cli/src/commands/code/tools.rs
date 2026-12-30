@@ -11,6 +11,7 @@ use std::time::Duration;
 use yw_code_graph::{Asking, Graph, Limits, View};
 use yw_code_model::reader::Budget;
 
+use super::based::based;
 use super::desk::{self, Desk};
 use super::{Patience, failure};
 use crate::hosts::FollowedSession;
@@ -93,7 +94,8 @@ impl Tools {
             let patience = Patience::new(MOST_TIME);
             let again = q.verify.then(|| Patience::new(MOST_TIME));
             let asking = asking(limits, &patience, again.as_ref());
-            graph.explore(&View::Working, &q.query, &asking)
+            let answer = graph.explore(&View::Working, &q.query, &asking)?;
+            based(graph, &View::Working, answer)
         })
         .await
     }
@@ -110,7 +112,8 @@ impl Tools {
             let patience = Patience::new(MOST_TIME);
             let again = q.verify.then(|| Patience::new(MOST_TIME));
             let asking = asking(limits, &patience, again.as_ref());
-            graph.impact("HEAD", &View::Working, &asking)
+            let answer = graph.impact("HEAD", &View::Working, &asking)?;
+            based(graph, &View::Working, answer)
         })
         .await
     }

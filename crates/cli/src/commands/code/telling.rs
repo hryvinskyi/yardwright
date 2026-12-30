@@ -6,17 +6,24 @@
 mod answers;
 mod changes;
 mod state;
+mod team;
 
 use yw_code_model::answer::Address;
 use yw_code_model::gaps::Gap;
-use yw_code_model::names::RelativePath;
+use yw_code_model::names::{RelativePath, RepositoryId};
 use yw_code_model::place::Site;
 use yw_code_model::snapshot::{Layer, Revision};
 use yw_secret::model::shown;
 
-pub(super) use answers::{exploration, types};
+pub(super) use answers::{Beside, exploration, types};
 pub(super) use changes::impact;
-pub(super) use state::{anchors, artifact, census, files, observed, status, synchronised};
+pub(super) use state::{
+    Brought, Known, anchors, artifact, brought, census, files, known, observed, synchronised,
+};
+pub(super) use team::{
+    branch_impact, catalogue, fault, faults, publications, publishing, restoring, standing,
+    team_exploration, went_back,
+};
 
 /// A text of parts, each below its heading and apart from the next by an empty line.
 struct Parts(String);
@@ -74,8 +81,18 @@ fn at(path: &RelativePath, site: Site) -> String {
     format!("{}:{}:{}", shown(path.as_str()), place.line, place.column)
 }
 
-fn definition(address: &Address) -> String {
+/// The name of a definition, with its repository when that is not the one that was asked.
+fn named(address: &Address, home: &RepositoryId) -> String {
     let name = shown(&address.qualified);
+    if address.repository == *home {
+        return name;
+    }
+    format!("{name} (in {})", shown(address.repository.as_str()))
+}
+
+/// The name and the place.
+fn definition(address: &Address, home: &RepositoryId) -> String {
+    let name = named(address, home);
     format!("{name}  {}", at(&address.path, address.site))
 }
 
@@ -83,6 +100,9 @@ fn gap(gap: &Gap) -> String {
     let mut told = gap.reason.words().to_owned();
     if let Some(detail) = &gap.detail {
         told = format!("{told} ({})", shown(detail));
+    }
+    if let Some(repository) = &gap.repository {
+        told = format!("{told}  in {}", shown(repository.as_str()));
     }
     match (&gap.path, gap.site) {
         (Some(path), Some(site)) => format!("{told}  {}", at(path, site)),

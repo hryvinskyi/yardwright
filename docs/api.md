@@ -3351,7 +3351,8 @@ after that many seconds.
 ```
 
 - `texts` of a repository says whether the settings let the server keep texts of its source.
-- `ground` says what names the default branch: the `settings`, the `forge`, or `assumed` when neither does.
+- `branch` is the default branch, and `ground` says what names it: the `settings`, the `forge`, or `assumed` when
+  neither does.
 - `generations` lists those that are kept, the newest first, and `moves` the moves of the pointer to them, the last
   first. `at` is when the pointer moved, in seconds since the beginning of 1970, so the age of what is read is the time
   since the first of them. `replaced` is the revision the target stood at before. `by` is left out when the member is
@@ -3359,8 +3360,8 @@ after that many seconds.
 - `coverage` counts the files of each language by how much is known of them: only names and places (`syntax`), imports
   and stated types too (`declared`), or what a build bound (`semantic`). `unread` files were not read.
 - `publications` lists those that have not ended, each as the next section answers it. It is left out when there is none.
-- Of a repository that the caller publishes to and does not read, `readable` is `false`, and only the pointers of the
-  targets they may publish are told.
+- Of a repository that the caller publishes to and does not read, `readable` is `false`, and only the default branch and
+  the pointers of the targets they may publish are told.
 
 #### Publish a snapshot
 

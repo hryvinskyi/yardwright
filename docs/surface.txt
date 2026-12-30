@@ -929,7 +929,7 @@ catalogue::MoveEntry.moved
 catalogue::MoveEntry.out_of_order
 catalogue::MoveEntry.replaced (may be absent)
 catalogue::Receipt.was_there
-catalogue::RepositoryEntry.branch: branches::DefaultBranch (may be absent)
+catalogue::RepositoryEntry.branch: branches::DefaultBranch
 catalogue::RepositoryEntry.publications[]: publishing::PublicationView (may be absent)
 catalogue::RepositoryEntry.readable
 catalogue::RepositoryEntry.repository

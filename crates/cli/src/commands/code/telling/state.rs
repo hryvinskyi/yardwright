@@ -1,13 +1,16 @@
 //! What is known of a checkout, and how current that is.
 
+use serde::Serialize;
 use yw_code_graph::{
-    Adapter, AnchorReport, Artifact, Census, Evidence, Kept, Observed, Part, Status, Synchronised,
-    Verdict,
+    Adapter, AnchorReport, Artifact, Census, Evidence, Kept, Observed, Over, Part, Status,
+    Synchronised, Verdict,
 };
-use yw_code_model::reader::BindingSource;
+use yw_code_model::reader::{BindingSource, Coverage};
 use yw_secret::model::shown;
 
+use super::team::{over, published, saves};
 use super::{Parts, count, gap, view};
+use crate::commands::code::team::{Published, Saving};
 
 pub(in crate::commands::code) fn census(census: &Census) -> String {
     let root = shown(&census.root.display().to_string());
@@ -68,10 +71,31 @@ fn adapter(adapter: &Adapter) -> String {
     format!("{}  {}  {able}", adapter.language, adapter.grammar.0)
 }
 
+/// What bringing a view up to date did, with a published commit that would have saved work.
+#[derive(Debug, Serialize)]
+pub(in crate::commands::code) struct Brought {
+    #[serde(flatten)]
+    pub done: Synchronised,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub saving: Option<Saving>,
+}
+
+pub(in crate::commands::code) fn brought(told: &Brought) -> String {
+    let done = synchronised(&told.done);
+    match &told.saving {
+        Some(saving) => format!("{done}\n\n{}", saves(saving)),
+        None => done,
+    }
+}
+
 pub(in crate::commands::code) fn synchronised(done: &Synchronised) -> String {
     let did = &done.did;
+    let restored = match did.from_base {
+        0 => String::new(),
+        files => format!(" · {files} from the published commit"),
+    };
     let mut told = Parts::new(format!(
-        "{} parsed · {} reused · {} removed",
+        "{} parsed · {} reused{restored} · {} removed",
         did.parsed, did.reused, did.removed
     ));
     kept(&mut told, &done.kept);
@@ -92,7 +116,29 @@ pub(in crate::commands::code) fn files(number: usize) -> String {
     format!("{} {verb}", count(number, "file"))
 }
 
-pub(in crate::commands::code) fn status(status: &Status) -> String {
+/// What is kept of a view here, and what is published beside it.
+#[derive(Debug, Serialize)]
+pub(in crate::commands::code) struct Known {
+    #[serde(flatten)]
+    pub status: Status,
+    /// The published commit that the view lies on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub restored: Option<Over>,
+    /// What is published of the repository; none when no server says so in time.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub published: Option<Published>,
+}
+
+pub(in crate::commands::code) fn known(known: &Known) -> String {
+    let mut told = Parts::new(status(&known.status));
+    told.add("Restored", known.restored.as_ref().map(over));
+    if let Some(side) = &known.published {
+        published(&mut told, side);
+    }
+    told.end()
+}
+
+fn status(status: &Status) -> String {
     let what = match &status.kept {
         None => "There is no graph of it yet. Run yw code sync, or ask a question.",
         Some(_) if status.current => "The graph is current.",
@@ -135,15 +181,7 @@ fn kept(told: &mut Parts, kept: &Kept) {
             ),
         ],
     );
-    let languages = kept.coverage.languages.iter().map(|(language, files)| {
-        format!(
-            "{language}  {} by syntax only · {} with stated types · {} bound by a build",
-            files.syntax, files.declared, files.semantic
-        )
-    });
-    let unread = kept.coverage.unread;
-    let unread = (unread > 0).then(|| format!("{} not read", count(unread, "file")));
-    told.add("Coverage", languages.chain(unread));
+    told.add("Coverage", coverage(&kept.coverage));
     told.add(
         "Builds",
         kept.witnesses
@@ -183,8 +221,21 @@ fn kept(told: &mut Parts, kept: &Kept) {
     );
 }
 
+/// How well files are covered, language by language.
+pub(super) fn coverage(coverage: &Coverage) -> impl Iterator<Item = String> {
+    let languages = coverage.languages.iter().map(|(language, files)| {
+        format!(
+            "{language}  {} by syntax only · {} with stated types · {} bound by a build",
+            files.syntax, files.declared, files.semantic
+        )
+    });
+    let unread = coverage.unread;
+    let unread = (unread > 0).then(|| format!("{} not read", count(unread, "file")));
+    languages.chain(unread)
+}
+
 /// Who spoke of a view.
-fn who(source: &BindingSource) -> String {
+pub(super) fn who(source: &BindingSource) -> String {
     let who = match source {
         BindingSource::Build {
             build,

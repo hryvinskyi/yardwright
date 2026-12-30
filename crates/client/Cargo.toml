@@ -12,6 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+yw-code-model = { path = "../code-model" }
 yw-domain = { path = "../domain" }
 yw-settings-text = { path = "../settings-text" }
 base64 = "0.23.1"

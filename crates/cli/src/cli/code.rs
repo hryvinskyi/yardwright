@@ -5,9 +5,12 @@ use clap::{Args, Subcommand};
 use yw_code_graph::{Languages, Limits, View};
 use yw_code_model::adapter::Operation;
 use yw_code_model::answer::Continuation;
+use yw_code_model::digest::Digest;
 use yw_code_model::names::{AdapterId, Language, RelativePath};
 use yw_code_model::place::Place;
 use yw_code_model::reader::CoverageLevel;
+use yw_code_model::snapshot::Revision;
+use yw_domain::radar::BranchName;
 
 #[derive(Debug, Subcommand)]
 pub enum CodeOperation {
@@ -19,6 +22,8 @@ pub enum CodeOperation {
         #[command(flatten)]
         source: Source,
         #[command(flatten)]
+        elsewhere: Elsewhere,
+        #[command(flatten)]
         walk: Walk,
         /// A name, path:line:byte-column, or a question that contains them. Several names are told with
         /// the ways between them.
@@ -27,11 +32,14 @@ pub enum CodeOperation {
     },
     /// Show what changed since a commit, and who depends on it.
     Impact {
-        /// Git revision to compare against.
-        #[arg(long, default_value = "HEAD")]
-        base: String,
+        /// Git revision to compare against: HEAD without it. With --repo the full name of a published
+        /// commit, and without it the one at which the branch left the default branch.
+        #[arg(long)]
+        base: Option<String>,
         #[command(flatten)]
         source: Source,
+        #[command(flatten)]
+        elsewhere: Elsewhere,
         #[command(flatten)]
         walk: Walk,
     },
@@ -51,6 +59,9 @@ pub enum CodeCommand {
         /// file falls short, it is named and the exit status is 1.
         #[arg(long, value_name = "LANGUAGE=LEVEL", value_parser = required)]
         require: Vec<(Language, CoverageLevel)>,
+        /// Read every file here, whatever is kept or was restored.
+        #[arg(long)]
+        force: bool,
     },
     /// Show what is kept of the selected view, whether it is current, and what is not known.
     Status(Source),
@@ -87,6 +98,32 @@ pub enum CodeCommand {
         #[arg(long)]
         manifest: PathBuf,
     },
+    /// Publish the graph of a commit for the team: the one at HEAD, as the default branch. An older
+    /// commit never replaces a newer one by itself.
+    Publish(PublishCode),
+    /// List the publications of a repository that have not ended, or give one of them up.
+    Publications {
+        /// The repository, by its id or the end of its address. Without it, that of the checkout.
+        #[arg(long, value_name = "REPOSITORY")]
+        repo: Option<String>,
+        /// Give this publication up, by its id.
+        #[arg(long, value_name = "ID")]
+        give_up: Option<Digest>,
+    },
+    /// Make a published branch stand at an earlier generation that is still kept.
+    Back {
+        #[arg(value_parser = BranchName::parse)]
+        branch: BranchName,
+        /// Its number, as yw code catalog lists it.
+        generation: u64,
+        /// The repository, by its id or the end of its address. Without it, that of the checkout.
+        #[arg(long, value_name = "REPOSITORY")]
+        repo: Option<String>,
+    },
+    /// List what is published of the repositories that are open to you. Needs no checkout.
+    Catalog,
+    /// Take the published commit that this checkout lies on, so that only files are read that differ.
+    Restore(RestoreCode),
     /// List the programs outside that this machine allows to answer questions of the code, or allow one.
     Adapters {
         #[command(subcommand)]
@@ -94,6 +131,53 @@ pub enum CodeCommand {
     },
     /// Offer local yw_explore and yw_impact tools to a trusted client over stdio.
     Mcp,
+}
+
+#[derive(Debug, Args)]
+pub struct PublishCode {
+    /// The commit. Without it, the one at HEAD.
+    #[arg(long, value_name = "REVISION")]
+    pub rev: Option<String>,
+    /// The branch that the commit is published as. Without it, the default branch.
+    #[arg(long, value_name = "BRANCH", value_parser = BranchName::parse)]
+    pub target: Option<BranchName>,
+    /// How well the files of a language have to be covered to be published: syntax, declared or
+    /// semantic.
+    #[arg(long, value_name = "LANGUAGE=LEVEL", value_parser = required)]
+    pub require: Vec<(Language, CoverageLevel)>,
+    /// Publish the texts of the files too. The settings of the repository have to allow it.
+    #[arg(long)]
+    pub texts: bool,
+    /// Replace the published commit although this one does not come after it. A person is asked; a job
+    /// names the commit that it replaces.
+    #[arg(long, value_name = "PUBLISHED")]
+    pub replace: Option<Option<Revision>>,
+}
+
+#[derive(Debug, Args)]
+pub struct RestoreCode {
+    /// Take the published commit that is this one or the last before it. Without it, HEAD.
+    #[arg(long, value_name = "REVISION")]
+    pub rev: Option<String>,
+    /// Look among the published commits of this branch. Without it, the default branch.
+    #[arg(long, value_name = "BRANCH", value_parser = BranchName::parse)]
+    pub target: Option<BranchName>,
+}
+
+/// Where a question is asked that is not about this checkout.
+#[derive(Debug, Args)]
+pub struct Elsewhere {
+    /// Ask the server about the published code of this repository, by its id or the end of its address.
+    /// Needs no checkout.
+    #[arg(long, value_name = "REPOSITORY", conflicts_with_all = ["staged", "verify", "seconds"])]
+    pub repo: Option<String>,
+    /// With --repo, the published branch. Without it, the default branch.
+    #[arg(long, value_name = "BRANCH", requires = "repo", conflicts_with = "rev",
+        value_parser = BranchName::parse)]
+    pub branch: Option<BranchName>,
+    /// With --repo, go on into other repositories: all that you read, or some at a commit each.
+    #[arg(long, value_name = "all|REPOSITORY@COMMIT,…", requires = "repo")]
+    pub across: Option<String>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -148,6 +232,10 @@ pub struct Source {
     staged: bool,
 }
 impl Source {
+    pub fn revision(&self) -> Option<&str> {
+        self.rev.as_deref()
+    }
+
     pub fn view(self) -> View {
         if let Some(rev) = self.rev {
             View::Revision(rev)

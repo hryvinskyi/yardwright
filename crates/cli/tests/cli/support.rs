@@ -40,6 +40,11 @@ impl Setup {
         Self::on(TestServer::with_tracker().unwrap())
     }
 
+    /// As [`new`](Self::new), on a server that keeps the code graphs its members publish.
+    pub fn with_code_graphs() -> Self {
+        Self::on(TestServer::with_code_graphs().unwrap())
+    }
+
     fn on(server: TestServer) -> Self {
         let alice = server.project("acme", "alice").unwrap();
         let bob = server.member(&alice, "bob", Role::Member).unwrap();

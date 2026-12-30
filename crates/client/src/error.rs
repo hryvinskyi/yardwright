@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use time::OffsetDateTime;
 
+use yw_code_model::publication::Pointer;
 use yw_domain::area::QualifiedArea;
 use yw_domain::handle::Handle;
 use yw_domain::ids::ItemId;
@@ -269,6 +270,9 @@ pub struct ErrorDetails {
     /// The open items similar to a new one that wait for an answer, most similar first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub similar: Vec<FoundItem>,
+    /// Where the target of a code graph stands, when it moved meanwhile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub now: Option<Pointer>,
 }
 
 #[derive(Deserialize)]

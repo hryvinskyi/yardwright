@@ -285,13 +285,14 @@ fn refusal_answer(status: StatusCode) -> Response {
     if status == StatusCode::NOT_FOUND {
         return yw_server::error::ApiError::no_route().into_response();
     }
-    (
-        status,
-        axum::Json(
-            serde_json::json!({"error":{"code":"fixture_unavailable","message":"Try again."}}),
-        ),
-    )
-        .into_response()
+    let error = if status == StatusCode::TOO_MANY_REQUESTS {
+        serde_json::json!({
+            "code": "code_graph_busy", "message": "Try again.", "details": {"retry_after": 1},
+        })
+    } else {
+        serde_json::json!({"code": "fixture_unavailable", "message": "Try again."})
+    };
+    (status, axum::Json(serde_json::json!({ "error": error }))).into_response()
 }
 
 /// A running server.
@@ -715,6 +716,11 @@ impl TestServer {
     /// Answers once as a server without this route, without applying the request.
     pub fn omit_route_once(&self, method: &str, path: &str) {
         self.fail_once(method, path, false, StatusCode::NOT_FOUND);
+    }
+
+    /// Answers once that there is no room for work on graphs of code, without applying the request.
+    pub fn be_busy_once(&self, method: &str, path: &str) {
+        self.fail_once(method, path, false, StatusCode::TOO_MANY_REQUESTS);
     }
 
     fn fail_once(&self, method: &str, path: &str, after_apply: bool, status: StatusCode) {
