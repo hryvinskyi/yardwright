@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { UNREAD } from '../src/kanban-brief.js';
-import { UNCHOSEN, onMachine, settle, startOffer, startStops } from '../src/kanban-start.js';
+import { UNCHOSEN, heldAlready, onMachine, settle, startOffer, startStops } from '../src/kanban-start.js';
 import { alice, billing, bob, card, claim, item, known, machine, named, order, pair, ticket } from './kanban-sample.js';
 
 const cart = { label: 'cart', full: 'web:cart', href: '/ui/areas/web:cart' };
@@ -30,6 +30,11 @@ const offer = (control, on = inApi, over = {}) => startOffer({
  */
 const withBillingTaken = (way, holder = bob) =>
   offer(known([mac]), inApi, { board: { me: 'alice', taken: [{ area: billing.full, way, holder, ticket: ticket(5) }] } });
+
+test('an item that the viewer holds is not taken by hand a second time, though its form opens for their agents', () => {
+  assert.match(heldAlready(card({ claim: claim({ mine: true }) })) ?? '', /^You hold it already/);
+  assert.equal(heldAlready(card()), null);
+});
 
 test('a machine fits an item when it listens in a repository of its areas, and any fits an item without areas', () => {
   const fits = (/** @type {import('../src/kanban-cards.js').Card} */ on) => offer(known([mac, web]), on).machines.map((one) => one.fits);

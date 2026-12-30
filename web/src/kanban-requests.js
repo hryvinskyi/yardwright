@@ -180,6 +180,20 @@ const ofRun = (kind) => (_, filled) => (filled.text('run') === ''
   ? null
   : { method: 'POST', path: '/run-orders', body: { kind, run: filled.text('run') } });
 
+/** Another target for the pull request of a run; `moved` when it goes there on GitHub already. @param {Subject} _ @param {Filled} filled @returns {Change | null} */
+const retargeted = (_, filled) => (filled.text('run') === '' || filled.text('base') === ''
+  ? null
+  : {
+    method: 'POST',
+    path: '/run-orders',
+    body: { kind: 'retarget', run: filled.text('run'), base: filled.text('base'), ...(filled.text('moved') === '' ? {} : { moved: true }) },
+  });
+
+/** Going on from the commit of others that the person saw. @param {Subject} _ @param {Filled} filled @returns {Change | null} */
+const goneOnFrom = (_, filled) => (filled.text('run') === '' || filled.text('head') === ''
+  ? null
+  : { method: 'POST', path: '/run-orders', body: { kind: 'go_on_from', run: filled.text('run'), head: filled.text('head') } });
+
 /** Where the words that wait for a run are kept. @param {Filled} filled */
 const wordsPath = (filled) => `/runs/${filled.text('run')}/words`;
 
@@ -284,6 +298,9 @@ const CHANGES = Object.freeze({
   stop: ofRun('stop'),
   resume: ofRun('resume'),
   'bring-in-base': ofRun('bring_in_base'),
+  publish: ofRun('publish'),
+  retarget: retargeted,
+  'go-on-from': goneOnFrom,
   withdraw: (_, filled) => ({ method: 'DELETE', path: `/run-orders/${filled.text('order')}` }),
   tell: (subject, filled) => {
     const { body, ...change } = saidToRun(subject, filled);

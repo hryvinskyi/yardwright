@@ -9,11 +9,15 @@
 
 import { ASKS_MACHINE, OF_STEPS } from './kanban-asked.js';
 import { UNREAD, createBrief } from './kanban-brief.js';
+import { NOBODY_ASKED } from './kanban-ask-desk.js';
 import { NOTHING_READ } from './kanban-changes-feed.js';
 import { hasOwnRunAtWork } from './kanban-whose.js';
 import { withTending } from './kanban-control.js';
 import { openControlFeed } from './kanban-control-feed.js';
 import { nameIn } from './kanban-find-item.js';
+import { createConflicts } from './kanban-conflicts.js';
+import { createDeletion } from './kanban-delete-work.js';
+import { machineAsker } from './kanban-machine.js';
 import { NO_MARKS, createMarks, kept } from './kanban-marks.js';
 import { createOpenForm } from './kanban-open-form.js';
 import { NOTHING_HEARD } from './kanban-output-feed.js';
@@ -74,6 +78,8 @@ import { createSeen } from './run-seen.js';
  * @property {boolean} looked whether the machines were read since the form that is open asked for them
  * @property {import('./kanban-brief.js').Brief} brief what the item says that the last form of a claim or of a copy shows
  * @property {import('./kanban-start-point.js').StartsKnown} starts what a machine says that a run of the open form can begin from
+ * @property {ReturnType<ReturnType<typeof createConflicts>['known']>} conflicts which files of a run's pull request conflict, once somebody asked
+ * @property {ReturnType<ReturnType<typeof createDeletion>['known']>} deletion the dialog that deletes the work of a run
  * @property {Refused | null} refused
  * @property {import('./kanban-marks.js').Marks} marks the cards a person marked to do one thing with
  * @property {import('./kanban-together-sending.js').Together | null} together the form of what is done with the marked cards
@@ -133,6 +139,8 @@ export function createKanban({ gateway, address, timer, hidden, opensFiles, hidd
     looked: false,
     brief: UNREAD,
     starts: NO_STARTS,
+    conflicts: NOBODY_ASKED,
+    deletion: { of: null, told: NOBODY_ASKED },
     refused: null,
     marks: NO_MARKS,
     together: null,
@@ -204,6 +212,14 @@ export function createKanban({ gateway, address, timer, hidden, opensFiles, hidd
     onChange: () => queueMicrotask(() => set({ starts: starts.known() })),
     onSignedOut: () => signedOut(),
   });
+
+  const asked = { ask: machineAsker({ gateway, timer, hidden }), timer, hidden, onSignedOut: () => signedOut() };
+  const conflicts = createConflicts({
+    ...asked,
+    // The window asks no more while it is being drawn, and the page is drawn anew at every change.
+    onChange: () => queueMicrotask(() => set({ conflicts: conflicts.known() })),
+  });
+  const deletion = createDeletion({ ...asked, onChange: () => set({ deletion: deletion.known() }), say: said.say });
 
   /** Reads the board and the open item again, and beside them what the machines do. */
   const refresh = () => {
@@ -381,6 +397,12 @@ export function createKanban({ gateway, address, timer, hidden, opensFiles, hidd
     /** Asking a machine what a run can begin from there. */
     starts,
 
+    /** Asking which files of a run's pull request conflict. */
+    conflicts,
+
+    /** Deleting what a run left on its machine. */
+    deletion,
+
     /** The remarks on what runs changed that are not sent yet. */
     remarks,
 
@@ -429,6 +451,8 @@ export function createKanban({ gateway, address, timer, hidden, opensFiles, hidd
       control.stop();
       brief.stop();
       starts.leave();
+      conflicts.leave();
+      deletion.close();
       uploads.stop();
       listeners.clear();
       said.stop();

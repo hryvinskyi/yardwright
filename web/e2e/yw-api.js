@@ -576,9 +576,9 @@ export async function askFromRun(baseUrl, token, item, run, text) {
 
 /** A machine as it names itself: 32 lowercase hexadecimal characters, and its host name. @typedef {{ id: string, host: string }} Machine */
 
-/** What the board asked of a machine, as the machine is told it. @typedef {{ id: number, kind: string, item?: number, areas?: string[], base?: string, profile?: string, pipeline?: string, run?: string, from?: Record<string, unknown>, branch?: string, opens?: string }} Order */
+/** What the board asked of a machine, as the machine is told it. @typedef {{ id: number, kind: string, item?: number, areas?: string[], base?: string, profile?: string, pipeline?: string, run?: string, from?: Record<string, unknown>, branch?: string, opens?: string, moved?: boolean, head?: string }} Order */
 
-/** What a member asks of a run's machine while they look at the run. @typedef {{ id: number, run: string, want: string, sought?: string, part?: { number: number, place: 'end' | { before: number } | { after: number } } }} RunAsk */
+/** What a member asks of a run's machine while they look at the run. @typedef {{ id: number, run: string, want: string, sought?: string, loses?: string, part?: { number: number, place: 'end' | { before: number } | { after: number } } }} RunAsk */
 
 /**
  * What a member asks of a checkout: how its runs work, to have that changed, something only the machine can open,
@@ -688,7 +688,7 @@ export async function endOrder(baseUrl, token, order, checkout, refused = null) 
 
 /**
  * Where a run stands, as its machine reports it; what is left out reads as a first round at work.
- * @typedef {{ state: string, held_up?: boolean, round?: number, checks?: { passed: number, total: number }, pipeline?: { name: string, step: string, number: number, of: number }, reason?: string, machine?: Machine, spending?: Record<string, { taken: number, partial?: boolean, limit?: number }>, sessions?: { current: number, list: readonly Record<string, unknown>[], takes?: readonly string[], put_off?: { key: string, why: string }, turns?: readonly object[], returns?: readonly object[] }, story?: RunStory, began?: Record<string, unknown> }} RunStanding
+ * @typedef {{ state: string, held_up?: boolean, round?: number, checks?: { passed: number, total: number }, pipeline?: { name: string, step: string, number: number, of: number }, reason?: string, machine?: Machine, spending?: Record<string, { taken: number, partial?: boolean, limit?: number }>, sessions?: { current: number, list: readonly Record<string, unknown>[], takes?: readonly string[], put_off?: { key: string, why: string }, turns?: readonly object[], returns?: readonly object[] }, story?: RunStory, began?: Record<string, unknown>, drift?: { target?: string, head?: string, unpublished?: true } }} RunStanding
  */
 
 /**

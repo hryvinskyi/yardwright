@@ -7,7 +7,7 @@
 import { fitsPipeline } from './kanban-pipelines.js';
 import { AT_BASE, pullAt, tooOld } from './kanban-start-point.js';
 import { settle } from './kanban-start.js';
-import { id, nullable, oneWay, record, text } from './shape.js';
+import { id, nullable, oneOf, oneWay, record, text } from './shape.js';
 
 /** @typedef {import('./kanban-control.js').Machine} Machine */
 /** @typedef {import('./kanban-item.js').Run} Run */
@@ -17,16 +17,22 @@ import { id, nullable, oneWay, record, text } from './shape.js';
 
 /**
  * What a run was started with. `null` stands for what its machine was left to decide, and for a run that
- * began from its base.
+ * began from its base. In a pull request a run went on, on the branch that was there, or it began `beside` it with
+ * a branch of its own.
  * @typedef {object} Began
  * @property {string | null} base
  * @property {string | null} profile
- * @property {{ kind: 'pull', number: number } | { kind: 'run', run: string } | null} from
+ * @property {{ kind: 'pull', number: number, way: 'go_on' | 'beside' } | { kind: 'run', run: string } | null} from
  */
+
+const WAYS = Object.freeze(/** @type {const} */ (['go_on', 'beside']));
 
 /** @type {import('./shape.js').Parse<Began['from']>} */
 const from = oneWay(/** @type {Readonly<Record<string, import('./shape.js').Parse<NonNullable<Began['from']>>>>} */ ({
-  pull: (value, path) => ({ kind: 'pull', number: id(record(value, path).number, `${path}.number`) }),
+  pull: (value, path) => {
+    const raw = record(value, path);
+    return { kind: 'pull', number: id(raw.number, `${path}.number`), way: oneOf(WAYS)(raw.way, `${path}.way`) };
+  },
   run: (value, path) => ({ kind: 'run', run: text(value, path) }),
 }));
 

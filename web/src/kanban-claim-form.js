@@ -12,7 +12,7 @@ import { Formatted } from './kanban-parts.js';
 import { isReferenced, plain } from './kanban-references.js';
 import { useBeginning, useStartFrom } from './kanban-start-from.js';
 import { goneFrom, settleLike } from './kanban-start-like.js';
-import { UNCHOSEN, claimOf, outOfReach, startOffer, startStops, takesOver } from './kanban-start.js';
+import { UNCHOSEN, claimOf, heldAlready, outOfReach, startOffer, startStops, takesOver } from './kanban-start.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
 
 /** @typedef {import('./kanban-cards.js').TakenArea} TakenArea */
@@ -168,7 +168,7 @@ export function useClaim({ kanban, board, card, item, pick, control, looked, bri
   const agents = chosen.who === 'agents';
   const on = offer.machines.find(({ machine, fits }) => fits && machine.listener === chosen.machine?.listener)?.machine ?? null;
   const from = useStartFrom(beginning, { kanban, on: agents ? on : null, starts, refused, cards: board.cards });
-  const stops = startStops(chosen, offer, brief.status) ?? from.stops;
+  const stops = startStops(chosen, offer, brief.status) ?? (chosen.who === 'me' ? heldAlready(card) : null) ?? from.stops;
   const given = agents ? says : null;
   const likely = (given ?? card)?.areas.map((area) => area.full) ?? [];
   const listed = [...likely, ...added.filter((area) => !likely.includes(area))];

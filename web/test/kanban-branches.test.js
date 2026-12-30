@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { branchWords, mayBringBaseIn } from '../src/kanban-branches.js';
+import { mayBringBaseIn } from '../src/kanban-branch-ways.js';
+import { branchWords } from '../src/kanban-branches.js';
 import { card, claim, item, order, run } from './kanban-sample.js';
 
 /** @typedef {import('../src/kanban-item.js').Branch} Branch */

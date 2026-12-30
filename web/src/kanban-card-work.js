@@ -71,6 +71,15 @@ export function underRun(card) {
     : isAtWork(run.standing) && (claim?.silent !== true || waitsForPerson(run.standing));
 }
 
+/**
+ * Whether the viewer has a pull request in review under a claim that they made themselves.
+ * @param {Card} card
+ * @param {number} number
+ * @returns {boolean}
+ */
+export const hasInReview = ({ claim, column, pulls }, number) => claim?.mine === true && !claim.byRun && column === 'review'
+  && pulls.some(({ pr, state }) => state === 'open' && pr.title.endsWith(`#${number}`));
+
 /** Whether a card has a run, at work or over. @param {Card} card */
 export const hasRun = (card) => card.run !== null || underRun(card);
 

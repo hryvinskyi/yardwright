@@ -6,75 +6,12 @@ import { machineAsker } from '../src/kanban-machine.js';
 import { openOutputs } from '../src/kanban-output-feed.js';
 import { openTrees, treeAt } from '../src/kanban-tree-feed.js';
 import { settle } from './kanban-harness.js';
+import { bell, machineOf as machine } from './machine-by-hand.js';
 
 /** @typedef {import('../src/kanban-machine.js').Want} Want */
 /** @typedef {import('../src/kanban-machine.js').Heard} Heard */
 /** @typedef {import('../src/kanban-machine-answer.js').Output} Output */
 /** @typedef {import('../src/kanban-machine-answer.js').OpenedTree} OpenedTree */
-
-/** A timer that a test rings by hand. */
-function bell() {
-  /** @type {Set<{ run: () => void, ms: number }>} */
-  const waiting = new Set();
-  return {
-    timer: {
-      set: (/** @type {() => void} */ run, /** @type {number} */ ms) => {
-        const one = { run, ms };
-        waiting.add(one);
-        return one;
-      },
-      clear: (/** @type {{ run: () => void, ms: number }} */ one) => {
-        waiting.delete(one);
-      },
-    },
-    waits: () => [...waiting].map(({ ms }) => ms),
-    /** Lets the time pass until the next is due. */
-    async ring() {
-      const soonest = Math.min(...[...waiting].map(({ ms }) => ms));
-      const due = [...waiting].filter(({ ms }) => ms === soonest);
-      due.forEach((one) => waiting.delete(one));
-      due.forEach(({ run }) => run());
-      await settle();
-    },
-  };
-}
-
-/** A machine that a test answers for, one ask at a time. */
-function machine() {
-  /** @type {{ want: Want, signal: AbortSignal, hears: (heard: Heard) => Promise<void> }[]} */
-  const asks = [];
-  const clock = bell();
-  const seen = { hidden: false, signedOut: 0 };
-  return {
-    asks,
-    ...clock,
-    seen,
-    wants: () => asks.map(({ want }) => want),
-    /** @param {Heard} heard */
-    async hears(heard) {
-      const last = asks.at(-1);
-      assert.ok(last !== undefined && !last.signal.aborted);
-      await last.hears(heard);
-    },
-    deps: {
-      ask: (/** @type {string} */ _, /** @type {Want} */ want, /** @type {AbortSignal} */ signal) => new Promise((/** @type {(heard: Heard) => void} */ resolve) => {
-        asks.push({
-          want,
-          signal,
-          hears: async (heard) => {
-            resolve(heard);
-            await settle();
-          },
-        });
-      }),
-      timer: clock.timer,
-      hidden: () => seen.hidden,
-      onSignedOut: () => {
-        seen.signedOut += 1;
-      },
-    },
-  };
-}
 
 /** @param {number} number @param {Partial<Output>} [over] @returns {Output} */
 const output = (number, over = {}) => ({
@@ -369,6 +306,13 @@ test('why nobody answered is told apart', async (t) => {
     await settle();
     await ring();
     assert.deepEqual(await heard, { kind }, kind);
+  }
+});
+
+test('what the server refuses to ask of a run as it stands is told in its own words', async () => {
+  for (const code of ['starts_unsupported', 'run_not_over', 'run_pull_open']) {
+    const { ask } = door({ kind: 'refused', code, message: 'run r-1 is not over', details: {} });
+    assert.deepEqual(await ask('r-1', { want: 'delete_work' }, new AbortController().signal), { kind: 'refused', says: 'run r-1 is not over' });
   }
 });
 

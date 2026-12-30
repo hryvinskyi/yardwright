@@ -23,6 +23,7 @@ import { HoldItem, LiftHold, Reorder } from './kanban-queue-forms.js';
 import { apart, unlink, useLink, usePartOf, useWait, waitNoMore } from './kanban-relation-forms.js';
 import { DropPull, RecordPull } from './kanban-review-forms.js';
 import { aboutRun } from './kanban-run-forms.js';
+import { useGoOnFrom, useRetarget } from './kanban-pull-forms.js';
 import { NameRun, NameSession } from './kanban-run-kept.js';
 import { WriteTo } from './kanban-write-form.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
@@ -56,9 +57,9 @@ import { h, useLayoutEffect, useRef, useState } from './preact.js';
 
 /**
  * What a dialog asks with, why it cannot be sent as it is filled, `null` when it can, the title of
- * its item when that is another than the card's, and the fields, by their names in the request, beside which
- * it says itself why they were refused.
- * @typedef {{ fields: Children, stops: string | null, title?: string, says?: readonly string[] }} Fields
+ * its item when that is another than the card's, the words on its button when those are others, and the fields,
+ * by their names in the request, beside which it says itself why they were refused.
+ * @typedef {{ fields: Children, stops: string | null, title?: string, send?: string, says?: readonly string[] }} Fields
  */
 
 /**
@@ -122,6 +123,9 @@ const DIALOGS = Object.freeze({
     useFields: useGoBack,
   },
   'bring-in-base': { title: (label) => `Bring the base into the branch of ${label}`, send: 'Bring it in', useFields: aboutRun('bring_in_base') },
+  publish: { title: (label) => `Publish what the run of ${label} left`, send: 'Publish it', useFields: aboutRun('publish') },
+  retarget: { title: (label) => `Change the target of ${label}`, send: 'Change it', useFields: useRetarget },
+  'go-on-from': { title: (label) => `Go on from new commits of ${label}`, send: 'Go on from it', useFields: useGoOnFrom },
   'name-run': { title: (label) => `Rename the run of ${label}`, send: 'Save', useFields: always(NameRun) },
   'name-session': { title: () => 'Name this session', send: 'Save', useFields: always(NameSession) },
   hold: { title: (label) => `Hold ${label}`, send: 'Hold', useFields: always(HoldItem) },
@@ -218,7 +222,7 @@ export function RequestDialog({ kanban, board, item, control, looked, brief, sta
   const first = dialog.useFields(props);
   const next = THEN[ask];
   const second = next === undefined ? first : DIALOGS[next].useFields({ ...props, pick: run });
-  const { fields, stops, title = card?.title, says = [] } = isMade ? second : first;
+  const { fields, stops, title = card?.title, send = DIALOGS[asks].send, says = [] } = isMade ? second : first;
   const { over, takes } = useDropZone(dialog.attaches === true ? attaching : null);
 
   /** Keeps what the form says now; the locked fields of a request on its way say nothing. */
@@ -243,7 +247,7 @@ export function RequestDialog({ kanban, board, item, control, looked, brief, sta
     {
       title: dialog.title(subject?.label ?? '', pick, board.cards),
       wide: dialog.wide,
-      send: DIALOGS[asks].send,
+      send,
       ends: dialog.ends,
       busy,
       stops,

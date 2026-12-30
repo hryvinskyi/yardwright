@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { parseControl, takesCommandsOf, tending } from '../src/kanban-control.js';
+import { branchesFrom, parseControl, takesCommandsOf, tending } from '../src/kanban-control.js';
 import { orderLine, orderOn } from '../src/kanban-orders.js';
 import { runAsk } from '../src/kanban-run-ask.js';
 import { ContractError } from '../src/shape.js';
@@ -34,6 +34,15 @@ const LISTENER = {
 const PLACED = {
   id: 6, kind: 'start', item: 5, run: null, listener: LISTENER.listener, host: 'alice-mac', standing: 'waiting', why: null, placed_at: '2026-03-02T09:00:00Z',
 };
+
+test('branches are asked of the machine of a run only where it listens in one repository', () => {
+  const its = { machine: { id: LISTENER.machine, host: 'alice-mac' } };
+  const web = machine({ id: LISTENER.machine, listener: 'web', repository: 'web', beginsFrom: true });
+  const api = machine({ id: LISTENER.machine, listener: 'api', repository: 'api', beginsFrom: true });
+  const other = machine({ id: 'another', listener: 'other', repository: 'api', beginsFrom: true });
+  assert.equal(branchesFrom(known([other, web]), its), web);
+  assert.equal(branchesFrom(known([web, api]), its), null);
+});
 
 test('what the server says of the machines and of what they were asked is read, and another shape is refused where it differs', () => {
   assert.deepEqual(parseControl({ listeners: [LISTENER], orders: [PLACED] }), {
@@ -120,6 +129,7 @@ test('beside a request stands what the person needs to know: the command, the ma
   assert.equal(beside({}, DEAF).command, 'yw run listen');
   assert.deepEqual(beside({ standing: 'refused', why: 'The pool is full.' }), { note: 'The pool is full.', command: null });
   assert.deepEqual(beside({ why: 'It is too old.' }), { note: 'It is too old.', command: null }, 'one that waits says what holds it up');
+  assert.match(beside({ kind: 'retarget', standing: 'taken' }).note ?? '', /tied to its target run with the next commit/);
   assert.deepEqual(beside({ standing: 'unheard' }), { note: 'It may have begun. Look at alice-mac first.', command: null });
 });
 
@@ -246,19 +256,23 @@ test('the base is brought into a run whose pull request waits, by its machine or
   assert.deepEqual(commands(runAsk('bring_in_base', published, RUN, known([]))), ['yw run listen', `yw run bring-in-base ${RUN}`]);
 });
 
-/** @type {['publish' | 'retarget' | 'go_on_from', string][]} */
+const ABLE = known([machine({ beginsFrom: true })]);
+
+/** What is asked of a run at its pull request, the command for it, and the one once the form has the names. @type {['publish' | 'retarget' | 'go_on_from', string, string][]} */
 const AT_ITS_PULL = [
-  ['publish', `yw run publish ${RUN}`],
-  ['retarget', `yw run retarget ${RUN} --base <branch>`],
-  ['go_on_from', `yw run go-on-from ${RUN} <commit>`],
+  ['publish', `yw run publish ${RUN}`, `yw run publish ${RUN}`],
+  ['retarget', `yw run retarget ${RUN} --base <branch>`, `yw run retarget ${RUN} --base 'release/2'`],
+  ['go_on_from', `yw run go-on-from ${RUN} <commit>`, `yw run go-on-from ${RUN} '${'b'.repeat(40)}'`],
 ];
 
-for (const [kind, command] of AT_ITS_PULL) {
-  test(`“${kind}” is asked of a run that waits for its person alone, by its machine or by the command there`, () => {
+for (const [kind, command, whole] of AT_ITS_PULL) {
+  test(`“${kind}” is asked of a run that waits for its person alone, by a machine that can do it or by the command there`, () => {
     const waits = card({ ...atWork, run: run({ state: 'waiting_for_person' }) });
-    assert.equal(runAsk(kind, waits, RUN, HEARD).stops, null);
+    assert.equal(runAsk(kind, waits, RUN, ABLE).stops, null);
+    assert.match(runAsk(kind, waits, RUN, HEARD).stops ?? '', /^The yw on alice-mac is too old/);
     assert.deepEqual(commands(runAsk(kind, waits, RUN, known([]))), ['yw run listen', command]);
-    assert.match(runAsk(kind, carried, RUN, HEARD).stops ?? '', /waits for you/);
+    assert.deepEqual(commands(runAsk(kind, waits, RUN, known([]), { base: 'release/2', head: 'b'.repeat(40) })), ['yw run listen', whole]);
+    assert.match(runAsk(kind, carried, RUN, ABLE).stops ?? '', /waits for you/);
     assert.notEqual(orderOn(waits, known([], [order({ kind, run: RUN })])), null);
   });
 }

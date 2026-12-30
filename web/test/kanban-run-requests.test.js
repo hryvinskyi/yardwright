@@ -46,6 +46,27 @@ const SENT = [
   ['a stop names the run, and not the item', 'stop', [['run', RUN]], { method: 'POST', path: '/run-orders', body: { kind: 'stop', run: RUN } }],
   ['going on names the run', 'resume', [['run', RUN]], { method: 'POST', path: '/run-orders', body: { kind: 'resume', run: RUN } }],
   ['bringing the base in names the run', 'bring-in-base', [['run', RUN]], { method: 'POST', path: '/run-orders', body: { kind: 'bring_in_base', run: RUN } }],
+  ['publishing what a run left names the run', 'publish', [['run', RUN]], { method: 'POST', path: '/run-orders', body: { kind: 'publish', run: RUN } }],
+  [
+    'another target names the branch',
+    'retarget',
+    [['run', RUN], ['base', ' release/2 ']],
+    { method: 'POST', path: '/run-orders', body: { kind: 'retarget', run: RUN, base: 'release/2' } },
+  ],
+  [
+    'a target that was changed on GitHub is said to be there already',
+    'retarget',
+    [['run', RUN], ['base', 'release/2'], ['moved', 'yes']],
+    { method: 'POST', path: '/run-orders', body: { kind: 'retarget', run: RUN, base: 'release/2', moved: true } },
+  ],
+  ['no target is sent without a branch', 'retarget', [['run', RUN], ['base', '']], null],
+  [
+    'going on from the commits of others names the one the person saw',
+    'go-on-from',
+    [['run', RUN], ['head', 'b'.repeat(40)]],
+    { method: 'POST', path: '/run-orders', body: { kind: 'go_on_from', run: RUN, head: 'b'.repeat(40) } },
+  ],
+  ['nothing goes on without a commit', 'go-on-from', [['run', RUN], ['head', '']], null],
   [
     'words for an agent name its run, their pictures, and the words they take the place of when there are any',
     'tell',
@@ -96,6 +117,9 @@ test('what a request came to is said of the machine that does it, and never that
   assert.equal(saidOf('stop', SUBJECT, body, filledWith([]), String), 'alice-mac stops the run of widgets#7.');
   assert.equal(saidOf('resume', SUBJECT, body, filledWith([]), String), 'alice-mac goes on with widgets#7.');
   assert.equal(saidOf('bring-in-base', SUBJECT, body, filledWith([]), String), 'alice-mac brings the base into the branch of widgets#7.');
+  assert.equal(saidOf('publish', SUBJECT, body, filledWith([]), String), 'alice-mac checks what the run of widgets#7 left, and then publishes it.');
+  assert.equal(saidOf('retarget', SUBJECT, body, filledWith([['base', 'release/2']]), String), 'alice-mac takes the pull request of widgets#7 to release/2.');
+  assert.equal(saidOf('go-on-from', SUBJECT, body, filledWith([]), String), 'alice-mac checks the new commits of widgets#7, and the run goes on from them.');
 });
 
 test('a card names the machine of its run to the member who runs it, and whose run it is while nobody has claimed the item', () => {

@@ -6,6 +6,7 @@
  * does not have before them. Pure: the form only draws what is said here.
  */
 
+import { hasInReview } from './kanban-card-work.js';
 import { LISTEN, isOpen } from './kanban-control.js';
 import { pairStops } from './kanban-pairs.js';
 import { fitsPipeline, pipelineStops } from './kanban-pipelines.js';
@@ -143,8 +144,15 @@ export const outOfReach = (taken, me) => KEEPS[taken.way](taken, me) !== null;
  */
 export const takesOver = ({ card, goesOnIn, board: { me } }, { way, holder, ticket }) =>
   goesOnIn !== null && card !== null && way === 'held' && holder.handle === me && ticket.title === card.ticket.title
-  && card.claim?.mine === true && !card.claim.byRun && card.column === 'review'
-  && card.pulls.some(({ pr, state }) => state === 'open' && pr.title.endsWith(`#${goesOnIn}`));
+  && hasInReview(card, goesOnIn);
+
+/**
+ * Why the person cannot take an item up themselves; `null` when they can: the form opens for one they hold
+ * so that agents go on in its pull request.
+ * @param {import('./kanban-cards.js').Card | null} card
+ * @returns {string | null}
+ */
+export const heldAlready = (card) => (card?.claim?.mine === true ? 'You hold it already. Choose your agents to go on in its pull request.' : null);
 
 /**
  * Why agents cannot be given an item now; `null` when they can. A run always takes the areas its item

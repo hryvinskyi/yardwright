@@ -13,11 +13,11 @@ import { StateLabel } from './kanban-parts.js';
 import { h } from './preact.js';
 
 /**
- * The form that asks for the same again; `null` where the board has none.
- * @type {Readonly<Record<import('./kanban-control.js').OrderKind, 'claim' | 'stop' | 'resume' | 'bring-in-base' | null>>}
+ * The form that asks for the same again.
+ * @type {Readonly<Record<import('./kanban-control.js').OrderKind, 'claim' | 'stop' | 'resume' | 'bring-in-base' | 'publish' | 'retarget' | 'go-on-from'>>}
  */
 const FORMS = Object.freeze({
-  start: 'claim', stop: 'stop', resume: 'resume', bring_in_base: 'bring-in-base', publish: null, retarget: null, go_on_from: null,
+  start: 'claim', stop: 'stop', resume: 'resume', bring_in_base: 'bring-in-base', publish: 'publish', retarget: 'retarget', go_on_from: 'go-on-from',
 });
 
 /**

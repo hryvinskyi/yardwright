@@ -211,6 +211,31 @@ export function tending({ machines }, { run, machine: works }) {
 }
 
 /**
+ * Whether the machine of a run listens and is known to have a yw that can neither begin a run from a pull
+ * request nor be asked for what came with that. Of one that does not listen nobody can say.
+ * @param {Known} known
+ * @param {Pick<RunTag, 'machine'>} run
+ * @returns {boolean}
+ */
+export function hasOldYw({ status, machines }, { machine: works }) {
+  const there = machines.filter((one) => one.id === works?.id);
+  return status === 'shown' && there.length > 0 && !there.some(({ beginsFrom }) => beginsFrom);
+}
+
+/**
+ * The checkout to ask for the branches that the pull request of a run can go into. A machine that listens for
+ * several repositories does not say in which of them the run works, so none is asked then.
+ * @param {Known} known
+ * @param {Pick<RunTag, 'machine'> | null} run
+ * @returns {Machine | null}
+ */
+export function branchesFrom({ machines }, run) {
+  const there = machines.filter((one) => one.id === run?.machine?.id && one.beginsFrom);
+  const [first] = there;
+  return first !== undefined && there.every(({ repository }) => repository === first.repository) ? first : null;
+}
+
+/**
  * Whether the commands of a run are changed from the browser: its machine listens, and takes that.
  * @param {Control} control
  * @param {Pick<RunTag, 'machine'>} run

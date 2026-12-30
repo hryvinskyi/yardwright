@@ -10,6 +10,7 @@ import { currentSession, runSessions, sessionNames } from './kanban-context.js';
 import { runMachine, standing } from './kanban-runs.js';
 import { spending } from './kanban-spending.js';
 import { story } from './kanban-story.js';
+import { drift } from './kanban-drift.js';
 import { beganWith } from './kanban-start-like.js';
 import { qa } from './kanban-qa.js';
 import { runTurns } from './kanban-turns.js';
@@ -101,6 +102,8 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  *   in, when the viewer runs it and the machine said that
  * @property {import('./kanban-start-like.js').Began | null} began what it was started with, when the viewer runs it
  *   and the machine said that
+ * @property {import('./kanban-drift.js').Drift | null} drift how its pull request on GitHub differs from what it knows
+ *   of it, when the viewer runs it and the machine said so
  * @property {string | null} pipeline the name of the one it follows, when the machine said that
  * @property {readonly import('./kanban-context.js').AgentSession[]} sessions all it had, when the viewer
  *   runs it and the machine said that
@@ -308,6 +311,7 @@ const run = (value, path) => {
     spending: nullable(spending)(raw.spending, `${path}.spending`),
     agentSession: nullable(currentSession)(raw.sessions, `${path}.sessions`),
     began: nullable(beganWith)(raw.began, `${path}.began`),
+    drift: nullable(drift)(raw.drift ?? null, `${path}.drift`),
     pipeline: nullable(pipelineName)(raw.pipeline, `${path}.pipeline`),
     sessions: nullable(runSessions)(raw.sessions, `${path}.sessions`) ?? [],
     sessionNames: nullable(sessionNames)(raw.session_names, `${path}.session_names`) ?? new Map(),

@@ -1,7 +1,8 @@
 // @ts-check
 /**
  * A machine that listens for its member while a case runs and answers what they ask of a run in the
- * browser: what its programs printed, and where its work is. A case changes what it holds as it goes.
+ * browser: what its programs printed, where its work is, what conflicts with its base, and what became of its
+ * work once that is deleted. A case changes what it holds as it goes.
  */
 
 import { answerAsk, hearAll } from './yw-api.js';
@@ -53,6 +54,10 @@ function partOf({ number, text }, place) {
  * @typedef {object} RunMachine
  * @property {Printed[]} outputs
  * @property {{ own: string | null, opened: Record<string, unknown> }} trees
+ * @property {Record<string, unknown>} conflicts
+ * @property {(loses: string | undefined) => Record<string, unknown>} onDelete what comes of the work when it is to be
+ *   deleted, with the commits up to `loses` where the member agreed to that
+ * @property {import('./yw-api.js').Order[]} orders what the board asks it to do, as it was last told
  * @property {string[]} asked what was asked, in order
  * @property {(want: string) => void} onAsk what a case does when a tree is to be opened or removed
  * @property {() => Promise<void>} stop
@@ -83,20 +88,25 @@ export async function keepsAsking(look) {
  * @param {string} baseUrl
  * @param {string} token the member's token
  * @param {string} run
+ * @param {Parameters<typeof hearAll>[4]} [says] what else it says of itself
  * @returns {Promise<RunMachine>}
  */
-export async function listening(baseUrl, token, run) {
+export async function listening(baseUrl, token, run, says = {}) {
   /** @type {RunMachine} */
   const machine = {
     outputs: [],
     trees: { own: null, opened: { standing: 'closed', why: null } },
+    conflicts: { standing: 'none' },
+    onDelete: () => ({ standing: 'deleted' }),
+    orders: [],
     asked: [],
     onAsk: () => {},
     stop: async () => stop(),
   };
   const look = async () => {
-    const { asks } = await hearAll(baseUrl, token, CHECKOUT, MACHINE);
-    for (const { id, want, part } of asks) {
+    const { asks, waiting } = await hearAll(baseUrl, token, CHECKOUT, MACHINE, says);
+    machine.orders = waiting;
+    for (const { id, want, part, loses } of asks) {
       machine.asked.push(want);
       if (want === 'outputs') {
         const output = machine.outputs.find(({ number }) => number === part?.number);
@@ -104,6 +114,10 @@ export async function listening(baseUrl, token, run) {
           outputs: machine.outputs.map(({ text, isGone = false, ...one }) => ({ ...one, size: text.length, is_kept: !isGone })),
           part: part === undefined || output === undefined || output.isGone === true ? null : partOf(output, part.place),
         });
+      } else if (want === 'conflicts') {
+        await answerAsk(baseUrl, token, run, id, { conflicts: machine.conflicts });
+      } else if (want === 'delete_work') {
+        await answerAsk(baseUrl, token, run, id, { deletion: machine.onDelete(loses) });
       } else {
         machine.onAsk(want);
         await answerAsk(baseUrl, token, run, id, { trees: machine.trees });

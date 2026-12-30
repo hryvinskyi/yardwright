@@ -5,7 +5,8 @@
  */
 
 import { plural } from './amount-text.js';
-import { tending } from './kanban-control.js';
+import { hasOldYw, tending } from './kanban-control.js';
+import { branchOf } from './kanban-delete-work.js';
 import { mayAsk } from './kanban-next-steps.js';
 import { orderOn } from './kanban-orders.js';
 import { OrderView } from './kanban-order-view.js';
@@ -16,6 +17,7 @@ import { newestStory } from './kanban-story.js';
 import { RunKept } from './kanban-run-kept.js';
 import { likePicked } from './kanban-start-like.js';
 import { FoldedStory } from './kanban-story-view.js';
+import { MoreMenu } from './more-menu.js';
 import { h } from './preact.js';
 
 /** @typedef {import('./kanban-item.js').Item} Item */
@@ -68,12 +70,28 @@ function ToSteps({ kanban, item, run, control }) {
 }
 
 /**
- * The way to a run with the machine, the agents and the place of one that is over, while the item is free.
- * @param {{ kanban: import('./kanban-store.js').Kanban, card: import('./kanban-cards.js').Card | null, run: Run }} props
+ * What else can be done with a run of the viewer's that is over: another one with its machine, its agents and
+ * its place, while the item is free, and deleting what it left there.
+ * @param {{ kanban: import('./kanban-store.js').Kanban, card: import('./kanban-cards.js').Card | null, run: Run, control: Known }} props
  */
-const AnotherLikeIt = ({ kanban, card, run }) => (card === null || isAtWork(run.standing) || !mayAsk(card, 'start')
-  ? null
-  : h('button', { type: 'button', class: 'mini', onClick: () => kanban.ask('claim', card.id, likePicked(run.run)) }, 'Start another like it…'));
+function OverMore({ kanban, card, run, control }) {
+  const isOver = !isAtWork(run.standing);
+  const { deletion } = kanban;
+  return h(MoreMenu, {
+    label: `Actions for ${run.name ?? `run ${run.run}`}`,
+    entries: [
+      ...(isOver && card !== null && mayAsk(card, 'start')
+        ? [{ label: 'Start another like it…', run: () => kanban.ask('claim', card.id, likePicked(run.run)) }]
+        : []),
+      ...(isOver && !hasOldYw(control, run)
+        ? [{
+          label: 'Delete its work…',
+          run: () => deletion.open({ run: run.run, name: run.name ?? run.run, host: run.machine?.host ?? null, branch: branchOf(run.began) }),
+        }]
+        : []),
+    ],
+  });
+}
 
 /**
  * A run of the item. Its story is folded in the row, unless the window tells it above the runs.
@@ -101,7 +119,7 @@ const RunRow = ({ kanban, item, item: { id, runs, pullRequests }, card, run, con
     h(When, { at: run.started, now }),
     run.ended === null ? null : [' · ended ', h(When, { at: run.ended, now })],
   ),
-  run.mine ? h(RunKept, { kanban, item, run, writable, more: h(AnotherLikeIt, { kanban, card, run }) }) : null,
+  run.mine ? h(RunKept, { kanban, item, run, writable, more: h(OverMore, { kanban, card, run, control }) }) : null,
   run.story === null || run.story === newestStory(runs)
     ? null
     : h(FoldedStory, { story: run.story, pullRequests, open: kanban.open }),

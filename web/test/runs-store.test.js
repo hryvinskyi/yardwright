@@ -50,6 +50,7 @@ function page(path, { change = () => ({ kind: 'ok', body: {} }) } = {}) {
         sent.push(one);
         return change();
       },
+      answer: async () => ({ kind: 'ok', value: null }),
     },
     address: {
       href: () => bar.href,

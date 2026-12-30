@@ -154,7 +154,8 @@ test('a run like one that is over is started with what that one had, and an agen
   const machine = await offeringStarts(url, token, { says });
   await signIn(page, url, token);
   await page.goto(`${url}/ui/kanban/items/${item}`);
-  await dialog(page, 'Item widgets#42').getByRole('button', { name: 'Start another like it…' }).click();
+  await dialog(page, 'Item widgets#42').getByRole('button', { name: `Actions for run ${RUN}` }).click();
+  await page.getByRole('menuitem', { name: 'Start another like it…' }).click();
 
   const form = dialog(page, 'Claim widgets#42');
   await expect(form.getByRole('radio', { name: 'alice-laptop · api' })).toBeChecked();

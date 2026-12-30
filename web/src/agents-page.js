@@ -31,11 +31,12 @@ function Views({ place, unseen, turnTo }) {
  *   agents: import('./agents-store.js').Agents,
  *   runs: import('./runs-store.js').Runs,
  *   turnTo: (view: View) => void,
+ *   follow: (path: string) => void,
  *   sight: import('./agents-view.js').Sight,
  *   now: Date,
  * }} props
  */
-export function AgentsPage({ agents, runs, turnTo, sight, now }) {
+export function AgentsPage({ agents, runs, turnTo, follow, sight, now }) {
   const [halted, setHalted] = useState(false);
   const listed = runs.state();
   const state = agents.state();
@@ -50,6 +51,6 @@ export function AgentsPage({ agents, runs, turnTo, sight, now }) {
     ),
     inOffice
       ? h(OfficeView, { key: 'office', agents, state, sight, halted, now })
-      : h(RunsView, { key: 'runs', runs, state: listed, now }),
+      : h(RunsView, { key: 'runs', runs, state: listed, follow, now }),
   ];
 }

@@ -674,6 +674,7 @@ a.sq:hover { transform: scale(1.2); }
 .sheet .sec__head .faint { font-size: 12px; }
 .sheet .rowlist .mini { color: var(--accent); white-space: nowrap; }
 .rowlist .r > .mini { margin-left: 8px; }
+.rowlist .r + .r { margin-left: 8px; }
 .row__name { min-width: 0; overflow-wrap: anywhere; }
 .row--over { color: var(--text-3); }
 .row__more { display: block; font-size: 12px; }
@@ -685,6 +686,23 @@ a.sq:hover { transform: scale(1.2); }
 .run__note .faint { font-size: 12px; }
 .run__facts, .agent__facts > span { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .run__command { white-space: nowrap; }
+:is(.dlg, .files-on) .run__command { white-space: normal; overflow-wrap: anywhere; }
+.rowlist > .at-branch { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.at-branch__line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+.at-branch { font-size: 13px; }
+.at-branch:not(li) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.at-branch b { overflow-wrap: anywhere; }
+.at-branch .acts { gap: 4px 14px; }
+.sheet .acts > .card__more { margin: 0; }
+.conflicting { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; font-size: 12.5px; color: var(--text); overflow-wrap: anywhere; }
+.steps-by-hand { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.steps-by-hand > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; }
+.steps-by-hand__one { display: flex; align-items: baseline; gap: 10px; }
+.steps-by-hand__one code { min-width: 0; font-size: 12.5px; color: var(--text); overflow-wrap: anywhere; }
+.steps-by-hand__one .mini { flex: none; margin-left: auto; }
+.delete-work { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.delete-work:empty { position: absolute; }
+.lost-commits { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 13px; overflow-wrap: anywhere; }
 .order { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .order + .rowlist { margin-top: 10px; }
 .order .state { font-weight: 500; }

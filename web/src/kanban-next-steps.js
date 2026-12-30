@@ -5,7 +5,7 @@
  */
 
 import {
-  OVER, claimPage, claimable, decision, handedOver, isLeftToPerson, isMine, runToAsk, standsStill, stoppable, underRun,
+  OVER, claimPage, claimable, decision, handedOver, hasInReview, isLeftToPerson, isMine, runToAsk, standsStill, stoppable, underRun,
   waitsWithAnswer,
 } from './kanban-card-work.js';
 import { GO_ON, LIFT_IT, STOP_IT, planMove } from './kanban-moves.js';
@@ -126,3 +126,12 @@ const POSSIBLE = Object.freeze({
  * @returns {boolean}
  */
 export const mayAsk = (card, kind) => POSSIBLE[kind](card);
+
+/**
+ * Whether agents can be given a pull request of an item: the item is free for them, or the viewer has that very
+ * one in review themselves, with no run on it. The run then takes the claim over.
+ * @param {Card} card
+ * @param {number} number the pull request
+ * @returns {boolean}
+ */
+export const mayBeginIn = (card, number) => mayAsk(card, 'start') || (hasInReview(card, number) && !underRun(card));

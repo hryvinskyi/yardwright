@@ -9,8 +9,11 @@
 import { FIRST, addressOf, placeOf } from './agents-place.js';
 import { coalesce } from './coalesce.js';
 import { inOrder } from './in-order.js';
+import { NOBODY_ASKED } from './kanban-ask-desk.js';
 import { NOT_KNOWN } from './kanban-control.js';
 import { openControlFeed } from './kanban-control-feed.js';
+import { createDeletion } from './kanban-delete-work.js';
+import { machineAsker } from './kanban-machine.js';
 import { isAtWork } from './kanban-runs.js';
 import { createSaid } from './kanban-said.js';
 import { createRunChanges } from './run-changes.js';
@@ -36,6 +39,7 @@ const NUMBER_ONLY = Object.freeze({ place: FIRST, limit: 1 });
  * @property {import('./live-stream.js').StreamState} stream
  * @property {import('./kanban-control.js').Known} control what the viewer's machines do
  * @property {import('./run-changes.js').Naming | null} naming the form of a run's name, while one is open
+ * @property {ReturnType<ReturnType<typeof createDeletion>['known']>} deletion the dialog that deletes the work of a run
  * @property {string} said what became of the last change
  */
 
@@ -44,7 +48,7 @@ const NUMBER_ONLY = Object.freeze({ place: FIRST, limit: 1 });
 /**
  * @template H
  * @param {object} deps
- * @param {Pick<import('./kanban-gateway.js').KanbanGateway, 'runs' | 'control' | 'send'>} deps.gateway
+ * @param {Pick<import('./kanban-gateway.js').KanbanGateway, 'runs' | 'control' | 'send' | 'answer'>} deps.gateway
  * @param {import('./kanban-place.js').Address} deps.address
  * @param {import('./coalesce.js').Timer<H>} deps.timer
  * @param {() => boolean} deps.hidden whether nobody can see the page
@@ -65,6 +69,7 @@ export function createRuns({ gateway, address, timer, hidden, now, onSignedOut, 
     stream: 'live',
     control: NOT_KNOWN,
     naming: null,
+    deletion: { of: null, told: NOBODY_ASKED },
     said: '',
   };
   /** @type {Set<() => void>} */
@@ -145,10 +150,20 @@ export function createRuns({ gateway, address, timer, hidden, now, onSignedOut, 
 
   const said = createSaid({ timer, show: (words) => set({ said: words }) });
 
+  const deletion = createDeletion({
+    ask: machineAsker({ gateway, timer, hidden }),
+    timer,
+    hidden,
+    onChange: () => set({ deletion: deletion.known() }),
+    onSignedOut: signedOut,
+    say: said.say,
+  });
+
   /** Goes to a place of the page, from its first runs on. @param {Place} place */
   const goTo = (place) => {
     const before = addressOf({ ...state.place, view: 'runs' });
     const isSame = addressOf({ ...place, view: 'runs' }) === before;
+    deletion.close();
     set({ place, naming: null, failed: false, ...(isSame ? {} : { limit: PAGE, current: false }) });
   };
 
@@ -171,6 +186,9 @@ export function createRuns({ gateway, address, timer, hidden, now, onSignedOut, 
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+
+    /** Deleting what a run left on its machine. */
+    deletion,
 
     /** Reads the list again, and beside it what the machines do. */
     refresh() {
@@ -220,6 +238,7 @@ export function createRuns({ gateway, address, timer, hidden, now, onSignedOut, 
 
     /** Stops every read under way. */
     stop() {
+      deletion.close();
       stopped.abort();
       typing.cancel();
       control.stop();

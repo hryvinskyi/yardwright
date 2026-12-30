@@ -86,6 +86,11 @@ const GOING = Object.freeze({
   go_on_from: () => 'Goes on from the new commits…',
 });
 
+/** What the person needs to know beside a request that is carried out. @type {Readonly<Partial<Record<OrderKind, string>>>} */
+const MEANWHILE = Object.freeze({
+  retarget: 'Checks on GitHub that are tied to its target run with the next commit, not when the target changes.',
+});
+
 /** @type {Readonly<Record<OrderKind, string>>} */
 const DID_NOT = Object.freeze({
   start: 'Did not start',
@@ -111,7 +116,7 @@ const DID_NOT = Object.freeze({
 const LINES = Object.freeze({
   going: ({ kind, host, standing }) => ({
     label: { words: GOING[kind](host), drawn: 'dot', tone: 'working' },
-    note: null,
+    note: MEANWHILE[kind] ?? null,
     command: null,
     undo: standing === 'waiting' ? 'Take it back' : null,
   }),

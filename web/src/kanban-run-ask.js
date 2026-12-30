@@ -5,8 +5,10 @@
  */
 
 import { runToAsk } from './kanban-card-work.js';
-import { LISTEN, isOpen, tending } from './kanban-control.js';
+import { LISTEN, hasOldYw, isOpen, tending } from './kanban-control.js';
 import { canGoOn, canStop, isAtWork, isHeldUp, isWithPeople } from './kanban-runs.js';
+import { tooOld } from './kanban-start-point.js';
+import { quoted } from './shell-words.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
 /** @typedef {import('./kanban-control.js').Control} Control */
@@ -15,6 +17,12 @@ import { canGoOn, canStop, isAtWork, isHeldUp, isWithPeople } from './kanban-run
 /** @typedef {import('./kanban-cards.js').RunTag} RunTag */
 
 /** What is asked of the machine of a run. @typedef {Exclude<OrderKind, 'start'>} RunAsking */
+
+/**
+ * What a request names beside the run, as far as the form knows it: the branch its pull request is to go into,
+ * `isThere` when it goes there on GitHub already, or the commit that the run is to go on from.
+ * @typedef {{ base?: string, isThere?: boolean, head?: string }} Given
+ */
 
 /**
  * What the form of a request about a run has to say.
@@ -50,7 +58,7 @@ function afterStop({ claim, pulls: [first] }, { standing: { state } }) {
 
 /**
  * What comes of each request about a run.
- * @type {Readonly<Record<RunAsking, (card: Card, run: RunTag) => string>>}
+ * @type {Readonly<Record<RunAsking, (card: Card, run: RunTag, given: Given) => string>>}
  */
 const SAYS = Object.freeze({
   stop: afterStop,
@@ -63,9 +71,11 @@ const SAYS = Object.freeze({
       : 'It goes on from where it stopped.';
   },
   bring_in_base: () => 'The base is merged into the branch of its pull request. The agent settles the conflicts, and the checks and the review run again.',
-  publish: () => 'What the run left unpublished is checked and reviewed, and then goes into its pull request.',
-  retarget: () => 'Its pull request goes into another branch.',
-  go_on_from: () => 'The run goes on from the commits that others pushed to its branch.',
+  publish: () => 'What the run left is checked and reviewed first. Then it goes into its pull request. If either refuses it, the pull request stays as it is.',
+  retarget: (_, __, { isThere = false }) => (isThere
+    ? 'The new target is merged into the branch, and the checks and the review run again. Then the run keeps to that target.'
+    : 'The new target is merged into the branch, and the checks and the review run again. The pull request is changed on GitHub last. If anything fails before that, it goes where it went.'),
+  go_on_from: () => 'The checks and the review run on that commit first. Then the run goes on from it.',
 });
 
 /** Why a run whose pull request does not wait for the person is not asked for something about it. */
@@ -98,15 +108,21 @@ const STANDS_IN_THE_WAY = Object.freeze({
   go_on_from: onlyWaiting,
 });
 
-/** The command of each request about a run. @type {Readonly<Record<RunAsking, (run: string) => string>>} */
+/** A name in a command, or what stands for it while none is known. @param {string | undefined} name @param {string} place */
+const worded = (name, place) => (name === undefined || name === '' ? place : quoted(name));
+
+/** The command of each request about a run. @type {Readonly<Record<RunAsking, (run: string, given: Given) => string>>} */
 const COMMANDS = Object.freeze({
   stop: (run) => `yw run stop ${run}`,
   resume: (run) => `yw run resume ${run}`,
   bring_in_base: (run) => `yw run bring-in-base ${run}`,
   publish: (run) => `yw run publish ${run}`,
-  retarget: (run) => `yw run retarget ${run} --base <branch>`,
-  go_on_from: (run) => `yw run go-on-from ${run} <commit>`,
+  retarget: (run, { base }) => `yw run retarget ${run} --base ${worded(base, '<branch>')}`,
+  go_on_from: (run, { head }) => `yw run go-on-from ${run} ${worded(head, '<commit>')}`,
 });
+
+/** What a machine with an old yw cannot be asked for. @type {ReadonlySet<RunAsking>} */
+const NEEDS_NEW = new Set(/** @type {const} */ (['publish', 'retarget', 'go_on_from']));
 
 /**
  * Why a machine that listens cannot be asked for this now, for what it was asked before.
@@ -142,9 +158,10 @@ const UNHEARD_OF = Object.freeze({
  * @param {Card | null} card
  * @param {string} key the run
  * @param {Known} known
+ * @param {Given} [given]
  * @returns {RunAsk}
  */
-export function runAsk(kind, card, key, known) {
+export function runAsk(kind, card, key, known, given = {}) {
   if (card !== null && card.done !== null) {
     return { host: null, says: '', stops: 'The item is completed, so its run is asked for nothing more.', ways: [] };
   }
@@ -156,12 +173,12 @@ export function runAsk(kind, card, key, known) {
     return { host: null, says: '', stops: 'That run is over already.', ways: [] };
   }
   const host = run.machine?.host ?? null;
-  const says = SAYS[kind](card, run);
+  const says = SAYS[kind](card, run, given);
   const inTheWay = STANDS_IN_THE_WAY[kind](card, run);
   if (inTheWay !== null) {
     return { host, says: '', stops: inTheWay, ways: [] };
   }
-  const command = COMMANDS[kind](key);
+  const command = COMMANDS[kind](key, given);
   if (run.machine === null) {
     return {
       host,
@@ -180,6 +197,9 @@ export function runAsk(kind, card, key, known) {
         { words: 'Or do it there yourself:', command },
       ],
     };
+  }
+  if (NEEDS_NEW.has(kind) && hasOldYw(known, run)) {
+    return { host, says, stops: tooOld(run.machine), ways: [] };
   }
   return { host, says, stops: askedBefore(kind, key, known), ways: [] };
 }

@@ -23,7 +23,7 @@ const ended = (began, pipeline = 'plan') => itemRun({ began: began === null ? nu
 test('what a run was started with is read, whichever of it there is', () => {
   assert.deepEqual(beganWith({}, '$'), { base: null, profile: null, from: null });
   assert.deepEqual(beganWith({ base: 'release/2', profile: 'quick', from: { pull: { number: 12, way: 'beside' } } }, '$'), {
-    base: 'release/2', profile: 'quick', from: { kind: 'pull', number: 12 },
+    base: 'release/2', profile: 'quick', from: { kind: 'pull', number: 12, way: 'beside' },
   });
   assert.deepEqual(beganWith({ from: { run: RUN } }, '$').from, { kind: 'run', run: RUN });
 });
@@ -31,7 +31,7 @@ test('what a run was started with is read, whichever of it there is', () => {
 test('a form opened for a run like another stands where that one began, and one opened for a pull request at that', () => {
   const opened = (/** @type {Partial<Began>} */ began) => openedWith(likePicked(RUN), item({ runs: [ended(began)] }));
   assert.equal(opened({ base: 'release/2' }).base, 'release/2');
-  assert.deepEqual(opened({ from: { kind: 'pull', number: 12 } }).point, { ...AT_BASE, kind: 'pull', typed: '12', isCopied: true });
+  assert.deepEqual(opened({ from: { kind: 'pull', number: 12, way: 'go_on' } }).point, { ...AT_BASE, kind: 'pull', typed: '12', isCopied: true });
   assert.deepEqual(opened({ from: { kind: 'run', run: RUN } }).point, { ...AT_BASE, kind: 'run', run: RUN, isCopied: true });
   assert.deepEqual(openedWith(pullPicked(12), item()), { run: null, base: '', point: { ...AT_BASE, kind: 'pull', typed: '12' } });
   assert.deepEqual(openedWith('', item()), { run: null, base: '', point: AT_BASE });

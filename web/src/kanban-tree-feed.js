@@ -19,7 +19,7 @@ import { askInTurns } from './kanban-machine.js';
 export const NOT_ASKED = Object.freeze({ status: 'unasked', trees: null });
 
 /** The problems of which it is known that the machine was asked nothing. @type {ReadonlySet<import('./kanban-machine.js').Problem>} */
-const REFUSES = new Set(/** @type {const} */ (['nobody', 'missing']));
+const REFUSES = new Set(/** @type {const} */ (['nobody', 'missing', 'refused']));
 
 /** How long after an answer a tree that is made or removed is asked about again, in milliseconds. */
 const SOON_MS = 1000;

@@ -212,6 +212,7 @@ export const itemRun = (over = {}) => ({
   ended: null,
   steps: 'none',
   began: null,
+  drift: null,
   pipeline: null,
   ...over,
 });
