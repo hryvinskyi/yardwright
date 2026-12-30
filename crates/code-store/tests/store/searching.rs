@@ -4,7 +4,7 @@ use yw_code_model::reader::GraphReader;
 
 use crate::support::{Checkout, Kept, Reading, working};
 
-const TEXT: &str = "type ModuleMap\n  fn enabledDirs\nfn carry_out\nfn HTTPServer\nfn відкритиФайл\nfn cafe\nfn café\nfn near\nfn out\n";
+const TEXT: &str = "type ModuleMap\n  fn enabledDirs\nfn carry_out\nfn HTTPServer\nfn відкритиФайл\nfn cafe\nfn café\nfn near\nfn out\nfn batchSize\n";
 
 fn search(kept: &Kept, words: &[&str]) -> Vec<String> {
     let words: Vec<String> = words.iter().map(|word| (*word).to_owned()).collect();
@@ -52,6 +52,31 @@ fn a_declaration_is_found_by_the_words_of_its_name_and_of_what_holds_it() {
         (&["absent"], &[]),
     ] {
         assert_eq!(search(&kept, words), first, "{words:?}");
+    }
+}
+
+#[test]
+fn a_word_finds_the_words_that_begin_as_it_does_without_its_ending_where_four_letters_are_left() {
+    let kept = kept();
+    for (word, found) in [
+        // Every ending.
+        ("nearing", &["near"][..]),
+        ("carries", &["carry_out"]),
+        ("batches", &["batchSize"]),
+        ("neared", &["near"]),
+        ("servers", &["HTTPServer"]),
+        ("SERVERS", &["HTTPServer"]),
+        // The longer ending would leave three letters, and the shorter one leaves four.
+        ("cafes", &["cafe"]),
+        // Every ending would leave three, so nothing is cut.
+        ("outs", &[]),
+        // Four letters are a beginning, in any alphabet, and three are a whole word.
+        ("serv", &["HTTPServer"]),
+        ("ser", &[]),
+        ("відк", &["відкритиФайл"]),
+        ("від", &[]),
+    ] {
+        assert_eq!(search(&kept, &[word]), found, "{word}");
     }
 }
 

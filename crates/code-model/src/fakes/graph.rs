@@ -11,7 +11,7 @@ use crate::facts::{
 };
 use crate::gaps::{Gap, GapReason};
 use crate::interfaces::InterfaceFact;
-use crate::names::{RelativePath, RepositoryId, words_in};
+use crate::names::{RelativePath, RepositoryId, Sought, sought, words_in};
 use crate::packages::Package;
 use crate::reader::{
     Binding, BindingTarget, Coverage, DeclarationRow, FileId, FileRow, GapScope, GraphReader,
@@ -610,16 +610,16 @@ impl GraphReader for MemoryGraph {
         words: &[String],
         most: usize,
     ) -> Result<Vec<(DeclarationRow, f64)>, ReadError> {
+        let words: Vec<String> = words.iter().map(|word| word.to_lowercase()).collect();
         let mut found: Vec<(DeclarationRow, u32)> = self
             .all_declarations(|_| true)
             .filter_map(|row| {
                 let own = words_of(&row.qualified);
                 let hits = (0..)
-                    .zip(
-                        words
-                            .iter()
-                            .filter(|word| own.contains(&word.to_lowercase())),
-                    )
+                    .zip(words.iter().filter(|word| match sought(word) {
+                        Sought::Beginning(stem) => own.iter().any(|one| one.starts_with(stem)),
+                        Sought::Whole(word) => own.contains(word),
+                    }))
                     .map(|(before, _)| before + 1)
                     .last()?;
                 Some((row, hits))

@@ -28,7 +28,7 @@ pub enum CodeOperation {
         #[command(flatten)]
         walk: Walk,
         /// A name, path:line:byte-column, or a question that contains them. Several names are told with
-        /// the ways between them.
+        /// the ways between them. A sentence without a name lists the definitions whose names fit it best.
         #[arg(required = true)]
         query: Vec<String>,
     },

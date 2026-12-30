@@ -32,7 +32,9 @@ const MOST_TIME: Duration = Duration::from_secs(3);
 #[serde(deny_unknown_fields)]
 pub struct ExploreInput {
     /// A name such as `Transport::send`, a place as `path:line:byte-column`, or a question that contains
-    /// them. Several names are told with the ways between them.
+    /// them. Several names are told with the ways between them. A sentence without a name, such as
+    /// `where is a refund rounded`, leads to the definitions whose names fit it best: ask for one of them
+    /// by its place.
     pub query: String,
     /// Ask about the published code of this repository, by its id or the end of its address. Without it
     /// the files of the checkout you work in answer.

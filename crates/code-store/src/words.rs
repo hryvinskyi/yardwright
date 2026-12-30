@@ -1,6 +1,6 @@
 //! The words by which declarations are searched.
 
-use yw_code_model::names::words_in;
+use yw_code_model::names::{Sought, sought, words_in};
 
 /// The words of a name, and the name itself where it has several: `enabledDirs` gives
 /// `enabled Dirs enabledDirs`. Upper and lower case are made alike by the index.
@@ -17,8 +17,9 @@ pub(crate) fn shelf_word(shelf: i64) -> String {
     format!("s{shelf}")
 }
 
-/// What finds the declarations of a shelf that hold some of the words; none when no word has a letter
-/// or a digit. Each word is quoted, so that nothing in it is read as a query.
+/// What finds the declarations of a shelf that hold some of the words, each by its beginning or whole;
+/// none when no word has a letter or a digit. Each word is quoted, so that nothing in it is read as a
+/// query.
 pub(crate) fn query(shelf: i64, words: &[String]) -> Option<String> {
     let quoted: Vec<String> = words
         .iter()
@@ -26,7 +27,11 @@ pub(crate) fn query(shelf: i64, words: &[String]) -> Option<String> {
             word.chars()
                 .any(|letter| letter.is_alphanumeric() || letter == '_')
         })
-        .map(|word| format!("\"{}\"", word.replace('\0', " ").replace('"', "\"\"")))
+        .map(|word| match sought(word) {
+            // The star behind the quotes asks for all that begins so.
+            Sought::Beginning(stem) => format!("{}*", quote(stem)),
+            Sought::Whole(word) => quote(word),
+        })
         .collect();
     (!quoted.is_empty()).then(|| {
         format!(
@@ -35,4 +40,8 @@ pub(crate) fn query(shelf: i64, words: &[String]) -> Option<String> {
             quoted.join(" OR ")
         )
     })
+}
+
+fn quote(word: &str) -> String {
+    format!("\"{}\"", word.replace('\0', " ").replace('"', "\"\""))
 }

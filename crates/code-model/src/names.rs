@@ -6,7 +6,7 @@ mod path_tests;
 mod words;
 
 pub use path::{Directory, MOST_PATH_BYTES, PathError, RelativePath};
-pub use words::words_in;
+pub use words::{Sought, sought, words_in};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;

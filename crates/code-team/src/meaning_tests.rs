@@ -33,6 +33,20 @@ fn amounts(version: &str) -> Arc<dyn Embedder> {
 
 type Told = Result<TeamAnswer<Exploration>, CodeError>;
 
+/// A question about `widgets`, each part of whose answer holds so many definitions.
+fn asking(question: &str, limit: usize) -> ExploreAsk {
+    ExploreAsk {
+        repository: repo("widgets"),
+        at: At::Default,
+        question: question.to_owned(),
+        across: None,
+        depth: 2,
+        limit,
+        bytes: MOST_BYTES,
+        more: None,
+    }
+}
+
 /// A part of the answer to a question about `widgets`, of one definition.
 async fn explore(
     team: &Team,
@@ -41,14 +55,8 @@ async fn explore(
     more: Option<&Continuation>,
 ) -> Told {
     let ask = ExploreAsk {
-        repository: repo("widgets"),
-        at: At::Default,
-        question: question.to_owned(),
-        across: None,
-        depth: 2,
-        limit: 1,
-        bytes: MOST_BYTES,
         more: more.cloned(),
+        ..asking(question, 1)
     };
     ExploreTeam::new(deps).execute(&team.bob.actor, ask).await
 }
@@ -101,6 +109,29 @@ async fn what_the_caller_may_not_read_is_passed_over_before_anything_is_compared
     assert_eq!(found(&part), (vec![1], Meaning::Used, 0));
     let whole = nothing.open(repository.clone());
     assert_eq!(found(&whole), (vec![0; 10], Meaning::Used, 1));
+}
+
+#[tokio::test]
+async fn a_sentence_with_a_name_of_several_definitions_is_answered_by_words_and_by_meaning() {
+    let team = Team::with(OPEN).await;
+    let deps = team.with_model(amounts("1"));
+    let files: Files = &[
+        ("src/bill.rs", "fn open { 1 }"),
+        ("src/cart.rs", "fn open { 2 }"),
+        ("src/total.rs", "fn total { 3 }"),
+    ];
+    team.put("widgets", "main", 'a', files);
+    describe(DescribeDefinitions::new(&deps).unwrap()).await;
+    let ask = asking("where do we open the amount", 9);
+    let team_explore = ExploreTeam::new(&deps);
+    let told = team_explore.execute(&team.bob.actor, ask).await.unwrap();
+    let found = [
+        ("open", FoundBy::Words),
+        ("total", FoundBy::Meaning),
+        ("open", FoundBy::Words),
+    ];
+    assert_eq!(roots(&told), found);
+    assert_eq!(told.answer.result.meaning, Some(Meaning::Used));
 }
 
 #[tokio::test]

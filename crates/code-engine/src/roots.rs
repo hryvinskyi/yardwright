@@ -73,7 +73,7 @@ struct Finds {
 
 impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     /// The definitions that a question names. What can only be a name is looked for first, then
-    /// each word as a name, and only then what is likely.
+    /// the words as names, and only then what is likely.
     pub fn starts(&self, question: &Question, likely: Likely<'_>) -> Result<Starts, EngineError> {
         let mut starts = Starts {
             all: Vec::new(),
@@ -97,8 +97,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             starts.add(finds, found_by, all_are_meant);
         }
         if starts.all.is_empty() {
-            for word in &question.words {
-                let finds = self.with_name(&Name::plain(word))?;
+            for finds in self.named_by_words(&question.words)? {
                 is_choice |= finds.rows.len() > 1;
                 starts.add(finds, FoundBy::Name, false);
             }
@@ -251,30 +250,50 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     }
 
     /// The definitions that words of a question lead to, the best match first; none when the
-    /// question has something that can only be a name, or one of its words is the name of a
-    /// definition.
+    /// question has something that can only be a name, or its words are names.
     pub fn by_words(&self, question: &Question) -> Result<Option<Vec<SymbolId>>, EngineError> {
-        if !question.is_in_words() {
+        if !question.is_in_words() || !self.named_by_words(&question.words)?.is_empty() {
             return Ok(None);
-        }
-        for word in &question.words {
-            if !self.with_name(&Name::plain(word))?.rows.is_empty() {
-                return Ok(None);
-            }
         }
         let found = self.holding(&question.words)?;
         Ok(Some(found.iter().map(|row| row.id()).collect()))
     }
 
-    /// The definitions in whose names some of the words stand, the best match first.
+    /// The definitions of each word that is a name; empty when the words lead only to what is likely.
+    /// A word that stands alone may name several definitions, which leaves a choice. In a sentence such
+    /// a word may as well be meant as a word, so there none counts as a name unless each that names
+    /// something names one definition.
+    fn named_by_words(&self, words: &[String]) -> Result<Vec<Finds>, EngineError> {
+        let mut named = Vec::new();
+        for word in words {
+            let finds = self.with_name(&Name::plain(word))?;
+            if words.len() > 1 && (finds.rows.len() > 1 || finds.is_cut) {
+                return Ok(Vec::new());
+            }
+            if !finds.rows.is_empty() {
+                named.push(finds);
+            }
+        }
+        Ok(named)
+    }
+
+    /// The definitions in whose names some of the words stand, the best match first. Those for tests
+    /// come behind all others, since the name of a test is a sentence and holds many words.
     fn holding(&self, words: &[String]) -> Result<Vec<Arc<DeclarationRow>>, EngineError> {
-        let mut found: Vec<(DeclarationRow, f64)> = self.lookups.search(words, MOST_SEARCHED)?;
-        found.retain(|(row, _)| row.declaration.kind != DeclarationKind::Implementation);
-        found.sort_by(|(one, weight), (other, than)| {
-            let addresses = || self.address(one).cmp(&self.address(other));
-            than.total_cmp(weight).then_with(addresses)
+        let mut found = Vec::new();
+        for (row, weight) in self.lookups.search(words, MOST_SEARCHED)? {
+            if row.declaration.kind != DeclarationKind::Implementation {
+                let test = row.declaration.test || self.is_for_tests(&row.file.path)?;
+                found.push((test, weight, row));
+            }
+        }
+        found.sort_by(|(test, weight, row), (other_test, other_weight, other)| {
+            let addresses = || self.address(row).cmp(&self.address(other));
+            test.cmp(other_test)
+                .then(other_weight.total_cmp(weight))
+                .then_with(addresses)
         });
-        Ok(found.into_iter().map(|(row, _)| Arc::new(row)).collect())
+        Ok(found.into_iter().map(|(_, _, row)| Arc::new(row)).collect())
     }
 
     fn by_address(&self, mut rows: Vec<Arc<DeclarationRow>>) -> Vec<Arc<DeclarationRow>> {

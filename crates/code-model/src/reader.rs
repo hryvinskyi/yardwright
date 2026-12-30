@@ -281,7 +281,10 @@ pub trait GraphReader {
     fn mentions(&self, name: &str, most: usize) -> Result<Page<RelativePath>, ReadError>;
 
     /// The declarations whose names hold some of the words, the best match first, each with its
-    /// weight. A greater weight is a better match; weights of two readers do not compare.
+    /// weight. A greater weight is a better match; weights of two readers do not compare. A word
+    /// without its ending finds every word that begins with the four letters or more that are left, and
+    /// a shorter one is found only whole, as [`sought`](crate::names::sought) tells. Nothing in a word
+    /// is read as a query.
     ///
     /// # Errors
     /// [`ReadError`] when the graph cannot be read.

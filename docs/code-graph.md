@@ -34,12 +34,24 @@ The `extent` of a definition includes its body, and `site` is its name. The key 
 while its file does not change.
 
 When a name matches several definitions, use a position to choose one. Add `()` to select a callable, for example
-`yw explore 'Catalog::items()'` where the class also has an `items` property. Questions work by looking up names
-in the text. Include the spelling in the source. A trailing asterisk selects a prefix, as in
-`yw explore 'Transport::se*'`. Quote the pattern to keep the shell from expanding it.
+`yw explore 'Catalog::items()'` where the class also has an `items` property. A trailing asterisk selects a prefix, as
+in `yw explore 'Transport::se*'`. Quote the pattern to keep the shell from expanding it.
 
 Several names in one question, as in `yw explore 'Queue::run' 'Transport::send'`, are answered together with the ways
 between them.
+
+A question can also be a sentence, as in `yw explore 'where is a refund rounded'`:
+
+- **What asks for a name.** A single word, a name in backticks, one with `()` behind it, and one that looks like code,
+  such as `Transport::send`, `taxRate` or `tax_rate`, ask for the definitions of exactly that name. Spell it as the
+  source does.
+- **Several plain words** are names only when each word that names something names one definition, as in
+  `yw explore 'from fetch to count'`. Otherwise the answer lists up to ten definitions with some of the words in their
+  names or in the names of what holds them, the best match first, and tests last. None of several is told as proven or
+  with its uses: ask for one of them by its place.
+- **Words that only hold an English sentence together**, such as `where`, `is`, `from` and `the`, are left out. To ask
+  for a definition with such a name, write the word alone, in backticks or with `()`.
+- **Endings.** `refunds` and `refunding` find `refundTotal` too. A word of fewer than four letters is found only whole.
 
 ## Read the answer
 
@@ -311,14 +323,14 @@ the commit it left is not published, the answer says which command publishes it.
 `--across web@<commit>,docs@<commit>`. The answer names the commit that was read of each, and says of every definition
 outside of the repository you asked in which one it stands.
 
-When a question names no definition, as `yw explore --repo api 'where a refund is worked out'`, the answer lists
-definitions with some of its words in their names. A server that [matches by meaning](operations.md#matching-by-meaning)
-adds those whose names mean something close, and marks them *found by meaning*. It reads what a definition is, the words
-of its name and of what holds it, and the name of its package, and neither the code nor a comment. Fields, private
-definitions and tests are left out. That a definition is close in meaning does not say that it is related, so ask for
-one of the list by its place. The answer says whether meaning was used, is off on the server, or was not ready. The
-newest commit of the default branch is ready some time after it was published. Other branches and older commits are
-searched by words only, and so is your own checkout.
+When the words of [a sentence](#pick-the-code-to-inspect) are no names, as in `yw explore --repo api 'where a refund is
+worked out'`, the answer lists definitions with some of them in their names, tests last. A server that [matches by
+meaning](operations.md#matching-by-meaning) adds those whose names mean something close, and marks them *found by
+meaning*. It reads what a definition is, the words of its name and of what holds it, and the name of its package, and
+neither the code nor a comment. Fields, private definitions and tests are left out. That a definition is close in
+meaning does not say that it is related, so ask for one of the list by its place. The answer says whether meaning was
+used, is off on the server, or was not ready. The newest commit of the default branch is ready some time after it was
+published. Other branches and older commits are searched by words only, and so is your own checkout.
 
 The server decides how long it works on a question, so `--time`, `--verify` and `--staged` are not for `--repo`. When an
 answer cannot be gone on with, because the snapshots changed meanwhile, it begins anew and says so.

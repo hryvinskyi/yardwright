@@ -3,12 +3,14 @@
 use yw_code_model::answer::{Found, FoundBy};
 use yw_code_model::gaps::{Gap, GapReason, StopReason};
 use yw_code_model::interfaces::Side;
+use yw_code_model::names::Ecosystem;
+use yw_code_model::packages::SourceRoot;
 
 use super::programs::{
     an_operation, describing, explored, limits, place, program, repository, roots, wide,
     with_reader,
 };
-use super::support::Graph;
+use super::support::{Graph, a_package, a_root};
 use crate::{EngineError, Likely, Question};
 
 const MAIL: &str = "
@@ -127,6 +129,18 @@ fn a_question_leads_to_what_it_names_whatever_words_stand_around() {
         ("shop::stock::reserve", Yes, Name, &["shop/stock#reserve"]),
         // Nothing has such a name, and one definition has the word in its own.
         ("чому letter", Yes, Words, &["mail#deliverLetter"]),
+        // Among several words a name of two definitions leaves a choice, so none of them is a name.
+        (
+            "fetch or reserve the letters",
+            Ambiguous,
+            Words,
+            &[
+                "mail#deliverLetter",
+                "mail#fetch",
+                "old/stock#reserve",
+                "shop/stock#reserve",
+            ],
+        ),
         ("nothingOfTheKind", No, Name, &[]),
     ];
     for (question, found, found_by, expected) in rows {
@@ -146,12 +160,20 @@ fn a_question_leads_to_what_it_names_whatever_words_stand_around() {
 #[test]
 fn only_a_question_that_names_nothing_leads_by_its_words_to_what_is_likely() {
     let graph = world();
-    let letter = graph.symbol("src/mail.rs#deliverLetter()");
+    let symbol = |at: &str| graph.symbol(at);
+    let letter = symbol("src/mail.rs#deliverLetter()");
+    let choice = [
+        symbol("src/old/stock.rs#reserve()"),
+        symbol("src/shop/stock.rs#reserve()"),
+    ];
     for (question, expected) in [
         ("чому letter", Some(vec![letter])),
         ("чому довго", Some(vec![])),
         // A word that is the name of a definition names it.
         ("fetch the letter", None),
+        // The only word asks for all definitions of its name, and beside another it is just a word.
+        ("why reserve", None),
+        ("reserve anew", Some(choice.to_vec())),
         // What can only be a name is one, although nothing is declared so.
         ("`letter`", None),
     ] {
@@ -159,6 +181,51 @@ fn only_a_question_that_names_nothing_leads_by_its_words_to_what_is_likely() {
         let found = graph.engine().by_words(&question).unwrap();
         assert_eq!(found, expected, "{}", question.text());
     }
+}
+
+#[test]
+fn a_word_that_only_holds_a_sentence_together_is_a_name_alone_or_where_it_is_marked_as_one() {
+    let graph = program(&[("a", "fn fetch\nfn from\nfn to\ntype Which\nend")]);
+    let rows: &[(&str, &[&str])] = &[
+        ("Which of them fetch (from/to)?", &["a#fetch"]),
+        ("from", &["a#from"]),
+        ("does `from` fetch", &["a#from"]),
+        // It does not stand in for a name that is not found.
+        ("is `gone` from here", &[]),
+    ];
+    for (question, expected) in rows {
+        let answer = explored(&graph, question, wide()).unwrap();
+        assert_eq!(roots(&answer.result), *expected, "{question}");
+    }
+}
+
+#[test]
+fn among_what_words_lead_to_tests_come_last_and_then_the_better_match_comes_first() {
+    let mut package = a_package("acme-post", Ecosystem::cargo(), "");
+    package.roots = vec![
+        a_root("src", "acme_post"),
+        SourceRoot {
+            test: true,
+            ..a_root("src/checks", "")
+        },
+    ];
+    let files = [
+        ("a", "test fn late_letter_is_delivered"),
+        ("b", "fn oldLetter"),
+        ("c", "fn deliverLetter"),
+        ("checks/d", "fn late_letter_delivery"),
+    ];
+    let graph = repository(&files).package(package).graph();
+    let answer = explored(&graph, "deliver a late letter", wide()).unwrap();
+    assert_eq!(
+        roots(&answer.result),
+        [
+            "c#deliverLetter",
+            "b#oldLetter",
+            "a#late_letter_is_delivered",
+            "checks/d#late_letter_delivery",
+        ]
+    );
 }
 
 #[test]

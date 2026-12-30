@@ -4,6 +4,7 @@ use yw_code_model::names::RelativePath;
 use yw_code_model::place::Place;
 
 use crate::error::EngineError;
+use crate::function_words::is_function_word;
 
 /// The longest question, in characters.
 const MOST_CHARACTERS: usize = 2000;
@@ -16,14 +17,15 @@ const JOINTS: [&str; 4] = ["::", "->", ".", "\\"];
 
 /// A question about definitions, in any natural language, with what in it is an address or a name.
 ///
-/// The words around the names are not known by a list of them: they are words that nothing is
-/// declared by.
+/// Most words around the names are known only by this, that nothing is declared by them. Those that
+/// hold an English sentence together are left out, as declarations have such names too.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Question {
     text: String,
     /// What can be nothing but an address or a name, in the order of the text, each once.
     pub(crate) terms: Vec<Term>,
-    /// The other words, in the order of the text, each once.
+    /// The other words, in the order of the text, each once. Words that only hold a sentence together
+    /// are among them when the question has nothing else.
     pub(crate) words: Vec<String>,
 }
 
@@ -111,6 +113,7 @@ impl Question {
         if question.terms.is_empty() && question.words.is_empty() {
             return Err(EngineError::EmptyQuestion);
         }
+        question.leave_out_function_words();
         Ok(question)
     }
 
@@ -122,6 +125,13 @@ impl Question {
     /// Whether nothing in it can only be an address or a name, so that it has words and no more.
     pub fn is_in_words(&self) -> bool {
         self.terms.is_empty()
+    }
+
+    fn leave_out_function_words(&mut self) {
+        let says_something = |word: &String| !is_function_word(word);
+        if !self.terms.is_empty() || self.words.iter().any(says_something) {
+            self.words.retain(says_something);
+        }
     }
 
     fn add_word(&mut self, word: String) {
