@@ -25,7 +25,7 @@ import { count, flag, id, list, nullable, record, text } from './shape.js';
 
 /**
  * @typedef {object} RunList
- * @property {boolean} writable whether anything can be changed: not in a project that moved away
+ * @property {boolean} writable whether anything can be changed: not in a project that moved away or is to be deleted
  * @property {readonly ListedRun[]} runs
  * @property {boolean} more whether there are more of them than were asked for
  * @property {number} unseen how many of the viewer's runs are new to them, whatever was asked for

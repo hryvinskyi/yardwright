@@ -252,6 +252,20 @@ pub enum Closed<'a> {
     Ends(&'a Ends),
 }
 
+/// Why a project takes no changes, as its members are told it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ToldClosed {
+    /// It moved to another server.
+    Moved(Moved),
+    /// It is to be deleted.
+    Ends {
+        /// When its time runs out.
+        at: OffsetDateTime,
+        /// The admin who asked for it; `None` for the service's operator.
+        by: Option<Handle>,
+    },
+}
+
 /// That a project moved to another server: what is kept here is the state it left with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Moved {

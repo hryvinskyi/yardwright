@@ -38,6 +38,16 @@ impl ChangeProject {
         }
     }
 
+    /// How the project looks now.
+    ///
+    /// # Errors
+    /// [`AppError::Forbidden`] unless `by` may administer the project; [`AppError::Store`] when the
+    /// store fails.
+    pub async fn look(&self, by: &impl AdminAuthority) -> Result<ProjectLook, AppError> {
+        let mut work = Work::begin_reading_administered(&*self.store, by).await?;
+        Ok(work.its_project().await?.look)
+    }
+
     /// Changes the look; the one it has already changes nothing.
     ///
     /// # Errors

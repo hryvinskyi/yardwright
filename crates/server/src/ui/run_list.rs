@@ -106,7 +106,8 @@ fn limited(named: &str) -> Result<usize, &'static str> {
 /// The answer of `GET /ui/api/runs`.
 #[derive(Serialize)]
 struct RunsView {
-    /// Whether anything can be changed: not in a project that moved to another server.
+    /// Whether anything can be changed: not in a project that moved to another server or is to be
+    /// deleted.
     writable: bool,
     /// The runs, in their order.
     runs: Vec<RunRow>,
@@ -206,7 +207,7 @@ pub async fn list(
     let now = state.clock.now();
     let viewer = &me.member.handle;
     let view = RunsView {
-        writable: me.project.moved.is_none(),
+        writable: me.closed.is_none(),
         runs: (listed.runs.into_iter())
             .map(|run| RunRow::of(run, viewer, &links, now))
             .collect(),

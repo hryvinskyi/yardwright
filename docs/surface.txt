@@ -117,6 +117,8 @@ title (required)
 /v1/admin/members/{handle} DELETE PATCH
 /v1/admin/members/{handle}/holdings GET
 /v1/admin/members/{handle}/tokens POST
+/v1/admin/project PATCH
+/v1/admin/project/keep POST
 /v1/admin/settings PUT
 /v1/admin/slots/{name}/force-release POST
 /v1/admin/threads/{id} DELETE
@@ -183,6 +185,7 @@ title (required)
 /v1/pr-status GET
 /v1/project/items.csv GET
 /v1/project/items.json GET
+/v1/projects POST
 /v1/prs/closed POST
 /v1/prs/merged POST
 /v1/prs/state POST
@@ -282,6 +285,11 @@ GET /v1/threads ?item
 GET /v1/worktrees ?machine
 PATCH /v1/admin/members/{handle} role
 PATCH /v1/admin/members/{handle} was
+PATCH /v1/admin/project colour
+PATCH /v1/admin/project name
+PATCH /v1/admin/project was
+PATCH /v1/admin/project was.colour
+PATCH /v1/admin/project was.name
 PATCH /v1/items/{id} add_labels[]
 PATCH /v1/items/{id} environment
 PATCH /v1/items/{id} module
@@ -452,6 +460,10 @@ POST /v1/me/notify/confirm code
 POST /v1/messages/{id}/deliver session_id
 POST /v1/news/read events[]
 POST /v1/news/read through
+POST /v1/projects colour
+POST /v1/projects key
+POST /v1/projects name
+POST /v1/projects slug
 POST /v1/prs/closed pr
 POST /v1/prs/merged base
 POST /v1/prs/merged files[]
@@ -1725,6 +1737,8 @@ me::MeAnswer.repos[]: me::RepoView
 me::MeAnswer.settings: document::SettingsDocument
 me::MovedView.at
 me::MovedView.to (may be absent)
+me::ProjectView has the keys of project::LookView
+me::ProjectView.ends: project::EndsView (may be absent)
 me::ProjectView.moved: me::MovedView (may be absent)
 me::ProjectView.slug
 me::RepoView.id
@@ -1794,6 +1808,15 @@ people::ProjectEnding.by (may be null)
 people::ProjectKept.by (may be null)
 place::FieldRefused.field
 place::FieldRefused.why
+project::ClosedAnswer.closed: project::ClosedView (may be null)
+project::ClosedView.ends: project::EndsView
+project::ClosedView.moved.to (may be null)
+project::EndsView.at
+project::EndsView.by (may be null)
+project::LookView.colour = gray | red | orange | green | teal | blue | violet | pink
+project::LookView.name (may be null)
+project::MadeProjectAnswer.slug
+project::MadeProjectAnswer.token
 project_items::ItemOf has the keys of items::ItemAnswer
 project_items::ItemOf.changed_at (may be null)
 project_items::ItemOf.completed_at (may be null)

@@ -50,6 +50,8 @@ mod older_callers;
 #[cfg(test)]
 mod people;
 #[cfg(test)]
+mod project;
+#[cfg(test)]
 mod project_items;
 #[cfg(test)]
 mod radar;

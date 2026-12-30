@@ -305,6 +305,7 @@ pub async fn serve(
     let options = HttpOptions {
         client_ip: ClientIpPolicy::new(config.proxy),
         versions: config.versions,
+        new_projects: config.new_projects,
         ref_schemes,
         ..HttpOptions::default()
     };

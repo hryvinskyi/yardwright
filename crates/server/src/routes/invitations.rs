@@ -10,6 +10,7 @@ use axum::response::Response;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
+use yw_app::actor::Actor;
 use yw_app::named::NamedInvitation;
 use yw_app::use_cases::{InviteInput, Mailing, NotMailed};
 use yw_domain::handle::Handle;
@@ -43,7 +44,7 @@ enum InvitationState {
 
 /// An invitation, without the secret of its link.
 #[derive(Serialize)]
-struct InvitationView {
+pub struct InvitationView {
     id: InvitationId,
     role: PersonRole,
     /// The admin who made it; `null` for the service's operator.
@@ -175,15 +176,22 @@ pub async fn list(
     State(state): State<AppState>,
     Authed(actor): Authed,
 ) -> Result<Response, ApiError> {
-    let invitations = state.app.invitations.list(&actor).await?;
+    let invitations = invitations_of(&state, &actor).await?;
+    Ok(reply(StatusCode::OK, &InvitationsAnswer { invitations }))
+}
+
+/// The invitations of the project `admin` administers, newest first, as they stand now.
+///
+/// # Errors
+/// `forbidden` unless they are an admin.
+pub async fn invitations_of(
+    state: &AppState,
+    admin: &Actor,
+) -> Result<Vec<InvitationView>, ApiError> {
+    let invitations = state.app.invitations.list(admin).await?;
     let now = state.clock.now();
-    let answer = InvitationsAnswer {
-        invitations: invitations
-            .into_iter()
-            .map(|one| InvitationView::of(one, now))
-            .collect(),
-    };
-    Ok(reply(StatusCode::OK, &answer))
+    let views = invitations.into_iter();
+    Ok(views.map(|one| InvitationView::of(one, now)).collect())
 }
 
 /// Withdraws an invitation, so that nobody joins with its link, and answers it as it is then: one that

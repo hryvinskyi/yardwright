@@ -109,6 +109,16 @@ function post(baseUrl, token, path, payload) {
 }
 
 /**
+ * Takes the deletion of the project back.
+ * @param {string} baseUrl
+ * @param {string} token an admin's bearer token
+ * @returns {Promise<void>}
+ */
+export async function keepProject(baseUrl, token) {
+  await send(baseUrl, token, 'POST', '/v1/admin/project/keep', {}, 200);
+}
+
+/**
  * What a message asks of the people it reaches; an ordinary message when left out.
  * @typedef {{ importance?: 'normal' | 'high' | 'urgent', ack_required?: boolean }} Asking
  */

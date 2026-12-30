@@ -23,6 +23,7 @@ pub mod news;
 pub mod notes;
 pub mod notify;
 pub mod pages;
+pub mod project;
 pub mod project_items;
 pub mod radar;
 pub mod ready;

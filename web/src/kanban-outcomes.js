@@ -274,6 +274,7 @@ const REFUSALS = Object.freeze({
   run_session_unknown: () => 'This run does not have this session any more, so it got no name.',
   invalid_request: ({ field }) => (field === 'session_names' ? `A name is one line of ${LONGEST_NAME} characters at most, with no invisible ones.` : undefined),
   project_moved: () => 'This project moved to another server. Here it can only be read.',
+  project_ends: () => 'This project is to be deleted. Until then it can only be read.',
 });
 
 /**

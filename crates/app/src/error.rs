@@ -638,7 +638,7 @@ impl From<ConfirmRefused> for AppError {
 }
 
 /// A moment to the minute as a person reads it: `2026-03-09 14:40 UTC`.
-pub(crate) fn utc_minute(at: OffsetDateTime) -> String {
+pub fn utc_minute(at: OffsetDateTime) -> String {
     let at = at.to_offset(UtcOffset::UTC);
     format!("{} {:02}:{:02} UTC", at.date(), at.hour(), at.minute())
 }

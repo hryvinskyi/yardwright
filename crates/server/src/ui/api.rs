@@ -9,7 +9,7 @@
 //! [`PAGE_MEMBER_HEADER`]: once somebody else signed in with the same browser, it is answered `401`,
 //! so nothing of theirs comes to a page that is not their own.
 //!
-//! Two things have no route under `/v1`, because a bearer token lies in files and environments that
+//! Three things have no route under `/v1`, because a bearer token lies in files and environments that
 //! agents read, so only somebody signed in to the browser may ask for them:
 //!
 //! - What a member asks of their own machine (`/ui/api/run-orders`, `/ui/api/runs/{run}/asks`,
@@ -18,11 +18,13 @@
 //!   agents its runs work with. What that machine says comes back under `/v1`.
 //! - What a member keeps of their runs (`/ui/api/runs`, `/ui/api/runs/{run}`,
 //!   `/ui/api/runs/{run}/seen`). An agent could rename its run, put it away or say it was seen.
+//! - Deleting the project (`/ui/api/project/end`, and `/ui/api/project/ending` with what goes with it).
+//!   Taking the deletion back is behind both doors.
 //!
 //! The door opens what a person does with a work item and its runs, with the project's labels, with
 //! the news of the items they follow, with the texts they save for themself and with the project's items
-//! as one file, and under `/ui/api/project` what an admin does with the people of the project and its
-//! invitations. The project's settings, its tracker and what only an integration calls are not behind
+//! as one file, and under `/ui/api/project` what an admin does with the project itself, its people and
+//! its invitations. The project's settings, its tracker and what only an integration calls are not behind
 //! it.
 
 use axum::Router;
@@ -38,10 +40,11 @@ use crate::http::AppState;
 use crate::incoming::let_go_by;
 use crate::routes::files;
 use crate::routes::{
-    admin, claims, dependencies, invitations, item_work, items, labels, news, notes, review,
-    run_asks, run_changes, run_reviewers, run_setups, run_words, texts,
+    admin, claims, dependencies, invitations, item_work, items, labels, news, notes, project,
+    review, run_asks, run_changes, run_reviewers, run_setups, run_words, texts,
 };
 use crate::ui::kanban;
+use crate::ui::project as project_page;
 use crate::ui::run_control;
 use crate::ui::run_feed;
 use crate::ui::run_list;
@@ -126,6 +129,14 @@ pub fn routes(state: AppState) -> Router<AppState> {
             "/ui/api/labels",
             get(labels::list).put(labels::save).delete(labels::delete),
         )
+        .route("/ui/api/projects", post(project::make))
+        .route(
+            "/ui/api/project",
+            get(project_page::read).patch(project::change),
+        )
+        .route("/ui/api/project/ending", get(project_page::ending))
+        .route("/ui/api/project/end", post(project_page::end))
+        .route("/ui/api/project/keep", post(project::keep))
         .route("/ui/api/project/members", post(admin::add_member))
         .route(
             "/ui/api/project/members/{handle}",

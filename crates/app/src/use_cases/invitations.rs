@@ -91,6 +91,11 @@ impl Invitations {
         }
     }
 
+    /// Whether an invitation can go out by mail from this server.
+    pub fn sends_mail(&self) -> bool {
+        self.post.is_some()
+    }
+
     /// Makes an invitation into the project `by` administers and, when it names an address, sends it
     /// there once it is stored. A mail that is not sent leaves the invitation as it is.
     ///

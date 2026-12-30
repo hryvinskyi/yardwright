@@ -5,7 +5,7 @@
 <button type="button" class="btn" data-question-notifications hidden>Enable browser notifications</button>
 <span class="faint" role="status" data-question-notification-status></span></div>
 <div class="questions">
-{% if shell.moved.is_none() %}
+{% if shell.is_writable() %}
 <section class="question-alerts" aria-labelledby="question-alerts">
   <h2 id="question-alerts">Question alerts</h2>
   {% if channels.is_empty() %}
@@ -29,12 +29,12 @@
 <section class="question" aria-labelledby="turn-{{ q.item }}-{{ q.run }}-{{ q.turn }}">
   <h2 id="turn-{{ q.item }}-{{ q.run }}-{{ q.turn }}"><a href="/ui/items/{{ q.item }}">Item #{{ q.item }}</a> <span class="mono">{{ q.run }} · Turn {{ q.turn }}</span></h2>
   {% let choosing = q.to_choose_from() %}
-  {% if choosing.is_none() || shell.moved.is_some() %}<div class="fmt question__text" data-formatted>{{ q.question }}</div>{% endif %}
+  {% if choosing.is_none() || !shell.is_writable() %}<div class="fmt question__text" data-formatted>{{ q.question }}</div>{% endif %}
   {% if let Some(reply) = q.answer %}
   <div class="question__reply"><strong>Answer saved</strong><p class="question__text">{{ reply }}</p>
     <p class="faint">Waiting for the local runner to pick it up. Your answer stays here while that machine is offline.</p>
     <details><summary>Still waiting?</summary><p>On the machine that started this run, start the watcher with <code>yw run watch {{ q.run }}</code>.</p></details></div>
-  {% else if shell.moved.is_none() %}
+  {% else if shell.is_writable() %}
   <form method="post" action="/ui/questions/{{ q.item }}/{{ q.run }}/{{ q.turn }}/answer">
     <input type="hidden" name="csrf" value="{{ shell.csrf }}">
     {% if let Some(asked) = choosing %}

@@ -11,6 +11,7 @@ use thiserror::Error;
 use tracing::level_filters::LevelFilter;
 
 use semver::Version;
+use yw_app::use_cases::NewProjects;
 use yw_domain::config_names::Ignored;
 use yw_domain::item::AttachedFile;
 
@@ -85,6 +86,8 @@ pub struct Config {
     pub token_key: Option<PathBuf>,
     /// The base address of GitHub's API, without a trailing slash (`YW_GITHUB_API_URL`).
     pub github_api: String,
+    /// Who makes projects on this server (`YW_NEW_PROJECTS`).
+    pub new_projects: NewProjects,
     /// The most bytes the files attached in one project hold together (`YW_FILES_LIMIT`); `0` takes
     /// no files.
     pub files_limit: u64,
@@ -219,6 +222,18 @@ impl Config {
         let embed = embed::parse_embed(&get)?;
         let token_key = get("YW_TOKEN_KEY_FILE").map(|text| PathBuf::from(text.trim()));
         let github_api = parse_github_api(get("YW_GITHUB_API_URL"))?;
+        let new_projects = match get("YW_NEW_PROJECTS").as_deref().map(str::trim) {
+            None | Some("operator") => NewProjects::Operator,
+            Some("admins") => NewProjects::Admins,
+            Some(_) => {
+                return Err(ConfigError::Invalid {
+                    var: "YW_NEW_PROJECTS",
+                    reason:
+                        "it is operator, or admins to let the admin of any project here make one"
+                            .to_owned(),
+                });
+            }
+        };
         let files_limit = match get("YW_FILES_LIMIT") {
             Some(text) => parse_files_limit(&text)?,
             None => AttachedFile::MOST_IN_PROJECT,
@@ -234,6 +249,7 @@ impl Config {
             embed,
             token_key,
             github_api,
+            new_projects,
             files_limit,
         })
     }
@@ -458,6 +474,25 @@ mod tests {
         ] {
             let refused = limit(text).unwrap_err().to_string();
             assert!(refused.contains("YW_FILES_LIMIT"), "{text}: {refused}");
+        }
+    }
+
+    #[test]
+    fn the_operator_makes_the_projects_unless_admins_are_let_to() {
+        let allowed = |text| {
+            let config = parse(&[("YW_DATABASE", "yw.db"), ("YW_NEW_PROJECTS", text)]);
+            config.map(|config| config.new_projects)
+        };
+        for (text, who) in [
+            ("", NewProjects::Operator),
+            ("operator", NewProjects::Operator),
+            (" admins ", NewProjects::Admins),
+        ] {
+            assert_eq!(allowed(text), Ok(who), "{text}");
+        }
+        let refused = allowed("everybody").unwrap_err().to_string();
+        for named in ["YW_NEW_PROJECTS", "operator", "admins"] {
+            assert!(refused.contains(named), "{named}: {refused}");
         }
     }
 

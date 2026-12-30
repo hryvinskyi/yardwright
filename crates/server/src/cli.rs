@@ -3,12 +3,13 @@
 
 use std::path::PathBuf;
 
-use clap::{Args, Parser, Subcommand, ValueEnum};
+use clap::{ArgGroup, Args, Parser, Subcommand, ValueEnum};
 
 use yw_app::public_url::PublicUrl;
+use yw_domain::colour::Colour;
 use yw_domain::handle::Handle;
 use yw_domain::member::{DisplayName, ExternalLogin, Role};
-use yw_domain::project::ProjectSlug;
+use yw_domain::project::{ProjectName, ProjectNameError, ProjectSlug};
 
 /// `yw-server`.
 #[derive(Debug, Parser)]
@@ -129,6 +130,12 @@ pub enum ProjectCommand {
     Import(ProjectImportArgs),
     /// Serve a project here again that was exported: its members can change it again.
     Reopen(ProjectReopenArgs),
+    /// Give a project another name or another colour.
+    Set(ProjectSetArgs),
+    /// Delete a project: for 7 days it can only be read, and then it is erased.
+    Delete(ProjectDeleteArgs),
+    /// Keep a project that is to be deleted: its members can change it again.
+    Keep(ProjectKeepArgs),
 }
 
 /// `yw-server admin project export`.
@@ -163,6 +170,54 @@ pub struct ProjectImportArgs {
 /// `yw-server admin project reopen`.
 #[derive(Debug, Args)]
 pub struct ProjectReopenArgs {
+    /// The project's slug.
+    #[arg(value_parser = ProjectSlug::parse)]
+    pub project: ProjectSlug,
+}
+
+/// `yw-server admin project set`.
+#[derive(Debug, Args)]
+#[command(group(ArgGroup::new("look").required(true).multiple(true).args(["name", "colour"])))]
+pub struct ProjectSetArgs {
+    /// The project's slug, which stays as it is.
+    #[arg(value_parser = ProjectSlug::parse)]
+    pub project: ProjectSlug,
+    /// The name people see. An empty one takes the name away, and people see the slug.
+    #[arg(long, value_parser = NameArg::parse)]
+    pub name: Option<NameArg>,
+    /// Its colour: gray, red, orange, green, teal, blue, violet or pink.
+    #[arg(long, value_parser = Colour::parse)]
+    pub colour: Option<Colour>,
+}
+
+/// The name a project is to have; `None` for none of its own.
+#[derive(Debug, Clone)]
+pub struct NameArg(pub Option<ProjectName>);
+
+impl NameArg {
+    fn parse(text: &str) -> Result<Self, ProjectNameError> {
+        if text.trim().is_empty() {
+            return Ok(Self(None));
+        }
+        ProjectName::parse(text).map(|name| Self(Some(name)))
+    }
+}
+
+/// `yw-server admin project delete`.
+#[derive(Debug, Args)]
+pub struct ProjectDeleteArgs {
+    /// The project's slug.
+    #[arg(value_parser = ProjectSlug::parse)]
+    pub project: ProjectSlug,
+    /// Erase it at once. Only a project that moved to another server, or is to be deleted already,
+    /// goes this way.
+    #[arg(long)]
+    pub now: bool,
+}
+
+/// `yw-server admin project keep`.
+#[derive(Debug, Args)]
+pub struct ProjectKeepArgs {
     /// The project's slug.
     #[arg(value_parser = ProjectSlug::parse)]
     pub project: ProjectSlug,

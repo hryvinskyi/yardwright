@@ -21,6 +21,7 @@
 //!   one file of it, and `…/runs/{run}/output` for what its programs printed, with
 //!   `…/output/{number}` for one of them;
 //! - `GET /ui/agents`: the agents at work, in their office, and the list of their runs;
+//! - `GET /ui/project`: the project: who is in it, how it looks, the invitations into it and its end
 //! - `GET /ui/settings`: who the viewer is for the project, how the pages look and what calls them in
 //!   their browser, and what their machines are set to;
 //! - `/ui/api/…`: what the board's script reads, and the changes a person makes to an item from it,
@@ -69,6 +70,7 @@ mod moments;
 mod news;
 mod notice;
 mod now;
+mod project;
 mod questions;
 mod queue;
 mod render;
@@ -146,6 +148,7 @@ pub fn routes(state: AppState) -> Router<AppState> {
             get(kanban::run),
         )
         .route("/ui/agents", get(agents::page))
+        .route("/ui/project", get(project::page))
         .route("/ui/settings", get(settings::page))
         .route("/ui/claims", get(claims::list))
         .route("/ui/claims/{item}", get(claims::inspect))

@@ -33,7 +33,7 @@ export { answerStillWanted };
 const BURST_MS = 500;
 
 /** The regions a refresh asks for, those the page has. */
-const SCREEN_REGIONS = Object.freeze(['rail', 'list', 'inspector']);
+const SCREEN_REGIONS = Object.freeze(['rail', 'standing', 'list', 'inspector']);
 
 /** @typedef {import('./stream-listeners.js').StreamListener} StreamListener */
 

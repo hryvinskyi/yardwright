@@ -28,7 +28,7 @@ use tower_http::trace::{DefaultOnResponse, TraceLayer};
 use tracing::Level;
 
 use yw_app::ports::{Clock, TokenGenerator};
-use yw_app::use_cases::UseCases;
+use yw_app::use_cases::{NewProjects, UseCases};
 use yw_domain::forge::ForgeRegistry;
 use yw_domain::ref_scheme::RefSchemeRegistry;
 use yw_search::SearchItems;
@@ -72,6 +72,8 @@ pub struct HttpOptions {
     pub tokens: Arc<dyn TokenGenerator>,
     /// The oldest client served and the client recommended.
     pub versions: ClientVersions,
+    /// Who makes projects on this server.
+    pub new_projects: NewProjects,
     /// The reference schemes the pages name tickets and trackers' pages by: the same registry the
     /// use cases hold, so a page and an answer of the API read a reference alike.
     pub ref_schemes: Arc<RefSchemeRegistry>,
@@ -90,6 +92,7 @@ impl Default for HttpOptions {
             clock: Arc::new(SystemClock),
             tokens: Arc::new(OsTokens),
             versions: ClientVersions::default(),
+            new_projects: NewProjects::Operator,
             ref_schemes: Arc::new(RefSchemeRegistry::standard()),
             forges: Arc::new(ForgeRegistry::standard()),
         }
@@ -104,6 +107,7 @@ impl fmt::Debug for HttpOptions {
             .field("timeout", &self.timeout)
             .field("files", &self.files)
             .field("versions", &self.versions)
+            .field("new_projects", &self.new_projects)
             .finish_non_exhaustive()
     }
 }
@@ -127,6 +131,8 @@ pub struct AppState {
     pub(crate) tokens: Arc<dyn TokenGenerator>,
     /// The oldest client served and the client recommended.
     pub(crate) versions: Arc<ClientVersions>,
+    /// Who makes projects on this server.
+    pub(crate) new_projects: NewProjects,
     /// The reference schemes the pages read references by.
     pub(crate) ref_schemes: Arc<RefSchemeRegistry>,
     /// The forges the pages link a repository's pages to.
@@ -153,6 +159,7 @@ pub fn router(
         clock: options.clock,
         tokens: options.tokens,
         versions: versions.clone(),
+        new_projects: options.new_projects,
         ref_schemes: options.ref_schemes,
         forges: options.forges,
         files: Arc::new(FileTraffic::new(options.files)),
@@ -401,6 +408,9 @@ pub fn router(
             delete(routes::admin::revoke_token),
         )
         .route("/v1/admin/settings", put(routes::admin::apply_settings))
+        .route("/v1/admin/project", patch(routes::project::change))
+        .route("/v1/admin/project/keep", post(routes::project::keep))
+        .route("/v1/projects", post(routes::project::make))
         .route(
             "/v1/admin/tracker/actions/{id}/retry",
             post(routes::tracker::retry),

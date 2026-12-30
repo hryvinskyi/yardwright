@@ -14,10 +14,12 @@ use axum::http::request::Parts;
 use serde::Deserialize;
 use time::OffsetDateTime;
 
+use yw_app::records::ToldClosed;
 use yw_app::use_cases::{
     HeldItem, InboxQuery, InboxView, MeView, RunQuestion, StatusView, UnreadNews, WorktreesView,
 };
 use yw_domain::ids::MemberId;
+use yw_domain::project::ProjectSlug;
 use yw_domain::worktree::HolderKind;
 
 use crate::error::ApiError;
@@ -100,8 +102,8 @@ pub struct Loaded {
 pub struct ShellView {
     /// The bundle directory the page loads its stylesheet and script from.
     pub assets: &'static str,
-    /// The project's slug.
-    pub project: String,
+    /// The project.
+    pub project: ProjectMark,
     /// The member signed in.
     pub member: MemberId,
     /// Their handle.
@@ -120,22 +122,48 @@ pub struct ShellView {
     pub address: String,
     /// The kinds of event after which the page's script refreshes it, space separated.
     pub changed_kinds: String,
-    /// That the project moved to another server, when it did.
-    pub moved: Option<MovedNotice>,
+    /// Why the project can only be read, when it can.
+    pub closed: Option<ClosedNotice>,
 }
 
-/// The notice of a project that moved: what is kept here can only be read.
+/// The project as every page marks it.
 #[derive(Debug, Clone)]
-pub struct MovedNotice {
-    /// The address of the server it moved to, when the operator gave it.
-    pub to: Option<String>,
+pub struct ProjectMark {
+    /// What it is called: its name, or its slug when it has none.
+    pub shown: String,
+    /// Its slug.
+    pub slug: ProjectSlug,
+    /// Its colour.
+    pub colour: &'static str,
+}
+
+/// The notice of a project that can only be read.
+#[derive(Debug, Clone)]
+pub enum ClosedNotice {
+    /// It moved to another server.
+    Moved {
+        /// The address of that server, when the operator gave it.
+        to: Option<String>,
+    },
+    /// It is to be deleted.
+    Ends {
+        /// When it is erased.
+        at: Moment,
+        /// The admin who asked for it; `None` for the operator of the server.
+        by: Option<String>,
+    },
 }
 
 impl ShellView {
+    /// Whether the project takes changes.
+    pub const fn is_writable(&self) -> bool {
+        self.closed.is_none()
+    }
+
     /// Where a new item is written, from a screen that is not the board itself; none in a project that
     /// can only be read.
     pub fn new_item(&self) -> Option<&'static str> {
-        (self.moved.is_none() && self.screen != Screen::Kanban).then_some("/ui/kanban?new=1")
+        (self.is_writable() && self.screen != Screen::Kanban).then_some("/ui/kanban?new=1")
     }
 
     /// The frame of a page that answers a form: the browser's address is the form's, which the
@@ -315,9 +343,14 @@ pub async fn load(
         state.forges.clone(),
         places(&loaded.status),
     );
+    let project = &loaded.me.project;
     let shell = ShellView {
         assets: BUNDLE_HASH,
-        project: loaded.me.project.slug.to_string(),
+        project: ProjectMark {
+            shown: project.look.shown(&project.slug).to_owned(),
+            slug: project.slug.clone(),
+            colour: project.look.colour.as_str(),
+        },
         member: loaded.me.member.id,
         handle: loaded.me.member.handle.to_string(),
         csrf: session.form_token(),
@@ -327,11 +360,23 @@ pub async fn load(
         after: loaded.after,
         address: here.address.clone(),
         changed_kinds: changed_kinds(screen),
-        moved: loaded.me.project.moved.as_ref().map(|moved| MovedNotice {
-            to: moved.to.as_ref().map(|address| address.as_str().to_owned()),
-        }),
+        closed: (loaded.me.closed.as_ref()).map(|closed| ClosedNotice::of(closed, loaded.now)),
     };
     Ok((shell, loaded, links))
+}
+
+impl ClosedNotice {
+    fn of(closed: &ToldClosed, now: OffsetDateTime) -> Self {
+        match closed {
+            ToldClosed::Moved(moved) => Self::Moved {
+                to: moved.to.as_ref().map(|address| address.as_str().to_owned()),
+            },
+            ToldClosed::Ends { at, by } => Self::Ends {
+                at: moment(*at, now),
+                by: by.as_ref().map(ToString::to_string),
+            },
+        }
+    }
 }
 
 impl RailView {

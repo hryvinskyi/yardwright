@@ -1,22 +1,28 @@
 //! `yw-server admin project`: a project written to a file for another server, read from one, and
-//! served here again.
+//! served here again; how a project looks, its deletion, and taking that back.
 
 use std::error::Error;
+use std::fmt::Display;
 use std::path::Path;
 use std::sync::Arc;
 
+use yw_app::AppError;
+use yw_app::error::{ProjectRefused, utc_minute};
 use yw_app::ports::{ArchiveError, TokenSealer};
 use yw_app::use_cases::{
-    ExportError, ExportProject, Exported, ImportError, ImportProject, Imported, ReopenError,
-    ReopenProject, TokensDropped,
+    ChangeProjectInput, ExportError, ExportProject, Exported, ImportError, ImportProject, Imported,
+    ReopenError, ReopenProject, TokensDropped, UseCases,
 };
 use yw_domain::handle::Handle;
+use yw_domain::project::{Ends, ProjectLook, ProjectSlug};
 use yw_store_sqlite::{SqliteArchives, SqliteStore, is_export};
 use yw_token_cipher::{OsNonces, XChaChaSealer};
 
-use super::Failed;
+use super::{Failed, operator};
 use crate::adapters::{SystemClock, TimeIds};
-use crate::cli::{ProjectCommand, ProjectExportArgs, ProjectImportArgs, ProjectReopenArgs};
+use crate::cli::{
+    ProjectCommand, ProjectExportArgs, ProjectImportArgs, ProjectReopenArgs, ProjectSetArgs,
+};
 use crate::token_key::{NamedBy, load};
 
 /// What opens and encrypts the GitHub tokens of a project that comes to this server; by default
@@ -74,8 +80,8 @@ fn look_at(file: &Path) -> Result<(), ArchiveError> {
     }
 }
 
-/// Runs `command` on the database at `database`, which `store` has open; `keys` are those of an
-/// import.
+/// Runs `command` on the database at `database`, which `store` has open and `app` works on; `keys` are
+/// those of an import.
 ///
 /// # Errors
 /// [`Failed::Refused`] with the sentence of the use case that refused or failed.
@@ -84,11 +90,16 @@ pub async fn run(
     keys: ImportKeys,
     database: &Path,
     store: Arc<SqliteStore>,
+    app: &UseCases,
 ) -> Result<(), Failed> {
     match command {
         ProjectCommand::Export(args) => export(args, database, store).await,
         ProjectCommand::Import(args) => import(args, keys, database).await,
         ProjectCommand::Reopen(args) => reopen(args, store).await,
+        ProjectCommand::Set(args) => set(args, app).await,
+        ProjectCommand::Delete(args) if args.now => erase(&args.project, app).await,
+        ProjectCommand::Delete(args) => delete(&args.project, app).await,
+        ProjectCommand::Keep(args) => keep(&args.project, app).await,
     }
 }
 
@@ -184,6 +195,79 @@ async fn reopen(args: ProjectReopenArgs, store: Arc<SqliteStore>) -> Result<(), 
     Ok(())
 }
 
+/// Gives a project the name and the colour that were asked for, and leaves the other as it is.
+async fn set(args: ProjectSetArgs, app: &UseCases) -> Result<(), Failed> {
+    let failed = |error: AppError| refused(&error, "the project could not be changed");
+    let operator = operator(app, &args.project).await?;
+    let was = app.change_project.look(&operator).await.map_err(failed)?;
+    let to = ProjectLook {
+        name: args.name.map_or_else(|| was.name.clone(), |name| name.0),
+        colour: args.colour.unwrap_or(was.colour),
+    };
+    let input = ChangeProjectInput { was, to };
+    let look = app.change_project.execute(&operator, input).await;
+    let ProjectLook { name, colour } = look.map_err(failed)?;
+    let named = match name {
+        Some(name) => format!("is called {name}"),
+        None => "has no name of its own".to_owned(),
+    };
+    println!(
+        "The project '{}' {named}, and its colour is {}.",
+        args.project,
+        colour.as_str()
+    );
+    Ok(())
+}
+
+/// Begins the time after which a project is erased, and says what goes with it.
+async fn delete(project: &ProjectSlug, app: &UseCases) -> Result<(), Failed> {
+    let failed = |error: AppError| refused(&error, "the project could not be deleted");
+    let operator = operator(app, project).await?;
+    let ends = app.end_project.begin(&operator, project).await;
+    let ends = ends.map_err(failed)?;
+    let stake = app.ending_facts.execute(&operator).await.map_err(failed)?;
+    let people = match stake.people {
+        1 => "1 person".to_owned(),
+        more => format!("{more} people"),
+    };
+    println!(
+        "The project '{project}' is to be deleted, with {people} and {} in it. On {} it is erased, and until then it can only be read.",
+        counted(stake.items, "item"),
+        utc_minute(ends.at)
+    );
+    println!("To keep it, run yw-server admin project keep {project}.");
+    Ok(())
+}
+
+/// Erases a project without waiting for its time.
+async fn erase(project: &ProjectSlug, app: &UseCases) -> Result<(), Failed> {
+    let failed = |error: AppError| refused(&error, "the project could not be erased");
+    let operator = operator(app, project).await?;
+    app.end_project.at_once(&operator).await.map_err(failed)?;
+    let erased = app.erase_ended.erase(operator.project()).await;
+    if !erased.map_err(failed)? {
+        return Err(Failed::Refused(format!(
+            "the project '{project}' was kept meanwhile, so it was not erased"
+        )));
+    }
+    println!("Erased the project '{project}'. Its slug is free again.");
+    println!(
+        "The snapshots taken before still hold it, with its conversations and its members' tokens, until they are deleted. The database file keeps its size."
+    );
+    Ok(())
+}
+
+/// Takes the deletion of a project back.
+async fn keep(project: &ProjectSlug, app: &UseCases) -> Result<(), Failed> {
+    let operator = operator(app, project).await?;
+    let kept = app.end_project.keep(&operator).await;
+    kept.map_err(|error| refused(&error, "the project could not be kept"))?;
+    println!(
+        "The project '{project}' is not to be deleted. Unless it moved to another server, its members can change it again."
+    );
+    Ok(())
+}
+
 /// A reason a use case gives, with what the operator can do about it on this command line.
 trait Advised: Error + 'static {
     /// The commands, options and variables that help; `None` when the reason says all there is.
@@ -195,6 +279,18 @@ trait Advised: Error + 'static {
             Some(advice) => format!("{self}; {advice}"),
             None => self.to_string(),
         }
+    }
+}
+
+impl Advised for AppError {
+    fn advice(&self) -> Option<String> {
+        if let Self::Project(ProjectRefused::InUse { slug }) = self {
+            return Some(format!(
+                "run yw-server admin project delete {slug} first, which leaves {} days to keep it",
+                Ends::LASTS.whole_days()
+            ));
+        }
+        None
     }
 }
 
@@ -226,8 +322,10 @@ impl Advised for ExportError {
             Self::MovedBefore { slug, .. } => Some(format!(
                 "export it again, or, only when no server imported any file of it, make it writable with yw-server admin project reopen {slug}"
             )),
+            Self::Ends { slug, .. } => {
+                Some(format!("yw-server admin project keep {slug} takes it back"))
+            }
             Self::NoProject(_)
-            | Self::Ends { .. }
             | Self::Unsent { .. }
             | Self::PassRunning { .. }
             | Self::Overtaken
@@ -279,8 +377,8 @@ fn refused(error: &impl Advised, failed: &str) -> Failed {
 }
 
 /// `count` of `what`, a noun whose plural ends in an s.
-fn counted(count: usize, what: &str) -> String {
-    if count == 1 {
+fn counted<N: Display + PartialEq + From<u8>>(count: N, what: &str) -> String {
+    if count == N::from(1) {
         format!("1 {what}")
     } else {
         format!("{count} {what}s")

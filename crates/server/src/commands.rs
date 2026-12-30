@@ -321,7 +321,7 @@ async fn admin_on(
             );
         }
         AdminCommand::Project(command) => {
-            project::run(command, keys, &config.database, store.clone()).await?;
+            project::run(command, keys, &config.database, store.clone(), &app).await?;
         }
         AdminCommand::Snapshot => {
             let Some(settings) = &config.snapshots else {

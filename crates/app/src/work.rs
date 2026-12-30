@@ -19,7 +19,7 @@ use crate::authority::AdminAuthority;
 use crate::error::{AppError, Missing};
 use crate::outbox;
 use crate::ports::{EventNotifier, Store, StoreError, Tx};
-use crate::records::{Closed, MemberRecord, ProjectRecord};
+use crate::records::{Closed, MemberRecord, Moved, ProjectRecord, ToldClosed};
 
 /// A transaction scoped to one project that remembers the events it appended and the person, if
 /// any, whose change they record.
@@ -299,22 +299,34 @@ impl Work {
         let Some(project) = self.tx.project(self.project).await? else {
             return Ok(());
         };
+        match self.closed(&project).await? {
+            None => Ok(()),
+            Some(ToldClosed::Moved(Moved { to, .. })) => Err(AppError::ProjectMoved { to }),
+            Some(ToldClosed::Ends { at, by }) => Err(AppError::ProjectEnds { at, by }),
+        }
+    }
+
+    /// Why `project`, the one the transaction acts in, takes no changes; `None` while it takes them.
+    ///
+    /// # Errors
+    /// [`AppError::Store`] when the store fails.
+    pub(crate) async fn closed(
+        &mut self,
+        project: &ProjectRecord,
+    ) -> Result<Option<ToldClosed>, AppError> {
         let ends = match project.closed() {
-            None => return Ok(()),
-            Some(Closed::Moved(moved)) => {
-                let to = moved.to.clone();
-                return Err(AppError::ProjectMoved { to });
-            }
+            None => return Ok(None),
+            Some(Closed::Moved(moved)) => return Ok(Some(ToldClosed::Moved(moved.clone()))),
             Some(Closed::Ends(ends)) => *ends,
         };
         let asked = match ends.by {
             Some(admin) => self.tx.member(self.project, admin).await?,
             None => None,
         };
-        Err(AppError::ProjectEnds {
+        Ok(Some(ToldClosed::Ends {
             at: ends.at,
             by: asked.map(|admin| admin.handle),
-        })
+        }))
     }
 
     /// Commits a transaction that changes nothing the event log records (tokens, sessions,
