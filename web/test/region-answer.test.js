@@ -16,15 +16,18 @@ function region(name) {
   return { name, getAttribute: (attribute) => (attribute === 'data-region' ? name : null) };
 }
 
+/** What the pages of these tests are titled. */
+const TITLE = 'Claims · Widgets shop · Yardwright';
+
 /**
  * A parser that answers a page holding these regions, whatever the text.
  * @param {readonly string[]} names
  * @param {string} [member] whom the page says it was drawn for
- * @returns {(html: string) => { querySelectorAll(selectors: string): FakeRegion[] }}
+ * @returns {(html: string) => { title: string, querySelectorAll(selectors: string): FakeRegion[] }}
  */
 function pageWith(names, member) {
   const frame = { name: 'frame', getAttribute: (/** @type {string} */ attribute) => (attribute === 'data-member' ? member ?? null : null) };
-  return () => ({ querySelectorAll: (selectors) => (selectors === '[data-region]' ? names.map(region) : [frame]) });
+  return () => ({ title: TITLE, querySelectorAll: (selectors) => (selectors === '[data-region]' ? names.map(region) : [frame]) });
 }
 
 /**
@@ -73,7 +76,7 @@ test('a page of the service is asked for as HTML over the session, with a deadli
   assert.ok(call?.init?.signal instanceof AbortSignal);
 });
 
-test('a 200 page holding every region asked for answers those regions by name', async () => {
+test('a 200 page holding every region asked for answers those regions by name, and its title', async () => {
   const { fetchImpl } = fetchAnswering(answer(200));
   const result = await requestRegions(PAGE, WANTED, pageWith(['rail', 'list', 'inspector', 'results']), {
     fetchImpl,
@@ -83,6 +86,7 @@ test('a 200 page holding every region asked for answers those regions by name', 
   if (result.kind === 'ok') {
     assert.deepEqual([...result.regions.keys()].sort(), ['inspector', 'list', 'rail']);
     assert.equal(result.regions.get('list')?.name, 'list');
+    assert.equal(result.title, TITLE);
   }
 });
 

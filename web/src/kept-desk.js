@@ -7,6 +7,7 @@
  */
 
 import { SESSION_ENDED, refusalText } from './kanban-outcomes.js';
+import { newestRead } from './newest-read.js';
 
 /**
  * What is known of the list; `failed`: it could not be read the last time, and `kept` is what was known
@@ -31,35 +32,18 @@ import { SESSION_ENDED, refusalText } from './kanban-outcomes.js';
 export function keptDesk({ ask, send, onChange, onSignedOut }) {
   /** @type {Known<T>} */
   let state = { status: 'reading', kept: [] };
-  let asked = 0;
-  /** The read that was asked for last. */
-  let newest = Promise.resolve();
-
-  /** @param {number} turn how many reads were asked for with this one */
-  const answered = async (turn) => {
-    const outcome = await ask(new AbortController().signal);
-    if (turn !== asked) {
-      // What it says is old by now. Whoever waits for it waits for what is shown.
-      await newest;
-      return;
-    }
-    if (outcome.kind === 'signed-out') {
-      onSignedOut();
-      return;
-    }
-    state = outcome.kind === 'ok' ? { status: 'shown', kept: outcome.value } : { ...state, status: 'failed' };
-    onChange();
-  };
-
-  /** Reads what the server has. */
-  const read = () => {
-    asked += 1;
-    newest = answered(asked);
-    return newest;
-  };
+  const read = newestRead({
+    ask,
+    onAnswer: (outcome) => {
+      state = outcome.kind === 'ok' ? { status: 'shown', kept: outcome.value } : { ...state, status: 'failed' };
+      onChange();
+    },
+    onSignedOut,
+  });
 
   return {
     state: () => state,
+    /** Reads what the server has. */
     read,
 
     /**

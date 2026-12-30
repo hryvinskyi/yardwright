@@ -116,6 +116,21 @@ function startSettings(settings, app, deps) {
 }
 
 /**
+ * Draws the project of the page that shows it. Its modules are loaded once a page needs them.
+ * @param {HTMLElement} project
+ * @param {HTMLElement} app
+ * @param {Omit<import('./project.js').ProjectPageDeps, 'window'>} deps
+ * @returns {void}
+ */
+function startProject(project, app, deps) {
+  import('./project.js')
+    .then(({ mountProject }) => mountProject(project, app, { ...deps, window }))
+    .catch((error) => {
+      console.error('yw: the project could not be drawn', error);
+    });
+}
+
+/**
  * Reads the person's saved texts. The door it goes through is loaded once somebody calls one.
  * @param {HTMLElement} app
  * @returns {ReturnType<import('./kanban-gateway.js').KanbanGateway['savedTexts']>}
@@ -220,6 +235,7 @@ function startScreen(app, look) {
     '[data-kanban]': (board) => startBoard(board, app, { subscribe, alerts, editors: editorChoice(window), keyHelp, commands, offerActions: actions.offer, onSignedOut: signedOut }),
     '[data-agents]': (office) => startOffice(office, app, subscribe, look, signedOut),
     '[data-settings]': (settings) => startSettings(settings, app, { subscribe, look, sends, editors: editorChoice(window), alerts, showHelp, onSignedOut: signedOut }),
+    '[data-project-page]': (project) => startProject(project, app, { subscribe, onSignedOut: signedOut }),
   };
   /** Wires a page whose regions the server draws. */
   const startServed = () => {

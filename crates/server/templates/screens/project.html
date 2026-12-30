@@ -1,4 +1,4 @@
 {% extends "shell.html" %}
 {% block title %}Project{% endblock %}
-{% block list %}<div class="project-page" data-project-page><div class="bar-top"><h1 tabindex="-1">Project</h1></div>
+{% block list %}<div class="project-page" data-handle="{{ shell.handle }}" data-project-page><div class="bar-top"><h1 tabindex="-1">Project</h1></div>
 <noscript><p class="note">This page needs scripts. Without them, <a class="lnk" href="/ui/claims">Claims</a> shows who works on what.</p></noscript></div>{% endblock %}

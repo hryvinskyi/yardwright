@@ -15,15 +15,16 @@ const DEFAULT_TIMEOUT_MS = 5000;
  */
 
 /**
- * A parsed answer, as far as the regions are read from it.
+ * A parsed answer, as far as the regions and the title of its page are read from it.
  * @template {RegionNode} E
- * @typedef {{ querySelectorAll(selectors: string): ArrayLike<E> }} ParsedAnswer
+ * @typedef {{ title: string, querySelectorAll(selectors: string): ArrayLike<E> }} ParsedAnswer
  */
 
 /**
- * The regions of an answer by name; the session ended; or the answer cannot be shown.
+ * The regions of an answer by name, with the title of its page; the session ended; or the answer
+ * cannot be shown.
  * @template {RegionNode} E
- * @typedef {{ kind: 'ok', regions: Map<string, E> } | { kind: 'signed-out' } | { kind: 'failed' }} RegionsAnswerOf
+ * @typedef {{ kind: 'ok', regions: Map<string, E>, title: string } | { kind: 'signed-out' } | { kind: 'failed' }} RegionsAnswerOf
  */
 
 /** @typedef {RegionsAnswerOf<Element>} RegionsAnswer */
@@ -114,7 +115,7 @@ function pickRegions(parsed, names) {
 
 /**
  * Whom a parsed answer says it was drawn for; `null` when it names nobody.
- * @param {ParsedAnswer<RegionNode>} parsed
+ * @param {Pick<ParsedAnswer<RegionNode>, 'querySelectorAll'>} parsed
  * @returns {string | null}
  */
 function memberOf(parsed) {
@@ -168,7 +169,7 @@ export async function requestRegions(url, names, parse, options = {}) {
       console.error('yw: a page answered without a region it was asked for, or without its member', url);
       return { kind: 'failed' };
     }
-    return { kind: 'ok', regions };
+    return { kind: 'ok', regions, title: parsed.title };
   } catch (error) {
     if (caller?.aborted) {
       throw error;

@@ -1,0 +1,58 @@
+// @ts-check
+/** What the page of the project says of its people: whom to ask, what a member holds, and what they left. */
+
+import { plural } from './amount-text.js';
+
+/** @typedef {import('./project-gateway.js').Person} Person */
+
+/** `a`, `a and b`, `a, b and c`. @param {readonly string[]} all @param {'and' | 'or'} [last] */
+const listed = (all, last = 'and') => (all.length < 2 ? all.join('') : `${all.slice(0, -1).join(', ')} ${last} ${all.at(-1)}`);
+
+/** How a person is called: by their name, with the handle others write to. @param {{ name: string, handle: string }} person */
+export const calledText = ({ name, handle }) => (name === handle ? handle : `${name} (${handle})`);
+
+/** The admins, for those who have to ask one of them. @param {readonly Person[]} people */
+export const adminsText = (people) => listed(people.filter(({ role }) => role === 'admin').map(calledText), 'or');
+
+/** A line where there is something to tell. @param {number} n @param {() => string} line */
+const line = (n, line) => (n === 0 ? [] : [line()]);
+
+/** @param {readonly string[]} slots */
+const slotsText = (slots) => `the ${slots.length === 1 ? 'slot' : 'slots'} ${listed(slots)}`;
+
+/**
+ * What a member holds, each with what becomes of it once they are removed.
+ * @param {import('./project-gateway.js').Holdings} holdings
+ * @returns {readonly string[]}
+ */
+export const heldLines = ({ items, slots, worktrees, runsAtWork, savedTexts, invitations }) => {
+  const lines = [
+    ...line(items, () => `${plural(items, 'item')} they hold ${items === 1 ? 'becomes' : 'become'} free.`),
+    ...line(slots.length, () => `They leave ${slotsText(slots)}.`),
+    ...line(worktrees, () => `${plural(worktrees, 'worktree')} they hold ${worktrees === 1 ? 'is' : 'are'} given back.`),
+    ...line(runsAtWork, () => (runsAtWork === 1 ? '1 run of theirs stops at its next request.' : `${runsAtWork} runs of theirs stop at their next request.`)),
+    ...line(savedTexts, () => `${plural(savedTexts, 'text')} they saved ${savedTexts === 1 ? 'is' : 'are'} deleted.`),
+    ...line(invitations, () => `${plural(invitations, 'invitation')} they made ${invitations === 1 ? 'is' : 'are'} withdrawn.`),
+  ];
+  return lines.length === 0 ? ['They hold nothing now.'] : lines;
+};
+
+/**
+ * What a member left who was removed. It can be more or less than they held when it was asked for.
+ * @param {import('./project-gateway.js').Removed} removed
+ * @returns {readonly string[]}
+ */
+export const releasedLines = ({ items, slots: { held, waited, offered }, worktrees, tokens, sessions }) => {
+  const awaited = [...waited, ...offered];
+  const ended = [
+    ...line(tokens, () => plural(tokens, 'token')),
+    ...line(sessions, () => plural(sessions, 'browser session')),
+  ];
+  const lines = [
+    ...items.map(({ label, title }) => `Free now: ${label} ${title}.`),
+    ...line(held.length, () => `They left ${slotsText(held)}.`),
+    ...line(awaited.length, () => `They wait no more for ${slotsText(awaited)}.`),
+    ...line(worktrees, () => `${plural(worktrees, 'worktree')} ${worktrees === 1 ? 'is' : 'are'} given back.`),
+  ];
+  return [...(lines.length === 0 ? ['They held nothing.'] : lines), ...line(ended.length, () => `${listed(ended)} ended.`)];
+};
