@@ -7,7 +7,7 @@
 import { backSent } from './kanban-back.js';
 import { formValues, touched } from './kanban-filled.js';
 import { reviewSent } from './kanban-review-request.js';
-import { startSent } from './kanban-start-point.js';
+import { startSent } from './kanban-start-sent.js';
 import { wishSent } from './kanban-tell-wish.js';
 import { marksPath } from './run-marks.js';
 

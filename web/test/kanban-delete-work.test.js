@@ -106,6 +106,47 @@ test('a deletion without an answer is asked for again by the person alone, with 
   assert.deepEqual(wants().at(-1), { want: 'delete_work', loses: TIP });
 });
 
+test('a deletion that was asked for while the page was hidden is asked for again by the person alone, until its machine said that it is at it', async () => {
+  const { deletion, hears, ring, waits, words } = opened();
+  deletion.send();
+  await hears({ kind: 'given-up' });
+  assert.deepEqual([waits(), words().stops, words().note], [
+    [],
+    null,
+    'This page was hidden before alice-mac answered, and it may have begun. If you ask again, it goes on with what is left.',
+  ]);
+  deletion.send();
+  await hears(told({ standing: 'deleting' }));
+  await ring();
+  await hears({ kind: 'given-up' });
+  assert.deepEqual(waits(), [1000], 'it is only looked at how far it is');
+});
+
+test('once the session ended the dialog says what became of the ask, and leads to signing in', async () => {
+  const { deletion, hears, words, seen, ring } = opened();
+  deletion.send();
+  await hears({ kind: 'signed-out' });
+  assert.deepEqual([words().note, words().stops, words().signsIn, seen.signedOut], ['Your session ended, so nothing was asked.', null, true, 1]);
+  deletion.send();
+  await hears({ kind: 'cut-off' });
+  assert.equal(words().note, 'Your session ended before alice-mac answered, and it may have begun. If you ask again, it goes on with what is left.');
+  deletion.send();
+  await hears(told({ standing: 'deleting' }));
+  await ring();
+  await hears({ kind: 'signed-out' });
+  assert.deepEqual([words().note, words().signsIn], ['Your session ended. What alice-mac began goes on there.', true]);
+});
+
+test('a machine that does not listen is named with the command, which an older yw does not know', async () => {
+  const { deletion, hears, words } = opened();
+  deletion.send();
+  await hears({ kind: 'nobody' });
+  assert.deepEqual([words().signsIn, words().ways.at(-1)], [
+    false,
+    { words: 'Or do it there yourself. An older yw has to be updated first:', command: `yw run delete ${RUN}` },
+  ]);
+});
+
 test('what the server refuses to ask is told in its words, and closing the dialog leaves nothing asked', async () => {
   const { deletion, asks, hears, words } = opened();
   deletion.send();

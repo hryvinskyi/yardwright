@@ -112,7 +112,7 @@ function WhoWorks({ offer: { obstacle, known }, chosen, choose }) {
 }
 
 /**
- * What a run like another cannot have of it. Its place stays, so that what comes later is announced.
+ * What a start like an earlier one cannot have of it. Its place stays, so that what comes later is announced.
  * @param {{ gone: readonly string[] }} props
  */
 const Gone = ({ gone }) => h('div', { class: 'gone', role: 'status' }, gone.map((words) => h('p', { class: 'hint', key: words }, words)));
@@ -150,8 +150,8 @@ export function useClaim({ kanban, board, card, item, pick, control, looked, bri
   const [picked, choose] = useState(/** @type {Chosen} */ (UNCHOSEN));
   const [added, setAdded] = useState(/** @type {readonly string[]} */ ([]));
   const [unticked, setUnticked] = useState(/** @type {readonly string[]} */ ([]));
-  const beginning = useBeginning({ kanban, pick, item });
-  const { run } = beginning;
+  const beginning = useBeginning({ kanban, pick, item, control });
+  const { earlier, note } = beginning;
   const says = brief.item;
   const ground = {
     control: looked ? control : NOT_KNOWN,
@@ -159,10 +159,10 @@ export function useClaim({ kanban, board, card, item, pick, control, looked, bri
     card,
     board,
     added: added.filter((area) => !unticked.includes(area)),
-    goesOnIn: beginning.goesOnIn(starts),
+    goesOnIn: beginning.goesOnIn(starts, picked.machine),
   };
   const offer = startOffer(ground);
-  const chosen = settleLike(picked, offer, run);
+  const chosen = settleLike(picked, offer, earlier);
   useLayoutEffect(() => choose(chosen), [chosen.who, chosen.machine?.listener]);
 
   const agents = chosen.who === 'agents';
@@ -175,7 +175,9 @@ export function useClaim({ kanban, board, card, item, pick, control, looked, bri
   const others = choices.areas.filter((area) => !listed.includes(area));
   const fields = [
     h(WhoWorks, { offer, chosen, choose }),
-    run === null ? null : h(Gone, { gone: agents ? [...goneFrom(run, offer, on), ...from.gone] : [] }),
+    earlier === null && note === null
+      ? null
+      : h(Gone, { gone: agents ? [...(note === null ? [] : [note]), ...goneFrom(earlier, offer, on), ...from.gone] : [] }),
     offer.machines.length > 0 && (agents || offer.machines.every(({ fits }) => !fits))
       ? h(Machines, {
         machines: offer.machines,

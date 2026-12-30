@@ -180,7 +180,7 @@ test('a machine that does not answer is asked again after a while, and a run nob
   assert.deepEqual([now().status, waits()], ['missing', []]);
   feed.again();
   await hears({ kind: 'signed-out' });
-  assert.deepEqual([seen.signedOut, waits()], [1, []]);
+  assert.deepEqual([now().status, seen.signedOut, waits()], ['signed-out', 1, []]);
 });
 
 test('a tree is asked for until the machine answers, and then looked at until it is there', async () => {
@@ -230,6 +230,38 @@ test('a tree is not removed a second time by somebody who only looks at it later
   feed.look();
   assert.equal(last(), 'trees', 'the ask came to nothing long ago');
   assert.deepEqual(waits(), []);
+});
+
+test('a tree is wanted no more once the session ended: nothing was asked, or the machine hears of it all the same', async () => {
+  for (const kind of /** @type {const} */ (['signed-out', 'cut-off'])) {
+    const { deps, wants, hears, waits } = machine();
+    const feed = openTrees({ ...deps, onChange: () => {} }, 'r-1');
+    feed.close();
+    await hears({ kind });
+    assert.deepEqual(waits(), [], kind);
+    feed.look();
+    assert.deepEqual(wants().map(({ want }) => want), ['close_tree', 'trees'], kind);
+  }
+});
+
+test('why the server refuses to ask is told until the machine tells something', async () => {
+  const refusal = /** @type {const} */ ({ kind: 'refused', says: 'Reload the page.' });
+  const { feed, hears, now } = reading();
+  feed.show(1, false);
+  await hears(refusal);
+  assert.deepEqual([now().status, now().says], ['refused', 'Reload the page.']);
+  feed.again();
+  await hears(told([output(1)], { number: 1, from: 0, text: 'done' }));
+  assert.equal(now().says, null);
+
+  const { deps, hears: treesHear } = machine();
+  /** @type {(string | null)[]} */
+  const says = [];
+  const trees = openTrees({ ...deps, onChange: (state) => says.push(state.says) }, 'r-1');
+  trees.look();
+  await treesHear(refusal);
+  trees.look();
+  assert.deepEqual(says, [null, 'Reload the page.', null]);
 });
 
 test('the tree a run works in is asked about again, since it goes with the work', async () => {
@@ -294,12 +326,11 @@ test('why nobody answered is told apart', async (t) => {
   for (const [made, reads, kind] of /** @type {const} */ ([
     [refused('nobody_listens'), [], 'nobody'],
     [refused('not_found'), [], 'missing'],
-    [refused('something_new'), [], 'failed'],
     [{ kind: 'unknown' }, [], 'failed'],
     [{ kind: 'signed-out' }, [], 'signed-out'],
     [{ kind: 'ok', body: {} }, [], 'failed'],
     [ok, [{ kind: 'missing' }], 'silent'],
-    [ok, [{ kind: 'signed-out' }], 'signed-out'],
+    [ok, [{ kind: 'signed-out' }], 'cut-off'],
   ])) {
     const { ask, ring } = door(made, [...reads]);
     const heard = ask('r-1', { want: 'trees' }, new AbortController().signal);
@@ -313,6 +344,16 @@ test('what the server refuses to ask of a run as it stands is told in its own wo
   for (const code of ['starts_unsupported', 'run_not_over', 'run_pull_open']) {
     const { ask } = door({ kind: 'refused', code, message: 'run r-1 is not over', details: {} });
     assert.deepEqual(await ask('r-1', { want: 'delete_work' }, new AbortController().signal), { kind: 'refused', says: 'run r-1 is not over' });
+  }
+});
+
+test('a refusal this page has no kind for is a refusal still, in the words the board has for it', async () => {
+  for (const [code, says] of /** @type {const} */ ([
+    ['something_new', 'The server says why.'],
+    ['form_expired', 'This page is too old to change anything. Reload it and try again.'],
+  ])) {
+    const { ask } = door({ kind: 'refused', code, message: 'The server says why.', details: {} });
+    assert.deepEqual(await ask('r-1', { want: 'trees' }, new AbortController().signal), { kind: 'refused', says });
   }
 });
 

@@ -17,20 +17,17 @@ import { sendAtOnce } from './kanban-form-sending.js';
 import { Formatted, When } from './kanban-parts.js';
 import { GO_ON } from './kanban-moves.js';
 import { wordPicturePath } from './kanban-paths.js';
+import { putOffWords } from './kanban-put-off.js';
 import { isDriven } from './kanban-runs.js';
+import { standOf } from './kanban-tell-change.js';
 import { Write, about } from './kanban-tell-form.js';
-import { putOffWords, wishIn } from './kanban-tell-wish.js';
 import { BackLine } from './kanban-went-back-view.js';
-import {
-  chosenFor, isChangeOf, isKeptFromOldYw, isSaid, isTooLate, notAmong, oldYwText, roomOfWords, roomToSay, typedBeside,
-} from './kanban-words.js';
+import { isKeptFromOldYw, isTooLate, oldYwText } from './kanban-words.js';
 import { UPDATE } from './machine-form-view.js';
 import { h, useLayoutEffect, useMemo, useRef, useState } from './preact.js';
 
 /** @typedef {import('./kanban-steps.js').WaitingWords} WaitingWords */
 /** @typedef {import('./kanban-tell-form.js').TellProps} TellProps */
-
-/** @typedef {import('./kanban-words.js').Room} Room */
 /** @typedef {import('./kanban-words.js').RoomOfWords} RoomOfWords */
 
 /** What becomes of the words. @type {Readonly<Record<RoomOfWords, string>>} */
@@ -79,21 +76,6 @@ const TO_UPDATE = Object.freeze({ words: 'This updates it:', command: UPDATE });
 /** The forms whose button goes once they are sent. @type {ReadonlySet<import('./kanban-requests.js').Ask | undefined>} */
 const FROM_HERE = new Set(/** @type {const} */ (['ask-review', 'go-back']));
 
-/** Why what was typed is not sent while a request for a review waits. */
-const UNSENT_BESIDE_REVIEW = 'This is not sent. It is back in the form once the reviewer has looked, or when you take the request back.';
-
-/** Why what was typed is not sent, and how it goes. @type {Readonly<Record<Exclude<Room, 'write'>, string>>} */
-const UNSENT = Object.freeze({
-  waits: 'This is not sent. Change what waits, and it is added to it.',
-  held: 'This is not sent. Once the agent has its answer, it can be added to what waits.',
-  rests: 'This is not sent. Change what waits, and it is added to it.',
-  taken: 'This is not sent. It is back in the form once the agent has the words above.',
-  asks: 'This is not sent. It is back in the form once the agent has its answer.',
-  unheard: 'The run ended before this was sent.',
-  gone: 'This is not sent. The run has no claim on the item any more, so its agent would not hear it.',
-  over: 'The run ended before this was sent.',
-});
-
 /**
  * What was said and is not heard yet, or a review that was asked for and is not begun. That is not changed:
  * it is taken back, and another one is asked for. The words the run goes back with are changed, and where it
@@ -138,7 +120,7 @@ function Waiting({ words, room, tended, steps, change, now, ...props }) {
 /**
  * What was typed and is not sent, with the names of the pictures chosen for it and what is asked for with it.
  * Once its agent will never hear it, it goes when the person puts it away.
- * @param {{ text: string, wish: import('./kanban-wishes.js').Wish, pictures: readonly { key: string, name: string }[], why: string, putAway: (() => void) | null }} props
+ * @param {import('./kanban-tell-change.js').Unsent & { putAway: (() => void) | null }} props
  */
 const Unsent = ({ text, wish, pictures, why, putAway }) => [
   h('p', { class: 'tell__head' }, h('b', {}, 'You typed')),
@@ -169,27 +151,18 @@ export function Tell({ words, claim, tended, now, control, advised, review, askR
   const isAsking = FROM_HERE.has(kanban.state().asked?.ask);
   const box = useRef(/** @type {HTMLDivElement | null} */ (null));
   const [, setForgotten] = useState(0);
-  const [changing, setChanging] = useState(/** @type {{ words: WaitingWords, turn: number } | null} */ (null));
-  // What stands in the form goes to the agent, so a request for a review has nothing of it.
-  const own = words?.forReviewer === null ? words : null;
-  // Words that came from another place are not the ones the person has read and changes.
-  const isOutrun = changing !== null && words !== null && words.key !== changing.words.key;
-  const isChanging = changing !== null && changing.turn === done && !isOutrun;
-  const waiting = words === null ? null : { words, room: roomOfWords(run, words, claim) };
-  const room = waiting?.room ?? roomToSay(run, claim);
-  const writes = room === 'write' || (waiting !== null && !isTooLate(room) && room !== 'held' && isChanging);
-  const typed = filledWith(kanban.draft('tell', item.id, run.run));
-  const { files } = kanban.attaching('tell', item.id, run.run).choice;
-  const chosen = chosenFor(typed, files, kanban.filesGone('tell', item.id, run.run), own);
-  const isChange = isChanging && !writes && (words === null || (own !== null && isChangeOf(typed, chosen, own)));
-  const text = isChange ? typed.text('text') : typedBeside(typed, own);
-  const pictures = notAmong(files, own);
-  // A change that was begun goes on once the agent has its answer.
-  const stays = isChange && room === 'held' ? 'asks' : room;
-  const unsent = stays === 'write' || writes || (text === '' && pictures.length === 0) ? null : {
-    text, wish: wishIn(typed), pictures, why: own === null && words !== null && !isTooLate(room) ? UNSENT_BESIDE_REVIEW : UNSENT[stays],
-  };
-  const isThere = !sending && own !== null && isSaid(typed, chosen, own);
+  const [changing, setChanging] = useState(/** @type {import('./kanban-tell-change.js').Changing | null} */ (null));
+  const { room, waiting, own, writes, isChanging, goesOn, isSaid, unsent, canPutAway } = standOf({
+    run,
+    claim,
+    words,
+    typed: filledWith(kanban.draft('tell', item.id, run.run)),
+    files: kanban.attaching('tell', item.id, run.run).choice.files,
+    gone: kanban.filesGone('tell', item.id, run.run),
+    changing,
+    turn: done,
+    isSending: sending,
+  });
   const seen = useRef({ turns: done + undone, writes, isAsking });
   useLayoutEffect(() => {
     const { turns, writes: wrote, isAsking: asked } = seen.current;
@@ -199,22 +172,14 @@ export function Tell({ words, claim, tended, now, control, advised, review, askR
     }
   }, [done, undone, writes, isAsking]);
   useLayoutEffect(() => {
-    if (isThere) {
+    if (isSaid) {
       kanban.forget('tell', item.id, run.run);
     }
-  }, [isThere]);
+  }, [isSaid]);
+  // The change is remembered as it goes on, so that it ends for good once others came in its place.
   useLayoutEffect(() => {
-    if (isOutrun) {
-      setChanging(null);
-    }
-  }, [isOutrun]);
-  // A change left on an earlier visit goes on where it was left.
-  const isLeft = own !== null && !isChanging && !sending && isChangeOf(typed, chosen, own);
-  useLayoutEffect(() => {
-    if (isLeft) {
-      setChanging({ words: own, turn: done });
-    }
-  }, [isLeft]);
+    setChanging(goesOn);
+  });
   // What is handed over is added to the words that rest, and goes nowhere when neither they nor new ones can
   // be written any more.
   useLayoutEffect(() => {
@@ -231,7 +196,7 @@ export function Tell({ words, claim, tended, now, control, advised, review, askR
     return null;
   }
   const close = () => setChanging(null);
-  const putAway = waiting === null && isTooLate(room) ? () => {
+  const putAway = canPutAway ? () => {
     kanban.forget('tell', item.id, run.run);
     setForgotten((times) => times + 1);
   } : null;

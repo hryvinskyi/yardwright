@@ -165,6 +165,7 @@ async fn a_start_asked_in_the_browser_reaches_its_checkout_and_why_it_failed_com
         json!({
             "id": id, "kind": "start", "item": item, "run": run, "listener": CHECKOUT,
             "host": "alice-mac", "standing": standing, "why": why,
+            "asked": {"base": "release/2", "profile": "quick", "pipeline": "plan"},
             "placed_at": "2026-03-02T09:00:00Z",
         })
     };
@@ -319,6 +320,9 @@ async fn a_start_from_elsewhere_and_what_a_run_does_at_its_pull_request_reach_th
     let mut given = from_a_pull.clone();
     given["kind"] = json!("start_from");
     given.as_object_mut().unwrap().remove("listener");
+    let asked_with = json!({
+        "from": {"pull": {"number": 12, "way": "beside"}}, "branch": "alice/42-round", "opens": "ready",
+    });
     let reported = desk.world.item(&desk.alice, None, "Search is slow").await;
     desk.reports(reported, "waiting_for_person").await;
     let at_its_pull = [
@@ -326,12 +330,12 @@ async fn a_start_from_elsewhere_and_what_a_run_does_at_its_pull_request_reach_th
         json!({"kind": "retarget", "run": RUN, "base": "release/2", "moved": true}),
         json!({"kind": "go_on_from", "run": RUN, "head": "d".repeat(40)}),
     ];
-    let asked = at_its_pull.map(|ask| (ask.clone(), ask));
-    for (ask, mut given) in std::iter::once((from_a_pull, given)).chain(asked) {
+    let asked = at_its_pull.map(|ask| (ask.clone(), ask, Value::Null));
+    for (ask, mut given, with) in std::iter::once((from_a_pull, given, asked_with)).chain(asked) {
         let placed = desk.asks(ask.clone()).await;
         assert_eq!(placed.status, StatusCode::CREATED, "{}", placed.body);
         let order = &placed.body["order"];
-        assert_eq!(order["kind"], ask["kind"]);
+        assert_eq!((&order["kind"], &order["asked"]), (&ask["kind"], &with));
         given["id"] = order["id"].clone();
         assert_eq!(desk.listens().await["waiting"], json!([given]));
         let withdraws = format!("{ORDERS}/{}", order["id"]);

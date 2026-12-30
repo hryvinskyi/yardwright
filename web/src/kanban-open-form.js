@@ -51,10 +51,11 @@ export function createOpenForm({ state, set, card, readMachines, readBrief, send
   };
 
   /**
-   * Sends a filled form, and right after it what is to follow it. Once all of that is made, closes the
-   * dialog that sent it, and one opened again for it meanwhile unless something else was picked with that
-   * one than was sent, and gives the focus to the card it was about. When only what follows was refused, the
-   * dialog stays for it.
+   * Sends a filled form, and right after it what is to follow it, both for the dialog that was open at the
+   * press. Once all of that is made, closes that dialog, and one opened again for it meanwhile unless
+   * something else was picked with that one than was sent, and gives the focus to the card it was about. When
+   * only what follows was refused, the dialog stays for it.
+   * @param {KanbanState['asked']} sender the form that was open at the press
    * @param {Ask} ask
    * @param {import('./kanban-requests.js').Subject | null} subject the item it is about; none for a new one
    * @param {import('./kanban-filled.js').Filled} filled
@@ -62,12 +63,11 @@ export function createOpenForm({ state, set, card, readMachines, readBrief, send
    * @param {string} [pick] what was picked with it
    * @returns {Promise<import('./kanban-sending.js').Sent>}
    */
-  const sendFilled = async (ask, subject, filled, similar, pick = '') => {
-    const { asked: sender } = state();
+  const sendFrom = async (sender, ask, subject, filled, similar, pick = '') => {
     const sent = await send(ask, subject, filled, similar, pick);
     const next = followedBy(ask, filled);
     if (sent.kind === 'done' && next !== undefined) {
-      return sendFilled(next, subject, filled, [], pickedIn(next, filled));
+      return sendFrom(sender, next, subject, filled, [], pickedIn(next, filled));
     }
     const { asked: form } = state();
     const isOfForm = form !== null && (form.ask === ask || THEN[form.ask] === ask) && form.id === (subject?.id ?? null);
@@ -116,7 +116,14 @@ export function createOpenForm({ state, set, card, readMachines, readBrief, send
       }
     },
 
-    /** Sends a filled form. */
-    send: sendFilled,
+    /**
+     * Sends a filled form.
+     * @param {Ask} ask
+     * @param {import('./kanban-requests.js').Subject | null} subject
+     * @param {import('./kanban-filled.js').Filled} filled
+     * @param {readonly import('./kanban-requests.js').Similar[]} similar
+     * @param {string} [pick]
+     */
+    send: (ask, subject, filled, similar, pick) => sendFrom(state().asked, ask, subject, filled, similar, pick),
   };
 }

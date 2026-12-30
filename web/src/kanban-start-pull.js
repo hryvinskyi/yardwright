@@ -7,13 +7,15 @@
 import { withSignsShown } from './hidden-signs.js';
 import { ChoiceRows } from './kanban-choice-rows.js';
 import { Field } from './kanban-form-parts.js';
+import { pullNamed } from './kanban-pull-names.js';
 import { AskAgain, FieldError, Standing, Theirs, typedInto } from './kanban-start-parts.js';
-import { NO_PULL_NAMED, listNote, markOf, namesPull, pullAt, secondOf } from './kanban-start-point.js';
+import { NO_PULL_NAMED, markOf, pullAt, secondOf } from './kanban-start-point.js';
+import { listNote } from './kanban-starts.js';
 import { h, useState } from './preact.js';
 
 /** @typedef {import('./kanban-parts.js').Children} Children */
 /** @typedef {import('./kanban-start-parts.js').PlaceProps} PlaceProps */
-/** @typedef {import('./kanban-start-point.js').OfferedPull} OfferedPull */
+/** @typedef {import('./kanban-starts.js').OfferedPull} OfferedPull */
 
 /** What is told of a pull request beside its title. @param {{ pull: OfferedPull }} props */
 const PullFacts = ({ pull: { author, base, branch, isDraft, isFork, whyNot } }) => [
@@ -34,7 +36,7 @@ const PullTitle = ({ pull: { number, title } }) => h('b', {}, `#${number} `, h(T
 function TypedPull({ kanban, known: { one }, on, point, setPoint }) {
   const [isLeft, setLeft] = useState(false);
   const typed = point.typed.trim();
-  const isNamed = namesPull(typed);
+  const isNamed = pullNamed(typed) !== null;
   const standing = isNamed && one.sought === typed ? one.standing : 'unasked';
   const found = standing === 'told' ? one.pulls[0] : undefined;
   const isWrong = typed !== '' && !isNamed && isLeft;

@@ -20,7 +20,7 @@ import { h, useLayoutEffect, useState } from './preact.js';
 
 /**
  * What is said of the branches to choose from, by how the question for them stands.
- * @param {import('./kanban-start-point.js').StartsKnown} starts
+ * @param {import('./kanban-starts.js').StartsKnown} starts
  * @param {string} host
  * @param {() => void} again
  */

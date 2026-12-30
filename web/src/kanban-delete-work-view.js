@@ -5,6 +5,7 @@ import { shortCommit } from './kanban-changes.js';
 import { deletionWords } from './kanban-delete-work.js';
 import { FormDialog } from './kanban-form-dialog.js';
 import { Stops } from './kanban-form-parts.js';
+import { SignIn } from './kanban-parts.js';
 import { RunWays } from './kanban-run-forms.js';
 import { Theirs } from './kanban-start-parts.js';
 import { h } from './preact.js';
@@ -20,7 +21,7 @@ export function DeleteWork({ desk, known: { of, told } }) {
   if (of === null) {
     return null;
   }
-  const { goes, note, stops, send, commits, more, ways } = deletionWords(of, told);
+  const { goes, note, signsIn, stops, send, commits, more, ways } = deletionWords(of, told);
   const isUnderWay = told.answer?.standing === 'deleting';
   return h(
     FormDialog,
@@ -41,7 +42,7 @@ export function DeleteWork({ desk, known: { of, told } }) {
         h(
           'div',
           { key: 'told', class: 'delete-work', role: 'status' },
-          note === null ? null : h('p', { class: 'form-error' }, h(Theirs, { text: note })),
+          note === null ? null : h('p', { class: 'form-error' }, h(Theirs, { text: note }), signsIn ? [' ', h(SignIn, { key: 'sign-in' })] : null),
           commits.length === 0 ? null : [
             h('p', { key: 'lost' }, h('b', {}, commits.length === 1 && more === null ? 'This commit is nowhere else, and would be lost:' : 'These commits are nowhere else, and would be lost:')),
             h('ul', { key: 'commits', class: 'lost-commits' }, commits.map(({ commit, title }) => h('li', { key: commit }, h('span', { class: 'mono faint', title: commit }, shortCommit(commit)), ' ', h(Theirs, { text: title })))),

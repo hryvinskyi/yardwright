@@ -10,6 +10,7 @@ import { PICTURE_KINDS } from './kanban-attaching.js';
 import { filledWith, placeOfRunPicked } from './kanban-filled.js';
 import { Left, Lock, Refusal, entriesOf, useSending } from './kanban-form-sending.js';
 import { withFindings } from './kanban-findings.js';
+import { isToGoBack, leftOutOfBack } from './kanban-tell-change.js';
 import { startWish } from './kanban-tell-wish.js';
 import { WishButton, WishChoices, useWish } from './kanban-tell-wish-view.js';
 import { placeNamed } from './kanban-turns.js';
@@ -85,7 +86,7 @@ export function Write({ instead, close, control, advised, handed, onTaken, askRe
   });
   const [held, setHeld] = useState(begun.held);
   const { kept, stayBehind } = picturesOf(held, instead);
-  const isBack = instead !== null && !instead.taken && instead.back !== null;
+  const isBack = isToGoBack(instead);
   const wasBack = useRef(begun.goesBack);
   wasBack.current ||= isBack;
   const alone = aloneText({ pictures: stayBehind, back: wasBack.current && !isBack });
@@ -116,6 +117,7 @@ export function Write({ instead, close, control, advised, handed, onTaken, askRe
     },
     write: () => field.current?.focus(),
   });
+  const leftOut = leftOutOfBack(instead, asking.chosen);
   const chosen = kanban.attaching('tell', item.id, run.run, kept.length);
   /**
    * Does it, and keeps the form with it: a picture can be all that a person changes, and the form has to
@@ -209,6 +211,7 @@ export function Write({ instead, close, control, advised, handed, onTaken, askRe
     h(KeptFiles, { files: kept, locked: busy, take: (key) => takeOut([key]), button }),
     h(ChosenFiles, { attaching, button }),
     alone === '' ? null : h('p', { class: 'hint', role: 'status' }, alone),
+    leftOut === '' ? null : h('p', { class: 'hint', role: 'status' }, leftOut),
     h(Left, { words: left }),
     h(Refusal, { why }),
     h(

@@ -79,3 +79,19 @@ export function branchWays(item, card, control) {
   ];
   return ways.flatMap(([isPossible, way]) => (isPossible ? [way] : []));
 }
+
+/** Whether there is anything to say of how a run and its pull request went apart. @param {import('./kanban-drift.js').Drift | null} drift */
+const isApart = (drift) => drift !== null && (drift.target !== null || drift.head !== null || drift.unpublished);
+
+/**
+ * Whether there is something to do at the branch of the viewer's run, or to say of how its pull request went
+ * apart from it. While a run works there is often only the second.
+ * @param {Parameters<typeof branchWays>[0]} item
+ * @param {Card | null} card
+ * @param {Known} control
+ * @returns {boolean}
+ */
+export function hasSomethingAtRun(item, card, control) {
+  const run = card === null ? null : ownRun(card);
+  return run !== null && (isApart(driftOf(item, run.run)) || branchWays(item, card, control).length > 0);
+}

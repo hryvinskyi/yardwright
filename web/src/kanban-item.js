@@ -11,7 +11,7 @@ import { runMachine, standing } from './kanban-runs.js';
 import { spending } from './kanban-spending.js';
 import { story } from './kanban-story.js';
 import { drift } from './kanban-drift.js';
-import { beganWith } from './kanban-start-like.js';
+import { beganWith } from './kanban-began.js';
 import { qa } from './kanban-qa.js';
 import { runTurns } from './kanban-turns.js';
 import { runWishes } from './kanban-wishes.js';
@@ -100,7 +100,7 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  *   viewer runs it and the machine said that
  * @property {import('./kanban-context.js').AgentSession | null} agentSession the session its agent works
  *   in, when the viewer runs it and the machine said that
- * @property {import('./kanban-start-like.js').Began | null} began what it was started with, when the viewer runs it
+ * @property {import('./kanban-began.js').Began | null} began what it was started with, when the viewer runs it
  *   and the machine said that
  * @property {import('./kanban-drift.js').Drift | null} drift how its pull request on GitHub differs from what it knows
  *   of it, when the viewer runs it and the machine said so

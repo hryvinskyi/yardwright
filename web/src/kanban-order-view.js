@@ -8,8 +8,9 @@ import { isOpen } from './kanban-control.js';
 import { orderLine } from './kanban-orders.js';
 import { filledWith } from './kanban-filled.js';
 import { Refusal } from './kanban-form-sending.js';
-import { mayAsk } from './kanban-next-steps.js';
+import { mayAskAgain } from './kanban-next-steps.js';
 import { StateLabel } from './kanban-parts.js';
+import { againPicked } from './kanban-start-like.js';
 import { h } from './preact.js';
 
 /**
@@ -19,6 +20,9 @@ import { h } from './preact.js';
 const FORMS = Object.freeze({
   start: 'claim', stop: 'stop', resume: 'resume', bring_in_base: 'bring-in-base', publish: 'publish', retarget: 'retarget', go_on_from: 'go-on-from',
 });
+
+/** What is picked with that form, where it opens with what was asked for. @type {Readonly<Partial<Record<import('./kanban-control.js').OrderKind, (order: number) => string>>>} */
+const PICKS = Object.freeze({ start: againPicked });
 
 /**
  * @param {{
@@ -33,7 +37,7 @@ export function OrderView({ kanban, card, order, control, writable }) {
   const { label, note, command, undo } = orderLine(order, control);
   const pick = String(order.id);
   const { sending, refusal } = kanban.progress('withdraw', card.id, pick);
-  const again = !isOpen(order) && mayAsk(card, order.kind) ? FORMS[order.kind] : null;
+  const again = !isOpen(order) && mayAskAgain(card, order.kind) ? FORMS[order.kind] : null;
 
   const takeAway = () => {
     if (!sending) {
@@ -54,7 +58,7 @@ export function OrderView({ kanban, card, order, control, writable }) {
       : h(
         'div',
         { class: 'acts' },
-        again === null ? null : h('button', { type: 'button', class: 'btn', onClick: () => kanban.ask(again, card.id) }, 'Try again…'),
+        again === null ? null : h('button', { type: 'button', class: 'btn', onClick: () => kanban.ask(again, card.id, PICKS[order.kind]?.(order.id)) }, 'Try again…'),
         undo === null ? null : h('button', { type: 'button', class: 'btn', 'aria-disabled': sending ? 'true' : undefined, onClick: takeAway }, undo),
       ),
     h(Refusal, { why: sending ? '' : refusal?.why ?? '' }),

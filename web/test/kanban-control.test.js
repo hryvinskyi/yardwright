@@ -5,12 +5,11 @@ import { branchesFrom, parseControl, takesCommandsOf, tending } from '../src/kan
 import { orderLine, orderOn } from '../src/kanban-orders.js';
 import { runAsk } from '../src/kanban-run-ask.js';
 import { ContractError } from '../src/shape.js';
-import { RUN, bob, card, claim, known, machine, named, order, pair, run } from './kanban-sample.js';
+import { RUN, bob, card, claim, known, machine, order, pair, pullOf, run } from './kanban-sample.js';
 
 /** @typedef {import('../src/kanban-control.js').Order} Order */
 
-/** @type {import('../src/kanban-pulls.js').Pull} */
-const OPENED = { pr: named('widgets#57', 'acme/widgets#57'), state: 'open' };
+const OPENED = pullOf('acme/widgets#57');
 
 const LISTENER = {
   listener: '0123456789abcdef0123456789abcdef',
@@ -34,6 +33,7 @@ const LISTENER = {
 const PLACED = {
   id: 6, kind: 'start', item: 5, run: null, listener: LISTENER.listener, host: 'alice-mac', standing: 'waiting', why: null, placed_at: '2026-03-02T09:00:00Z',
 };
+const ASKED = { base: 'main', profile: null, pipeline: 'plan', from: { pull: { number: 12, way: 'go_on' } }, branch: null, opens: 'draft' };
 
 test('branches are asked of the machine of a run only where it listens in one repository', () => {
   const its = { machine: { id: LISTENER.machine, host: 'alice-mac' } };
@@ -45,7 +45,7 @@ test('branches are asked of the machine of a run only where it listens in one re
 });
 
 test('what the server says of the machines and of what they were asked is read, and another shape is refused where it differs', () => {
-  assert.deepEqual(parseControl({ listeners: [LISTENER], orders: [PLACED] }), {
+  assert.deepEqual(parseControl({ listeners: [LISTENER], orders: [PLACED, { ...PLACED, id: 5, asked: ASKED }] }), {
     machines: [{
       listener: LISTENER.listener, id: LISTENER.machine, host: 'alice-mac', repository: 'web', room: 2, resting: ['r-ba9876543210'], lacks: ['forge_sign_in'],
       agents: [
@@ -60,7 +60,10 @@ test('what the server says of the machines and of what they were asked is read, 
       beginsFrom: true,
     }],
     orders: [{
-      id: 6, kind: 'start', item: 5, run: null, listener: LISTENER.listener, host: 'alice-mac', standing: 'waiting', why: null,
+      id: 6, kind: 'start', item: 5, run: null, listener: LISTENER.listener, host: 'alice-mac', standing: 'waiting', why: null, asked: null,
+    }, {
+      id: 5, kind: 'start', item: 5, run: null, listener: LISTENER.listener, host: 'alice-mac', standing: 'waiting', why: null,
+      asked: { base: 'main', profile: null, pipeline: 'plan', from: { kind: 'pull', number: 12, way: 'go_on' }, branch: null, opens: 'draft' },
     }],
   });
   /** @type {[unknown, string][]} */
@@ -71,6 +74,7 @@ test('what the server says of the machines and of what they were asked is read, 
     [{ listeners: [{ ...LISTENER, pipelines: [{ name: 'plan', title: null, why: null }] }], orders: [] }, '$.listeners[0].pipelines[0].title'],
     [{ listeners: [], orders: [{ ...PLACED, kind: 'erase' }] }, '$.orders[0].kind'],
     [{ listeners: [], orders: [{ ...PLACED, standing: 'lost' }] }, '$.orders[0].standing'],
+    [{ listeners: [], orders: [{ ...PLACED, asked: { ...ASKED, opens: 'later' } }] }, '$.orders[0].asked.opens'],
   ];
   for (const [body, path] of broken) {
     assert.throws(() => parseControl(body), (error) => error instanceof ContractError && error.message.includes(path), path);
@@ -144,6 +148,7 @@ test('a request that waits can be taken back, one that was taken cannot, and one
 
 const free = card();
 const taken = card({ column: 'working', claim: claim({ holder: bob, mine: false }) });
+const byHand = card({ column: 'review', claim: claim() });
 const atWork = card({ column: 'working', claim: claim({ byRun: true }), run: run() });
 const carried = card({ ...atWork, run: run({}, { tended: 'carried' }) });
 const resting = card({ ...atWork, run: run({}, { tended: 'resting' }) });
@@ -157,6 +162,9 @@ const SHOWN = [
   ['a start whose run is on the card, which speaks for itself', atWork, { standing: 'taken', run: RUN }, false],
   ['a start that waits while the item is claimed, so that it can be taken back', taken, {}, true],
   ['a start that was refused, once somebody claimed the item', taken, { standing: 'refused' }, false],
+  ['a start that was refused, under a claim the viewer made by hand', byHand, { standing: 'refused' }, true],
+  ['a start that was refused, under a claim that a run of theirs made', card({ ...byHand, claim: claim({ byRun: true }) }), { standing: 'refused' }, false],
+  ['a start that was refused, while a run is on the claim they made', card({ ...byHand, run: run() }), { standing: 'refused' }, false],
   ['a start nobody took, once somebody claimed the item', taken, { standing: 'lapsed' }, false],
   ['a start that may have begun, though somebody claimed the item', taken, { standing: 'unheard' }, true],
   ['a start of an item that is done', card({ column: 'history', done: { by: bob, at: new Date('2026-03-01T10:00:00Z') } }), {}, false],
@@ -194,6 +202,7 @@ test('a run is stopped or goes on from here once its machine listens; until then
   const stop = runAsk('stop', atWork, RUN, known([]));
   assert.equal(stop.stops, 'alice-mac does not listen now.');
   assert.deepEqual(commands(stop), ['yw run listen', `yw run stop ${RUN}`]);
+  assert.equal(stop.ways.at(-1)?.words, 'Or do it there yourself:');
   assert.deepEqual(commands(runAsk('resume', heldUp, RUN, known([]))), ['yw run listen', `yw run resume ${RUN}`]);
 
   const heard = runAsk('stop', atWork, RUN, HEARD);
@@ -272,6 +281,9 @@ for (const [kind, command, whole] of AT_ITS_PULL) {
     assert.match(runAsk(kind, waits, RUN, HEARD).stops ?? '', /^The yw on alice-mac is too old/);
     assert.deepEqual(commands(runAsk(kind, waits, RUN, known([]))), ['yw run listen', command]);
     assert.deepEqual(commands(runAsk(kind, waits, RUN, known([]), { base: 'release/2', head: 'b'.repeat(40) })), ['yw run listen', whole]);
+    assert.equal(runAsk(kind, waits, RUN, known([])).ways.at(-1)?.words, 'Or do it there yourself. An older yw has to be updated first:');
+    const nowhere = card({ ...waits, run: run({ state: 'waiting_for_person' }, { machine: null }) });
+    assert.equal(runAsk(kind, nowhere, RUN, ABLE).ways.at(-1)?.words, 'Run this on the machine it works on. An older yw has to be updated first:');
     assert.match(runAsk(kind, carried, RUN, ABLE).stops ?? '', /waits for you/);
     assert.notEqual(orderOn(waits, known([], [order({ kind, run: RUN })])), null);
   });

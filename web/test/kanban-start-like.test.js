@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { beganWith, goneFrom, likePicked, openedWith, pullPicked, settleLike, settledPoint } from '../src/kanban-start-like.js';
-import { AT_BASE, NOT_ASKED } from '../src/kanban-start-point.js';
+import { againPicked, goneFrom, likePicked, openedWith, pullPicked, settleLike, settledPoint } from '../src/kanban-start-like.js';
+import { AT_BASE } from '../src/kanban-start-point.js';
 import { UNCHOSEN, startOffer } from '../src/kanban-start.js';
-import { RUN, card, item, itemRun, known, machine, pair } from './kanban-sample.js';
+import { NOT_ASKED } from '../src/kanban-starts.js';
+import { RUN, card, item, itemRun, known, machine, named, order, pair } from './kanban-sample.js';
 import { listed, offeredPull, offeredRun, toldOf } from './kanban-starts-sample.js';
 
-/** @typedef {import('../src/kanban-start-like.js').Began} Began */
+/** @typedef {import('../src/kanban-began.js').Began} Began */
 
 const mac = machine({ beginsFrom: true, agents: [pair(null), pair('quick')], pipelines: [{ name: 'plan', title: 'A plan first', why: null }] });
 const studio = machine({ listener: 'a11ce001a11ce001a11ce001a11ce001', id: '00000000000000000000000000000a12', host: 'alice-studio' });
@@ -20,34 +21,72 @@ const offer = (machines) => startOffer({
 /** A run that was over, started with these. @param {Partial<Began> | null} began @param {string | null} [pipeline] */
 const ended = (began, pipeline = 'plan') => itemRun({ began: began === null ? null : { base: null, profile: null, from: null, ...began }, pipeline });
 
-test('what a run was started with is read, whichever of it there is', () => {
-  assert.deepEqual(beganWith({}, '$'), { base: null, profile: null, from: null });
-  assert.deepEqual(beganWith({ base: 'release/2', profile: 'quick', from: { pull: { number: 12, way: 'beside' } } }, '$'), {
-    base: 'release/2', profile: 'quick', from: { kind: 'pull', number: 12, way: 'beside' },
-  });
-  assert.deepEqual(beganWith({ from: { run: RUN } }, '$').from, { kind: 'run', run: RUN });
-});
+/** What the form opens with for another run like this one. @param {import('../src/kanban-item.js').Run} run @param {readonly string[]} [pulls] the pull requests of the item */
+const openedLike = (run, pulls = []) => openedWith(likePicked(RUN), item({
+  runs: [run], pullRequests: pulls.map((title) => ({ pr: named(title, title), state: 'open', deployedTo: [], conflicts: false })),
+}), []);
+
+/** What of a run the form goes by. @param {import('../src/kanban-item.js').Run} run */
+const like = (run) => openedLike(run).earlier;
+
+const NOTHING_SAID = { base: '', branch: '', opens: '' };
 
 test('a form opened for a run like another stands where that one began, and one opened for a pull request at that', () => {
-  const opened = (/** @type {Partial<Began>} */ began) => openedWith(likePicked(RUN), item({ runs: [ended(began)] }));
-  assert.equal(opened({ base: 'release/2' }).base, 'release/2');
-  assert.deepEqual(opened({ from: { kind: 'pull', number: 12, way: 'go_on' } }).point, { ...AT_BASE, kind: 'pull', typed: '12', isCopied: true });
-  assert.deepEqual(opened({ from: { kind: 'run', run: RUN } }).point, { ...AT_BASE, kind: 'run', run: RUN, isCopied: true });
-  assert.deepEqual(openedWith(pullPicked(12), item()), { run: null, base: '', point: { ...AT_BASE, kind: 'pull', typed: '12' } });
-  assert.deepEqual(openedWith('', item()), { run: null, base: '', point: AT_BASE });
+  assert.deepEqual(openedLike(ended({ base: 'release/2' })).more, { ...NOTHING_SAID, base: 'release/2' });
+  assert.deepEqual(openedLike(ended({ from: { kind: 'run', run: RUN } })).point, { ...AT_BASE, kind: 'run', run: RUN, isCopied: true });
+  assert.deepEqual(openedWith(pullPicked('acme/web#14'), item(), []), {
+    earlier: null, note: null, more: NOTHING_SAID, point: { ...AT_BASE, kind: 'pull', typed: 'acme/web#14' },
+  });
+  assert.deepEqual(openedWith('', item(), []), { earlier: null, note: null, more: NOTHING_SAID, point: AT_BASE });
+});
+
+test('the pull request that another run began from is named in full when the item has one of that number, and by its number when it has two', () => {
+  const run = ended({ from: { kind: 'pull', number: 14, way: 'go_on' } });
+  const place = (/** @type {readonly string[]} */ pulls) => openedLike(run, pulls).point;
+  assert.deepEqual(place(['acme/api#114', 'acme/web#14']), { ...AT_BASE, kind: 'pull', typed: 'acme/web#14', isCopied: true });
+  assert.deepEqual(place(['acme/api#14', 'acme/web#14']), { ...AT_BASE, kind: 'pull', typed: '14', isCopied: true });
+});
+
+/** A start of alice's that was refused, and what it asked for. @param {Partial<import('../src/kanban-began.js').Asked> | null} asked */
+const refused = (asked) => order({
+  listener: mac.listener, standing: 'refused', asked: asked === null ? null : { base: null, profile: null, pipeline: null, from: null, branch: null, opens: null, ...asked },
+});
+
+/** What the form opens with to ask for that start again. @param {ReturnType<typeof refused>} one */
+const openedAgain = (one) => openedWith(againPicked(one.id), item(), [order({ id: 9 }), one]);
+
+test('a form opened to ask for a start again has all that was asked for', () => {
+  const opened = openedAgain(refused({
+    base: 'main', profile: 'quick', pipeline: 'plan', from: { kind: 'pull', number: 12, way: 'go_on' }, branch: 'alice/round', opens: 'draft',
+  }));
+  assert.deepEqual(opened.point, { ...AT_BASE, kind: 'pull', typed: '12', isCopied: true }, 'nothing is agreed to');
+  assert.deepEqual(opened.more, { base: 'main', branch: 'alice/round', opens: 'draft' });
+  assert.equal(opened.note, null);
+  const sibling = { ...mac, listener: studio.listener };
+  assert.deepEqual(settleLike(UNCHOSEN, offer([sibling, mac]), opened.earlier), { who: 'agents', machine: mac, profile: 'quick', pipeline: 'plan' });
+  assert.match(goneFrom(opened.earlier, offer([studio]), null).join(' '), /alice-mac, which does not listen now/);
+});
+
+test('a form opened to ask for a start again says that its place is not known only when the server did not tell what was asked for', () => {
+  const untold = openedAgain(refused(null));
+  assert.deepEqual([untold.earlier, untold.point, untold.more], [null, AT_BASE, NOTHING_SAID]);
+  assert.equal(untold.note, 'The place the earlier start was to begin from is not known here. Choose it again.');
+  const fromBase = openedAgain(refused({}));
+  assert.deepEqual([fromBase.note, fromBase.point], [null, AT_BASE]);
 });
 
 test('a run like another gets its machine, its agents and its pipeline', () => {
-  const like = settleLike(UNCHOSEN, offer([studio, mac]), ended({ profile: 'quick' }));
-  assert.deepEqual(like, { who: 'agents', machine: mac, profile: 'quick', pipeline: 'plan' });
-  const later = { ...like, profile: null };
-  assert.deepEqual(settleLike(later, offer([studio, mac]), ended({ profile: 'quick' })), later, 'what the person chose since stands');
-  assert.deepEqual(settleLike(UNCHOSEN, offer([studio, mac]), ended({}, null)).pipeline, null);
+  const quick = like(ended({ profile: 'quick' }));
+  const chosen = settleLike(UNCHOSEN, offer([studio, mac]), quick);
+  assert.deepEqual(chosen, { who: 'agents', machine: mac, profile: 'quick', pipeline: 'plan' });
+  const later = { ...chosen, profile: null };
+  assert.deepEqual(settleLike(later, offer([studio, mac]), quick), later, 'what the person chose since stands');
+  assert.deepEqual(settleLike(UNCHOSEN, offer([studio, mac]), like(ended({}, null))).pipeline, null);
 });
 
 test('what is gone from the machine gives way to what it is set to', () => {
   const old = machine({ agents: [pair(null), { profile: 'quick', does: null, reviews: null, unreviewed: null, why: 'None is installed.' }] });
-  assert.deepEqual(settleLike(UNCHOSEN, offer([old]), ended({ profile: 'quick' })), { who: 'agents', machine: old, profile: null, pipeline: null });
+  assert.deepEqual(settleLike(UNCHOSEN, offer([old]), like(ended({ profile: 'quick' }))), { who: 'agents', machine: old, profile: null, pipeline: null });
 });
 
 /** @type {[string, ReturnType<typeof ended>, readonly import('../src/kanban-control.js').Machine[], import('../src/kanban-control.js').Machine | null, readonly RegExp[]][]} */
@@ -62,7 +101,7 @@ const GONE = [
 
 for (const [when, run, machines, on, words] of GONE) {
   test(`the form of a run like another says so when ${when}`, () => {
-    const gone = goneFrom(run, offer(machines), on);
+    const gone = goneFrom(like(run), offer(machines), on);
     assert.equal(gone.length, words.length, gone.join(' '));
     words.forEach((expected, at) => assert.match(gone[at] ?? '', expected));
   });
@@ -78,15 +117,19 @@ const found = (whyNot) => ({ ...NOT_ASKED, one: { ...NOT_ASKED.one, sought: '12'
 test('a place that another run began from and none can begin from now gives way to the base, and is named', () => {
   assert.deepEqual(settledPoint(fromPull, NOT_ASKED, mac), { point: fromPull, gone: null }, 'the machine did not answer yet');
   assert.deepEqual(settledPoint(fromPull, found(null), mac), { point: fromPull, gone: null });
-  const closed = settledPoint(fromPull, found('It was closed.'), mac);
+  const closed = settledPoint(fromPull, found('No branch is named bob/\u202Edeen.'), mac);
   assert.deepEqual(closed.point, AT_BASE);
-  assert.match(closed.gone ?? '', /#12.*It was closed\./);
+  assert.match(closed.gone ?? '', /#12.*bob\/\[U\+202E\]deen\./);
   assert.equal(settledPoint({ ...fromPull, isCopied: false }, found('It was closed.'), mac).gone, null, 'what the person typed stays, and says why it cannot be');
 
   assert.equal(settledPoint(fromRun, toldOf({ runs: [offeredRun()] }), mac).gone, null);
   const removed = settledPoint(fromRun, toldOf({ pulls: listed([]) }), mac);
   assert.deepEqual(removed.point, AT_BASE);
-  assert.match(removed.gone ?? '', new RegExp(RUN));
+  assert.equal(removed.gone, `The earlier one was to begin from the work of ${RUN}, which alice-mac does not offer now.`);
+  assert.equal(
+    settledPoint(fromRun, toldOf({ allRuns: false }), mac).gone,
+    `The earlier one was to begin from the work of ${RUN}, which is not among the runs alice-mac named. Only its latest are named.`,
+  );
 
   const older = settledPoint(fromPull, NOT_ASKED, machine());
   assert.deepEqual(older.point, AT_BASE);

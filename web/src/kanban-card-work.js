@@ -5,6 +5,7 @@
  * and the words for that. Pure.
  */
 
+import { isMeant } from './kanban-pulls.js';
 import { qaHold } from './kanban-qa.js';
 import { plain } from './kanban-references.js';
 import {
@@ -71,14 +72,20 @@ export function underRun(card) {
     : isAtWork(run.standing) && (claim?.silent !== true || waitsForPerson(run.standing));
 }
 
+/** Whether the viewer claimed the item of a card by hand. @param {Pick<Card, 'claim'>} card */
+const isHeldByHand = ({ claim }) => claim?.mine === true && !claim.byRun;
+
+/** Whether the viewer claimed the item of a card by hand, and no run is on it. @param {Card} card */
+export const isWithoutRun = (card) => isHeldByHand(card) && card.run === null;
+
 /**
  * Whether the viewer has a pull request in review under a claim that they made themselves.
  * @param {Card} card
- * @param {number} number
+ * @param {import('./kanban-pulls.js').Meant} meant
  * @returns {boolean}
  */
-export const hasInReview = ({ claim, column, pulls }, number) => claim?.mine === true && !claim.byRun && column === 'review'
-  && pulls.some(({ pr, state }) => state === 'open' && pr.title.endsWith(`#${number}`));
+export const hasInReview = (card, meant) => isHeldByHand(card) && card.column === 'review'
+  && card.pulls.some((pull) => pull.state === 'open' && isMeant(pull, meant));
 
 /** Whether a card has a run, at work or over. @param {Card} card */
 export const hasRun = (card) => card.run !== null || underRun(card);

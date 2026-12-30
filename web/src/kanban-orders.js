@@ -4,6 +4,7 @@
  * words, and whether it can be taken back. Pure: nothing here reads or draws.
  */
 
+import { isWithoutRun } from './kanban-card-work.js';
 import { LISTEN, isOpen } from './kanban-control.js';
 import { isAtWork, isHeldUp } from './kanban-runs.js';
 import { ownRun } from './kanban-whose.js';
@@ -25,14 +26,15 @@ const isOfRun = (order, { run }) => run !== null && order.run === run.run && isA
 /**
  * Whether a card tells of a request, by what was asked for. A start tells nothing once its run is on
  * the card; one that came to nothing tells nothing either once somebody claimed the item or a later run
- * of the viewer's is on it, unless it may have begun. Going on, once it came to nothing, is no news of
- * a run that goes on all the same.
+ * of the viewer's is on it, unless it may have begun, or the claim is one the viewer made by hand: a start
+ * in the pull request which that claim has in review leaves the claim as it was. Going on, once it came to
+ * nothing, is no news of a run that goes on all the same.
  * @type {Readonly<Record<OrderKind, (order: Order, card: Card) => boolean>>}
  */
 const TELLS = Object.freeze({
   start: (order, card) => order.item === card.id && card.done === null
     && (order.run === null || order.run !== card.run?.run)
-    && (isOpen(order) || order.standing === 'unheard' || (card.claim === null && ownRun(card) === null)),
+    && (isOpen(order) || order.standing === 'unheard' || (card.claim === null && ownRun(card) === null) || isWithoutRun(card)),
   stop: isOfRun,
   resume: (order, card) => isOfRun(order, card)
     && (isOpen(order) || card.run?.tended !== 'carried' || isHeldUp(card.run.standing)),

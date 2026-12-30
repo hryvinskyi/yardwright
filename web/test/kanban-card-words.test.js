@@ -84,7 +84,7 @@ test('a card says how many more pull requests there are, and marks a link that l
   /** @param {string} number @param {boolean} outside @returns {import('../src/kanban-pulls.js').Pull} */
   const pull = (number, outside) => {
     const pr = named(`widgets${number}`, `acme/widgets${number}`);
-    return { pr: { ...pr, main: { ...pr.main, outside } }, state: 'open' };
+    return { pr: { ...pr, main: { ...pr.main, outside } }, state: 'open', repositoryId: null };
   };
   const known = texts(pull('#57', true));
   assert.ok(known.includes(' ↗') && !known.some((text) => text.startsWith('+')), 'one of a forge yw knows');

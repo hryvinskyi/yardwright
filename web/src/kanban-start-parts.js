@@ -8,13 +8,13 @@ import { withSignsShown } from './hidden-signs.js';
 import { h } from './preact.js';
 
 /** @typedef {import('./kanban-parts.js').Children} Children */
-/** @typedef {import('./kanban-start-point.js').Look} Look */
+/** @typedef {import('./kanban-starts.js').Look} Look */
 
 /**
  * What a place to begin from is chosen with.
  * @typedef {object} PlaceProps
  * @property {import('./kanban-store.js').Kanban} kanban
- * @property {import('./kanban-start-point.js').StartsKnown} known
+ * @property {import('./kanban-starts.js').StartsKnown} known
  * @property {import('./kanban-control.js').Machine} on
  * @property {import('./kanban-start-point.js').Point} point
  * @property {(point: import('./kanban-start-point.js').Point) => void} setPoint

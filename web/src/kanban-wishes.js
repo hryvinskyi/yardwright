@@ -26,7 +26,8 @@ export const NO_WISH = Object.freeze({ newSession: false, agents: null });
  * That a reviewer looks at the pull request: the words go to them then, and not to the agent.
  * @typedef {object} ReviewWish
  * @property {{ profile: string | null } | null} agents those whose reviewer looks, by the name of their
- *   profile, `null` for the usual ones of the machine; without any nobody was chosen, and the usual one does
+ *   profile, `null` for the usual ones of the machine; without any nobody was chosen, and the reviewer of the
+ *   run looks, or the usual one of its machine when the run has none
  */
 
 /**
@@ -57,7 +58,10 @@ export const NO_WISH = Object.freeze({ newSession: false, agents: null });
  */
 
 /** The most sessions a run can have. */
-export const MOST_SESSIONS = 100;
+const MOST_SESSIONS = 100;
+
+/** That a run can have no more sessions, as the beginning of a sentence. */
+export const FULL_OF_SESSIONS = `This run has had ${MOST_SESSIONS} sessions, the most it can have`;
 
 /** What stands in the way while the branches of a run are apart. */
 export const APART = 'The run has work beside what the pull request shows. It has to bring the two together first.';

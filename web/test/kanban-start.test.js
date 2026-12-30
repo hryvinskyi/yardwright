@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { UNREAD } from '../src/kanban-brief.js';
 import { UNCHOSEN, heldAlready, onMachine, settle, startOffer, startStops } from '../src/kanban-start.js';
-import { alice, billing, bob, card, claim, item, known, machine, named, order, pair, ticket } from './kanban-sample.js';
+import { alice, billing, bob, card, claim, item, known, machine, order, pair, pullOf, ticket } from './kanban-sample.js';
 
 const cart = { label: 'cart', full: 'web:cart', href: '/ui/areas/web:cart' };
 const inApi = card({ areas: [billing] });
@@ -106,19 +106,23 @@ test('agents can be chosen when a machine fits, whatever else it was asked, also
 
 /** The item of #7 while alice holds it in review with these pull requests. @param {Partial<import('../src/kanban-cards.js').Card>} [over] */
 const inReview = (over = {}) => card({
-  areas: [billing], column: 'review', claim: claim(), pulls: [{ pr: named('widgets#57', 'acme/widgets#57'), state: 'open' }], ...over,
+  areas: [billing], column: 'review', claim: claim(), pulls: [pullOf('acme/widgets#57')], ...over,
 });
 
-/** @type {[string, number | null, import('../src/kanban-cards.js').Card, import('../src/kanban-cards.js').TakenArea['holder'], number, boolean][]} */
+/** A pull request the form means by its number, on the machine that listens in `api`. @param {number} number */
+const numbered = (number) => ({ number, path: null, repositoryId: 'api' });
+
+/** @type {[string, Ground['goesOnIn'], import('../src/kanban-cards.js').Card, import('../src/kanban-cards.js').TakenArea['holder'], number, boolean][]} */
 const OWN_CLAIM = [
-  ['goes on in the pull request of that claim', 57, inReview(), alice, 7, true],
+  ['goes on in the pull request of that claim', numbered(57), inReview(), alice, 7, true],
   ['begins elsewhere', null, inReview(), alice, 7, false],
-  ['goes on in another pull request', 157, inReview(), alice, 7, false],
-  ['goes on in one that the claim does not name', 57, inReview({ pulls: [] }), alice, 7, false],
-  ['finds the claim at work', 57, inReview({ column: 'working' }), alice, 7, false],
-  ['finds the claim with another run', 57, inReview({ claim: claim({ byRun: true }) }), alice, 7, false],
-  ['finds the area with another claim of theirs', 57, inReview(), alice, 5, false],
-  ['finds the area with another member', 57, inReview(), bob, 7, false],
+  ['goes on in another pull request', numbered(157), inReview(), alice, 7, false],
+  ['goes on in one of that number in another repository', { number: 57, path: 'acme/web', repositoryId: null }, inReview(), alice, 7, false],
+  ['goes on in one that the claim does not name', numbered(57), inReview({ pulls: [] }), alice, 7, false],
+  ['finds the claim at work', numbered(57), inReview({ column: 'working' }), alice, 7, false],
+  ['finds the claim with another run', numbered(57), inReview({ claim: claim({ byRun: true }) }), alice, 7, false],
+  ['finds the area with another claim of theirs', numbered(57), inReview(), alice, 5, false],
+  ['finds the area with another member', numbered(57), inReview(), bob, 7, false],
 ];
 
 for (const [what, goesOnIn, on, holder, holds, isFree] of OWN_CLAIM) {

@@ -5,11 +5,11 @@
  * form that was closed is not taken.
  */
 
-import { NOT_ASKED, lookAfter } from './kanban-start-point.js';
+import { NOT_ASKED, lookAfter } from './kanban-starts.js';
 import { askMachine, pause } from './machine-ask.js';
 
-/** @typedef {import('./kanban-start-point.js').StartsKnown} StartsKnown */
-/** @typedef {import('./kanban-start-point.js').Of} Of */
+/** @typedef {import('./kanban-starts.js').StartsKnown} StartsKnown */
+/** @typedef {import('./kanban-starts.js').Of} Of */
 /** @typedef {Pick<import('./kanban-control.js').Machine, 'listener' | 'host'>} Asked */
 
 /** How long the machine is not asked while a person may type on, in milliseconds. */

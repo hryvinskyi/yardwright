@@ -6,7 +6,8 @@
  */
 
 import { plural } from './amount-text.js';
-import { branchWays, canBringBaseIn } from './kanban-branch-ways.js';
+import { withSignsShown } from './hidden-signs.js';
+import { branchWays, canBringBaseIn, hasSomethingAtRun } from './kanban-branch-ways.js';
 import { shortCommit } from './kanban-changes.js';
 import { ConflictsView } from './kanban-conflicts-view.js';
 import { driftOf } from './kanban-drift.js';
@@ -31,7 +32,8 @@ export function branchWords({ paths, truncated, base, apart }) {
   if (apart === null) {
     return changes;
   }
-  return `${changes} · ${apart.behind === 0 ? `up to date with ${base}` : `${plural(apart.behind, 'commit')} behind ${base}`}`;
+  const shown = withSignsShown(base);
+  return `${changes} · ${apart.behind === 0 ? `up to date with ${shown}` : `${plural(apart.behind, 'commit')} behind ${shown}`}`;
 }
 
 /** How many of the things to do are buttons of their own; the rest are in a menu. */
@@ -121,13 +123,13 @@ export function Branches(props) {
   const { kanban, item, card, control, writable } = props;
   const { branches } = item;
   const run = card === null ? null : ownRun(card);
-  /** @param {Branch | null} branch */
+  /** What was asked about one run is not asked on for the next. @param {Branch | null} branch */
   const atRun = (branch) => (writable && card !== null && run !== null
-    ? h(AtRun, { ...props, card, run, branch })
+    ? h(AtRun, { ...props, key: run.run, card, run, branch })
     : null);
   const isRowed = branches.some(({ ofRun }) => ofRun);
-  const isOffered = writable && branchWays(item, card, control).length > 0;
-  if (branches.length === 0 && !isOffered) {
+  const isShownAtRun = writable && hasSomethingAtRun(item, card, control);
+  if (branches.length === 0 && !isShownAtRun) {
     return null;
   }
   return h(Block, {
@@ -142,11 +144,11 @@ export function Branches(props) {
             'div',
             { class: 'at-branch__line' },
             h('span', { class: 'br' }, h(Anchor, { link: one.branch.main, open: kanban.open, children: h(Theirs, { text: one.branch.label }) })),
-            h('span', { class: 'r', title: one.apart === null ? undefined : `${plural(one.apart.ahead, 'commit')} that ${one.base} does not have` }, branchWords(one)),
+            h('span', { class: 'r', title: one.apart === null ? undefined : `${plural(one.apart.ahead, 'commit')} that ${withSignsShown(one.base)} does not have` }, branchWords(one)),
           ),
           one.ofRun ? atRun(one) : null,
         ))),
-      isRowed || !isOffered ? null : h('div', { key: 'run', class: 'at-branch' }, atRun(null)),
+      isRowed || !isShownAtRun ? null : h('div', { key: 'run', class: 'at-branch' }, atRun(null)),
     ],
   });
 }

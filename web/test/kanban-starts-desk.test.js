@@ -6,7 +6,7 @@ import { settle } from './kanban-harness.js';
 import { machine } from './kanban-sample.js';
 import { answered, listed, offeredPull } from './kanban-starts-sample.js';
 
-/** @typedef {import('../src/kanban-start-point.js').Starts} Starts */
+/** @typedef {import('../src/kanban-starts.js').Starts} Starts */
 
 const mac = machine();
 const studio = machine({ listener: 'a11ce001a11ce001a11ce001a11ce001', host: 'alice-studio' });

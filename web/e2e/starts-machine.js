@@ -29,9 +29,15 @@ export const pullOf = (number, title, over = {}) => ({
  * @property {() => Promise<void>} stop
  */
 
-/** What a search for a word finds; one that is a number finds that one. @param {readonly Pull[]} pulls @param {string} word */
-const found = (pulls, word) => pulls.filter(({ number, title }) =>
-  (/^#?\d+$/.test(word) ? `#${number}` === `#${word.replace('#', '')}` : title.toLowerCase().includes(word.toLowerCase())));
+/**
+ * What a search for a word finds; one that names a pull request, by its number or in full, finds that one.
+ * @param {readonly Pull[]} pulls
+ * @param {string} word
+ */
+function found(pulls, word) {
+  const named = /^(?:#|acme\/widgets#)?(\d+)$/.exec(word)?.[1];
+  return pulls.filter(({ number, title }) => (named === undefined ? title.toLowerCase().includes(word.toLowerCase()) : String(number) === named));
+}
 
 /**
  * Has a machine listen until it is stopped.

@@ -18,6 +18,7 @@ use yw_domain::handle::Handle;
 use yw_domain::ids::{HoldId, ItemId, MemberId};
 use yw_domain::item::{ItemState, Stage};
 use yw_domain::label::LabelName;
+use yw_domain::repo::RepoId;
 use yw_domain::review::ClaimState;
 use yw_domain::run::changes::ChangesTally;
 use yw_domain::run::listener::RunMachine;
@@ -95,12 +96,18 @@ pub(super) struct PullTag {
     pub pr: PullRequestView,
     /// `open`, `merged` or `closed`.
     pub state: &'static str,
+    /// The repository of the project it belongs to, by its id in the settings; `None` when that is none of them.
+    pub repository: Option<RepoId>,
 }
 
 impl PullTag {
     fn of(reported: &ReportedPr, links: &LinkContext) -> Self {
         let PullRequestRow { pr, state, .. } = PullRequestRow::of(reported, links);
-        Self { pr, state }
+        Self {
+            pr,
+            state,
+            repository: links.repo_of(&reported.pr).cloned(),
+        }
     }
 }
 

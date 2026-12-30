@@ -1053,6 +1053,7 @@ async fn a_holder_records_and_takes_back_a_pull_request_from_the_browser() {
     assert_eq!(in_review["column"], "review");
     assert_eq!(in_review["pulls"][0]["pr"]["title"], "acme/widgets#73");
     assert_eq!(in_review["pulls"][0]["state"], "open");
+    assert_eq!(in_review["pulls"][0]["repository"], "api");
     assert_ne!(in_review["changed"], claimed["changed"]);
     desk.change(Method::POST, &at("/review/drop"), pull()).await;
     let taken_back = desk.card(item).await;

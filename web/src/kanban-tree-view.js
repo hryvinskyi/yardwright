@@ -103,7 +103,7 @@ function Opened({ tree, ways, head }) {
  * @param {{ id: string, run: string, host: string | null, head: string | null, state: TreesState, ways: Omit<Ways, 'isAsking'> }} props
  *   `head` is the last commit of what the run changed, where that was read
  */
-export function FilesOn({ id, run, host, head, state: { status, trees }, ways }) {
+export function FilesOn({ id, run, host, head, state: { status, says, trees }, ways }) {
   const { looksAtFiles } = ways;
   useLayoutEffect(() => {
     looksAtFiles(true);
@@ -115,7 +115,7 @@ export function FilesOn({ id, run, host, head, state: { status, trees }, ways })
     'section',
     { id, class: 'files-on', 'aria-label': `Files on ${named(host)}` },
     trees === null && isKnown ? h('p', { role: 'status' }, `Asking ${named(host)} where the files are…`) : null,
-    isKnown ? null : h(Unanswered, { why: status, host, command: `yw run tree ${run}` }),
+    isKnown ? null : h(Unanswered, { why: status, host, command: `yw run tree ${run}`, says }),
     trees === null || trees.own === null ? null : h(Tree, {
       path: trees.own,
       ways: all,

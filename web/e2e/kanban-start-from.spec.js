@@ -6,14 +6,17 @@
  * machine says late is not listed under another one. When the forge does not answer the form says so, and
  * one pull request is looked for by its number, again if need be; what is no number is never sent. A
  * machine that is too old starts a run from its base all the same. A run like one that is over is started
- * with what that one had, and what is gone is named.
+ * with what that one had, and what is gone is named. A start in the pull request that the person has in review
+ * themselves is told of when the machine refused it, and asked for once more where it was to begin.
  */
 
 import { expect, test } from './fixtures.js';
-import { MACHINE } from './run-machine.js';
+import { CHECKOUT, MACHINE } from './run-machine.js';
 import { signIn } from './sign-in.js';
 import { HEAD, offeringStarts, pullOf } from './starts-machine.js';
-import { applySettings, importItems, listenForRuns, releaseItem, startRun, widgetsSettings } from './yw-api.js';
+import {
+  applySettings, claimItem, endOrder, importItems, listenForRuns, openSession, releaseItem, startReview, startRun, takeOrder, widgetsSettings,
+} from './yw-api.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
 /** @typedef {import('./server-process.js').RunningServer} RunningServer */
@@ -166,5 +169,34 @@ test('a run like one that is over is started with what that one had, and an agen
   await form.getByRole('button', { name: 'Claim', exact: true }).click();
   await expect(form).toHaveCount(0);
   await expect.poll(() => machine.orders).toMatchObject([{ kind: 'start', item, base: 'release/2', pipeline: 'plan' }]);
+  await machine.stop();
+});
+
+test('a start in the pull request the person has in review is told of once it was refused, and asked for again in that pull request', async ({ page, yw }) => {
+  const item = await readyItem(yw);
+  const { url, adminToken: token } = yw;
+  await claimItem(url, token, item, await openSession(url, token, MACHINE.host));
+  await startReview(url, token, item, 'acme/widgets#12');
+  const machine = await offeringStarts(url, token);
+  machine.pulls = [pullOf(12, 'Export the orders', { author: 'alice', is_own: true })];
+  await signIn(page, url, token);
+  await page.goto(`${url}/ui/kanban/items/${item}`);
+  const window = dialog(page, 'Item widgets#42');
+  await window.getByRole('button', { name: 'Have agents work on it…' }).click();
+  const form = dialog(page, 'Claim widgets#42');
+  const number = form.getByRole('textbox', { name: 'Or type its number' });
+  await expect(number).toHaveValue('acme/widgets#12');
+  await expect(form).toContainText('Export the orders');
+  await form.getByRole('button', { name: 'Claim', exact: true }).click();
+  await expect(form).toHaveCount(0);
+  await expect.poll(() => machine.orders).toHaveLength(1);
+
+  const order = machine.orders[0]?.id ?? 0;
+  await takeOrder(url, token, order, CHECKOUT, RUN);
+  await endOrder(url, token, order, CHECKOUT, 'The pool of worktrees is full.');
+  await expect(window).toContainText('The pool of worktrees is full.');
+  await window.getByRole('button', { name: 'Try again…' }).click();
+  await expect(form.getByRole('radio', { name: 'My agents' })).toBeChecked();
+  await expect(number).toHaveValue('acme/widgets#12');
   await machine.stop();
 });

@@ -22,14 +22,16 @@ import { askMachine } from './machine-ask.js';
 
 /**
  * Why there is no answer: no checkout listens on the machine; it did not answer in time; the server has
- * no such run of the viewer's; it refuses to ask this of the run as it stands; or it could not be reached.
- * @typedef {'nobody' | 'silent' | 'missing' | 'refused' | 'failed'} Problem
+ * no such run of the viewer's; it refuses to ask this; it could not be reached, or failed in the middle, so
+ * the machine may have heard of it or not; the session ended before anything was asked, or was `cut-off`
+ * between the ask and its answer; or the page was hidden before the answer came.
+ * @typedef {'nobody' | 'silent' | 'missing' | 'refused' | 'failed' | 'signed-out' | 'cut-off' | 'given-up'} Problem
  */
 
 /**
  * What came of an ask; `says` is why the server refuses it.
  * @typedef {{ kind: 'answered', answer: MachineAnswer } | { kind: 'refused', says: string }
- *   | { kind: Exclude<Problem, 'refused'> | 'signed-out' | 'given-up' }} Heard
+ *   | { kind: Exclude<Problem, 'refused'> }} Heard
  */
 
 /** @typedef {(run: string, want: Want, signal: AbortSignal) => Promise<Heard>} Ask */
@@ -40,18 +42,22 @@ const AGAIN_MS = 10_000;
 /** How often it is looked whether somebody sees the page again, in milliseconds. */
 const SEEN_MS = 1000;
 
-/** What the server refuses an ask with. @type {Readonly<Record<string, Problem>>} */
-const REFUSED = Object.freeze({
-  nobody_listens: 'nobody', not_found: 'missing', starts_unsupported: 'refused', run_not_over: 'refused', run_pull_open: 'refused',
-});
+/**
+ * The refusals with a kind of their own, by their code; any other says why in its words.
+ * @type {ReadonlyMap<string, 'nobody' | 'missing'>}
+ */
+const REFUSALS = new Map(/** @type {const} */ ([['nobody_listens', 'nobody'], ['not_found', 'missing']]));
+
+/** The problems of a session that is over. @type {ReadonlySet<Problem>} */
+export const SESSION_OVER = new Set(/** @type {const} */ (['signed-out', 'cut-off']));
 
 /** The problems that asking the same again does not settle. @type {ReadonlySet<Problem>} */
-const LASTING = new Set(/** @type {const} */ (['missing', 'refused']));
+const LASTING = new Set(/** @type {const} */ (['missing', 'refused', ...SESSION_OVER]));
 
 /** What a refusal comes to. @param {Parameters<typeof refusalText>[0]} refusal @returns {Heard} */
 const refused = (refusal) => {
-  const kind = REFUSED[refusal.code] ?? 'failed';
-  return kind === 'refused' ? { kind, says: refusalText(refusal) } : { kind };
+  const kind = REFUSALS.get(refusal.code);
+  return kind === undefined ? { kind: 'refused', says: refusalText(refusal) } : { kind };
 };
 
 /**
@@ -65,12 +71,20 @@ const refused = (refusal) => {
  * @returns {Ask}
  */
 export const machineAsker = ({ gateway, timer, hidden }) => async (run, want, signal) => {
+  let isMade = false;
   const heard = await askMachine({
-    make: () => gateway.send({ method: 'POST', path: `/runs/${encodeURIComponent(run)}/asks`, body: want }),
+    make: async () => {
+      const made = await gateway.send({ method: 'POST', path: `/runs/${encodeURIComponent(run)}/asks`, body: want });
+      isMade = made.kind === 'ok';
+      return made;
+    },
     read: (ask) => gateway.answer(run, ask, signal),
     timer,
     leaves: hidden,
   }, signal);
+  if (heard.kind === 'signed-out' && isMade) {
+    return { kind: 'cut-off' };
+  }
   return heard.kind === 'refused' ? refused(heard) : heard;
 };
 
@@ -81,7 +95,8 @@ export const machineAsker = ({ gateway, timer, hidden }) => async (run, want, si
  * @property {(answer: MachineAnswer) => number | null} take answers how long after it the next is asked,
  *   in milliseconds; `null` when nothing more is to come
  * @property {(why: Problem, says: string | null) => void} fail `says` is why the server refuses the ask
- * @property {boolean} [once] whether nothing is asked again by itself after a problem
+ * @property {boolean} [once] whether nothing is asked again by itself after a problem; a page that was hidden
+ *   before the answer came is one too, unless the answer before it had more to come
  */
 
 /**
@@ -96,6 +111,8 @@ export function askInTurns({ ask, timer, hidden, onSignedOut }, run, { wanted, t
   let asking = new AbortController();
   /** @type {{ handle: H } | null} */
   let next = null;
+  /** Whether the last answer had more to come. */
+  let isUnderWay = false;
 
   const stop = () => {
     asking.abort();
@@ -128,24 +145,25 @@ export function askInTurns({ ask, timer, hidden, onSignedOut }, run, { wanted, t
     if (signal.aborted) {
       return;
     }
-    if (heard.kind === 'given-up') {
-      later(SEEN_MS);
-      return;
-    }
-    if (heard.kind === 'signed-out') {
-      onSignedOut();
-      return;
-    }
-    if (heard.kind !== 'answered') {
-      fail(heard.kind, heard.kind === 'refused' ? heard.says : null);
-      if (!once && !LASTING.has(heard.kind)) {
-        later(AGAIN_MS);
+    if (heard.kind === 'answered') {
+      const wait = take(heard.answer);
+      isUnderWay = wait !== null;
+      if (wait !== null) {
+        later(wait);
       }
       return;
     }
-    const wait = take(heard.answer);
-    if (wait !== null) {
-      later(wait);
+    if (heard.kind === 'given-up' && (!once || isUnderWay)) {
+      later(SEEN_MS);
+      return;
+    }
+    isUnderWay = false;
+    fail(heard.kind, heard.kind === 'refused' ? heard.says : null);
+    if (SESSION_OVER.has(heard.kind)) {
+      onSignedOut();
+    }
+    if (!once && !LASTING.has(heard.kind)) {
+      later(AGAIN_MS);
     }
   };
 

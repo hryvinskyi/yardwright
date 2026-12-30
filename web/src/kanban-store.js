@@ -28,7 +28,7 @@ import { createRemarkBox } from './kanban-remark-box.js';
 import { createRemarkSending } from './kanban-remark-sending.js';
 import { createSaid } from './kanban-said.js';
 import { createSending } from './kanban-sending.js';
-import { NOT_ASKED as NO_STARTS } from './kanban-start-point.js';
+import { NOT_ASKED as NO_STARTS } from './kanban-starts.js';
 import { createStartsDesk } from './kanban-starts-desk.js';
 import { createTogether } from './kanban-together-sending.js';
 import { NOT_ASKED } from './kanban-tree-feed.js';
@@ -77,7 +77,7 @@ import { createSeen } from './run-seen.js';
  * @property {Asked | null} asked
  * @property {boolean} looked whether the machines were read since the form that is open asked for them
  * @property {import('./kanban-brief.js').Brief} brief what the item says that the last form of a claim or of a copy shows
- * @property {import('./kanban-start-point.js').StartsKnown} starts what a machine says that a run of the open form can begin from
+ * @property {import('./kanban-starts.js').StartsKnown} starts what a machine says that a run of the open form can begin from
  * @property {ReturnType<ReturnType<typeof createConflicts>['known']>} conflicts which files of a run's pull request conflict, once somebody asked
  * @property {ReturnType<ReturnType<typeof createDeletion>['known']>} deletion the dialog that deletes the work of a run
  * @property {Refused | null} refused

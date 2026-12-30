@@ -23,6 +23,7 @@ test('a branch says what it changes and how far its base went on, once that was 
   assert.equal(branchWords(branch(null)), '1 file');
   assert.equal(branchWords(branch({ ahead: 2, behind: 0 }, { paths: 300, truncated: true })), '300 files or more · up to date with main');
   assert.equal(branchWords(branch({ ahead: 2, behind: 1 })), '1 file · 1 commit behind main');
+  assert.equal(branchWords(branch({ ahead: 2, behind: 1 }, { base: 'ma\u202ein' })), '1 file · 1 commit behind ma[U+202E]in');
 });
 
 test('the base is offered to be brought in where it has something the branch does not, or nobody knows', () => {

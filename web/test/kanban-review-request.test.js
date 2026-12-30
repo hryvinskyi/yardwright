@@ -3,11 +3,11 @@ import { test } from 'node:test';
 
 import { filledWith } from '../src/kanban-filled.js';
 import { firstReviewer, reviewerChoices, reviewerStops } from '../src/kanban-pairs.js';
+import { putOffWords } from '../src/kanban-put-off.js';
 import { outlookOf } from '../src/kanban-remark-sending.js';
 import { changeOf } from '../src/kanban-requests.js';
 import { reviewAskOf } from '../src/kanban-review-request.js';
 import { leftWords } from '../src/kanban-spending.js';
-import { putOffWords } from '../src/kanban-tell-wish.js';
 import { NO_WISH, reviewerWords, runWishes } from '../src/kanban-wishes.js';
 import { oldYwText } from '../src/kanban-words.js';
 import { RUN, machine, pair, standing } from './kanban-sample.js';
@@ -77,7 +77,7 @@ test('a review is not asked for while nobody can do it, and it is said why', () 
   /** @param {string | null | undefined} profile @param {readonly Pair[]} agents */
   const stops = (profile, ...agents) => reviewerStops(machine({ agents }), profile);
   assert.equal(stops('careful', pair(null), pair('careful')), null);
-  assert.equal(stops(undefined), null, 'a machine that does not tell its agents has its usual reviewer look');
+  assert.equal(stops(undefined), null, 'where nobody can be chosen, the reviewer of the run looks, or the usual one');
   assert.equal(stops(undefined, unreviewed(null)), 'No agents on alice-mac have a reviewer.');
   assert.equal(stops('odd', pair(null), ABSENT), 'None is installed. Choose another reviewer.');
   assert.equal(stops('gone', pair(null)), 'alice-mac names no profile gone any more. Choose another reviewer.');

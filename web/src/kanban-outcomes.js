@@ -4,7 +4,7 @@
  * is made, how a refusal reads, and which items a refused creation asks about.
  */
 
-import { MOST_SESSIONS } from './kanban-wishes.js';
+import { FULL_OF_SESSIONS } from './kanban-wishes.js';
 import { LONGEST_NAME, nameSaid, sessionNameSaid } from './run-marks.js';
 import { id as parseId, isRecord, list, record, text } from './shape.js';
 
@@ -265,7 +265,7 @@ const REFUSALS = Object.freeze({
     ? 'The server does not have some of the pictures any more. Send the words again, and they go with them.'
     : 'The server does not have one of the pictures any more. Send the words again, and the picture goes with them.'),
   run_words_not_understood: () => 'The yw that runs this has not said that it can do what you ask for. Wait until its agent works, update yw there, or send this without asking for that.',
-  too_many_sessions: () => `This run has had ${MOST_SESSIONS} sessions, the most it can have. Send this to go on in the same session.`,
+  too_many_sessions: () => `${FULL_OF_SESSIONS}. Send this to go on in the same session.`,
   run_not_waiting: () => 'The pull request does not wait for you now, so nothing was asked for.',
   run_turn_unknown: () => 'The run does not name this place any more. Choose a later one.',
   run_files_moved: () => 'Work of others came into the branch since. Send this without the files.',

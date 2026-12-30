@@ -205,11 +205,11 @@ const Instead = ({ title, children }) => h('div', { class: 'notice-page' }, h('h
  * }} props
  */
 export function OutputView({ kanban, item, run, isAtWork, state, wrap, turnWrap, copy, now }) {
-  const { status, outputs, chosen, isGone } = state;
+  const { status, says, outputs, chosen, isGone } = state;
   const host = run.machine?.host ?? null;
   const output = outputs?.find(({ number }) => number === chosen) ?? null;
   const command = `yw run log ${run.run}${output === null ? '' : ` --output ${output.number}`}`;
-  const problem = status === 'reading' || status === 'shown' ? null : h(Unanswered, { why: status, host, command });
+  const problem = status === 'reading' || status === 'shown' ? null : h(Unanswered, { why: status, host, command, says });
   if (outputs === null) {
     return problem === null
       ? h('p', { class: 'dim changes__wait', role: 'status' }, `Asking ${named(host)} what the programs printed…`)

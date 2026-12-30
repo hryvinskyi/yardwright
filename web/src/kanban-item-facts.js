@@ -7,6 +7,7 @@
 import { ItemLabels } from './kanban-label-picker.js';
 import { mayBeginIn } from './kanban-next-steps.js';
 import { Anchor, AreaTag, Block, Hidden, Linked, Reference, StateLabel, When, Who } from './kanban-parts.js';
+import { pullNamed } from './kanban-pull-names.js';
 import { Parent } from './kanban-relations-view.js';
 import { pullPicked } from './kanban-start-like.js';
 import { h } from './preact.js';
@@ -84,10 +85,10 @@ export function Facts({ kanban, item, card, labels, writable, now }) {
  *   full name
  */
 function ToAgents({ kanban, card, title }) {
-  const number = Number(/#(\d+)$/.exec(title)?.[1] ?? 0);
-  return card === null || number === 0 || !mayBeginIn(card, number)
+  const named = pullNamed(title);
+  return card === null || named === null || !mayBeginIn(card, { ...named, repositoryId: null })
     ? null
-    : h('button', { type: 'button', class: 'mini r', onClick: () => kanban.ask('claim', card.id, pullPicked(number)) }, 'Have agents work on it…');
+    : h('button', { type: 'button', class: 'mini r', onClick: () => kanban.ask('claim', card.id, pullPicked(title)) }, 'Have agents work on it…');
 }
 
 /**
