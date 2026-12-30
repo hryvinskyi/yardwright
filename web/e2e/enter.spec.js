@@ -36,18 +36,20 @@ test('a link signs the browser in with one press, leads to its page, and is of n
   await elsewhere.close();
 });
 
-test('whoever is signed in in the browser gives way to the member of a link only when the person says so', async ({ page, yw }) => {
+test('whoever is signed in in the browser gives way to the member of a link only when the person says so', async ({ page, browser, yw }) => {
   await signIn(page, yw.url, yw.memberToken);
   await page.goto(`${yw.url}/ui/kanban?new=1`);
   await page.getByRole('dialog', { name: 'New item' }).getByLabel('Title').fill('Weigh a parcel');
-  const bobs = await page.context().cookies();
+  // Asked apart from the page, whose own requests keep the cookie of whoever is signed in there.
+  const bobs = await browser.newContext();
+  await bobs.addCookies(await page.context().cookies());
+  const isLive = async () => (await bobs.request.get(`${yw.url}/ui/session`)).status() === 204;
   await page.goto(await signInLink(yw.url, yw.adminToken, '/ui/kanban'));
   const main = page.getByRole('main');
   await expect(main).toContainText('signs this browser in as Alice Example (alice).');
   await expect(main).toContainText('In this browser bob of widgets is signed in. What they typed in this tab');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByLabel('Sign bob out here')).toBeFocused();
-  const isLive = async () => (await page.request.get(`${yw.url}/ui/session`)).status() === 204;
   expect(await isLive()).toBe(true);
 
   await page.getByLabel('Sign bob out here').check();
@@ -55,7 +57,6 @@ test('whoever is signed in in the browser gives way to the member of a link only
   await page.waitForURL(`${yw.url}/ui/kanban`);
   await expect(page.getByText('Signed in as alice')).toBeVisible();
   expect(await page.evaluate(() => Object.values(sessionStorage).join('\n'))).not.toContain('Weigh a parcel');
-  await page.context().clearCookies();
-  await page.context().addCookies(bobs);
   expect(await isLive()).toBe(false);
+  await bobs.close();
 });
