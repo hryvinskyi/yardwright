@@ -1,0 +1,281 @@
+//! What of all that was found is proven, and what builds say to it.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use yw_code_model::evidence::{Confidence, Evidence};
+use yw_code_model::facts::{Condition, Target};
+use yw_code_model::gaps::{Gap, GapReason};
+use yw_code_model::reader::{
+    Binding, BindingSource, DeclarationRow, GraphReader, ReferenceId, ReferenceRow, Resolution,
+    ResolvedTarget, SymbolId,
+};
+use yw_code_model::terms::Origin;
+
+use crate::error::EngineError;
+use crate::evaluation::{Evaluation, Spot};
+use crate::trail::{Lead, Leads, Missing, Trail};
+use crate::types::Taken;
+use crate::values::Setting;
+use crate::wanted::Wanted;
+
+/// How many of several names a gap tells.
+const MOST_TOLD: usize = 5;
+
+/// Everything that a reference leads to by the text alone, all ways to one declaration together.
+struct Stated {
+    ways: BTreeMap<SymbolId, Vec<Lead>>,
+    missing: Vec<Missing>,
+    gaps: Vec<Gap>,
+    /// Whether the text proves its only target.
+    is_proven: bool,
+}
+
+/// What builds and programs outside say of a reference.
+#[derive(Default)]
+struct Word {
+    targets: BTreeMap<SymbolId, (Arc<DeclarationRow>, Vec<Evidence>)>,
+}
+
+impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
+    /// Where a reference leads.
+    pub fn resolve(&self, row: &ReferenceRow) -> Result<Resolution, EngineError> {
+        let leads = self.leads_of(row)?;
+        let place = conditions_of(row);
+        let stated = self.stated(leads, &Spot::of_reference(row), &place);
+        let word = self.word(row.id())?;
+        Ok(if word.targets.is_empty() {
+            by_the_text(row.id(), stated)
+        } else {
+            by_the_builds(row, stated, word)
+        })
+    }
+
+    /// Where a reference leads by the text.
+    pub fn leads_of(&self, row: &ReferenceRow) -> Result<Leads, EngineError> {
+        let at = Spot::of_reference(row);
+        let wanted = Wanted::by(row.reference.role, &row.reference.target);
+        match &row.reference.target {
+            Target::Path(path) => self.lead(path, &at, wanted),
+            Target::Member { receiver, name } => {
+                let setting = Setting {
+                    at: at.clone(),
+                    inside: row.source(),
+                    this: None,
+                    given: None,
+                    own: true,
+                };
+                let taken = Taken {
+                    receiver,
+                    name,
+                    wanted,
+                    origin: Origin::Declared,
+                };
+                let mut all = Leads::default();
+                for member in self.member_of(taken, &setting, &at)? {
+                    all.join(member.leads);
+                }
+                Ok(all)
+            }
+            Target::Dynamic => Ok(Leads::lacking(Missing {
+                gap: at.gap(GapReason::DynamicName, None),
+                outside: None,
+            })),
+        }
+    }
+
+    /// Holds what was found to the rules of proof. The text proves a target when it is the only
+    /// one, nothing was unknown, every way to it is stated firmly, and no way needs a condition of
+    /// compilation that the place does not stand under itself.
+    fn stated(&self, leads: Leads, at: &Spot, place: &BTreeSet<Condition>) -> Stated {
+        let choice = distinct(&leads).choice();
+        let mut gaps: Vec<Gap> = leads.missing.iter().map(|one| one.gap.clone()).collect();
+        gaps.extend(leads.found.iter().flat_map(|lead| lead.trail.gaps.clone()));
+        if let Some(reason) = choice {
+            gaps.push(at.gap(reason, Some(told(&leads.found))));
+        }
+        let beyond: BTreeSet<&Condition> = leads
+            .found
+            .iter()
+            .flat_map(|lead| lead.trail.conditions_beyond(place))
+            .collect();
+        if !beyond.is_empty() && choice != Some(GapReason::Conditional) {
+            let conditions: Vec<&str> = beyond.iter().map(|one| one.as_str()).collect();
+            gaps.push(at.gap(GapReason::Conditional, Some(conditions.join(", "))));
+        }
+        let mut ways: BTreeMap<SymbolId, Vec<Lead>> = BTreeMap::new();
+        for lead in leads.found {
+            ways.entry(lead.row.id()).or_default().push(lead);
+        }
+        let is_proven = ways.len() == 1
+            && gaps.is_empty()
+            && ways.values().flatten().all(|lead| lead.trail.is_firm());
+        Stated {
+            ways,
+            missing: leads.missing,
+            gaps,
+            is_proven,
+        }
+    }
+
+    /// What builds and programs outside say. Builds that share one index say one thing once, and a
+    /// target that the snapshot does not hold is none.
+    fn word(&self, reference: ReferenceId) -> Result<Word, EngineError> {
+        let mut word = Word::default();
+        let mut heard = BTreeSet::new();
+        for binding in self.lookups.bindings(reference)? {
+            if !heard.insert((witness(&binding), binding.target)) {
+                continue;
+            }
+            let Some(row) = self.lookups.declaration(binding.target)? else {
+                continue;
+            };
+            let (_, evidence) = word
+                .targets
+                .entry(binding.target)
+                .or_insert_with(|| (row, Vec::new()));
+            evidence.push(binding.evidence());
+        }
+        Ok(word)
+    }
+}
+
+/// Whose word a binding is: the index for builds, whichever of them it was made for.
+fn witness(binding: &Binding) -> String {
+    match &binding.source {
+        BindingSource::Build { artifact, .. } => artifact.to_string(),
+        BindingSource::Adapter { id, version } => format!("{id} {version}"),
+    }
+}
+
+/// Everything that a place in the text stands under.
+pub(crate) fn conditions_of(row: &ReferenceRow) -> BTreeSet<Condition> {
+    row.reference
+        .conditions
+        .iter()
+        .chain(&row.file.conditions)
+        .cloned()
+        .collect()
+}
+
+/// The finds with one way to each.
+fn distinct(leads: &Leads) -> Leads {
+    let mut leads = leads.clone();
+    leads.merge();
+    leads
+}
+
+/// The declarations among which nothing chooses, in words.
+fn told(found: &[Lead]) -> String {
+    let names: BTreeSet<String> = found
+        .iter()
+        .map(|lead| format!("{}#{}", lead.row.file.path, lead.row.qualified))
+        .collect();
+    let mut told: Vec<String> = names.iter().take(MOST_TOLD).cloned().collect();
+    if names.len() > MOST_TOLD {
+        told.push(format!("{} more", names.len() - MOST_TOLD));
+    }
+    told.join(", ")
+}
+
+fn chains(ways: &[Lead]) -> Vec<Evidence> {
+    let mut chains: Vec<Evidence> = Vec::new();
+    for lead in ways {
+        let Trail { steps, .. } = &lead.trail;
+        let chain = Evidence::Declared {
+            steps: steps.clone(),
+        };
+        if !chains.contains(&chain) {
+            chains.push(chain);
+        }
+    }
+    chains
+}
+
+fn by_the_text(reference: ReferenceId, stated: Stated) -> Resolution {
+    let confidence = confidence(stated.is_proven);
+    let targets = stated
+        .ways
+        .iter()
+        .map(|(symbol, ways)| ResolvedTarget {
+            symbol: *symbol,
+            confidence,
+            evidence: chains(ways),
+        })
+        .collect();
+    let mut outside: Vec<_> = stated
+        .missing
+        .into_iter()
+        .filter_map(|missing| missing.outside)
+        .collect();
+    outside.sort();
+    outside.dedup();
+    Resolution {
+        reference,
+        targets,
+        outside,
+        gaps: each_once(stated.gaps),
+        used: BTreeSet::new(),
+    }
+}
+
+/// A build read all of the code, so that its word stands before what the text alone leaves open.
+/// What the text proves stands beside it, and then the two have to agree.
+fn by_the_builds(row: &ReferenceRow, stated: Stated, word: Word) -> Resolution {
+    let mut names: BTreeMap<SymbolId, Vec<Evidence>> = BTreeMap::new();
+    let mut found = Vec::new();
+    for (symbol, (row, evidence)) in word.targets {
+        found.push(Lead {
+            row,
+            trail: Trail::default(),
+        });
+        names.insert(symbol, evidence);
+    }
+    for (symbol, ways) in stated.ways {
+        if stated.is_proven && !names.contains_key(&symbol) {
+            found.extend(ways.first().cloned());
+            names.insert(symbol, chains(&ways));
+        } else if let Some(evidence) = names.get_mut(&symbol) {
+            evidence.extend(chains(&ways));
+        }
+    }
+    let agree = names.len() == 1;
+    let at = Spot::of_reference(row);
+    Resolution {
+        reference: row.id(),
+        targets: names
+            .into_iter()
+            .map(|(symbol, evidence)| ResolvedTarget {
+                symbol,
+                confidence: confidence(agree),
+                evidence,
+            })
+            .collect(),
+        outside: Vec::new(),
+        gaps: if agree {
+            Vec::new()
+        } else {
+            vec![at.gap(GapReason::ConflictingEvidence, Some(told(&found)))]
+        },
+        used: BTreeSet::new(),
+    }
+}
+
+pub(crate) const fn confidence(is_proven: bool) -> Confidence {
+    if is_proven {
+        Confidence::Proven
+    } else {
+        Confidence::Possible
+    }
+}
+
+/// The gaps without those that are told already.
+pub(crate) fn each_once(gaps: Vec<Gap>) -> Vec<Gap> {
+    let mut told: Vec<Gap> = Vec::new();
+    for gap in gaps {
+        if !told.contains(&gap) {
+            told.push(gap);
+        }
+    }
+    told
+}

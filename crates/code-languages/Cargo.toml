@@ -24,4 +24,5 @@ tree-sitter-typescript = "0.23.2"
 yw-code-model = { path = "../code-model" }
 
 [dev-dependencies]
+yw-code-engine = { path = "../code-engine" }
 yw-code-model = { path = "../code-model", features = ["fakes"] }

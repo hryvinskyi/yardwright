@@ -1,0 +1,166 @@
+//! The questions, and the forms of their answers.
+
+use yw_code_model::answer::{Answer, Exploration, TypeAnswer};
+use yw_code_model::evidence::{Confidence, Evidence, Relation};
+use yw_code_model::gaps::{Gap, StopReason};
+use yw_code_model::names::RelativePath;
+use yw_code_model::reader::{
+    Budget, DeclarationRow, GraphReader, ReferenceId, ReferenceRow, Resolution, SymbolId,
+};
+
+use crate::error::EngineError;
+use crate::evaluation::Evaluation;
+
+/// Answers questions to one snapshot of a graph.
+pub struct Engine<'a, R: GraphReader + ?Sized> {
+    reader: &'a R,
+    budget: &'a dyn Budget,
+}
+
+/// A definition that may run in place of another one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Implementation {
+    /// The definition.
+    pub declaration: DeclarationRow,
+    /// Whether it is there for tests only.
+    pub test: bool,
+    /// What decides that this one runs.
+    pub chosen_by: String,
+    /// How sure it is that it fulfils or replaces the other.
+    pub confidence: Confidence,
+    /// What says so.
+    pub evidence: Vec<Evidence>,
+}
+
+/// Some of the places that use a definition, in the order of their files.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Uses {
+    /// The uses that are proven.
+    pub proven: Vec<Use>,
+    /// The uses that lead to the definition or to something else.
+    pub possible: Vec<Use>,
+    /// The places of that name which may be uses, for all that is known. They are none that count.
+    pub unresolved: Vec<Unresolved>,
+    /// Where the name stands and no reference covers it. Only the first part of an answer tells it.
+    pub hidden: Hidden,
+    /// Behind which reference the next part begins; none when this is the last one. A part may hold
+    /// nothing and still have another behind it.
+    pub next: Option<ReferenceId>,
+    /// The limit that ended this part before it was full.
+    pub stopped: Option<StopReason>,
+}
+
+/// A place that uses a definition.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Use {
+    /// The place.
+    pub reference: ReferenceRow,
+    /// How what stands there is related to the definition.
+    pub relation: Relation,
+    /// What says so.
+    pub evidence: Vec<Evidence>,
+    /// What was not known on the way.
+    pub gaps: Vec<Gap>,
+}
+
+/// A place that names something of which it is not known what it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unresolved {
+    /// The place.
+    pub reference: ReferenceRow,
+    /// Why it is not known.
+    pub gaps: Vec<Gap>,
+}
+
+/// The files that hold a name where no reference covers it, as inside a macro call.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Hidden {
+    /// The files, in the order of their paths.
+    pub files: Vec<RelativePath>,
+    /// Whether there are more.
+    pub more: bool,
+}
+
+impl<'a, R: GraphReader + ?Sized> Engine<'a, R> {
+    /// Answers over a snapshot for as long as the budget allows.
+    pub const fn new(reader: &'a R, budget: &'a dyn Budget) -> Self {
+        Self { reader, budget }
+    }
+
+    /// Where a reference leads.
+    ///
+    /// # Errors
+    /// [`EngineError`] when there is no such reference, or the question could not be answered.
+    pub fn target_of(&self, reference: ReferenceId) -> Result<Resolution, EngineError> {
+        let question = self.question();
+        if let Some(kept) = question.lookups.kept(reference)? {
+            return Ok(kept);
+        }
+        let row = question
+            .lookups
+            .reference(reference)?
+            .ok_or(EngineError::NoSuchReference)?;
+        let resolution = question.resolve(&row)?;
+        question.lookups.keep(resolution)
+    }
+
+    /// The definition whose name stands at an offset, or those that the name there leads to.
+    ///
+    /// # Errors
+    /// [`EngineError`] when the snapshot has no such place, or the question could not be answered.
+    pub fn declaration_at(
+        &self,
+        path: &RelativePath,
+        offset: u32,
+    ) -> Result<Answer<Exploration>, EngineError> {
+        self.question().definition_there(path, offset)
+    }
+
+    /// The definitions of a name, wherever they stand. Nothing is said of who uses which.
+    ///
+    /// # Errors
+    /// [`EngineError`] when the question could not be answered.
+    pub fn declarations_named(&self, name: &str) -> Result<Answer<Exploration>, EngineError> {
+        self.question().definitions_named(name)
+    }
+
+    /// The types of what stands at an offset: of a definition, of a use of one, or of a local
+    /// variable.
+    ///
+    /// # Errors
+    /// [`EngineError`] when the snapshot has no such place, or the question could not be answered.
+    pub fn type_at(
+        &self,
+        path: &RelativePath,
+        offset: u32,
+    ) -> Result<Answer<TypeAnswer>, EngineError> {
+        self.question().type_there(path, offset)
+    }
+
+    /// Who uses a definition: what stands behind the reference `after`, from at most `most` places
+    /// that may.
+    ///
+    /// # Errors
+    /// [`EngineError`] when there is no such definition, or the question could not be answered.
+    pub fn uses_of(
+        &self,
+        symbol: SymbolId,
+        after: Option<ReferenceId>,
+        most: usize,
+    ) -> Result<Uses, EngineError> {
+        self.users(symbol, after, most)
+    }
+
+    /// What may run where a definition is called, those for tests last.
+    ///
+    /// # Errors
+    /// [`EngineError`] when there is no such definition, or the question could not be answered.
+    pub fn implementations_of(&self, symbol: SymbolId) -> Result<Vec<Implementation>, EngineError> {
+        self.replacements(symbol)
+    }
+
+    /// A question that knows nothing yet.
+    pub(crate) const fn question(&self) -> Evaluation<'a, R> {
+        Evaluation::new(self.reader, self.budget)
+    }
+}

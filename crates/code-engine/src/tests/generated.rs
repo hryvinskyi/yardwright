@@ -1,0 +1,381 @@
+//! What holds for every graph: an evaluation ends, and an answer that was kept is a true one for as
+//! long as nothing changed that it rests on.
+
+use std::cell::Cell;
+use std::collections::BTreeSet;
+
+use yw_code_model::facts::{
+    Declaration, DeclarationKind, FileFacts, ModuleRef, NameGround, NamePath, ReferenceRole,
+    SupertypeRole, Target,
+};
+use yw_code_model::fakes::{FactsBuilder, leads_to};
+use yw_code_model::reader::{
+    GraphReader, ModuleDigest, ReferenceId, Resolution, SymbolAddressDigest, Used,
+};
+use yw_code_model::terms::{Callee, Origin, Term, TermKind};
+
+use super::support::{
+    Ends, Graph, Repository, caller, candidate, imported, namespace, one_of, path, stands_under,
+    tree, under,
+};
+use crate::{Engine, EngineError};
+
+/// Numbers that are the same in every run.
+struct Numbers(u64);
+
+impl Numbers {
+    fn below(&mut self, end: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 % end
+    }
+
+    fn one_in(&mut self, many: u64) -> bool {
+        self.below(many) == 0
+    }
+
+    fn of<'a, T>(&mut self, all: &'a [T]) -> &'a T {
+        let place = self.below(u64::try_from(all.len()).unwrap());
+        &all[usize::try_from(place).unwrap()]
+    }
+}
+
+const FILES: [&str; 8] = ["a", "b", "c", "d", "e", "f", "g", "h"];
+const MEMBERS: [&str; 4] = ["open", "send", "size", "find"];
+
+/// The names that a file declares most of the time, so that a change of one file leaves others
+/// alone.
+fn names_of(own: &str) -> [String; 3] {
+    ["Ash", "Bay", "Cod"].map(|name| format!("{name}_{own}"))
+}
+
+/// A module and a name that is likely to be there.
+fn place(numbers: &mut Numbers) -> (ModuleRef, String) {
+    let own = *numbers.of(&FILES);
+    let name = numbers.of(&names_of(own)).clone();
+    let at = match numbers.below(12) {
+        0 => "gone".to_owned(),
+        1 => format!("{own}::inner"),
+        2 => (*numbers.of(&FILES)).to_owned(),
+        _ => own.to_owned(),
+    };
+    (tree(&format!("src::{at}")), name)
+}
+
+fn name_path(numbers: &mut Numbers) -> NamePath {
+    use NameGround::{Ambient, Glob, Import, SameModule};
+    let many = 1 + numbers.below(2);
+    let candidates = (0..many)
+        .map(|_| {
+            let ground = *numbers.of(&[Import, SameModule, SameModule, Glob, Ambient]);
+            let rank = u8::try_from(numbers.below(3)).unwrap();
+            let (module, name) = place(numbers);
+            let mut one = candidate(module, &name, ground, rank);
+            if numbers.one_in(9) {
+                one.conditions = under(&["unix"]);
+            }
+            one
+        })
+        .collect();
+    one_of(candidates)
+}
+
+fn term(numbers: &mut Numbers, depth: u32) -> Term {
+    let part = |numbers: &mut Numbers| Box::new(term(numbers, depth + 1));
+    let kind = match numbers.below(if depth > 3 { 4 } else { 14 }) {
+        0 | 1 => TermKind::Named {
+            path: name_path(numbers),
+            arguments: Vec::new(),
+        },
+        2 => TermKind::Null,
+        3 => TermKind::This,
+        4 => TermKind::Parent,
+        5 => TermKind::Class(part(numbers)),
+        6 => TermKind::ResultOf(Callee::Path(name_path(numbers))),
+        7 | 8 => TermKind::ResultOf(Callee::Member {
+            receiver: part(numbers),
+            name: (*numbers.of(&MEMBERS)).to_owned(),
+        }),
+        9 => TermKind::Member {
+            receiver: part(numbers),
+            name: (*numbers.of(&MEMBERS)).to_owned(),
+        },
+        10 => TermKind::Union((0..numbers.below(4)).map(|_| *part(numbers)).collect()),
+        11 => TermKind::Without {
+            term: part(numbers),
+            removed: part(numbers),
+        },
+        12 => TermKind::Only {
+            term: part(numbers),
+            kept: part(numbers),
+        },
+        _ => TermKind::Parameter {
+            name: "T".to_owned(),
+            bounds: (0..numbers.below(3)).map(|_| name_path(numbers)).collect(),
+        },
+    };
+    let origin = *numbers.of(&[Origin::Declared, Origin::Declared, Origin::Inferred]);
+    Term::new(kind, None, origin)
+}
+
+/// The text that every file has. Its pieces are found by their numbers.
+fn text() -> String {
+    let types: String = (0..3)
+        .map(|n| format!("type{n} {{ first{n} second{n} }} "))
+        .collect();
+    let calls: String = (0..4).map(|n| format!("call{n} ")).collect();
+    format!("{types}make0 make1 take0 take1 ask {{ {calls}}}")
+}
+
+fn rename(declaration: &mut Declaration, name: &str) {
+    name.clone_into(&mut declaration.name);
+}
+
+fn facts(numbers: &mut Numbers, own: &str) -> FileFacts {
+    use DeclarationKind::{Alias, Field, Function, Implementation, Interface, Method, Trait, Type};
+    let text = text();
+    let own_names = names_of(own);
+    let mut file = FactsBuilder::new(
+        yw_code_model::names::Language::rust(),
+        yw_code_model::facts::FileModule::Tree(vec!["src".to_owned(), own.to_owned()]),
+        &text,
+    );
+    for n in 0..3 {
+        let piece = format!("type{n} {{ first{n} second{n} }}");
+        let kind = *numbers.of(&[Type, Type, Interface, Trait, Alias, Implementation]);
+        let declaration = file.declare(kind, &piece, &format!("type{n}"));
+        rename(declaration, numbers.of(&own_names));
+        declaration.result = term(numbers, 2);
+        if kind == Implementation {
+            declaration.target = Some(name_path(numbers));
+            declaration.contract = (!numbers.one_in(3)).then(|| name_path(numbers));
+        } else {
+            for _ in 0..numbers.below(3) {
+                let role = *numbers.of(&[
+                    SupertypeRole::Extends,
+                    SupertypeRole::Implements,
+                    SupertypeRole::Mixes,
+                ]);
+                stands_under(declaration, role, name_path(numbers));
+            }
+        }
+        if numbers.one_in(8) {
+            declaration.conditions = under(&["unix"]);
+        }
+        if numbers.one_in(6) {
+            declaration.module = vec!["inner".to_owned()];
+        }
+        for order in ["first", "second"] {
+            let kind = *numbers.of(&[Method, Method, Field]);
+            let member = file.declare(kind, &format!("{order}{n}"), &format!("{order}{n}"));
+            rename(member, numbers.of(&MEMBERS));
+            member.result = term(numbers, 0);
+        }
+    }
+    for piece in ["make0", "make1"] {
+        let function = file.declare(Function, piece, piece);
+        rename(function, numbers.of(&own_names));
+        function.result = term(numbers, 0);
+    }
+    for piece in ["take0", "take1"] {
+        let name = numbers.of(&own_names);
+        let everything = numbers.one_in(3);
+        let path = if everything {
+            imported(place(numbers).0, "*")
+        } else {
+            name_path(numbers)
+        };
+        let import = file.import(piece, (!everything).then_some(name.as_str()), path);
+        import.everything = everything;
+        import.exported = !numbers.one_in(3);
+    }
+    if numbers.one_in(2) {
+        let child = format!("src::{}", numbers.of(&FILES));
+        file.child(tree(&child), under(&["windows"]));
+    }
+    let start = text.find("ask").unwrap();
+    file.declare(Function, text.split_at(start).1, "ask");
+    for n in 0..4 {
+        let role = *numbers.of(&[
+            ReferenceRole::Call,
+            ReferenceRole::Field,
+            ReferenceRole::Value,
+            ReferenceRole::Type,
+        ]);
+        let target = if numbers.one_in(3) {
+            Target::Path(name_path(numbers))
+        } else {
+            Target::Member {
+                receiver: term(numbers, 0),
+                name: (*numbers.of(&MEMBERS)).to_owned(),
+            }
+        };
+        file.refer(role, &format!("call{n}"), &format!("call{n}"), target);
+    }
+    file.build().unwrap()
+}
+
+fn graph(files: &[(&str, FileFacts)]) -> Graph {
+    files
+        .iter()
+        .fold(Repository::default(), |all, (own, facts)| {
+            all.facts(&format!("src/{own}.rs"), &text(), facts.clone())
+        })
+        .graph()
+}
+
+fn references(graph: &Graph) -> Vec<ReferenceId> {
+    let files = graph.reader.files(None, 100).unwrap().rows;
+    files
+        .iter()
+        .flat_map(|row| {
+            let facts = graph.reader.facts(row.file.id).unwrap().unwrap();
+            facts
+                .references
+                .iter()
+                .map(|reference| ReferenceId {
+                    file: row.file.id,
+                    local: reference.id,
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+fn names_in(path: &NamePath) -> impl Iterator<Item = String> {
+    path.candidates
+        .iter()
+        .map(|candidate| candidate.name.clone())
+        .chain([path.written.clone()])
+}
+
+/// Everything that a file is asked for by, as it was or as it is.
+fn touched_by(at: &str, facts: &FileFacts) -> BTreeSet<Used> {
+    let mut touched = BTreeSet::from([
+        Used::File(path(at)),
+        Used::Module(ModuleDigest::of(&facts.module)),
+    ]);
+    for declaration in &facts.declarations {
+        touched.insert(Used::Name(declaration.name.clone()));
+        let above = declaration.supertypes.iter().map(|above| &above.path);
+        for name in above.chain(&declaration.contract).flat_map(names_in) {
+            touched.insert(Used::Name(name.clone()));
+            touched.insert(Used::Subtypes(name));
+        }
+        let implemented = declaration.target.iter().chain(&declaration.contract);
+        touched.extend(implemented.flat_map(names_in).map(Used::Name));
+        let qualified = facts.qualified(declaration.id).unwrap();
+        let address = SymbolAddressDigest::of(&path(at), &qualified);
+        touched.insert(Used::Members(address));
+    }
+    for import in &facts.imports {
+        touched.extend(names_in(&import.path).map(Used::Name));
+        touched.extend(import.name.clone().map(Used::Name));
+    }
+    touched
+}
+
+/// The modules of files whose conditions the change of another file has changed.
+fn conditions_changed(before: &Graph, after: &Graph) -> BTreeSet<Used> {
+    let rows = |graph: &Graph| graph.reader.files(None, 100).unwrap().rows;
+    rows(before)
+        .iter()
+        .zip(rows(after))
+        .filter(|(one, other)| one.file.conditions != other.file.conditions)
+        .map(|(one, _)| Used::Module(ModuleDigest::of(&one.file.module)))
+        .collect()
+}
+
+#[test]
+fn a_kept_answer_holds_until_something_changes_that_it_rests_on() {
+    let mut kept_and_true = 0;
+    for seed in 1..=500_u64 {
+        let mut numbers = Numbers(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        let mut files: Vec<(&str, FileFacts)> = FILES
+            .iter()
+            .map(|own| (*own, facts(&mut numbers, own)))
+            .collect();
+        let before = graph(&files);
+        let answer = |graph: &Graph, id| graph.engine().target_of(id).unwrap();
+        let first: Vec<Resolution> = references(&before)
+            .into_iter()
+            .map(|id| answer(&before, id))
+            .collect();
+        for one in &first {
+            assert_eq!(&answer(&before, one.reference), one, "seed {seed}");
+        }
+
+        let changed = usize::try_from(numbers.below(8)).unwrap();
+        let (own, old) = files[changed].clone();
+        let new = facts(&mut numbers, own);
+        let at = format!("src/{own}.rs");
+        let mut touched = touched_by(&at, &old);
+        touched.extend(touched_by(&at, &new));
+        files[changed].1 = new;
+        let after = graph(&files);
+        touched.extend(conditions_changed(&before, &after));
+        for one in first.iter().filter(|one| one.used.is_disjoint(&touched)) {
+            assert_eq!(&answer(&after, one.reference), one, "seed {seed}");
+            kept_and_true += usize::from(!one.targets.is_empty());
+        }
+    }
+    // Were everything touched by every change, or nothing ever found, nothing would be shown.
+    assert!(kept_and_true > 500, "{kept_and_true}");
+}
+
+#[test]
+fn a_question_rests_on_the_names_the_modules_and_the_members_it_did_not_find() {
+    let text = "function ask() { send(); x.open(); }";
+    let store = "class Store {}";
+    let graph = Repository::default()
+        .file("store.php", "Acme", store, |file| {
+            file.declare(DeclarationKind::Type, store, "Store");
+        })
+        .file("ask.php", "Acme", text, |file| {
+            let far = leads_to(namespace("Far"), "send", NameGround::Import);
+            caller(file, text, "ask", "send", Target::Path(far));
+            let store = leads_to(namespace("Acme"), "Store", NameGround::SameModule);
+            let receiver = super::support::named(store);
+            let open = super::support::member(receiver, "open");
+            file.refer(ReferenceRole::Call, "x.open", "open", open);
+        })
+        .graph();
+    let far = yw_code_model::facts::FileModule::Named(vec!["Far".to_owned()]);
+    let send = graph.resolution("ask.php", "send()", "send").used;
+    for used in [
+        Used::Name("send".to_owned()),
+        Used::Module(ModuleDigest::of(&far)),
+        Used::File(path("ask.php")),
+        Used::Packages,
+        Used::Bindings,
+    ] {
+        assert!(send.contains(&used), "{used:?}");
+    }
+    let open = graph.resolution("ask.php", "x.open", "open").used;
+    let members = SymbolAddressDigest::of(&path("store.php"), "Store");
+    // An implementation that would give the type its member is looked for by the type's name.
+    for used in [Used::Name("Store".to_owned()), Used::Members(members)] {
+        assert!(open.contains(&used), "{used:?}");
+    }
+}
+
+#[test]
+fn an_evaluation_that_the_budget_stopped_is_not_kept() {
+    let mut numbers = Numbers(77);
+    let files: Vec<(&str, FileFacts)> = FILES
+        .iter()
+        .map(|own| (*own, facts(&mut numbers, own)))
+        .collect();
+    let graph = graph(&files);
+    let mut stopped = 0;
+    for id in references(&graph) {
+        let budget = Ends(Cell::new(1));
+        let hasty = Engine::new(&graph.reader, &budget).target_of(id);
+        if let Err(EngineError::Stopped(_)) = hasty {
+            stopped += 1;
+            assert_eq!(graph.reader.resolved(id).unwrap(), None);
+        }
+    }
+    assert!(stopped > 0);
+}

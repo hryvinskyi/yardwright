@@ -5370,6 +5370,7 @@ dependencies = [
  "tree-sitter-python",
  "tree-sitter-rust",
  "tree-sitter-typescript",
+ "yw-code-engine",
  "yw-code-model",
 ]
 

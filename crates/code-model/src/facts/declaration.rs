@@ -119,6 +119,10 @@ pub struct Declaration {
     pub module: Vec<String>,
     /// Its name; for an implementation, that of the type.
     pub name: String,
+    /// The names of its own type parameters, in their order. Those of what holds it are not
+    /// repeated.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub generics: Vec<String>,
     /// What it is.
     pub kind: DeclarationKind,
     /// Who may name it.
@@ -126,6 +130,10 @@ pub struct Declaration {
     /// Whether it is there for tests only.
     #[serde(default)]
     pub test: bool,
+    /// Whether what extends its type, or what fulfils the contract that holds it, may put another
+    /// one in its place.
+    #[serde(default = "yes", skip_serializing_if = "is_yes")]
+    pub replaceable: bool,
     /// The conditions of compilation it stands under: its own, and those of what holds it in the
     /// file.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -142,7 +150,8 @@ pub struct Declaration {
     /// How many tokens the body has.
     pub tokens: u32,
     /// The type that using it gives: the result of a function, the type of a field or a constant. Of
-    /// a type, a module or an implementation it says nothing.
+    /// an implementation it is the type whose members it holds, with the arguments that the text
+    /// gives it. Of a type or a module it says nothing.
     pub result: Term,
     /// The parameters of a function.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -156,4 +165,13 @@ pub struct Declaration {
     /// Of an implementation, the interface or the trait it fulfils.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contract: Option<NamePath>,
+}
+
+const fn yes() -> bool {
+    true
+}
+
+/// Serde hands the field over by reference.
+fn is_yes(own: &bool) -> bool {
+    *own
 }

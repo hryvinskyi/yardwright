@@ -14,3 +14,27 @@
         clippy::cast_sign_loss
     )
 )]
+
+mod engine;
+mod error;
+mod evaluation;
+mod implementations;
+mod lookups;
+mod members;
+mod modules;
+mod names;
+mod narrow;
+mod packages;
+mod places;
+mod proof;
+mod trail;
+mod types;
+mod uses;
+mod values;
+mod wanted;
+
+#[cfg(test)]
+mod tests;
+
+pub use engine::{Engine, Hidden, Implementation, Unresolved, Use, Uses};
+pub use error::EngineError;

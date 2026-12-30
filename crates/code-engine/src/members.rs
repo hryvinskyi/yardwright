@@ -1,0 +1,528 @@
+//! Which declaration the member of a type is.
+
+use std::collections::{BTreeSet, VecDeque};
+use std::sync::Arc;
+
+use yw_code_model::evidence::StepKind;
+use yw_code_model::facts::{Declaration, SupertypeRole};
+use yw_code_model::gaps::GapReason;
+use yw_code_model::reader::{DeclarationRow, GraphReader, SymbolId};
+use yw_code_model::terms::{Origin, TermKind};
+
+use crate::error::EngineError;
+use crate::evaluation::{Evaluation, Spot};
+use crate::modules::declared_here;
+use crate::trail::{Lead, Leads, Missing, Trail};
+use crate::types::{Taken, arguments_of_block};
+use crate::values::{DeclaredType, Given, Setting, Value, ValueKind};
+use crate::wanted::Wanted;
+
+/// What a type holds of a name by itself and by what it extends, without what it only promises.
+pub(crate) struct Held {
+    pub leads: Leads,
+    /// The types that were looked at and do not surely have it, each with the way to it.
+    passed: Vec<Lead>,
+    /// Whether a type has some of the finds only for arguments that may be others than its own, so
+    /// that what comes later may be meant.
+    is_open: bool,
+}
+
+/// What a type has of a name by itself.
+struct Own {
+    leads: Leads,
+    /// Whether it has them only for arguments that may be others than its own.
+    is_open: bool,
+}
+
+impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
+    /// Where a member leads that is taken of one type of a value.
+    pub fn member(&self, value: &Value, taken: Taken<'_>, at: &Spot) -> Result<Leads, EngineError> {
+        let nothing = || {
+            let detail = format!("{}::{}", value.kind.name(), taken.name);
+            Leads::lacking(Missing {
+                gap: at.gap(GapReason::UnresolvedName, Some(detail)),
+                outside: None,
+            })
+        };
+        let mut leads = match &value.kind {
+            ValueKind::Instance(of) | ValueKind::Itself(of) => {
+                let mut leads = self.nearest(of, taken.name, taken.wanted, at)?;
+                for lead in &mut leads.found {
+                    let step = self.step(at, StepKind::Member, Some(&lead.row), taken.origin);
+                    lead.trail.steps.push(step);
+                }
+                leads
+            }
+            // The type that has the member is the one that is meant, whatever is not known of the
+            // others.
+            ValueKind::All(parts) => {
+                let mut having = Leads::default();
+                let mut lacking = Leads::default();
+                for part in parts {
+                    let leads = self.member(part, taken, at)?;
+                    if leads.found.is_empty() {
+                        lacking.join(leads);
+                    } else {
+                        having.join(leads);
+                    }
+                }
+                if having.found.is_empty() {
+                    lacking
+                } else {
+                    having
+                }
+            }
+            ValueKind::Foreign(foreign) => match &foreign.missing {
+                None => nothing(),
+                Some(missing) => {
+                    let mut missing = missing.clone();
+                    if let Some(outside) = &mut missing.outside {
+                        outside.name = format!("{}::{}", outside.name, taken.name);
+                    }
+                    Leads::lacking(missing)
+                }
+            },
+            ValueKind::Unknown(gap) => Leads::lacking(Missing {
+                gap: gap.clone(),
+                outside: None,
+            }),
+            ValueKind::Null | ValueKind::Builtin(_) | ValueKind::Function { .. } => nothing(),
+        };
+        leads.merge();
+        Ok(leads.behind(&value.trail))
+    }
+
+    /// The nearest declaration of a member: what the type holds, or else what a contract of it
+    /// promises.
+    fn nearest(
+        &self,
+        of: &DeclaredType,
+        name: &str,
+        wanted: Wanted,
+        at: &Spot,
+    ) -> Result<Leads, EngineError> {
+        let held = self.held(of, name, wanted, at)?;
+        let mut leads = held.leads;
+        if !leads.found.is_empty() && !held.is_open {
+            return Ok(leads);
+        }
+        // A base that is not known could have it, and would come before every contract.
+        let mut promised = self.promised(&held.passed, name, wanted, at)?;
+        if held.is_open {
+            leads.join(promised);
+            return Ok(leads);
+        }
+        if promised.found.is_empty() {
+            leads.missing.append(&mut promised.missing);
+        } else {
+            leads.found = promised.found;
+            return Ok(leads);
+        }
+        let detail = Some(format!("{}::{name}", of.row.qualified));
+        for lead in &held.passed {
+            if self.lookups.registers_members(&lead.row)? {
+                return Ok(Leads::lacking(Missing {
+                    gap: at.gap(GapReason::DynamicRegistration, detail),
+                    outside: None,
+                }));
+            }
+        }
+        if leads.missing.is_empty() {
+            leads.missing.push(Missing {
+                gap: at.gap(GapReason::UnresolvedName, detail),
+                outside: None,
+            });
+        }
+        Ok(leads)
+    }
+
+    /// Looks through a type and everything it extends. Each type it extends is gone through by
+    /// itself: which of two comes first differs from language to language, so both are told.
+    pub fn held(
+        &self,
+        of: &DeclaredType,
+        name: &str,
+        wanted: Wanted,
+        at: &Spot,
+    ) -> Result<Held, EngineError> {
+        let mut held = Held {
+            leads: Leads::default(),
+            passed: Vec::new(),
+            is_open: false,
+        };
+        let mut seen = BTreeSet::new();
+        let mut branches = VecDeque::from([start(&of.row)]);
+        while let Some(branch) = branches.pop_front() {
+            if !seen.insert(branch.row.id()) {
+                continue;
+            }
+            if !self.takes_a_step() {
+                held.leads.missing.push(too_large(at));
+                break;
+            }
+            // What a type below gives to one that it extends is not known.
+            let given = of.given.as_ref().filter(|_| branch.row.id() == of.row.id());
+            let own = self.own_member(&branch.row, given, name, wanted)?;
+            let is_settled = !own.leads.found.is_empty() && !own.is_open;
+            held.is_open |= own.is_open;
+            held.leads.join(own.leads.behind(&branch.trail));
+            if is_settled {
+                continue;
+            }
+            let mixed = self.mixed_in(&branch, name, wanted, &mut seen, &mut held, at)?;
+            let is_mixed_in = !mixed.found.is_empty();
+            held.leads.join(mixed);
+            if is_mixed_in {
+                continue;
+            }
+            let above = self
+                .above(&branch.row, &[SupertypeRole::Extends])?
+                .behind(&branch.trail);
+            held.leads.missing.extend(above.missing);
+            branches.extend(above.found);
+            held.passed.push(branch);
+        }
+        Ok(held)
+    }
+
+    /// What a type takes in as its own, before anything that it extends.
+    fn mixed_in(
+        &self,
+        into: &Lead,
+        name: &str,
+        wanted: Wanted,
+        seen: &mut BTreeSet<SymbolId>,
+        held: &mut Held,
+        at: &Spot,
+    ) -> Result<Leads, EngineError> {
+        const ROLES: [SupertypeRole; 2] = [SupertypeRole::Mixes, SupertypeRole::Extends];
+        let first = self
+            .above(&into.row, &[SupertypeRole::Mixes])?
+            .behind(&into.trail);
+        let mut leads = Leads {
+            missing: first.missing,
+            ..Leads::default()
+        };
+        let mut waiting = VecDeque::from(first.found);
+        while let Some(mixin) = waiting.pop_front() {
+            if !seen.insert(mixin.row.id()) {
+                continue;
+            }
+            if !self.takes_a_step() {
+                leads.missing.push(too_large(at));
+                break;
+            }
+            let own = self.own_member(&mixin.row, None, name, wanted)?;
+            let is_settled = !own.leads.found.is_empty() && !own.is_open;
+            held.is_open |= own.is_open;
+            leads.join(own.leads.behind(&mixin.trail));
+            if is_settled {
+                continue;
+            }
+            let above = self.above(&mixin.row, &ROLES)?.behind(&mixin.trail);
+            leads.missing.extend(above.missing);
+            waiting.extend(above.found);
+            held.passed.push(mixin);
+        }
+        Ok(leads)
+    }
+
+    /// What the contracts of some types promise under a name.
+    fn promised(
+        &self,
+        types: &[Lead],
+        name: &str,
+        wanted: Wanted,
+        at: &Spot,
+    ) -> Result<Leads, EngineError> {
+        let mut leads = Leads::default();
+        let mut seen = BTreeSet::new();
+        let mut waiting = VecDeque::new();
+        for lead in types {
+            let mut contracts = self.above(&lead.row, &[SupertypeRole::Implements])?;
+            contracts.join(self.contracts_given(&lead.row)?);
+            let contracts = contracts.behind(&lead.trail);
+            leads.missing.extend(contracts.missing);
+            waiting.extend(contracts.found);
+        }
+        while let Some(contract) = waiting.pop_front() {
+            if !seen.insert(contract.row.id()) {
+                continue;
+            }
+            if !self.takes_a_step() {
+                leads.missing.push(too_large(at));
+                break;
+            }
+            let own = self.members_named(&contract.row, name, wanted)?;
+            if !own.is_empty() {
+                leads.found.extend(own.into_iter().map(|row| {
+                    let lead = declared_here(row);
+                    Lead {
+                        trail: contract.trail.clone().then(lead.trail),
+                        row: lead.row,
+                    }
+                }));
+                continue;
+            }
+            let above = self
+                .above(
+                    &contract.row,
+                    &[SupertypeRole::Extends, SupertypeRole::Implements],
+                )?
+                .behind(&contract.trail);
+            leads.missing.extend(above.missing);
+            waiting.extend(above.found);
+        }
+        Ok(leads)
+    }
+
+    /// What a type has under a name in its own text, in the blocks that give it members, and in
+    /// those by which it fulfils a contract, the first of these that surely has any. A block that has
+    /// the name and of which it is not known whose it is may be a nearer one than what is found
+    /// later.
+    fn own_member(
+        &self,
+        row: &Arc<DeclarationRow>,
+        given: Option<&Arc<Given>>,
+        name: &str,
+        wanted: Wanted,
+    ) -> Result<Own, EngineError> {
+        let mut leads = Leads {
+            found: self
+                .members_named(row, name, wanted)?
+                .into_iter()
+                .map(declared_here)
+                .collect(),
+            ..Leads::default()
+        };
+        let mut is_settled = !leads.found.is_empty();
+        for fulfils in [false, true] {
+            if is_settled {
+                break;
+            }
+            for block in self.blocks_of(row, fulfils)? {
+                let members = self.members_named(&block, name, wanted)?;
+                if members.is_empty() {
+                    continue;
+                }
+                let Some(way) = self.way_from_block(row, &block)? else {
+                    leads.missing.extend(self.whose(&block)?);
+                    continue;
+                };
+                is_settled |= self.is_for(&block, row, given)?;
+                leads.found.extend(members.into_iter().map(|member| {
+                    let lead = declared_here(member);
+                    Lead {
+                        trail: way.clone().then(lead.trail),
+                        row: lead.row,
+                    }
+                }));
+            }
+        }
+        Ok(Own {
+            is_open: !leads.found.is_empty() && !is_settled,
+            leads,
+        })
+    }
+
+    /// Whether a block of a type is surely one for the arguments that the type was given.
+    fn is_for(
+        &self,
+        block: &DeclarationRow,
+        row: &DeclarationRow,
+        given: Option<&Arc<Given>>,
+    ) -> Result<bool, EngineError> {
+        let arguments = arguments_of_block(block);
+        let parameters = &row.declaration.generics;
+        // Without names it is not known how many there are.
+        if parameters.is_empty() {
+            return Ok(true);
+        }
+        if arguments.len() != parameters.len() {
+            let says_nothing = matches!(block.declaration.result.kind, TermKind::Unknown(_));
+            return Ok(says_nothing);
+        }
+        let setting = Setting {
+            at: Spot::of_declaration(block),
+            inside: Some(block.id()),
+            this: None,
+            given: None,
+            own: true,
+        };
+        let mut names = BTreeSet::new();
+        for (position, argument) in arguments.iter().enumerate() {
+            if let TermKind::Parameter { name, .. } = &argument.kind {
+                if names.insert(name) {
+                    continue;
+                }
+                return Ok(false);
+            }
+            let Some(given) = given else {
+                return Ok(false);
+            };
+            let Some(own) = given.arguments.get(position) else {
+                return Ok(false);
+            };
+            let own = self.evaluate(own, &given.setting)?;
+            let wanted = self.evaluate(argument, &setting)?;
+            if !self.are_the_same(&own, &wanted)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// The members of this name that a declaration holds directly. A name that is read and not
+    /// called is that of a field when there is one.
+    pub fn members_named(
+        &self,
+        holder: &DeclarationRow,
+        name: &str,
+        wanted: Wanted,
+    ) -> Result<Vec<Arc<DeclarationRow>>, EngineError> {
+        let fits = |wanted: Wanted| {
+            move |member: &Declaration| member.name == name && wanted.admits(member.kind)
+        };
+        if wanted == Wanted::Value {
+            let fields = self.lookups.members(holder, fits(Wanted::Field))?;
+            if !fields.is_empty() {
+                return Ok(fields);
+            }
+        }
+        self.lookups.members(holder, fits(wanted))
+    }
+
+    /// The blocks that may give a type its members, with a contract that they fulfil or without.
+    fn blocks_of(
+        &self,
+        row: &DeclarationRow,
+        fulfils: bool,
+    ) -> Result<Vec<Arc<DeclarationRow>>, EngineError> {
+        let mut blocks: Vec<Arc<DeclarationRow>> = Vec::new();
+        for name in self.names_of(row)? {
+            let found = self.lookups.implementations(&name, |block| {
+                block.contract.is_some() == fulfils
+                    && block
+                        .target
+                        .as_ref()
+                        .is_some_and(|target| target.may_lead_to(&name))
+            })?;
+            for block in found {
+                if blocks.iter().all(|known| known.id() != block.id()) {
+                    blocks.push(block);
+                }
+            }
+        }
+        Ok(blocks)
+    }
+
+    /// The name of a declaration, and those under which a module passes it on.
+    pub fn names_of(&self, row: &DeclarationRow) -> Result<BTreeSet<String>, EngineError> {
+        let own = &row.declaration.name;
+        let mut names = BTreeSet::from([own.clone()]);
+        for alias in self.lookups.aliases(own)? {
+            if alias.import.exported {
+                names.extend(alias.import.name);
+            }
+        }
+        Ok(names)
+    }
+
+    /// The way from a block to the type it gives members to; none when it is a block of another
+    /// type.
+    pub fn way_from_block(
+        &self,
+        row: &DeclarationRow,
+        block: &DeclarationRow,
+    ) -> Result<Option<Trail>, EngineError> {
+        let Some(target) = &block.declaration.target else {
+            return Ok(None);
+        };
+        let at = Spot::of_declaration(block);
+        let leads = self.lead(target, &at, Wanted::Type)?;
+        let Some(way) = leads.way_to(row.id(), &at) else {
+            return Ok(None);
+        };
+        let step = self.step(&at, StepKind::Implementation, Some(block), Origin::Declared);
+        let mut trail = Trail::of(step);
+        trail.through(block);
+        Ok(Some(trail.then(way)))
+    }
+
+    /// Why it is not known to which type a block gives its members; nothing when it is known.
+    fn whose(&self, block: &DeclarationRow) -> Result<Vec<Missing>, EngineError> {
+        let Some(target) = &block.declaration.target else {
+            return Ok(Vec::new());
+        };
+        let leads = self.lead(target, &Spot::of_declaration(block), Wanted::Type)?;
+        if !leads.found.is_empty() {
+            return Ok(Vec::new());
+        }
+        let is_unknown = |one: &Missing| one.gap.reason != GapReason::ExternalPackage;
+        Ok(leads.missing.into_iter().filter(is_unknown).collect())
+    }
+
+    /// The types that a declaration names as those it stands under in one of these roles.
+    pub fn above(
+        &self,
+        row: &DeclarationRow,
+        roles: &[SupertypeRole],
+    ) -> Result<Leads, EngineError> {
+        let mut all = Leads::default();
+        for supertype in &row.declaration.supertypes {
+            if !roles.contains(&supertype.role) {
+                continue;
+            }
+            let at = Spot {
+                file: Arc::clone(&row.file),
+                site: supertype.site,
+            };
+            let leads = self.lead(&supertype.path, &at, Wanted::Type)?;
+            all.join(self.by_step(leads, StepKind::Supertype, &at));
+        }
+        Ok(all)
+    }
+
+    /// The contracts that blocks fulfil for a type.
+    pub fn contracts_given(&self, row: &DeclarationRow) -> Result<Leads, EngineError> {
+        let mut all = Leads::default();
+        for block in self.blocks_of(row, true)? {
+            let (Some(contract), Some(way)) = (
+                &block.declaration.contract,
+                self.way_from_block(row, &block)?,
+            ) else {
+                continue;
+            };
+            let at = Spot::of_declaration(&block);
+            let leads = self.lead(contract, &at, Wanted::Type)?;
+            let leads = leads.in_doubt(&at).behind(&way);
+            all.found.extend(leads.found);
+            all.missing.extend(leads.missing);
+        }
+        Ok(all)
+    }
+
+    /// Puts a step before each way. Where several things fit, none of the ways is certain.
+    fn by_step(&self, mut leads: Leads, what: StepKind, at: &Spot) -> Leads {
+        leads = leads.in_doubt(at);
+        for lead in &mut leads.found {
+            let step = self.step(at, what, Some(&lead.row), Origin::Declared);
+            lead.trail = Trail::of(step).then(std::mem::take(&mut lead.trail));
+        }
+        leads
+    }
+}
+
+fn start(row: &Arc<DeclarationRow>) -> Lead {
+    Lead {
+        row: Arc::clone(row),
+        trail: Trail::default(),
+    }
+}
+
+fn too_large(at: &Spot) -> Missing {
+    Missing {
+        gap: at.gap(GapReason::TermTooLarge, None),
+        outside: None,
+    }
+}

@@ -126,7 +126,7 @@ impl<'t> Reader<'t, '_> {
         };
         match node.kind() {
             "field_declaration" | "type_item" | "associated_type" | "const_item"
-            | "static_item" => {
+            | "static_item" | "impl_item" => {
                 if let Some(term) = gave("type") {
                     self.state_result(term);
                 }
@@ -507,17 +507,23 @@ impl<'t> Reader<'t, '_> {
             .held
             .last()
             .filter(|held| held.kind != HeldKind::Module);
+        let holder = container.map(|held| held.id);
+        let is_promised = holder
+            .and_then(|id| self.facts.declaration(id))
+            .is_some_and(|holder| holder.kind == DeclarationKind::Trait);
         let module = self.lookup.outline().scopes.get(self.place());
         let id = self.facts.declare(Declaration {
             id: LocalId(0),
-            container: container.map(|held| held.id),
+            container: holder,
             module: module
                 .map(|scope| scope.path.iter().map(|&part| part.to_owned()).collect())
                 .unwrap_or_default(),
             name: new.name.to_owned(),
+            generics: self.own_generics(node),
             kind: new.kind,
             visibility: new.visibility,
             test: self.standing.is_test(),
+            replaceable: is_promised,
             conditions: self.standing.conditions().to_vec(),
             site,
             extent: self.source.span(node),

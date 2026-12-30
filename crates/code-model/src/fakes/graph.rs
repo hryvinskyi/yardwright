@@ -5,7 +5,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::digest::{Digest, EncodeError};
 use crate::facts::{
-    Condition, DeclarationKind, FileFacts, FileModule, Import, Local, LocalId, ModuleRef, NamePath,
+    Condition, Declaration, DeclarationKind, FileFacts, FileModule, Import, Local, LocalId,
+    ModuleRef, NamePath,
 };
 use crate::gaps::{Gap, GapReason};
 use crate::interfaces::InterfaceFact;
@@ -161,8 +162,15 @@ impl MemoryGraph {
         self.files.get(usize::try_from(id.0).ok()?)
     }
 
-    fn all_declarations(&self) -> impl Iterator<Item = DeclarationRow> {
-        self.files.iter().flat_map(MemoryFile::declarations)
+    /// The declarations of all files that fit. A row is made of those only, which keeps a graph fast
+    /// that is asked many questions.
+    fn all_declarations(
+        &self,
+        fits: impl Fn(&Declaration) -> bool + Copy,
+    ) -> impl Iterator<Item = DeclarationRow> {
+        self.files
+            .iter()
+            .flat_map(move |file| file.declarations(fits))
     }
 
     fn all_references(&self) -> impl Iterator<Item = ReferenceRow> {
@@ -198,10 +206,14 @@ impl MemoryGraph {
 }
 
 impl MemoryFile {
-    fn declarations(&self) -> impl Iterator<Item = DeclarationRow> {
+    fn declarations(
+        &self,
+        fits: impl Fn(&Declaration) -> bool,
+    ) -> impl Iterator<Item = DeclarationRow> {
         self.facts
             .declarations
             .iter()
+            .filter(move |declaration| fits(declaration))
             .filter_map(|declaration| self.declaration(declaration.id))
     }
 
@@ -352,9 +364,7 @@ impl GraphReader for MemoryGraph {
         name: &str,
         most: usize,
     ) -> Result<Page<DeclarationRow>, ReadError> {
-        let rows = self
-            .all_declarations()
-            .filter(|row| row.declaration.name == name);
+        let rows = self.all_declarations(|declaration| declaration.name == name);
         Ok(Page::first(rows, most))
     }
 
@@ -363,9 +373,7 @@ impl GraphReader for MemoryGraph {
         prefix: &str,
         most: usize,
     ) -> Result<Page<DeclarationRow>, ReadError> {
-        let rows = self
-            .all_declarations()
-            .filter(|row| row.declaration.name.starts_with(prefix));
+        let rows = self.all_declarations(|declaration| declaration.name.starts_with(prefix));
         Ok(Page::first(rows, most))
     }
 
@@ -381,8 +389,8 @@ impl GraphReader for MemoryGraph {
         offset: u32,
     ) -> Result<Option<DeclarationRow>, ReadError> {
         Ok(self.at(path).and_then(|file| {
-            file.declarations()
-                .find(|row| row.declaration.site.span.contains(offset))
+            file.declarations(|declaration| declaration.site.span.contains(offset))
+                .next()
         }))
     }
 
@@ -390,28 +398,27 @@ impl GraphReader for MemoryGraph {
         Ok(self
             .by_id(container.file)
             .into_iter()
-            .flat_map(MemoryFile::declarations)
-            .filter(|row| row.declaration.container == Some(container.local))
+            .flat_map(|file| {
+                file.declarations(|declaration| declaration.container == Some(container.local))
+            })
             .collect())
     }
 
     fn implementations_of(&self, type_or_contract: &str) -> Result<Vec<DeclarationRow>, ReadError> {
         let leads = |path: &NamePath| path.may_lead_to(type_or_contract);
         Ok(self
-            .all_declarations()
-            .filter(|row| row.declaration.kind == DeclarationKind::Implementation)
-            .filter(|row| {
-                row.declaration.target.iter().any(leads)
-                    || row.declaration.contract.iter().any(leads)
+            .all_declarations(|declaration| {
+                declaration.kind == DeclarationKind::Implementation
+                    && (declaration.target.iter().any(leads)
+                        || declaration.contract.iter().any(leads))
             })
             .collect())
     }
 
     fn subtypes_of(&self, name: &str) -> Result<Vec<DeclarationRow>, ReadError> {
         Ok(self
-            .all_declarations()
-            .filter(|row| {
-                row.declaration
+            .all_declarations(|declaration| {
+                declaration
                     .supertypes
                     .iter()
                     .any(|supertype| supertype.path.may_lead_to(name))
@@ -570,7 +577,7 @@ impl GraphReader for MemoryGraph {
         most: usize,
     ) -> Result<Vec<(DeclarationRow, f64)>, ReadError> {
         let mut found: Vec<(DeclarationRow, u32)> = self
-            .all_declarations()
+            .all_declarations(|_| true)
             .filter_map(|row| {
                 let own = words_of(&row.qualified);
                 let hits = (0..)

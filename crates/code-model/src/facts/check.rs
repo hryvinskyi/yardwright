@@ -147,6 +147,7 @@ impl FileFacts {
         }
         name(&declaration.name)?;
         names(&declaration.module)?;
+        names(&declaration.generics)?;
         conditions(&declaration.conditions)?;
         self.site(&declaration.site)?;
         self.span(declaration.extent)?;

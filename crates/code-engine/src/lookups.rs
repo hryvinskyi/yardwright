@@ -1,0 +1,296 @@
+//! The only way from a question to the graph: whatever is asked is written down, found or not.
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use yw_code_model::facts::{Declaration, FileFacts, FileModule, Import, Local};
+use yw_code_model::gaps::GapReason;
+use yw_code_model::names::RelativePath;
+use yw_code_model::packages::Package;
+use yw_code_model::place::{LineStarts, Site, Span};
+use yw_code_model::reader::{
+    Binding, Budget, DeclarationRow, FileRow, GapScope, GraphReader, ImportRow, ModuleDigest, Page,
+    ReferenceId, ReferenceRow, Resolution, SourceFile, SymbolAddressDigest, SymbolId, Used,
+};
+use yw_code_model::snapshot::Version;
+
+use crate::error::EngineError;
+
+/// The most declarations of one name that are looked at. A name that has more is settled by none of
+/// them.
+pub(crate) const MOST_NAMESAKES: usize = 500;
+
+/// The most gaps of one file or one declaration that are looked at.
+const MOST_GAPS: usize = 1000;
+
+/// Reads a graph for one question, writes down everything the question rests on, and ends it when
+/// its budget does.
+pub(crate) struct Lookups<'a, R: ?Sized> {
+    reader: &'a R,
+    budget: &'a dyn Budget,
+    used: RefCell<BTreeSet<Used>>,
+    lines: RefCell<BTreeMap<RelativePath, LineStarts>>,
+}
+
+/// The declarations of a name that fit a question.
+#[derive(Debug, Default)]
+pub(crate) struct Namesakes {
+    /// The ones that fit, among those that were looked at.
+    pub rows: Vec<Arc<DeclarationRow>>,
+    /// Whether there are more of the name than were looked at.
+    pub cut: bool,
+}
+
+impl<'a, R: GraphReader + ?Sized> Lookups<'a, R> {
+    pub const fn new(reader: &'a R, budget: &'a dyn Budget) -> Self {
+        Self {
+            reader,
+            budget,
+            used: RefCell::new(BTreeSet::new()),
+            lines: RefCell::new(BTreeMap::new()),
+        }
+    }
+
+    /// The reader, for a question that rests on these. Nothing else here gives it.
+    fn ask(&self, used: impl IntoIterator<Item = Used>) -> Result<&'a R, EngineError> {
+        if let Some(reason) = self.budget.stop() {
+            return Err(EngineError::Stopped(reason));
+        }
+        self.used.borrow_mut().extend(used);
+        Ok(self.reader)
+    }
+
+    /// Writes down the file that a row came from: its facts, and the module, since the files above
+    /// put conditions on it.
+    fn saw(&self, file: &SourceFile) {
+        self.used.borrow_mut().extend([
+            Used::File(file.path.clone()),
+            Used::Module(ModuleDigest::of(&file.module)),
+        ]);
+    }
+
+    fn saw_all(
+        &self,
+        rows: Vec<DeclarationRow>,
+        fits: impl Fn(&DeclarationRow) -> bool,
+    ) -> Vec<Arc<DeclarationRow>> {
+        rows.into_iter()
+            .filter(|row| fits(row))
+            .map(|row| {
+                self.saw(&row.file);
+                Arc::new(row)
+            })
+            .collect()
+    }
+
+    /// What was kept of the same question, if it still holds.
+    pub fn kept(&self, reference: ReferenceId) -> Result<Option<Resolution>, EngineError> {
+        Ok(self.ask([])?.resolved(reference)?)
+    }
+
+    /// Ends a question: its answer gets everything it rests on and is offered to be kept.
+    pub fn keep(self, mut resolution: Resolution) -> Result<Resolution, EngineError> {
+        resolution.used = self.used.into_inner();
+        self.reader.keep(&resolution)?;
+        Ok(resolution)
+    }
+
+    pub fn version(&self) -> &'a Version {
+        self.reader.version()
+    }
+
+    pub fn packages(&self) -> Result<Arc<[Package]>, EngineError> {
+        Ok(self.ask([Used::Packages])?.packages()?)
+    }
+
+    pub fn file(&self, path: &RelativePath) -> Result<Option<FileRow>, EngineError> {
+        let row = self.ask([Used::File(path.clone())])?.file(path)?;
+        if let Some(row) = &row {
+            self.saw(&row.file);
+        }
+        Ok(row)
+    }
+
+    /// The place of some bytes of a file; none when the file does not have them.
+    pub fn site(&self, path: &RelativePath, span: Span) -> Result<Option<Site>, EngineError> {
+        if !self.lines.borrow().contains_key(path) {
+            let Some(row) = self.file(path)? else {
+                return Ok(None);
+            };
+            self.lines.borrow_mut().insert(path.clone(), row.lines);
+        }
+        let lines = self.lines.borrow();
+        let place = lines.get(path).and_then(|lines| lines.place(span.start));
+        Ok(place.map(|place| Site { span, place }))
+    }
+
+    pub fn facts(&self, file: &SourceFile) -> Result<Option<Arc<FileFacts>>, EngineError> {
+        let used = Used::File(file.path.clone());
+        Ok(self.ask([used])?.facts(file.id)?)
+    }
+
+    pub fn files_of(&self, module: &FileModule) -> Result<Vec<FileRow>, EngineError> {
+        let used = Used::Module(ModuleDigest::of(module));
+        Ok(self.ask([used])?.files_of(module)?)
+    }
+
+    pub fn imports(&self, file: &SourceFile) -> Result<Arc<[Import]>, EngineError> {
+        let used = Used::File(file.path.clone());
+        Ok(self.ask([used])?.imports(file.id)?)
+    }
+
+    pub fn named(
+        &self,
+        name: &str,
+        fits: impl Fn(&DeclarationRow) -> bool,
+    ) -> Result<Namesakes, EngineError> {
+        let page = self
+            .ask([Used::Name(name.to_owned())])?
+            .declarations_named(name, MOST_NAMESAKES)?;
+        Ok(Namesakes {
+            rows: self.saw_all(page.rows, fits),
+            cut: page.more,
+        })
+    }
+
+    pub fn declaration(&self, id: SymbolId) -> Result<Option<Arc<DeclarationRow>>, EngineError> {
+        let row = self.ask([])?.declaration(id)?;
+        Ok(row.map(|row| {
+            self.saw(&row.file);
+            Arc::new(row)
+        }))
+    }
+
+    pub fn members(
+        &self,
+        container: &DeclarationRow,
+        fits: impl Fn(&Declaration) -> bool,
+    ) -> Result<Vec<Arc<DeclarationRow>>, EngineError> {
+        let address = SymbolAddressDigest::of(&container.file.path, &container.qualified);
+        let rows = self
+            .ask([
+                Used::Members(address),
+                Used::File(container.file.path.clone()),
+            ])?
+            .members(container.id())?;
+        Ok(self.saw_all(rows, |row| fits(&row.declaration)))
+    }
+
+    /// The implementations that name a type or a contract so.
+    pub fn implementations(
+        &self,
+        name: &str,
+        fits: impl Fn(&Declaration) -> bool,
+    ) -> Result<Vec<Arc<DeclarationRow>>, EngineError> {
+        let rows = self
+            .ask([Used::Name(name.to_owned())])?
+            .implementations_of(name)?;
+        Ok(self.saw_all(rows, |row| fits(&row.declaration)))
+    }
+
+    pub fn subtypes(&self, name: &str) -> Result<Vec<Arc<DeclarationRow>>, EngineError> {
+        let rows = self
+            .ask([Used::Subtypes(name.to_owned())])?
+            .subtypes_of(name)?;
+        Ok(self.saw_all(rows, |_| true))
+    }
+
+    /// The imports that may give a declaration of this name another one.
+    pub fn aliases(&self, name: &str) -> Result<Vec<ImportRow>, EngineError> {
+        let rows = self.ask([Used::Name(name.to_owned())])?.aliases_of(name)?;
+        for row in &rows {
+            self.saw(&row.file);
+        }
+        Ok(rows)
+    }
+
+    pub fn reference(&self, id: ReferenceId) -> Result<Option<ReferenceRow>, EngineError> {
+        let row = self.ask([])?.reference(id)?;
+        if let Some(row) = &row {
+            self.saw(&row.file);
+        }
+        Ok(row)
+    }
+
+    pub fn references_named(
+        &self,
+        name: &str,
+        after: Option<ReferenceId>,
+        most: usize,
+    ) -> Result<Page<ReferenceRow>, EngineError> {
+        let used = Used::Name(name.to_owned());
+        Ok(self.ask([used])?.references_named(name, after, most)?)
+    }
+
+    pub fn mentions(&self, name: &str, most: usize) -> Result<Page<RelativePath>, EngineError> {
+        let used = Used::Name(name.to_owned());
+        Ok(self.ask([used])?.mentions(name, most)?)
+    }
+
+    pub fn bindings(&self, reference: ReferenceId) -> Result<Vec<Binding>, EngineError> {
+        Ok(self.ask([Used::Bindings])?.bindings_from(reference)?)
+    }
+
+    pub fn bindings_to(
+        &self,
+        target: SymbolId,
+        after: Option<ReferenceId>,
+        most: usize,
+    ) -> Result<Page<Binding>, EngineError> {
+        let reader = self.ask([Used::Bindings])?;
+        Ok(reader.bindings_to(target, after, most)?)
+    }
+
+    pub fn declaration_at(
+        &self,
+        path: &RelativePath,
+        offset: u32,
+    ) -> Result<Option<Arc<DeclarationRow>>, EngineError> {
+        let used = Used::File(path.clone());
+        let row = self.ask([used])?.declaration_at(path, offset)?;
+        Ok(row.map(Arc::new))
+    }
+
+    pub fn reference_at(
+        &self,
+        path: &RelativePath,
+        offset: u32,
+    ) -> Result<Option<ReferenceRow>, EngineError> {
+        let used = Used::File(path.clone());
+        Ok(self.ask([used])?.reference_at(path, offset)?)
+    }
+
+    pub fn local_at(&self, path: &RelativePath, offset: u32) -> Result<Option<Local>, EngineError> {
+        let used = Used::File(path.clone());
+        Ok(self.ask([used])?.local_at(path, offset)?)
+    }
+
+    /// Why a file may declare more than is known of it; none when all of it was read.
+    pub fn hides(&self, file: &SourceFile) -> Result<Option<GapReason>, EngineError> {
+        let scope = GapScope::File(file.path.clone());
+        let used = Used::File(file.path.clone());
+        let gaps = self.ask([used])?.gaps(scope, MOST_GAPS)?;
+        let hides = gaps.iter().map(|gap| gap.reason).find(|reason| {
+            matches!(
+                reason,
+                GapReason::GrammarError
+                    | GapReason::UnknownLanguage
+                    | GapReason::FileTooLarge
+                    | GapReason::TooManyFacts
+            )
+        });
+        // One of these may stand behind the gaps that were looked at.
+        Ok(hides.or((gaps.len() >= MOST_GAPS).then_some(GapReason::TooManyFacts)))
+    }
+
+    /// Whether a type gets members while the program runs.
+    pub fn registers_members(&self, row: &DeclarationRow) -> Result<bool, EngineError> {
+        let scope = GapScope::Declaration(row.id());
+        let used = Used::File(row.file.path.clone());
+        let gaps = self.ask([used])?.gaps(scope, MOST_GAPS)?;
+        Ok(gaps
+            .iter()
+            .any(|gap| gap.reason == GapReason::DynamicRegistration))
+    }
+}

@@ -166,3 +166,17 @@ fn a_kept_text_that_is_not_what_the_facts_would_give_is_refused() {
     let broken = text.replacen(r#""lines""#, r#""words":["a","a"],"lines""#, 1);
     assert!(matches!(read(broken), Err(FactsRefused::Broken(_))));
 }
+
+#[test]
+fn a_declaration_may_be_replaced_unless_its_facts_say_otherwise() {
+    let kept = |replaceable: bool| {
+        let mut file = builder("a");
+        file.declare(DeclarationKind::Type, "a", "a").replaceable = replaceable;
+        file.build().unwrap().canonical().unwrap()
+    };
+    assert!(!kept(true).text().contains("replaceable"));
+    for replaceable in [true, false] {
+        let read = kept(replaceable).facts().unwrap();
+        assert_eq!(read.declarations[0].replaceable, replaceable);
+    }
+}

@@ -61,7 +61,7 @@ fn facts_that_do_not_hold_together_are_refused() {
         start: 0,
         end: 9_999,
     };
-    let cases: [(&str, Edit, FactsError); 21] = [
+    let cases: [(&str, Edit, FactsError); 22] = [
         (
             "a declaration under the id of another",
             |it| it.declarations[2].id = LocalId(1),
@@ -149,6 +149,11 @@ fn facts_that_do_not_hold_together_are_refused() {
         (
             "a name that is too long",
             |it| it.references[0].name = "a".repeat(MOST_NAME_BYTES + 1),
+            FactsError::Name,
+        ),
+        (
+            "a type parameter without a name",
+            |it| it.declarations[0].generics = vec![String::new()],
             FactsError::Name,
         ),
         (

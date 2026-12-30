@@ -13,6 +13,10 @@ use crate::rust::written::{Written, plain, written};
 /// The parameters of one item.
 #[derive(Debug, Default)]
 pub(super) struct Generics<'t> {
+    /// The node of the item.
+    of: usize,
+    /// The names of the parameters, in their order.
+    names: Vec<&'t str>,
     parameters: HashMap<&'t str, Parameter>,
     /// Whether the item also sees the parameters of the one around it, as a method does.
     pub(super) sees_outer: bool,
@@ -31,6 +35,7 @@ impl<'t> Reader<'t, '_> {
     /// under may be named behind their use.
     pub(super) fn read_generics(&mut self, node: Node<'t>, sees_outer: bool) {
         self.generics.push(Generics {
+            of: node.id(),
             sees_outer,
             ..Generics::default()
         });
@@ -46,6 +51,7 @@ impl<'t> Reader<'t, '_> {
                     _ => continue,
                 };
                 if let (Some(name), Some(generics)) = (name, self.generics.last_mut()) {
+                    generics.names.push(name);
                     generics.parameters.insert(name, parameter);
                 }
             }
@@ -71,6 +77,19 @@ impl<'t> Reader<'t, '_> {
                 own.extend(bounds);
             }
         }
+    }
+
+    /// The names of the parameters that a node has itself, in their order. None are told when one
+    /// of them is a constant: a number that is given for it is not among the arguments, so that
+    /// those behind it would be taken for those of other parameters.
+    pub(super) fn own_generics(&self, node: Node<'t>) -> Vec<String> {
+        let own = self.generics.last().filter(|own| own.of == node.id());
+        let is_constant = |own: &Parameter| matches!(own, Parameter::Constant);
+        own.filter(|own| !own.parameters.values().any(is_constant))
+            .into_iter()
+            .flat_map(|own| &own.names)
+            .map(|&name| name.to_owned())
+            .collect()
     }
 
     /// What a name stands for as a parameter of the items around this place.

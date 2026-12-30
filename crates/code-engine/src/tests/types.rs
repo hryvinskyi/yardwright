@@ -1,0 +1,483 @@
+//! The types of values: checks, collections, bounds, circles and limits.
+
+use yw_code_model::answer::{Answer, Found, TypeAnswer};
+use yw_code_model::evidence::StepKind;
+use yw_code_model::facts::{
+    DeclarationKind, NameGround, NamePath, ReferenceRole, SupertypeRole, Target,
+};
+use yw_code_model::fakes::{FactsBuilder, leads_to};
+use yw_code_model::gaps::GapReason;
+use yw_code_model::place::Span;
+use yw_code_model::terms::{Origin, Term, TermKind};
+
+use super::support::{
+    Graph, Repository, Told, calling, declared, imported, member, named, namespace, null, path,
+    result_of, stands_under, told, union, with_origin, word,
+};
+
+fn own(name: &str) -> NamePath {
+    leads_to(namespace("Acme"), name, NameGround::SameModule)
+}
+
+fn of(name: &str) -> Term {
+    named(own(name))
+}
+
+fn builtin(name: &str) -> Term {
+    declared(TermKind::Builtin(name.to_owned()))
+}
+
+/// A type that the language itself brings, or one that some file declares, with arguments.
+fn generic(path: NamePath, arguments: Vec<Term>) -> Term {
+    declared(TermKind::Named { path, arguments })
+}
+
+fn of_the_language(name: &str) -> NamePath {
+    NamePath {
+        candidates: Vec::new(),
+        written: name.to_owned(),
+    }
+}
+
+fn without(term: Term, removed: Term) -> Term {
+    declared(TermKind::Without {
+        term: Box::new(term),
+        removed: Box::new(removed),
+    })
+}
+
+fn only(term: Term, kept: Term) -> Term {
+    declared(TermKind::Only {
+        term: Box::new(term),
+        kept: Box::new(kept),
+    })
+}
+
+const TYPES: &str = "\
+class Store { fn open() { 1 } }
+class Shop { fn open() { 2 } }
+class Leaf extends Store { fn leaf() { 3 } }
+interface Finder { fn find() { 4 } }
+class Bag { fn pick() { 5 } fn send() { 6 } }
+interface Mail { fn send() { 7 } }
+";
+
+fn declare_types(file: &mut FactsBuilder) {
+    use DeclarationKind::{Interface, Method, Type};
+    let line = |start: &str| TYPES.lines().find(|line| line.starts_with(start)).unwrap();
+    file.declare(Type, line("class Store"), "Store");
+    file.declare(Method, "fn open() { 1 }", "open");
+    file.declare(Type, line("class Shop"), "Shop");
+    file.declare(Method, "fn open() { 2 }", "open");
+    let leaf = file.declare(Type, line("class Leaf"), "Leaf");
+    stands_under(leaf, SupertypeRole::Extends, own("Store"));
+    file.declare(Method, "fn leaf() { 3 }", "leaf");
+    file.declare(Interface, line("interface Finder"), "Finder");
+    file.declare(Method, "fn find() { 4 }", "find");
+    file.declare(Type, line("class Bag"), "Bag");
+    file.declare(Method, "fn pick() { 5 }", "pick").result = parameter(&["Mail"]);
+    file.declare(Method, "fn send() { 6 }", "send");
+    file.declare(Interface, line("interface Mail"), "Mail");
+    file.declare(Method, "fn send() { 7 }", "send");
+}
+
+fn parameter(bounds: &[&str]) -> Term {
+    declared(TermKind::Parameter {
+        name: "T".to_owned(),
+        bounds: bounds
+            .iter()
+            .map(|bound| match bound.strip_prefix("far ") {
+                Some(name) => imported(namespace("Far"), name),
+                None => own(bound),
+            })
+            .collect(),
+    })
+}
+
+/// The types beside a file that calls a member of a local variable of this type.
+fn world(term: Term, name: &str) -> Graph {
+    let text = format!("fn ask(x) {{ x.{name}(); }}");
+    Repository::default()
+        .file("types.php", "Acme", TYPES, declare_types)
+        .file("ask.php", "Acme", &text, |file| {
+            file.declare(DeclarationKind::Function, &text, "ask");
+            file.local("x.", "x", term.clone());
+            file.refer(
+                ReferenceRole::Call,
+                &format!("x.{name}"),
+                name,
+                member(term, name),
+            );
+        })
+        .graph()
+}
+
+fn called(term: Term, name: &str) -> Told {
+    world(term, name).told("ask.php", &format!("x.{name}"), name)
+}
+
+fn type_at(graph: &Graph, at: &str, piece: &str, name: &str) -> Answer<TypeAnswer> {
+    graph
+        .engine()
+        .type_at(&path(at), graph.offset(at, piece, name))
+        .unwrap()
+}
+
+/// The variants in words, sorted, and the reasons of the gaps.
+fn variants(answer: &Answer<TypeAnswer>) -> Told {
+    let mut names: Vec<String> = answer
+        .result
+        .variants
+        .iter()
+        .map(|variant| format!("{} {}", word(variant.confidence), variant.name))
+        .collect();
+    names.sort();
+    (names, answer.gaps().iter().map(|gap| gap.reason).collect())
+}
+
+fn type_of(term: Term) -> Told {
+    variants(&type_at(&world(term, "open"), "ask.php", "x.", "x"))
+}
+
+#[test]
+fn a_check_for_null_takes_null_away_inside_its_branch_and_nowhere_else() {
+    let shelf = "interface Finder { fn find(): Store|null; }\nclass Store {}";
+    let cart = "\
+fn total(finder: Finder) {
+  store = finder.find();
+  if (store !== null) { inside(store); }
+  after(store);
+}";
+    let graph = Repository::default()
+        .file("shelf.php", "Acme", shelf, |file| {
+            let finder = "interface Finder { fn find(): Store|null; }";
+            file.declare(DeclarationKind::Interface, finder, "Finder");
+            let mut store = of("Store");
+            store.at = Some(file.span("Store|"));
+            let mut nothing = null();
+            nothing.at = Some(file.span("null"));
+            let piece = "fn find(): Store|null;";
+            file.declare(DeclarationKind::Method, piece, "find").result =
+                union(vec![store, nothing]);
+            file.declare(DeclarationKind::Type, "class Store {}", "Store");
+        })
+        .file("cart.php", "Acme", cart, |file| {
+            file.declare(DeclarationKind::Function, cart, "total");
+            let mut finder = of("Finder");
+            finder.at = Some(file.span("Finder"));
+            let mut found = calling(finder, "find");
+            found.at = Some(file.span("finder.find()"));
+            let mut checked = without(found.clone(), null());
+            checked.at = Some(file.span("store !== null"));
+            file.local("inside(store)", "store", checked);
+            file.local("after(store)", "store", found);
+        })
+        .graph();
+
+    let inside = type_at(&graph, "cart.php", "inside(store)", "store");
+    assert_eq!(inside.found(), Found::Yes);
+    assert_eq!(variants(&inside), told(&["proven Store"], &[]));
+    let told_steps: Vec<(StepKind, &str, u32)> = inside
+        .result
+        .steps
+        .iter()
+        .map(|step| (step.what, step.path.as_str(), step.site.span.start))
+        .collect();
+    let at = |file: &str, piece: &str| graph.offset(file, piece, piece);
+    assert_eq!(
+        told_steps,
+        [
+            (StepKind::Type, "cart.php", at("cart.php", "Finder")),
+            (StepKind::SameModule, "cart.php", at("cart.php", "Finder")),
+            (
+                StepKind::Member,
+                "cart.php",
+                at("cart.php", "finder.find()")
+            ),
+            (
+                StepKind::Result,
+                "cart.php",
+                at("cart.php", "finder.find()")
+            ),
+            (StepKind::Type, "shelf.php", at("shelf.php", "Store|")),
+            (StepKind::SameModule, "shelf.php", at("shelf.php", "Store|")),
+            (
+                StepKind::Narrowed,
+                "cart.php",
+                at("cart.php", "store !== null")
+            ),
+        ]
+    );
+    let store = inside.result.variants[0].address.as_ref().unwrap();
+    assert_eq!(
+        (store.path.as_str(), store.qualified.as_str()),
+        ("shelf.php", "Store")
+    );
+
+    let after = type_at(&graph, "cart.php", "after(store)", "store");
+    assert_eq!(
+        variants(&after),
+        told(&["proven Store", "proven null"], &[])
+    );
+    assert_eq!(after.result.steps.len(), 4);
+    let last = |name: &str| {
+        let variant = after.result.variants.iter().find(|one| one.name == name);
+        variant.unwrap().steps.last().unwrap().site.span.start
+    };
+    assert_eq!(last("null"), at("shelf.php", "null"));
+    assert_eq!(last("Store"), at("shelf.php", "Store|"));
+}
+
+#[test]
+fn results_that_rest_on_each_other_end_where_the_circle_closes() {
+    let text = "\
+fn left() { return right(); }
+fn right() { return left(); }
+fn ask() { x = left(); x.open(); }";
+    let result = |file: &mut FactsBuilder, piece: &str, name: &str| {
+        let at = file.span(piece);
+        let mut term = with_origin(Origin::Inferred, result_of(own(name)).kind);
+        term.at = Some(at);
+        term
+    };
+    let graph = Repository::default()
+        .file("cycle.php", "Acme", text, |file| {
+            let right = result(file, "right()", "right");
+            let left = result(file, "left(); }", "left");
+            let line = |start: &str| text.lines().find(|line| line.starts_with(start)).unwrap();
+            file.declare(DeclarationKind::Function, line("fn left"), "left")
+                .result = right;
+            file.declare(DeclarationKind::Function, line("fn right"), "right")
+                .result = left;
+            file.declare(DeclarationKind::Function, line("fn ask"), "ask");
+            let mut asked = result_of(own("left"));
+            asked.at = Some(file.span("left(); x"));
+            file.local("x.open", "x", asked.clone());
+            file.refer(ReferenceRole::Call, "x.open", "open", member(asked, "open"));
+        })
+        .graph();
+    let answer = type_at(&graph, "cycle.php", "x.open", "x");
+    assert_eq!(answer.found(), Found::Incomplete);
+    assert_eq!(variants(&answer), told(&[], &[GapReason::TypeCycle]));
+    let closes = graph.offset("cycle.php", "left(); }", "left");
+    let gap = &answer.gaps()[0];
+    assert_eq!(gap.path, Some(path("cycle.php")));
+    assert_eq!(gap.site.unwrap().span.start, closes);
+    let results: Vec<String> = answer
+        .result
+        .steps
+        .iter()
+        .filter(|step| step.what == StepKind::Result)
+        .filter_map(|step| step.address.as_ref().map(|to| to.qualified.clone()))
+        .collect();
+    assert_eq!(results, ["left", "right"]);
+    assert_eq!(
+        graph.told("cycle.php", "x.open", "open"),
+        told(&[], &[GapReason::TypeCycle])
+    );
+}
+
+#[test]
+fn a_check_takes_away_or_keeps_a_type_with_all_that_stands_under_it() {
+    let either = || union(vec![of("Store"), of("Shop"), null()]);
+    let gone = || named(imported(namespace("Far"), "Gone"));
+    let unknown = || Term::unknown(GapReason::UnknownReceiver, None);
+    for (term, expected) in [
+        (
+            without(either(), null()),
+            told(&["possible Shop", "possible Store"], &[]),
+        ),
+        (
+            without(either(), of("Shop")),
+            told(&["proven Store", "proven null"], &[]),
+        ),
+        (
+            without(union(vec![of("Leaf"), of("Shop")]), of("Store")),
+            told(&["proven Shop"], &[]),
+        ),
+        (
+            without(union(vec![of("Store"), of("Shop")]), of("Leaf")),
+            told(&["possible Shop", "possible Store"], &[]),
+        ),
+        (only(either(), of("Shop")), told(&["proven Shop"], &[])),
+        (only(either(), null()), told(&["proven null"], &[])),
+        (only(of("Store"), of("Leaf")), told(&["proven Leaf"], &[])),
+        (only(of("Leaf"), of("Store")), told(&["proven Leaf"], &[])),
+        (only(unknown(), of("Shop")), told(&["proven Shop"], &[])),
+        (
+            only(of("Shop"), of("Finder")),
+            told(&["proven Shop & Finder"], &[]),
+        ),
+        (only(of("Store"), of("Shop")), told(&["proven Shop"], &[])),
+        (
+            only(of("Shop"), gone()),
+            told(&["possible Shop"], &[GapReason::UnresolvedName]),
+        ),
+        (
+            only(union(vec![builtin("int"), of("Shop")]), builtin("int")),
+            told(&["proven int"], &[]),
+        ),
+    ] {
+        let words = format!("{term:?}");
+        assert_eq!(type_of(term), expected, "{words}");
+    }
+}
+
+#[test]
+fn what_a_collection_or_a_promise_holds_is_its_argument_and_is_proven_only_of_the_language() {
+    let element = |term: Term| declared(TermKind::Element(Box::new(term)));
+    let awaited = |term: Term| declared(TermKind::Awaited(Box::new(term)));
+    let far = || imported(namespace("Far"), "Many");
+    let gap = &[GapReason::UnknownReceiver][..];
+    for (term, expected) in [
+        (
+            element(generic(of_the_language("Array"), vec![of("Store")])),
+            told(&["proven Store"], &[]),
+        ),
+        (
+            awaited(generic(of_the_language("Promise"), vec![of("Store")])),
+            told(&["proven Store"], &[]),
+        ),
+        (
+            element(generic(
+                of_the_language("Map"),
+                vec![of("Store"), of("Shop")],
+            )),
+            told(&["possible Store"], &[]),
+        ),
+        (
+            element(generic(far(), vec![of("Store")])),
+            told(&["possible Store"], &[]),
+        ),
+        (awaited(of("Store")), told(&["possible Store"], &[])),
+        (element(of("Store")), told(&[], gap)),
+        (element(builtin("int")), told(&[], gap)),
+    ] {
+        let words = format!("{term:?}");
+        assert_eq!(type_of(term), expected, "{words}");
+    }
+}
+
+#[test]
+fn a_parameter_has_the_members_of_all_its_bounds_where_it_is_declared() {
+    let mail = |confidence: &str| told(&[&format!("{confidence} types.php#Mail::send()")], &[]);
+    let far = "far Copy";
+    for (bounds, name, expected) in [
+        (&["Mail"][..], "send", mail("proven")),
+        (&["Mail", far], "send", mail("proven")),
+        (
+            &["Mail", "Bag"],
+            "send",
+            told(
+                &[
+                    "possible types.php#Bag::send()",
+                    "possible types.php#Mail::send()",
+                ],
+                &[GapReason::SeveralTargets],
+            ),
+        ),
+        (
+            &["Mail", far],
+            "gone",
+            told(&[], &[GapReason::UnresolvedName]),
+        ),
+        (&[], "send", told(&[], &[GapReason::UnknownReceiver])),
+    ] {
+        assert_eq!(
+            called(parameter(bounds), name),
+            expected,
+            "{bounds:?} {name}"
+        );
+    }
+    // Whoever holds a bag knows what it was made for, and this graph does not.
+    assert_eq!(called(calling(of("Bag"), "pick"), "send"), mail("possible"));
+}
+
+#[test]
+fn an_evaluation_ends_for_a_long_chain_and_for_a_wide_union() {
+    let text: String = (0..1000)
+        .map(|n| format!("fn f{n}() {{ {n} }}\n"))
+        .collect();
+    let graph = |last: usize, term: Term| {
+        Repository::default()
+            .file("types.php", "Acme", TYPES, declare_types)
+            .file("chain.php", "Acme", &text, |file| {
+                for n in 0..last {
+                    let name = format!("f{n}");
+                    let next = if n + 1 == last {
+                        of("Store")
+                    } else {
+                        result_of(own(&format!("f{}", n + 1)))
+                    };
+                    let piece = format!("fn f{n}() {{ {n} }}");
+                    file.declare(DeclarationKind::Function, &piece, &name)
+                        .result = next;
+                }
+            })
+            .file("ask.php", "Acme", "x.open()", |file| {
+                file.refer(
+                    ReferenceRole::Call,
+                    "x.open()",
+                    "open",
+                    member(term, "open"),
+                );
+            })
+            .graph()
+    };
+    let start = || result_of(own("f0"));
+    let open = |graph: Graph| graph.told("ask.php", "x.open()", "open");
+    assert_eq!(
+        open(graph(20, start())),
+        told(&["proven types.php#Store::open()"], &[])
+    );
+    assert_eq!(
+        open(graph(1000, start())),
+        told(&[], &[GapReason::TermTooLarge])
+    );
+    let wide = union((0..60).map(|n| result_of(own(&format!("f{n}")))).collect());
+    let (targets, gaps) = open(graph(60, wide));
+    assert!(targets.iter().all(|target| target.starts_with("possible")));
+    assert_eq!(gaps, [GapReason::TermTooLarge]);
+}
+
+#[test]
+fn a_type_is_told_of_a_definition_a_use_and_a_local_variable() {
+    let text = "class Cart { size: Store; } fn make(cart) { make(); cart.size; cart }";
+    let graph = Repository::default()
+        .file("types.php", "Acme", TYPES, declare_types)
+        .file("cart.php", "Acme", text, |file| {
+            file.declare(DeclarationKind::Type, "class Cart { size: Store; }", "Cart");
+            file.declare(DeclarationKind::Field, "size: Store;", "size")
+                .result = of("Store");
+            let make = "fn make(cart) { make(); cart.size; cart }";
+            file.declare(DeclarationKind::Function, make, "make").result = of("Shop");
+            let call = Target::Path(own("make"));
+            file.refer(ReferenceRole::Call, "{ make()", "make", call);
+            let size = member(of("Cart"), "size");
+            file.refer(ReferenceRole::Field, "cart.size", "size", size);
+            file.local("; cart }", "cart", of("Cart"));
+        })
+        .graph();
+    for (piece, name, expected) in [
+        ("class Cart", "Cart", "proven Cart"),
+        ("size: Store", "size", "proven Store"),
+        ("fn make", "make", "proven Shop"),
+        ("{ make()", "make", "proven Shop"),
+        ("cart.size", "size", "proven Store"),
+        ("; cart }", "cart", "proven Cart"),
+    ] {
+        let answer = type_at(&graph, "cart.php", piece, name);
+        assert_eq!(variants(&answer), told(&[expected], &[]), "{piece}");
+    }
+}
+
+#[test]
+fn a_place_without_a_name_has_no_type_and_says_that_nothing_stands_there() {
+    let graph = world(of("Store"), "open");
+    let answer = type_at(&graph, "ask.php", "{ x", "{");
+    assert_eq!(answer.found(), Found::Incomplete);
+    assert_eq!(variants(&answer), told(&[], &[GapReason::UnresolvedName]));
+    assert!(answer.gaps()[0].detail.is_some());
+    let start = graph.offset("ask.php", "{ x", "{");
+    assert_eq!(answer.result.at.site.span, Span { start, end: start });
+}

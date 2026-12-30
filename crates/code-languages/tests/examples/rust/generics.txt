@@ -1,0 +1,37 @@
+What the parameters of a type stand for is said by the value.
+==> Cargo.toml
+[package]
+name = "generics"
+version = "0.1.0"
+==> src/lib.rs
+pub struct Store;
+impl Store { pub fn open(&self) {} }
+pub struct Shop;
+impl Shop { pub fn open(&self) {} }
+pub trait Opener { fn open(&self); }
+pub struct Shelf<'a, T> { pub item: &'a T }
+impl<'b, U: Opener> Shelf<'b, U> {
+    pub fn get(&self) -> &U { self.item }
+    fn own(&self) { self.item.open(); }
+~ open calls src/lib.rs#Opener::open
+    fn swap<V: Opener>(&self, other: V) -> V { other }
+}
+pub struct Pair<A, B> { left: A, right: B }
+impl<B, A> Pair<A, B> { fn last(&self) -> &B { &self.right } }
+type Shelves<'a, T> = Shelf<'a, Pair<T, Shop>>;
+fn one(shelf: Shelf<'_, Store>) { shelf.item.open(); shelf.get().open(); }
+~ open calls src/lib.rs#Store::open
+~ open@2 calls src/lib.rs#Store::open
+fn two(pair: &Pair<Store, Shop>) { pair.left.open(); pair.last().open(); }
+~ open calls src/lib.rs#Store::open
+~ open@2 calls src/lib.rs#Shop::open
+fn three(all: Shelves<Store>) { all.item.left.open(); all.get().right.open(); }
+~ open calls src/lib.rs#Store::open
+~ open@2 calls src/lib.rs#Shop::open
+fn four(shelf: Shelf<'_, Store>, shop: Shop) { shelf.swap(shop).open(); }
+~ open may_call src/lib.rs#Opener::open
+pub struct Ring<T, const N: usize> { held: [T; N], next: T }
+impl<T, const N: usize> Ring<T, N> { fn step(&self) {} }
+fn five(ring: Ring<Store, 4>) { ring.step(); ring.next.open(); }
+~ step calls src/lib.rs#Ring::step
+~ open nowhere
