@@ -21,6 +21,9 @@ use crate::commands::run::sample::{
     after_turns, asked_to_look, followed, in_session, published, record, to_go_back, went_back,
 };
 
+#[path = "envelope_begun_tests.rs"]
+mod begun_tests;
+
 /// A journal in `dir` whose run is written as `text`; as nothing yet when that is none.
 fn journal(dir: &TempDir, text: Option<&str>) -> Journal {
     let key = RunKey::parse("r-0123456789ab").unwrap();
@@ -172,7 +175,7 @@ fn a_run_that_is_to_go_back_or_did_is_left_alone_by_a_yw_that_knows_no_returns_a
 fn of_a_contract_this_yw_does_not_know_the_head_is_read_and_nothing_in_it_steers_a_terminal() {
     let dir = TempDir::new().unwrap();
     let head = json!({
-        "contract": 3, "run": "r-0123456789ab", "item": 42, "also": ["new"],
+        "contract": 4, "run": "r-0123456789ab", "item": 42, "also": ["new"],
         "state": "waits\u{1b}[2J for\n\u{202e}approval", "pipeline": "plan\u{7}-first",
         "record": {"title": "Of another form"},
     });
@@ -181,7 +184,7 @@ fn of_a_contract_this_yw_does_not_know_the_head_is_read_and_nothing_in_it_steers
         panic!("{:?}", journal.read());
     };
     let read = (newer.contract, newer.run.as_str(), newer.item.get());
-    assert_eq!(read, (3, "r-0123456789ab", 42));
+    assert_eq!(read, (4, "r-0123456789ab", 42));
     assert_eq!(newer.state, "waits[2J for approval");
     assert_eq!(newer.pipeline, "plan-first");
 }

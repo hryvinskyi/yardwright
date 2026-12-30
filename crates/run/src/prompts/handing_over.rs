@@ -7,8 +7,9 @@ use std::fmt::Write as _;
 use yw_domain::run::pipeline::PipelineName;
 use yw_domain::run::words::SaidToRun;
 
+use super::already_there::item_and_work_there;
 use super::word_pictures::{BEFORE_THE_WORK, words_with_pictures};
-use super::{Given, ITEM_IS_DATA, ItemBrief, closing, fenced, item_block, rules_of_work};
+use super::{Given, ITEM_IS_DATA, ItemBrief, closing, fenced, rules_of_work};
 use crate::run::{Exchange, StepAnswer, UnreadAnswer, Verdict};
 use crate::state::Assignment;
 
@@ -388,7 +389,7 @@ pub(super) fn prompt(
     asks: &str,
 ) -> String {
     let mut parts = vec![
-        item_block(item, ITEM_IS_DATA),
+        item_and_work_there(item, ITEM_IS_DATA, given),
         before.told_for(assignment, given),
         rules_of_work(commands, given.unreviewed),
         asks.trim_end().to_owned(),

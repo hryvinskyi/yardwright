@@ -115,7 +115,7 @@ impl Run {
         match (&up.goes_back, self.going_back()) {
             (Some(going), _) => is_alone && can_go(going) && self.turns.lead(going),
             (None, Some(going)) => is_alone && can_go(going),
-            (None, None) => !is_alone || !self.told.is_empty(),
+            (None, None) => !is_alone || self.has_work_left(),
         }
     }
 

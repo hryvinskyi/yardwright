@@ -195,6 +195,17 @@ fn not_prepared(error: PublishError) -> Step {
     Step::Failed(RunFailure::WorkChanged(why))
 }
 
+/// Whether the work was looked at and found unfit before anything of it was sent: the remote has nothing
+/// then that has to be confirmed.
+fn is_refused_before_it_is_sent(error: &PublishError) -> bool {
+    matches!(
+        error,
+        PublishError::Tree(
+            TreeError::NotIgnored { .. } | TreeError::Committed { .. } | TreeError::WouldRewrite(_)
+        )
+    )
+}
+
 /// The commit the run's open pull request shows, which new work replaces: what the run pushed there
 /// last, or what the forge made of it and the base.
 pub(super) fn replaced(record: &Record) -> Option<CommitSha> {
@@ -204,25 +215,14 @@ pub(super) fn replaced(record: &Record) -> Option<CommitSha> {
 }
 
 /// The open pull request that new work updates.
-fn updated(record: &Record) -> Option<(PublicationTarget, PrRef)> {
-    match &record.standing {
-        Some(PublicationAttempt {
-            target,
-            phase: PublicationPhase::Found { pull, .. },
-        }) => {
-            let head = replaced(record).unwrap_or_else(|| target.head.clone());
-            let target = PublicationTarget {
-                head,
-                ..target.clone()
-            };
-            Some((target, pull.clone()))
-        }
-        Some(PublicationAttempt {
-            phase: PublicationPhase::Push | PublicationPhase::Create | PublicationPhase::RetryCreate,
-            ..
-        })
-        | None => None,
-    }
+pub(super) fn updated(record: &Record) -> Option<(PublicationTarget, PrRef)> {
+    let standing = record.standing.as_ref()?;
+    let pull = standing.shown_in()?;
+    let target = PublicationTarget {
+        head: replaced(record)?,
+        ..standing.target.clone()
+    };
+    Some((target, pull.clone()))
 }
 
 pub(super) struct Advance<'a> {
@@ -563,12 +563,7 @@ fn dispatch(
                     Spent::default(),
                 );
             }
-            // The tree and its commits are looked at before anything is sent.
-            Err(
-                error @ PublishError::Tree(
-                    TreeError::NotIgnored { .. } | TreeError::Committed { .. },
-                ),
-            ) => {
+            Err(error) if is_refused_before_it_is_sent(&error) => {
                 return stop_publication(journal, record, not_prepared(error), Spent::default());
             }
             Err(error) => {
@@ -684,20 +679,15 @@ fn found(
 ) -> Result<(), Failure> {
     let before = record.standing.take();
     (record.shown, record.kept) = (None, None);
-    let created = created
-        || before.as_ref().is_some_and(|standing| {
-            matches!(
-                standing.phase,
-                PublicationPhase::Found { created: true, .. }
-            )
-        });
+    let created = created || before.as_ref().is_some_and(PublicationAttempt::opened_it);
     if let Some(attempt) = &mut record.publication {
         attempt.phase = PublicationPhase::Found {
             pull: pull.clone(),
             created,
         };
     }
-    if let Some(before) = before {
+    // The text of a pull request that others wrote is theirs.
+    if let Some(before) = before.filter(|before| before.published_in().is_some()) {
         record.text_of.push(before.target);
     }
     record.pending = None;
@@ -800,3 +790,7 @@ mod prepared {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "publication_tests.rs"]
+mod tests;

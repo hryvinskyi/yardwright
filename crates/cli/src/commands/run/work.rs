@@ -211,5 +211,8 @@ async fn tell_end(
 }
 
 #[cfg(test)]
+#[path = "begun_tests.rs"]
+mod begun_tests;
+#[cfg(test)]
 #[path = "told_tests.rs"]
 mod told_tests;

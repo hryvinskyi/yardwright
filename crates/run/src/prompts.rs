@@ -14,12 +14,14 @@ use crate::pipeline::Expect;
 use crate::run::{Bringing, Exchange, FilesSince, StepAnswer, Verdict};
 use crate::state::Assignment;
 
+mod already_there;
 mod answering;
 mod handing_over;
 mod pictures;
 mod reviewing;
 mod word_pictures;
 
+pub use already_there::{PullBrief, WorkThere};
 pub use answering::after_a_cut_in_words;
 pub use handing_over::{HandingOver, LastAccount};
 pub use pictures::{PicturesAtHand, ViewAtHand};
@@ -383,6 +385,8 @@ pub struct Given<'a> {
     /// What the files are to the turn that the run went back to; `None` when no agent goes on from a
     /// return.
     pub went_back: Option<FilesSince>,
+    /// The work that the branch held before that of the run; `None` where the run began from the base.
+    pub work_there: Option<WorkThere<'a>>,
     /// What comes into the branch, with the files that conflict with it.
     pub bringing: Option<&'a Bringing>,
     /// The template for the text of the pull request, where one is to be filled.
@@ -506,7 +510,7 @@ fn in_its_session(
         Assignment::Item => {
             let mut prompt = format!(
                 "{}\n\n{}{asks}{}{}\n\n{}",
-                item_block(item, ITEM_IS_DATA),
+                already_there::item_and_work_there(item, ITEM_IS_DATA, given),
                 agreed_block(given.answers),
                 if commands.is_empty() { "\n" } else { " " },
                 rules_of_work(commands, given.unreviewed),

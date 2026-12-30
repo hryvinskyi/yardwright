@@ -1,6 +1,7 @@
 //! A run and the steps it goes through.
 
 mod answers;
+mod begun;
 mod given;
 mod going_back;
 mod looking_over;
@@ -41,6 +42,13 @@ pub use workplace::{Bringing, Conflict, Workplace};
 pub enum Step {
     /// Its tree and claim are recorded, before its setup commands run.
     Assigned(Workplace),
+    /// The same of a run that goes on in a pull request which is open already.
+    AssignedIn {
+        /// Its tree, on the branch of the pull request.
+        place: Workplace,
+        /// The pull request, which is the run's from here on.
+        pull: PrRef,
+    },
     /// Its tree and its claim are ready.
     Prepared(Workplace),
     /// The agent finished its work on the files.
@@ -124,6 +132,7 @@ impl Step {
     pub(crate) const fn name(&self) -> &'static str {
         match self {
             Self::Assigned(_) => "assigned",
+            Self::AssignedIn { .. } => "assigned_in",
             Self::Prepared(_) => "prepared",
             Self::Implemented => "implemented",
             Self::Explained { .. } => "explained",
@@ -243,6 +252,9 @@ pub struct Run {
     /// Its pull request, once one is open.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     published: Option<PrRef>,
+    /// Whether that was open before the run and the item is still to be done in it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    owes_its_item: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     unfinished: Option<Unfinished>,
     /// What keeps it from the work of its state, until a person has it go on.
@@ -290,6 +302,7 @@ impl Run {
             agent_head: None,
             cuts: 0,
             published: None,
+            owes_its_item: false,
             unfinished: None,
             held_up: None,
             follows: None,
@@ -330,6 +343,11 @@ impl Run {
     /// work is taken up in a tree brought back to what the pull request shows and made ready there as
     /// the first one was. What the person said is worked on again then when the work on it was cut
     /// short before the pull request showed it, and not when that work used up its fix rounds.
+    ///
+    /// A run can also begin in a pull request that is open already, by [`Step::AssignedIn`]. That one shows
+    /// the work of others, and the item stays owed ([`Run::owes_its_item`]) until the run published there,
+    /// its agent found nothing to add, or no fix round was left: work that is taken up before that begins
+    /// with the item again, whatever its person says beside it.
     ///
     /// Work is also taken up to bring in what its base got meanwhile. Where git brings the two
     /// together, the checks and the review run on what it made. Where it cannot, the agent settles the
@@ -382,17 +400,20 @@ impl Run {
                 next.workplace = Some(workplace);
                 State::Preparing
             }
+            (State::Preparing, Step::AssignedIn { place, pull }) if self.workplace.is_none() => {
+                next.begin_in(place, pull);
+                State::Preparing
+            }
             (State::Preparing, Step::Prepared(workplace))
                 if self.bringing.is_none() && self.going_back().is_none() =>
             {
-                next.workplace = Some(workplace);
-                State::Implementing(
-                    if self.published.is_some() || self.turns.since().is_some() {
-                        Assignment::Words
-                    } else {
-                        Assignment::Item
-                    },
-                )
+                next.go_on_at(workplace);
+                let begins = self.published.is_none() && self.turns.since().is_none();
+                State::Implementing(if self.owes_its_item || begins {
+                    Assignment::Item
+                } else {
+                    Assignment::Words
+                })
             }
             (State::Implementing(_) | State::Reviewing, Step::CutOff) => next.cut_off(),
             (
@@ -414,6 +435,8 @@ impl Run {
                 if let Some(then) = bringing.then {
                     next.bringing = Some(*then);
                     State::Preparing
+                } else if self.owes_its_item {
+                    State::Implementing(Assignment::Item)
                 } else if is_settled {
                     next.pass_on()
                 } else if next.told.is_empty() {
@@ -457,13 +480,14 @@ impl Run {
             (state @ State::Implementing(assignment), Step::LeftAsItWas)
                 if *assignment != Assignment::Conflicts =>
             {
-                let Some(pr) = self.published.clone().filter(|_| self.by_word) else {
+                let Some(pr) = self.published.clone().filter(|_| self.may_leave_as_it_is()) else {
                     return Err(StepRefused {
                         state: state.name(),
                         step: Step::LeftAsItWas.name(),
                     });
                 };
                 next.by_word = false;
+                next.owes_its_item = false;
                 next.record_what_was_heard();
                 next.unshown = 0;
                 State::WaitingForPerson(pr)
@@ -512,10 +536,10 @@ impl Run {
                     next.turns.others_came_in();
                     next.turns.files_changed();
                 }
-                next.workplace = Some(up.place);
+                next.go_on_at(up.place);
                 next.bringing = up.brings;
                 next.agent_head = None;
-                next.back_to_the_nearest_agent();
+                next.back_to_the_work_left();
                 next.work_on(up.said);
                 if let Some(going) = up.goes_back {
                     next.turns.intend(going);
@@ -553,6 +577,7 @@ impl Run {
             }
             (State::Publishing, Step::Published(pr)) => {
                 next.published = Some(pr.clone());
+                next.owes_its_item = false;
                 next.unshown = 0;
                 next.turns.are_shown();
                 State::WaitingForPerson(pr)

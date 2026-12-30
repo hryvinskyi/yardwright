@@ -1,5 +1,7 @@
 //! Runs as a journal holds them, for the tests of what is told of them.
 
+use std::collections::BTreeMap;
+
 use serde_json::json;
 use yw_domain::commit::CommitSha;
 use yw_domain::ids::ItemId;
@@ -12,11 +14,11 @@ use yw_domain::run::wishes::{ChosenAgents, WordsWish};
 use yw_domain::run::words::{RunWords, SaidToRun, WordPictures};
 use yw_run::{
     BackRequest, Check, Checks, Decision, Expect, FilesOf, GoingBack, Limits, LookOver, Pipeline,
-    PutBack, Review, ReviewRequest, Run, RunKey, Spent, Step, Worked, Workplace,
+    PublicationPhase, PutBack, Review, ReviewRequest, Run, RunKey, Spent, Step, Worked, Workplace,
 };
-use yw_run_local::Landed;
+use yw_run_local::{Landed, RunFile};
 
-use super::journal::record::{CiOutcome, CiRecord, Record};
+use super::journal::record::{CiOutcome, CiRecord, Policy, Record};
 
 /// The record of a run of item 1, with item 2 beside it, after `steps`.
 pub(super) fn record(steps: Vec<Step>, safe: bool) -> Record {
@@ -101,6 +103,40 @@ pub(super) fn published(outcome: CiOutcome, text_due: bool) -> Record {
     if text_due {
         record.text_of = vec![serde_json::from_value(target).unwrap()];
     }
+    record
+}
+
+/// The record of a run that goes on in a pull request which was open before it, showed nothing there and
+/// waits for its person.
+pub(super) fn begun_in_a_pull() -> Record {
+    let mut record = published(CiOutcome::Accepted, false);
+    let pull = PrRef::parse("acme/widgets#7").unwrap();
+    let attempt = record.publication.as_mut().unwrap();
+    let place = Workplace {
+        from: Some(attempt.target.head.clone()),
+        ..place()
+    };
+    attempt.phase = PublicationPhase::BeganIn { pull: pull.clone() };
+    let steps = [Step::AssignedIn { place, pull }, Step::Stopped];
+    let ended = |run: Run, step| run.after(step, Spent::default()).unwrap();
+    record.progress.run = steps.into_iter().fold(new_run(), ended);
+    record.ci = None;
+    record
+}
+
+/// The same `record` of a run that began by the settings of `file`.
+pub(super) fn with_settings(mut record: Record, file: &str) -> Record {
+    let checks = "[[run.checks]]\nname = 'tests'\ncommand = 'true'\n";
+    let settings = RunFile::parse(&format!("{file}\n{checks}"))
+        .unwrap()
+        .settings;
+    record.policy = Some(Policy {
+        settings,
+        base_chosen: false,
+        implementer: "Some Agent".to_owned(),
+        reviewer: "Some Agent".to_owned(),
+        isolations: BTreeMap::new(),
+    });
     record
 }
 

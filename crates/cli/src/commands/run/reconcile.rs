@@ -10,7 +10,7 @@ use yw_domain::item::ExternalRef;
 use yw_domain::tracker::{
     IssueLabel, IssueNumber, LabelEvent, LabelRun, TrackerRepo, issue_number,
 };
-use yw_run::{PublicationPhase, RunKey};
+use yw_run::RunKey;
 use yw_run_local::{LabelFacts, LabelVerifier};
 
 use self::receipts::{Receipt, Receipts};
@@ -57,7 +57,7 @@ pub(super) async fn run(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
         println!("Run {key} issue labels are pending a recorded pull request.");
         return Ok(());
     };
-    let PublicationPhase::Found { pull, .. } = &attempt.phase else {
+    let Some(pull) = attempt.shown_in() else {
         println!("Run {key} issue labels are pending a confirmed pull request.");
         return Ok(());
     };

@@ -3,9 +3,9 @@
 
 use std::fmt::Write as _;
 
+use super::already_there::item_and_work_there;
 use super::{
-    ASKING, Given, ItemBrief, StepOfWork, agreed_block, asked_and_answered, fenced, item_block,
-    words_block,
+    ASKING, Given, ItemBrief, StepOfWork, agreed_block, asked_and_answered, fenced, words_block,
 };
 use crate::run::{StepAnswer, Verdict};
 use crate::state::Assignment;
@@ -41,11 +41,11 @@ pub(super) fn prompt(item: &ItemBrief<'_>, assignment: Assignment, given: Given<
     let begins = match &given.handing_over {
         Some(before) => format!(
             "{}\n\n{}\n\n",
-            item_block(item, ITEM_IS_DATA),
+            item_and_work_there(item, ITEM_IS_DATA, &given),
             before.told_for(assignment, &given)
         ),
         None if assignment == Assignment::Item => {
-            format!("{}\n\n", item_block(item, ITEM_IS_DATA))
+            format!("{}\n\n", item_and_work_there(item, ITEM_IS_DATA, &given))
         }
         None => String::new(),
     };

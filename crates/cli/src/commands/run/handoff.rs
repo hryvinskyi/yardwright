@@ -4,7 +4,7 @@
 use yw_client::api::RunReviewRequest;
 use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
-use yw_run::{PublicationPhase, PublicationTarget};
+use yw_run::{PublicationAttempt, PublicationTarget};
 use yw_run_local::GhForge;
 
 use super::super::journal::Journal;
@@ -17,7 +17,7 @@ use crate::failure::Failure;
 
 pub(super) fn handoffs_complete(record: &Record) -> bool {
     record.publication.as_ref().is_some_and(|attempt| {
-        matches!(&attempt.phase, PublicationPhase::Found { .. })
+        attempt.shown_in().is_some()
             && attempt
                 .target
                 .items
@@ -29,12 +29,10 @@ pub(super) fn handoffs_complete(record: &Record) -> bool {
 pub(super) fn label_pending(record: &Record) -> bool {
     !record.labeled
         && label(record).is_some()
-        && record.publication.as_ref().is_some_and(|attempt| {
-            matches!(
-                &attempt.phase,
-                PublicationPhase::Found { created: true, .. }
-            )
-        })
+        && record
+            .publication
+            .as_ref()
+            .is_some_and(PublicationAttempt::opened_it)
 }
 
 fn label(record: &Record) -> Option<&str> {
@@ -68,10 +66,10 @@ pub(super) async fn handoff(
     let Some(attempt) = record.publication.clone() else {
         return Ok(());
     };
-    let PublicationPhase::Found { pull, .. } = attempt.phase else {
+    let Some(pull) = attempt.shown_in().cloned() else {
         return Ok(());
     };
-    renew_text(journal, record, forge, &attempt.target, &pull)?;
+    renew_text(journal, record, forge, &pull)?;
     if handoffs_complete(record) && !label_pending(record) {
         if clear_handoff_pending(record) {
             checkpoint(journal, record)?;
@@ -133,12 +131,11 @@ fn renew_text(
     journal: &Journal,
     record: &mut Record,
     forge: &GhForge,
-    target: &PublicationTarget,
     pull: &PrRef,
 ) -> Result<(), Failure> {
-    if record.text_of.is_empty() {
+    let Some(target) = due_text(record) else {
         return Ok(());
-    }
+    };
     if let Err(error) = forge.renew_text(pull, &record.text_of, target) {
         tracing::debug!(%error, "the pull request keeps the text of an earlier commit");
         journal.note("pull_request_text_unchanged");
@@ -146,6 +143,14 @@ fn renew_text(
     }
     record.text_of.clear();
     checkpoint(journal, record)
+}
+
+/// The publication by which the text of the pull request is due to be written anew: one of the run, as
+/// it writes over no text of others.
+pub(super) fn due_text(record: &Record) -> Option<&PublicationTarget> {
+    let attempt = record.publication.as_ref()?;
+    let is_due = !record.text_of.is_empty() && attempt.published_in().is_some();
+    is_due.then_some(&attempt.target)
 }
 
 async fn review_claim(

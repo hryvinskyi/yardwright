@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 
 use yw_domain::run::wishes::WordsWish;
 use yw_domain::run::words::SaidToRun;
-use yw_run::{Bringing, ReviewRequest, State, Step, TakenUp};
+use yw_run::{Bringing, ReviewRequest, Run, State, Step, TakenUp};
 use yw_run_local::{Standing, Trees};
 
 use super::super::journal::Journal;
@@ -18,13 +18,13 @@ use super::crew::Team;
 use super::gone_back::{InATree, apart, is_to_go_back_first};
 use super::looked_over::{Asked, give_back, take_a_look};
 use super::open_pull::{Taking, left_here, not_brought_back, stands_at, within_its_limits};
+use super::publication;
 use super::questions::{lift_question, said_beside};
 use super::rescue::rescue_work;
 use super::resume::Aim;
 use super::saved::checkpoint;
 use super::stepping::settle;
 use super::taken_words::{Judge, can_be_next, is_beside, judged};
-use super::{ci, publication};
 use crate::context::{Connection, Context};
 use crate::failure::Failure;
 
@@ -97,14 +97,14 @@ pub(super) async fn take_up(
 }
 
 /// Whether the run in `record` has work for this `aim` whatever its person says now.
-fn has_more(record: &Record, aim: Aim) -> bool {
+pub(super) fn has_more(record: &Record, aim: Aim) -> bool {
     let run = &record.progress.run;
-    aim == Aim::BringInBase || !run.told().is_empty() || run.going_back().is_some()
+    aim == Aim::BringInBase || run.has_work_left() || run.going_back().is_some()
 }
 
-/// Whether the run in `record` has published its work and does nothing until its person says so.
+/// Whether the run in `record` has its branch in a pull request and does nothing until its person says so.
 fn waits_for_its_person(record: &Record) -> bool {
-    ci::published(record).is_some()
+    record.in_a_pull().is_some()
         && matches!(record.progress.run.state(), State::WaitingForPerson(_))
 }
 
@@ -325,7 +325,7 @@ async fn work_for(
     };
     let is_return = goes_back.is_some() || run.going_back().is_some();
     let is_work =
-        is_return || said.is_some() || !run.told().is_empty() || has_base(up.brings.as_ref());
+        is_return || said.is_some() || run.has_work_left() || has_base(up.brings.as_ref());
     let up = TakenUp {
         said,
         goes_back,
@@ -375,6 +375,13 @@ pub(super) async fn leave_standing(
     Ok(cut_short)
 }
 
+/// Whether what `run` leaves on its branch is published also when nothing is added to it, as all work on an
+/// item that is still owed is. What was left there `before` and is not owed stays so, whatever was said of
+/// it.
+pub(super) fn is_owed(run: &Run, before: Option<&KeptWork>) -> bool {
+    run.owes_its_item() || (!run.told().is_empty() && before.is_none_or(|kept| kept.owed))
+}
+
 /// What the run's branch holds on this machine and its pull request does not show, when only the run
 /// has worked on it.
 fn kept(record: &Record, trees: &Trees) -> Option<KeptWork> {
@@ -392,7 +399,7 @@ fn kept(record: &Record, trees: &Trees) -> Option<KeptWork> {
             })
     };
     let before = record.kept.as_ref().filter(|kept| is_still(kept));
-    let owed = !run.told().is_empty() && before.is_none_or(|kept| kept.owed);
+    let owed = is_owed(run, before);
     (head != on).then_some(KeptWork {
         head,
         on,

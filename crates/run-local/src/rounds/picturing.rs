@@ -25,6 +25,7 @@ fn shown_by(step: &Step, run: &Run, proven: Option<&CommitSha>) -> Option<(Side,
             proven.map(|commit| (Side::After, commit.clone()))
         }
         Step::Assigned(_)
+        | Step::AssignedIn { .. }
         | Step::Prepared(_)
         | Step::Implemented
         | Step::Explained { .. }

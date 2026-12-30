@@ -31,7 +31,7 @@ mod checks;
 #[path = "drive/pull_request.rs"]
 mod pull_request;
 #[path = "drive/ready.rs"]
-mod ready;
+pub(super) mod ready;
 #[path = "drive/rounds.rs"]
 mod rounds;
 #[path = "drive/taken_over.rs"]

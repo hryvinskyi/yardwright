@@ -1,9 +1,9 @@
-//! The form in which a run is written down. The record of a run that follows the usual pipeline in
-//! its first session and was asked for no review stands alone, as every yw reads it. That of any other
-//! run stands in an envelope with the number of the contract it is written by: a yw that knows no
-//! envelope finds no record there and leaves the run alone, and one that does not know the contract
-//! still reads whose run it is. Each run is written by the lowest contract that has all of it, so that
-//! no yw is shut out that could go on with it.
+//! The form in which a run is written down. The record of a run that began from its base, follows the
+//! usual pipeline in its first session and was asked for no review stands alone, as every yw reads it.
+//! That of any other run stands in an envelope with the number of the contract it is written by: a yw
+//! that knows no envelope finds no record there and leaves the run alone, and one that does not know the
+//! contract still reads whose run it is. Each run is written by the lowest contract that has all of it,
+//! so that no yw is shut out that could go on with it.
 
 use std::fmt;
 use std::io;
@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use yw_agent_host::text::Text;
 use yw_domain::ids::ItemId;
 use yw_domain::run::pipeline::PipelineName;
-use yw_run::RunKey;
+use yw_run::{PublicationPhase, RunKey};
 
 use super::record::Record;
 use crate::failure::Failure;
@@ -30,8 +30,14 @@ const OWN_PIPELINE: u64 = 1;
 /// places to go back to.
 const SESSIONS: u64 = 2;
 
+/// The contract of a run that began from other work than its base, as one does in a pull request that was
+/// open before it, whatever else it is. A yw that knows no such run would take the work of others for its
+/// own, end the run in that pull request with its item not done, and say of a commit that it had checked
+/// what it never looked at.
+const FROM_OTHER_WORK: u64 = 3;
+
 /// The highest contract this yw knows. It reads the records of all up to it.
-pub(in crate::commands::run) const CONTRACT: u64 = SESSIONS;
+pub(in crate::commands::run) const CONTRACT: u64 = FROM_OTHER_WORK;
 
 /// The stable code of a run that this yw cannot do anything with.
 pub(in crate::commands::run) const NEWER_YW_NEEDED: &str = "newer_yw_needed";
@@ -66,7 +72,9 @@ impl<'a> Written<'a> {
             || !run.turns().returns().is_empty()
             || sessions.is_some_and(|sessions| sessions.all().len() > 1)
             || policy.is_some_and(|policy| policy.settings.chosen.is_some());
-        let contract = if is_more_than_its_pipeline {
+        let contract = if began_from_other_work(record) {
+            FROM_OTHER_WORK
+        } else if is_more_than_its_pipeline {
             SESSIONS
         } else if pipeline.is_feature() {
             return Self::Alone(record);
@@ -82,6 +90,19 @@ impl<'a> Written<'a> {
             record,
         })
     }
+}
+
+/// Whether anything in `record` says that the run began from work that its base does not hold.
+fn began_from_other_work(record: &Record) -> bool {
+    let run = &record.progress.run;
+    let being_made = record.preparing_tree.as_ref();
+    run.began_from_other_work()
+        || run.owes_its_item()
+        || being_made.is_some_and(|place| place.from.is_some())
+        || [&record.publication, &record.standing]
+            .into_iter()
+            .flatten()
+            .any(|attempt| matches!(attempt.phase, PublicationPhase::BeganIn { .. }))
 }
 
 /// What tells the form of a journal.

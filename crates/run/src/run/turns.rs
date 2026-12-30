@@ -452,6 +452,7 @@ impl Run {
             // Git may have brought the two together by itself.
             Step::BroughtIn => matches!(self.state, State::Implementing(_)),
             Step::Assigned(_)
+            | Step::AssignedIn { .. }
             | Step::Prepared(_)
             | Step::CutOff
             | Step::Asked(_)

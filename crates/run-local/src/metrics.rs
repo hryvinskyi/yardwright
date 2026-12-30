@@ -178,6 +178,7 @@ impl StageResult {
             Step::HeldUp(_) => Self::HeldUp,
             Step::Stopped => Self::Stopped,
             Step::Assigned(_)
+            | Step::AssignedIn { .. }
             | Step::Prepared(_)
             | Step::Implemented
             | Step::Explained { .. }

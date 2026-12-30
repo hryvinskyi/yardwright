@@ -377,6 +377,7 @@ impl Rounds<'_> {
         let heard = match &step {
             Step::Explained { said, .. } => said.as_ref().map(|said| said.key.clone()),
             Step::Assigned(_)
+            | Step::AssignedIn { .. }
             | Step::Prepared(_)
             | Step::Implemented
             | Step::LeftAsItWas

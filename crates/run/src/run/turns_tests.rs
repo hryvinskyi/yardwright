@@ -10,6 +10,9 @@ use yw_domain::run::words::WordPicture;
 
 use super::*;
 
+#[path = "begun_tests.rs"]
+mod begun_tests;
+
 #[path = "../going_back_prompt_tests.rs"]
 mod going_back_prompt_tests;
 

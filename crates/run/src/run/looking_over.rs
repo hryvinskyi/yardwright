@@ -152,6 +152,7 @@ impl Step {
             Self::Explained { said, .. } => said.as_deref(),
             Self::TakenUp(up) => up.said.as_ref(),
             Self::Assigned(_)
+            | Self::AssignedIn { .. }
             | Self::Prepared(_)
             | Self::Implemented
             | Self::LeftAsItWas
@@ -220,7 +221,7 @@ impl Run {
             request: look.request,
             pull_request: pull_request.clone(),
         });
-        self.workplace = Some(look.place);
+        self.go_on_at(look.place);
         self.agent_head = None;
         self.state = State::Preparing;
         Ok(self.unless_it_ended(None))
@@ -231,7 +232,7 @@ impl Run {
         let state = self.state.clone();
         let ended = match (&state, step) {
             (State::Preparing, Step::Prepared(workplace)) => {
-                self.workplace = Some(workplace);
+                self.go_on_at(workplace);
                 self.state = State::LookingOver;
                 None
             }

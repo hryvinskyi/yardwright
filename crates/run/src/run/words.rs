@@ -88,10 +88,16 @@ impl Run {
         said.any(|said| said.key == *key) || self.looks.know(key) || self.turns.know(key)
     }
 
-    /// Whether the agent's work is done when it leaves the published work as it is: its person said
-    /// what to do, and may only have asked.
-    pub const fn may_leave_as_it_is(&self) -> bool {
-        self.by_word && self.published.is_some()
+    /// Whether the agent's work is done when it leaves what its pull request shows as it is: its person
+    /// said what to do, and may only have asked, or the item is done by the work that the run began from.
+    /// While steps of work are to come, only the last of them can tell the latter.
+    pub fn may_leave_as_it_is(&self) -> bool {
+        let is_enough = if self.owes_its_item {
+            self.place() + 1 == self.pipeline().judged_from()
+        } else {
+            self.by_word
+        };
+        is_enough && self.published.is_some()
     }
 
     /// Takes what a person said, for the agent to work on, and what they asked for with it. All that is
@@ -124,10 +130,13 @@ impl Run {
     }
 
     /// Has what the pull request does not show of what a person said worked on again, unless the work
-    /// on it was sent back as often as it may be: how it goes on from there is for them to say.
+    /// on it was sent back as often as it may be: how it goes on from there is for them to say. An item
+    /// that is owed goes the same way.
     pub(super) fn leave_what_was_said(&mut self, why: &Unfinished) {
         let unshown = std::mem::take(&mut self.unshown);
-        if *why != Unfinished::Failed(Failure::NoRoundsLeft) {
+        if *why == Unfinished::Failed(Failure::NoRoundsLeft) {
+            self.owes_its_item = false;
+        } else {
             let shown = self.heard.len().saturating_sub(unshown);
             let mut again = self.heard.split_off(shown);
             again.append(&mut self.told);

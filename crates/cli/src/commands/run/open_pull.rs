@@ -20,9 +20,9 @@ use super::crew::{Crew, Team};
 use super::destination::GH;
 use super::layout::{checkout_of, run_trees, runs_root};
 use super::policy::{is_reviewed, pin_policy, saved_settings};
+use super::publication;
 use super::reviewed::reconcile_review;
 use super::tree::{missing_lease, pooled, release_tree, standalone_tree, take_slot};
-use super::{ci, publication};
 use crate::context::{Connection, Context};
 use crate::failure::{Failure, sentence};
 
@@ -41,7 +41,7 @@ pub(super) struct Taking<'a> {
 
 /// A run's pull request that nobody merged or closed.
 pub(super) struct OpenPull {
-    /// What the run published last.
+    /// What the run published last, or began from.
     pub target: PublicationTarget,
     /// The commit the forge shows now.
     pub head: CommitSha,
@@ -53,9 +53,10 @@ impl Taking<'_> {
     /// The pull request of the run in `record`, once its person has it; none when there is none, or when it
     /// was merged or closed, which is written down.
     pub async fn open_pull(&self, record: &mut Record) -> Result<Option<OpenPull>, Failure> {
-        let Some((target, pull)) = ci::published(record) else {
+        let Some((target, pull)) = record.in_a_pull() else {
             return Ok(None);
         };
+        let (target, pull) = (target.clone(), pull.clone());
         let deadline = Instant::now() + TIME;
         let forge = GhForge::new(Path::new(GH), &record.checkout)
             .with_budget(deadline, Arc::clone(self.stop));

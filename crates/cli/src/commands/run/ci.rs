@@ -11,8 +11,8 @@ use yw_domain::review::PrRef;
 use yw_domain::run::sessions::{PutOff, WhyPutOff};
 use yw_domain::run::words::SaidToRun;
 use yw_run::{
-    Check, Checks, CiCheck, CiStanding, Expect, GoingBack, PublicationAttempt, PublicationPhase,
-    PublicationTarget, State, Step, judge_ci, mended_on_the_base, refused_for_a_person,
+    Check, Checks, CiCheck, CiStanding, Expect, GoingBack, PublicationTarget, State, Step,
+    judge_ci, mended_on_the_base, refused_for_a_person,
 };
 use yw_run_local::{
     CheckedPrStatus, CiJob, CiSettings, GhForge, Progress, Stage, StageEvent, StageResult, Trees,
@@ -65,14 +65,11 @@ pub(super) fn settings_of(record: &Record) -> Option<&CiSettings> {
     record.policy.as_ref()?.settings.ci.as_ref()
 }
 
+/// The publication whose checks are the run's to follow: its own. Those of a commit that it did not make
+/// are for whoever made that one.
 pub(super) fn published(record: &Record) -> Option<(PublicationTarget, PrRef)> {
-    match &record.publication {
-        Some(PublicationAttempt {
-            target,
-            phase: PublicationPhase::Found { pull, .. },
-        }) => Some((target.clone(), pull.clone())),
-        _ => None,
-    }
+    let attempt = record.publication.as_ref()?;
+    Some((attempt.target.clone(), attempt.published_in()?.clone()))
 }
 
 /// The publication at the commit the forge's checks judge now: the published one, or what the forge

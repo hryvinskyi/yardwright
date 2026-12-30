@@ -14,9 +14,7 @@ use yw_domain::item::ExternalRef;
 use yw_domain::review::PrRef;
 use yw_domain::run::RunState;
 use yw_domain::run::story::PublishedStory;
-use yw_run::{
-    PublicationAttempt, PublicationPhase, PublicationTarget, State, StepAnswer, Workplace,
-};
+use yw_run::{PublicationAttempt, PublicationTarget, State, StepAnswer, Workplace};
 use yw_run_local::{Progress, RunSettings, StageEvent, StageMetric, StageResult};
 
 use crate::commands::run::lease::Lease;
@@ -169,17 +167,19 @@ impl Record {
         })
     }
 
-    /// The latest publication that reached a pull request, and which one.
+    /// The latest publication of the run that reached a pull request, and which one.
     fn published(&self) -> Option<(&PublicationTarget, &PrRef)> {
         [&self.publication, &self.standing]
             .into_iter()
             .flatten()
-            .find_map(|attempt| match &attempt.phase {
-                PublicationPhase::Found { pull, .. } => Some((&attempt.target, pull)),
-                PublicationPhase::Push
-                | PublicationPhase::Create
-                | PublicationPhase::RetryCreate => None,
-            })
+            .find_map(|attempt| Some((&attempt.target, attempt.published_in()?)))
+    }
+
+    /// The pull request in which the run's branch waits for its person, and what that was last given or
+    /// began with.
+    pub fn in_a_pull(&self) -> Option<(&PublicationTarget, &PrRef)> {
+        let attempt = self.publication.as_ref()?;
+        Some((&attempt.target, attempt.shown_in()?))
     }
 
     /// Whether the work of the run is on a pull request.
@@ -384,7 +384,7 @@ pub struct Policy {
 pub(in crate::commands::run) mod tests {
     use serde_json::json;
     use yw_domain::run::story::Story;
-    use yw_run::{Run, Spent, Step};
+    use yw_run::{PublicationPhase, Run, Spent, Step};
 
     use super::*;
     use crate::commands::run::sample::{place, record};

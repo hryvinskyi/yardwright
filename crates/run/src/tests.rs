@@ -18,6 +18,9 @@ use yw_domain::run::words::{RunWords, SaidToRun, WordPictures};
 
 use super::*;
 
+#[path = "already_there_prompt_tests.rs"]
+mod already_there_prompt_tests;
+
 #[path = "budget_record_tests.rs"]
 mod budget_record_tests;
 
@@ -258,6 +261,10 @@ fn each_state_takes_its_own_steps_and_refuses_every_other() {
     let broken = || Failure::Broken("the disk is full".to_owned());
     let every_step = [
         Step::Assigned(workplace()),
+        Step::AssignedIn {
+            place: workplace(),
+            pull: pr(),
+        },
         prepared(),
         Step::Implemented,
         Step::Explained {
@@ -303,6 +310,7 @@ fn each_state_takes_its_own_steps_and_refuses_every_other() {
             vec![],
             vec![
                 ("assigned", State::Preparing),
+                ("assigned_in", State::Preparing),
                 ("prepared", item.clone()),
                 ("told", State::Preparing),
                 ("held_up", State::Preparing),
