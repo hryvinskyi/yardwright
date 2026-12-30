@@ -13,7 +13,7 @@ use super::RunKey;
 use super::agents::ProfileName;
 use crate::commit::CommitSha;
 use crate::member::ExternalLogin;
-use crate::radar::{BranchName, BranchNameError};
+use crate::radar::{BranchName, BranchNameError, is_no_branch};
 use crate::text::hides_or_breaks;
 
 /// Where a run begins that does not begin from its base.
@@ -71,9 +71,8 @@ pub enum OpensAs {
 }
 
 /// The name a person gives to the branch a run makes: a [`BranchName`] that Git takes for a branch
-/// wherever it reads one, and that is seen as it is. It is neither `HEAD` nor the full name of a commit
-/// nor below `refs/`, whatever the case of its letters, as some disks do not tell that apart; a `+` at
-/// its beginning, with which Git overwrites what it fetches, and hidden characters are refused.
+/// wherever it reads one, and that is seen as it is. What [`is_no_branch`] is refused, and so are hidden
+/// characters and a `+` at its beginning, with which Git overwrites what it fetches.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct NewBranchName(BranchName);
@@ -104,12 +103,7 @@ impl NewBranchName {
             return Err(NewBranchNameError::Hidden);
         }
         let name = BranchName::parse(text)?;
-        let is_commit =
-            matches!(text.len(), 40 | 64) && text.bytes().all(|byte| byte.is_ascii_hexdigit());
-        let is_ref = text
-            .split_once('/')
-            .is_some_and(|(first, _)| first.eq_ignore_ascii_case("refs"));
-        if is_commit || is_ref || text.starts_with('+') || text.eq_ignore_ascii_case("HEAD") {
+        if text.starts_with('+') || is_no_branch(text) {
             return Err(NewBranchNameError::ReadOtherwise(name));
         }
         Ok(Self(name))

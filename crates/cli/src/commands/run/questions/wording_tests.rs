@@ -23,6 +23,7 @@ fn waiting(instead: Option<&str>) -> Run {
         tree: "tree".into(),
         branch: BranchName::parse("alice/1-work").unwrap(),
         base: CommitSha::parse(&"a".repeat(40)).unwrap(),
+        from: None,
     });
     let said = match instead {
         Some(question) => Step::Asked(Questions::new(vec![question.to_owned()]).unwrap()),

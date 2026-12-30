@@ -6,12 +6,16 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use yw_domain::commit::CommitSha;
+use yw_domain::radar::BranchName;
 use yw_domain::repo::RemoteUrl;
 use yw_domain::review::PrRef;
 use yw_run::{Forge, ForgeError, Workplace};
-use yw_run_local::{GhForge, Publication, PublishError, Publisher, PushEvidence, TreeError};
+use yw_run_local::{
+    GhForge, Publication, PublishError, Publisher, PushEvidence, StartBranch, TreeError, TreeStart,
+};
 
 use crate::copied_files::paths;
+use crate::started_trees::{bob_pushes, bring, going_on};
 use crate::trees::{Bench, branch, git, key};
 
 /// `gh` as far as publishing uses it, keeping its one pull request, and the text it was opened
@@ -105,16 +109,55 @@ struct Publishing {
 impl Publishing {
     /// A run's tree with a change in it, and a `gh` in a directory of its own.
     fn new() -> Self {
+        Self::on(|bench| {
+            let made = bench.trees.make(&key("r-1"), &branch(), "origin/main");
+            (made.unwrap(), None)
+        })
+    }
+
+    /// The same for a run that goes on in the branch of a pull request, with a commit of Bob's that a
+    /// run could not make: by its message, and by the file `bobs.toml`.
+    fn going_on() -> Self {
+        Self::on(|bench| {
+            let name = branch();
+            let message = "Zero\n\nCloses: acme/widgets#71";
+            let shown = bob_pushes(bench, name.as_str(), "bobs.toml", message);
+            bring(bench, &name, &shown);
+            let start = going_on(&name, &shown);
+            let place = bench.trees.reserve(&key("r-1"), &start).unwrap();
+            bench.trees.materialize(&place, &start).unwrap();
+            (place, Some(shown))
+        })
+    }
+
+    /// The same for a run with a branch of its own beside that of a pull request.
+    fn beside() -> Self {
+        Self::on(|bench| {
+            let (name, bobs) = (branch(), BranchName::parse("bob/7-zero").unwrap());
+            let shown = bob_pushes(bench, bobs.as_str(), "zero.rs", "Zero");
+            bring(bench, &bobs, &shown);
+            let start = TreeStart {
+                base: "origin/main",
+                branch: StartBranch::Free {
+                    name: &name,
+                    from: Some(&shown),
+                },
+            };
+            let place = bench.trees.reserve(&key("r-1"), &start).unwrap();
+            bench.trees.materialize(&place, &start).unwrap();
+            (place, None)
+        })
+    }
+
+    /// The same in the tree that `make` makes, whose branch is at the remote where it says.
+    fn on(make: impl FnOnce(&Bench) -> (Workplace, Option<CommitSha>)) -> Self {
         let bench = Bench::new();
         let tools = bench.dir.path().join("tools");
         fs::create_dir(&tools).unwrap();
         let gh = tools.join("gh");
         fs::write(&gh, GH).unwrap();
         Command::new("chmod").arg("+x").arg(&gh).status().unwrap();
-        let place = bench
-            .trees
-            .make(&key("r-1"), &branch(), "origin/main")
-            .unwrap();
+        let (place, pushed) = make(&bench);
         fs::write(
             place.tree.join("refund.rs"),
             "fn refund() { skip_zero() }\n",
@@ -130,8 +173,33 @@ impl Publishing {
             gh,
             place,
             known_base,
-            pushed: RefCell::new(None),
+            pushed: RefCell::new(pushed),
         }
+    }
+
+    fn head(&self) -> CommitSha {
+        CommitSha::parse(&git(&self.place.tree, &["rev-parse", "HEAD"])).unwrap()
+    }
+
+    /// Whether the work may be published as it is there now, on the base as it was brought last.
+    fn prepare(&self) -> Result<Option<CommitSha>, PublishError> {
+        let place = Workplace {
+            base: self.known_base.borrow().clone(),
+            ..self.place.clone()
+        };
+        let forge = self.forge();
+        let publisher = Publisher::new(&self.bench.trees, &forge);
+        let onto = publisher.prepare(&place, "origin/main", &self.head())?;
+        if let Some(onto) = &onto {
+            self.known_base.replace(onto.clone());
+        }
+        Ok(onto)
+    }
+
+    /// The commit of the branch at the remote.
+    fn at_the_remote(&self) -> Option<CommitSha> {
+        let remote = &self.bench.trees;
+        remote.remote_head("origin/main", &branch()).unwrap()
     }
 
     fn forge(&self) -> GhForge {
@@ -195,7 +263,7 @@ fn target_at(head: &str) -> yw_run::PublicationTarget {
     yw_run::PublicationTarget {
         run: key("r-1"),
         repository: "acme/widgets".to_owned(),
-        base: yw_domain::radar::BranchName::parse("main").unwrap(),
+        base: BranchName::parse("main").unwrap(),
         branch: branch(),
         head: CommitSha::parse(head).unwrap(),
         items: Vec::new(),
@@ -610,4 +678,101 @@ fn a_remote_rewind_does_not_republish_removed_upstream_work() {
         Err(PublishError::Tree(TreeError::WorkChanged(_)))
     ));
     assert_eq!(publishing.creates(), 0);
+}
+
+#[test]
+fn work_in_the_branch_of_a_pull_request_gets_the_base_as_a_merge_and_no_commit_is_written_anew() {
+    let publishing = Publishing::going_on();
+    let work = publishing.head();
+    let newer = publishing.base_moves("other.rs", "fn other() {}\n");
+    let is_brought = publishing.publish().unwrap();
+    assert_eq!(
+        is_brought,
+        Publication::Rebased(CommitSha::parse(&newer).unwrap())
+    );
+    let tree = &publishing.place.tree;
+    let parents = git(tree, &["log", "-1", "--format=%P"]);
+    assert_eq!(parents, format!("{work} {newer}"));
+    assert_eq!(publishing.publish().unwrap(), opened());
+    assert_eq!(publishing.at_the_remote(), Some(publishing.head()));
+
+    let conflicting = Publishing::going_on();
+    let work = conflicting.head();
+    conflicting.base_moves("refund.rs", "fn refund() { charge_twice() }\n");
+    let refused = conflicting.publish().unwrap_err();
+    assert!(
+        matches!(&refused, PublishError::Tree(TreeError::Conflict(files)) if files == &["refund.rs"]),
+        "{refused:?}"
+    );
+    let place = &conflicting.place;
+    assert!(conflicting.bench.trees.is_at(&place.tree, &work).unwrap());
+}
+
+#[test]
+fn a_run_answers_for_its_own_commits_and_not_for_those_it_began_from_or_got_with_the_base() {
+    let mut publishing = Publishing::going_on();
+    let copied = paths(&["bobs.toml", "shared.toml"]);
+    let trees = publishing.bench.trees.clone().with_copied(copied);
+    publishing.bench.trees = trees;
+    let remote = &publishing.bench.remote;
+    fs::write(remote.join("shared.toml"), "theirs\n").unwrap();
+    git(remote, &["add", "."]);
+    let message = "Share\n\nCloses: acme/widgets#72";
+    git(remote, &["commit", "-q", "-m", message]);
+
+    assert!(publishing.prepare().unwrap().is_some(), "the base came in");
+    assert_eq!(publishing.prepare().unwrap(), None);
+    assert_eq!(publishing.publish().unwrap(), opened());
+
+    let tree = &publishing.place.tree;
+    let own = |file: &str, message: &str| {
+        fs::write(tree.join(file), "fn own() {}\n").unwrap();
+        git(tree, &["add", "--force", file]);
+        let commit = ["commit", "-q", "-m", message];
+        git(
+            tree,
+            &[&["-c", "core.hooksPath=/dev/null"], &commit[..]].concat(),
+        );
+    };
+    own("bobs.toml", "Change it");
+    let refused = publishing.prepare().unwrap_err();
+    assert!(
+        matches!(&refused, PublishError::Tree(TreeError::Committed { file, .. }) if file == "bobs.toml"),
+        "{refused:?}"
+    );
+    own("own.rs", message);
+    let refused = publishing.prepare().unwrap_err();
+    assert!(
+        matches!(refused, PublishError::Tree(TreeError::WorkChanged(_))),
+        "{refused:?}"
+    );
+}
+
+/// The branch is one that others may have, whoever wrote it anew.
+#[test]
+fn nothing_is_pushed_that_leaves_out_what_the_run_began_from_or_what_the_remote_has() {
+    let no_hooks = ["-c", "core.hooksPath=/dev/null"];
+    for forgets_the_start in [true, false] {
+        let publishing = Publishing::beside();
+        let tree = &publishing.place.tree;
+        let lost = if forgets_the_start {
+            let base = publishing.place.base.as_str();
+            git(tree, &["reset", "-q", "--soft", base]);
+            publishing.place.from.clone().unwrap()
+        } else {
+            assert_eq!(publishing.publish().unwrap(), opened());
+            publishing.head()
+        };
+        let there = publishing.at_the_remote();
+        let commit = ["commit", "-q", "-m", "Anew"];
+        let amends: &[&str] = if forgets_the_start { &[] } else { &["--amend"] };
+        git(tree, &[&no_hooks[..], &commit, amends].concat());
+
+        let refused = publishing.publish().unwrap_err();
+        assert!(
+            matches!(&refused, PublishError::Tree(TreeError::WouldRewrite(commit)) if *commit == lost),
+            "{refused:?}"
+        );
+        assert_eq!(publishing.at_the_remote(), there);
+    }
 }

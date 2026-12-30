@@ -1,13 +1,14 @@
 //! The remotes of a checkout, by which the name of a base says where the work against it goes.
 
 use std::collections::BTreeSet;
+use std::fmt;
 
 use thiserror::Error;
 
-use yw_domain::commit::CommitSha;
-use yw_domain::radar::BranchName;
+use yw_domain::radar::{BranchName, is_no_branch};
 use yw_domain::run::setup::BranchPrefix;
 
+use super::names::as_compared;
 use super::{TreeError, Trees, git, run};
 
 /// The remotes of a checkout, by their names.
@@ -36,11 +37,52 @@ pub enum NotBeside {
     NoBranch(BranchName),
 }
 
-/// Whether Git takes this `name` for something else than a branch, on a remote too. The whole name of a
-/// commit is always that commit; what can be the short one of a commit can name a branch as well.
-pub(crate) fn is_no_branch(name: &str) -> bool {
-    let is_commit = matches!(name.len(), 40 | 64) && CommitSha::parse(name).is_ok();
-    is_commit || name == "HEAD" || name.starts_with("refs/")
+/// Where a branch is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BranchPlace {
+    /// In the checkout.
+    Here,
+    /// At the remote of this name.
+    Remote(String),
+}
+
+impl fmt::Display for BranchPlace {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Here => f.write_str("on this machine"),
+            Self::Remote(remote) => write!(f, "at the remote {remote}"),
+        }
+    }
+}
+
+/// A name that branches are to be made by.
+#[derive(Clone, Copy)]
+pub(super) enum Wanted<'a> {
+    /// One branch has it.
+    Itself(&'a str),
+    /// All that are made lie beneath it.
+    AllBeneath(&'a str),
+}
+
+impl Wanted<'_> {
+    /// Whether nothing can be made by the name while there is `branch`: Git keeps no branch beneath
+    /// another one, and some disks take the same letters in another case for the same name.
+    pub(super) fn is_kept_from_by(self, branch: &str) -> bool {
+        let branch = as_compared(branch);
+        match self {
+            Self::Itself(name) => {
+                let name = as_compared(name);
+                leads_to(&branch, &name) || leads_to(&name, &branch)
+            }
+            Self::AllBeneath(name) => leads_to(&branch, &as_compared(name)),
+        }
+    }
+}
+
+/// Whether `name` is `on_the_way` or lies beneath it.
+fn leads_to(on_the_way: &str, name: &str) -> bool {
+    name.strip_prefix(on_the_way)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
 /// The remote that work against a base is pushed to: the one the base is a branch of, else `origin`.
@@ -87,6 +129,22 @@ impl Remotes {
             goes_to,
         })
     }
+}
+
+/// The names among `refs` that lie under `folder`, without it.
+pub(super) fn names_under<'r>(folder: &str, refs: impl Iterator<Item = &'r str>) -> Vec<String> {
+    refs.filter_map(|name| name.strip_prefix(folder))
+        .map(str::to_owned)
+        .collect()
+}
+
+fn first_in_the_way(
+    wanted: Wanted<'_>,
+    branches: &[String],
+) -> Result<Option<BranchName>, TreeError> {
+    let mut branches = branches.iter();
+    let by = branches.find(|branch| wanted.is_kept_from_by(branch));
+    Ok(by.map(|branch| BranchName::parse(branch)).transpose()?)
 }
 
 impl Trees {
@@ -157,23 +215,41 @@ impl Trees {
         prefix: &BranchPrefix,
         base: &str,
     ) -> Result<Option<BranchName>, TreeError> {
-        let kept = [
-            "refs/heads/".to_owned(),
-            format!("refs/remotes/{}/", self.remote_of(base)?),
-        ];
-        let stems = || {
-            kept.iter()
-                .flat_map(|kept| prefix.stems().map(move |stem| (kept, stem)))
-        };
-        let list = ["for-each-ref".to_owned(), "--format=%(refname)".to_owned()];
-        let list = list
-            .into_iter()
-            .chain(stems().map(|(kept, stem)| format!("{kept}{stem}")));
-        // Git lists what lies under each name as well, and that is in nobody's way.
-        let listed = git(&self.checkout, list)?;
-        let listed: Vec<&str> = listed.lines().collect();
-        let taken = stems().find(|(kept, stem)| listed.contains(&format!("{kept}{stem}").as_str()));
-        Ok(taken.map(|(_, stem)| BranchName::parse(stem)).transpose()?)
+        let mut kept = self.kept_under("refs/heads/")?;
+        kept.extend(self.kept_under(&format!("refs/remotes/{}/", self.remote_of(base)?))?);
+        first_in_the_way(Wanted::AllBeneath(prefix.as_str()), &kept)
+    }
+
+    /// Proves that a branch of just the name `wanted` can be made, in the checkout and at the remote that
+    /// work against `base` goes to, as that is now.
+    pub(super) fn require_free(&self, wanted: &BranchName, base: &str) -> Result<(), TreeError> {
+        let here = self.kept_under("refs/heads/")?;
+        Self::require_unhindered(wanted, &here, BranchPlace::Here)?;
+        let there = self.remote_branches(&self.push_destination(base)?)?;
+        let remote = BranchPlace::Remote(self.remote_of(base)?);
+        Self::require_unhindered(wanted, &there, remote)
+    }
+
+    /// Proves that none of `branches`, which are `at` one place, keeps `wanted` from being made there.
+    pub(super) fn require_unhindered(
+        wanted: &BranchName,
+        branches: &[String],
+        at: BranchPlace,
+    ) -> Result<(), TreeError> {
+        match first_in_the_way(Wanted::Itself(wanted.as_str()), branches)? {
+            None => Ok(()),
+            Some(by) => Err(TreeError::NameTaken {
+                wanted: wanted.clone(),
+                by,
+                at,
+            }),
+        }
+    }
+
+    /// The names that the checkout keeps under `folder`, without it.
+    pub(super) fn kept_under(&self, folder: &str) -> Result<Vec<String>, TreeError> {
+        let list = ["for-each-ref", "--format=%(refname)", folder];
+        Ok(names_under(folder, git(&self.checkout, list)?.lines()))
     }
 
     /// The name of the branch `base` is on the forge.

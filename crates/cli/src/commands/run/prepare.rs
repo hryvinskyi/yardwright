@@ -1,8 +1,9 @@
 //! What a run needs before its first agent: a tree, a branch it may push, and its claim.
 
 use yw_client::api::ClaimOutcome;
+use yw_domain::radar::BranchName;
 use yw_run::{Failure as RunFailure, Step};
-use yw_run_local::{RunSettings, TreeError, Trees, branch_for};
+use yw_run_local::{RunSettings, StartBranch, TreeError, TreeStart, Trees, branch_for};
 
 use super::super::journal::Journal;
 use super::super::journal::record::Record;
@@ -47,9 +48,12 @@ pub(super) async fn prepare(
             "work",
         )
         .map_err(TreeError::from)
-        .and_then(|branch| match &record.lease {
-            Some(lease) => trees.use_prepared(&lease.path, &branch, &settings.base),
-            None => trees.reserve(run.key(), &branch, &settings.base),
+        .and_then(|branch| {
+            let start = from_the_base(settings, &branch);
+            match &record.lease {
+                Some(lease) => trees.use_prepared(&lease.path, &start),
+                None => trees.reserve(run.key(), &start),
+            }
         });
         let place = match made {
             Ok(place) => place,
@@ -64,7 +68,7 @@ pub(super) async fn prepare(
     };
     if record.lease.is_none() {
         standalone_tree(record, &place.tree)?;
-        if let Err(error) = trees.materialize(&place) {
+        if let Err(error) = trees.materialize(&place, &from_the_base(settings, &place.branch)) {
             tracing::debug!(%error, "the planned worktree could not be verified");
             return Ok(Step::Failed(RunFailure::WorkChanged(
                 "the reserved tree could not be created or verified".to_owned(),
@@ -129,4 +133,12 @@ pub(super) async fn prepare(
         }
     };
     Ok(step)
+}
+
+/// The start of a run on a new branch `name`, from the base of its settings.
+fn from_the_base<'a>(settings: &'a RunSettings, name: &'a BranchName) -> TreeStart<'a> {
+    TreeStart {
+        base: &settings.base,
+        branch: StartBranch::Free { name, from: None },
+    }
 }

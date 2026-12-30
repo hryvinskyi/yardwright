@@ -178,7 +178,7 @@ impl Looking<'_> {
 
 /// The text in one case, with each letter composed: a disk may keep a letter as two characters where a
 /// person types one.
-fn as_compared(text: &str) -> String {
+pub(super) fn as_compared(text: &str) -> String {
     text.to_lowercase().nfc().collect()
 }
 

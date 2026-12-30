@@ -10,12 +10,16 @@ use std::thread;
 use std::time::Duration;
 
 use yw_domain::commit::CommitSha;
+use yw_domain::radar::BranchName;
 use yw_run::Workplace;
-use yw_run_local::{CopyError, PublishError, Publisher, TreeError, Trees, Unfit};
+use yw_run_local::{
+    CopyError, PublishError, Publisher, StartBranch, TreeError, TreeStart, Trees, Unfit,
+};
 
 use crate::copied_files::{copy, paths};
 use crate::opened_trees::SUBMODULE;
 use crate::publish::fixture_forge;
+use crate::started_trees::{bob_pushes, bring};
 use crate::trees::{Bench, branch, git, key};
 
 /// The tree of a run that `rows` are copied into, and what works with it.
@@ -191,6 +195,30 @@ fn work_is_not_pushed_while_a_commit_holds_what_a_copied_file_holds_under_anothe
         };
         assert_eq!((named.as_str(), commit.as_str()), (file, at.as_str()));
     }
+}
+
+#[test]
+fn what_the_commit_a_run_began_from_holds_is_no_copy_under_another_name_either() {
+    let bench = Bench::new();
+    let (name, bobs) = (branch(), BranchName::parse("bob/7-zero").unwrap());
+    let shown = bob_pushes(&bench, bobs.as_str(), "zero.toml", "Zero");
+    bring(&bench, &bobs, &shown);
+    let start = TreeStart {
+        base: "origin/main",
+        branch: StartBranch::Free {
+            name: &name,
+            from: Some(&shown),
+        },
+    };
+    let place = bench.trees.reserve(&key("r-1"), &start).unwrap();
+    bench.trees.materialize(&place, &start).unwrap();
+    let trees = bench.trees.clone();
+    let trees = trees.with_copied(paths(&["config/local.toml"]));
+    let bobs = fs::read_to_string(place.tree.join("zero.toml")).unwrap();
+    copied(&bench, &place.tree, &bobs);
+    does(&place.tree, "git mv zero.toml none.toml");
+    commit_past_yw(&place.tree);
+    prepared(&bench, &trees, &place).unwrap();
 }
 
 /// The last row is where the rule ends: a copy that was changed is known no more.

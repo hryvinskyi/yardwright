@@ -341,6 +341,7 @@ fn answering_after_a_change_to_an_unverified_host_keeps_the_hold_and_answer_out_
                 branch: BranchName::parse("alice/refund").unwrap(),
                 tree: sandbox.checkout.clone(),
                 base: CommitSha::parse(&sandbox.git(&["rev-parse", "HEAD"])).unwrap(),
+                from: None,
             }),
             Spent::default(),
         )

@@ -1,10 +1,20 @@
 use std::fs;
 
+use yw_run_local::{StartBranch, TreeStart};
+
 use crate::trees::{Bench, branch, git};
 
 #[test]
 fn a_managed_worktree_branches_from_the_refreshed_base_and_keeps_local_work_safe() {
     let bench = Bench::new();
+    let name = branch();
+    let start = TreeStart {
+        base: "origin/main",
+        branch: StartBranch::Free {
+            name: &name,
+            from: None,
+        },
+    };
     let prepared = bench.dir.path().join("prepared");
     git(
         &bench.checkout,
@@ -19,12 +29,7 @@ fn a_managed_worktree_branches_from_the_refreshed_base_and_keeps_local_work_safe
     );
     let initial = git(&prepared, &["rev-parse", "HEAD"]);
     fs::write(prepared.join("scratch.txt"), "local work").unwrap();
-    assert!(
-        bench
-            .trees
-            .use_prepared(&prepared, &branch(), "origin/main")
-            .is_err()
-    );
+    assert!(bench.trees.use_prepared(&prepared, &start).is_err());
     assert_eq!(
         fs::read_to_string(prepared.join("scratch.txt")).unwrap(),
         "local work"
@@ -39,10 +44,7 @@ fn a_managed_worktree_branches_from_the_refreshed_base_and_keeps_local_work_safe
     .unwrap();
     git(&bench.remote, &["commit", "-qam", "Second"]);
     let newest = git(&bench.remote, &["rev-parse", "HEAD"]);
-    let place = bench
-        .trees
-        .use_prepared(&prepared, &branch(), "origin/main")
-        .unwrap();
+    let place = bench.trees.use_prepared(&prepared, &start).unwrap();
     assert_eq!(place.tree, prepared);
     assert_eq!(git(&prepared, &["rev-parse", "HEAD"]), newest);
     assert_eq!(place.base.as_str(), newest);
@@ -50,11 +52,6 @@ fn a_managed_worktree_branches_from_the_refreshed_base_and_keeps_local_work_safe
         git(&prepared, &["branch", "--show-current"]),
         branch().as_str()
     );
-    assert!(
-        bench
-            .trees
-            .use_prepared(&bench.checkout, &branch(), "origin/main")
-            .is_err()
-    );
+    assert!(bench.trees.use_prepared(&bench.checkout, &start).is_err());
     assert_eq!(git(&bench.checkout, &["branch", "--show-current"]), "main");
 }

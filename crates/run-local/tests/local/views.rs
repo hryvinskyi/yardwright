@@ -2,14 +2,16 @@
 
 use std::time::Instant;
 
+use yw_domain::radar::BranchName;
 use yw_domain::run::view::{After, ViewName};
 use yw_run::output::{OutputEnd, OutputStage};
 use yw_run::{Does, FilesAtHand};
-use yw_run_local::{Outputs, Side, ViewCommand, ViewFiles};
+use yw_run_local::{Outputs, Side, StartBranch, TreeStart, ViewCommand, ViewFiles};
 
 use super::round_merges::{asked_for, base_gets};
 use super::round_steps::{pipeline, required, work};
 use super::*;
+use crate::started_trees::{bob_pushes, bring};
 
 const PICTURE: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x02\0\0\0\x01";
 
@@ -64,6 +66,26 @@ fn begun(factory: &Factory, pipeline: &Pipeline) -> Progress {
     let run = Run::new(key("r-1"), ItemId(42), factory.settings.limits)
         .following(pipeline.clone())
         .after(Step::Assigned(place.unwrap()), Spent::default())
+        .unwrap();
+    Progress::of(run)
+}
+
+/// A run that begins from a commit of Bob's, and whose tree is yet to be made ready.
+fn begun_from(factory: &Factory, bobs: &BranchName, shown: &CommitSha) -> Progress {
+    let trees = &factory.bench.trees;
+    bring(&factory.bench, bobs, shown);
+    let name = branch();
+    let start = TreeStart {
+        base: &factory.settings.base,
+        branch: StartBranch::Free {
+            name: &name,
+            from: Some(shown),
+        },
+    };
+    let place = trees.reserve(&key("r-1"), &start).unwrap();
+    trees.materialize(&place, &start).unwrap();
+    let run = Run::new(key("r-1"), ItemId(42), factory.settings.limits)
+        .after(Step::Assigned(place), Spent::default())
         .unwrap();
     Progress::of(run)
 }
@@ -145,6 +167,17 @@ fn a_view_is_pictured_on_the_base_before_the_first_agent_and_on_the_checked_comm
             ("view cart, after", OutputStage::Checking, passed),
         ]
     );
+}
+
+#[test]
+fn a_run_that_begins_from_a_commit_of_others_is_made_ready_and_pictured_there() {
+    let mut factory = Factory::new(RIGHT, APPROVE, 0);
+    view(&mut factory, "cart", true, TAKEN);
+    let bobs = BranchName::parse("bob/7-zero").unwrap();
+    let shown = bob_pushes(&factory.bench, bobs.as_str(), "zero.rs", "Zero");
+    let progress = go_on(&factory, begun_from(&factory, &bobs, &shown), |_| {});
+    assert_eq!(*progress.run.state(), published());
+    assert_eq!(looks(&factory)[0], format!("cart before {shown}"));
 }
 
 #[test]

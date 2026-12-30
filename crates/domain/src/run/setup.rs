@@ -87,14 +87,6 @@ impl BranchPrefix {
             .then(|| Self(text.to_owned()))
             .ok_or(BranchPrefixError)
     }
-
-    /// The prefix, and each shorter one that ends before a `/`. Git keeps no branch of these names
-    /// beside one that begins with the prefix.
-    pub fn stems(&self) -> impl Iterator<Item = &str> {
-        let ends = self.0.match_indices('/').map(|(at, _)| at);
-        ends.chain([self.0.len()])
-            .filter_map(|end| self.0.get(..end))
-    }
 }
 
 string_value!(BranchPrefix, BranchPrefixError);

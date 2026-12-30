@@ -329,6 +329,7 @@ pub(super) mod tests {
                 tree: dir.path().join("tree"),
                 branch: "alice/1-work".parse().unwrap(),
                 base: CommitSha::parse("aaaaaaa").unwrap(),
+                from: None,
             };
             let mut new = Self { dir, place };
             new.git(&["init", "-q"]);

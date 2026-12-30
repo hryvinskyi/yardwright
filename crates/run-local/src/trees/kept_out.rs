@@ -4,6 +4,7 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, Write as _};
+use std::iter;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 use std::thread;
@@ -79,7 +80,7 @@ impl Trees {
         })
     }
 
-    /// Proves that none of the commits a push of `head` sends beside the base adds or changes what was
+    /// Proves that none of the run's own commits that a push of `head` sends adds or changes what was
     /// copied into the tree, or puts what a copied file holds into another one. One that another commit
     /// undoes goes to the remote all the same.
     ///
@@ -107,8 +108,11 @@ impl Trees {
         if copies.is_empty() {
             return Ok(());
         }
-        // Whoever has the base has what it holds.
-        let known = held_by(&place.tree, place.base.as_str())?;
+        // Whoever has the base, or what the work began from, has what it holds.
+        let mut known = held_by(&place.tree, place.base.as_str())?;
+        if let Some(from) = &place.from {
+            known.extend(held_by(&place.tree, from.as_str())?);
+        }
         match copies.into_iter().find(|put| !known.contains(&put.id)) {
             Some(copy) => Err(copy.committed()),
             None => Ok(()),
@@ -267,17 +271,29 @@ impl Put {
 
 /// Git in `tree` for what a push sends: the commits themselves, and not what stands in for them on this
 /// machine.
-fn as_sent(tree: &Path) -> Command {
+pub(super) fn as_sent(tree: &Path) -> Command {
     let mut git = git_command(tree);
     git.env("GIT_NO_REPLACE_OBJECTS", "1");
     git
 }
 
-/// The commits that a push of `head` sends beside the base, one in a line.
+/// What has git list the run's own commits among those that `head` holds: neither the base's, nor those
+/// the work began from, which are not the run's to answer for.
+pub(super) fn own_commits<'a>(
+    place: &'a Workplace,
+    head: &'a CommitSha,
+) -> impl Iterator<Item = &'a str> {
+    let others = iter::once(&place.base).chain(&place.from);
+    [head.as_str(), "--not"]
+        .into_iter()
+        .chain(others.map(CommitSha::as_str))
+}
+
+/// The run's own commits that a push of `head` sends, one in a line.
 fn sent(place: &Workplace, head: &CommitSha) -> Result<Vec<u8>, TreeError> {
     let listed = as_sent(&place.tree)
-        .args(["rev-list", "--reverse", head.as_str(), "--not"])
-        .arg(place.base.as_str())
+        .args(["rev-list", "--reverse"])
+        .args(own_commits(place, head))
         .stdin(Stdio::null())
         .output()?;
     answered("rev-list", listed)

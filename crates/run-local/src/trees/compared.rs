@@ -69,7 +69,7 @@ pub(super) fn changes(
 }
 
 impl Trees {
-    /// The paths of all that the work at `place` changed since the commit it goes from: until the commit
+    /// The paths of all that the branch of `place` changes against its base: until the commit
     /// `until`, or until what stands in the tree now. A new file counts there also before a commit holds
     /// it, unless git ignores it. A file that moved has both its paths.
     ///

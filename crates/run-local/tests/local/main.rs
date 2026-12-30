@@ -37,6 +37,9 @@ mod publish;
 mod rounds;
 #[cfg(test)]
 #[cfg(unix)]
+mod started_trees;
+#[cfg(test)]
+#[cfg(unix)]
 mod taken_back_trees;
 #[cfg(test)]
 #[cfg(unix)]

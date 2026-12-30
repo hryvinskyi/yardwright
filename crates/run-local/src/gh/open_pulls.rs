@@ -3,7 +3,7 @@
 use serde::Deserialize;
 
 use yw_domain::member::ExternalLogin;
-use yw_domain::radar::BranchName;
+use yw_domain::radar::{BranchName, is_no_branch};
 use yw_domain::review::PrRef;
 use yw_domain::run::foreign_line::ForeignLine;
 use yw_domain::run::starts::{PullsRest, Starts};
@@ -16,7 +16,6 @@ use yw_run::{
 use super::pulls::{Pull, PullBranch};
 use super::transport::{Budget, Response};
 use super::{GhForge, HOST, MAX_PAGES};
-use crate::trees::is_no_branch;
 
 impl PullRequests for GhForge {
     fn open_pull_requests(&self, sought: &str) -> Result<OpenPullRequests, ForgeError> {

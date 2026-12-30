@@ -147,19 +147,6 @@ fn a_draft_without_one_of_its_fields_is_none() {
 }
 
 #[test]
-fn a_prefix_takes_the_place_of_the_branches_it_goes_through() {
-    let stems = |prefix: &str| {
-        let prefix = BranchPrefix::parse(prefix).unwrap();
-        prefix.stems().map(str::to_owned).collect::<Vec<_>>()
-    };
-    assert_eq!(stems("agents"), ["agents"]);
-    assert_eq!(
-        stems("team/agents/night"),
-        ["team", "team/agents", "team/agents/night"]
-    );
-}
-
-#[test]
 fn a_sealed_text_is_of_its_letters_alone_and_no_longer_than_is_passed_on() {
     let longest = "A".repeat(SealedText::MAX_CHARS);
     for text in ["AZaz09-_", &longest] {

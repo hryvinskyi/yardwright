@@ -65,6 +65,7 @@ fn workplace() -> Workplace {
         tree: "/work/widgets-1".into(),
         branch: BranchName::parse("alice/42-refund").unwrap(),
         base: sha("aaaa1111"),
+        from: None,
     }
 }
 

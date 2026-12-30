@@ -60,6 +60,7 @@ fn asked(settings: &RunSettings, new_session: bool, chosen: Option<ChosenAgents>
         tree: "tree".into(),
         branch: BranchName::parse("alice/1-work").unwrap(),
         base: CommitSha::parse(&"a".repeat(40)).unwrap(),
+        from: None,
     };
     let said = SaidToRun {
         key: SendingKey::parse("w-1").unwrap(),

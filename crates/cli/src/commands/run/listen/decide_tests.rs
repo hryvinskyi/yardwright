@@ -427,6 +427,7 @@ fn how_a_run_stands_follows_from_its_state_and_from_what_holds_it_up() {
         tree: "worktree".into(),
         branch: yw_domain::radar::BranchName::parse("alice/work").unwrap(),
         base: yw_domain::commit::CommitSha::parse(&"0".repeat(40)).unwrap(),
+        from: None,
     };
     let works = next(&new, RunStep::Prepared(place));
     assert_eq!(Standing::of(&new), Standing::Works);

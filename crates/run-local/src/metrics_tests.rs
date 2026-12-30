@@ -82,6 +82,7 @@ fn looked_over_after_a_failure() -> Run {
         tree: "tree".into(),
         branch: BranchName::parse("alice/1-work").unwrap(),
         base: CommitSha::parse(&"a".repeat(40)).unwrap(),
+        from: None,
     };
     let check = Check {
         name: "tests".to_owned(),

@@ -48,12 +48,12 @@ impl Rounds<'_> {
     fn make_ready(&self, place: &Workplace, progress: &Progress) -> (Option<Step>, Spent) {
         let run = &progress.run;
         // Work taken up again starts from what the pull request holds, work that went back from where that
-        // left it, and any other from the base.
+        // left it, and any other from where its tree was made.
         let start = if run.published().is_some() {
             self.trees.clean_head(place)
         } else {
             let landed = progress.landed.as_ref();
-            let start = landed.map_or(&place.base, |landed| &landed.commit);
+            let start = landed.map_or(place.start(), |landed| &landed.commit);
             self.trees.require_at(place, start).map(|()| start.clone())
         };
         let start = match start {

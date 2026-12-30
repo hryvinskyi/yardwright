@@ -14,7 +14,7 @@ use thiserror::Error;
 use yw_domain::commit::{CommitSha, CommitShaError};
 use yw_domain::radar::{BranchName, BranchNameError};
 use yw_domain::run::copied::CopiedPaths;
-use yw_run::{Bringing, PublicationTarget, RunKey, Workplace};
+use yw_run::{Bringing, PublicationTarget, Workplace};
 
 use crate::supervise::{CaptureError, NEVER, capture};
 
@@ -37,6 +37,9 @@ mod placed;
 mod published;
 mod remade_merges;
 mod remotes;
+#[cfg(test)]
+mod remotes_tests;
+mod started;
 mod taken_back;
 
 pub use brought_back::{Standing, branch_at};
@@ -47,12 +50,9 @@ pub use names::named_files;
 pub use obstacles::Obstacle;
 pub use opened::Closed;
 pub use remade_merges::remakes_merges;
-pub(crate) use remotes::is_no_branch;
-pub use remotes::{NotBeside, Remotes};
+pub use remotes::{BranchPlace, NotBeside, Remotes};
+pub use started::{StartBranch, TreeStart};
 pub use taken_back::Saved;
-
-/// How many branches one item may have from attempts before this one.
-const MOST_ATTEMPTS: u32 = 100;
 
 /// Why something could not be done with a tree.
 #[derive(Debug, Error)]
@@ -96,6 +96,52 @@ pub enum TreeError {
     /// Every name for the branch is taken.
     #[error("the branch {0} and every numbered one after it are taken by earlier attempts")]
     NoNameLeft(BranchName),
+    /// A branch cannot have the name a person chose for it: one is there by that name, by the same in
+    /// other letters, or on the way to it or from it.
+    #[error("there can be no branch {wanted} beside the branch {by}, which is there {at}")]
+    NameTaken {
+        /// The name.
+        wanted: BranchName,
+        /// The branch that keeps it from being made.
+        by: BranchName,
+        /// Where that one is.
+        at: BranchPlace,
+    },
+    /// The branch to go on in is checked out in another worktree, and git gives it to one at a time.
+    #[error("the branch {branch} is open in {}", tree.display())]
+    OpenElsewhere {
+        /// The branch.
+        branch: BranchName,
+        /// That worktree.
+        tree: PathBuf,
+    },
+    /// The branch to go on in holds work on this machine that its pull request does not show.
+    #[error(
+        "the branch {branch} has commits on this machine that its pull request does not show: {commits}"
+    )]
+    HasOwnCommits {
+        /// The branch.
+        branch: BranchName,
+        /// How many they are.
+        commits: u64,
+    },
+    /// The remote has another commit than the one that was seen there.
+    #[error(
+        "it was at {seen} when it was looked at, and {}",
+        is.as_ref().map_or_else(|| "is gone now".to_owned(), |is| format!("is at {is} now"))
+    )]
+    Moved {
+        /// The commit that was seen.
+        seen: CommitSha,
+        /// The one that is there now, if any.
+        is: Option<CommitSha>,
+    },
+    /// The branch no longer holds a commit that others may have it with.
+    #[error(
+        "the work does not hold the commit {0} any more, which is not the run's to write anew, so \
+         nothing was pushed"
+    )]
+    WouldRewrite(CommitSha),
     /// The worktree no longer matches the state required for this stage.
     #[error("{0}")]
     WorkChanged(&'static str),
@@ -171,7 +217,11 @@ impl TreeError {
     /// the runs name are none.
     pub fn diagnostic(&self) -> Cow<'static, str> {
         let summary = match self {
-            Self::NotIgnored { .. } | Self::Committed { .. } => return self.to_string().into(),
+            Self::NotIgnored { .. }
+            | Self::Committed { .. }
+            | Self::HasOwnCommits { .. }
+            | Self::Moved { .. }
+            | Self::WouldRewrite(_) => return self.to_string().into(),
             Self::NotRun(_) => "git could not be run",
             Self::NotMoved(_) => "it cannot be moved from its place",
             Self::NotPutBack { .. } => "it cannot be moved back to its place",
@@ -188,6 +238,15 @@ impl TreeError {
             Self::NotUndone { .. } => {
                 "the files came back in part, and those from before could not be put back"
             }
+            Self::NameTaken { at, .. } => match at {
+                BranchPlace::Here => {
+                    "a branch of this machine keeps the chosen name from being made"
+                }
+                BranchPlace::Remote(_) => {
+                    "a branch at the remote keeps the chosen name from being made"
+                }
+            },
+            Self::OpenElsewhere { .. } => "the branch is open in another worktree on this machine",
             Self::NoNameLeft(_) => "the run's branch names are already taken",
             Self::WorkChanged(reason) => reason,
             Self::Unreadable(_) => "git's answer could not be read",
@@ -230,129 +289,9 @@ impl Trees {
         &self.checkout
     }
 
-    /// Makes the tree of `run` on a new branch from `base`, brought up to date first when it is a
-    /// remote's. The branch is `branch`, or that with a number after it when an earlier attempt left
-    /// one. A tree already made for the run is answered as it is.
-    ///
-    /// # Errors
-    /// [`TreeError`] when git cannot make it.
-    pub fn make(
-        &self,
-        run: &RunKey,
-        branch: &BranchName,
-        base: &str,
-    ) -> Result<Workplace, TreeError> {
-        let tree = self.root.join(run.as_str());
-        if tree.exists() {
-            let branch = BranchName::parse(&git(&tree, ["symbolic-ref", "--short", "HEAD"])?)?;
-            let base = CommitSha::parse(&git(&tree, ["merge-base", "HEAD", base])?)?;
-            return Ok(Workplace { tree, branch, base });
-        }
-        let place = self.plan(run, self.free(branch, None)?, base)?;
-        self.materialize(&place)?;
-        Ok(place)
-    }
-
     pub(crate) fn time_left(&self, allowance: Duration) -> Duration {
         self.budget.as_ref().map_or(allowance, |(deadline, _)| {
             allowance.min(deadline.saturating_duration_since(Instant::now()))
-        })
-    }
-
-    /// Plans a new standalone tree, choosing a name free locally and at the destination.
-    /// Save this plan before creating the tree.
-    ///
-    /// # Errors
-    /// The base or destination could not be read, or no branch name was available.
-    pub fn reserve(
-        &self,
-        run: &RunKey,
-        wanted: &BranchName,
-        base: &str,
-    ) -> Result<Workplace, TreeError> {
-        self.plan(run, self.free(wanted, Some(base))?, base)
-    }
-
-    fn plan(&self, run: &RunKey, branch: BranchName, base: &str) -> Result<Workplace, TreeError> {
-        self.refresh(base)?;
-        let from = git(
-            &self.checkout,
-            ["rev-parse", "--verify", &format!("{base}^{{commit}}")],
-        )?;
-        Ok(Workplace {
-            tree: self.root.join(run.as_str()),
-            branch,
-            base: CommitSha::parse(&from)?,
-        })
-    }
-
-    /// Creates a planned standalone tree, or verifies a prior creation after interruption.
-    ///
-    /// # Errors
-    /// Git refused creation or the registered branch, worktree or commit differs.
-    pub fn materialize(&self, place: &Workplace) -> Result<(), TreeError> {
-        if place.tree.parent() != Some(self.root.as_path()) {
-            return Err(TreeError::WorkChanged(
-                "the planned tree is outside the run directory",
-            ));
-        }
-        if !place.tree.try_exists()? {
-            git(
-                &self.checkout,
-                [
-                    OsStr::new("worktree"),
-                    OsStr::new("add"),
-                    OsStr::new("--quiet"),
-                    OsStr::new("--no-track"),
-                    OsStr::new("-b"),
-                    OsStr::new(place.branch.as_str()),
-                    place.tree.as_os_str(),
-                    OsStr::new(place.base.as_str()),
-                ],
-            )?;
-        }
-        self.registered(&place.tree)?;
-        self.require_at(place, &place.base)
-    }
-
-    /// Starts a branch from the refreshed base in a prepared linked worktree of this checkout.
-    /// The caller confirms the pool lease before calling this method.
-    ///
-    /// # Errors
-    /// The worktree does not belong to this checkout, has changes, or git refuses the new branch.
-    pub fn use_prepared(
-        &self,
-        tree: &Path,
-        branch: &BranchName,
-        base: &str,
-    ) -> Result<Workplace, TreeError> {
-        self.registered(tree)?;
-        self.refresh(base)?;
-        if !self.clean(tree)? {
-            return Err(TreeError::WorkChanged(
-                "the prepared pool tree has uncommitted changes",
-            ));
-        }
-        let branch = self.free(branch, Some(base))?;
-        let base = CommitSha::parse(&git(
-            tree,
-            ["rev-parse", "--verify", &format!("{base}^{{commit}}")],
-        )?)?;
-        git(
-            tree,
-            [
-                "switch",
-                "--quiet",
-                "--no-track",
-                "--create",
-                branch.as_str(),
-                base.as_str(),
-            ],
-        )?;
-        Ok(Workplace {
-            tree: tree.to_path_buf(),
-            branch,
-            base,
         })
     }
 
@@ -454,9 +393,9 @@ impl Trees {
         })
     }
 
-    /// Puts the work of `tree` on top of `base` as it is now. Answers the commit it went onto when
-    /// that moved the work, and none when the work was on top of it already. On a conflict the tree
-    /// is left as it was before.
+    /// Puts the work of `tree` on top of `base` as it is now, or brings that into work which holds a
+    /// merge or began from commits of others. Answers the commit it went onto when that moved the work,
+    /// and none when the work was on top of it already. On a conflict the tree is left as it was before.
     ///
     /// # Errors
     /// [`TreeError::Conflict`] naming the files, or [`TreeError`] when git cannot do it.
@@ -474,7 +413,7 @@ impl Trees {
         self.rebase_onto(place, head, onto, &[])
     }
 
-    /// Puts the work on top of `base` as the remote has it now, for a push to the `target`. A commit
+    /// Does the same with `base` as the remote has it now, for a push to the `target`. A commit
     /// made for that refers to `issues`.
     ///
     /// # Errors
@@ -497,14 +436,7 @@ impl Trees {
             .ok_or(TreeError::WorkChanged(
                 "the remote base branch is unavailable",
             ))?;
-        if onto != place.base
-            && !run(
-                &place.tree,
-                ["cat-file", "-e", &format!("{onto}^{{commit}}")],
-            )?
-            .status
-            .success()
-        {
+        if onto != place.base && !has_commit(&place.tree, &onto)? {
             if let Some(target) = target {
                 Self::require_read_destination(&place.tree, &destination, target)?;
             }
@@ -533,18 +465,11 @@ impl Trees {
         if git(tree, ["merge-base", head.as_str(), onto.as_str()])? == onto.as_str() {
             return Ok(Some(onto));
         }
-        // A rebase leaves a merge out, and what was settled in it with it.
-        if !git(
-            tree,
-            [
-                "rev-list",
-                "--merges",
-                "--max-count=1",
-                &format!("{onto}..{head}"),
-            ],
-        )?
-        .is_empty()
-        {
+        // A rebase writes the commits of others anew with those of the run, and leaves a merge out, and
+        // what was settled in it with it.
+        let its_own = format!("{onto}..{head}");
+        let merges = ["rev-list", "--merges", "--max-count=1", &its_own];
+        if place.from.is_some() || !git(tree, merges)?.is_empty() {
             let conflicts = self.bring_in(place, &Bringing::of_base(onto.clone()), issues)?;
             if conflicts.is_empty() {
                 return Ok(Some(onto));
@@ -562,38 +487,6 @@ impl Trees {
             ));
         }
         Ok(Some(onto))
-    }
-
-    /// `wanted`, or the first of `wanted-2`, `wanted-3`, … that no branch has.
-    fn free(
-        &self,
-        wanted: &BranchName,
-        destination: Option<&str>,
-    ) -> Result<BranchName, TreeError> {
-        for attempt in 1..=MOST_ATTEMPTS {
-            let name = match attempt {
-                1 => wanted.clone(),
-                _ => BranchName::parse(&format!("{wanted}-{attempt}"))?,
-            };
-            let taken = run(
-                &self.checkout,
-                [
-                    "show-ref",
-                    "--verify",
-                    "--quiet",
-                    &format!("refs/heads/{name}"),
-                ],
-            )?;
-            if taken.status.code() == Some(1) {
-                if let Some(base) = destination
-                    && self.remote_head(base, &name)?.is_some()
-                {
-                    continue;
-                }
-                return Ok(name);
-            }
-        }
-        Err(TreeError::NoNameLeft(wanted.clone()))
     }
 
     /// Commits everything in `tree` that is not committed yet, but for what was copied there and the new
@@ -667,8 +560,7 @@ impl Trees {
 
     /// Whether the repository of the tree at `place` still has `commit`.
     pub(crate) fn has(&self, place: &Workplace, commit: &CommitSha) -> Result<bool, TreeError> {
-        let look = ["cat-file", "-e", &format!("{commit}^{{commit}}")];
-        Ok(run(&place.tree, look)?.status.success())
+        Ok(has_commit(&place.tree, commit)?)
     }
 
     pub(crate) fn clean_head(&self, place: &Workplace) -> Result<CommitSha, TreeError> {
@@ -803,6 +695,24 @@ fn run<A: AsRef<OsStr>>(dir: &Path, arguments: impl IntoIterator<Item = A>) -> i
         .args(arguments)
         .stdin(Stdio::null())
         .output()
+}
+
+/// Whether the repository of `dir` has `commit`.
+fn has_commit(dir: &Path, commit: &CommitSha) -> io::Result<bool> {
+    let look = ["cat-file", "-e", &format!("{commit}^{{commit}}")];
+    Ok(run(dir, look)?.status.success())
+}
+
+/// Whether `commit` is `head` or one of those before it. One that the repository of `dir` does not have
+/// is neither.
+fn is_within(dir: &Path, commit: &CommitSha, head: &CommitSha) -> io::Result<bool> {
+    let look = [
+        "merge-base",
+        "--is-ancestor",
+        commit.as_str(),
+        head.as_str(),
+    ];
+    Ok(run(dir, look)?.status.success())
 }
 
 /// Whether the repository of `dir` has the `setting` on.
