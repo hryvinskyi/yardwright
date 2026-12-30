@@ -12,7 +12,7 @@ import { standing } from './kanban-sample.js';
 /** @typedef {import('../src/kanban-sending.js').Sent} Sent */
 
 /** @param {string} text @param {number} [line] @returns {Remark} */
-const remark = (text, line = 3) => ({ path: 'src/fees.rs', side: 'now', line, quote: 'total', text, commit: '4ead' });
+const remark = (text, line = 3) => ({ kind: 'line', path: 'src/fees.rs', side: 'now', line, quote: 'total', text, commit: '4ead' });
 
 /** @param {Partial<Parameters<typeof outlookOf>[0]>} [over] */
 const outlook = (over = {}) => outlookOf({

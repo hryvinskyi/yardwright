@@ -14,6 +14,8 @@ import { createRunReads } from './kanban-run-reads.js';
  * @property {import('./coalesce.js').Timer<H>} timer
  * @property {() => boolean} hidden whether nobody can see the page
  * @property {() => boolean} opensFiles whether the person opens files in an editor from here
+ * @property {() => string | null} remarkedOn the run whose story the person remarks on in the window
+ * @property {(run: string, commit: string) => void} onCommit told the last commit that a run told of
  * @property {() => Pick<Shown, 'board' | 'opened'>} state
  * @property {(change: Partial<Shown>) => void} set
  * @property {(isRead: boolean) => void} onRead told whether the board shown could be read
@@ -24,7 +26,7 @@ import { createRunReads } from './kanban-run-reads.js';
  * @template H
  * @param {ReadsDeps<H>} deps
  */
-export function createReads({ read, timer, hidden, opensFiles, state, set, onRead, onSignedOut }) {
+export function createReads({ read, timer, hidden, opensFiles, remarkedOn, onCommit, state, set, onRead, onSignedOut }) {
   const stopped = new AbortController();
   const order = inOrder();
   const board = openBoardRead({
@@ -41,7 +43,7 @@ export function createReads({ read, timer, hidden, opensFiles, state, set, onRea
     },
     onSignedOut,
   });
-  const run = createRunReads({ read, timer, hidden, opensFiles, opened: () => state().opened, set, onSignedOut });
+  const run = createRunReads({ read, timer, hidden, opensFiles, remarkedOn, onCommit, opened: () => state().opened, set, onSignedOut });
 
   /** @param {number} id */
   const readItem = async (id) => {

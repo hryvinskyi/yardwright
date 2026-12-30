@@ -1,12 +1,12 @@
 // @ts-check
 /**
- * The remarks a person wrote on the lines of a run and did not send yet, and the one they write now.
+ * The remarks a person wrote on the work of a run and did not send yet, and the one they write now.
  * The remarks are kept in the tab, so that they outlive a reload, and each goes only when its person
- * takes it away or signs out in the tab, or the server has it. With them is kept the message that said them last, for as long as
- * they are the same and nobody knows whether it was heard.
+ * takes it away or signs out in the tab, or the server has it. With them is kept the message that said them
+ * last, for as long as they are the same and nobody knows whether it was heard.
  */
 
-import { isSameLine, keptIn } from './kanban-remarks.js';
+import { dated, isOnStory, isSamePlace, keptIn } from './kanban-remarks.js';
 import { tabKeep } from './tab-keep.js';
 
 /** @typedef {import('./kanban-remarks.js').Remark} Remark */
@@ -17,7 +17,7 @@ import { tabKeep } from './tab-keep.js';
 /** Where the remarks of a run are kept. @param {string} run */
 const placeOf = (run) => `yw.remarks.${run}`;
 
-/** What is said on one line, after what was said on it already. @param {readonly string[]} texts */
+/** What is said on one place, after what was said on it already. @param {readonly string[]} texts */
 const together = (texts) => texts.filter((text) => text.trim() !== '').join('\n\n');
 
 /** The end of a text. @param {string} text @returns {Caret} */
@@ -35,8 +35,8 @@ export function createRemarkBox({ storage, redraw }) {
   const box = new Map();
   /**
    * The remark that is being written on each run, what is typed of it, and where; nowhere while its
-   * person is at something else.
-   * @type {Map<string, { remark: Remark, typed: string, caret: Caret | null }>}
+   * person is at something else. `commit` is what it is about, where the remark itself does not say.
+   * @type {Map<string, { remark: Remark, typed: string, caret: Caret | null, commit: string | null }>}
    */
   const forms = new Map();
 
@@ -62,14 +62,14 @@ export function createRemarkBox({ storage, redraw }) {
     forms.delete(run);
     const text = form?.typed.trim() ?? '';
     if (form !== undefined && text !== '') {
-      const written = { ...form.remark, text };
-      set(run, [...of(run).filter((one) => !isSameLine(one, written)), written]);
+      const written = dated({ ...form.remark, text }, form.commit);
+      set(run, [...of(run).filter((one) => !isSamePlace(one, written)), written]);
     }
   };
 
   /** @param {string} run @param {Remark} remark @param {string} typed */
   const begin = (run, remark, typed) => {
-    forms.set(run, { remark, typed, caret: endOf(typed) });
+    forms.set(run, { remark, typed, caret: endOf(typed), commit: remark.commit });
     redraw();
   };
 
@@ -82,6 +82,30 @@ export function createRemarkBox({ storage, redraw }) {
     /** Notes the message the remarks are said with, or that it was not taken. @param {string} run @param {import('./kanban-remarks.js').Going | null} going */
     setGoing(run, going) {
       set(run, of(run), going);
+    },
+
+    /** Whether anything is remarked on the story of a run, or is being written. @param {string} run */
+    isOnStory(run) {
+      const form = forms.get(run);
+      return [...of(run), ...(form === undefined ? [] : [form.remark])].some(isOnStory);
+    },
+
+    /**
+     * Notes the commit that the remarks without one are about. It is the first one told: the run may commit
+     * again before they are sent. A message on its way holds them as they were.
+     * @param {string} run
+     * @param {string} commit
+     */
+    date(run, commit) {
+      const form = forms.get(run);
+      if (form !== undefined && form.commit === null) {
+        forms.set(run, { ...form, commit });
+      }
+      const { remarks, going } = keptOf(run);
+      if (going === null && remarks.some((remark) => remark.commit === null)) {
+        set(run, remarks.map((remark) => dated(remark, commit)));
+        redraw();
+      }
     },
 
     /** The remark whose form is open; it stays the same while its person types. @param {string} run @returns {Remark | null} */
@@ -108,13 +132,13 @@ export function createRemarkBox({ storage, redraw }) {
 
     /**
      * Opens the form of a remark. What was typed into another one is kept; the form that is open on the
-     * same line stays as it is.
+     * same place stays as it is.
      * @param {string} run
      * @param {Remark} remark
      */
     write(run, remark) {
       const form = forms.get(run);
-      if (form !== undefined && isSameLine(form.remark, remark)) {
+      if (form !== undefined && isSamePlace(form.remark, remark)) {
         return;
       }
       settle(run);
@@ -125,19 +149,19 @@ export function createRemarkBox({ storage, redraw }) {
      * Adds what somebody else said on a line to the person's own remark on it, in a form they can change
      * it in: after what they are typing there, or what they kept.
      * @param {string} run
-     * @param {Omit<Remark, 'text'>} at
+     * @param {import('./kanban-remarks.js').OnLine} at
      * @param {string} said
      */
     add(run, at, said) {
       const line = { ...at, text: '' };
       const form = forms.get(run);
-      if (form !== undefined && isSameLine(form.remark, line)) {
+      if (form !== undefined && isSamePlace(form.remark, line)) {
         // Another remark to whoever draws it: its form has a new text to show.
         begin(run, { ...form.remark }, together([form.typed, said]));
         return;
       }
       settle(run);
-      const kept = of(run).find((one) => isSameLine(one, line));
+      const kept = of(run).find((one) => isSamePlace(one, line));
       const remark = { ...line, text: together([kept?.text ?? '', said]) };
       begin(run, remark, remark.text);
     },

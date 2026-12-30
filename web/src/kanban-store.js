@@ -30,6 +30,7 @@ import { createSaid } from './kanban-said.js';
 import { createSending } from './kanban-sending.js';
 import { NOT_ASKED as NO_STARTS } from './kanban-starts.js';
 import { createStartsDesk } from './kanban-starts-desk.js';
+import { newestTold } from './kanban-story.js';
 import { createTogether } from './kanban-together-sending.js';
 import { NOT_ASKED } from './kanban-tree-feed.js';
 import { createUploads } from './kanban-uploads.js';
@@ -198,6 +199,11 @@ export function createKanban({ gateway, address, timer, hidden, opensFiles, hidd
     timer,
     hidden,
     opensFiles,
+    remarkedOn: () => {
+      const run = newestTold(state.opened?.item?.runs ?? []);
+      return run?.mine === true && remarks.isOnStory(run.run) ? run.run : null;
+    },
+    onCommit: (run, commit) => remarks.date(run, commit),
     state: () => state,
     set,
     onRead,
@@ -258,7 +264,13 @@ export function createKanban({ gateway, address, timer, hidden, opensFiles, hidd
     return answer;
   };
 
-  const remarks = createRemarkBox({ storage, redraw: () => set({}) });
+  const remarks = createRemarkBox({
+    storage,
+    redraw: () => {
+      set({});
+      reads.run.watch();
+    },
+  });
 
   const uploads = createUploads({
     upload: gateway.upload,

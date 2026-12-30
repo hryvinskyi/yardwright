@@ -841,6 +841,11 @@ button.react:hover { border-color: var(--text-3); }
 .change__frame img { display: block; width: 100%; height: auto; }
 .change__frame--words { align-content: center; padding: 12px; font-size: 13px; text-align: center; }
 button.change__frame:hover { border-color: var(--accent); }
+.remark-on { display: inline-grid; place-items: center; width: 24px; height: 24px; margin: -5px 0 -5px 4px; border-radius: 6px; color: var(--text-3); vertical-align: middle; }
+.remark-on:hover { background: var(--accent-soft); color: var(--accent); }
+.remark-on .icon { width: 14px; height: 14px; }
+.change .remark { position: static; width: auto; margin: 6px 0 2px; color: var(--text); }
+.change .remark-bar { grid-area: auto; padding: 8px 12px; border: 0; border-radius: 9px; }
 .story { display: grid; gap: 10px; }
 .story li { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 10px; overflow-wrap: anywhere; }
 
@@ -1028,6 +1033,7 @@ button.ln:focus-visible { outline-offset: -2px; }
 .remark p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .remark__where { color: var(--text-2); }
 .remark__where code { font: 400 12px var(--mono); }
+.remark__where q { color: var(--text); }
 .remark .acts { display: flex; flex-wrap: wrap; gap: 8px 10px; }
 .remark .mini { color: var(--accent); }
 .review-talk { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; position: sticky; left: 52px; width: min(620px, 100cqw - 64px); margin: 6px 12px 8px 52px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); font: 400 13px/1.45 var(--sans); }

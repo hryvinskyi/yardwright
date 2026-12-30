@@ -1222,6 +1222,11 @@ start here with the agents of `[run]` or of any profile, and otherwise says why 
   remarks as one message, each with its file, line and words; when something waits for the agent already, they are added
   to it, and the pictures that go with it stay. Remarks you did not send stay in that browser tab until you sign out
   there, through a reload too, and stay with their line when the run commits again.
+- **Remark on the story of the change**, which stands above the runs in the window of the item. Press the button beside
+  *Why*, beside a point of *What changed* or beside a picture; a picture shown large has *Remark…*. These remarks go to
+  the agent in one message with those on lines. Each one names the point with its words, or the picture, and the commit
+  it is about. When the agent tells a point in other words before you send your remark, the remark stays under the story
+  with the words it was written on.
 - **What reviewers say on GitHub** at the lines of the pull request stands at the same lines under *Changes*, for a
   repository the project's `tracker` table names. It is read from GitHub each time you open *Changes*, and when you press
   *Read again*. *Add to the remarks* adds a conversation to your remark on that line, where you can change it. When the

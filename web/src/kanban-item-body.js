@@ -93,7 +93,7 @@ export function ItemBody(props) {
         ? h('div', { class: 'callout' }, h('p', {}, h('b', {}, 'The tracker closed it, and a claim still holds it. '), h('a', { class: 'mini', href: claimPage(card).href }, 'See the claim')))
         : null,
       h(Facts, { kanban, item, card, labels: board?.choices.labels ?? [], writable, now }),
-      h(ItemStory, { item, open: kanban.open }),
+      h(ItemStory, { kanban, state, item, card, writable }),
       h(Runs, { kanban, item, card, control: state.control, writable, now }),
       h(Waits, { kanban, item, card, writable, now }),
       editing && board !== null

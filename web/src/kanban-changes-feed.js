@@ -25,8 +25,10 @@
 export const NOTHING_READ = Object.freeze({ status: 'reading', value: null, told: null });
 
 /**
+ * @template [T=unknown]
  * @typedef {object} LatestFeed
  * @property {string} run
+ * @property {() => Latest<T>} state
  * @property {(told: number, anew?: boolean) => void} follow reads it as it is once the changes were told that
  *   many times, unless it was asked for; `anew` reads it all the same
  * @property {() => void} again reads it once more
@@ -37,7 +39,7 @@ export const NOTHING_READ = Object.freeze({ status: 'reading', value: null, told
  * @template T
  * @param {LatestDeps<T>} deps
  * @param {string} run
- * @returns {LatestFeed}
+ * @returns {LatestFeed<T>}
  */
 export function openLatest({ read, onChange, onSignedOut }, run) {
   /** @type {Latest<T>} */
@@ -79,6 +81,7 @@ export function openLatest({ read, onChange, onSignedOut }, run) {
 
   return {
     run,
+    state: () => state,
     follow(told, anew = false) {
       if (anew || told !== asked) {
         asked = told;

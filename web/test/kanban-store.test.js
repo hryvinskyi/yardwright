@@ -270,7 +270,7 @@ test('remarks go to the agent as one request, again as it was when no answer cam
       return asked === 1 ? { kind: 'unknown' } : { kind: 'ok', body: {} };
     },
   });
-  kanban.remarks.write('r-1', { path: 'src/fees.rs', side: 'now', line: 3, quote: 'total', text: 'Round it up.', commit: '4ead' });
+  kanban.remarks.write('r-1', { kind: 'line', path: 'src/fees.rs', side: 'now', line: 3, quote: 'total', text: 'Round it up.', commit: '4ead' });
   kanban.remarks.keep('r-1');
   const say = () => kanban.remarkSending.say({ id: 1, label: '#1' }, 'r-1', { text: 'Round it up.', insteadOf: '7' });
   await say();
