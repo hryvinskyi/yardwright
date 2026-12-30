@@ -13,3 +13,40 @@
         clippy::cast_sign_loss
     )
 )]
+
+mod codec;
+mod conditions;
+mod connect;
+mod error;
+mod evidence;
+mod facts;
+mod kept;
+mod key;
+mod layout;
+mod lean;
+mod packed;
+#[cfg(test)]
+mod packed_tests;
+mod positions;
+#[cfg(test)]
+mod positions_tests;
+mod reader;
+mod report;
+mod rows;
+mod source;
+mod store;
+mod synchronise;
+mod touched;
+#[cfg(test)]
+mod touched_tests;
+mod view;
+mod words;
+
+pub use connect::Purpose;
+pub use error::StoreError;
+pub use evidence::{BoundPair, CoveredFile, ObservedRun};
+pub use key::{ViewKey, ViewName};
+pub use reader::Reader;
+pub use report::{Bound, Pruned, Reanalysis, Reason, Report, SyncReport, ViewStatus, Witness};
+pub use source::{ExtractError, Extractor, ListedFile, Listing, SourceError, Versions, ViewSource};
+pub use store::Store;

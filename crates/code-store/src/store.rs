@@ -1,0 +1,251 @@
+//! The store, and what can be done with it.
+
+use std::collections::BTreeSet;
+use std::path::Path;
+use std::time::Duration;
+
+use rusqlite::{Connection, Transaction, TransactionBehavior};
+use yw_code_model::digest::Digest;
+use yw_code_model::interfaces::InterfaceFact;
+use yw_code_model::reader::{BindingSource, Used};
+use yw_code_model::snapshot::Revision;
+
+use crate::connect::{Place, Purpose};
+use crate::error::StoreError;
+use crate::evidence::{self, BoundPair, CoveredFile, ObservedRun};
+use crate::key::ViewKey;
+use crate::reader::Reader;
+use crate::report::{Bound, Pruned, SyncReport, ViewStatus};
+use crate::source::{Extractor, ViewSource};
+use crate::synchronise::{Order, synchronise};
+use crate::view::{self, View};
+use crate::{facts, kept, layout};
+
+/// Kept graphs: views of code, each of which is read and written as one whole.
+///
+/// It can be used from several threads, and its file from several processes. Each call takes a
+/// connection of its own.
+#[derive(Debug)]
+pub struct Store {
+    place: Place,
+}
+
+impl Store {
+    /// Opens the store in a file, and makes it when there is none. Tables of an older layout become
+    /// the present ones, and what was read into them is kept.
+    ///
+    /// # Errors
+    /// [`StoreError::NewerLayout`] when a later version of the program wrote it; the file is left as
+    /// it is. [`StoreError::Link`] when the path is a link. Others when it cannot be opened.
+    pub fn open(path: &Path, purpose: Purpose) -> Result<Self, StoreError> {
+        let place = Place::file(path, purpose)?;
+        Ok(Self { place })
+    }
+
+    /// A store that ends with the process and leaves nothing behind.
+    ///
+    /// # Errors
+    /// [`StoreError`] when there is no memory for it.
+    pub fn in_memory() -> Result<Self, StoreError> {
+        let place = Place::memory(Purpose::Machine)?;
+        Ok(Self { place })
+    }
+
+    /// The version of the tables.
+    ///
+    /// # Errors
+    /// [`StoreError`] when the store cannot be read.
+    pub fn layout_version(&self) -> Result<u32, StoreError> {
+        layout::version(&self.place.connect()?)
+    }
+
+    /// Makes a view hold the files that its source lists. The view is made when there is none. Only
+    /// what changed is read, and only what is not known is parsed.
+    ///
+    /// With a `base`, the facts that it names for the same content at the same path are taken without
+    /// parsing the file. That is trust in whoever wrote the base: without it, its facts are not used.
+    ///
+    /// Others see the view as it was until all of it is written. When nothing changed, nothing is
+    /// written.
+    ///
+    /// Several files are read and parsed at one time. Others can write until the first 32 MiB of facts are
+    /// made, or all of them, and wait from then on until the view is written.
+    ///
+    /// # Errors
+    /// [`StoreError::Moved`] when files changed meanwhile, [`StoreError::OtherShelf`] when the base is
+    /// of another repository, and others when a file cannot be read or gives no facts. The view stays
+    /// as it was.
+    pub fn synchronise(
+        &self,
+        key: &ViewKey,
+        base: Option<&ViewKey>,
+        source: &dyn ViewSource,
+        extractor: &dyn Extractor,
+    ) -> Result<SyncReport, StoreError> {
+        let order = Order {
+            key,
+            base,
+            source,
+            extractor,
+            requested: false,
+        };
+        synchronise(&mut self.place.connect()?, &order)
+    }
+
+    /// Does the same, but parses every file, whatever is known of it.
+    ///
+    /// # Errors
+    /// As [`Store::synchronise`].
+    pub fn rebuild(
+        &self,
+        key: &ViewKey,
+        source: &dyn ViewSource,
+        extractor: &dyn Extractor,
+    ) -> Result<SyncReport, StoreError> {
+        let order = Order {
+            key,
+            base: None,
+            source,
+            extractor,
+            requested: true,
+        };
+        synchronise(&mut self.place.connect()?, &order)
+    }
+
+    /// Replaces everything that a build or a program outside said of the view, and says what of it holds.
+    /// Another build stands beside it. A pair holds while both of its files are in the view with the
+    /// facts it names.
+    ///
+    /// `covered` are all files that it looked at, those without a pair among them. A file that the
+    /// artifact before covered and this one does not is lost: it is a gap of the view until the next
+    /// artifact of the build. The same artifact once more is no next one.
+    ///
+    /// # Errors
+    /// [`StoreError::NoView`] when there is no such view, and others when it cannot be written.
+    pub fn replace_bindings(
+        &self,
+        key: &ViewKey,
+        source: &BindingSource,
+        revision: &Revision,
+        covered: &[CoveredFile],
+        pairs: &[BoundPair],
+    ) -> Result<Bound, StoreError> {
+        self.write(key, |db, view| {
+            let bound = evidence::replace_bindings(db, view, source, revision, covered, pairs)?;
+            kept::forget(db, view, &BTreeSet::from([Used::Bindings]))?;
+            Ok(bound)
+        })
+    }
+
+    /// Replaces everything that a report saw, and gives the number of runs that hold in the view.
+    /// Another report stands beside it. A run holds while its file is in the view with the facts it
+    /// names.
+    ///
+    /// # Errors
+    /// [`StoreError::NoView`] when there is no such view, and others when it cannot be written.
+    pub fn replace_observations(
+        &self,
+        key: &ViewKey,
+        report: &Digest,
+        revision: &Revision,
+        runs: &[ObservedRun],
+    ) -> Result<u64, StoreError> {
+        self.write(key, |db, view| {
+            evidence::replace_observations(db, view, report, revision, runs)
+        })
+    }
+
+    /// Replaces everything that documents say of the interfaces of the view.
+    ///
+    /// # Errors
+    /// [`StoreError::NoView`] when there is no such view, and others when it cannot be written.
+    pub fn replace_interfaces(
+        &self,
+        key: &ViewKey,
+        interfaces: &[InterfaceFact],
+    ) -> Result<(), StoreError> {
+        self.write(key, |db, view| view::write_interfaces(db, view, interfaces))
+    }
+
+    /// Writes to a view in one transaction.
+    fn write<T>(
+        &self,
+        key: &ViewKey,
+        write: impl FnOnce(&Transaction<'_>, i64) -> rusqlite::Result<T>,
+    ) -> Result<T, StoreError> {
+        let mut db = self.place.connect()?;
+        let writing = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let view = View::get(&writing, key)?;
+        let written = write(&writing, view.id)?;
+        view::seal(&writing, view.id, &key.shelf.repository)?;
+        writing.commit()?;
+        Ok(written)
+    }
+
+    /// What is known of a view; none when it is not kept.
+    ///
+    /// # Errors
+    /// [`StoreError`] when the store cannot be read.
+    pub fn status(&self, key: &ViewKey) -> Result<Option<ViewStatus>, StoreError> {
+        let mut db = self.place.connect()?;
+        let reading = db.transaction()?;
+        Ok(match View::find(&reading, key)? {
+            Some(view) => Some(view.status(&reading)?),
+            None => None,
+        })
+    }
+
+    /// Opens a view for reading. The reader answers from the view as it is now, until it ends.
+    ///
+    /// # Errors
+    /// [`StoreError::NoView`] when there is no such view, and others when it cannot be read.
+    pub fn reader(&self, key: &ViewKey) -> Result<Reader, StoreError> {
+        Reader::open(self.place.connect()?, key)
+    }
+
+    /// Deletes all views but these, and the facts that none of these holds, and gives the space back.
+    /// The space waits for the next time when somebody reads or writes meanwhile.
+    ///
+    /// # Errors
+    /// [`StoreError`] when the store cannot be written; nothing is deleted then.
+    pub fn prune(&self, keep: &[ViewKey]) -> Result<Pruned, StoreError> {
+        let mut db = self.place.connect()?;
+        let pruned = delete_all_but(&mut db, keep)?;
+        match give_space_back(&db) {
+            Ok(()) | Err(StoreError::Busy) => Ok(pruned),
+            Err(error) => Err(error),
+        }
+    }
+}
+
+fn delete_all_but(db: &mut Connection, keep: &[ViewKey]) -> Result<Pruned, StoreError> {
+    let writing = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let mut kept = BTreeSet::new();
+    for key in keep {
+        kept.extend(View::find(&writing, key)?.map(|view| view.id));
+    }
+    let all = writing
+        .prepare("SELECT id FROM views")?
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<BTreeSet<i64>>>()?;
+    let mut pruned = Pruned::default();
+    for view in all.difference(&kept) {
+        writing.execute("DELETE FROM views WHERE id = ?1", [view])?;
+        pruned.views += 1;
+    }
+    pruned.facts = facts::sweep(&writing, 0)?;
+    writing.execute(
+        "DELETE FROM shelves WHERE NOT EXISTS (SELECT 1 FROM views WHERE shelf = shelves.id)",
+        [],
+    )?;
+    writing.commit()?;
+    Ok(pruned)
+}
+
+fn give_space_back(db: &Connection) -> Result<(), StoreError> {
+    // It is not worth waiting for: a reader may live for long.
+    db.busy_timeout(Duration::ZERO)?;
+    db.execute_batch("VACUUM")?;
+    db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+    Ok(())
+}

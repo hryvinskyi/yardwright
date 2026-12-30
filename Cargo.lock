@@ -5389,6 +5389,7 @@ dependencies = [
 name = "yw-code-store"
 version = "0.9.0"
 dependencies = [
+ "flate2",
  "rusqlite",
  "serde",
  "serde_json",

@@ -1,0 +1,155 @@
+//! The facts of files.
+
+use rusqlite::types::Type;
+use rusqlite::{Connection, OptionalExtension, Row, params};
+use yw_code_model::digest::Digest;
+use yw_code_model::facts::{FactsVersion, FileFacts, GrammarVersion};
+use yw_code_model::names::{Language, RelativePath};
+
+use crate::codec::{Hash, digest};
+use crate::error::StoreError;
+use crate::packed::{MOST_TEXT_BYTES, pack, unpack};
+use crate::rows::Rows;
+use crate::source::ExtractError;
+
+/// A file by everything but its content that decides which facts an extractor makes of it.
+pub(crate) struct Recipe<'a> {
+    pub(crate) shelf: i64,
+    pub(crate) path: &'a RelativePath,
+    pub(crate) language: &'a Language,
+    pub(crate) version: FactsVersion,
+    pub(crate) grammar: &'a GrammarVersion,
+}
+
+impl Recipe<'_> {
+    /// The contents that this store saw parsed, each with its facts.
+    pub(crate) fn parsed(&self, db: &Connection) -> rusqlite::Result<Vec<(Digest, i64)>> {
+        db.prepare_cached(
+            "SELECT content, facts FROM parsed WHERE shelf = ?1 AND path = ?2
+                AND language = ?3 AND facts_version = ?4 AND grammar = ?5 ORDER BY content",
+        )?
+        .query_map(
+            params![
+                self.shelf,
+                self.path.as_str(),
+                self.language.as_str(),
+                self.version.0,
+                self.grammar.0
+            ],
+            |row| Ok((digest(row, 0)?, row.get(1)?)),
+        )?
+        .collect()
+    }
+
+    /// Remembers that these facts were made of a content here.
+    pub(crate) fn is_parsed(
+        &self,
+        db: &Connection,
+        content: Digest,
+        facts: i64,
+    ) -> rusqlite::Result<()> {
+        db.prepare_cached("INSERT OR REPLACE INTO parsed VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")?
+            .execute(params![
+                self.shelf,
+                self.path.as_str(),
+                Hash(content),
+                self.language.as_str(),
+                self.version.0,
+                self.grammar.0,
+                facts
+            ])?;
+        Ok(())
+    }
+}
+
+/// The facts of a file as they are written.
+pub(crate) struct Encoded {
+    digest: Digest,
+    packed: Vec<u8>,
+    rows: Rows,
+    /// The length of the text, by which the memory for all of it is reckoned.
+    pub(crate) length: usize,
+}
+
+impl Encoded {
+    /// Encodes facts that were checked.
+    pub(crate) fn of(facts: &FileFacts) -> Result<Self, ExtractError> {
+        let canonical = facts.canonical()?;
+        let length = canonical.text().len();
+        if length > MOST_TEXT_BYTES {
+            return Err(format!("the facts are {length} bytes long, more than are kept").into());
+        }
+        Ok(Self {
+            digest: canonical.digest(),
+            packed: pack(canonical.text())?,
+            rows: Rows::of(facts)?,
+            length,
+        })
+    }
+
+    /// Keeps the facts, once on their shelf, and gives their id.
+    pub(crate) fn put(&self, db: &Connection, shelf: i64) -> rusqlite::Result<i64> {
+        let kept = db
+            .prepare_cached("SELECT id FROM facts WHERE shelf = ?1 AND digest = ?2")?
+            .query_row(params![shelf, Hash(self.digest)], |row| row.get(0))
+            .optional()?;
+        if let Some(id) = kept {
+            return Ok(id);
+        }
+        db.prepare_cached("INSERT INTO facts (shelf, digest, text) VALUES (?1, ?2, ?3)")?
+            .execute(params![shelf, Hash(self.digest), self.packed])?;
+        let id = db.last_insert_rowid();
+        self.rows.write(db, id, shelf)?;
+        Ok(id)
+    }
+}
+
+/// The facts of an id. They were checked before they were kept.
+pub(crate) fn get(db: &Connection, id: i64) -> rusqlite::Result<FileFacts> {
+    db.prepare_cached("SELECT digest, text FROM facts WHERE id = ?1")?
+        .query_row([id], |row| read(row, 0))
+}
+
+/// The facts whose digest stands in the column `first` and whose text in the one behind it. Another
+/// text than that of the digest is as unreadable as none.
+pub(crate) fn read(row: &Row<'_>, first: usize) -> rusqlite::Result<FileFacts> {
+    let kept = digest(row, first)?;
+    let text = first + 1;
+    let unreadable =
+        |cause: ExtractError| rusqlite::Error::FromSqlConversionFailure(text, Type::Blob, cause);
+    let packed = row.get_ref(text)?.as_blob()?;
+    let unpacked = unpack(packed, MOST_TEXT_BYTES).map_err(|error| unreadable(error.into()))?;
+    if Digest::of(unpacked.as_bytes()) != kept {
+        return Err(unreadable("the text has another digest".into()));
+    }
+    serde_json::from_str(&unpacked).map_err(|error| unreadable(error.into()))
+}
+
+/// Makes the rows of all facts that are kept.
+pub(crate) fn make_all_rows(db: &Connection) -> Result<(), StoreError> {
+    let mut all = db.prepare("SELECT id, shelf, digest, text FROM facts")?;
+    let mut rows = all.query([])?;
+    while let Some(row) = rows.next()? {
+        let made = Rows::of(&read(row, 2)?).map_err(|error| StoreError::Damaged(error.into()))?;
+        made.write(db, row.get(0)?, row.get(1)?)?;
+    }
+    Ok(())
+}
+
+/// Deletes the facts that no view holds but for the last `most` of them, and says how many went.
+pub(crate) fn sweep(db: &Connection, most: u32) -> rusqlite::Result<u64> {
+    let mut unused = db.prepare_cached(
+        "SELECT x.id FROM facts x WHERE NOT EXISTS (SELECT 1 FROM files f WHERE f.facts = x.id)
+            ORDER BY x.id DESC LIMIT -1 OFFSET ?1",
+    )?;
+    let unused = unused
+        .query_map([most], |row| row.get(0))?
+        .collect::<rusqlite::Result<Vec<i64>>>()?;
+    let mut delete = db.prepare_cached("DELETE FROM facts WHERE id = ?1")?;
+    let mut deleted = 0;
+    for id in unused {
+        delete.execute([id])?;
+        deleted += 1;
+    }
+    Ok(deleted)
+}
