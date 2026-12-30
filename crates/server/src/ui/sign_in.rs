@@ -22,7 +22,6 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 
 use yw_app::AppError;
-use yw_app::use_cases::UI_SESSION_LIFETIME;
 
 use crate::auth::ClientAddress;
 use crate::error::ApiError;
@@ -35,7 +34,7 @@ use crate::ui::notice::{Problem, notice};
 use crate::ui::render::{html, see_other};
 use crate::ui::return_to::signed_in_address;
 use crate::ui::screen::Screen;
-use crate::ui::session::{Resolved, SESSION_COOKIE, resolve, same_text};
+use crate::ui::session::{Resolved, SESSION_COOKIE, resolve, same_text, session_cookie};
 
 /// The cookie that ties a sign-in to the form rendered for it.
 pub const LOGIN_COOKIE: &str = "dibs_login";
@@ -157,12 +156,8 @@ pub async fn sign_in(
     let held = cookies::read(&headers, SESSION_COOKIE);
     match state.app.open_ui_session.execute(token.trim(), held).await {
         Ok(opened) => {
-            let session = cookies::set(
-                SESSION_COOKIE,
-                opened.secret.expose(),
-                UI_SESSION_LIFETIME.whole_seconds(),
-            );
-            let (Ok(session), Ok(used)) = (session, cookies::clear(LOGIN_COOKIE)) else {
+            let session = session_cookie(opened.secret.expose());
+            let (Some(session), Ok(used)) = (session, cookies::clear(LOGIN_COOKIE)) else {
                 return ApiError::internal().into_response();
             };
             let next = query.ok().and_then(|Query(query)| query.next);

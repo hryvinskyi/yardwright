@@ -1,7 +1,7 @@
 //! A project as its own page shows it: who is in it, how it looks, making another one, and its end,
 //! which begins only in a signed-in browser and is taken back until its time runs out.
 
-use axum::http::{Method, StatusCode};
+use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 
 use yw_app::use_cases::NewProjects;
@@ -9,7 +9,10 @@ use yw_domain::member::Role;
 use yw_server::http::HttpOptions;
 
 use crate::support::{Answer, Person, World, assert_error};
-use crate::ui_support::{Browser, sign_in, team};
+use crate::ui_support::{Browser, fetch, sign_in, team};
+
+/// Where the form that keeps a project is sent.
+const KEEPING: &str = "/ui/project/keep";
 
 /// Asks `path` of the project's page, as `browser` does.
 async fn asks(
@@ -251,4 +254,79 @@ async fn a_project_to_be_deleted_is_read_and_changed_by_nobody_until_an_admin_ke
         let made = admin.script(&world, method, &path, Some(body)).await;
         assert!(made.status.is_success(), "{path}: {}", made.body);
     }
+}
+
+#[tokio::test]
+async fn an_admin_keeps_the_project_from_any_page_and_comes_back_to_it() {
+    let (world, alice, bob) = team().await;
+    let (admin, member) = (sign_in(&world, &alice).await, sign_in(&world, &bob).await);
+    let slug = Some(json!({"slug": "acme"}));
+    let begun = asks(&world, &admin, Method::POST, "/end", slug).await;
+    assert_eq!(begun.status, StatusCode::OK, "{}", begun.body);
+
+    let theirs = member.get(&world, "/ui/inbox").await;
+    assert!(
+        theirs.text.contains("an admin can keep it"),
+        "{}",
+        theirs.text
+    );
+    assert!(!theirs.text.contains(KEEPING), "{}", theirs.text);
+    let forged = [("csrf", member.token.as_str()), ("back", "/ui/inbox")];
+    let refused = member.post(&world, KEEPING, &forged).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.text);
+    let without = admin.post(&world, KEEPING, &[("csrf", "yw_other")]).await;
+    assert_eq!(without.status, StatusCode::FORBIDDEN, "{}", without.text);
+    assert!(!shown(&world, &member).await["closed"].is_null());
+
+    let page = admin.get(&world, "/ui/inbox?show=unread").await;
+    let kept = admin
+        .post(&world, KEEPING, &page.hidden_fields(KEEPING))
+        .await;
+    assert_eq!(kept.status, StatusCode::SEE_OTHER, "{}", kept.text);
+    assert_eq!(kept.location(), "/ui/inbox?show=unread");
+    assert!(shown(&world, &member).await["closed"].is_null());
+}
+
+#[tokio::test]
+async fn a_browser_goes_on_as_the_member_of_another_token_in_place_of_its_own() {
+    let (world, alice, _bob) = team().await;
+    let there = world.project("gadgets", "alice").await;
+    let browser = sign_in(&world, &alice).await;
+    let turns = async |token: &str, page: Option<&str>| {
+        let body = Some(json!({"token": token}));
+        browser
+            .script_as(&world, Method::POST, "/ui/api/session", body, page)
+            .await
+    };
+    let session = async |cookie: &str| {
+        let checked = fetch(&world, Method::GET, "/ui/session", Some(cookie), None).await;
+        checked.status
+    };
+
+    let forged = turns(&there.token, None).await;
+    assert_error(&forged, StatusCode::FORBIDDEN, "form_expired");
+    let unknown = format!("yw_{}", "z".repeat(43));
+    let refused = turns(&unknown, Some(&browser.token)).await;
+    assert_error(
+        &refused,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "token_signs_nobody_in",
+    );
+    assert_eq!(session(&browser.cookie).await, StatusCode::NO_CONTENT);
+
+    let turned = turns(&there.token, Some(&browser.token)).await;
+    assert_eq!(turned.status, StatusCode::OK, "{}", turned.body);
+    let set: Vec<&str> = turned
+        .headers
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .filter_map(|line| line.to_str().ok()?.split(';').next())
+        .collect();
+    let [cookie] = set[..] else {
+        panic!("one session is set: {set:?}");
+    };
+    let board = fetch(&world, Method::GET, "/ui/project", Some(cookie), None).await;
+    assert!(board.text.contains("gadgets"), "{}", board.text);
+    let left = session(&browser.cookie).await;
+    assert_eq!(left, StatusCode::UNAUTHORIZED);
 }

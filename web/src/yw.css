@@ -1282,6 +1282,7 @@ button.ln:focus-visible { outline-offset: -2px; }
 .project-page .hint .lnk { color: var(--accent); }
 .project-meanwhile { font-size: 13px; overflow-wrap: anywhere; }
 .project-meanwhile:empty, .held:empty { position: absolute; }
+.dlg .held { display: grid; gap: 10px; }
 .present { width: 100%; }
 .present > li { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-columns: auto; grid-auto-flow: column; align-items: center; gap: 2px 8px; }
 .present .card__more { margin: -3px 0; }

@@ -1,15 +1,17 @@
-//! `GET /ui/project`, `GET /ui/api/project`, `GET /ui/api/project/ending` and
-//! `POST /ui/api/project/end`: the project as its own page shows it, and its deletion.
+//! `GET /ui/project`, `GET /ui/api/project`, `GET /ui/api/project/ending`,
+//! `POST /ui/api/project/end` and `POST /ui/project/keep`: the project as its own page shows it, and its
+//! deletion.
 //!
 //! A deletion begins in a signed-in browser or on the server's own command line, and nowhere else: the
-//! token of an admin lies in files that agents read. Taking it back has a route under `/v1` too.
+//! token of an admin lies in files that agents read. Taking it back has a route under `/v1` too, and a
+//! form in the notice that every page shows of a project to be deleted.
 
 use askama::Template;
-use axum::Json;
 use axum::extract::State;
-use axum::extract::rejection::JsonRejection;
+use axum::extract::rejection::{FormRejection, JsonRejection};
 use axum::http::StatusCode;
 use axum::response::Response;
+use axum::{Form, Json};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
@@ -24,7 +26,9 @@ use crate::fields::parse_required;
 use crate::http::AppState;
 use crate::routes::invitations::{InvitationView, invitations_of};
 use crate::routes::project::{ClosedView, LookView, answer_closed};
-use crate::ui::render::html;
+use crate::ui::notice::{Problem, notice, refused};
+use crate::ui::render::{html, see_other};
+use crate::ui::return_to::ReturnTo;
 use crate::ui::screen::Screen;
 use crate::ui::session::PageSession;
 use crate::ui::shell::{self, Here, ShellView};
@@ -187,4 +191,37 @@ pub async fn end(
     let slug = parse_required("slug", body.slug.as_deref(), ProjectSlug::parse)?;
     state.app.end_project.begin(&actor, &slug).await?;
     answer_closed(&state, &actor).await
+}
+
+/// The form that keeps the project.
+#[derive(Deserialize)]
+pub struct KeepForm {
+    csrf: Option<String>,
+    back: Option<String>,
+}
+
+/// `POST /ui/project/keep`: takes the deletion of the project back and returns to the page the form was
+/// on, or to the project's own when it names none of this service. A refusal, as for somebody who is no
+/// admin or once the erasing began, is shown with the service's reason.
+pub async fn keep(
+    State(state): State<AppState>,
+    PageSession(session): PageSession,
+    form: Result<Form<KeepForm>, FormRejection>,
+) -> Response {
+    let (csrf, back) = form
+        .map(|Form(KeepForm { csrf, back })| (csrf, back))
+        .unwrap_or_default();
+    let back = back.as_deref().and_then(ReturnTo::parse);
+    let back = back
+        .as_ref()
+        .map_or(Screen::Project.path(), ReturnTo::as_str);
+    if !session.accepts(csrf.as_deref()) {
+        let expired = Problem::FormExpired;
+        let status = StatusCode::FORBIDDEN;
+        return notice(&state, &session, status, expired, Screen::Project, back).await;
+    }
+    match state.app.end_project.keep(session.actor()).await {
+        Ok(()) => signed_page(&session, see_other(back)),
+        Err(error) => refused(&state, &session, &error.into(), Screen::Project, back).await,
+    }
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { adminsText, heldLines, mailText, releasedLines } from '../src/project-words.js';
+import { adminsText, heldLines, mailText, releasedLines, stakeLines } from '../src/project-words.js';
 
 /** @type {import('../src/project-gateway.js').Holdings} */
 const NOTHING_HELD = { items: 0, slots: [], worktrees: 0, runsAtWork: 0, savedTexts: 0, invitations: 0 };
@@ -66,3 +66,15 @@ for (const [mail, says] of /** @type {const} */ ([
     assert.equal(mailText(mail, 'dave@example.com'), says);
   });
 }
+
+test('whoever deletes a project is told what goes with it, and what does not happen until then', () => {
+  assert.deepEqual(stakeLines({ people: 2, items: 1, runsAtWork: 0, unsentWrites: 0, days: 7 }), [
+    '2 people lose it, and their tokens for it stop working.',
+    '1 item goes, with all that was written and done for it.',
+  ]);
+  assert.deepEqual(stakeLines({ people: 1, items: 0, runsAtWork: 1, unsentWrites: 3, days: 7 }), [
+    'You lose it, and your tokens for it stop working.',
+    '1 run is at work. Stop it first, or it stops by itself and what it did stays on its machine.',
+    '3 changes wait to be written to your tracker. They wait until somebody keeps the project.',
+  ]);
+});

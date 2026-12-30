@@ -5,7 +5,7 @@
  */
 
 import { expect, serverBinary, test } from './fixtures.js';
-import { startServer } from './server-process.js';
+import { SENDS_MAIL, startServer } from './server-process.js';
 import { signIn } from './sign-in.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
@@ -143,7 +143,7 @@ test('a join whose answer is lost makes one member, who gets a token that works'
 });
 
 test('an invitation that could not be mailed says why, and its link is shown all the same', async ({ page }) => {
-  const yw = await startServer(serverBinary(), true);
+  const yw = await startServer(serverBinary(), SENDS_MAIL);
   try {
     await signIn(page, yw.url, yw.adminToken);
     const link = await invite(page, yw.url, { email: 'dave@example.com' });

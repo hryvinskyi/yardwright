@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * What the page of the project says of its people: whom to ask, what a member holds, what they left, and
- * what became of an invitation's mail.
+ * what became of an invitation's mail; and what goes with the project once it is deleted.
  */
 
 import { plural } from './amount-text.js';
@@ -39,6 +39,22 @@ export const heldLines = ({ items, slots, worktrees, runsAtWork, savedTexts, inv
   ];
   return lines.length === 0 ? ['They hold nothing now.'] : lines;
 };
+
+/**
+ * What goes with the project once it is deleted, and what does not happen any more until then.
+ * @param {import('./project-gateway.js').Stake} stake
+ * @returns {readonly string[]}
+ */
+export const stakeLines = ({ people, items, runsAtWork, unsentWrites }) => [
+  people === 1 ? 'You lose it, and your tokens for it stop working.' : `${people} people lose it, and their tokens for it stop working.`,
+  ...line(items, () => `${plural(items, 'item')} ${items === 1 ? 'goes' : 'go'}, with all that was written and done for ${items === 1 ? 'it' : 'them'}.`),
+  ...line(runsAtWork, () => (runsAtWork === 1
+    ? '1 run is at work. Stop it first, or it stops by itself and what it did stays on its machine.'
+    : `${runsAtWork} runs are at work. Stop them first, or they stop by themselves and what they did stays on their machines.`)),
+  ...line(unsentWrites, () => (unsentWrites === 1
+    ? '1 change waits to be written to your tracker. It waits until somebody keeps the project.'
+    : `${unsentWrites} changes wait to be written to your tracker. They wait until somebody keeps the project.`)),
+];
 
 /**
  * What a member left who was removed. It can be more or less than they held when it was asked for.

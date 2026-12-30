@@ -25,6 +25,7 @@ import { count, flag, id, instant, list, nullable, oneOf, record, text } from '.
  * @property {string} slug the name the commands and the addresses know it by
  * @property {Look} look
  * @property {boolean} administers whether the viewer is an admin of it
+ * @property {boolean} makesProjects whether the viewer may make another project on this server
  * @property {boolean} isClosed whether it can only be read, as one that moved away or is to be deleted
  * @property {readonly Person[]} people
  * @property {readonly Integration[]} integrations
@@ -50,6 +51,11 @@ import { count, flag, id, instant, list, nullable, oneOf, record, text } from '.
  * What a member holds: how many items, the slots by name, how many worktrees, runs at work, saved texts
  * and open invitations.
  * @typedef {{ items: number, slots: readonly string[], worktrees: number, runsAtWork: number, savedTexts: number, invitations: number }} Holdings
+ */
+
+/**
+ * What goes with the project once it is deleted, in numbers, and for how many days it can still be kept.
+ * @typedef {{ people: number, items: number, runsAtWork: number, unsentWrites: number, days: number }} Stake
  */
 
 /** An item as an answer names it. @typedef {{ id: number, label: string, title: string }} NamedItem */
@@ -118,11 +124,13 @@ const invitation = (value, path) => {
 /** @param {unknown} body @returns {Project} */
 export const parseProject = (body) => {
   const raw = record(body, 'project');
+  const may = record(raw.may, 'project.may');
   const invitations = nullable(list(invitation))(raw.invitations, 'project.invitations') ?? [];
   return {
     slug: text(raw.slug, 'project.slug'),
     look: look(raw, 'project'),
-    administers: flag(record(raw.may, 'project.may').administer, 'project.may.administer'),
+    administers: flag(may.administer, 'project.may.administer'),
+    makesProjects: flag(may.make_projects, 'project.may.make_projects'),
     isClosed: nullable(record)(raw.closed, 'project.closed') !== null,
     people: list(person)(raw.members, 'project.members'),
     integrations: list(integration)(raw.integrations, 'project.integrations'),
@@ -141,6 +149,18 @@ export const parseHoldings = (body) => {
     runsAtWork: count(raw.runs_at_work, 'holdings.runs_at_work'),
     savedTexts: count(raw.saved_texts, 'holdings.saved_texts'),
     invitations: count(raw.invitations, 'holdings.invitations'),
+  };
+};
+
+/** @param {unknown} body @returns {Stake} */
+export const parseStake = (body) => {
+  const raw = record(body, 'stake');
+  return {
+    people: count(raw.people, 'stake.people'),
+    items: count(raw.items, 'stake.items'),
+    runsAtWork: count(raw.runs_at_work, 'stake.runs_at_work'),
+    unsentWrites: count(raw.unsent_writes, 'stake.unsent_writes'),
+    days: count(raw.days, 'stake.days'),
   };
 };
 
@@ -202,6 +222,9 @@ export const projectGateway = ({ read, send }) => ({
 
   /** What a member holds. @param {string} handle @param {AbortSignal} signal */
   holdings: (handle, signal) => read(`${memberPath(handle)}/holdings`, parseHoldings, signal),
+
+  /** What goes with the project once it is deleted. @param {AbortSignal} signal */
+  stake: (signal) => read('/project/ending', parseStake, signal),
 
   send,
 });

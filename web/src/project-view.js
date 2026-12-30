@@ -1,9 +1,11 @@
 // @ts-check
 /** What the page of the project shows, part by part. */
 
-import { h } from './preact.js';
+import { h, useRef } from './preact.js';
+import { Ending } from './project-ending.js';
 import { Invitations } from './project-invitations.js';
 import { NameAndColour, Shown } from './project-look.js';
+import { NewProject } from './project-new.js';
 import { People } from './project-people.js';
 import { adminsText } from './project-words.js';
 import { Part } from './settings-part.js';
@@ -18,6 +20,8 @@ import { Part } from './settings-part.js';
  * @property {string} base the path every address of the server's door starts with
  * @property {import('./secret-text.js').Copy | null} copy
  * @property {(secret: string) => string} linkWith the link of the invitation with this secret
+ * @property {() => string} newKey
+ * @property {import('./project-new.js').Leaving} leaving
  */
 
 /** The items as files. @param {{ base: string }} props */
@@ -36,8 +40,8 @@ const Download = ({ base }) => h(
   ),
 );
 
-/** @param {{ ports: ProjectPorts, project: Project }} props */
-function Parts({ ports: { desk, me, base, copy, linkWith }, project }) {
+/** @param {{ ports: ProjectPorts, project: Project, title: import('./preact.js').RefObject<HTMLElement | null> }} props `title` is the page's */
+function Parts({ ports: { desk, me, base, copy, linkWith, newKey, leaving }, project, title }) {
   const mayChange = project.administers && !project.isClosed;
   return [
     project.administers || project.isClosed ? null : h('p', { key: 'whom' }, `Only an admin can change something here. Ask ${adminsText(project.people)}.`),
@@ -45,6 +49,8 @@ function Parts({ ports: { desk, me, base, copy, linkWith }, project }) {
     h(People, { key: 'people', desk, project, me, mayChange, copy }),
     mayChange ? h(Invitations, { key: 'invitations', desk, project, copy, linkWith }) : null,
     h(Download, { key: 'download', base }),
+    project.makesProjects ? h(NewProject, { key: 'new', desk, here: project.slug, newKey, copy, leaving }) : null,
+    mayChange ? h(Ending, { key: 'end', desk, slug: project.slug, title }) : null,
   ];
 }
 
@@ -54,11 +60,12 @@ const UNREAD = Object.freeze({ reading: 'Reading the project…', failed: 'The p
 /** @param {{ ports: ProjectPorts }} props */
 export function ProjectView({ ports }) {
   const { status, project } = ports.desk.state();
+  const title = useRef(/** @type {HTMLElement | null} */ (null));
   const again = () => {
     ports.desk.read().catch((error) => console.error('yw: the project could not be read', error));
   };
   return [
-    h('div', { class: 'bar-top', key: 'top' }, h('h1', { tabIndex: -1 }, 'Project'), project === null ? null : h(Shown, { project })),
+    h('div', { class: 'bar-top', key: 'top' }, h('h1', { ref: title, tabIndex: -1 }, 'Project'), project === null ? null : h(Shown, { project })),
     h(
       'div',
       { class: 'settings__body', key: 'body' },
@@ -68,7 +75,7 @@ export function ProjectView({ ports }) {
         UNREAD[status],
         status === 'failed' ? [' ', h('button', { type: 'button', class: 'btn btn--small', key: 'again', onClick: again }, 'Look again')] : null,
       ),
-      project === null ? null : h(Parts, { key: 'parts', ports, project }),
+      project === null ? null : h(Parts, { key: 'parts', ports, project, title }),
     ),
   ];
 }

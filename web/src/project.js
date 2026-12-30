@@ -6,6 +6,7 @@
 
 import { isRelevant } from './change-following.js';
 import { linkOf } from './join-link.js';
+import { newKeyOf } from './new-key.js';
 import { PAGE_TIMER } from './page-timer.js';
 import { h, render } from './preact.js';
 import { projectDesk } from './project-desk.js';
@@ -15,6 +16,7 @@ import { scheduleRefreshes } from './refresh-scheduler.js';
 import { doorOf, parseScreenConfig } from './screen-config.js';
 import { copyingWith } from './secret-text.js';
 import { openDoor } from './server-door.js';
+import { forgetPerson, keepsWordsOf } from './sign-out.js';
 import { required } from './view-config.js';
 
 /**
@@ -45,6 +47,8 @@ const BURST_MS = 500;
 export function mountProject(root, app, { window, subscribe, onSignedOut }) {
   const { document } = window;
   const door = doorOf(app.dataset);
+  const newKey = newKeyOf(window);
+  const tab = () => window.sessionStorage;
   let stands = true;
   const desk = projectDesk({ gateway: projectGateway(openDoor(door)), onChange: () => draw(), onSignedOut });
   const ports = {
@@ -53,6 +57,14 @@ export function mountProject(root, app, { window, subscribe, onSignedOut }) {
     base: door.base,
     copy: copyingWith(window.navigator.clipboard),
     linkWith: (/** @type {string} */ secret) => linkOf(window.location.origin, secret),
+    newKey: () => `yw_${newKey()}`,
+    leaving: {
+      losesWords: () => keepsWordsOf(tab, door.member),
+      toBoard: () => {
+        forgetPerson(tab, door.member);
+        window.location.assign('/ui/kanban');
+      },
+    },
   };
   /** An answer can come after the teardown: it draws nothing then. */
   const draw = () => {

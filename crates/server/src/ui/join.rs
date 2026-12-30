@@ -28,7 +28,7 @@ use time::OffsetDateTime;
 use yw_app::AppError;
 use yw_app::error::MembershipRefused;
 use yw_app::token::SecretToken;
-use yw_app::use_cases::{Inviter, JoinInput, ShownInvitation, UI_SESSION_LIFETIME};
+use yw_app::use_cases::{Inviter, JoinInput, ShownInvitation};
 use yw_domain::colour::Colour;
 use yw_domain::handle::Handle;
 use yw_domain::member::{DisplayName, PersonRole};
@@ -44,7 +44,7 @@ use crate::ui::assets::BUNDLE_HASH;
 use crate::ui::cookies;
 use crate::ui::look::Look;
 use crate::ui::render::html;
-use crate::ui::session::{SESSION_COOKIE, same_text};
+use crate::ui::session::{SESSION_COOKIE, same_text, session_cookie};
 use crate::views::{MemberView, reply};
 
 /// The cookie that ties what the joining page asks to the browser it was opened in.
@@ -293,7 +293,7 @@ pub async fn join(
         ));
     }
     let joined = tried(&state, client, state.app.join_project.join(&secret, input)).await?;
-    let session = session_cookie(&state, &joined.token, &held).await;
+    let session = signed_in(&state, &joined.token, &held).await;
     let answer = JoinedAnswer {
         member: MemberView::of(&joined.member),
         token: joined.token.expose().to_owned(),
@@ -308,7 +308,7 @@ pub async fn join(
 
 /// The cookie of a session opened with `token` in place of the one held. Whoever joined is a member
 /// also when no session opens: they sign in with their token.
-async fn session_cookie(
+async fn signed_in(
     state: &AppState,
     token: &SecretToken,
     held: &HeldSession,
@@ -318,12 +318,7 @@ async fn session_cookie(
         .open_ui_session
         .execute(token.expose(), held.0.as_deref());
     match opening.await {
-        Ok(opened) => cookies::set(
-            SESSION_COOKIE,
-            opened.secret.expose(),
-            UI_SESSION_LIFETIME.whole_seconds(),
-        )
-        .ok(),
+        Ok(opened) => session_cookie(opened.secret.expose()),
         Err(error) => {
             tracing::warn!(%error, "no session was opened for a member who joined");
             None

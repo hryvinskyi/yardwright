@@ -11,14 +11,32 @@ import { Part } from './settings-part.js';
 import { useMaking } from './use-making.js';
 
 /** @typedef {import('./project-gateway.js').Project} Project */
+/** @typedef {import('./project-gateway.js').Look} Look */
 
 /** The most characters of a name. */
-const LONGEST = 60;
+export const LONGEST_NAME = 60;
 
 const PART = Object.freeze({ id: 'project-look', title: 'Name and colour', says: 'How everybody sees this project: in the left panel and in the title of each page.' });
 
 /** The project as it is shown: its name, or its slug where it has none. @param {{ project: Pick<Project, 'slug' | 'look'> }} props */
 export const Shown = ({ project: { slug, look: { name, colour } } }) => h(Label, { label: { name: name ?? slug, colour } });
+
+/**
+ * The colours a project can have, of which a person chooses one.
+ * @param {{ name: string, chosen: Look['colour'], choose: (colour: Look['colour']) => void }} props `name` tells the
+ *   choice from others on the page
+ */
+export const Colours = ({ name, chosen, choose }) => h(
+  'fieldset',
+  { class: 'choices colours' },
+  h('legend', {}, 'Colour'),
+  COLOURS.map((colour) => h(
+    'label',
+    { class: 'check', key: colour },
+    h('input', { type: 'radio', name, value: colour, checked: colour === chosen, onInput: () => choose(colour) }),
+    h(Label, { label: { name: colour, colour } }),
+  )),
+);
 
 /** What the commands call the project. @param {{ slug: string }} props */
 const Slug = ({ slug }) => h('p', { class: 'hint' }, 'Commands, addresses and ', h('span', { class: 'mono' }, '.yw.toml'), ' call it ', h('span', { class: 'mono' }, slug), ', and that never changes.');
@@ -70,12 +88,12 @@ function LookForm({ desk, project }) {
           h(Field, {
             id: 'project-name',
             label: 'Name',
-            hint: `${LONGEST} characters at most. Without a name it is shown as ${slug}.`,
+            hint: `${LONGEST_NAME} characters at most. Without a name it is shown as ${slug}.`,
             children: h('input', {
               class: 'input',
               id: 'project-name',
               ref: field,
-              maxLength: LONGEST,
+              maxLength: LONGEST_NAME,
               autocomplete: 'off',
               value: form.typed,
               'aria-describedby': 'project-name-hint',
@@ -86,17 +104,7 @@ function LookForm({ desk, project }) {
               },
             }),
           }),
-          h(
-            'fieldset',
-            { class: 'choices colours' },
-            h('legend', {}, 'Colour'),
-            COLOURS.map((colour) => h(
-              'label',
-              { class: 'check', key: colour },
-              h('input', { type: 'radio', name: 'colour', value: colour, checked: colour === form.colour, onInput: () => edit(colouredAs(form, colour)) }),
-              h(Label, { label: { name: colour, colour } }),
-            )),
-          ),
+          h(Colours, { name: 'colour', chosen: form.colour, choose: (colour) => edit(colouredAs(form, colour)) }),
         ],
       },
     ),

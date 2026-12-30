@@ -24,6 +24,14 @@ import { look, memberPath, parseInvited, parseRemoved, parseToken, parseWithdraw
  * @typedef {{ kind: 'made', value: T } | { kind: 'refused', why: string }} Answer
  */
 
+/** A field that the form of a new project can be refused for. @typedef {'name' | 'slug'} NewProjectField */
+
+/** What a refusal of each field of a new project says. @type {Readonly<Record<NewProjectField, string>>} */
+const RULES = Object.freeze({
+  name: 'A name is one line of 60 characters at most, with no invisible ones.',
+  slug: 'A slug is small letters, digits and -, 32 at most, with a letter or a digit first.',
+});
+
 /** The refusal of a look that was given in place of one the project does not have any more. */
 const CHANGED_MEANWHILE = 'project_changed_meanwhile';
 
@@ -93,6 +101,20 @@ export function projectDesk({ gateway, onChange, onSignedOut }) {
     return answer.kind === 'made' ? answer : { kind: 'refused', why: answer.why };
   };
 
+  /**
+   * Reads what the page does not keep; `null` when it could not be read.
+   * @template T
+   * @param {(signal: AbortSignal) => Promise<import('./server-door.js').ReadOutcome<T>>} ask
+   * @returns {Promise<T | null>}
+   */
+  const readOnce = async (ask) => {
+    const outcome = await ask(new AbortController().signal);
+    if (outcome.kind === 'signed-out') {
+      onSignedOut();
+    }
+    return outcome.kind === 'ok' ? outcome.value : null;
+  };
+
   return {
     state: () => state,
     read,
@@ -121,18 +143,11 @@ export function projectDesk({ gateway, onChange, onSignedOut }) {
       return { kind: 'refused', why: answer.why };
     },
 
-    /**
-     * What a member holds; `null` when it could not be read.
-     * @param {string} handle
-     * @returns {Promise<import('./project-gateway.js').Holdings | null>}
-     */
-    async holdings(handle) {
-      const outcome = await gateway.holdings(handle, new AbortController().signal);
-      if (outcome.kind === 'signed-out') {
-        onSignedOut();
-      }
-      return outcome.kind === 'ok' ? outcome.value : null;
-    },
+    /** What a member holds; `null` when it could not be read. @param {string} handle */
+    holdings: (handle) => readOnce((signal) => gateway.holdings(handle, signal)),
+
+    /** What goes with the project once it is deleted; `null` when it could not be read. */
+    stake: () => readOnce(gateway.stake),
 
     /**
      * Gives a person another role, and answers once the list shows it.
@@ -187,5 +202,57 @@ export function projectDesk({ gateway, onChange, onSignedOut }) {
       parseWithdrawn,
       'No answer came, so it may or may not be withdrawn. Look at the list before you try again.',
     ),
+
+    /**
+     * Begins the deletion of the project, and answers once the page shows it.
+     * @param {string} slug the project's, as the person typed it
+     * @returns {Promise<string>} why it did not begin; empty when it did
+     */
+    async end(slug) {
+      const answer = await make(
+        { method: 'POST', path: '/project/end', body: { slug } },
+        () => null,
+        'No answer came. If a notice above says that the project is to be deleted, it began. If there is none, try again.',
+      );
+      await read();
+      return answer.kind === 'made' ? '' : answer.why;
+    },
+
+    /**
+     * Makes another project on this server, whose admin the person is, and answers their token there. The
+     * same request may be sent again with its key: it makes no second project.
+     * @param {{ name: string, slug: string, colour: Look['colour'], key: string }} asked a blank name is none
+     * @returns {Promise<{ kind: 'made', value: string } | { kind: 'refused', why: string, field: NewProjectField | null }>}
+     */
+    async makeProject({ name, slug, colour, key }) {
+      const answer = await make(
+        { method: 'POST', path: '/projects', body: { name: name.trim() === '' ? null : name.trim(), slug, colour, key } },
+        parseToken,
+        'No answer came, so the project may or may not be made. Send this again as it is: it is made once.',
+      );
+      if (answer.kind === 'made') {
+        return answer;
+      }
+      const { why, refusal } = answer;
+      if (refusal?.code === 'project_exists') {
+        return { kind: 'refused', why: `There is a project called ${slug} on this server already. Choose another slug.`, field: 'slug' };
+      }
+      const named = refusal?.code === 'invalid_request' ? refusal.details.field : null;
+      return named === 'slug' || named === 'name' ? { kind: 'refused', why: RULES[named], field: named } : { kind: 'refused', why, field: null };
+    },
+
+    /**
+     * Signs the browser in as the member of `token`, in place of the viewer.
+     * @param {string} token
+     * @returns {Promise<string>} why it is not; empty when it is
+     */
+    async signInAs(token) {
+      const answer = await make(
+        { method: 'POST', path: '/session', body: { token } },
+        () => null,
+        'No answer came, so this browser may be signed in there or still here. Load the page again to see.',
+      );
+      return answer.kind === 'made' ? '' : answer.why;
+    },
   };
 }

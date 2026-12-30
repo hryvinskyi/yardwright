@@ -1,7 +1,7 @@
 // @ts-check
 
 import { DatabaseSync } from 'node:sqlite';
-import { startServer } from './server-process.js';
+import { SENDS_MAIL, startServer } from './server-process.js';
 import { expect, serverBinary, test } from './fixtures.js';
 import { seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
@@ -179,7 +179,7 @@ test('a phone keyboard can open a question and send its answer without horizonta
 });
 
 test('alerts require confirmed channels and each choice persists separately', async ({ page }) => {
-  const yw = await startServer(serverBinary(), true);
+  const yw = await startServer(serverBinary(), SENDS_MAIL);
   try {
     await signIn(page, yw.url, yw.adminToken);
     await page.goto(`${yw.url}/ui/questions`);

@@ -151,6 +151,8 @@ pub enum ClosedNotice {
         at: Moment,
         /// The admin who asked for it; `None` for the operator of the server.
         by: Option<String>,
+        /// Whether the viewer may keep it.
+        may_keep: bool,
     },
 }
 
@@ -360,13 +362,14 @@ pub async fn load(
         after: loaded.after,
         address: here.address.clone(),
         changed_kinds: changed_kinds(screen),
-        closed: (loaded.me.closed.as_ref()).map(|closed| ClosedNotice::of(closed, loaded.now)),
+        closed: (loaded.me.closed.as_ref())
+            .map(|closed| ClosedNotice::of(closed, actor.role.is_admin(), loaded.now)),
     };
     Ok((shell, loaded, links))
 }
 
 impl ClosedNotice {
-    fn of(closed: &ToldClosed, now: OffsetDateTime) -> Self {
+    fn of(closed: &ToldClosed, may_keep: bool, now: OffsetDateTime) -> Self {
         match closed {
             ToldClosed::Moved(moved) => Self::Moved {
                 to: moved.to.as_ref().map(|address| address.as_str().to_owned()),
@@ -374,6 +377,7 @@ impl ClosedNotice {
             ToldClosed::Ends { at, by } => Self::Ends {
                 at: moment(*at, now),
                 by: by.as_ref().map(ToString::to_string),
+                may_keep,
             },
         }
     }

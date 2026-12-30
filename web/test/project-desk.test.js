@@ -15,6 +15,7 @@ const WIDGETS = {
   slug: 'widgets',
   look: { name: null, colour: 'gray' },
   administers: true,
+  makesProjects: true,
   isClosed: false,
   people: [BOB],
   integrations: [],
@@ -38,6 +39,7 @@ async function desk(answer) {
         return { kind: 'ok', value: WIDGETS };
       },
       holdings: async () => ({ kind: 'failed' }),
+      stake: async () => ({ kind: 'failed' }),
       send: async (change) => {
         sent.push(change);
         return answer;
@@ -121,4 +123,31 @@ test('an invitation that somebody used before it was withdrawn says who did', as
   assert.deepEqual(await used.project.withdraw(4), { kind: 'made', value: 'dave' });
   const open = await desk({ kind: 'ok', body: { invitation: invitation({ state: 'withdrawn' }) } });
   assert.deepEqual(await open.project.withdraw(4), { kind: 'made', value: null });
+});
+
+const GADGETS = { name: 'Gadgets shop', slug: 'gadgets', colour: /** @type {const} */ ('teal'), key: 'yw_page' };
+
+for (const [code, details, field] of /** @type {const} */ ([
+  ['project_exists', {}, 'slug'],
+  ['invalid_request', { field: 'slug' }, 'slug'],
+  ['invalid_request', { field: 'name' }, 'name'],
+  ['forbidden', {}, null],
+])) {
+  test(`a project that is not made says so where it can be put right: ${code} at ${field ?? 'no field'}`, async () => {
+    const { project } = await desk(refused(code, details));
+    const answer = await project.makeProject(GADGETS);
+    assert.ok(answer.kind === 'refused');
+    assert.equal(answer.field, field);
+    assert.notEqual(answer.why, '');
+  });
+}
+
+test('a project that is made answers its token, and one whose name was left blank has none', async () => {
+  const { project, sent } = await desk({ kind: 'ok', body: { slug: 'gadgets', token: 'yw_token' } });
+  assert.deepEqual(await project.makeProject(GADGETS), { kind: 'made', value: 'yw_token' });
+  await project.makeProject({ ...GADGETS, name: ' ' });
+  assert.deepEqual(sent.map(({ body }) => body), [
+    { name: 'Gadgets shop', slug: 'gadgets', colour: 'teal', key: 'yw_page' },
+    { name: null, slug: 'gadgets', colour: 'teal', key: 'yw_page' },
+  ]);
 });

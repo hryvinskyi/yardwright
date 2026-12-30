@@ -2684,6 +2684,7 @@ token_login_mismatch
 token_login_taken
 token_refused
 token_scope_missing
+token_signs_nobody_in
 too_many_attempts
 too_many_downloads
 too_many_files

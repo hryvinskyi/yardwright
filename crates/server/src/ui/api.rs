@@ -9,6 +9,8 @@
 //! [`PAGE_MEMBER_HEADER`]: once somebody else signed in with the same browser, it is answered `401`,
 //! so nothing of theirs comes to a page that is not their own.
 //!
+//! A browser goes on as the member of another token through `/ui/api/session`.
+//!
 //! Three things have no route under `/v1`, because a bearer token lies in files and environments that
 //! agents read, so only somebody signed in to the browser may ask for them:
 //!
@@ -29,7 +31,7 @@
 
 use axum::Router;
 use axum::extract::{DefaultBodyLimit, Request};
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post, put};
@@ -53,6 +55,7 @@ use crate::ui::session::{ScriptSession, UiSession};
 
 mod claim;
 mod message;
+mod session;
 
 use claim::claim;
 use message::write_to;
@@ -164,6 +167,7 @@ pub fn routes(state: AppState) -> Router<AppState> {
             put(texts::save).delete(texts::forget),
         )
         .route_layer(middleware::from_fn_with_state(state, admit))
+        .route("/ui/api/session", post(session::change))
 }
 
 /// Lets a request of a signed-in browser through as its member, and keeps the browser's cookie as
@@ -203,12 +207,17 @@ fn may_ask(session: UiSession, request: &Request) -> Result<UiSession, ApiError>
             .then_some(session)
             .ok_or_else(ApiError::unauthorized);
     }
-    let token = request
-        .headers()
+    carries_form_token(&session, request.headers())?;
+    Ok(session)
+}
+
+/// Whether a request carries the form token of the session it was sent with.
+fn carries_form_token(session: &UiSession, headers: &HeaderMap) -> Result<(), ApiError> {
+    let token = headers
         .get(FORM_TOKEN_HEADER)
         .and_then(|value| value.to_str().ok());
     if session.accepts(token) {
-        return Ok(session);
+        return Ok(());
     }
     Err(ApiError::new(
         StatusCode::FORBIDDEN,
