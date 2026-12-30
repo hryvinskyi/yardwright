@@ -335,6 +335,17 @@ fn synced_cache(home: &Path) -> PathBuf {
         .unwrap()
 }
 
+/// For how many sessions under `home` a hook has started a sync.
+fn sessions_with_a_start(home: &Path) -> usize {
+    let scopes = std::fs::read_dir(home.join("state").join("sessions")).unwrap();
+    let kept = scopes.flat_map(|scope| std::fs::read_dir(scope.unwrap().path()).unwrap());
+    kept.filter(|file| {
+        let name = file.as_ref().unwrap().file_name();
+        name.to_string_lossy().starts_with("sync-started-")
+    })
+    .count()
+}
+
 /// The server's session id each heartbeat it received names, oldest first.
 fn heartbeat_sessions(setup: &Setup) -> Vec<u64> {
     const FIELD: &str = r#""session_id":"#;
@@ -388,8 +399,16 @@ fn every_session_in_one_checkout_sends_its_own_heartbeat_however_close_their_hoo
     if unreachable.exists() {
         std::fs::remove_file(&unreachable).unwrap();
     }
-    after_tool(sessions[1]);
-    lock.unlock().unwrap();
+    std::thread::scope(|scope| {
+        // On Windows a hook's output closes only when the sync it started ends, and that sync waits for the lock.
+        scope.spawn(|| after_tool(sessions[1]));
+        let is_started = eventually(HEARTBEAT_BY, || sessions_with_a_start(&home) == 2);
+        lock.unlock().unwrap();
+        assert!(
+            is_started,
+            "the hook that finds the lock taken starts a sync"
+        );
+    });
     assert!(
         eventually(HEARTBEAT_BY, || heartbeat_sessions(&setup).len() >= 2),
         "the session whose hook found the lock taken sends its heartbeat too: {:?}, called unreachable: {}",
