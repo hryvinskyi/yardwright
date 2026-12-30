@@ -34,9 +34,9 @@ import { count, flag, id, instant, list, nullable, oneOf, record, text } from '.
  */
 
 /**
- * An invitation that somebody can join with. `by` made it, or the operator of the server when it is
- * `null`; `mailedTo` is the address its link went to, where it went by mail.
- * @typedef {{ id: number, role: Role, by: string | null, until: Date, mailedTo: string | null }} Invitation
+ * An invitation that somebody can join with. `by` is the admin who made it, and `mailedTo` the address
+ * its link went to, where it went by mail.
+ * @typedef {{ id: number, role: Role, by: string, until: Date, mailedTo: string | null }} Invitation
  */
 
 /** Why a mail was not sent. @typedef {typeof NOT_SENT[number]} NotSent */
@@ -69,6 +69,7 @@ import { count, flag, id, instant, list, nullable, oneOf, record, text } from '.
  * @property {number} worktrees
  * @property {number} tokens
  * @property {number} sessions
+ * @property {number} invitations those of theirs that were withdrawn
  */
 
 const names = list(text);
@@ -113,7 +114,7 @@ const invitation = (value, path) => {
   return {
     id: id(raw.id, `${path}.id`),
     role: role(raw.role, `${path}.role`),
-    by: nullable(text)(raw.by, `${path}.by`),
+    by: text(raw.by, `${path}.by`),
     until: instant(raw.expires_at, `${path}.expires_at`),
     mailedTo: nullable(text)(raw.mailed_to, `${path}.mailed_to`),
     state: text(raw.state, `${path}.state`),
@@ -189,6 +190,7 @@ export const parseRemoved = (body) => {
     worktrees: count(raw.worktrees, 'removed.worktrees'),
     tokens: count(raw.tokens_revoked, 'removed.tokens_revoked'),
     sessions: count(raw.ui_sessions_ended, 'removed.ui_sessions_ended'),
+    invitations: count(raw.invitations_withdrawn, 'removed.invitations_withdrawn'),
   };
 };
 

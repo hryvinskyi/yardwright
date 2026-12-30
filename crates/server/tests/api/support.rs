@@ -377,7 +377,8 @@ impl World {
         .await
     }
 
-    async fn composed(
+    /// A world with these network and stream options, whose channels are those `notify` configures.
+    pub async fn composed(
         options: HttpOptions,
         stream: StreamOptions,
         notify: Option<&NotifyConfig>,

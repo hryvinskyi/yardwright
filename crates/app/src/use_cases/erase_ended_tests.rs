@@ -24,8 +24,7 @@ async fn projects_whose_time_ran_out_go_one_after_another_part_by_part_with_a_pa
     let (first, second) = (env.project, another(&env, "gadgets").await);
     let erase = EraseEnded::new(&env.deps);
     env.advance(Ends::LASTS - Duration::seconds(1));
-    let early = erase.execute().await.unwrap();
-    assert!(early.erased.is_empty() && early.failed.is_empty());
+    erase.execute().await.unwrap();
     assert_eq!(env.fakes.erasing.asked(), []);
 
     env.advance(Duration::seconds(1));
@@ -33,9 +32,7 @@ async fn projects_whose_time_ran_out_go_one_after_another_part_by_part_with_a_pa
     env.fakes
         .erasing
         .answer(first, [Ok(Erased::More), Ok(Erased::More)]);
-    let report = erase.execute().await.unwrap();
-    assert_eq!(report.erased, [first, second]);
-    assert!(report.failed.is_empty());
+    erase.execute().await.unwrap();
     let asked = [
         (first, begins),
         (first, begins + PAUSE),
@@ -46,7 +43,7 @@ async fn projects_whose_time_ran_out_go_one_after_another_part_by_part_with_a_pa
 }
 
 #[tokio::test]
-async fn a_project_that_cannot_be_erased_is_reported_and_the_next_one_goes_all_the_same() {
+async fn a_project_that_cannot_be_erased_or_is_kept_meanwhile_holds_up_no_other() {
     let env = Env::new().await;
     env.ends(None).await;
     let (first, second) = (env.project, another(&env, "gadgets").await);
@@ -55,18 +52,9 @@ async fn a_project_that_cannot_be_erased_is_reported_and_the_next_one_goes_all_t
     let (erasing, erase) = (&env.fakes.erasing, EraseEnded::new(&env.deps));
     erasing.answer(first, [Ok(Erased::More), Err(StoreError::Busy)]);
     erasing.answer(second, [Ok(Erased::Kept)]);
-    let report = erase.execute().await.unwrap();
-    let failed: Vec<(ProjectId, &str)> = report
-        .failed
-        .iter()
-        .map(|(project, error)| (*project, error.code()))
-        .collect();
-    assert_eq!(failed, [(first, "store_busy")]);
-    assert_eq!(
-        report.erased,
-        [third],
-        "nobody erases one that was kept meanwhile"
-    );
+    erase.execute().await.unwrap();
+    let asked = erasing.asked().into_iter().map(|(project, _)| project);
+    assert_eq!(asked.collect::<Vec<_>>(), [first, first, second, third]);
 }
 
 #[tokio::test]

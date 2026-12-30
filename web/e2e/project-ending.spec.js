@@ -69,6 +69,32 @@ test('an admin makes a project and goes on on its empty board, signed out of the
   }
 });
 
+test('a project whose answer is lost is asked for again as it was, also from a dialog opened anew, and is made once', async ({ page }) => {
+  const yw = await startServer(serverBinary(), ADMINS_MAKE_PROJECTS);
+  try {
+    await openProject(page, yw.url, yw.adminToken);
+    await page.route('**/ui/api/projects', async (route) => {
+      await route.fetch();
+      await route.abort();
+    }, { times: 1 });
+    const opens = page.getByRole('button', { name: 'New project…' });
+    const form = page.getByRole('dialog', { name: 'New project' });
+    await opens.click();
+    await form.getByLabel('Name').fill('Gadgets shop');
+    await form.getByRole('button', { name: 'Make the project' }).click();
+    await expect(form.getByRole('alert')).toContainText('No answer came');
+    await form.getByRole('button', { name: 'Cancel' }).click();
+    await opens.click();
+    await expect(form.getByRole('alert')).toContainText('No answer came');
+    await expect(form.getByLabel('Slug')).toHaveValue('gadgets-shop');
+    await expect(form.getByLabel('Slug')).toBeDisabled();
+    await form.getByRole('button', { name: 'Send it again' }).click();
+    await expect(page.getByRole('dialog', { name: 'Your token for gadgets-shop' })).toBeVisible();
+  } finally {
+    await yw.stop();
+  }
+});
+
 test('a deletion that an admin begins refuses what another member typed and keeps it, until it is taken back from the notice', async ({ page, browser, yw }) => {
   await applySettings(yw.url, yw.adminToken, widgetsSettings());
   await importItems(yw.url, yw.adminToken, [{ ref: 'gh:acme/widgets#4', title: 'Export orders' }]);

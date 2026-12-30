@@ -54,19 +54,9 @@ pub async fn run_retention(app: Arc<UseCases>, every: Duration, mut stop: StopSi
     }
 }
 
-/// Erases every project whose time ran out, and logs what became of each.
+/// Erases every project whose time ran out.
 async fn erase_ended(app: &UseCases) {
-    let report = match app.erase_ended.execute().await {
-        Ok(report) => report,
-        Err(error) => {
-            tracing::error!(code = error.code(), error = ?error, "the projects whose time ran out could not be listed");
-            return;
-        }
-    };
-    for project in &report.erased {
-        tracing::info!(%project, "a project whose time ran out was erased");
-    }
-    for (project, error) in &report.failed {
-        tracing::error!(%project, code = error.code(), error = ?error, "a project whose time ran out could not be erased");
+    if let Err(error) = app.erase_ended.execute().await {
+        tracing::error!(code = error.code(), error = ?error, "the projects whose time ran out could not be listed");
     }
 }

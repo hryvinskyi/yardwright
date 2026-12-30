@@ -8,16 +8,16 @@
 import { AskFirst } from './ask-first.js';
 import { Field } from './kanban-form-parts.js';
 import { Lock } from './kanban-form-sending.js';
-import { COLOURS } from './kanban-labels.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
-import { Colours, LONGEST_NAME } from './project-look.js';
+import { LONGEST_NAME } from './project-fields.js';
+import { Colours } from './project-look.js';
 import { LONGEST_SLUG, slugOf } from './project-slug.js';
 import { Part } from './settings-part.js';
 import { ShownOnce } from './shown-once.js';
 import { useMaking } from './use-making.js';
 
-/** @typedef {import('./project-desk.js').ProjectDesk} ProjectDesk */
-/** @typedef {import('./project-desk.js').NewProjectField} NewProjectField */
+/** @typedef {import('./new-project-desk.js').NewProjectDesk} NewProjectDesk */
+/** @typedef {import('./project-fields.js').ProjectField} ProjectField */
 
 /** A project just made, and the person's token for it. @typedef {{ slug: string, token: string }} Made */
 
@@ -38,23 +38,34 @@ const PART = Object.freeze({
 /** What is said when the page itself went wrong. @param {unknown} error */
 const broken = (error) => console.error('yw: the project could not be made', error);
 
-/** @param {{ desk: ProjectDesk, newKey: () => string, onMade: (made: Made) => void, close: () => void }} props */
-function Make({ desk, newKey, onMade, close }) {
+/**
+ * What the person began to ask for. `ownSlug` is the slug they wrote themself; `lost` says that it was
+ * sent and no answer came, and is empty otherwise.
+ * @typedef {{ name: string, ownSlug: string | null, colour: import('./project-gateway.js').Colour, key: string, lost: string }} Draft
+ */
+
+/** @param {string} key @returns {Draft} */
+const begun = (key) => ({ name: '', ownSlug: null, colour: 'gray', key, lost: '' });
+
+/**
+ * The form. What was sent without an answer is locked and can only be sent again as it is: something else
+ * could make a second project.
+ * @param {{ desk: NewProjectDesk, draft: Draft, edit: (change: Partial<Draft>) => void, newKey: () => string, onMade: (made: Made) => void, close: () => void }} props
+ */
+function Make({ desk, draft, edit, newKey, onMade, close }) {
   const making = useMaking(() => {});
-  const [key] = useState(newKey);
-  const [name, setName] = useState('');
-  const [ownSlug, setOwnSlug] = useState(/** @type {string | null} */ (null));
-  const [colour, setColour] = useState(/** @type {typeof COLOURS[number]} */ (COLOURS[0]));
-  const [refused, setRefused] = useState(/** @type {NewProjectField | null} */ (null));
+  const [refused, setRefused] = useState(/** @type {ProjectField | null} */ (null));
   const fields = { name: useRef(/** @type {HTMLInputElement | null} */ (null)), slug: useRef(/** @type {HTMLInputElement | null} */ (null)) };
+  const { name, ownSlug, colour, key, lost } = draft;
   const slug = ownSlug ?? slugOf(name);
+  const isLost = lost !== '';
   useLayoutEffect(() => {
     if (refused !== null && !making.busy) {
       fields[refused].current?.focus();
     }
   }, [refused, making.busy]);
 
-  /** @param {NewProjectField} field @param {(typed: string) => void} take */
+  /** @param {ProjectField} field @param {(typed: string) => void} take */
   const typing = (field, take) => ({
     ref: fields[field],
     'aria-invalid': refused === field ? 'true' : undefined,
@@ -67,30 +78,36 @@ function Make({ desk, newKey, onMade, close }) {
   });
   return h(AskFirst, {
     title: 'New project',
-    send: 'Make the project',
-    making,
+    send: isLost ? 'Send it again' : 'Make the project',
+    making: { busy: making.busy, why: making.busy || !isLost ? making.why : lost },
     submit: () => {
       setRefused(null);
       making.make(async () => {
-        const answer = await desk.makeProject({ name, slug: slug.trim(), colour, key });
-        if (answer.kind === 'refused') {
-          setRefused(answer.field);
-          return answer.why;
+        const answer = await desk.make({ name, slug: slug.trim(), colour, key }, isLost);
+        switch (answer.kind) {
+          case 'made':
+            onMade({ slug: slug.trim(), token: answer.value });
+            return '';
+          case 'lost':
+            edit({ lost: answer.why });
+            return '';
+          default:
+            edit({ lost: '', key: newKey() });
+            setRefused(answer.field);
+            return answer.why;
         }
-        onMade({ slug: slug.trim(), token: answer.value });
-        return '';
       }).catch(broken);
     },
     close,
     children: h(Lock, {
-      busy: making.busy,
+      busy: making.busy || isLost,
       children: [
         h(Field, {
           key: 'name',
           id: 'new-project-name',
           label: 'Name',
-          hint: `How everybody sees it, ${LONGEST_NAME} characters at most. An admin can change it at any time.`,
-          children: h('input', { class: 'input', id: 'new-project-name', maxLength: LONGEST_NAME, autocomplete: 'off', value: name, ...typing('name', setName) }),
+          hint: `How everybody sees it: one line, ${LONGEST_NAME} characters at most. An admin can change it at any time.`,
+          children: h('input', { class: 'input', id: 'new-project-name', autocomplete: 'off', value: name, ...typing('name', (typed) => edit({ name: typed })) }),
         }),
         h(Field, {
           key: 'slug',
@@ -106,16 +123,16 @@ function Make({ desk, newKey, onMade, close }) {
             autocapitalize: 'none',
             spellcheck: false,
             value: slug,
-            ...typing('slug', setOwnSlug),
+            ...typing('slug', (typed) => edit({ ownSlug: typed })),
           }),
         }),
-        h(Colours, { key: 'colour', name: 'new-colour', chosen: colour, choose: setColour }),
+        h(Colours, { key: 'colour', name: 'new-colour', chosen: colour, choose: (chosen) => edit({ colour: chosen }) }),
       ],
     }),
   });
 }
 
-/** @param {{ desk: ProjectDesk, here: string, made: Made, leaving: Leaving, close: () => void }} props `here` is the slug of this project */
+/** @param {{ desk: NewProjectDesk, here: string, made: Made, leaving: Leaving, close: () => void }} props `here` is the slug of this project */
 function GoThere({ desk, here, made, leaving, close }) {
   const making = useMaking(leaving.toBoard);
   return h(AskFirst, {
@@ -132,43 +149,63 @@ function GoThere({ desk, here, made, leaving, close }) {
 }
 
 /**
+ * Which dialog is open. The token of a new project is in the two that need it and goes with them.
+ * @typedef {{ at: 'none' | 'form' } | { at: 'token' | 'leaving', made: Made }} Step
+ */
+
+/**
+ * The part itself is there for whoever may make a project. A dialog that is open stays when they may not
+ * any more: the token in it is shown nowhere else.
  * @param {{
- *   desk: ProjectDesk,
+ *   desk: NewProjectDesk,
  *   here: string,
+ *   mayMake: boolean,
  *   newKey: () => string,
  *   copy: import('./secret-text.js').Copy | null,
  *   leaving: Leaving,
  * }} props
  */
-export function NewProject({ desk, here, newKey, copy, leaving }) {
-  const [step, setStep] = useState(/** @type {'none' | 'form' | 'token' | 'leaving'} */ ('none'));
-  const [made, setMade] = useState(/** @type {Made | null} */ (null));
-  const close = () => setStep('none');
-  return h(
-    Part,
-    PART,
-    h('p', { key: 'made', class: 'project-meanwhile', role: 'status' }, made !== null && step === 'none'
-      ? `${made.slug} is made. Sign in with your token for it to work there.`
-      : null),
-    h('button', { type: 'button', class: 'btn', key: 'new', onClick: () => setStep('form') }, 'New project…'),
-    step === 'form' ? h(Make, {
+export function NewProject({ desk, here, mayMake, newKey, copy, leaving }) {
+  const [step, setStep] = useState(/** @type {Step} */ ({ at: 'none' }));
+  const [slug, setSlug] = useState(/** @type {string | null} */ (null));
+  const [draft, setDraft] = useState(() => begun(newKey()));
+  const close = () => setStep({ at: 'none' });
+  const startOver = () => setDraft(begun(newKey()));
+  return [
+    mayMake ? h(
+      Part,
+      { ...PART, key: 'part' },
+      h('p', { key: 'made', class: 'project-meanwhile', role: 'status' }, slug !== null && step.at === 'none'
+        ? `${slug} is made. Sign in with your token for it to work there.`
+        : null),
+      h('button', { type: 'button', class: 'btn', key: 'new', onClick: () => setStep({ at: 'form' }) }, 'New project…'),
+    ) : null,
+    step.at === 'form' ? h(Make, {
       key: 'form',
       desk,
+      draft,
+      edit: (change) => setDraft((known) => ({ ...known, ...change })),
       newKey,
-      onMade: (project) => {
-        setMade(project);
-        setStep('token');
+      onMade: (made) => {
+        startOver();
+        setSlug(made.slug);
+        setStep({ at: 'token', made });
       },
-      close,
+      close: () => {
+        if (draft.lost === '') {
+          startOver();
+        }
+        close();
+      },
     }) : null,
-    made !== null && step === 'token' ? h(ShownOnce, {
+    step.at === 'token' ? h(ShownOnce, {
       key: 'token',
-      title: `Your token for ${made.slug}`,
-      secret: made.token,
+      title: `Your token for ${step.made.slug}`,
+      secret: step.made.token,
       copy,
-      close: () => setStep('leaving'),
-      children: h('p', {}, `You sign in to ${made.slug} with it, here and on your machines. It is another one than your token for ${here}.`),
+      close: () => setStep({ at: 'leaving', made: step.made }),
+      children: h('p', {}, `You sign in to ${step.made.slug} with it, here and on your machines. It is another one than your token for ${here}.`),
     }) : null,
-    made !== null && step === 'leaving' ? h(GoThere, { key: 'leaving', desk, here, made, leaving, close }) : null,
-  );
+    step.at === 'leaving' ? h(GoThere, { key: 'leaving', desk, here, made: step.made, leaving, close }) : null,
+  ];
 }

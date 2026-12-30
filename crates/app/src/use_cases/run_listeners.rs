@@ -102,8 +102,8 @@ impl RunListeners {
     ///
     /// # Errors
     /// [`AppError::Forbidden`] for an integration; [`AppError::Unauthorized`] when the caller is no
-    /// longer a member; [`AppError::ProjectMoved`] when there is news of a project that moved to
-    /// another server; [`AppError::Store`] when the store fails.
+    /// longer a member; [`AppError::ProjectMoved`] or [`AppError::ProjectEnds`] when there is news of a
+    /// project that takes no changes; [`AppError::Store`] when the store fails.
     pub async fn listen(
         &self,
         actor: &Actor,

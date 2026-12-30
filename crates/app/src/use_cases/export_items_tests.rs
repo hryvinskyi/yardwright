@@ -1,5 +1,6 @@
 use time::Duration;
 
+use yw_domain::handle::Handle;
 use yw_domain::import::{ImportBatch, Listing, ReportedItem};
 use yw_domain::item::{ExternalRef, NoteFiles, NoteText, Priority, SourceId, Summary, Title};
 
@@ -7,7 +8,7 @@ use super::*;
 use crate::use_cases::testing::{Env, Person};
 use crate::use_cases::{
     AddDependency, AddNote, AddNoteInput, ClaimItem, ClaimItemInput, Complete, CreateItem,
-    CreateItemInput, DependencyInput, GetItem, GetItemContext, UpsertItems,
+    CreateItemInput, DependencyInput, GetItem, GetItemContext, RotateToken, UpsertItems,
 };
 
 async fn create(env: &Env, title: &str, parent: Option<ItemId>) -> ItemId {
@@ -175,4 +176,18 @@ async fn a_project_that_moved_or_is_to_be_deleted_is_read_to_its_end() {
     let export = ExportItems::new(&env.deps);
     let refused = export.next(&env.bob.actor, None, 0).await.unwrap_err();
     assert!(matches!(refused, AppError::Unauthorized), "{refused:?}");
+}
+
+#[tokio::test]
+async fn whoever_loses_their_token_between_two_parts_gets_no_more_of_them() {
+    let env = Env::new().await;
+    create(&env, "Refund rounding", None).await;
+    let export = ExportItems::new(&env.deps);
+    let bob = &env.bob.actor;
+    export.next(bob, None, 0).await.unwrap();
+    let rotate = RotateToken::new(&env.deps);
+    let who = Handle::parse("bob").unwrap();
+    rotate.execute(&env.alice.actor, &who).await.unwrap();
+    let refused = export.next(bob, None, 0).await.unwrap_err();
+    assert_eq!(refused.code(), "unauthorized");
 }

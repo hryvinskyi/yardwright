@@ -102,7 +102,7 @@ impl InvitationRows for MemoryTx {
     ) -> StoreResult<u64> {
         let mut withdrawn = 0;
         for ((of, _), (_, invitation)) in &mut self.work.invitations {
-            if *of == project && invitation.by == Some(member) && invitation.is_open(at) {
+            if *of == project && invitation.by == member && invitation.is_open(at) {
                 close(invitation, InvitationEnd::Withdrawn { at });
                 withdrawn += 1;
             }
@@ -141,7 +141,7 @@ impl InvitationRows for MemoryTx {
             if now >= invitation.expires_at {
                 erase_address(invitation);
             }
-            let old = invitation.is_old(now);
+            let old = now >= invitation.closed_at() + Invitation::KEPT;
             removed += u64::from(old);
             !old
         });

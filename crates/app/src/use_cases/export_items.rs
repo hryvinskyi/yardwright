@@ -16,7 +16,7 @@ use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::ports::{Clock, Store};
 use crate::use_cases::ItemView;
-use crate::use_cases::authenticate::is_there;
+use crate::use_cases::authenticate::still_signed_in;
 use crate::use_cases::item_context::{Contexts, ItemContext, ItemContextInput};
 use crate::work::Work;
 
@@ -95,8 +95,8 @@ impl ExportItems {
     /// text of its newest notes as `notes_budget` says.
     ///
     /// # Errors
-    /// [`AppError::Forbidden`] for an integration; [`AppError::Unauthorized`] for a member who is none
-    /// any more, and once the time of a project that is to be deleted ran out;
+    /// [`AppError::Forbidden`] for an integration; [`AppError::Unauthorized`] once the token of the
+    /// caller no longer works, or the time of a project that is to be deleted ran out;
     /// [`AppError::StoredSettings`] when the stored settings no longer parse; [`AppError::Store`] when
     /// the store fails.
     pub async fn next(
@@ -109,9 +109,7 @@ impl ExportItems {
         let now = self.clock.now();
         let project = actor.project;
         let mut work = Work::begin_reading_for(&*self.store, actor).await?;
-        if !is_there(&mut *work, project, now).await? {
-            return Err(AppError::Unauthorized);
-        }
+        still_signed_in(&mut work, actor, now).await?;
         let mut ids = work.item_ids_after(project, after, PART + 1).await?;
         let goes_on = ids.len() > PART;
         ids.truncate(PART);

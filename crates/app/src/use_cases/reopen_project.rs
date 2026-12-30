@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use thiserror::Error;
 
-use yw_domain::project::ProjectSlug;
+use yw_domain::project::{Ends, ProjectSlug};
 
 use crate::ports::{Store, StoreError};
 
@@ -34,12 +34,13 @@ impl ReopenProject {
         Self { store }
     }
 
-    /// Reopens the project of this slug.
+    /// Reopens the project of this slug. Answers when it is to be deleted, if it is: moving away and
+    /// coming back changes nothing about that.
     ///
     /// # Errors
     /// [`ReopenError::NoProject`] when no project has the slug; [`ReopenError::NotMoved`] when it
     /// is served here already; [`ReopenError::Store`] when the store fails.
-    pub async fn execute(&self, slug: &ProjectSlug) -> Result<(), ReopenError> {
+    pub async fn execute(&self, slug: &ProjectSlug) -> Result<Option<Ends>, ReopenError> {
         let mut tx = self.store.begin().await?;
         let project = tx
             .project_by_slug(slug)
@@ -50,7 +51,7 @@ impl ReopenProject {
         }
         tx.set_project_moved(project.id, None).await?;
         tx.commit().await?;
-        Ok(())
+        Ok(project.ends)
     }
 }
 

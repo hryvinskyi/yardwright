@@ -197,7 +197,7 @@ pub use edit_check::{EditCheck, EditCheckInput, EditVerdicts};
 pub use edit_item::{EditItem, EditItemInput, EditedItem};
 pub use end_project::EndProject;
 pub use ending_facts::{AtStake, EndingFacts};
-pub use erase_ended::{EraseEnded, EraseReport};
+pub use erase_ended::EraseEnded;
 pub use escalate::{Escalate, EscalateInput, Escalation, OpenEscalation};
 pub use export_items::{ExportItems, ExportedItem, ItemsExport, ItemsPart};
 pub use export_project::{ExportError, ExportProject, Exported};
@@ -222,14 +222,16 @@ pub use inbox::{
     MAX_GRANT_ASKS, PendingGrantAsk, PendingOffer, UnreadConversations,
 };
 pub use init_project::{InitProject, InitProjectInput, InitializedProject};
-pub use invitations::{Invitations, InviteInput, MadeInvitation, Mailing, NotMailed};
+pub use invitations::{
+    Invitations, InviteInput, Inviter, MadeInvitation, Mailing, NotMailed, UnsentMail,
+};
 pub use item_context::{
     Blocker, EVIDENCE_HEAD, EvidenceExcerpt, GetItemContext, ItemContext, ItemContextInput,
     NamedNote,
 };
 pub use item_history::{HistoryPage, ItemHistory};
 pub use item_reports::{ItemReport, ItemReports};
-pub use join_project::{Inviter, JoinInput, JoinProject, ShownInvitation};
+pub use join_project::{JoinInput, JoinProject, ShownInvitation};
 pub use labels::{Labelling, Labels};
 pub use link_items::{LinkItems, LinkItemsInput, LinkMade};
 pub use list_claims::ListClaims;

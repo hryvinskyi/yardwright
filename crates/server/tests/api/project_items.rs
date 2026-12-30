@@ -137,7 +137,7 @@ async fn a_table_has_a_row_of_text_for_each_item() {
     let expected = format!(
         "\u{feff}{COLUMNS}\r\n\
          {formula},,\"'=HYPERLINK(\"\"https://example.com\"\")\",'+1,open,open,2,,,,,,,,,{at},{at},\r\n\
-         {full},gh:acme/widgets#42,\"Totals, \"\"net\"\" ones\",\"They round down.\n\n=1+1\",\
+         {full},gh:acme/widgets#42,\"Totals, \"\"net\"\" ones\",\"They round down.\n\n'=1+1\",\
          claimed,in_review,1,S2,billing,staging,code,bug,{formula},bob,\
          \"acme/widgets#7, acme/widgets#8\",{at},{at},\r\n\
          {done},,Refund mail,,done,closed,2,,,,,,,,,{at},{later},{later}\r\n"

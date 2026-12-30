@@ -41,8 +41,8 @@ pub struct Invitation {
     pub id: InvitationId,
     /// The role of whoever joins with it.
     pub role: PersonRole,
-    /// The admin who made it; `None` for the server's operator.
-    pub by: Option<Handle>,
+    /// The admin who made it.
+    pub by: Handle,
     /// Where it stands.
     pub state: InvitationState,
     /// When it was made.
@@ -56,7 +56,7 @@ pub struct Invitation {
     pub ended_at: Option<OffsetDateTime>,
     /// The member who joined with it.
     pub used_by: Option<Handle>,
-    /// The address it was mailed to, which the server keeps only while it is open.
+    /// The address it was mailed to, which the server forgets once nobody can join with it.
     pub mailed_to: Option<String>,
 }
 

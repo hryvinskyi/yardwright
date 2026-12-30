@@ -47,6 +47,7 @@ use sealed_asks::SealedAsks;
 use turn::Turn;
 use words::farewell;
 
+use super::closed::ENDS;
 use super::order::Wanted;
 use super::patience::{POLL, RETRY, passing};
 use super::work;
@@ -101,6 +102,7 @@ pub async fn listen(at_once: u32, takes_commands: bool, ctx: &Context) -> Result
         stop,
         asked: false,
         listens: false,
+        ends: false,
     };
     let ended = listener.listen().await;
     if ended.is_ok() {
@@ -175,10 +177,13 @@ struct Listener<'a> {
     asked: bool,
     /// Whether it does, which was said.
     listens: bool,
+    /// Whether the project is to be deleted, which was said.
+    ends: bool,
 }
 
 impl Listener<'_> {
-    /// Asks and does until it is told to stop.
+    /// Asks and does until it is told to stop. A project that is to be deleted may be kept, so it is
+    /// asked about for as long as it is there.
     ///
     /// # Errors
     /// The failure that asking again would not mend.
@@ -186,6 +191,16 @@ impl Listener<'_> {
         while !*self.stop.borrow() {
             let pause = match self.turn().await {
                 Ok(()) => POLL,
+                Err(failure) if failure.code == ENDS => {
+                    if !self.ends {
+                        self.ends = true;
+                        println!(
+                            "{} This checkout goes on asking, and listens again if the project is kept.",
+                            failure.message
+                        );
+                    }
+                    RETRY
+                }
                 Err(failure) => {
                     passing(failure)?;
                     RETRY
@@ -240,6 +255,10 @@ impl Listener<'_> {
             return Ok(());
         };
         let mut given = given.map_err(|error| self.connection.failed(error))?;
+        if self.ends {
+            self.ends = false;
+            println!("This checkout listens again.");
+        }
         if !self.listens {
             self.listens = true;
             println!(

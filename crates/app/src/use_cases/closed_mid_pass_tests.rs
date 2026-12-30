@@ -1,6 +1,5 @@
 //! The passes the service runs on its own, over a project that takes no changes: one that moves to
-//! another server or is to be deleted after a pass listed it and before its turn comes, and one that
-//! was to be deleted before.
+//! another server or is to be deleted after a pass listed it and before its turn comes.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};

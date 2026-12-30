@@ -226,7 +226,7 @@ impl ItemsFile for Table {
     }
 }
 
-/// A document: each item as it is answered alone, and nothing left out for its length.
+/// A document: each item as it is answered alone, the evidence of its completion cut like there.
 struct Document;
 
 /// Whose items a document has.

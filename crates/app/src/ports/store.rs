@@ -8,8 +8,8 @@
 //!
 //! Every method takes the project first, so tenancy is in the signature. The only exceptions find a
 //! record by a key unique across projects and return the project with it ([`TokenRows::token_by_hash`],
-//! [`InvitationRows::invitation_by_secret`], [`UiSessionRows::ui_session`]), create, look up or list projects themselves ([`ProjectRows`]),
-//! sweep expired browser sessions of every project ([`UiSessionRows::delete_expired_ui_sessions`]),
+//! [`InvitationRows::invitation_by_secret`], [`UiSessionRows::ui_session`]), create, look up or list
+//! projects themselves ([`ProjectRows`]), sweep expired browser sessions of every project ([`UiSessionRows::delete_expired_ui_sessions`]),
 //! or find the projects whose slots are in use ([`SlotRows::busy_slot_projects`]), the worktree
 //! pools with a hold ([`WorktreeRows::busy_worktree_pools`]), the projects whose claims wait for
 //! areas ([`ClaimRows::pending_projects`]) or the projects with a confirmed channel
@@ -22,7 +22,8 @@
 //! finds work to do, so nothing yw does on its own reaches it: [`ProjectRows::live_project_ids`],
 //! the four listings of projects and pools, and the three named for crossing projects. What finds
 //! one record by its key still finds that project's: it is read here as it was.
-//! [`ProjectRows::project_ids`] names it too, for what stays here until its date.
+//! [`ProjectRows::project_ids`] names it too, for what stays here until its date, and
+//! [`ProjectRows::ended_project_ids`] names the ones whose time ran out, to erase them.
 //!
 //! [`ProjectRecord::closed`]: crate::records::ProjectRecord::closed
 

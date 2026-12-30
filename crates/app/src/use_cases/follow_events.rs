@@ -3,8 +3,6 @@
 
 use std::sync::Arc;
 
-use time::OffsetDateTime;
-
 use yw_domain::ids::EventId;
 
 use crate::actor::Actor;
@@ -12,7 +10,7 @@ use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::named::{NamedEvent, NamedMessage, Names};
 use crate::ports::{Clock, Store};
-use crate::use_cases::authenticate::{is_in_use, is_there};
+use crate::use_cases::authenticate::still_signed_in;
 use crate::use_cases::list_events::{EventCursor, visible_page};
 use crate::work::Work;
 
@@ -94,21 +92,6 @@ impl FollowEvents {
         }
         let (next, more) = (page.next, page.more);
         Ok(FollowPage { events, next, more })
-    }
-}
-
-/// Refuses an actor whose token no longer authenticates them in a project that is there at `now`.
-async fn still_signed_in(
-    work: &mut Work,
-    actor: &Actor,
-    now: OffsetDateTime,
-) -> Result<(), AppError> {
-    if is_in_use(work, actor.member, &actor.token).await?
-        && is_there(&mut **work, actor.project, now).await?
-    {
-        Ok(())
-    } else {
-        Err(AppError::Unauthorized)
     }
 }
 

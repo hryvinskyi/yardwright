@@ -17,9 +17,8 @@ pub struct Invitation {
     pub id: InvitationId,
     /// The role of whoever joins with it.
     pub role: PersonRole,
-    /// The admin who made it; `None` when the service's operator did it from the server's command
-    /// line.
-    pub by: Option<MemberId>,
+    /// The admin who made it.
+    pub by: MemberId,
     /// When it was made.
     pub made_at: OffsetDateTime,
     /// Since when nobody joins with it any more.
@@ -36,7 +35,8 @@ pub struct Invitation {
 pub struct Mailed {
     /// When.
     pub at: OffsetDateTime,
-    /// Where to; `None` once the invitation is no longer open.
+    /// Where to; `None` once the invitation was used or withdrawn, and some time after its own time ran
+    /// out.
     pub to: Option<MailAddress>,
 }
 
@@ -97,7 +97,7 @@ impl Invitation {
     pub fn new(
         id: InvitationId,
         role: PersonRole,
-        by: Option<MemberId>,
+        by: MemberId,
         mail_to: Option<MailAddress>,
         now: OffsetDateTime,
     ) -> Self {
@@ -120,10 +120,9 @@ impl Invitation {
         self.end.is_none() && now < self.expires_at
     }
 
-    /// Whether it has been closed for so long that its record goes.
-    pub fn is_old(&self, now: OffsetDateTime) -> bool {
-        let closed_at = self.end.map_or(self.expires_at, InvitationEnd::at);
-        now >= closed_at + Self::KEPT
+    /// Since when nobody joins with it, or will not: when it was used or withdrawn, or its time ran out.
+    pub fn closed_at(&self) -> OffsetDateTime {
+        self.end.map_or(self.expires_at, InvitationEnd::at)
     }
 }
 

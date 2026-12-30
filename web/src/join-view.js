@@ -18,6 +18,8 @@ import { Secret } from './secret-text.js';
 /** @typedef {import('./join-desk.js').Invitation} Invitation */
 /** @typedef {import('./join-desk.js').FieldName} FieldName */
 
+/** Whether the tab keeps words that a member typed in it and did not send. @typedef {(member: string) => boolean} KeepsWords */
+
 /** The id of the control of a field. @param {FieldName} name */
 const idOf = (name) => `join-${name}`;
 
@@ -49,12 +51,6 @@ const FIELDS = [
     attributes: { class: 'input mono', required: true, autocomplete: 'off', autocapitalize: 'none', spellcheck: false },
   },
   { name: 'name', label: 'Name', hint: 'How the others see you.', attributes: { class: 'input', required: true, autocomplete: 'name' } },
-  {
-    name: 'login',
-    label: 'GitHub login, if you have one',
-    hint: 'By it yw knows which pull requests are yours.',
-    attributes: { class: 'input mono', autocomplete: 'off', autocapitalize: 'none', spellcheck: false },
-  },
 ];
 
 /** @param {{ field: typeof FIELDS[number], why: string | null }} props `why` it was refused */
@@ -69,11 +65,11 @@ const JoinField = ({ field: { name, label, hint, attributes }, why }) => {
   );
 };
 
-/** Whose session joining ends in this browser. @param {{ signedIn: NonNullable<Invitation['signedIn']> }} props */
-const GivesUp = ({ signedIn: { handle, project } }) => h(
+/** Whose session joining ends in this browser. @param {{ signedIn: import('./join-desk.js').SignedIn, losesWords: boolean }} props */
+const GivesUp = ({ signedIn: { handle, project }, losesWords }) => h(
   'div',
   { class: 'join__held' },
-  h('p', {}, 'In this browser ', h('b', {}, handle), ' of ', h('b', {}, project), ' is signed in.'),
+  h('p', {}, 'In this browser ', h('b', {}, handle), ' of ', h('b', {}, project), ' is signed in.', losesWords ? ' What they typed in this tab and did not send is forgotten when they are signed out.' : null),
   h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'agrees', value: 'yes', required: true }), `Sign ${handle} out here`),
 );
 
@@ -81,7 +77,7 @@ const GivesUp = ({ signedIn: { handle, project } }) => h(
 const Invited = ({ invitation: { by, role, until } }) => h(
   'p',
   {},
-  `${by === null ? 'You are invited' : `${calledText(by)} invites you`} as ${role === 'admin' ? 'an admin, who manages the project' : 'a member'}. The link works once, until ${clockText(until, new Date())}.`,
+  `${calledText(by)} invites you as ${role === 'admin' ? 'an admin, who manages the project' : 'a member'}. The link works once, until ${clockText(until, new Date())}.`,
 );
 
 /** What is said while the form cannot be sent, by where the page stands. @type {Readonly<Partial<Record<JoinState['at'], string>>>} */
@@ -91,9 +87,10 @@ const WAITS = Object.freeze({
   lost: 'No answer came again, so you may or may not have joined. Check again: nobody joins twice.',
 });
 
-/** @param {{ desk: JoinDesk, state: Extract<JoinState, { invitation: Invitation }>, isUsed: boolean }} props */
-function JoinForm({ desk, state, isUsed }) {
+/** @param {{ desk: JoinDesk, state: Extract<JoinState, { invitation: Invitation }>, keepsWords: KeepsWords, isUsed: boolean }} props */
+function JoinForm({ desk, state, keepsWords, isUsed }) {
   const { at, invitation } = state;
+  const { signedIn } = invitation;
   const refused = state.at === 'form' ? state.refused : null;
   const isLocked = at !== 'form';
   useLayoutEffect(() => {
@@ -109,7 +106,7 @@ function JoinForm({ desk, state, isUsed }) {
       return;
     }
     const filled = filledWith(entriesOf(event.currentTarget));
-    desk.join({ handle: filled.text('handle'), name: filled.text('name'), login: filled.text('login'), agrees: filled.text('agrees') !== '' }).catch(broken);
+    desk.join({ handle: filled.text('handle'), name: filled.text('name'), agrees: filled.text('agrees') !== '' }).catch(broken);
   };
 
   return h(
@@ -121,7 +118,7 @@ function JoinForm({ desk, state, isUsed }) {
       busy: isLocked,
       children: [
         FIELDS.map((field) => h(JoinField, { key: field.name, field, why: refused?.field === field.name ? refused.why : null })),
-        invitation.signedIn === null ? null : h(GivesUp, { key: 'agrees', signedIn: invitation.signedIn }),
+        signedIn === null ? null : h(GivesUp, { key: `agrees-${signedIn.member}`, signedIn, losesWords: keepsWords(signedIn.member) }),
       ],
     }),
     h('p', { class: 'form-stops', role: 'status' }, WAITS[at] ?? null),
@@ -148,8 +145,8 @@ const Joined = ({ state: { invitation, handle, token, isSignedIn }, copy }) => h
     ],
 );
 
-/** What stands in the card. @param {{ desk: JoinDesk, copy: import('./secret-text.js').Copy | null, isUsed: boolean }} props */
-function Card({ desk, copy, isUsed }) {
+/** What stands in the card. @param {{ desk: JoinDesk, copy: import('./secret-text.js').Copy | null, keepsWords: KeepsWords, isUsed: boolean }} props */
+function Card({ desk, copy, keepsWords, isUsed }) {
   const state = desk.state();
   switch (state.at) {
     case 'reading':
@@ -166,17 +163,17 @@ function Card({ desk, copy, isUsed }) {
     case 'joined':
       return h(Joined, { state, copy });
     default:
-      return h(JoinForm, { desk, state, isUsed });
+      return h(JoinForm, { desk, state, keepsWords, isUsed });
   }
 }
 
 /**
- * @param {{ desk: JoinDesk, copy: import('./secret-text.js').Copy | null }} props
+ * @param {{ desk: JoinDesk, copy: import('./secret-text.js').Copy | null, keepsWords: KeepsWords }} props
  */
-export function JoinView({ desk, copy }) {
+export function JoinView({ desk, copy, keepsWords }) {
   const used = useRef(false);
   const onFocusIn = () => {
     used.current = true;
   };
-  return h('div', { onFocusIn }, h(Card, { desk, copy, isUsed: used.current }));
+  return h('div', { onFocusIn }, h(Card, { desk, copy, keepsWords, isUsed: used.current }));
 }

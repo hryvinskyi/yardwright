@@ -16,6 +16,7 @@ import { Part } from './settings-part.js';
  * What the page is drawn with.
  * @typedef {object} ProjectPorts
  * @property {import('./project-desk.js').ProjectDesk} desk
+ * @property {import('./new-project-desk.js').NewProjectDesk} projects
  * @property {string} me the viewer's handle
  * @property {string} base the path every address of the server's door starts with
  * @property {import('./secret-text.js').Copy | null} copy
@@ -41,15 +42,15 @@ const Download = ({ base }) => h(
 );
 
 /** @param {{ ports: ProjectPorts, project: Project, title: import('./preact.js').RefObject<HTMLElement | null> }} props `title` is the page's */
-function Parts({ ports: { desk, me, base, copy, linkWith, newKey, leaving }, project, title }) {
+function Parts({ ports: { desk, projects, me, base, copy, linkWith, newKey, leaving }, project, title }) {
   const mayChange = project.administers && !project.isClosed;
   return [
     project.administers || project.isClosed ? null : h('p', { key: 'whom' }, `Only an admin can change something here. Ask ${adminsText(project.people)}.`),
     h(NameAndColour, { key: 'look', desk, project, mayChange }),
     h(People, { key: 'people', desk, project, me, mayChange, copy }),
-    mayChange ? h(Invitations, { key: 'invitations', desk, project, copy, linkWith }) : null,
+    h(Invitations, { key: 'invitations', desk, project, mayChange, copy, linkWith }),
     h(Download, { key: 'download', base }),
-    project.makesProjects ? h(NewProject, { key: 'new', desk, here: project.slug, newKey, copy, leaving }) : null,
+    h(NewProject, { key: 'new', desk: projects, here: project.slug, mayMake: project.makesProjects, newKey, copy, leaving }),
     mayChange ? h(Ending, { key: 'end', desk, slug: project.slug, title }) : null,
   ];
 }

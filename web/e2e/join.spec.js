@@ -7,6 +7,7 @@
 import { expect, serverBinary, test } from './fixtures.js';
 import { SENDS_MAIL, startServer } from './server-process.js';
 import { signIn } from './sign-in.js';
+import { changeRole } from './yw-api.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
 
@@ -113,14 +114,19 @@ test('a link that was withdrawn lets nobody join, and one pasted over it does', 
 
 test('whoever is signed in in the browser is signed out only when the person says so', async ({ page, yw }) => {
   await signIn(page, yw.url, yw.adminToken);
+  await page.goto(`${yw.url}/ui/kanban?new=1`);
+  await page.getByRole('dialog', { name: 'New item' }).getByLabel('Title').fill('Weigh a parcel');
   const link = await invite(page, yw.url);
   await page.goto(link);
-  await expect(page.getByRole('main')).toContainText('In this browser alice of widgets is signed in.');
+  await expect(page.getByRole('main')).toContainText('In this browser alice of widgets is signed in. What they typed in this tab');
   await join(page, 'carol');
   await expect(page.getByLabel('Sign alice out here')).toBeFocused();
   expect(await handles(yw.url, yw.adminToken)).toEqual(['alice', 'bob']);
   await page.getByLabel('Sign alice out here').check();
+  expect(await page.evaluate(() => Object.values(sessionStorage).join('\n'))).toContain('Weigh a parcel');
   await page.getByRole('button', { name: 'Join' }).click();
+  await expect(page.getByRole('heading', { name: 'You joined widgets' })).toBeVisible();
+  expect(await page.evaluate(() => Object.values(sessionStorage).join('\n'))).not.toContain('Weigh a parcel');
   await page.getByRole('link', { name: 'Open the board' }).click();
   await expect(page.getByText('Signed in as carol')).toBeVisible();
 });
@@ -140,6 +146,17 @@ test('a join whose answer is lost makes one member, who gets a token that works'
   const token = await theirs.getByText(/^yw_/).innerText();
   expect(await handles(yw.url, token)).toEqual(['alice', 'bob', 'carol']);
   await elsewhere.close();
+});
+
+test('the link of an invitation is shown until the person has it, also once they are no admin any more', async ({ page, yw }) => {
+  await signIn(page, yw.url, yw.adminToken);
+  const link = await invite(page, yw.url);
+  await changeRole(yw.url, yw.adminToken, 'bob', 'admin');
+  await changeRole(yw.url, yw.memberToken, 'alice', 'member');
+  await expect(invitations(page)).toHaveCount(0);
+  await expect(newLink(page)).toContainText(link);
+  await newLink(page).getByRole('button', { name: 'I have it' }).click();
+  await expect(newLink(page)).toHaveCount(0);
 });
 
 test('an invitation that could not be mailed says why, and its link is shown all the same', async ({ page }) => {

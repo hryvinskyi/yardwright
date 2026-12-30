@@ -5,30 +5,35 @@
  * token are here alone, and go with the page.
  *
  * Whoever got no answer cannot tell whether they joined, and the server shows a token once. So the same
- * request goes again with the same key, by which the server knows it and answers a token of the same
- * member. The first one may have signed the browser in, so the second one may take that session's place.
+ * request goes again as it was, with the same key, by which the server knows it and answers a token of
+ * the same member. The first one may have signed the browser in, and the server knows that session too.
  */
 
 import { refusalText } from './kanban-outcomes.js';
 import { look, role } from './project-gateway.js';
-import { flag, instant, nullable, record, text } from './shape.js';
+import { flag, id, instant, nullable, record, text } from './shape.js';
 
 /** @typedef {import('./server-door.js').ChangeOutcome} ChangeOutcome */
+
+/**
+ * Who is signed in in this browser; `member` is the id by which the tab keeps what they typed.
+ * @typedef {{ member: string, handle: string, project: string }} SignedIn
+ */
 
 /**
  * What a link leads into, and whom this browser is signed in as.
  * @typedef {object} Invitation
  * @property {string} slug the project's
  * @property {import('./project-gateway.js').Look} look
- * @property {{ handle: string, name: string } | null} by who invites; `null` is the operator of the server
+ * @property {{ handle: string, name: string }} by who invites
  * @property {import('./project-gateway.js').Role} role
  * @property {Date} until
- * @property {{ handle: string, project: string } | null} signedIn
+ * @property {SignedIn | null} signedIn
  */
 
-/** What the person fills in; `agrees`: whoever is signed in here may be signed out. @typedef {{ handle: string, name: string, login: string, agrees: boolean }} Filled */
+/** What the person fills in; `agrees`: whoever the form names may be signed out here. @typedef {{ handle: string, name: string, agrees: boolean }} Filled */
 
-/** A field a refusal can be about. @typedef {'handle' | 'name' | 'login'} FieldName */
+/** A field a refusal can be about. @typedef {'handle' | 'name'} FieldName */
 
 /**
  * Why a request to join was refused, and the field it is about, where it is about one.
@@ -63,11 +68,10 @@ const GONE_AFTER_LOST = 'This link lets nobody join any more. If you joined with
 const RULES = Object.freeze({
   handle: 'Small letters, digits and -, 32 at most, with a letter or a digit first.',
   name: 'A name has 1 to 100 characters.',
-  login: 'A login has 100 characters at most, and no spaces.',
 });
 
 /** The fields by their names in a request. @type {Readonly<Record<string, FieldName>>} */
-const FIELDS = Object.freeze({ handle: 'handle', display_name: 'name', external_login: 'login' });
+const FIELDS = Object.freeze({ handle: 'handle', display_name: 'name' });
 
 /** @param {Extract<ChangeOutcome, { kind: 'refused' }>} refusal @returns {Refused} */
 const refusedAt = (refusal) => {
@@ -75,34 +79,36 @@ const refusedAt = (refusal) => {
   if (code === 'handle_taken') {
     return { why: 'This handle is taken in this project. Choose another.', field: 'handle' };
   }
-  if (code === 'login_taken') {
-    return { why: 'Another member has this login.', field: 'login' };
-  }
   const field = code === 'invalid_request' ? FIELDS[String(details.field)] ?? null : null;
   return { why: field === null ? refusalText(refusal) : RULES[field], field };
+};
+
+/** @type {import('./shape.js').Parse<SignedIn>} */
+const signedIn = (value, path) => {
+  const who = record(value, path);
+  return {
+    member: String(id(who.member, `${path}.member`)),
+    handle: text(who.handle, `${path}.handle`),
+    project: text(who.project, `${path}.project`),
+  };
 };
 
 /** @param {unknown} body @returns {Invitation} */
 const parseInvitation = (body) => {
   const raw = record(body, 'invitation');
   const project = record(raw.project, 'invitation.project');
+  const by = record(raw.by, 'invitation.by');
   return {
     slug: text(project.slug, 'invitation.project.slug'),
     look: look(project, 'invitation.project'),
-    by: nullable((value, path) => {
-      const by = record(value, path);
-      return { handle: text(by.handle, `${path}.handle`), name: text(by.name, `${path}.name`) };
-    })(raw.by, 'invitation.by'),
+    by: { handle: text(by.handle, 'invitation.by.handle'), name: text(by.name, 'invitation.by.name') },
     role: role(raw.role, 'invitation.role'),
     until: instant(raw.expires_at, 'invitation.expires_at'),
-    signedIn: nullable((value, path) => {
-      const who = record(value, path);
-      return { handle: text(who.handle, `${path}.handle`), project: text(who.project, `${path}.project`) };
-    })(raw.signed_in, 'invitation.signed_in'),
+    signedIn: nullable(signedIn)(raw.signed_in, 'invitation.signed_in'),
   };
 };
 
-/** @param {unknown} body @param {Invitation} invitation @returns {JoinState} */
+/** @param {unknown} body @param {Invitation} invitation @returns {Extract<JoinState, { at: 'joined' }>} */
 const joinedAs = (body, invitation) => {
   const raw = record(body, 'joined');
   return {
@@ -121,13 +127,19 @@ const joinedAs = (body, invitation) => {
  * @param {string | null} deps.secret of the link; `null` where the address had none
  * @param {string} deps.key by which the server knows a request of this page that comes again
  * @param {(change: import('./server-door.js').Change) => Promise<ChangeOutcome>} deps.send
+ * @param {(member: string) => void} deps.forget has the tab forget what a member typed in it, who is signed out
  * @param {() => void} deps.onChange
  */
-export function joinDesk({ secret, key, send, onChange }) {
+export function joinDesk({ secret, key, send, forget, onChange }) {
   /** @type {JoinState} */
   let state = { at: 'reading' };
-  /** The request to join that got no answer yet. @type {Readonly<Record<string, unknown>>} */
-  let sent = {};
+  /**
+   * The last request to join, and whom it signs out.
+   * @type {{ body: Readonly<Record<string, unknown>>, signsOut: SignedIn | null }}
+   */
+  let sent = { body: {}, signsOut: null };
+  /** Whether any request to join got no answer, so the person may have joined. */
+  let isUnsure = false;
 
   /** @param {JoinState} next */
   const stand = (next) => {
@@ -135,14 +147,11 @@ export function joinDesk({ secret, key, send, onChange }) {
     onChange();
   };
 
-  /**
-   * Reads what the link leads into.
-   * @param {Refused | null} [refused] what the form says beside it
-   */
-  const read = async (refused = null) => {
+  /** Reads what the link leads into. */
+  const read = async () => {
     const outcome = await send({ method: 'POST', path: '/join/look', body: { secret } });
     if (outcome.kind === 'ok') {
-      stand({ at: 'form', invitation: parseInvitation(outcome.body), refused });
+      stand({ at: 'form', invitation: parseInvitation(outcome.body), refused: null });
       return;
     }
     const end = outcome.kind === 'refused' ? ENDS[outcome.code] : undefined;
@@ -154,21 +163,30 @@ export function joinDesk({ secret, key, send, onChange }) {
   /**
    * Asks to join as `sent` says, and stands where the answer leads; answers whether one came.
    * @param {Invitation} invitation
-   * @param {boolean} isRepeated
    */
-  const ask = async (invitation, isRepeated) => {
-    const outcome = await send({ method: 'POST', path: '/join', body: sent });
+  const ask = async (invitation) => {
+    const { body, signsOut } = sent;
+    const outcome = await send({ method: 'POST', path: '/join', body });
     if (outcome.kind === 'ok') {
-      stand(joinedAs(outcome.body, invitation));
+      const joined = joinedAs(outcome.body, invitation);
+      if (joined.isSignedIn && signsOut !== null) {
+        forget(signsOut.member);
+      }
+      stand(joined);
       return true;
     }
     if (outcome.kind !== 'refused') {
+      isUnsure = true;
       return false;
     }
-    const { code } = outcome;
+    const { code, details } = outcome;
     if (code === 'signed_in_already') {
-      await read({ why: 'Somebody signed in in this browser meanwhile. Say whether they may be signed out here.', field: null });
-    } else if (isRepeated && code === 'invitation_gone') {
+      stand({
+        at: 'form',
+        invitation: { ...invitation, signedIn: signedIn(details.signed_in, 'details.signed_in') },
+        refused: { why: 'Somebody else signed in in this browser meanwhile. Say whether they may be signed out here.', field: null },
+      });
+    } else if (isUnsure && code === 'invitation_gone') {
       stand({ at: 'over', why: GONE_AFTER_LOST });
     } else {
       const end = ENDS[code];
@@ -180,7 +198,7 @@ export function joinDesk({ secret, key, send, onChange }) {
   /** Asks the same once more. @param {Invitation} invitation */
   const check = async (invitation) => {
     stand({ at: 'checking', invitation });
-    if (!await ask(invitation, true)) {
+    if (!await ask(invitation)) {
       stand({ at: 'lost', invitation });
     }
   };
@@ -198,22 +216,16 @@ export function joinDesk({ secret, key, send, onChange }) {
     },
 
     /** Joins, where the form is shown. @param {Filled} filled */
-    async join({ handle, name, login, agrees }) {
+    async join({ handle, name, agrees }) {
       if (state.at !== 'form') {
         return;
       }
       const { invitation } = state;
-      const asked = {
-        secret,
-        key,
-        handle: handle.trim(),
-        display_name: name.trim(),
-        ...(login.trim() === '' ? {} : { external_login: login.trim() }),
-      };
-      sent = { ...asked, replaces_session: agrees };
+      const signsOut = agrees ? invitation.signedIn : null;
+      const named = signsOut === null ? null : { handle: signsOut.handle, project: signsOut.project };
+      sent = { body: { secret, key, handle: handle.trim(), display_name: name.trim(), signs_out: named }, signsOut };
       stand({ at: 'joining', invitation });
-      if (!await ask(invitation, false)) {
-        sent = { ...asked, replaces_session: true };
+      if (!await ask(invitation)) {
         await check(invitation);
       }
     },

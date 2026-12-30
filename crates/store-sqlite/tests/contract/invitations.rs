@@ -21,7 +21,7 @@ contract!(
 const HOUR: i64 = 3_600;
 const DAY: i64 = 24 * HOUR;
 
-fn invitation(id: u64, by: Option<MemberId>, mail_to: Option<&str>, made: i64) -> Invitation {
+fn invitation(id: u64, by: MemberId, mail_to: Option<&str>, made: i64) -> Invitation {
     let address = mail_to.map(|address| MailAddress::parse(address).unwrap());
     let id = InvitationId(id);
     Invitation::new(id, PersonRole::Member, by, address, at(made))
@@ -60,11 +60,11 @@ async fn an_invitation_is_kept_whole_and_found_by_its_secret_in_whichever_projec
     seed(&store).await;
     let mailed = Invitation {
         role: PersonRole::Admin,
-        ..invitation(1, Some(ALICE), Some("erin@example.com"), 10)
+        ..invitation(1, ALICE, Some("erin@example.com"), 10)
     };
-    let by_operator = invitation(2, None, None, 20);
-    let daves = invitation(1, Some(DAVE), None, 15);
-    invite(&store, A, &[&mailed, &by_operator]).await;
+    let bobs = invitation(2, BOB, None, 20);
+    let daves = invitation(1, DAVE, None, 15);
+    invite(&store, A, &[&mailed, &bobs]).await;
     let mut tx = store.begin().await.unwrap();
     tx.insert_invitation(B, &daves, &secret(9)).await.unwrap();
     tx.commit().await.unwrap();
@@ -76,7 +76,7 @@ async fn an_invitation_is_kept_whole_and_found_by_its_secret_in_whichever_projec
     assert_eq!(tx.invitation(B, InvitationId(2)).await.unwrap(), None);
     assert_eq!(
         tx.invitations(A).await.unwrap(),
-        [by_operator, mailed],
+        [bobs, mailed],
         "the newest comes first"
     );
     assert_eq!(
@@ -87,15 +87,15 @@ async fn an_invitation_is_kept_whole_and_found_by_its_secret_in_whichever_projec
         })
     );
     assert_eq!(tx.invitation_by_secret(&secret(3)).await.unwrap(), None);
-    let twice = invitation(3, None, None, 30);
+    let twice = invitation(3, BOB, None, 30);
     let taken = tx.insert_invitation(A, &twice, &secret(9)).await;
     assert!(is_duplicate(taken), "one secret is one invitation's");
 }
 
 async fn an_invitation_ends_once_and_its_address_goes_with_it(store: Arc<dyn Store>) {
     seed(&store).await;
-    let used = invitation(1, Some(ALICE), Some("erin@example.com"), 10);
-    let withdrawn = invitation(2, None, None, 20);
+    let used = invitation(1, ALICE, Some("erin@example.com"), 10);
+    let withdrawn = invitation(2, BOB, None, 20);
     invite(&store, A, &[&used, &withdrawn]).await;
     let joined = InvitationEnd::Used {
         at: at(30),
@@ -126,18 +126,12 @@ async fn an_invitation_ends_once_and_its_address_goes_with_it(store: Arc<dyn Sto
 async fn a_members_open_invitations_are_withdrawn_together_and_nobody_elses(store: Arc<dyn Store>) {
     seed(&store).await;
     let now = 8 * DAY;
-    let expired = invitation(1, Some(ALICE), Some("erin@example.com"), 0);
-    let first = invitation(2, Some(ALICE), Some("frank@example.com"), 2 * DAY);
-    let second = invitation(3, Some(ALICE), None, 3 * DAY);
-    let used = invitation(4, Some(ALICE), None, 4 * DAY);
-    let bobs = invitation(5, Some(BOB), Some("grace@example.com"), 5 * DAY);
-    let operators = invitation(6, None, None, 6 * DAY);
-    invite(
-        &store,
-        A,
-        &[&expired, &first, &second, &used, &bobs, &operators],
-    )
-    .await;
+    let expired = invitation(1, ALICE, Some("erin@example.com"), 0);
+    let first = invitation(2, ALICE, Some("frank@example.com"), 2 * DAY);
+    let second = invitation(3, ALICE, None, 3 * DAY);
+    let used = invitation(4, ALICE, None, 4 * DAY);
+    let bobs = invitation(5, BOB, Some("grace@example.com"), 5 * DAY);
+    invite(&store, A, &[&expired, &first, &second, &used, &bobs]).await;
     let joined = InvitationEnd::Used {
         at: at(5 * DAY),
         member: BOB,
@@ -155,7 +149,6 @@ async fn a_members_open_invitations_are_withdrawn_together_and_nobody_elses(stor
     assert_eq!(
         tx.invitations(A).await.unwrap(),
         [
-            operators,
             bobs,
             closed(&used, Some(joined)),
             closed(&second, taken_back),
@@ -168,10 +161,10 @@ async fn a_members_open_invitations_are_withdrawn_together_and_nobody_elses(stor
 async fn invitations_are_counted_while_open_and_by_when_they_were_mailed(store: Arc<dyn Store>) {
     seed(&store).await;
     let now = 7 * DAY;
-    let runs_out_now = invitation(1, Some(ALICE), Some("erin@example.com"), 0);
-    let mailed = invitation(2, Some(ALICE), Some("frank@example.com"), now - HOUR);
-    let withdrawn = invitation(3, None, Some("grace@example.com"), now - 1);
-    let given_by_hand = invitation(4, None, None, now - 1);
+    let runs_out_now = invitation(1, ALICE, Some("erin@example.com"), 0);
+    let mailed = invitation(2, ALICE, Some("frank@example.com"), now - HOUR);
+    let withdrawn = invitation(3, BOB, Some("grace@example.com"), now - 1);
+    let given_by_hand = invitation(4, BOB, None, now - 1);
     invite(
         &store,
         A,
@@ -200,26 +193,33 @@ async fn an_invitation_loses_its_address_when_its_time_runs_out_and_goes_a_month
     store: Arc<dyn Store>,
 ) {
     seed(&store).await;
-    // The day each of them stopped being one to join with is the 7th, the 8th and the 10th.
-    let expired = invitation(1, None, Some("erin@example.com"), 0);
-    let withdrawn = invitation(2, None, None, 6 * DAY);
-    let open = invitation(3, None, Some("frank@example.com"), 3 * DAY);
-    invite(&store, A, &[&expired, &withdrawn, &open]).await;
+    // The day each of them stopped being one to join with: the 7th, the 8th, the 9th and the 10th.
+    let expired = invitation(1, ALICE, Some("erin@example.com"), 0);
+    let withdrawn = invitation(2, ALICE, None, 6 * DAY);
+    let used = invitation(3, ALICE, None, 5 * DAY);
+    let open = invitation(4, ALICE, Some("frank@example.com"), 3 * DAY);
+    invite(&store, A, &[&expired, &withdrawn, &used, &open]).await;
     let taken_back = InvitationEnd::Withdrawn { at: at(8 * DAY) };
+    let joined = InvitationEnd::Used {
+        at: at(9 * DAY),
+        member: BOB,
+    };
     let mut tx = store.begin().await.unwrap();
-    tx.end_invitation(A, withdrawn.id, &taken_back)
-        .await
-        .unwrap();
+    for (id, end) in [(withdrawn.id, taken_back), (used.id, joined)] {
+        tx.end_invitation(A, id, &end).await.unwrap();
+    }
     tx.commit().await.unwrap();
 
     let expired = closed(&expired, None);
     let withdrawn = closed(&withdrawn, Some(taken_back));
+    let used = closed(&used, Some(joined));
     let without_address = closed(&open, None);
     for (day, removed, left) in [
-        (7, 0, vec![&withdrawn, &open, &expired]),
-        (36, 0, vec![&withdrawn, &without_address, &expired]),
-        (37, 1, vec![&withdrawn, &without_address]),
-        (38, 1, vec![&without_address]),
+        (7, 0, vec![&withdrawn, &used, &open, &expired]),
+        (36, 0, vec![&withdrawn, &used, &without_address, &expired]),
+        (37, 1, vec![&withdrawn, &used, &without_address]),
+        (38, 1, vec![&used, &without_address]),
+        (39, 1, vec![&without_address]),
         (40, 1, vec![]),
     ] {
         let mut tx = store.begin().await.unwrap();
@@ -236,7 +236,7 @@ async fn an_invitation_loses_its_address_when_its_time_runs_out_and_goes_a_month
 async fn an_invitation_naming_a_missing_member_fails_the_commit(store: Arc<dyn Store>) {
     seed(&store).await;
     let mut tx = store.begin().await.unwrap();
-    let by_a_stranger = invitation(1, Some(DAVE), None, 10);
+    let by_a_stranger = invitation(1, DAVE, None, 10);
     tx.insert_invitation(A, &by_a_stranger, &secret(1))
         .await
         .unwrap();

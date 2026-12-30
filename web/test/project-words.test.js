@@ -7,7 +7,7 @@ import { adminsText, heldLines, mailText, releasedLines, stakeLines } from '../s
 const NOTHING_HELD = { items: 0, slots: [], worktrees: 0, runsAtWork: 0, savedTexts: 0, invitations: 0 };
 
 /** @type {import('../src/project-gateway.js').Removed} */
-const NOTHING_LEFT = { items: [], slots: { held: [], waited: [], offered: [] }, worktrees: 0, tokens: 0, sessions: 0 };
+const NOTHING_LEFT = { items: [], slots: { held: [], waited: [], offered: [] }, worktrees: 0, tokens: 0, sessions: 0, invitations: 0 };
 
 test('before a member is removed each thing they hold is named with what becomes of it', () => {
   assert.deepEqual(heldLines({ items: 2, slots: ['staging'], worktrees: 1, runsAtWork: 3, savedTexts: 4, invitations: 1 }), [
@@ -31,12 +31,14 @@ test('after a member is removed what they left is named, item by item', () => {
     worktrees: 2,
     tokens: 1,
     sessions: 2,
+    invitations: 1,
   }), [
     'Free now: gh:acme/widgets#1 Round the totals.',
     'Free now: #7 Search invoices.',
     'They left the slots staging and demo.',
     'They wait no more for the slots build and docs.',
     '2 worktrees are given back.',
+    '1 invitation they made is withdrawn.',
     '1 token and 2 browser sessions ended.',
   ]);
 });

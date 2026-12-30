@@ -23,6 +23,9 @@ const line = (n, line) => (n === 0 ? [] : [line()]);
 /** @param {readonly string[]} slots */
 const slotsText = (slots) => `the ${slots.length === 1 ? 'slot' : 'slots'} ${listed(slots)}`;
 
+/** @param {number} invitations */
+const withdrawnText = (invitations) => `${plural(invitations, 'invitation')} they made ${invitations === 1 ? 'is' : 'are'} withdrawn.`;
+
 /**
  * What a member holds, each with what becomes of it once they are removed.
  * @param {import('./project-gateway.js').Holdings} holdings
@@ -35,7 +38,7 @@ export const heldLines = ({ items, slots, worktrees, runsAtWork, savedTexts, inv
     ...line(worktrees, () => `${plural(worktrees, 'worktree')} they hold ${worktrees === 1 ? 'is' : 'are'} given back.`),
     ...line(runsAtWork, () => (runsAtWork === 1 ? '1 run of theirs stops at its next request.' : `${runsAtWork} runs of theirs stop at their next request.`)),
     ...line(savedTexts, () => `${plural(savedTexts, 'text')} they saved ${savedTexts === 1 ? 'is' : 'are'} deleted.`),
-    ...line(invitations, () => `${plural(invitations, 'invitation')} they made ${invitations === 1 ? 'is' : 'are'} withdrawn.`),
+    ...line(invitations, () => withdrawnText(invitations)),
   ];
   return lines.length === 0 ? ['They hold nothing now.'] : lines;
 };
@@ -61,7 +64,7 @@ export const stakeLines = ({ people, items, runsAtWork, unsentWrites }) => [
  * @param {import('./project-gateway.js').Removed} removed
  * @returns {readonly string[]}
  */
-export const releasedLines = ({ items, slots: { held, waited, offered }, worktrees, tokens, sessions }) => {
+export const releasedLines = ({ items, slots: { held, waited, offered }, worktrees, tokens, sessions, invitations }) => {
   const awaited = [...waited, ...offered];
   const ended = [
     ...line(tokens, () => plural(tokens, 'token')),
@@ -72,6 +75,7 @@ export const releasedLines = ({ items, slots: { held, waited, offered }, worktre
     ...line(held.length, () => `They left ${slotsText(held)}.`),
     ...line(awaited.length, () => `They wait no more for ${slotsText(awaited)}.`),
     ...line(worktrees, () => `${plural(worktrees, 'worktree')} ${worktrees === 1 ? 'is' : 'are'} given back.`),
+    ...line(invitations, () => withdrawnText(invitations)),
   ];
   return [...(lines.length === 0 ? ['They held nothing.'] : lines), ...line(ended.length, () => `${listed(ended)} ended.`)];
 };

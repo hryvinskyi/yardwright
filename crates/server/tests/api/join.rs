@@ -120,6 +120,28 @@ async fn a_join_sent_again_with_its_key_makes_no_second_member_and_answers_a_tok
     assert_ne!(again.body["token"], lost.body["token"]);
     assert_eq!(handles(&world, &alice).await, ["alice", "carol"]);
     world.sign_in(again.body["token"].as_str().unwrap()).await;
+
+    // The browser may have kept the session of an answer its page never read.
+    let session = session_of(&again);
+    let signed_in = Browser {
+        cookie: format!("{session}; {}", page.cookie),
+        token: page.token.clone(),
+    };
+    let third = joins(&world, &signed_in, joining(&secret, "carol", 'a')).await;
+    assert_eq!(third.status, StatusCode::CREATED, "{}", third.body);
+}
+
+#[tokio::test]
+async fn a_tracker_login_that_somebody_types_as_they_join_is_not_theirs() {
+    let world = World::new().await;
+    let alice = world.project("acme", "alice").await;
+    let secret = invited(&world, &alice).await;
+    let page = opened(&world, None).await;
+    let mut body = joining(&secret, "carol", 'a');
+    body["external_login"] = json!("octo-bob");
+    let joined = joins(&world, &page, body).await;
+    assert_eq!(joined.status, StatusCode::CREATED, "{}", joined.body);
+    assert_eq!(joined.body["member"]["external_login"], Value::Null);
 }
 
 #[tokio::test]
@@ -181,16 +203,22 @@ async fn a_browser_that_is_signed_in_changes_its_member_only_when_the_person_agr
     let elsewhere = sign_in(&world, &erin).await;
     let page = opened(&world, Some(&elsewhere.cookie)).await;
     let shown = looks(&world, &page, &secret).await;
-    assert_eq!(
-        shown.body["signed_in"],
-        json!({"handle": "erin", "project": "globex"})
-    );
+    let signed_in = json!({"member": erin.actor.member, "handle": "erin", "project": "globex"});
+    assert_eq!(shown.body["signed_in"], signed_in);
     let mut body = joining(&secret, "carol", 'a');
-    let asked = joins(&world, &page, body.clone()).await;
-    assert_error(&asked, StatusCode::CONFLICT, "signed_in_already");
+    for named in [
+        Value::Null,
+        json!({"handle": "bob", "project": "globex"}),
+        json!({"handle": "erin", "project": "acme"}),
+    ] {
+        body["signs_out"] = named;
+        let asked = joins(&world, &page, body.clone()).await;
+        assert_error(&asked, StatusCode::CONFLICT, "signed_in_already");
+        assert_eq!(asked.body["error"]["details"]["signed_in"], signed_in);
+    }
     assert_eq!(handles(&world, &alice).await, ["alice"]);
 
-    body["replaces_session"] = json!(true);
+    body["signs_out"] = json!({"handle": "erin", "project": "globex"});
     let joined = joins(&world, &page, body).await;
     assert_eq!(joined.status, StatusCode::CREATED, "{}", joined.body);
     let is_live = async |cookie: &str| {

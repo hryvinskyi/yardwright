@@ -1,10 +1,11 @@
 use time::Duration;
 
 use yw_domain::event::{EventKind, MemberJoined};
-use yw_domain::member::{ExternalLogin, Role};
+use yw_domain::ids::ProjectId;
+use yw_domain::member::Role;
 
 use super::*;
-use crate::use_cases::testing::{Env, START, new_member, page_key};
+use crate::use_cases::testing::{Env, START, joining, page_key};
 use crate::use_cases::{
     Authenticate, Invitations, InviteInput, MadeInvitation, RemoveMember, RotateToken,
 };
@@ -30,10 +31,10 @@ async fn a_link_shows_where_it_leads_and_makes_one_person_a_member() {
         let expected = ShownInvitation {
             project: ProjectSlug::parse("widgets").unwrap(),
             look: ProjectLook::default(),
-            by: Some(Inviter {
+            by: Inviter {
                 handle: Handle::parse("alice").unwrap(),
                 name: DisplayName::parse("ALICE").unwrap(),
-            }),
+            },
             role: PersonRole::Admin,
             expires_at: START + Duration::days(7),
         };
@@ -175,40 +176,43 @@ async fn a_join_whose_answer_was_lost_is_sent_again_for_a_token_that_works() {
 }
 
 #[tokio::test]
-async fn a_name_that_is_taken_leaves_the_link_working() {
+async fn a_handle_that_is_taken_leaves_the_link_working() {
     let env = Env::new().await;
-    let login = |text: &str| Some(ExternalLogin::parse(text).unwrap());
-    let known = |handle: &str, text: &str| NewMember {
-        external_login: login(text),
-        ..new_member(handle)
-    };
-    let first = invited(&env, PersonRole::Member).await;
-    let join = JoinProject::new(&env.deps);
-    let carol = JoinInput {
-        member: known("carol", "octo-carol"),
-        key: page_key('1'),
-    };
-    join.join(first.secret.expose(), carol).await.unwrap();
-
     let made = invited(&env, PersonRole::Member).await;
     let secret = made.secret.expose();
-    for (member, code) in [
-        (new_member("carol"), "handle_taken"),
-        (known("dave", "Octo-Carol"), "login_taken"),
-    ] {
-        let input = JoinInput {
-            member,
-            key: page_key('2'),
-        };
-        let refused = join.join(secret, input).await.unwrap_err();
-        assert_eq!(refused.code(), code);
-    }
-    let remove = RemoveMember::new(&env.deps);
-    let who = Handle::parse("carol").unwrap();
-    remove.execute(&env.alice.actor, &who).await.unwrap();
-    let dave = JoinInput {
-        member: known("dave", "octo-carol"),
-        key: page_key('2'),
+    let refused = env.joins(secret, "bob", '1').await.unwrap_err();
+    assert_eq!(refused.code(), "handle_taken");
+    env.joins(secret, "carol", '1').await.unwrap();
+}
+
+#[tokio::test]
+async fn nobody_is_signed_out_by_a_join_they_did_not_agree_to_but_whoever_joined_needs_no_leave() {
+    let env = Env::new().await;
+    let made = invited(&env, PersonRole::Member).await;
+    let secret = made.secret.expose();
+    let join = JoinProject::new(&env.deps);
+    let beside = |page, project, record| JoinInput {
+        stays_signed_in: Some(InProject { project, record }),
+        ..joining("carol", page)
     };
-    join.join(secret, dave).await.unwrap();
+    let (here, bob) = (env.project, env.bob.actor.member);
+    let first = join.join(secret, beside('1', here, bob)).await;
+    assert_eq!(first.unwrap_err().code(), "signed_in_already");
+
+    // The answer to this one signed carol in, and got lost.
+    let carol = env.joins(secret, "carol", '1').await.unwrap().member.id;
+    let elsewhere = ProjectId(here.get() + 1);
+    for (page, project, member, code) in [
+        ('1', here, bob, "signed_in_already"),
+        ('1', elsewhere, carol, "signed_in_already"),
+        ('2', here, bob, "invitation_gone"),
+    ] {
+        let refused = join.join(secret, beside(page, project, member)).await;
+        assert_eq!(
+            refused.unwrap_err().code(),
+            code,
+            "{page} {project} {member}"
+        );
+    }
+    join.join(secret, beside('1', here, carol)).await.unwrap();
 }

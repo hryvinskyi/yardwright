@@ -134,7 +134,7 @@ fn an_admin_gives_a_person_another_role_unless_somebody_did_meanwhile() {
     setup.server.meanwhile("GET", "/v1/members", move || {
         assert!(first.output().unwrap().status.success());
     });
-    let late = gives("alice", "bob", "admin");
+    let late = gives("alice", "bob", "member");
     let said = text(&late.stderr);
     assert_eq!(status(&late), 1, "{}", text(&late.stdout));
     assert!(said.contains("meanwhile"), "{said}");

@@ -7,6 +7,7 @@
 import { isRelevant } from './change-following.js';
 import { linkOf } from './join-link.js';
 import { newKeyOf } from './new-key.js';
+import { newProjectDesk } from './new-project-desk.js';
 import { PAGE_TIMER } from './page-timer.js';
 import { h, render } from './preact.js';
 import { projectDesk } from './project-desk.js';
@@ -50,9 +51,11 @@ export function mountProject(root, app, { window, subscribe, onSignedOut }) {
   const newKey = newKeyOf(window);
   const tab = () => window.sessionStorage;
   let stands = true;
-  const desk = projectDesk({ gateway: projectGateway(openDoor(door)), onChange: () => draw(), onSignedOut });
+  const gateway = projectGateway(openDoor(door));
+  const desk = projectDesk({ gateway, onChange: () => draw(), onSignedOut });
   const ports = {
     desk,
+    projects: newProjectDesk({ send: gateway.send, onSignedOut }),
     me: required(root.dataset, 'handle'),
     base: door.base,
     copy: copyingWith(window.navigator.clipboard),

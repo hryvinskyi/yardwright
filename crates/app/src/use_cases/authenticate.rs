@@ -82,6 +82,21 @@ pub(crate) async fn is_in_use(
     }))
 }
 
+/// Refuses an actor whose token no longer authenticates them in a project that is there at `now`.
+pub(crate) async fn still_signed_in(
+    work: &mut Work,
+    actor: &Actor,
+    now: OffsetDateTime,
+) -> Result<(), AppError> {
+    if is_in_use(work, actor.member, &actor.token).await?
+        && is_there(&mut **work, actor.project, now).await?
+    {
+        Ok(())
+    } else {
+        Err(AppError::Unauthorized)
+    }
+}
+
 /// Whether whoever comes to the project at `now` finds it: once the time of one that is to be deleted
 /// ran out, it is as if it had never been, though its rows may go later.
 pub(crate) async fn is_there(

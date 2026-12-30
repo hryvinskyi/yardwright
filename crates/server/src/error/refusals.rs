@@ -52,6 +52,7 @@ const fn membership_status(refused: &MembershipRefused) -> StatusCode {
         MembershipRefused::Role(_)
         | MembershipRefused::OnlyAdmin { .. }
         | MembershipRefused::MailOff
+        | MembershipRefused::SignedInAlready
         | MembershipRefused::Invitation(InvitationRefused::Full) => StatusCode::CONFLICT,
         MembershipRefused::Invitation(InvitationRefused::MailsLimited) => {
             StatusCode::TOO_MANY_REQUESTS

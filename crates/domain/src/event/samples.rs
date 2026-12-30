@@ -246,7 +246,7 @@ pub(crate) fn one_of_each() -> Vec<EventKind> {
             member: BOB,
             from: PersonRole::Member,
             to: PersonRole::Admin,
-            by: Some(ALICE),
+            by: ALICE,
         }),
         EventKind::MemberJoined(MemberJoined {
             member: BOB,
@@ -255,9 +255,9 @@ pub(crate) fn one_of_each() -> Vec<EventKind> {
         }),
         EventKind::InvitationMade(InvitationMade {
             role: PersonRole::Member,
-            by: Some(ALICE),
+            by: ALICE,
         }),
-        EventKind::InvitationWithdrawn(InvitationWithdrawn { by: None }),
+        EventKind::InvitationWithdrawn(InvitationWithdrawn { by: BOB }),
         EventKind::ProjectEnding(ProjectEnding {
             at: OffsetDateTime::UNIX_EPOCH,
             by: Some(ALICE),

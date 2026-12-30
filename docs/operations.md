@@ -782,11 +782,14 @@ shows them their token once, for `yw login` on their machines. Nobody joins from
 
 - **One link, one person.** The link works once, for 7 days. Whoever opens it first can join, so give it only to the
   person it is for. The part after `#` is the secret: a browser sends it to no server on its own, so it stands in no
-  request log. The server keeps its hash alone, so a lost link cannot be shown again: withdraw it and make another.
+  request log. A browser may keep the whole link in its list of visited pages, where it is of no use once the person
+  joined. The server keeps its hash alone, so a lost link cannot be shown again: withdraw it and make another.
 - **An admin at once.** `yw admin invite --role admin`, or *Admin* in the form, makes whoever joins an admin.
 - **By mail.** On a server with the `YW_SMTP_*` settings, `--email bob@example.com` (*Mail the link to* in the form)
   sends the link there too. Others may read that mail before the person does, so hand an admin's link over another way.
   The answer says whether the mail server took the mail, and shows the link either way; yw does not send it again later.
+  A mail server that takes longer than a request may last counts as one that did not answer: the mail may arrive all
+  the same.
   A project mails 20 invitations an hour at most.
 - **Which there are.** The page lists the open ones. `yw admin invite list` also lists those that ended in the last 30
   days. `yw admin invite withdraw <number>` or *Withdraw* takes one back. A project has 50 open ones at most.
@@ -794,6 +797,10 @@ shows them their token once, for `yw login` on their machines. Nobody joins from
   removed or loses that role, and when their token is rotated or revoked.
 - **A link that does not work** says the same whether it was used, withdrawn, too old or never made, and each try counts
   as a failed sign-in of that address. Make a new one.
+- **Somebody is signed in in that browser already.** The page names them and signs them out only when the person says so.
+  What they typed in that tab and did not send is forgotten then.
+- **The GitHub login** of whoever joins is not asked for: anybody could type another's. yw learns it from the GitHub
+  token the member stores with `yw tracker token set`.
 - **The answer did not come.** The page asks again by itself, and nobody joins twice. A person who closed the
   page before they saw their token is a member already: [rotate their token](#rotating-a-token).
 
@@ -926,7 +933,8 @@ work stays on its machine, and `yw run log` says why (see [Recover a run](#recov
 **To keep it**, an admin presses *Keep the project* at the top of any page or runs `yw admin project keep`, or the
 operator runs `yw-server admin project keep widgets`. Everybody can change it again, and what waited for the tracker is
 written. The time that passed is not given back: claims, slots and worktrees that went silent meanwhile are released
-like any others. `yw run resume` takes up a run that stopped.
+like any others. `yw run resume` takes up a run that stopped. A `yw run listen` that is still open says once that the
+project is to be deleted, goes on asking, and listens again by itself once the project is kept.
 
 **After 7 days** the project is gone for everybody at once: its tokens, browser sessions and invitations are unknown.
 Its records are erased by the next daily pass, a part at a time, so that the other projects can go on writing. Until
@@ -975,7 +983,7 @@ checkpointed.
 | A write to GitHub under a member's token | an hour, the window the token's 400 writes an hour are counted over |
 | A commit status the forge wrote | while its commit is the head of an open pull request the forge has read; once a new commit is pushed or the pull request ends, nothing writes on that commit again |
 | A browser session | 12 hours after it was last used |
-| An invitation | 30 days after somebody joined with it, it was withdrawn or its 7 days ran out. The address it was mailed to goes as soon as it is used or withdrawn, and at the first pass after its 7 days |
+| An invitation | 30 days after somebody joined with it, it was withdrawn or its 7 days ran out. The address it was mailed to goes as soon as it is used or withdrawn, and at the first pass after its 7 days. In a project that moved to another server too |
 | A project that is to be deleted | 7 days, and then until the next pass, which erases it (see [Delete a project](#delete-a-project)) |
 | A snapshot | the newest `YW_SNAPSHOT_KEEP`, and of those none older than 30 days, but the newest always |
 | A notification still waiting to be sent | withdrawn by the first pass a day or more after it was made, in every project served here, whether or not a channel is left to send it on |
@@ -983,8 +991,8 @@ checkpointed.
 | A channel waiting for its code | until its code expires |
 
 In a project that is to be deleted, a pass removes only what a managed run did, the pictures sent to its agent, what a
-member asked of their machine, and browser sessions past their end. Everything else in this table stays until the
-project itself is erased.
+member asked of their machine, invitations with the addresses they were mailed to, and browser sessions past their end.
+Everything else in this table stays until the project itself is erased.
 
 An item's history is the store of record: it is never pruned, so the database grows with the work and its snapshots are
 the only copy of it (see [Snapshots](#snapshots)). Each pass that removed anything appends one `pruned` event with the
@@ -3627,6 +3635,10 @@ docker compose exec yw /yw-server admin project reopen widgets
 The first server then serves the project again and its members can change it. Do this only when no server has imported
 the file, and delete the file: two servers would otherwise each change a board of their own. A project that was
 imported cannot move back onto a server that kept its old copy, since that server has it already.
+
+A project whose [deletion](#delete-a-project) was asked for on the first server is still to be deleted after that. The
+command then says when it is erased and that `yw-server admin project keep widgets` keeps it. Run that before you
+delete the file: until then the file may be the only copy that stays.
 
 A snapshot of the first server taken before the export holds the project as it was then, so restoring one makes the
 project writable there again. Export it once more after such a restore, and delete that file.

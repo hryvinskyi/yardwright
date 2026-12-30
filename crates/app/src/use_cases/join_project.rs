@@ -18,7 +18,7 @@ use crate::records::InProject;
 use crate::token::{SecretToken, TokenHash};
 use crate::use_cases::authenticate::is_there;
 use crate::use_cases::common::Enrolment;
-use crate::use_cases::{CreatedMember, NewMember};
+use crate::use_cases::{CreatedMember, Inviter, NewMember};
 use crate::work::Work;
 
 /// What an open invitation shows whoever has its link, before they join.
@@ -28,30 +28,26 @@ pub struct ShownInvitation {
     pub project: ProjectSlug,
     /// How that project looks.
     pub look: ProjectLook,
-    /// The admin who made it; `None` for the service's operator.
-    pub by: Option<Inviter>,
+    /// The admin who made it.
+    pub by: Inviter,
     /// The role of whoever joins with it.
     pub role: PersonRole,
     /// Since when nobody joins with it any more.
     pub expires_at: OffsetDateTime,
 }
 
-/// An admin who invites.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Inviter {
-    /// Their handle.
-    pub handle: Handle,
-    /// Their name.
-    pub name: DisplayName,
-}
-
-/// Somebody who joins.
+/// Somebody who joins. Only an admin says which tracker login is a member's: whoever joins could name
+/// another person's.
 #[derive(Debug)]
 pub struct JoinInput {
-    /// Who they are in the project.
-    pub member: NewMember,
+    /// What the others address them by.
+    pub handle: Handle,
+    /// What the others see them as.
+    pub display_name: DisplayName,
     /// A secret of the page they join from, so that the same request sent again is known as theirs.
     pub key: SecretToken,
+    /// The member who is signed in in the browser they join from, and did not agree to be signed out.
+    pub stays_signed_in: Option<InProject<MemberId>>,
 }
 
 /// Makes whoever has the link of an open invitation a member of its project, once, and issues their
@@ -94,17 +90,10 @@ impl JoinProject {
         let mut work = Work::adopt(tx, found.project);
         work.require_here().await?;
         let project = work.project(found.project).await?.ok_or_else(gone)?;
-        let by = match invitation.by {
-            Some(admin) => work.member(found.project, admin).await?,
-            None => None,
-        };
         Ok(ShownInvitation {
             project: project.slug,
             look: project.look,
-            by: by.map(|admin| Inviter {
-                handle: admin.handle,
-                name: admin.display_name,
-            }),
+            by: Inviter::of(&mut work, &invitation).await?,
             role: invitation.role,
             expires_at: invitation.expires_at,
         })
@@ -114,13 +103,14 @@ impl JoinProject {
     ///
     /// Whoever sent the request and never read its answer cannot know whether they joined, and the
     /// token in it is kept nowhere. So the same key sent again soon after they joined replaces that
-    /// token with a new one, as long as nobody replaced or revoked it since.
+    /// token with a new one, as long as nobody replaced or revoked it since. That request may have signed
+    /// their browser in: whoever joined with the invitation is asked nothing for their own session.
     ///
     /// # Errors
-    /// [`AppError::Membership`] when nobody joins with the secret; [`AppError::Duplicate`] when the
-    /// handle or the login is taken in the project, which leaves the invitation open;
-    /// [`AppError::ProjectMoved`] or [`AppError::ProjectEnds`] when the project takes no changes;
-    /// [`AppError::Store`] when the store fails.
+    /// [`AppError::Membership`] when nobody joins with the secret, or somebody else stays signed in where
+    /// they join from; [`AppError::Duplicate`] when the handle is taken in the project; both of these
+    /// leave the invitation open. [`AppError::ProjectMoved`] or [`AppError::ProjectEnds`] when the
+    /// project takes no changes; [`AppError::Store`] when the store fails.
     pub async fn join(&self, secret: &str, input: JoinInput) -> Result<CreatedMember, AppError> {
         let now = self.clock.now();
         let key = self.hasher.hash(&input.key);
@@ -130,10 +120,19 @@ impl JoinProject {
         let invitation = found.record;
         match invitation.end {
             None if invitation.is_open(now) => {
-                self.first(work, &invitation, input.member, key, now).await
+                if input.stays_signed_in.is_some() {
+                    return Err(MembershipRefused::SignedInAlready.into());
+                }
+                let new = NewMember {
+                    handle: input.handle,
+                    display_name: input.display_name,
+                    external_login: None,
+                };
+                self.first(work, &invitation, new, key, now).await
             }
             Some(InvitationEnd::Used { at, member }) if now - at <= SENT_AGAIN_WITHIN => {
-                self.again(work, member, key, now).await
+                self.again(work, member, input.stays_signed_in, key, now)
+                    .await
             }
             None | Some(InvitationEnd::Used { .. } | InvitationEnd::Withdrawn { .. }) => {
                 Err(gone())
@@ -183,7 +182,7 @@ impl JoinProject {
         let joined = MemberJoined {
             member: member.id,
             role,
-            invited_by: invitation.by,
+            invited_by: Some(invitation.by),
         };
         work.record(now, EventKind::MemberJoined(joined)).await?;
         work.commit(&*self.notifier).await?;
@@ -195,6 +194,7 @@ impl JoinProject {
         &self,
         mut work: Work,
         member: MemberId,
+        stays_signed_in: Option<InProject<MemberId>>,
         key: TokenHash,
         now: OffsetDateTime,
     ) -> Result<CreatedMember, AppError> {
@@ -205,6 +205,11 @@ impl JoinProject {
             .replace_lost_token(&mut work, member.id, key, now)
             .await?
             .ok_or_else(gone)?;
+        let is_theirs =
+            |held: InProject<MemberId>| held.project == project && held.record == member.id;
+        if !stays_signed_in.is_none_or(is_theirs) {
+            return Err(MembershipRefused::SignedInAlready.into());
+        }
         work.commit_quietly().await?;
         Ok(CreatedMember { member, token })
     }

@@ -35,11 +35,9 @@ async fn the_only_admin_stays_one_whoever_asks() {
     let remove = RemoveMember::new(&env.deps);
     let before = env.events().await.len();
     let itself = change.execute(alice, no_admin("alice")).await.unwrap_err();
-    let operator = env.operator();
-    let by_operator = change.execute(&operator, no_admin("alice")).await;
-    let removed = remove.execute(&operator, &handle("alice")).await;
+    let removed = remove.execute(&env.operator(), &handle("alice")).await;
     let removed = removed.unwrap_err();
-    for refused in [&itself, &by_operator.unwrap_err(), &removed] {
+    for refused in [&itself, &removed] {
         assert_eq!(refused.code(), "last_admin");
     }
     assert!(
@@ -90,17 +88,15 @@ async fn an_admin_gives_up_their_role_with_the_invitations_only_an_admin_makes()
     let given_up = change.execute(alice, no_admin("alice")).await.unwrap();
     assert_eq!(given_up.member.role, Role::Member);
     assert_eq!(given_up.invitations_withdrawn, 1);
-    let left = invitations.list(&env.operator()).await.unwrap();
-    assert!(matches!(
-        left[0].record.end,
-        Some(InvitationEnd::Withdrawn { .. })
-    ));
+    let mut tx = env.deps.store.read().await.unwrap();
+    let left = tx.invitations(env.project).await.unwrap();
+    assert!(matches!(left[0].end, Some(InvitationEnd::Withdrawn { .. })));
     let changed = |member: &Actor, from, to| {
         EventKind::MemberRoleChanged(MemberRoleChanged {
             member: member.member,
             from,
             to,
-            by: Some(alice.member),
+            by: alice.member,
         })
     };
     let mut kinds = env.kinds_after(before).await;

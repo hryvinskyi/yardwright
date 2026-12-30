@@ -119,6 +119,18 @@ export async function keepProject(baseUrl, token) {
 }
 
 /**
+ * Gives a person the role they do not have.
+ * @param {string} baseUrl
+ * @param {string} token an admin's bearer token
+ * @param {string} handle
+ * @param {'admin' | 'member'} role
+ * @returns {Promise<void>}
+ */
+export async function changeRole(baseUrl, token, handle, role) {
+  await send(baseUrl, token, 'PATCH', `/v1/admin/members/${handle}`, { role, was: role === 'admin' ? 'member' : 'admin' }, 200);
+}
+
+/**
  * What a message asks of the people it reaches; an ordinary message when left out.
  * @typedef {{ importance?: 'normal' | 'high' | 'urgent', ack_required?: boolean }} Asking
  */

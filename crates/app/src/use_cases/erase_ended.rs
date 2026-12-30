@@ -13,15 +13,6 @@ use crate::ports::{Clock, Erased, Pacer, ProjectErasing, Store};
 /// How long the erasing waits after each part, so that whoever else writes gets their turn.
 const PAUSE: Duration = Duration::milliseconds(50);
 
-/// What one pass did.
-#[derive(Debug, Default)]
-pub struct EraseReport {
-    /// The projects that are gone.
-    pub erased: Vec<ProjectId>,
-    /// The projects the pass could not erase, each with why. The next pass goes on with them.
-    pub failed: Vec<(ProjectId, AppError)>,
-}
-
 /// Erases every project whose time ran out, one after another and each a part at a time. Between two
 /// parts the pass can be cut off: another one goes on where it stopped. The service runs it; it acts for
 /// nobody.
@@ -43,25 +34,26 @@ impl EraseEnded {
         }
     }
 
-    /// Runs one pass.
+    /// Runs one pass, and logs what became of each project as soon as it is known. One that cannot be
+    /// erased holds up no other; the next pass goes on with it.
     ///
     /// # Errors
-    /// [`AppError::Store`] when the projects cannot be listed; one that cannot be erased is in the
-    /// report instead.
-    pub async fn execute(&self) -> Result<EraseReport, AppError> {
+    /// [`AppError::Store`] when the projects cannot be listed.
+    pub async fn execute(&self) -> Result<(), AppError> {
         let now = self.clock.now();
         let ended = self.store.read().await?.ended_project_ids(now).await?;
-        let mut report = EraseReport::default();
         for project in ended {
             match self.erase(project).await {
-                Ok(true) => report.erased.push(project),
+                Ok(true) => tracing::info!(%project, "a project whose time ran out was erased"),
                 Ok(false) => {
-                    tracing::debug!(%project, "the project is kept, so nothing of it goes")
+                    tracing::debug!(%project, "the project is kept, so nothing of it goes");
                 }
-                Err(error) => report.failed.push((project, error)),
+                Err(error) => {
+                    tracing::error!(%project, code = error.code(), error = ?error, "a project whose time ran out could not be erased");
+                }
             }
         }
-        Ok(report)
+        Ok(())
     }
 
     /// Erases this project when its time ran out; answers whether it is gone.

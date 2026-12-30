@@ -6,7 +6,7 @@ use yw_domain::event::{EventKind, MemberRoleChanged};
 use yw_domain::handle::Handle;
 use yw_domain::member::{PersonRole, Role, RoleChange, decide_role};
 
-use crate::authority::AdminAuthority;
+use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, MembershipRefused};
 use crate::ports::{Clock, EventNotifier, Store};
@@ -34,9 +34,9 @@ pub struct ChangedRole {
     pub invitations_withdrawn: u64,
 }
 
-/// Makes a member an admin or an admin a member, for an admin of the project, themself included, or
-/// the operator of the service. The project keeps an admin. Whoever is no admin any more keeps their
-/// token and their browser sessions, and their open invitations are withdrawn (`member_role_changed`).
+/// Makes a member an admin or an admin a member, for an admin of the project, themself included. The
+/// project keeps an admin. Whoever is no admin any more keeps their token and their browser sessions, and
+/// their open invitations are withdrawn (`member_role_changed`).
 pub struct ChangeRole {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
@@ -56,13 +56,12 @@ impl ChangeRole {
     /// Changes the role; the one they have already changes nothing.
     ///
     /// # Errors
-    /// [`AppError::Forbidden`] unless `by` may administer the project; [`AppError::NotFound`] when
-    /// the project has no such member, or removed them; [`AppError::Membership`] for an integration,
-    /// for a role that changed since it was seen, and for the only admin; [`AppError::Store`] when the
-    /// store fails.
+    /// [`AppError::Forbidden`] unless `by` is an admin; [`AppError::NotFound`] when the project has no
+    /// such member, or removed them; [`AppError::Membership`] for an integration, for a role that
+    /// changed since it was seen, and for the only admin; [`AppError::Store`] when the store fails.
     pub async fn execute(
         &self,
-        by: &impl AdminAuthority,
+        by: &Actor,
         input: ChangeRoleInput,
     ) -> Result<ChangedRole, AppError> {
         let now = self.clock.now();
@@ -90,7 +89,7 @@ impl ChangeRole {
             member: member.id,
             from,
             to,
-            by: by.acting_member(),
+            by: by.member,
         };
         work.record(now, EventKind::MemberRoleChanged(changed))
             .await?;

@@ -1225,6 +1225,24 @@ fn a_server_without_run_orders_is_said_to_be_too_old() {
 }
 
 #[test]
+fn listening_outlives_a_deletion_that_is_taken_back() {
+    let lab = lab(true);
+    let mut listener = Listener::start(&lab, &[]);
+    let browser = browser(&lab);
+    browser
+        .change("/ui/api/project/end", &json!({"slug": "acme"}))
+        .unwrap();
+    // It is refused once the server writes down again that it listens.
+    lab.server.advance(time::Duration::seconds(16));
+    listener.says("is to be deleted");
+    let kept = lab.yw(&["admin", "project", "keep"]);
+    assert!(kept.status.success(), "{}", text(&kept.stderr));
+    listener.says("This checkout listens again.");
+    let printed = listener.interrupt().1;
+    assert_eq!(printed.matches("is to be deleted").count(), 1, "{printed}");
+}
+
+#[test]
 fn a_revoked_token_ends_the_listening_and_the_run_that_goes_on_is_named() {
     let lab = lab(true);
     let _ends = Ends(&lab);

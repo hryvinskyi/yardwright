@@ -7,12 +7,12 @@
  * inspector in place, opens the search palette, marks the news a person opens as read, has a form of
  * choices ask for the words it lacks, lists the person's saved texts, the files their machines name and
  * what they can do where they write, and keeps each conversation live on that same stream. The board, the
- * office of the agents and the settings, on the pages that have one, draw and refresh themselves, and the
- * board moves through its own addresses in place of the inspector. Each region swapped in is localized, its
- * copy buttons shown, the rail's menu state applied, and the conversation in it mounted, while the one of
- * the region it replaced is torn down. Whatever finds the session ended shows the page's session-ended
- * notice, whose link has the person come back once they signed in. The form to sign out notes who asked for
- * it, so that what they typed and did not send goes once they are signed out.
+ * office of the agents, the settings and the project, on the pages that have one, draw and refresh
+ * themselves, and the board moves through its own addresses in place of the inspector. Each region swapped
+ * in is localized, its copy buttons shown, the rail's menu state applied, and the conversation in it
+ * mounted, while the one of the region it replaced is torn down. Whatever finds the session ended shows
+ * the page's session-ended notice, whose link has the person come back once they signed in. The form to
+ * sign out notes who asked for it, so that what they typed and did not send goes once they are signed out.
  */
 
 import { browserAlerts } from './browser-alerts.js';

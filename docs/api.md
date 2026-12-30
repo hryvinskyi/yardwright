@@ -135,7 +135,7 @@ cause of an internal failure and answers `internal`.
 | `403` | `forbidden`, `form_expired` (a request of a page under `/ui/api` without the form token of its session), `not_holder` (details: `holder`; for a slot and a review too), `not_grantor`, `not_a_recipient` (an acknowledgement or a delivery for somebody a message did not reach), `not_author` |
 | `404` | `not_found` (also: a record of another project, and a conversation the caller may not read), `invitation_gone`, `unknown_slot` (`slot`), `nothing_to_confirm`, `hold_not_found` |
 | `405` | `method_not_allowed` |
-| `409` | `picture_not_named`, `run_note_changed`, `run_review_changed`, `nobody_listens`, `run_setup_unsupported` (the checkout listens with a yw that does not tell how its runs work), `files_unsupported` (the checkout listens with a yw that does not name its files), `starts_unsupported` (it listens with a yw that does not do what `begins_from` stands for, see *Runs asked for in the browser* under [Claims](#claims)), `run_profile_unknown`, `run_pipeline_unknown`, `run_order_open`, `run_order_taken`, `run_order_gone`, `run_over`, `run_not_over`, `run_pull_open` (the pull request of the run is open), `run_asks`, `run_words_wait`, `run_words_heard`, `run_words_not_understood`, `run_not_waiting`, `too_many_sessions`, `run_turn_unknown`, `run_files_moved`, `run_session_unknown`, `too_many_pictures` (`limit`), `picture_gone` (`pictures`, their keys), `run_item_held`, `run_at_work`, `run_waits_there` (another run of yours waits for you at that pull request), `run_item_changed`, `run_session_mismatch`, `run_worktree_required`, `run_claim_conflict`, `run_claim_changed` (the claim was renewed or made anew since), `run_merge_pending`, `held` (details: `holder`, `since`, `last_seen`), `stale` (`holder`, `last_seen`), `area_held` (`area`, `holder`, `item`, `item_ref`; for an area another claim waits for also `waiting`, `own`), `wide_overlap` (`area`, `holder`, `item`, `item_ref`), `kind_fixed` (`kind`), `not_stale` (`holder`, `last_seen`), `nothing_to_take`, `own_claim`, `no_claim`, `item_closed` (`status`), `grantee_has_no_claim`, `handle_taken`, `login_taken` (`login`), `role_fixed`, `role_changed_meanwhile` (`now`), `last_admin`, `invitations_full` (`limit`), `mail_off`, `signed_in_already`, `project_exists`, `dependency_cycle`, `parent_cycle`, `link_stays`, `ack_not_required`, `holds_other_slot` (`held`), `slot_not_held`, `not_waiting`, `own_hold`, `not_stalled` (`holder`, `last_seen`), `run_ended`, `taken_over` (`holder`), `delivered` (`session_id`, `at`), `reserved` (`until`), `offer_gone`, `no_arbiters`, `already_escalated` (`thread_id`), `self_removal`, `claim_stale`, `pr_recorded` (`item`, `item_ref`, `holder`), `pr_not_recorded` (`pr`), `worktree_not_held`, `channel_unavailable`, `claimed_item_cannot_be_dropped`, `item_not_open`, `invalid_stage_move`, `evidence_not_accepted`, `qa_not_accepted` (`status`), `similar_items_need_answers` (`similar`), `tracker_off`, `tracker_owns_items`, `tracker_owns_forge`, `tracker_action_state` (`action`, `state`), `token_login_taken` (`login`), `token_login_mismatch` (`login`), `tracker_token_missing` (`member`), `not_publishable` (`ref` for an item whose reference names an issue elsewhere), `comment_key_taken` (`key`), `tracker_label_conflict`, `hold_already_met`, `note_stays`, `note_edited_meanwhile`, `item_edited_meanwhile`, `too_many_files` (`limit`), `files_full` (`limit`, `used`, in bytes), `file_gone` (`files`), `text_name_taken`, `texts_full` (`limit`), `label_name_taken`, `labels_full` (`limit`), `project_moved` (`moved_to` when the address is known), `project_ends` (`at`; `by`, `null` for the operator), `project_being_erased`, `project_changed_meanwhile` (`now`: `name`, `colour`), `slug_differs` |
+| `409` | `picture_not_named`, `run_note_changed`, `run_review_changed`, `nobody_listens`, `run_setup_unsupported` (the checkout listens with a yw that does not tell how its runs work), `files_unsupported` (the checkout listens with a yw that does not name its files), `starts_unsupported` (it listens with a yw that does not do what `begins_from` stands for, see *Runs asked for in the browser* under [Claims](#claims)), `run_profile_unknown`, `run_pipeline_unknown`, `run_order_open`, `run_order_taken`, `run_order_gone`, `run_over`, `run_not_over`, `run_pull_open` (the pull request of the run is open), `run_asks`, `run_words_wait`, `run_words_heard`, `run_words_not_understood`, `run_not_waiting`, `too_many_sessions`, `run_turn_unknown`, `run_files_moved`, `run_session_unknown`, `too_many_pictures` (`limit`), `picture_gone` (`pictures`, their keys), `run_item_held`, `run_at_work`, `run_waits_there` (another run of yours waits for you at that pull request), `run_item_changed`, `run_session_mismatch`, `run_worktree_required`, `run_claim_conflict`, `run_claim_changed` (the claim was renewed or made anew since), `run_merge_pending`, `held` (details: `holder`, `since`, `last_seen`), `stale` (`holder`, `last_seen`), `area_held` (`area`, `holder`, `item`, `item_ref`; for an area another claim waits for also `waiting`, `own`), `wide_overlap` (`area`, `holder`, `item`, `item_ref`), `kind_fixed` (`kind`), `not_stale` (`holder`, `last_seen`), `nothing_to_take`, `own_claim`, `no_claim`, `item_closed` (`status`), `grantee_has_no_claim`, `handle_taken`, `login_taken` (`login`), `role_fixed`, `role_changed_meanwhile` (`now`), `last_admin`, `invitations_full` (`limit`), `mail_off`, `signed_in_already` (`signed_in`), `project_exists`, `dependency_cycle`, `parent_cycle`, `link_stays`, `ack_not_required`, `holds_other_slot` (`held`), `slot_not_held`, `not_waiting`, `own_hold`, `not_stalled` (`holder`, `last_seen`), `run_ended`, `taken_over` (`holder`), `delivered` (`session_id`, `at`), `reserved` (`until`), `offer_gone`, `no_arbiters`, `already_escalated` (`thread_id`), `self_removal`, `claim_stale`, `pr_recorded` (`item`, `item_ref`, `holder`), `pr_not_recorded` (`pr`), `worktree_not_held`, `channel_unavailable`, `claimed_item_cannot_be_dropped`, `item_not_open`, `invalid_stage_move`, `evidence_not_accepted`, `qa_not_accepted` (`status`), `similar_items_need_answers` (`similar`), `tracker_off`, `tracker_owns_items`, `tracker_owns_forge`, `tracker_action_state` (`action`, `state`), `token_login_taken` (`login`), `token_login_mismatch` (`login`), `tracker_token_missing` (`member`), `not_publishable` (`ref` for an item whose reference names an issue elsewhere), `comment_key_taken` (`key`), `tracker_label_conflict`, `hold_already_met`, `note_stays`, `note_edited_meanwhile`, `item_edited_meanwhile`, `too_many_files` (`limit`), `files_full` (`limit`, `used`, in bytes), `file_gone` (`files`), `text_name_taken`, `texts_full` (`limit`), `label_name_taken`, `labels_full` (`limit`), `project_moved` (`moved_to` when the address is known), `project_ends` (`at`; `by`, `null` for the operator), `project_being_erased`, `project_changed_meanwhile` (`now`: `name`, `colour`), `slug_differs` |
 | `410` | `cursor_expired` (details: `pruned_through`) |
 | `413` | `body_too_large`, `file_too_large` (`limit`, in bytes) |
 | `415` | `unsupported_media_type` |
@@ -3821,7 +3821,7 @@ message to everyone. Their messages and every record that names them stay, and s
 ```json
 { "member": member, "removed_at": "…", "released": [item ref, …],
   "slots": { "held": ["deploy:prod"], "waited": [], "offered": [] }, "worktrees": 2, "tokens_revoked": 1,
-  "ui_sessions_ended": 0 }
+  "ui_sessions_ended": 0, "invitations_withdrawn": 1 }
 ```
 
 `worktrees` counts the worktree holds that ended. Refusals: `not_found` for a handle the project has no member of, or
@@ -3854,8 +3854,7 @@ text.
 after `dibs_` for a token issued before 0.2.0 (given with its marker or without it), and answers
 `{ "token": { "prefix", "member", "created_at", "revoked_at" } }`. It also deletes what was asked of the machines of the
 token's member in the browser, withdraws the open invitations they made, and unlinks their notification channels; they
-confirm each one again. Revoking a revoked
-token changes nothing.
+confirm each one again. Revoking a revoked token changes nothing.
 
 The two routes of a write to GitHub serve its author as well as an admin.
 `POST /v1/admin/tracker/actions/{id}/retry`, with no body, queues a `blocked` or `failed` write to GitHub again, every
@@ -3892,7 +3891,8 @@ and get a token that nobody else saw. `POST /v1/admin/invitations`, body
   route takes it as one.
 - **`mail`** is `null` without an `email`. With one, the server sends the link there once, under its
   [public address](operations.md#configuration), and says `"sent"` or `{ "not_sent": "…" }` with `unknown_address`,
-  `refused` or `unavailable`. The invitation is made in each case.
+  `refused` or `unavailable`. The invitation is made in each case. The answer waits for the mail server only as long as
+  a request may last, and says `unavailable` then; the mail may arrive all the same.
 - **`state`** is `open`, `used` (`used_by` names who joined), `withdrawn` or `expired`. An invitation is open for 7
   days. `by` is the admin who made it. `mailed_to` is `null` once the invitation was used or withdrawn, and from the
   first daily pass after it expired.
@@ -3937,13 +3937,16 @@ curl --fail-with-body --remote-name --remote-header-name --header "Authorization
 
 The file is saved as `widgets-items-20260302T090000Z.csv`, named by the project and by when the reading began. It is
 read while it is sent, so an item changed meanwhile may be in it as it was before or after. When the server cannot go
-on, it breaks the connection off, so a download that ended without an error is complete. Refusals: `forbidden` for an
+on, or the token was revoked meanwhile, it breaks the connection off, so a download that ended without an error is
+complete. Refusals: `forbidden` for an
 integration, and `too_many_downloads`, counted together with the [files of items](#files-of-an-item).
 
 **The table** is UTF-8 with a byte order mark, commas between the cells and CRLF at the end of each line. Its columns:
 `number`, `ref`, `title`, `summary`, `status`, `stage`, `priority`, `severity`, `module`, `environment`, `work_type`,
 `labels`, `parent`, `holder`, `pull_requests`, `created_at`, `changed_at`, `completed_at`. A cell of several values has
-a comma and a space between them. A text that a spreadsheet program would run as a formula has a `'` in front.
+a comma and a space between them. A text that a spreadsheet program would run as a formula has a `'` in front, and so
+has such a part of a text after a `;`, a tab or the end of a line, where a program set to another separator begins a
+new cell.
 
 **The document** holds more: `{ "project": { "slug", "name" }, "started_at", "items": [item, …] }`, each item as
 `GET /v1/items/{id}` answers it, with every note whole, and with `changed_at` and `completed_at`. The files of the items
@@ -4250,8 +4253,8 @@ into one that moved `409 project_moved`; these two do not count.
 
 | Route | Answers |
 |---|---|
-| `POST /ui/api/join/look` | What the link of `{ "secret": "yw_…" }` leads into: `project` (`slug`, `name`, `colour`), `by` (`handle`, `name`), `role`, `expires_at` and `signed_in`, whom this browser is signed in as (`handle`, `project`; `null` for nobody). It uses nothing up. |
-| `POST /ui/api/join` | Makes the person a member: `{ "secret", "handle", "display_name", "external_login", "key", "replaces_session" }`, the last three as follows. `external_login` is optional. `key` is a secret of the page, by which the same request sent again within 10 minutes answers the same member with another token. `replaces_session: true` agrees that this browser is signed out of the session it has; without it the answer is `signed_in_already` (`409`). Answers `201` with `member`, `token` (in this answer only) and `is_signed_in`, whether the browser is signed in as them now. Refusals: `handle_taken`, `login_taken`, `invalid_request`. |
+| `POST /ui/api/join/look` | What the link of `{ "secret": "yw_…" }` leads into: `project` (`slug`, `name`, `colour`), `by` (`handle`, `name`), `role`, `expires_at` and `signed_in`, whom this browser is signed in as (`member`, the id; `handle`; `project`; `null` for nobody). It uses nothing up. |
+| `POST /ui/api/join` | Makes the person a member: `{ "secret", "handle", "display_name", "key", "signs_out" }`. `key` is a secret of the page, by which the same request sent again within 10 minutes answers the same member with another token. `signs_out` is `{ "handle", "project" }`: whom the person agrees to sign out of this browser, as `signed_in` named them, or `null`. While somebody else is signed in, the answer is `signed_in_already` (`409`, details: `signed_in`, as above); whoever joined with this link needs no such word. Answers `201` with `member`, `token` (in this answer only) and `is_signed_in`, whether the browser is signed in as them now. Refusals: `handle_taken`, `invalid_request`. |
 
 **The stream and the session check.** The pages follow `GET /ui/events/stream` from the position they were rendered at,
 which the service reads before it reads what the page shows. A page's script asks `GET /ui/session?after=<cursor>` when

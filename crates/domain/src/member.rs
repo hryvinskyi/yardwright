@@ -114,11 +114,11 @@ pub fn decide_role(
     other_admins: usize,
 ) -> Result<Option<RoleChange>, RoleRefused> {
     let from = is.person().ok_or(RoleRefused::Fixed)?;
-    if is != was {
-        return Err(RoleRefused::ChangedMeanwhile { now: is });
-    }
     if from == to {
         return Ok(None);
+    }
+    if is != was {
+        return Err(RoleRefused::ChangedMeanwhile { now: is });
     }
     if leaves_no_admin(is, other_admins) {
         return Err(RoleRefused::LastAdmin);
@@ -233,13 +233,18 @@ mod tests {
                 "{is:?} to {to:?} beside {other_admins}"
             );
         }
-        for (is, was, to) in [
-            (Role::Admin, Role::Member, Member),
-            (Role::Member, Role::Admin, Member),
+        for (is, was, to, comes_to) in [
+            (
+                Role::Admin,
+                Role::Member,
+                Member,
+                Err(ChangedMeanwhile { now: Role::Admin }),
+            ),
+            (Role::Member, Role::Admin, Member, Ok(None)),
         ] {
             assert_eq!(
-                decide_role(is, was, to, 0),
-                Err(ChangedMeanwhile { now: is }),
+                decide_role(is, was, to, 1),
+                comes_to,
                 "{is:?} seen as {was:?}"
             );
         }

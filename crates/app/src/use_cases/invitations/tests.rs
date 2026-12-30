@@ -48,7 +48,9 @@ async fn an_invitation_goes_by_mail_with_its_link_and_is_told_of_without_either(
         .make(alice, invite(Some("carol@example.com")))
         .await
         .unwrap();
-    assert_eq!(made.mail, Some(Mailing::Sent));
+    let told = format!("{made:?}");
+    assert_eq!(mailer.sent(), [], "it goes when whoever asked sends it");
+    assert_eq!(made.mail.unwrap().send().await, Mailing::Sent);
     let [letter] = mailer.sent().try_into().unwrap();
     assert_eq!(letter.to.as_str(), "carol@example.com");
     assert_eq!(letter.subject, "ALICE invites you to widgets on yw");
@@ -64,7 +66,7 @@ async fn an_invitation_goes_by_mail_with_its_link_and_is_told_of_without_either(
         )
     );
     let told = [
-        format!("{made:?}"),
+        told,
         format!("{letter:?}"),
         format!("{:?}", env.kinds_after(before).await),
     ];
@@ -75,7 +77,7 @@ async fn an_invitation_goes_by_mail_with_its_link_and_is_told_of_without_either(
     let events = env.kinds_after(before).await;
     let kind = InvitationMade {
         role: PersonRole::Member,
-        by: Some(alice.member),
+        by: alice.member,
     };
     assert_eq!(events, [EventKind::InvitationMade(kind)]);
 }
@@ -96,7 +98,8 @@ async fn an_invitation_stands_whatever_became_of_its_mail() {
             .make(alice, invite(Some("carol@example.com")))
             .await
             .unwrap();
-        assert_eq!(made.mail, Some(Mailing::NotSent(why)), "{kind:?}");
+        let mailing = made.mail.unwrap().send().await;
+        assert_eq!(mailing, Mailing::NotSent(why), "{kind:?}");
         let join = JoinProject::new(&deps);
         join.look(made.secret.expose()).await.unwrap();
     }
@@ -111,7 +114,7 @@ async fn a_server_that_sends_no_mail_makes_an_invitation_for_no_address_only() {
     assert_eq!(addressed.await.unwrap_err().code(), "mail_off");
     assert_eq!(invitations.list(alice).await.unwrap(), []);
     let unaddressed = invitations.make(alice, invite(None)).await.unwrap();
-    assert_eq!(unaddressed.mail, None);
+    assert!(unaddressed.mail.is_none());
 }
 
 #[tokio::test]
@@ -148,11 +151,11 @@ async fn an_invitation_is_withdrawn_once_and_one_somebody_joined_with_stays_used
     let before = env.events().await.len();
     let id = made.invitation.record.id;
     for _ in 0..2 {
-        let withdrawn = invitations.withdraw(&env.operator(), id).await.unwrap();
+        let withdrawn = invitations.withdraw(alice, id).await.unwrap();
         let end = InvitationEnd::Withdrawn { at: env.now() };
         assert_eq!(withdrawn.record.end, Some(end));
     }
-    let kind = InvitationWithdrawn { by: None };
+    let kind = InvitationWithdrawn { by: alice.member };
     assert_eq!(
         env.kinds_after(before).await,
         [EventKind::InvitationWithdrawn(kind)]
@@ -245,21 +248,13 @@ async fn nobody_joins_with_a_link_of_an_admin_who_lost_their_say_or_their_token(
         for _ in 0..2 {
             hers.push(invitations.make(&carol, invite(None)).await.unwrap());
         }
-        let others = [
-            invitations.make(alice, invite(None)).await.unwrap(),
-            invitations
-                .make(&env.operator(), invite(None))
-                .await
-                .unwrap(),
-        ];
+        let of_alice = invitations.make(alice, invite(None)).await.unwrap();
         loses.happens(&env, alice, &carol).await;
         let join = JoinProject::new(&env.deps);
         for made in &hers {
             let gone = join.look(made.secret.expose()).await.unwrap_err();
             assert_eq!(gone.code(), "invitation_gone", "{loses:?}");
         }
-        for made in &others {
-            join.look(made.secret.expose()).await.unwrap();
-        }
+        join.look(of_alice.secret.expose()).await.unwrap();
     }
 }

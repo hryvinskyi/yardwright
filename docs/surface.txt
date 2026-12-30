@@ -839,6 +839,7 @@ admin::LeftSlots.offered[]
 admin::LeftSlots.waited[]
 admin::ReleasedAnswer.claim: views::ClaimView
 admin::ReleasedAnswer.item: views::ItemNameView
+admin::RemovedAnswer.invitations_withdrawn
 admin::RemovedAnswer.member: views::MemberView
 admin::RemovedAnswer.released[]: views::ItemNameView
 admin::RemovedAnswer.removed_at (may be null)
@@ -1526,7 +1527,7 @@ hold::UntilCommit.repo
 hold::UntilItem.item
 hold::UntilItem.reaches
 invitations::InvitationAnswer.invitation: invitations::InvitationView
-invitations::InvitationView.by (may be null)
+invitations::InvitationView.by
 invitations::InvitationView.ended_at (may be null)
 invitations::InvitationView.expires_at
 invitations::InvitationView.id
@@ -1790,13 +1791,13 @@ output::OutputPlace.before
 output::OutputPlace.end
 output::WantedOutput.number
 output::WantedOutput.place: output::OutputPlace
-people::InvitationMade.by (may be null)
+people::InvitationMade.by
 people::InvitationMade.role = admin | member
-people::InvitationWithdrawn.by (may be null)
+people::InvitationWithdrawn.by
 people::MemberJoined.invited_by (may be null)
 people::MemberJoined.member
 people::MemberJoined.role = admin | member | importer
-people::MemberRoleChanged.by (may be null)
+people::MemberRoleChanged.by
 people::MemberRoleChanged.from = admin | member
 people::MemberRoleChanged.member
 people::MemberRoleChanged.to = admin | member

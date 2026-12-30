@@ -23,6 +23,7 @@ pub mod commands;
 pub mod config;
 pub mod csv;
 pub mod database_file;
+pub mod deadline;
 pub mod error;
 pub mod fields;
 pub mod file_answer;

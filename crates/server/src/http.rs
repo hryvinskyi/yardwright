@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
+use axum::body::Body;
 use axum::error_handling::HandleErrorLayer;
 use axum::extract::DefaultBodyLimit;
 use axum::http::{HeaderValue, Request, header};
@@ -36,6 +37,7 @@ use yw_search::SearchItems;
 
 use crate::adapters::{OsTokens, SystemClock};
 use crate::client_ip::ClientIpPolicy;
+use crate::deadline::Deadline;
 use crate::error::ApiError;
 use crate::file_traffic::{FileTraffic, FileTrafficOptions};
 use crate::rate_limit::{AuthLimiter, LimitPolicy};
@@ -477,10 +479,14 @@ pub fn router(
         .layer(CatchPanicLayer::custom(panicked))
 }
 
-/// The routes, each request of theirs answered within `limit`.
+/// The routes, each request of theirs answered within `limit` and told its [`Deadline`].
 fn within(limit: Duration, routes: Router<AppState>) -> Router<AppState> {
     routes.layer(
         ServiceBuilder::new()
+            .map_request(move |mut request: Request<Body>| {
+                request.extensions_mut().insert(Deadline::of(limit));
+                request
+            })
             .layer(HandleErrorLayer::new(timed_out))
             .layer(TimeoutLayer::new(limit)),
     )

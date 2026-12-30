@@ -7,12 +7,12 @@
 //! transaction for reading is opened with `BEGIN DEFERRED` and takes no write lock.
 //!
 //! Every query is scoped by the project it is given. The lookups the port lets run without one are
-//! the only ones that do not filter by it: a project by its id or slug, a token by its hash or by the
-//! key it was asked for with, a browser session by its hash, an invitation by its secret, and the
-//! pending notification link a code belongs to; and what finds work across projects: the projects
-//! served here, those whose time ran out, those with claims waiting for an area, with slots in use or
-//! with a confirmed notification channel, the worktree pools with a hold, whether any Telegram link
-//! still waits, the notifications due to be sent, and the sweep of expired browser sessions.
+//! the only ones that do not filter by it: a project by its id or slug, a token by its hash, a browser
+//! session by its hash, an invitation by its secret, and the pending notification link a code belongs
+//! to; and what finds work across projects: the projects served here, those whose time ran out, those
+//! with claims waiting for an area, with slots in use or with a confirmed notification channel, the
+//! worktree pools with a hold, whether any Telegram link still waits, the notifications due to be sent,
+//! and the sweep of expired browser sessions.
 
 #![cfg_attr(
     not(test),

@@ -11,7 +11,8 @@ use super::journal::Journal;
 use crate::failure::Failure;
 use crate::output::moment;
 
-const ENDS: &str = "project_ends";
+/// The code of what the server refuses in a project that is to be deleted.
+pub(super) const ENDS: &str = "project_ends";
 const MOVED: &str = "project_moved";
 
 /// Why the server takes no changes in the project of a run.

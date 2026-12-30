@@ -18,7 +18,7 @@ INSERT INTO tokens (hash, project_id, prefix, member_id, created_at, revoked_at,
     ('hash-{p}-b', {p}, 'yw_b', ~12, 1004, 1901, NULL);
 INSERT INTO invitations VALUES
     ({p}, ~95, 'secret-{p}-a', 'member', ~11, 1150, 2150, 1150, 'erin@example.com', NULL, NULL),
-    ({p}, ~96, 'secret-{p}-b', 'admin', NULL, 1151, 2151, NULL, NULL, 1152, ~12);
+    ({p}, ~96, 'secret-{p}-b', 'admin', ~11, 1151, 2151, NULL, NULL, 1152, ~12);
 INSERT INTO member_calls VALUES ({p}, ~11, 1905);
 INSERT INTO items (project_id, id, external_ref, title, status, repo, remote, created_by,
     created_at, priority, areas_hint, source_status, closed, source, severity, module,

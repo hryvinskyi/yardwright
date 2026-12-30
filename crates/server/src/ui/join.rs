@@ -27,16 +27,18 @@ use time::OffsetDateTime;
 
 use yw_app::AppError;
 use yw_app::error::MembershipRefused;
+use yw_app::records::InProject;
 use yw_app::token::SecretToken;
 use yw_app::use_cases::{Inviter, JoinInput, ShownInvitation};
 use yw_domain::colour::Colour;
 use yw_domain::handle::Handle;
+use yw_domain::ids::MemberId;
 use yw_domain::member::{DisplayName, PersonRole};
 use yw_domain::project::{ProjectName, ProjectSlug};
 
 use crate::auth::ClientAddress;
 use crate::error::ApiError;
-use crate::fields::{NewMemberFields, parse_required, required};
+use crate::fields::{parse_required, required};
 use crate::http::AppState;
 use crate::rate_limit::retry_after_secs;
 use crate::ui::api::FORM_TOKEN_HEADER;
@@ -53,7 +55,8 @@ pub const JOIN_COOKIE: &str = "yw_join";
 /// How long the page can be used once it is opened, in seconds.
 const JOIN_PAGE_SECS: i64 = 3600;
 
-/// The most bytes a request of the page may have: a secret, a key, a handle, a name and a login.
+/// The most bytes a request of the page may have: a secret, a key, a handle, a name, and whom it signs
+/// out.
 pub const JOIN_BODY_LIMIT: usize = 8 * 1024;
 
 #[derive(Template)]
@@ -116,14 +119,22 @@ impl FromRequestParts<AppState> for HeldSession {
 /// Who a browser is signed in as.
 #[derive(Serialize)]
 struct SignedInView {
+    /// Their id, by which the pages keep what they typed.
+    member: MemberId,
     handle: Handle,
     /// The slug of the project they are a member of.
     project: ProjectSlug,
 }
 
+/// The member whose live session a browser has.
+struct Holder {
+    member: InProject<MemberId>,
+    view: SignedInView,
+}
+
 impl HeldSession {
     /// Whose live session it is, if it is one. Its end does not move.
-    async fn holder(&self, state: &AppState) -> Result<Option<SignedInView>, ApiError> {
+    async fn holder(&self, state: &AppState) -> Result<Option<Holder>, ApiError> {
         let Some(secret) = &self.0 else {
             return Ok(None);
         };
@@ -132,33 +143,39 @@ impl HeldSession {
             Err(AppError::Unauthorized) => return Ok(None),
             Err(error) => return Err(error.into()),
         };
-        Ok(Some(SignedInView {
-            handle: me.member.handle,
-            project: me.project.slug,
+        Ok(Some(Holder {
+            member: InProject {
+                project: me.project.id,
+                record: me.member.id,
+            },
+            view: SignedInView {
+                member: me.member.id,
+                handle: me.member.handle,
+                project: me.project.slug,
+            },
         }))
     }
 }
 
-/// What a use of a link comes to, as long as `client` may try one: a link that lets nobody join spends
-/// from its allowance.
+/// What a use of a link comes to; an error when `client` may not try one now. A link that lets nobody join
+/// spends from its allowance.
 async fn tried<T>(
     state: &AppState,
     client: IpAddr,
     using: impl Future<Output = Result<T, AppError>>,
-) -> Result<T, ApiError> {
+) -> Result<Result<T, AppError>, ApiError> {
     state
         .limiter
         .admit(client, Instant::now())
         .map_err(|wait| ApiError::too_many_attempts(retry_after_secs(wait)))?;
-    using.await.map_err(|error| {
-        if matches!(
-            error,
-            AppError::Membership(MembershipRefused::InvitationGone)
-        ) {
-            state.limiter.record_failure(client, Instant::now());
-        }
-        error.into()
-    })
+    let used = using.await;
+    if matches!(
+        used,
+        Err(AppError::Membership(MembershipRefused::InvitationGone))
+    ) {
+        state.limiter.record_failure(client, Instant::now());
+    }
+    Ok(used)
 }
 
 /// The body of `POST /ui/api/join/look`.
@@ -185,8 +202,7 @@ struct InviterView {
 #[derive(Serialize)]
 struct ShownAnswer {
     project: ProjectView,
-    /// `null` for the service's operator.
-    by: Option<InviterView>,
+    by: InviterView,
     role: PersonRole,
     #[serde(serialize_with = "time::serde::rfc3339::serialize")]
     expires_at: OffsetDateTime,
@@ -196,15 +212,14 @@ struct ShownAnswer {
 
 impl ShownAnswer {
     fn of(shown: ShownInvitation, signed_in: Option<SignedInView>) -> Self {
+        let Inviter { handle, name } = shown.by;
         Self {
             project: ProjectView {
                 slug: shown.project,
                 name: shown.look.name,
                 colour: shown.look.colour,
             },
-            by: shown
-                .by
-                .map(|Inviter { handle, name }| InviterView { handle, name }),
+            by: InviterView { handle, name },
             role: shown.role,
             expires_at: shown.expires_at,
             signed_in,
@@ -228,8 +243,8 @@ pub async fn look(
 ) -> Result<Response, ApiError> {
     let Json(body) = body.map_err(|refused| ApiError::unread_body(&refused))?;
     let secret = required("secret", body.secret)?;
-    let shown = tried(&state, client, state.app.join_project.look(&secret)).await?;
-    let signed_in = held.holder(&state).await?;
+    let shown = tried(&state, client, state.app.join_project.look(&secret)).await??;
+    let signed_in = held.holder(&state).await?.map(|holder| holder.view);
     Ok(reply(StatusCode::OK, &ShownAnswer::of(shown, signed_in)))
 }
 
@@ -239,12 +254,24 @@ pub struct JoinBody {
     secret: Option<String>,
     handle: Option<String>,
     display_name: Option<String>,
-    external_login: Option<String>,
     /// A secret of the page, in the shape of a token: the same request sent again with it, because its
     /// answer was lost, answers a new token of the same member.
     key: Option<String>,
-    /// That the person agreed to give up the session the browser has.
-    replaces_session: Option<bool>,
+    signs_out: Option<SignsOut>,
+}
+
+/// Whom the person agreed to sign out in this browser, as the page named them.
+#[derive(Deserialize)]
+struct SignsOut {
+    handle: String,
+    /// The slug of the project they are a member of.
+    project: String,
+}
+
+impl SignsOut {
+    fn names(&self, who: &SignedInView) -> bool {
+        self.handle == who.handle.as_str() && self.project == who.project.as_str()
+    }
 }
 
 /// Somebody who joined, with the token just issued to them. The token is shown in this answer only; the
@@ -263,9 +290,9 @@ struct JoinedAnswer {
 /// The cookie of the page stays: a person whose answer was lost sends the same request again.
 ///
 /// # Errors
-/// As [`look`]; `invalid_request` for a missing or invalid field; `signed_in_already` (`409`) in a
-/// browser with a live session, unless `replaces_session` says that it may go; `handle_taken` and
-/// `login_taken` (`409`).
+/// As [`look`]; `invalid_request` for a missing or invalid field; `signed_in_already` (`409`), with
+/// `signed_in` as [`look`] answers it, in a browser where somebody is signed in whom `signs_out` does not
+/// name; `handle_taken` (`409`).
 pub async fn join(
     FromPage: FromPage,
     State(state): State<AppState>,
@@ -275,24 +302,27 @@ pub async fn join(
 ) -> Result<Response, ApiError> {
     let Json(body) = body.map_err(|refused| ApiError::unread_body(&refused))?;
     let secret = required("secret", body.secret)?;
-    let member = NewMemberFields {
-        handle: body.handle.as_deref(),
-        display_name: body.display_name.as_deref(),
-        external_login: body.external_login.as_deref(),
-    };
+    let holder = held.holder(&state).await?;
+    let agreed = body.signs_out.as_ref();
+    let staying = holder.filter(|holder| !agreed.is_some_and(|named| named.names(&holder.view)));
     let input = JoinInput {
-        member: member.read()?,
+        handle: parse_required("handle", body.handle.as_deref(), Handle::parse)?,
+        display_name: parse_required(
+            "display_name",
+            body.display_name.as_deref(),
+            DisplayName::parse,
+        )?,
         key: parse_required("key", body.key.as_deref(), SecretToken::parse)?,
+        stays_signed_in: staying.as_ref().map(|holder| holder.member.clone()),
     };
-    let replaces = body.replaces_session.unwrap_or_default();
-    if !replaces && held.holder(&state).await?.is_some() {
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
-            "signed_in_already",
-            "this browser is signed in already, and joining would sign it out; agree to that first, or open the link in another browser",
-        ));
-    }
-    let joined = tried(&state, client, state.app.join_project.join(&secret, input)).await?;
+    let joining = state.app.join_project.join(&secret, input);
+    let joined = match (tried(&state, client, joining).await?, staying) {
+        (
+            Err(refused @ AppError::Membership(MembershipRefused::SignedInAlready)),
+            Some(Holder { view, .. }),
+        ) => return Err(ApiError::from(refused).with_detail("signed_in", view)),
+        (joined, _) => joined?,
+    };
     let session = signed_in(&state, &joined.token, &held).await;
     let answer = JoinedAnswer {
         member: MemberView::of(&joined.member),

@@ -12,14 +12,13 @@ use time::format_description::well_known::Rfc3339;
 
 use yw_app::AppError;
 use yw_app::error::Missing;
-use yw_app::use_cases::{EventCursor, NewMember};
-use yw_domain::handle::Handle;
+use yw_app::use_cases::EventCursor;
 use yw_domain::ids::{
     ActionId, EventId, FileId, GrantId, HoldId, InvitationId, ItemId, MessageId, NoteId, RunAskId,
     RunOrderId, SessionId, SetupAskId, ThreadId,
 };
 use yw_domain::label::LabelName;
-use yw_domain::member::{DisplayName, ExternalLogin, PersonRole, Role};
+use yw_domain::member::{PersonRole, Role};
 use yw_domain::report::MachineId;
 use yw_domain::run::RunKey;
 use yw_domain::run::listener::RunMachine;
@@ -151,33 +150,6 @@ pub fn parse_person_role(text: &str) -> Result<PersonRole, &'static str> {
         "admin" => Ok(PersonRole::Admin),
         "member" => Ok(PersonRole::Member),
         _ => Err("the role of a person is admin or member"),
-    }
-}
-
-/// The fields of a body that say who becomes a member.
-pub struct NewMemberFields<'a> {
-    /// `handle`.
-    pub handle: Option<&'a str>,
-    /// `display_name`.
-    pub display_name: Option<&'a str>,
-    /// `external_login`, which may be absent.
-    pub external_login: Option<&'a str>,
-}
-
-impl NewMemberFields<'_> {
-    /// The member they describe.
-    ///
-    /// # Errors
-    /// The refusal naming the first field that is missing or invalid.
-    pub fn read(&self) -> Result<NewMember, ApiError> {
-        Ok(NewMember {
-            handle: parse_required("handle", self.handle, Handle::parse)?,
-            display_name: parse_required("display_name", self.display_name, DisplayName::parse)?,
-            external_login: self
-                .external_login
-                .map(|text| parse("external_login", text, ExternalLogin::parse))
-                .transpose()?,
-        })
     }
 }
 

@@ -2,11 +2,11 @@
 //! `DELETE /v1/admin/invitations/{id}`: the invitations into the caller's project, for its admins.
 //! Every route refuses a caller who is no admin before it reads the request.
 
-use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::Response;
+use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
@@ -20,6 +20,7 @@ use yw_domain::member::PersonRole;
 use yw_domain::notify::MailAddress;
 
 use crate::auth::Authed;
+use crate::deadline::Deadline;
 use crate::error::ApiError;
 use crate::fields::{invitation_in_path, parse, parse_person_role, parse_required};
 use crate::http::AppState;
@@ -47,8 +48,8 @@ enum InvitationState {
 pub struct InvitationView {
     id: InvitationId,
     role: PersonRole,
-    /// The admin who made it; `null` for the service's operator.
-    by: Option<Handle>,
+    /// The admin who made it.
+    by: Handle,
     state: InvitationState,
     #[serde(serialize_with = "time::serde::rfc3339::serialize")]
     made_at: OffsetDateTime,
@@ -59,7 +60,8 @@ pub struct InvitationView {
     ended_at: Option<OffsetDateTime>,
     /// The member who joined with it.
     used_by: Option<Handle>,
-    /// The address it was mailed to, which is kept only while it is open.
+    /// The address it was mailed to. It is forgotten when somebody joins with it or it is withdrawn, and
+    /// within a day after its time ran out.
     mailed_to: Option<String>,
 }
 
@@ -136,7 +138,8 @@ struct InvitationsAnswer {
 
 /// Makes an invitation of a person with `role` and answers `201` with it and the secret of its link,
 /// `<address of the service>/ui/join#<secret>`. With `email`, the link goes there by mail too, and
-/// `mail` says whether it did.
+/// `mail` says whether it did. The mail server is waited for only as long as the answer can wait: the
+/// secret is in no other one.
 ///
 /// # Errors
 /// `forbidden` unless the caller is an admin; `invalid_request` for a missing or invalid field;
@@ -146,6 +149,7 @@ struct InvitationsAnswer {
 pub async fn make(
     State(state): State<AppState>,
     Authed(actor): Authed,
+    Extension(deadline): Extension<Deadline>,
     body: Result<Json<InviteBody>, JsonRejection>,
 ) -> Result<Response, ApiError> {
     actor.require_admin()?;
@@ -159,10 +163,20 @@ pub async fn make(
             .transpose()?,
     };
     let made = state.app.invitations.make(&actor, input).await?;
+    let mail = match made.mail {
+        Some(mail) => {
+            let mailing = deadline.wait(mail.send()).await;
+            Some(mailing.unwrap_or_else(|| {
+                tracing::warn!("the mail server did not take an invitation in time");
+                Mailing::NotSent(NotMailed::Unavailable)
+            }))
+        }
+        None => None,
+    };
     let answer = InvitedAnswer {
         invitation: InvitationView::of(made.invitation, state.clock.now()),
         secret: made.secret.expose().to_owned(),
-        mail: made.mail.map(MailView::of),
+        mail: mail.map(MailView::of),
     };
     Ok(reply(StatusCode::CREATED, &answer))
 }

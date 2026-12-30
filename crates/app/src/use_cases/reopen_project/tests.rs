@@ -11,12 +11,25 @@ async fn members_write_again_in_a_project_reopened_after_it_moved() {
     env.move_away(Some("https://yw.example.com")).await;
     assert!(env.bob_writes("Round the totals").await.is_err());
 
-    ReopenProject::new(env.deps.store.clone())
+    let ends = ReopenProject::new(env.deps.store.clone())
         .execute(&slug("widgets"))
         .await
         .unwrap();
 
+    assert_eq!(ends, None);
     env.bob_writes("Round the totals").await.unwrap();
+}
+
+#[tokio::test]
+async fn a_project_that_was_to_be_deleted_as_it_moved_still_is_once_it_is_reopened() {
+    let env = Env::new().await;
+    let asked = env.ends(None).await;
+    env.move_away(None).await;
+    let reopen = ReopenProject::new(env.deps.store.clone());
+    let ends = reopen.execute(&slug("widgets")).await.unwrap();
+    assert_eq!(ends, Some(asked));
+    let refused = env.bob_writes("Round the totals").await.unwrap_err();
+    assert_eq!(refused.code(), "project_ends");
 }
 
 #[tokio::test]

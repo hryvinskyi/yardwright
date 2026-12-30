@@ -146,7 +146,7 @@ fn what_was_done_to_a_project_and_its_people_is_told_in_words() {
             member,
             from,
             to,
-            by: Some(alice),
+            by: alice,
         })
     };
     let joined = |role| {
@@ -156,12 +156,7 @@ fn what_was_done_to_a_project_and_its_people_is_told_in_words() {
             invited_by: None,
         })
     };
-    let invited = |role| {
-        EventKind::InvitationMade(InvitationMade {
-            role,
-            by: Some(alice),
-        })
-    };
+    let invited = |role| EventKind::InvitationMade(InvitationMade { role, by: alice });
     let (admin, member) = (PersonRole::Admin, PersonRole::Member);
     for (event, words) in [
         (
@@ -190,7 +185,7 @@ fn what_was_done_to_a_project_and_its_people_is_told_in_words() {
             "invited somebody into the project as an admin",
         ),
         (
-            EventKind::InvitationWithdrawn(InvitationWithdrawn { by: Some(alice) }),
+            EventKind::InvitationWithdrawn(InvitationWithdrawn { by: alice }),
             "took an invitation back",
         ),
         (

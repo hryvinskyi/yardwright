@@ -179,16 +179,23 @@ async fn import(args: ProjectImportArgs, keys: ImportKeys, database: &Path) -> R
     Ok(())
 }
 
-/// Serves a project here again, and warns of the files it was exported to.
+/// Serves a project here again, says when it is erased if it was to be deleted before it moved, and
+/// warns of the files it was exported to.
 async fn reopen(args: ProjectReopenArgs, store: Arc<SqliteStore>) -> Result<(), Failed> {
-    ReopenProject::new(store)
-        .execute(&args.project)
+    let project = &args.project;
+    let ends = ReopenProject::new(store)
+        .execute(project)
         .await
         .map_err(|error| refused(&error, "the project could not be reopened"))?;
-    println!(
-        "The project '{}' is served here again, and its members can change it.",
-        args.project
-    );
+    match ends {
+        None => {
+            println!("The project '{project}' is served here again, and its members can change it.")
+        }
+        Some(ends) => println!(
+            "The project '{project}' is served here again, and is still to be deleted: on {} it is erased, and until then it can only be read. To keep it, run yw-server admin project keep {project}.",
+            utc_minute(ends.at)
+        ),
+    }
     println!(
         "The files it was exported to must not be imported any more: two servers would then each change a board of their own for the same work. Delete them."
     );

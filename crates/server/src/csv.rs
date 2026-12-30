@@ -10,8 +10,8 @@ pub const MARK: &str = "\u{feff}";
 /// One cell of a row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Cell<'a> {
-    /// Text somebody wrote. One that a spreadsheet program would run as a formula has a `'` before it,
-    /// by which such a program takes it for text.
+    /// Text somebody wrote. What a spreadsheet program would run as a formula has a `'` before it, by
+    /// which such a program takes it for text.
     Text(Cow<'a, str>),
     /// A number, a time or a word of the service itself, written as it is.
     Value(String),
@@ -39,21 +39,28 @@ impl<'a> Cell<'a> {
     }
 }
 
-/// The text with a `'` before it when a spreadsheet program would run it.
+/// What ends a cell or a row besides a comma in a program that is set to another separator, as many
+/// are where the comma stands in numbers. Such a program does not see the quotes around a text.
+const OTHER_ENDS: [char; 4] = [';', '\t', '\r', '\n'];
+
+/// The text with a `'` before each part of it that a spreadsheet program would run, at its start or
+/// where such a program may start another cell.
 fn as_text(text: Cow<'_, str>) -> Cow<'_, str> {
-    if text
-        .trim_start_matches([' ', '\n'])
-        .starts_with(FORMULA_STARTS)
-    {
-        Cow::Owned(format!("'{text}"))
-    } else {
-        text
+    let runs = |part: &str| {
+        part.trim_start_matches([' ', '"'])
+            .starts_with(FORMULA_STARTS)
+    };
+    let parts = || text.split_inclusive(OTHER_ENDS);
+    if !parts().any(runs) {
+        return text;
     }
+    let guarded = parts().map(|part| format!("{}{part}", if runs(part) { "'" } else { "" }));
+    Cow::Owned(guarded.collect())
 }
 
 /// The text in quotes when it holds a character that ends a cell or a row, or a quote.
 fn quoted(text: Cow<'_, str>) -> Cow<'_, str> {
-    if text.contains([',', '"', '\r', '\n']) {
+    if text.contains([',', '"']) || text.contains(OTHER_ENDS) {
         Cow::Owned(format!("\"{}\"", text.replace('"', "\"\"")))
     } else {
         text
@@ -82,11 +89,19 @@ mod tests {
             ("＋1", "'＋1"),
             ("－1", "'－1"),
             ("＠SUM(A1)", "'＠SUM(A1)"),
-            ("\t1", "'\t1"),
+            ("\t1", "\"'\t1\""),
             ("\r1", "\"'\r1\""),
             ("  =1+1", "'  =1+1"),
-            ("\n=1+1", "\"'\n=1+1\""),
+            ("\n=1+1", "\"\n'=1+1\""),
             ("=\"a\",1", "\"'=\"\"a\"\",1\""),
+            ("Totals; rounded", "\"Totals; rounded\""),
+            ("Totals\trounded", "\"Totals\trounded\""),
+            ("x;=1+1", "\"x;'=1+1\""),
+            ("x\t=1+1", "\"x\t'=1+1\""),
+            ("x\n=1+1", "\"x\n'=1+1\""),
+            ("x\r\n+1", "\"x\r\n'+1\""),
+            ("x; \"=1+1\"", "\"x;' \"\"=1+1\"\"\""),
+            ("x, =1+1", "\"x, =1+1\""),
         ] {
             let written = format!("{written}\r\n");
             assert_eq!(row([Cell::Text(text.into())]), written, "{text:?}");

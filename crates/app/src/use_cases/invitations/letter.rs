@@ -1,5 +1,6 @@
 //! The mail an invitation goes out in.
 
+use std::fmt;
 use std::sync::Arc;
 
 use yw_domain::invitation::Invitation;
@@ -13,7 +14,7 @@ use crate::public_url::PublicUrl;
 use crate::token::SecretToken;
 use crate::work::Work;
 
-use super::{Mailing, NotMailed};
+use super::{Inviter, Mailing, NotMailed};
 
 /// What a server that sends mail sends an invitation with.
 pub(super) struct Post {
@@ -31,13 +32,13 @@ impl Post {
     }
 
     /// The mail that takes the invitation of the transaction's project `to` this address.
-    pub(super) async fn letter(
+    pub(super) async fn mail(
         &self,
         work: &mut Work,
         invitation: &Invitation,
         to: MailAddress,
         secret: &SecretToken,
-    ) -> Result<Letter, AppError> {
+    ) -> Result<UnsentMail, AppError> {
         let id = work.project_id();
         let project = work.project(id).await?.ok_or_else(|| {
             AppError::Store(StoreError::Corrupt {
@@ -45,20 +46,7 @@ impl Post {
             })
         })?;
         let project = project.look.shown(&project.slug);
-        let inviter = match invitation.by {
-            Some(admin) => work.member(id, admin).await?,
-            None => None,
-        };
-        let (subject, opening) = match inviter {
-            Some(admin) => (
-                format!("{} invites you to {project} on yw", admin.display_name),
-                format!("{} ({}) invites you", admin.display_name, admin.handle),
-            ),
-            None => (
-                format!("You are invited to {project} on yw"),
-                "You are invited".to_owned(),
-            ),
-        };
+        let Inviter { handle, name } = Inviter::of(work, invitation).await?;
         let role = match invitation.role {
             PersonRole::Admin => "an admin",
             PersonRole::Member => "a member",
@@ -66,22 +54,41 @@ impl Post {
         // The secret stands behind the #, which a browser sends to no server.
         let link = self.base.join(&format!("/ui/join#{}", secret.expose()));
         let until = utc_minute(invitation.expires_at);
-        Ok(Letter {
+        let letter = Letter {
             to,
-            subject,
+            subject: format!("{name} invites you to {project} on yw"),
             body: format!(
-                "{opening} to the project {project} on yw, as {role}.\n\n\
+                "{name} ({handle}) invites you to the project {project} on yw, as {role}.\n\n\
                  Open this link to join:\n{link}\n\n\
                  It lets one person join, until {until}. Whoever opens it first can use it, \
                  so pass it on to nobody.\n\
                  If you do not know this project, ignore this mail.\n"
             ),
+        };
+        Ok(UnsentMail {
+            mailer: self.mailer.clone(),
+            letter,
         })
     }
+}
 
-    /// Sends the letter, once.
-    pub(super) async fn send(&self, letter: &Letter) -> Mailing {
-        match self.mailer.send(letter).await {
+/// The mail of an invitation, written and not sent. It carries the secret of the link, so `Debug` shows
+/// nothing of it.
+pub struct UnsentMail {
+    mailer: Arc<dyn Mailer>,
+    letter: Letter,
+}
+
+impl fmt::Debug for UnsentMail {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("UnsentMail").field(&self.letter).finish()
+    }
+}
+
+impl UnsentMail {
+    /// Sends it, once. The mail server is waited for as long as the [`Mailer`] waits.
+    pub async fn send(self) -> Mailing {
+        match self.mailer.send(&self.letter).await {
             Ok(()) => Mailing::Sent,
             Err(failure) => {
                 tracing::warn!(reason = %failure.reason, "the mail of an invitation was not sent");

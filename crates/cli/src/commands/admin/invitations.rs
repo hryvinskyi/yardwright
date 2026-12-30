@@ -7,7 +7,6 @@ use serde::Serialize;
 use yw_client::api::{
     Invitation, InvitationMail, InvitationState, Invited, NewInvitation, NotMailed,
 };
-use yw_domain::handle::Handle;
 use yw_domain::ids::InvitationId;
 use yw_domain::member::PersonRole;
 use yw_domain::notify::MailAddress;
@@ -138,7 +137,7 @@ fn line(invitation: &Invitation) -> String {
         invitation.id,
         role_text(invitation.role),
         state_text(invitation),
-        by_text(invitation.by.as_ref()),
+        invitation.by,
     );
     if let Some(address) = &invitation.mailed_to {
         let _ = write!(line, ", mailed to {address}");
@@ -157,10 +156,6 @@ fn state_text(invitation: &Invitation) -> String {
         InvitationState::Withdrawn => format!("withdrawn on {ended}"),
         InvitationState::Expired => format!("expired on {ended}"),
     }
-}
-
-fn by_text(by: Option<&Handle>) -> &str {
-    by.map_or("the operator of the server", Handle::as_str)
 }
 
 const fn role_text(role: PersonRole) -> &'static str {

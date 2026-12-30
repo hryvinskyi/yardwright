@@ -7,14 +7,12 @@ import { COLOURS } from './kanban-labels.js';
 import { Label } from './kanban-label-view.js';
 import { begun, colouredAs, followed, isMeanwhile, isUntouched, lookOf, namedAs } from './look-draft.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
+import { LONGEST_NAME } from './project-fields.js';
 import { Part } from './settings-part.js';
 import { useMaking } from './use-making.js';
 
 /** @typedef {import('./project-gateway.js').Project} Project */
 /** @typedef {import('./project-gateway.js').Look} Look */
-
-/** The most characters of a name. */
-export const LONGEST_NAME = 60;
 
 const PART = Object.freeze({ id: 'project-look', title: 'Name and colour', says: 'How everybody sees this project: in the left panel and in the title of each page.' });
 
@@ -88,12 +86,11 @@ function LookForm({ desk, project }) {
           h(Field, {
             id: 'project-name',
             label: 'Name',
-            hint: `${LONGEST_NAME} characters at most. Without a name it is shown as ${slug}.`,
+            hint: `One line, ${LONGEST_NAME} characters at most. Without a name it is shown as ${slug}.`,
             children: h('input', {
               class: 'input',
               id: 'project-name',
               ref: field,
-              maxLength: LONGEST_NAME,
               autocomplete: 'off',
               value: form.typed,
               'aria-describedby': 'project-name-hint',

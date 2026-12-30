@@ -77,6 +77,17 @@ pub(crate) fn document(json: &str) -> SettingsDocument {
     serde_json::from_str(json).unwrap()
 }
 
+/// Whoever joins as `handle` from the page this digit names, in a browser nobody is signed in in.
+pub(crate) fn joining(handle: &str, page: char) -> JoinInput {
+    let who = new_member(handle);
+    JoinInput {
+        handle: who.handle,
+        display_name: who.display_name,
+        key: page_key(page),
+        stays_signed_in: None,
+    }
+}
+
 /// The key of the page this digit names.
 pub(crate) fn page_key(page: char) -> SecretToken {
     SecretToken::parse(&format!("yw_{}", page.to_string().repeat(43))).unwrap()
@@ -196,11 +207,8 @@ impl Env {
         handle: &str,
         page: char,
     ) -> Result<CreatedMember, AppError> {
-        let input = JoinInput {
-            member: new_member(handle),
-            key: page_key(page),
-        };
-        JoinProject::new(&self.deps).join(secret, input).await
+        let join = JoinProject::new(&self.deps);
+        join.join(secret, joining(handle, page)).await
     }
 
     /// The operator of the service, acting on the project.

@@ -28,7 +28,7 @@ fn invitation(row: &SqliteRow) -> StoreResult<Invitation> {
     Ok(Invitation {
         id: InvitationId(f.number("id")?),
         role: f.named("role")?,
-        by: f.opt_number("made_by")?.map(MemberId),
+        by: MemberId(f.number("made_by")?),
         made_at: f.time("made_at")?,
         expires_at: f.time("expires_at")?,
         mailed: f.opt_time("mailed_at")?.map(|at| Mailed { at, to }),
@@ -72,7 +72,7 @@ impl InvitationRows for SqliteTx {
         .bind(secret.as_str().to_owned())
         .bind(int(invitation.id.get())?)
         .bind(name(&invitation.role)?)
-        .bind(invitation.by.map(|by| int(by.get())).transpose()?)
+        .bind(int(invitation.by.get())?)
         .bind(nanos(invitation.made_at)?)
         .bind(nanos(invitation.expires_at)?)
         .bind(opt_nanos(mailed.map(|mailed| mailed.at))?)

@@ -1,6 +1,8 @@
 //! The people of a project through the router: an admin changes a role, reads what a member holds, and
 //! invites, by a link alone or by mail as well; and what of it goes through a signed-in page.
 
+use std::net::TcpListener;
+
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use time::Duration;
@@ -8,6 +10,8 @@ use time::Duration;
 use yw_fake_endpoints::unreachable;
 use yw_notify::SmtpSettings;
 use yw_server::config::NotifyConfig;
+use yw_server::http::HttpOptions;
+use yw_server::stream::StreamOptions;
 
 use crate::support::{Answer, Endpoints, PUBLIC_URL, Person, World, assert_error};
 use crate::ui_support::{claim, sign_in, team};
@@ -46,7 +50,7 @@ async fn a_member_made_an_admin_is_one_with_their_next_request() {
     );
     listed(&world, &bob).await;
 
-    let late = patch(json!({"role": "admin", "was": "member"})).await;
+    let late = patch(json!({"role": "member", "was": "member"})).await;
     assert_error(&late, StatusCode::CONFLICT, "role_changed_meanwhile");
     assert_eq!(late.body["error"]["details"], json!({"now": "admin"}));
     let no_role_of_a_person = patch(json!({"role": "importer", "was": "admin"})).await;
@@ -167,6 +171,36 @@ async fn an_invitation_stands_when_its_mail_cannot_go_out_and_the_answer_says_so
     assert_error(&refused, StatusCode::CONFLICT, "mail_off");
     let none = listed(&without_mail, &alice).await;
     assert_eq!(none.body, json!({"invitations": []}));
+}
+
+/// The time a request may take where the mail server never answers.
+const SHORT: std::time::Duration = std::time::Duration::from_secs(1);
+
+#[tokio::test]
+async fn a_mail_server_that_never_answers_costs_the_admin_no_link() {
+    // It takes the connection and says nothing.
+    let silent = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoints = Endpoints::start();
+    let config = endpoints.config();
+    let config = NotifyConfig {
+        email: config.email.map(|email| SmtpSettings {
+            host: "127.0.0.1".to_owned(),
+            port: silent.local_addr().unwrap().port(),
+            ..email
+        }),
+        ..config
+    };
+    let options = HttpOptions {
+        timeout: SHORT,
+        ..HttpOptions::default()
+    };
+    let world = World::composed(options, StreamOptions::default(), Some(&config)).await;
+    let alice = world.project("acme", "alice").await;
+    let body = json!({"role": "member", "email": "carol@example.com"});
+    let made = invite(&world, &alice, body).await;
+    assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+    assert_eq!(made.body["mail"], json!({"not_sent": "unavailable"}));
+    assert!(made.body["secret"].is_string(), "{}", made.body);
 }
 
 #[tokio::test]

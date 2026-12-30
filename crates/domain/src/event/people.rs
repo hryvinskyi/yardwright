@@ -28,8 +28,8 @@ pub struct MemberRoleChanged {
     pub from: PersonRole,
     /// The role since.
     pub to: PersonRole,
-    /// The admin who changed it; `None` for the service's operator.
-    pub by: Option<MemberId>,
+    /// The admin who changed it.
+    pub by: MemberId,
 }
 
 /// Somebody became a member.
@@ -39,8 +39,7 @@ pub struct MemberJoined {
     pub member: MemberId,
     /// Their role.
     pub role: Role,
-    /// The admin whose invitation they joined with; `None` when they were added without one, or with
-    /// one of the service's operator.
+    /// The admin whose invitation they joined with; `None` when they were added without one.
     pub invited_by: Option<MemberId>,
 }
 
@@ -49,15 +48,15 @@ pub struct MemberJoined {
 pub struct InvitationMade {
     /// The role of whoever joins with it.
     pub role: PersonRole,
-    /// The admin who made it; `None` for the service's operator.
-    pub by: Option<MemberId>,
+    /// The admin who made it.
+    pub by: MemberId,
 }
 
 /// An invitation into the project was taken back.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InvitationWithdrawn {
-    /// The admin who took it back; `None` for the service's operator.
-    pub by: Option<MemberId>,
+    /// The admin who took it back.
+    pub by: MemberId,
 }
 
 /// The project takes no changes any more, and is deleted when its time runs out.

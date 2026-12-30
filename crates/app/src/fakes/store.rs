@@ -454,7 +454,7 @@ impl State {
                         Some(InvitationEnd::Used { member, .. }) => Some(member),
                         Some(InvitationEnd::Withdrawn { .. }) | None => None,
                     };
-                    let mut named = invitation.by.into_iter().chain(used_by);
+                    let mut named = std::iter::once(invitation.by).chain(used_by);
                     project(p) && named.all(|m| member(*p, m))
                 }),
             ),

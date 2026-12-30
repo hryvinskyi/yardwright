@@ -11,24 +11,23 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 
 use yw_app::token::{SecretToken, TokenPrefix};
-use yw_app::use_cases::{ChangeRoleInput, CreateMemberInput};
+use yw_app::use_cases::{ChangeRoleInput, CreateMemberInput, NewMember};
 use yw_domain::handle::Handle;
-use yw_domain::member::Role;
+use yw_domain::ids::ThreadId;
+use yw_domain::member::{DisplayName, ExternalLogin, Role};
 use yw_domain::settings::{ProjectSettings, SettingsDocument};
+use yw_domain::slot::SlotName;
 
 use crate::auth::Authed;
 use crate::error::ApiError;
 use crate::fields::{
-    NewMemberFields, item_in_path, parse, parse_person_role, parse_required, parse_role,
-    thread_in_path,
+    item_in_path, parse, parse_person_role, parse_required, parse_role, thread_in_path,
 };
 use crate::http::AppState;
 use crate::views::{ClaimView, ItemNameView, MemberView, TokenView, reply};
-use time::OffsetDateTime;
-use yw_domain::ids::ThreadId;
-use yw_domain::slot::SlotName;
 
 /// The body of `POST /v1/admin/members`.
 #[derive(Deserialize)]
@@ -69,13 +68,20 @@ pub async fn add_member(
 ) -> Result<Response, ApiError> {
     actor.require_admin()?;
     let Json(body) = body?;
-    let member = NewMemberFields {
-        handle: body.handle.as_deref(),
-        display_name: body.display_name.as_deref(),
-        external_login: body.external_login.as_deref(),
-    };
     let input = CreateMemberInput {
-        member: member.read()?,
+        member: NewMember {
+            handle: parse_required("handle", body.handle.as_deref(), Handle::parse)?,
+            display_name: parse_required(
+                "display_name",
+                body.display_name.as_deref(),
+                DisplayName::parse,
+            )?,
+            external_login: body
+                .external_login
+                .as_deref()
+                .map(|text| parse("external_login", text, ExternalLogin::parse))
+                .transpose()?,
+        },
         role: body
             .role
             .as_deref()
@@ -213,13 +219,16 @@ struct RemovedAnswer {
     worktrees: usize,
     tokens_revoked: u64,
     ui_sessions_ended: u64,
+    /// How many of their open invitations were withdrawn, because nobody joins by the word of somebody
+    /// who left.
+    invitations_withdrawn: u64,
 }
 
 /// Removes the member with this handle from the project, in one transaction: their tokens are
 /// revoked and their browser sessions end, their claims are released, their holds, places in
-/// queues and offers among the slots end, the holds of their worktree pools end, and yw tells the
-/// project what was released. Their
-/// messages stay. Answers what went with them.
+/// queues and offers among the slots end, the holds of their worktree pools end, their open invitations
+/// are withdrawn, and yw tells the project what was released. Their messages stay. Answers what went with
+/// them.
 ///
 /// # Errors
 /// `forbidden` unless the caller is an admin; `not_found` for a handle the project has no member
@@ -247,6 +256,7 @@ pub async fn remove_member(
             worktrees: removed.worktrees,
             tokens_revoked: removed.tokens_revoked,
             ui_sessions_ended: removed.ui_sessions_ended,
+            invitations_withdrawn: removed.invitations_withdrawn,
         },
     ))
 }

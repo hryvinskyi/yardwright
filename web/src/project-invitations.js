@@ -95,20 +95,23 @@ const Row = ({ one: { role, by, until, mailedTo }, isBusy, withdraw }) => {
   const whose = mailedTo ?? 'By link';
   return [
     h('span', { class: 'present__who' }, h('b', {}, whose), role === 'admin' ? h('span', { class: 'tag' }, 'Admin') : null),
-    h('span', { class: 'r' }, `by ${by ?? 'the operator of the server'} · ${untilText(until)}`),
+    h('span', { class: 'r' }, `by ${by} · ${untilText(until)}`),
     h('button', { type: 'button', class: 'btn btn--small', 'aria-disabled': isBusy ? 'true' : undefined, onClick: withdraw }, 'Withdraw'),
   ];
 };
 
 /**
+ * The part itself is there for whoever may change something. A dialog that is open stays when they may
+ * not any more: the link in it is shown nowhere else.
  * @param {{
  *   desk: ProjectDesk,
  *   project: import('./project-gateway.js').Project,
+ *   mayChange: boolean,
  *   copy: import('./secret-text.js').Copy | null,
  *   linkWith: (secret: string) => string,
  * }} props
  */
-export function Invitations({ desk, project: { invitations, sendsMail }, copy, linkWith }) {
+export function Invitations({ desk, project: { invitations, sendsMail }, mayChange, copy, linkWith }) {
   const [open, setOpen] = useState(/** @type {'invite' | Invited | null} */ (null));
   const [said, setSaid] = useState('');
   const close = () => setOpen(null);
@@ -130,28 +133,30 @@ export function Invitations({ desk, project: { invitations, sendsMail }, copy, l
     }).catch(broken);
   };
 
-  return h(
-    Part,
-    PART,
-    invitations.length === 0
-      ? h('p', { class: 'hint', key: 'none' }, 'Nobody is invited now.')
-      : h('ul', { class: 'rowlist present', key: 'open', 'aria-labelledby': PART.id }, invitations.map((one) => h(
-        'li',
-        { key: one.id },
-        h(Row, { one, isBusy: busy, withdraw: () => withdraw(one.id) }),
-      ))),
-    h('p', { class: 'form-stops', role: 'status', key: 'said' }, said),
-    h(Refusal, { key: 'why', why }),
-    h('button', {
-      type: 'button',
-      class: 'btn',
-      id: INVITE_ID,
-      key: 'invite',
-      onClick: () => {
-        setSaid('');
-        setOpen('invite');
-      },
-    }, 'Invite…'),
+  return [
+    mayChange ? h(
+      Part,
+      { ...PART, key: 'part' },
+      invitations.length === 0
+        ? h('p', { class: 'hint', key: 'none' }, 'Nobody is invited now.')
+        : h('ul', { class: 'rowlist present', key: 'open', 'aria-labelledby': PART.id }, invitations.map((one) => h(
+          'li',
+          { key: one.id },
+          h(Row, { one, isBusy: busy, withdraw: () => withdraw(one.id) }),
+        ))),
+      h('p', { class: 'form-stops', role: 'status', key: 'said' }, said),
+      h(Refusal, { key: 'why', why }),
+      h('button', {
+        type: 'button',
+        class: 'btn',
+        id: INVITE_ID,
+        key: 'invite',
+        onClick: () => {
+          setSaid('');
+          setOpen('invite');
+        },
+      }, 'Invite…'),
+    ) : null,
     open === 'invite' ? h(Invite, { key: 'form', desk, sendsMail, onInvited: setOpen, close }) : null,
     open === null || open === 'invite' ? null : h(ShownOnce, {
       key: 'link',
@@ -161,5 +166,5 @@ export function Invitations({ desk, project: { invitations, sendsMail }, copy, l
       close,
       children: h(LinkGoes, { invited: open }),
     }),
-  );
+  ];
 }

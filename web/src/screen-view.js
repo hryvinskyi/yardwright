@@ -1,8 +1,8 @@
 // @ts-check
 /**
  * A live screen: while events of the kinds the screen names arrive, the page at the address shown
- * is fetched again, and its title and its regions (the rail, the list, the inspector) are applied, region
- * by region. The screen follows the page's one event stream and hands every event, state and resync
+ * is fetched again, and its title and its regions (the rail, the notice over the page, the list, the
+ * inspector) are applied, region by region. The screen follows the page's one event stream and hands every event, state and resync
  * to its subscribers too. A screen that follows no change answers a form: it never asks for the
  * address shown, which only a POST answers, and follows the stream only for the session's end.
  *
