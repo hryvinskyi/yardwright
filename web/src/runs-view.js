@@ -4,7 +4,7 @@
  * item, with what its member can do with it behind a button. It draws the state it is given; only the open menu is its own.
  */
 
-import { SHOWS, narrows } from './agents-place.js';
+import { ALL_RUNS, SHOWS, narrows } from './agents-place.js';
 import { ageText } from './age-text.js';
 import { clockText } from './clock-text.js';
 import { DeleteWork } from './kanban-delete-work-view.js';
@@ -21,7 +21,7 @@ import { Nobody } from './nobody-works.js';
 import { h, useState } from './preact.js';
 import { MOST, titleOf } from './run-list.js';
 import { RunNameField } from './run-name-field.js';
-import { SHOW_WORDS } from './runs-filters.js';
+import { SHOW_WORDS, hostOf } from './runs-filters.js';
 import { useKeptRow } from './runs-focus.js';
 
 /** @typedef {import('./run-list.js').ListedRun} ListedRun */
@@ -138,10 +138,11 @@ function Naming({ runs, naming: { title, name, sending, why } }) {
   });
 }
 
-/** Why no run is shown, and the way to those there are. @param {{ runs: Runs, place: import('./agents-place.js').Place }} props */
-function Empty({ runs, place }) {
+/** Why no run is shown, and the way to those there are. @param {{ runs: Runs, state: RunsState }} props */
+function Empty({ runs, state }) {
+  const { place, list } = state;
+  const archive = (/** @type {string} */ words) => h('button', { type: 'button', class: 'mini', onClick: () => runs.narrow({ show: 'archived' }) }, words);
   if (!narrows(place)) {
-    const archive = (/** @type {string} */ words) => h('button', { type: 'button', class: 'mini', onClick: () => runs.narrow({ show: 'archived' }) }, words);
     return place.whose === 'all'
       ? h(Nobody, {
         title: 'Nobody has a run here',
@@ -160,15 +161,21 @@ function Empty({ runs, place }) {
         ),
       });
   }
-  const { show, q } = place;
+  const { machine, show, q } = place;
+  const isOnOne = machine !== ALL_RUNS.machine;
+  const there = list?.machine ?? null;
+  if (there !== null && !narrows({ ...place, machine: ALL_RUNS.machine })) {
+    return h('p', { class: 'note', role: 'status' }, `Your runs on ${there.host} are all `, archive('in the archive'), '.');
+  }
   const by = [
+    ...(isOnOne ? [`worked on ${hostOf(state) ?? 'that machine'}`] : []),
     ...(show === SHOWS[0] ? [] : [`is under “${SHOW_WORDS[show]}”`]),
     ...(q.trim() === '' ? [] : [`has “${q.trim()}” in its name, title or number`]),
   ];
   return h(
     'p',
     { class: 'note', role: 'status' },
-    `No run${place.whose === 'all' ? '' : ' of yours'} ${by.join(' and ')}.`,
+    `No run${place.whose === 'all' && !isOnOne ? '' : ' of yours'} ${by.join(' and ')}.`,
   );
 }
 
@@ -195,7 +202,7 @@ export function RunsView({ runs, state, follow, now }) {
   const close = () => setMenu(null);
   return [
     rows.length === 0 && current
-      ? h(Empty, { key: 'none', runs, place })
+      ? h(Empty, { key: 'none', runs, state })
       : h(
         'ul',
         { key: 'rows', class: 'runs', 'aria-label': 'Runs', 'aria-busy': current ? undefined : 'true' },

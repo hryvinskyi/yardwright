@@ -1,6 +1,7 @@
 // @ts-check
 /** The part of the settings that shows the person's machines and has their runs work, and execute, something else. */
 
+import { runsOn } from './agents-place.js';
 import { isFocusLost } from './focus-lost.js';
 import { ToRun } from './kanban-claim-agents.js';
 import { LISTEN } from './kanban-control.js';
@@ -160,7 +161,7 @@ const savedWords = (desks, listener) => {
  *   what was typed for one that stopped stays
  */
 function MachineCard({ machine, listens, desks }) {
-  const { listener, host, repository, room, agents } = machine;
+  const { listener, id, host, repository, room, agents } = machine;
   const lack = lackOf(machine);
   const stands = desks.pools.pool(listener);
   const openers = useRef(/** @type {Openers['current']} */ ({}));
@@ -176,7 +177,7 @@ function MachineCard({ machine, listens, desks }) {
     'li',
     { class: 'settings__machine' },
     h('h3', {}, `${host} · ${repository}`),
-    h('p', { class: 'dim' }, listens ? roomWords(room) : 'Does not listen now'),
+    h('p', { class: 'dim' }, listens ? roomWords(room) : 'Does not listen now', ' · ', h('a', { class: 'mini', href: runsOn(id) }, `Runs on ${host}`)),
     lack === null ? null : h('p', { class: 'field-error' }, `There ${lack.says}, so a run could not open its pull request.`, h(ToRun, { remedy: lack.remedy })),
     open !== null || agents.length === 0 ? null : h('dl', {}, agents.map((pair) => h(
       'div',

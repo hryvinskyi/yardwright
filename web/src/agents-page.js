@@ -47,7 +47,7 @@ export function AgentsPage({ agents, runs, turnTo, follow, sight, now }) {
       { key: 'top', class: 'bar-top' },
       h('h1', { tabIndex: -1 }, 'Agents'),
       h(Views, { place: listed.place, unseen: listed.unseen, turnTo }),
-      inOffice ? h(OfficeTop, { state, calm: sight.calm, halted, setHalted }) : h(RunsFilters, { runs, place: listed.place }),
+      inOffice ? h(OfficeTop, { state, calm: sight.calm, halted, setHalted }) : h(RunsFilters, { runs, state: listed }),
     ),
     inOffice
       ? h(OfficeView, { key: 'office', agents, state, sight, halted, now })

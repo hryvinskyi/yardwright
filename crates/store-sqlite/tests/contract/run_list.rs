@@ -130,6 +130,7 @@ async fn the_runs_of_a_member_or_of_everybody_are_listed_with_what_is_kept_of_th
         },
         started_at: run.started_at,
         reported_at: run.reported_at,
+        machine: run.report.machine.clone(),
         marks,
         items: Vec::new(),
     };

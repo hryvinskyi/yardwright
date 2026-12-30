@@ -17,7 +17,7 @@ const listed = (over = {}) => {
 };
 
 /** @param {Partial<RunList>} [over] @returns {ListOutcome} */
-const answer = (over = {}) => ({ kind: 'ok', value: { writable: true, runs: [listed()], more: false, unseen: 0, ...over } });
+const answer = (over = {}) => ({ kind: 'ok', value: { writable: true, runs: [listed()], more: false, unseen: 0, machine: null, ...over } });
 
 /**
  * The list at an address, over a server whose answers the test gives, one read at a time.

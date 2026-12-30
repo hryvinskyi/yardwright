@@ -29,6 +29,7 @@ import { count, flag, id, list, nullable, record, text } from './shape.js';
  * @property {readonly ListedRun[]} runs
  * @property {boolean} more whether there are more of them than were asked for
  * @property {number} unseen how many of the viewer's runs are new to them, whatever was asked for
+ * @property {import('./kanban-runs.js').RunMachine | null} machine the one asked for, while a run of the viewer's works there
  */
 
 /** What is asked of the list: the runs of a place, and how many at most. @typedef {{ place: import('./agents-place.js').Place, limit: number }} Asked */
@@ -74,6 +75,10 @@ export function parseRunList(value) {
     runs: list(listedRun)(raw.runs, '$.runs'),
     more: flag(raw.more, '$.more'),
     unseen: count(raw.new, '$.new'),
+    machine: nullable((one, at) => {
+      const machine = record(one, at);
+      return { id: text(machine.id, `${at}.id`), host: text(machine.host, `${at}.host`) };
+    })(raw.machine, '$.machine'),
   };
 }
 

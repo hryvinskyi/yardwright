@@ -1319,6 +1319,8 @@ button.ln:focus-visible { outline-offset: -2px; }
 .agents__halt { margin-left: auto; }
 .runs-filter { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .runs-filter .search { flex: 1 1 168px; margin-left: 0; max-width: 236px; }
+.runs-filter__machine { max-width: 236px; border-color: var(--accent); }
+.runs-filter__machine > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .runs { padding: 6px 0 24px; list-style: none; }
 .runs[aria-busy="true"] { opacity: .6; }
 .runs .row > .s { align-self: start; margin-top: 6px; }
@@ -1387,6 +1389,7 @@ button.ln:focus-visible { outline-offset: -2px; }
   .runs-filter .seg { flex-wrap: nowrap; max-width: 100%; overflow-x: auto; }
   .runs-filter .search { flex: 1 1 50%; max-width: none; height: 36px; }
   .runs-filter .pick { flex: 1 1 38%; }
+  .runs-filter__machine { max-width: 100%; height: 36px; }
   .runs .row > .s { margin-top: 5px; }
   .runs .row__of { white-space: normal; }
 }

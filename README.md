@@ -1779,10 +1779,12 @@ drawn in one frame:
 
   *Runs* beside *Office* lists the managed runs instead, those that are over too: yours, or with *Everyone* those of all
   members. *Waiting for a person*, *At work*, *Over* and *Archived* narrow the list, the search finds a run by its name,
-  its number, and the title and number of an item it works on, and the address of the page keeps all of it. A run of
-  yours is *New* from when it began to wait for you or was over until you opened it, and *Runs* says how many are. `…`
-  on a run of yours gives it a name, which every member sees in place of the item's title, keeps it at the top of your
-  list, and puts one that is over into your archive. A run in your archive that goes on comes back into the list by itself.
+  its number, and the title and number of an item it works on, and the address of the page keeps all of it. *Runs on
+  alice-mac*, at a machine of yours in *Settings*, shows your runs on that machine alone, whichever of its checkouts
+  they are of; *On alice-mac* above the list shows those of every machine again. A run of yours is *New* from when it
+  began to wait for you or was over until you opened it, and *Runs* says how many are. `…` on a run of yours gives it a
+  name, which every member sees in place of the item's title, keeps it at the top of your list, and puts one that is
+  over into your archive. A run in your archive that goes on comes back into the list by itself.
 - **Claims** (`/ui/claims`): the live and silent claims by holder, yours first, filtered by how they stand (working,
   in review, silent, held over a week, ticket finished, other ticket's branch), by holder and by words. The inspector
   shows the ticket, the holder, the pull request and the branch, the areas held and the tickets that will touch them,

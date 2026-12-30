@@ -1,11 +1,14 @@
 //! Which runs a member is shown, and in what order.
 
+use super::listener::RunMachine;
 use super::listing::{NamedItem, RunLine, RunList, RunQuery, RunShow, RunSort, RunWords};
 use super::marks::{RunMarks, RunName};
 use super::turn::{RunStands, RunTurn};
 use super::*;
 use crate::ids::MemberId;
 use crate::item::ExternalRef;
+use crate::report::MachineId;
+use crate::session::HostName;
 use crate::testing::{ALICE, BOB, at};
 
 fn item(id: u64, title: &str, reference: Option<&str>) -> NamedItem {
@@ -27,6 +30,7 @@ fn line(run: &str, started: i64, reported: i64) -> RunLine {
         },
         started_at: at(started),
         reported_at: at(reported),
+        machine: None,
         marks: RunMarks::default(),
         items: vec![item(
             9,
@@ -47,6 +51,7 @@ fn standing(line: RunLine, stands: RunStands) -> RunLine {
 fn all() -> RunQuery {
     RunQuery {
         everyone: false,
+        machine: None,
         show: RunShow::All,
         sort: RunSort::Changed,
         words: None,
@@ -96,6 +101,58 @@ fn a_member_picks_whose_runs_they_see_and_how_these_stand() {
             ..all()
         };
         assert_eq!(shown(BOB, &lines, &query), runs, "{everyone} {show:?}");
+    }
+}
+
+fn machine(bits: u128, host: &str) -> RunMachine {
+    RunMachine {
+        id: MachineId::from_bits(bits),
+        host: HostName::parse(host).unwrap(),
+    }
+}
+
+#[test]
+fn a_member_picks_one_of_their_machines_and_no_machine_of_another() {
+    let on = |line: RunLine, machine: RunMachine| RunLine {
+        machine: Some(machine),
+        ..line
+    };
+    let lines = [
+        on(line("before", 0, 6), machine(1, "bob-desk")),
+        on(line("renamed", 0, 7), machine(1, "bob-studio")),
+        on(line("elsewhere", 0, 8), machine(2, "bob-air")),
+        line("untold", 0, 9),
+        RunLine {
+            member: ALICE,
+            ..on(line("hers", 0, 5), machine(3, "alice-mac"))
+        },
+    ];
+    let id = |bits| MachineId::from_bits(bits).to_string();
+    let studio = Some(machine(1, "bob-studio"));
+    for (asked, show, runs, named) in [
+        (
+            id(1),
+            RunShow::All,
+            &["renamed", "before"][..],
+            studio.clone(),
+        ),
+        (id(1), RunShow::Archived, &[], studio),
+        (id(3), RunShow::All, &[], None),
+        (id(4), RunShow::All, &[], None),
+        ("bob-desk".to_owned(), RunShow::All, &[], None),
+    ] {
+        for everyone in [false, true] {
+            let query = RunQuery {
+                everyone,
+                machine: Some(asked.clone()),
+                show,
+                ..all()
+            };
+            let list = RunList::of(BOB, lines.to_vec(), &query);
+            let found: Vec<&str> = list.runs.iter().map(|line| line.run.as_str()).collect();
+            assert_eq!((found, list.new), (runs.to_vec(), 4), "{asked} {everyone}");
+            assert_eq!(list.machine, named, "{asked} {everyone}");
+        }
     }
 }
 
