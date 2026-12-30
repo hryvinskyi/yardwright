@@ -218,8 +218,8 @@ fn began(told: Value) -> Result<Began, ApiError> {
 /// How the pull request of the run differs from what the run knows of it, under `drift` of the body.
 fn drift(told: Value) -> Result<Option<PullDrift>, ApiError> {
     let rule = "it may have the 'target', the branch the pull request goes into, the 'head', the commit \
-                its branch shows, in 4 to 64 hexadecimal digits, and 'unpublished', whether the run keeps \
-                work that it does not show";
+                its branch shows, in all of its 40 or 64 hexadecimal digits, and 'unpublished', whether \
+                the run keeps work that it does not show";
     shaped("drift", told, rule).map(ToldDrift::drift)
 }
 

@@ -552,9 +552,6 @@ async fn a_field_that_breaks_a_rule_is_refused_naming_it_and_an_order_carries_no
     nowhere["listener"] = json!("alice-mac");
     assert_field(&desk.asks(nowhere).await, "listener");
     assert_field(&desk.asks(start(1, "a title")).await, "seen");
-    let mut from_nowhere = start(1, &"a".repeat(64));
-    from_nowhere["base"] = json!("release..2");
-    assert_field(&desk.asks(from_nowhere).await, "base");
     let mut by_nobody = start(1, &"a".repeat(64));
     by_nobody["profile"] = json!("--quick");
     assert_field(&desk.asks(by_nobody).await, "profile");
@@ -586,14 +583,20 @@ async fn a_field_that_breaks_a_rule_is_refused_naming_it_and_an_order_carries_no
         let said = refused.body["error"]["message"].as_str().unwrap();
         assert!(!said.contains("expected"), "{said}");
     }
-    for (kind, chosen, value) in [
-        ("retarget", "base", "release..2"),
-        ("go_on_from", "head", "the last one"),
+    let mut from_no_branch = start(1, &"a".repeat(64));
+    from_no_branch["base"] = json!("HEAD");
+    let mut named = Vec::new();
+    for ask in [
+        from_no_branch,
+        json!({"kind": "retarget", "run": RUN, "base": "HEAD"}),
+        json!({"kind": "go_on_from", "run": RUN, "head": "9f2c1e7a40b3"}),
     ] {
-        let mut ask = json!({"kind": kind, "run": RUN});
-        ask[chosen] = json!(value);
-        assert_field(&desk.asks(ask).await, chosen);
+        let refused = desk.asks(ask).await.body;
+        let error = &refused["error"];
+        named.push(json!([error["code"], error["details"]["field"]]));
     }
+    let of_field = |field| json!(["invalid_request", field]);
+    assert_eq!(named, ["base", "base", "head"].map(of_field));
     let stop = json!({"kind": "stop", "run": "r-1"});
     assert_field(&desk.asks(stop).await, "run");
     let more = json!({"kind": "stop", "run": RUN, "command": "ls"});

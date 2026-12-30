@@ -378,7 +378,7 @@ impl OrderBody {
                 branch,
                 opens,
             } => {
-                let base = base.map(|base| parse("base", &base, BranchName::parse));
+                let base = base.map(|base| parse("base", &base, BranchName::parse_base));
                 let base = base.transpose()?;
                 let from = from.map(|from| shaped::<StartsFrom>("from", from, FROM));
                 let from = from.transpose()?;
@@ -419,12 +419,12 @@ impl OrderBody {
             },
             Self::Retarget { run, base, moved } => RunOrderAsk::Retarget {
                 run: parse("run", &run, made_run)?,
-                base: parse("base", &base, BranchName::parse)?,
+                base: parse("base", &base, BranchName::parse_base)?,
                 moved,
             },
             Self::GoOnFrom { run, head } => RunOrderAsk::GoOnFrom {
                 run: parse("run", &run, made_run)?,
-                head: parse("head", &head, CommitSha::parse)?,
+                head: parse("head", &head, CommitSha::parse_full)?,
             },
         })
     }

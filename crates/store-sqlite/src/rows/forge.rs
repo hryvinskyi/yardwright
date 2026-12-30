@@ -24,6 +24,9 @@ use yw_domain::tracker::{CommitStatus, IssueNumber, PullEnd, TrackerRepo};
 use crate::SqliteTx;
 use crate::codec::{Fields, int, json, nanos, opt_nanos};
 
+const PULLS: &str = "tracker_forge_pulls";
+const STATUSES: &str = "tracker_forge_statuses";
+
 /// The columns a pull request is read from.
 macro_rules! pull_columns {
     () => {
@@ -49,7 +52,7 @@ fn status(f: &Fields<'_>) -> StoreResult<CommitStatus> {
 }
 
 fn written(row: &SqliteRow) -> StoreResult<WrittenStatus> {
-    let f = Fields::of(row, "tracker_forge_statuses");
+    let f = Fields::of(row, STATUSES);
     Ok(WrittenStatus {
         repo: f.parse("repo", TrackerRepo::parse)?,
         sha: f.parse("sha", CommitSha::parse)?,
@@ -59,7 +62,7 @@ fn written(row: &SqliteRow) -> StoreResult<WrittenStatus> {
 }
 
 fn seen(row: &SqliteRow) -> StoreResult<SeenPull> {
-    let f = Fields::of(row, "tracker_forge_pulls");
+    let f = Fields::of(row, PULLS);
     let number = f.number("number")?;
     let told = match f.opt_int("mergeable_told")? {
         None => None,
@@ -189,7 +192,7 @@ impl ForgeRows for SqliteTx {
             .await?
             .iter()
             .map(|row| {
-                let f = Fields::of(row, "tracker_forge_pulls");
+                let f = Fields::of(row, PULLS);
                 Ok((
                     f.parse("repo", TrackerRepo::parse)?,
                     IssueNumber::new(f.number("number")?)
@@ -222,7 +225,7 @@ impl ForgeRows for SqliteTx {
         self.all(statement)
             .await?
             .iter()
-            .map(|row| Fields::of(row, "tracker_forge_pulls").parse("head_sha", CommitSha::parse))
+            .map(|row| Fields::of(row, PULLS).parse("head_sha", CommitSha::parse))
             .collect()
     }
 
@@ -242,7 +245,7 @@ impl ForgeRows for SqliteTx {
         self.all(statement)
             .await?
             .iter()
-            .map(|row| status(&Fields::of(row, "tracker_forge_statuses")))
+            .map(|row| status(&Fields::of(row, STATUSES)))
             .collect()
     }
 

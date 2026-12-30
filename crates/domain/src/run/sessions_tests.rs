@@ -1,6 +1,6 @@
 use super::agents::{AgentProgramName, AgentWord, ProfileName, RunAgent};
 use super::sessions::{PutOff, RunSession, RunSessions, SessionContext, SessionNumber, WhyPutOff};
-use super::turns::{RunTurn, RunTurns, TurnFiles, TurnNumber};
+use super::turns::{AgentTurn, RunTurns, TurnFiles, TurnNumber};
 use super::wishes::WishKind;
 use crate::item::SendingKey;
 use crate::testing::{at, on_the_wire};
@@ -136,7 +136,7 @@ fn a_session_an_agent_a_wish_or_a_turn_is_news_of_a_run_and_how_large_a_session_
             }))
         },
         |now| {
-            let turn = RunTurn {
+            let turn = AgentTurn {
                 number: TurnNumber::new(1).unwrap(),
                 session: SessionNumber::FIRST,
                 at: at(0),

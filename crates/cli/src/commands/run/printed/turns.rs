@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 
 use yw_agent_host::text::Text;
 use yw_domain::run::story::cut_at_word;
-use yw_domain::run::turns::{GoBackTo, RunReturn, RunTurn, TurnFiles};
+use yw_domain::run::turns::{AgentTurn, GoBackTo, RunReturn, TurnFiles};
 use yw_run::Run;
 
 use crate::output::moment;
@@ -39,7 +39,7 @@ pub(super) fn write_turns(text: &mut String, run: &Run) {
 }
 
 /// The line of one turn, with the beginning of the `account` its agent gave.
-fn write_turn(text: &mut String, turn: &RunTurn, account: &str) {
+fn write_turn(text: &mut String, turn: &AgentTurn, account: &str) {
     let (number, session) = (turn.number.get(), turn.session.get());
     let _ = write!(text, "  {number}  session {session}, {}", moment(turn.at));
     if turn.left_talk || turn.left_work {

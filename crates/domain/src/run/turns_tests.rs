@@ -4,11 +4,11 @@ use serde_json::{Value, json};
 
 use super::agents::{AgentProgramName, RunAgent};
 use super::sessions::{RunSessions, SessionNumber};
-use super::turns::{GoBackTo, ReturnNumber, RunReturn, RunTurn, RunTurns, TurnFiles, TurnNumber};
+use super::turns::{AgentTurn, GoBackTo, ReturnNumber, RunReturn, RunTurns, TurnFiles, TurnNumber};
 use crate::testing::{at, on_the_wire};
 
-fn turn(number: u32) -> RunTurn {
-    RunTurn {
+fn turn(number: u32) -> AgentTurn {
+    AgentTurn {
         number: TurnNumber::new(number).unwrap(),
         session: SessionNumber::FIRST,
         at: at(0),
@@ -57,12 +57,12 @@ fn told(turns: Value, returns: Value) -> Value {
 #[test]
 fn turns_and_returns_travel_beside_the_sessions_with_what_was_left_named_only_where_it_was() {
     let turns = vec![
-        RunTurn {
+        AgentTurn {
             files: TurnFiles::OthersCameIn,
             ..turn(3)
         },
         turn(4),
-        RunTurn {
+        AgentTurn {
             left_talk: true,
             left_work: true,
             ..turn(5)
@@ -158,7 +158,7 @@ fn what_a_newer_yw_tells_of_turns_is_read_as_what_nobody_can_go_back_to() {
         ]),
     );
     let read: RunSessions = serde_json::from_value(newer).unwrap();
-    let others_came_in = RunTurn {
+    let others_came_in = AgentTurn {
         files: TurnFiles::OthersCameIn,
         ..turn(1)
     };

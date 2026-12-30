@@ -11,7 +11,7 @@ use thiserror::Error;
 
 use super::RunKey;
 use super::agents::ProfileName;
-use crate::commit::CommitSha;
+use crate::commit::{CommitSha, read_full};
 use crate::member::ExternalLogin;
 use crate::radar::{BranchName, BranchNameError, is_no_branch};
 use crate::text::hides_or_breaks;
@@ -32,6 +32,7 @@ pub struct FromPull {
     /// Its number in the repository the run works on.
     pub number: NonZeroU64,
     /// The commit it showed, by its full name.
+    #[serde(deserialize_with = "read_full")]
     pub head: CommitSha,
     /// Whose branch the run works on.
     pub way: PullWay,
@@ -157,8 +158,12 @@ impl From<NewBranchName> for BranchName {
 /// What of a start does not go together with the place the run begins from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum StartMisfit {
-    /// A base: the run has that of the pull request, or of the run it begins from.
-    #[error("a run that begins from a pull request or from another run has the base of that")]
+    /// A base: it comes from the place the run begins from. Beside a pull request it is the base of that
+    /// one. After another run it is the branch of the pull request which that run has open, and without
+    /// such a pull request the base of that run.
+    #[error(
+        "the base of a run that begins from a pull request or from another run comes from there, so it is not named"
+    )]
     Base,
     /// A name for the branch of a run that goes on in that of a pull request.
     #[error("a run that goes on in a pull request has the branch of that, so it takes no name")]

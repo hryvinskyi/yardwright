@@ -1832,7 +1832,7 @@ run_listeners::GivenAsk.id
 run_listeners::GivenAsk.run
 run_listeners::GivenOrder has the keys of run_listeners::OrderedWork
 run_listeners::GivenOrder.id
-run_listeners::GivenSetupAsk has the keys of setup::SetupWant
+run_listeners::GivenSetupAsk has the keys of setup_ask::SetupWant
 run_listeners::GivenSetupAsk.id
 run_listeners::ListenerAnswer.answered[]
 run_listeners::ListenerAnswer.asks[]: run_listeners::GivenAsk
@@ -1896,7 +1896,7 @@ run_reviewers::TalkView.quote
 run_reviewers::TalkView.settled
 run_reviewers::TalkView.side
 run_setups::Asked.ask
-run_setups::Read.answer: setup::SetupAnswer (may be null)
+run_setups::Read.answer: setup_ask::SetupAnswer (may be null)
 run_steps::StepsAnswer.after
 run_steps::StepsAnswer.full
 run_words::Waiting.words: words::SaidToRun (may be null)
@@ -1946,37 +1946,37 @@ setup::SetPullRequest.describe
 setup::SetPullRequest.draft
 setup::SetPullRequest.own_template: setup::OwnTemplate
 setup::SetPullRequest.template = none | repository | own
-setup::SetupAnswer.closed = no_file | unusable | commands
-setup::SetupAnswer.files: tree_files::TreeFiles
-setup::SetupAnswer.not_opened
-setup::SetupAnswer.refused: setup::SetupRefusal
-setup::SetupAnswer.sealed
-setup::SetupAnswer.stands: setup::StandingSetup
-setup::SetupAnswer.starts: starts::Starts
 setup::SetupRefusal.changed: setup::StandingSetup
 setup::SetupRefusal.field: place::FieldRefused
 setup::SetupRefusal.linked
 setup::SetupRefusal.not_written
 setup::SetupRefusal.runs_at_work.runs[]
 setup::SetupRefusal.runs_at_work.why = described | led_by_an_older_yw
-setup::SetupWant(change).key
-setup::SetupWant(change).seen
-setup::SetupWant(change).wanted
-setup::SetupWant(files).sought (may be absent)
-setup::SetupWant(read)
-setup::SetupWant(sealed).sealed
-setup::SetupWant(starts).search (may be absent)
-setup::SetupWant.want = change
-setup::SetupWant.want = files
-setup::SetupWant.want = read
-setup::SetupWant.want = sealed
-setup::SetupWant.want = starts
 setup::StandingSetup.described[]
 setup::StandingSetup.digest
 setup::StandingSetup.made[]
 setup::StandingSetup.pipelines
 setup::StandingSetup.programs[]: setup::OfferedProgram
 setup::StandingSetup.setup: setup::RunSetup
+setup_ask::SetupAnswer.closed = no_file | unusable | commands
+setup_ask::SetupAnswer.files: tree_files::TreeFiles
+setup_ask::SetupAnswer.not_opened
+setup_ask::SetupAnswer.refused: setup::SetupRefusal
+setup_ask::SetupAnswer.sealed
+setup_ask::SetupAnswer.stands: setup::StandingSetup
+setup_ask::SetupAnswer.starts: starts::Starts
+setup_ask::SetupWant(change).key
+setup_ask::SetupWant(change).seen
+setup_ask::SetupWant(change).wanted
+setup_ask::SetupWant(files).sought (may be absent)
+setup_ask::SetupWant(read)
+setup_ask::SetupWant(sealed).sealed
+setup_ask::SetupWant(starts).search (may be absent)
+setup_ask::SetupWant.want = change
+setup_ask::SetupWant.want = files
+setup_ask::SetupWant.want = read
+setup_ask::SetupWant.want = sealed
+setup_ask::SetupWant.want = starts
 slots::EndedAnswer.released: slots::HoldView
 slots::EndedAnswer.slot: slots::SlotView
 slots::ForcedAnswer.holder

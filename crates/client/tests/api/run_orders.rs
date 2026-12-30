@@ -218,8 +218,8 @@ fn what_this_client_cannot_read_of_what_is_asked_is_left_out_and_the_rest_is_giv
     assert_eq!(heard.setup_asks, setup_asks);
 }
 
-/// What names a run by a key yw did not make, a branch as git does not, or a base beside the place it
-/// begins from is left out.
+/// What names a run by a key yw did not make, a branch as git does not or a commit by a short name, or has
+/// a base beside the place it begins from, is left out.
 #[test]
 fn a_run_is_given_to_begin_from_elsewhere_and_to_work_at_its_pull_request() {
     let url = yw_test_server::fixed_answer(
@@ -238,10 +238,13 @@ fn a_run_is_given_to_begin_from_elsewhere_and_to_work_at_its_pull_request() {
                 {"id": 4, "kind": "publish", "run": "r-0123456789ab"},
                 {"id": 5, "kind": "retarget", "run": "r-0123456789ab", "base": "main",
                  "moved": true},
-                {"id": 6, "kind": "go_on_from", "run": "r-0123456789ab", "head": "cccccccc"},
+                {"id": 6, "kind": "go_on_from", "run": "r-0123456789ab",
+                 "head": "cccccccccccccccccccccccccccccccccccccccc"},
                 {"id": 7, "kind": "publish", "run": "r-question"},
                 {"id": 8, "kind": "retarget", "run": "r-question", "base": "main", "moved": true},
-                {"id": 9, "kind": "go_on_from", "run": "r-question", "head": "cccccccc"}
+                {"id": 9, "kind": "go_on_from", "run": "r-question",
+                 "head": "cccccccccccccccccccccccccccccccccccccccc"},
+                {"id": 10, "kind": "go_on_from", "run": "r-0123456789ab", "head": "cccccccc"}
             ],
             "taken": [], "answered": []
         }"#,
@@ -278,7 +281,7 @@ fn a_run_is_given_to_begin_from_elsewhere_and_to_work_at_its_pull_request() {
             6,
             RunOrderWork::GoOnFrom {
                 run,
-                head: "cccccccc".parse().unwrap(),
+                head: "c".repeat(40).parse().unwrap(),
             },
         ),
     ]

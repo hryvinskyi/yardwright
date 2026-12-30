@@ -24,6 +24,13 @@ struct Capabilities {
     sessions: bool,
 }
 
+/// A turn of a run, as the requests about its question name it.
+#[derive(Serialize)]
+struct TurnOf<'a> {
+    run: &'a str,
+    turn: u32,
+}
+
 impl Client {
     /// Whether this server supports claiming with a managed run's worktree hold.
     /// # Errors
@@ -170,7 +177,7 @@ impl Client {
         let answer = self
             .send_repeatable(
                 self.request(Method::POST, &format!("/v1/items/{id}/run-question-hold"))
-                    .json(&serde_json::json!({"run": run, "turn": turn})),
+                    .json(&TurnOf { run, turn }),
             )
             .await;
         self.newer_route(answer)
@@ -193,7 +200,7 @@ impl Client {
         let answer = self
             .send::<Found>(
                 self.request(Method::GET, &format!("/v1/items/{id}/run-question-hold"))
-                    .query(&serde_json::json!({"run": run, "turn": turn})),
+                    .query(&TurnOf { run, turn }),
             )
             .await;
         self.newer_route(answer).map(|answer| answer.hold)
