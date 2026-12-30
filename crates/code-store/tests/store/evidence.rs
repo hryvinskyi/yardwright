@@ -4,6 +4,7 @@ use yw_code_model::adapter::AdapterProgram;
 use yw_code_model::digest::Digest;
 use yw_code_model::evidence::TestResult;
 use yw_code_model::facts::LocalId;
+use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::names::{AdapterId, BuildId, Ecosystem, Language};
 use yw_code_model::publication::FactsEnd;
 use yw_code_model::reader::{
@@ -347,9 +348,10 @@ fn a_report_is_replaced_by_itself_and_what_it_saw_goes_with_the_file() {
     };
     observe("one", &["fast", "slow"]);
     observe("two", &["other"]);
-    assert_eq!(seen(), ["fast", "slow", "other"]);
+    // The reports stand in the order of their digests, and the runs of one as it gives them.
+    assert_eq!(seen(), ["other", "fast", "slow"]);
     observe("one", &["fast"]);
-    assert_eq!(seen(), ["fast", "other"]);
+    assert_eq!(seen(), ["other", "fast"]);
 
     checkout.write("src/a.rs", "fn new\nfn send\nfn carry");
     kept.store
@@ -494,4 +496,128 @@ fn a_program_that_gave_facts_is_known_to_the_view_and_to_its_snapshot() {
         Some("2.0")
     );
     assert_eq!(status.version.snapshot, status.inputs.identity());
+}
+
+/// A run of `send` in `src/a.rs` by a test.
+fn run(checkout: &Checkout, test: &str) -> ObservedRun {
+    ObservedRun {
+        target: end(checkout, 0),
+        test: Some(test.to_owned()),
+        result: TestResult::Passed,
+    }
+}
+
+#[test]
+fn whatever_is_said_of_a_view_and_changes_an_answer_changes_its_snapshot() {
+    let kept = Kept::new();
+    let store = &kept.store;
+    let (mut checkout, [first, second]) = two_calls();
+    let synchronise = |checkout: &Checkout| {
+        store
+            .synchronise(&working(), None, checkout, &Reading::default())
+            .unwrap();
+    };
+    synchronise(&checkout);
+    let ask = |pair: &BoundPair| {
+        let words = [(program("server", "1", false), vec![pair.clone()])];
+        store
+            .add_bindings(&working(), &seen(&kept), &revision('a'), &words)
+            .unwrap();
+    };
+    let observe = |digit: char, tests: &[&str]| {
+        let runs: Vec<_> = tests.iter().map(|test| run(&two_calls().0, test)).collect();
+        let report = Digest::of(b"report");
+        store
+            .replace_observations(&working(), &report, &revision(digit), &runs)
+            .unwrap();
+    };
+    let cover = |digit: char, covered: &[CoveredFile]| {
+        let linux = build("linux", "1");
+        store
+            .replace_bindings(&working(), &linux, &revision(digit), covered, &[])
+            .unwrap();
+    };
+    let covered = checkout.covered("src/a.rs");
+    let mut snapshots = vec![seen(&kept)];
+    let mut same = Vec::new();
+    let mut look = |what: &'static str| {
+        let now = seen(&kept);
+        if snapshots.contains(&now) {
+            same.push(what);
+        }
+        snapshots.push(now);
+    };
+
+    ask(&first);
+    look("the first word of a program");
+    ask(&second);
+    look("another word of the same program");
+    cover('a', &[]);
+    look("a build");
+    cover('a', std::slice::from_ref(&covered));
+    look("a file that the build covers");
+    cover('b', &[covered]);
+    look("the revision that was built");
+    observe('a', &["fast"]);
+    look("a report");
+    observe('a', &["fast", "slow"]);
+    look("a run of the report");
+    observe('b', &["fast", "slow"]);
+    look("the revision that was run");
+    checkout.gaps = vec![Gap::new(GapReason::AdapterMissing)];
+    synchronise(&checkout);
+    look("a gap that is of no file");
+    checkout.unread = 1;
+    synchronise(&checkout);
+    look("a file that is not read");
+
+    assert_eq!(same, [""; 0], "the snapshot is one that was there before");
+}
+
+#[test]
+fn views_that_hold_the_same_have_one_snapshot_and_answer_alike_however_they_came_to_it() {
+    let checkout = checkout();
+    let elsewhere = Digest::of(b"other facts");
+    let told = |names: [&str; 2], is_detour: bool| {
+        let kept = Kept::new();
+        kept.store
+            .synchronise(&working(), None, &checkout, &Reading::default())
+            .unwrap();
+        let bind = |name: &str, pairs: &[BoundPair]| {
+            kept.store
+                .replace_bindings(&working(), &build(name, name), &revision('a'), &[], pairs)
+                .unwrap();
+        };
+        let observe = |name: &str, runs: &[ObservedRun]| {
+            let report = Digest::of(name.as_bytes());
+            kept.store
+                .replace_observations(&working(), &report, &revision('a'), runs)
+                .unwrap();
+        };
+        for name in names {
+            let mut pairs = vec![pair(&checkout, 0)];
+            let mut runs = vec![run(&checkout, name)];
+            if is_detour {
+                bind(name, &[pair(&checkout, 1)]);
+                observe(name, &[run(&checkout, "earlier")]);
+                // What is said of other facts than the view has does not hold in it.
+                let mut other = pair(&checkout, 1);
+                other.reference.facts = elsewhere;
+                pairs.push(other);
+                let mut other = run(&checkout, "of other facts");
+                other.target.facts = elsewhere;
+                runs.push(other);
+            }
+            bind(name, &pairs);
+            observe(name, &runs);
+        }
+        let reader = kept.store.reader(&working()).unwrap();
+        let runs = reader.observations(only(&reader, "send"), 9).unwrap();
+        let tests: Vec<_> = runs.into_iter().map(|run| run.test.unwrap()).collect();
+        (seen(&kept), bound(&kept), tests)
+    };
+    assert_eq!(
+        told(["linux", "macos"], false),
+        told(["macos", "linux"], true)
+    );
 }

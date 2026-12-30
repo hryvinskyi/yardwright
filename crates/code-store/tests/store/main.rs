@@ -13,6 +13,8 @@ mod evidence;
 #[cfg(test)]
 mod files;
 #[cfg(test)]
+mod forgetting;
+#[cfg(test)]
 mod many;
 #[cfg(test)]
 mod publishing;

@@ -55,8 +55,16 @@ impl Plan<'_> {
             Some(view) => (view.id, view.shelf),
             None => View::make(db, task.order.key, task.listing)?,
         };
-        if let Some(files) = self.reasons.get_mut(&Reason::Resolver) {
-            *files = kept::forget_all(db, view)?;
+        // Facts that are made anew may be of a shape that nobody can read here, or damaged, and so may
+        // what was resolved by them: none of it is read to find out what may stay.
+        let [resolver, facts, requested] =
+            [Reason::Resolver, Reason::FactsVersion, Reason::Requested]
+                .map(|reason| self.reasons.contains_key(&reason));
+        if resolver || facts || requested {
+            let files = kept::forget_all(db, view)?;
+            if resolver {
+                self.reasons.insert(Reason::Resolver, files);
+            }
         }
         let taken = self.take(db, task, shelf, jobs, files)?;
         let turned = self.write_files(db, view, taken)?;
@@ -89,6 +97,7 @@ impl Plan<'_> {
             })
             .collect();
         view::write_listing(db, view, task.listing, task.versions, &self.report)?;
+        view::is_asked(db, view)?;
         view::seal(db, view, &task.order.key.shelf.repository)?;
         facts::sweep(db, facts::MOST_UNUSED)?;
         Ok(self.report)
@@ -116,7 +125,12 @@ impl Plan<'_> {
                     (facts, true)
                 }
                 Found::Made(encoded) => {
-                    let facts = encoded.put(db, shelf)?;
+                    // Whoever asks for a rebuild does not trust what is kept.
+                    let facts = if task.order.requested {
+                        encoded.put_anew(db, shelf)?
+                    } else {
+                        encoded.put(db, shelf)?
+                    };
                     let recipe = Recipe {
                         shelf,
                         path: &job.listed.path,

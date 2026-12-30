@@ -135,33 +135,69 @@ fn revision(row: &Row<'_>, column: usize) -> rusqlite::Result<Option<Revision>> 
     Ok(revision.map(|Text(revision)| revision))
 }
 
-/// The revision and the content of a generation; none when it is gone.
+/// A generation as it stands in the database.
+pub(super) struct Stored {
+    pub(super) held: Held,
+    pub(super) revision: Revision,
+    pub(super) content: Digest,
+    /// Where the revision left the default branch.
+    pub(super) base: Option<Revision>,
+}
+
+/// The columns of a generation, of `generations g` with its view.
+macro_rules! stored {
+    ($condition:literal) => {
+        concat!(
+            "SELECT g.number, g.leased, v.revision, g.content, g.base
+                FROM generations g JOIN views v ON v.id = g.view WHERE g.target = ?1 ",
+            $condition
+        )
+    };
+}
+
+fn stored(row: &Row<'_>) -> rusqlite::Result<Stored> {
+    let leased: Option<i64> = row.get(1)?;
+    Ok(Stored {
+        held: Held {
+            number: row.get(0)?,
+            leased_until: leased.map(Moment),
+        },
+        revision: text(row, 2)?,
+        content: digest(row, 3)?,
+        base: revision(row, 4)?,
+    })
+}
+
+/// A generation of a target; none when it is gone.
 pub(super) fn generation(
     db: &Connection,
     target: i64,
     number: u64,
-) -> rusqlite::Result<Option<(Revision, Digest)>> {
-    db.prepare_cached(
-        "SELECT v.revision, g.content FROM generations g JOIN views v ON v.id = g.view
-            WHERE g.target = ?1 AND g.number = ?2",
-    )?
-    .query_row(params![target, number], |row| {
-        Ok((text(row, 0)?, digest(row, 1)?))
-    })
-    .optional()
+) -> rusqlite::Result<Option<Stored>> {
+    db.prepare_cached(stored!("AND g.number = ?2"))?
+        .query_row(params![target, number], stored)
+        .optional()
 }
 
-/// The generations of a target as far as it decides whether they stay.
-pub(super) fn held(db: &Connection, target: i64) -> rusqlite::Result<Vec<Held>> {
-    db.prepare_cached("SELECT number, leased FROM generations WHERE target = ?1 ORDER BY number")?
-        .query_map([target], |row| {
-            let leased: Option<i64> = row.get(1)?;
-            Ok(Held {
-                number: row.get(0)?,
-                leased_until: leased.map(Moment),
-            })
-        })?
+/// The generations of a target as far as it decides whether they stay, the oldest first.
+pub(super) fn all_stored(db: &Connection, target: i64) -> rusqlite::Result<Vec<Stored>> {
+    db.prepare_cached(stored!("ORDER BY g.number"))?
+        .query_map([target], stored)?
         .collect()
+}
+
+/// Writes where the revision of a generation left the default branch.
+pub(super) fn write_base(
+    db: &Connection,
+    target: i64,
+    number: u64,
+    base: Option<&Revision>,
+) -> rusqlite::Result<()> {
+    db.execute(
+        "UPDATE generations SET base = ?3 WHERE target = ?1 AND number = ?2",
+        params![target, number, base.map(Revision::as_str)],
+    )?;
+    Ok(())
 }
 
 /// Writes a move of a pointer, and who made it.

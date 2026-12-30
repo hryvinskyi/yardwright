@@ -1,6 +1,7 @@
 //! Reading one view as it was when the reader was opened.
 
 mod references;
+mod search;
 mod statements;
 
 use std::cell::{OnceCell, RefCell};
@@ -27,6 +28,7 @@ use yw_code_model::recent::Recent;
 use yw_code_model::snapshot::{ResolverVersion, Version};
 
 use self::references::Blocks;
+use self::search::Measure;
 use crate::codec::{Json, digest, json, text};
 use crate::error::StoreError;
 use crate::evidence;
@@ -37,15 +39,12 @@ use crate::lean;
 use crate::report::CoveredAt;
 use crate::rows::Lead;
 use crate::view::{self, View, programs};
-use crate::words;
+use crate::words::LAST;
 
 type Answer<T> = Result<T, ReadError>;
 
 /// How many columns tell of the file of a row, before those of the row itself.
 const FILE_COLUMNS: usize = 9;
-
-/// Stands behind every name and every path that begins alike: its code point is no character.
-const LAST: &str = "\u{10FFFF}";
 
 /// How long the end of a reader waits for a writer. What it wants to keep can be had again.
 const PATIENCE: Duration = Duration::from_millis(100);
@@ -74,6 +73,8 @@ pub struct Reader {
     programs: OnceCell<Arc<Programs>>,
     /// The files that rows were read of, by their id.
     files: RefCell<HashMap<u64, Known>>,
+    /// What the weight of a word is reckoned by.
+    measure: OnceCell<Measure>,
     blocks: Blocks,
     /// Facts by their id.
     facts: Recent<i64, Arc<FileFacts>>,
@@ -157,6 +158,7 @@ impl Reader {
             witnesses: OnceCell::new(),
             programs: OnceCell::new(),
             files: RefCell::default(),
+            measure: OnceCell::new(),
             blocks: Blocks::default(),
             facts: Recent::new(MOST_FACTS, weight),
             offered: RefCell::default(),
@@ -633,17 +635,12 @@ impl GraphReader for Reader {
     }
 
     fn search(&self, words: &[String], most: usize) -> Answer<Vec<(DeclarationRow, f64)>> {
-        let Some(query) = words::query(self.view.shelf, words) else {
-            return Ok(Vec::new());
-        };
-        let of = params![self.view.id, query, at_most(most)];
-        self.all(statements::SEARCH, of, |row| {
-            // The best match has the least rank.
-            Ok((
-                self.declaration_row(row)?,
-                -row.get::<_, f64>(FILE_COLUMNS + 9)?,
-            ))
-        })
+        let found = self.weighed(words, most).map_err(unread)?;
+        let mut rows = Vec::with_capacity(found.len());
+        for (id, weight) in found {
+            rows.extend(self.declaration(id)?.map(|row| (row, weight)));
+        }
+        Ok(rows)
     }
 
     fn observations(&self, target: SymbolId, most: usize) -> Answer<Vec<Observation>> {

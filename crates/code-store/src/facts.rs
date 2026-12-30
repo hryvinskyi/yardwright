@@ -62,6 +62,19 @@ impl Recipe<'_> {
     }
 }
 
+/// Deletes everything that was made of the facts of an id. The words of a declaration go with it.
+const DELETE_MADE: [&str; 9] = [
+    "DELETE FROM outlines WHERE facts = ?1",
+    "DELETE FROM declarations WHERE facts = ?1",
+    "DELETE FROM refs WHERE facts = ?1",
+    "DELETE FROM uses WHERE facts = ?1",
+    "DELETE FROM runs WHERE facts = ?1",
+    "DELETE FROM imports WHERE facts = ?1",
+    "DELETE FROM leads WHERE facts = ?1",
+    "DELETE FROM gaps WHERE facts = ?1",
+    "DELETE FROM skeletons WHERE facts = ?1",
+];
+
 /// The facts of a file as they are written.
 pub(crate) struct Encoded {
     digest: Digest,
@@ -89,21 +102,44 @@ impl Encoded {
         })
     }
 
+    /// The id under which a shelf keeps these facts.
+    fn kept(&self, db: &Connection, shelf: i64) -> rusqlite::Result<Option<i64>> {
+        db.prepare_cached("SELECT id FROM facts WHERE shelf = ?1 AND digest = ?2")?
+            .query_row(params![shelf, Hash(self.digest)], |row| row.get(0))
+            .optional()
+    }
+
+    /// Keeps the facts as [`Encoded::put`] does. When they are kept, their text and all that was made of
+    /// them is written once more under the same id, in whatever state it was.
+    pub(crate) fn put_anew(&self, db: &Connection, shelf: i64) -> rusqlite::Result<i64> {
+        let Some(id) = self.kept(db, shelf)? else {
+            return self.put(db, shelf);
+        };
+        db.prepare_cached("UPDATE facts SET text = ?2 WHERE id = ?1")?
+            .execute(params![id, self.packed])?;
+        for delete in DELETE_MADE {
+            db.prepare_cached(delete)?.execute([id])?;
+        }
+        self.write_made(db, id, shelf)?;
+        Ok(id)
+    }
+
     /// Keeps the facts, once on their shelf, and gives their id.
     pub(crate) fn put(&self, db: &Connection, shelf: i64) -> rusqlite::Result<i64> {
-        let kept = db
-            .prepare_cached("SELECT id FROM facts WHERE shelf = ?1 AND digest = ?2")?
-            .query_row(params![shelf, Hash(self.digest)], |row| row.get(0))
-            .optional()?;
-        if let Some(id) = kept {
+        if let Some(id) = self.kept(db, shelf)? {
             return Ok(id);
         }
         db.prepare_cached("INSERT INTO facts (shelf, digest, text) VALUES (?1, ?2, ?3)")?
             .execute(params![shelf, Hash(self.digest), self.packed])?;
         let id = db.last_insert_rowid();
-        self.rows.write(db, id, shelf)?;
-        put_skeleton(db, id, &self.skeleton)?;
+        self.write_made(db, id, shelf)?;
         Ok(id)
+    }
+
+    /// Writes what was made of the facts of an id.
+    fn write_made(&self, db: &Connection, id: i64, shelf: i64) -> rusqlite::Result<()> {
+        self.rows.write(db, id, shelf)?;
+        put_skeleton(db, id, &self.skeleton)
     }
 }
 

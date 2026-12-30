@@ -5,6 +5,7 @@ mod preparing;
 mod writing;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
 
 use files::{Member, members};
 use preparing::{Job, prepare_all};
@@ -18,7 +19,7 @@ use crate::codec::digest;
 use crate::error::StoreError;
 use crate::evidence;
 use crate::facts::Recipe;
-use crate::key::ViewKey;
+use crate::key::{ViewKey, ViewName};
 use crate::report::{Reason, SyncReport};
 use crate::source::{Extractor, ListedFile, Listing, Versions, ViewSource};
 use crate::view::{self, View};
@@ -89,6 +90,9 @@ pub(crate) fn synchronise(
         (Plan::make(&reading, &task)?, state(&reading)?)
     };
     if plan.is_done {
+        if let (ViewName::Revision(_), Some(view)) = (&order.key.name, &plan.view) {
+            note(db, view.id);
+        }
         return Ok(plan.report);
     }
     if let Some(report) = read_first(db, &task, plan, state)? {
@@ -107,6 +111,21 @@ pub(crate) fn synchronise(
         writing.commit()?;
         Ok(report)
     })
+}
+
+/// Notes that the view of a commit was asked about although there was nothing to do. Nobody waits for
+/// it, and nothing fails by it: without the note the view is only forgotten sooner.
+fn note(db: &Connection, view: i64) {
+    let noted = view::is_overtaken(db, view).and_then(|is_overtaken| {
+        if is_overtaken {
+            db.busy_timeout(Duration::ZERO)?;
+            view::is_asked(db, view)?;
+        }
+        Ok(())
+    });
+    match noted {
+        Ok(()) | Err(_) => {}
+    }
 }
 
 /// Reads the files before others are kept from writing, all of them when they are not too many. Gives

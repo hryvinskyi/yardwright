@@ -2,9 +2,9 @@
 
 use std::sync::Mutex;
 
-use yw_code_model::reader::GraphReader;
+use yw_code_model::reader::{GapScope, GraphReader, Resolution};
 use yw_code_model::snapshot::Layer;
-use yw_code_store::{Reanalysis, Reason, StoreError, SyncReport, ViewName};
+use yw_code_store::{Reader, Reanalysis, Reason, StoreError, SyncReport, ViewName};
 
 use crate::support::{Checkout, Kept, Reading, path, places, revision, view, working};
 
@@ -236,4 +236,96 @@ fn a_view_says_which_code_it_is_of_and_what_was_done_last() {
     checkout.write("src/a.rs", "fn send");
     let third = synchronise(&checkout);
     assert_eq!(third.version.snapshot, first.version.snapshot);
+}
+
+/// Whether a reader has an answer to a question about `src/a.rs`, and it is the right one.
+type Answers = fn(&Reader) -> bool;
+
+#[test]
+fn a_rebuild_makes_whatever_is_damaged_anew() {
+    let checkout = Checkout::of(&[("src/a.rs", "fn send\nuse mail::push\nbroken\ncall send")]);
+    let damages: [(&str, &str, Answers); 9] = [
+        ("the facts", "UPDATE facts SET text = x'0102'", |reader| {
+            let file = reader.file(&path("src/a.rs")).unwrap().unwrap().file.id;
+            let facts = reader.facts(file);
+            facts.is_ok_and(|facts| facts.unwrap().declarations[0].name == "send")
+        }),
+        (
+            "what is told of the file as a whole",
+            "UPDATE outlines SET lines = '?'",
+            |reader| reader.file(&path("src/a.rs")).is_ok(),
+        ),
+        (
+            "the declarations",
+            "UPDATE declarations SET declaration = x'0102'",
+            |reader| reader.declarations_named("send", 9).is_ok(),
+        ),
+        ("the words", "DELETE FROM words", |reader| {
+            let found = reader.search(&["send".to_owned()], 9).unwrap();
+            found.len() == 1
+        }),
+        (
+            "the references",
+            "UPDATE refs SET rows = x'0102'",
+            |reader| reader.references_named("send", None, 9).is_ok(),
+        ),
+        (
+            "the imports",
+            "UPDATE imports SET import = x'0102'",
+            |reader| {
+                let file = reader.file(&path("src/a.rs")).unwrap().unwrap().file.id;
+                reader.imports(file).is_ok()
+            },
+        ),
+        ("the gaps", "UPDATE gaps SET gap = '?'", |reader| {
+            reader.gaps(GapScope::Everything, 9).is_ok()
+        }),
+        (
+            "the skeleton",
+            "UPDATE skeletons SET skeleton = x'0102'",
+            |reader| {
+                let file = reader.file(&path("src/a.rs")).unwrap().unwrap().file.id;
+                reader.skeleton(file).is_ok()
+            },
+        ),
+        (
+            "what was resolved",
+            "UPDATE kept SET resolution = '?'",
+            |reader| {
+                let calls = reader.references_named("send", None, 9).unwrap();
+                reader.resolved(calls.rows[0].id()).is_ok()
+            },
+        ),
+    ];
+    let mut left = Vec::new();
+    for (what, damage, answers) in damages {
+        let kept = Kept::new();
+        kept.store
+            .synchronise(&working(), None, &checkout, &Reading::default())
+            .unwrap();
+        let reader = kept.store.reader(&working()).unwrap();
+        let resolution = Resolution {
+            reference: reader.references_named("send", None, 9).unwrap().rows[0].id(),
+            targets: Vec::new(),
+            outside: Vec::new(),
+            gaps: Vec::new(),
+            used: [].into(),
+        };
+        reader.keep(&resolution).unwrap();
+        assert_eq!(reader.finish().unwrap(), 1);
+        let answers = || answers(&kept.store.reader(&working()).unwrap());
+        assert!(answers(), "{what}");
+        kept.database().execute_batch(damage).unwrap();
+        assert!(!answers(), "{what}: nothing is damaged");
+
+        let rebuilt = kept
+            .store
+            .rebuild(&working(), &checkout, &Reading::default(), &[]);
+        assert_eq!(rebuilt.unwrap().parsed, 1, "{what}");
+
+        if !answers() {
+            left.push(what);
+        }
+    }
+    assert_eq!(left, [""; 0], "it is damaged still");
 }

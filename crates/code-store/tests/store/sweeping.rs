@@ -7,7 +7,7 @@ use yw_code_model::publication::{
 use yw_code_store::{ViewKey, ViewName};
 
 use crate::describing::{MODEL, describe, finish, shown};
-use crate::support::{Archive, Endless, Machine, branch, main_branch, publisher, shelf};
+use crate::support::{Archive, Endless, Machine, branch, main_branch, publisher, revision, shelf};
 
 const DAY: i64 = 24 * 60 * 60;
 
@@ -215,6 +215,37 @@ fn a_branch_whose_work_is_over_goes_with_its_base_unless_somebody_holds_it() {
     assert!(!targets().any(|target| target == branch("awaited")));
     assert_eq!(sweep(&archive, "team", 1, MONTH + 9).generations, 1);
     assert!(is_gone(&archive, &read));
+}
+
+#[test]
+fn the_base_of_a_branch_that_stays_is_kept_wherever_it_was_published() {
+    let archive = Archive::new();
+    let at = |commit| Machine::at(commit, &[("src/a.rs", "fn send")]);
+    let publish_over = |target: Target, commit, base| {
+        let machine = at(commit);
+        let replaces = archive.state(&target).map(|state| state.pointer);
+        let mut new = machine.announce(target, replaces);
+        new.base = Some(revision(base));
+        let id = archive.prepare("alice", &machine, &new);
+        archive.store.publish(&id, Moment(0)).unwrap();
+    };
+    for commit in ['a', 'b', 'c', 'd'] {
+        archive.publish(&main_branch(), &at(commit));
+    }
+    publish_over(branch("claimed"), 'e', 'a');
+    publish_over(branch("claimed"), 'f', 'b');
+    publish_over(branch("topic"), '1', 'c');
+    // Nothing was done on this one yet, so it is its own base.
+    publish_over(branch("fresh"), '2', '2');
+    // The base of a branch answers for that branch alone, so the claimed one does not keep this one.
+    archive.publish(&Target::BaseOf("left".into()), &at('b'));
+
+    // The generation that left `main` at its first commit goes, and that commit with it.
+    assert_eq!(sweep(&archive, "team", 1, 1).generations, 2);
+    assert_eq!(generations(&archive), [4, 3, 2]);
+    // So does the base of a branch whose work is over.
+    assert_eq!(sweep(&archive, "team", 1, MONTH).generations, 4);
+    assert_eq!(generations(&archive), [4, 2]);
 }
 
 #[test]

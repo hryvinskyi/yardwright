@@ -13,6 +13,7 @@ use super::arrival::Arrival;
 use super::checking;
 use super::discarded::discard;
 use super::failure::Outcome;
+use super::targets;
 use crate::codec::{Hash, Json, digest, json};
 use crate::error::StoreError;
 use crate::view;
@@ -168,7 +169,12 @@ pub(super) fn begin(
                 writing.commit()?;
                 return Ok(same.told);
             }
-            PublicationState::Published { .. } => return Ok(same.told),
+            // Its target may have got another base since then, and is to get this one again.
+            PublicationState::Published { generation } => {
+                if !has_other_base(&writing, row, new, generation)? {
+                    return Ok(same.told);
+                }
+            }
             PublicationState::Refused { .. }
             | PublicationState::Abandoned
             | PublicationState::Other => {}
@@ -200,6 +206,23 @@ pub(super) fn begin(
     let begun = find(&writing, &id)?;
     writing.commit()?;
     Ok(begun.told)
+}
+
+/// Whether the target still names the generation that was published, with another base than the one
+/// that is announced.
+fn has_other_base(
+    db: &Connection,
+    shelf: i64,
+    new: &NewPublication,
+    published: u64,
+) -> rusqlite::Result<bool> {
+    let standing = targets::find(db, shelf, &new.target)?;
+    let Some(standing) = standing.filter(|standing| standing.pointer.generation == published)
+    else {
+        return Ok(false);
+    };
+    let named = targets::generation(db, standing.id, published)?;
+    Ok(named.is_some_and(|named| named.base != new.base))
 }
 
 /// How many publications a publisher has open on a shelf.

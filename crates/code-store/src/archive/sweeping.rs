@@ -3,17 +3,17 @@
 //! It is done in many short transactions, each of which finds out for itself what still holds, so that
 //! publishers and readers go on meanwhile.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::{Connection, Transaction, TransactionBehavior, params};
 use yw_code_model::names::RepositoryId;
-use yw_code_model::publication::{Moment, Retention, Swept, Target, outlived};
-use yw_code_model::snapshot::Shelf;
+use yw_code_model::publication::{Held, Moment, Retention, Swept, Target, outlived};
+use yw_code_model::snapshot::{Revision, Shelf};
 
 use super::discarded::{self, discard};
 use super::failure::Outcome;
 use super::publications;
-use super::targets::{self, Standing};
+use super::targets::{self, Standing, Stored};
 use crate::codec::text;
 use crate::{facts, texts, vectors};
 
@@ -134,20 +134,24 @@ impl Targets<'_> {
         Ok(deleted)
     }
 
-    /// Deletes a generation of a target that nothing holds, and says whether there was one. When the
-    /// target ends, the generation that it names goes last and takes the target with it.
+    /// Deletes a generation of a target that nothing holds, and says whether there was one. A generation
+    /// is held as long as a branch that stays is compared with it. When the target ends, the generation
+    /// that it names goes last and takes the target with it.
     fn delete_one(&self, db: &Connection, target: &Target) -> Outcome<bool> {
         let Some(standing) = targets::find(db, self.id, target)? else {
             return Ok(false);
         };
-        let held = targets::held(db, standing.id)?;
+        let all = targets::all_stored(db, standing.id)?;
+        let mut gone = self.outlived(db, &standing, &all)?;
+        if gone.is_empty() {
+            return Ok(false);
+        }
+        let bases = self.bases(db, target)?;
+        for one in all.iter().filter(|one| bases.contains(&one.revision)) {
+            gone.remove(&one.held.number);
+        }
         let named = standing.pointer.generation;
-        let gone = if self.is_over(db, &standing)? {
-            outlived(&held, None, 0, self.now)
-        } else {
-            outlived(&held, Some(named), self.keep, self.now)
-        };
-        let is_last = held.len() == 1;
+        let is_last = all.len() == 1;
         let Some(number) = gone.into_iter().find(|gone| *gone != named || is_last) else {
             return Ok(false);
         };
@@ -161,6 +165,48 @@ impl Targets<'_> {
             db.execute("DELETE FROM targets WHERE id = ?1", [standing.id])?;
         }
         Ok(true)
+    }
+
+    /// The numbers of the generations of a target that neither their age nor a lease nor its pointer
+    /// keeps.
+    fn outlived(
+        &self,
+        db: &Connection,
+        standing: &Standing,
+        all: &[Stored],
+    ) -> Outcome<BTreeSet<u64>> {
+        let held: Vec<Held> = all.iter().map(|one| one.held).collect();
+        let gone = if self.is_over(db, standing)? {
+            outlived(&held, None, 0, self.now)
+        } else {
+            let named = standing.pointer.generation;
+            outlived(&held, Some(named), self.keep, self.now)
+        };
+        Ok(gone.into_iter().collect())
+    }
+
+    /// The revisions that branches are compared with and that may be read from this target: from a
+    /// branch those of every branch, and from the base of a branch those of that one. What only a base
+    /// keeps names none itself, since two generations could keep each other for ever otherwise.
+    fn bases(&self, db: &Connection, target: &Target) -> Outcome<BTreeSet<Revision>> {
+        let mut bases = BTreeSet::new();
+        for standing in targets::all(db, self.id)? {
+            let is_compared = match (&standing.target, target) {
+                (Target::Branch(_), Target::Branch(_)) => true,
+                (Target::Branch(branch), Target::BaseOf(of)) => branch == of,
+                (Target::BaseOf(_), Target::Branch(_) | Target::BaseOf(_)) => false,
+            };
+            if !is_compared {
+                continue;
+            }
+            let all = targets::all_stored(db, standing.id)?;
+            let gone = self.outlived(db, &standing, &all)?;
+            let stay = all
+                .into_iter()
+                .filter(|one| !gone.contains(&one.held.number));
+            bases.extend(stay.filter_map(|one| one.base));
+        }
+        Ok(bases)
     }
 
     /// Whether the time of a branch is over, or a target is the base of a branch that is not there. The

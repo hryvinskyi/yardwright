@@ -5,11 +5,14 @@ use std::io::Write;
 use flate2::Compression;
 use flate2::write::DeflateEncoder;
 use rusqlite::{Connection, params};
-use yw_code_model::facts::{FactsVersion, Skeleton};
-use yw_code_model::reader::GraphReader;
-use yw_code_store::{Purpose, Reanalysis, Reason, Store, StoreError};
+use yw_code_model::digest::Digest;
+use yw_code_model::evidence::TestResult;
+use yw_code_model::facts::{FactsVersion, LocalId, Skeleton};
+use yw_code_model::publication::FactsEnd;
+use yw_code_model::reader::{GraphReader, Resolution};
+use yw_code_store::{ObservedRun, Purpose, Reanalysis, Reason, Store, StoreError, ViewName};
 
-use crate::support::{Checkout, Kept, Reading, path, places, working};
+use crate::support::{Checkout, Kept, Reading, only, path, places, revision, view, working};
 
 fn checkout() -> Checkout {
     Checkout::of(&[
@@ -60,6 +63,74 @@ fn facts_of_other_rules_are_made_anew_and_the_status_says_why() {
         let told = opened.status(&working()).unwrap().unwrap().last.reanalysed;
         assert_eq!(told, [Reanalysis { reason, files }]);
     }
+}
+
+/// Facts whose text only another version of the program could read, under a digest that is right.
+fn write_in_another_shape(kept: &Kept, facts: Digest) {
+    let text = br#"{"written":"otherwise"}"#;
+    let mut packed = DeflateEncoder::new(Vec::new(), Compression::default());
+    packed.write_all(text).unwrap();
+    let changed = kept
+        .database()
+        .execute(
+            "UPDATE facts SET digest = ?2, text = ?3 WHERE digest = ?1",
+            params![
+                facts.as_bytes(),
+                Digest::of(text).as_bytes(),
+                packed.finish().unwrap()
+            ],
+        )
+        .unwrap();
+    assert_eq!(changed, 1);
+}
+
+#[test]
+fn facts_that_are_made_anew_are_not_read_before_even_when_something_was_resolved_by_them() {
+    let older = Reading {
+        facts: FactsVersion::CURRENT.0 - 1,
+        ..Reading::default()
+    };
+    let mut ended = Vec::new();
+    for (reason, reading) in [
+        (Reason::FactsVersion, older),
+        (Reason::Requested, Reading::default()),
+    ] {
+        let kept = Kept::new();
+        let store = &kept.store;
+        let mut checkout = Checkout::of(&[("src/a.rs", "fn send"), ("src/b.rs", "call send")]);
+        store
+            .synchronise(&working(), None, &checkout, &reading)
+            .unwrap();
+        let reader = store.reader(&working()).unwrap();
+        let resolution = Resolution {
+            reference: reader.references_named("send", None, 9).unwrap().rows[0].id(),
+            targets: Vec::new(),
+            outside: Vec::new(),
+            gaps: Vec::new(),
+            used: [].into(),
+        };
+        reader.keep(&resolution).unwrap();
+        assert_eq!(reader.finish().unwrap(), 1);
+        write_in_another_shape(&kept, checkout.digest("src/a.rs"));
+
+        checkout.write("src/a.rs", "fn carry\nfn send");
+        let now = Reading::default();
+        let made = if reason == Reason::Requested {
+            store.rebuild(&working(), &checkout, &now, &[])
+        } else {
+            store.synchronise(&working(), None, &checkout, &now)
+        };
+        match made {
+            Ok(report) => {
+                assert_eq!(report.reanalysed, [Reanalysis { reason, files: 2 }]);
+                let reader = store.reader(&working()).unwrap();
+                assert_eq!(places(&reader, "send"), ["src/a.rs#send"]);
+                assert_eq!(reader.resolved(resolution.reference).unwrap(), None);
+            }
+            Err(error) => ended.push(format!("{reason:?}: {error:?}")),
+        }
+    }
+    assert_eq!(ended, [""; 0]);
 }
 
 /// The tables as the first layout had them.
@@ -144,9 +215,10 @@ CREATE TABLE reports (
     digest BLOB NOT NULL, revision TEXT NOT NULL, UNIQUE (view, digest)
 );
 CREATE TABLE observations (
-    report INTEGER NOT NULL REFERENCES reports ON DELETE CASCADE, place INTEGER NOT NULL,
+    report INTEGER NOT NULL REFERENCES reports ON DELETE CASCADE,
     target_file INTEGER NOT NULL REFERENCES bound_files ON DELETE CASCADE, target INTEGER NOT NULL,
-    test TEXT, result TEXT NOT NULL, PRIMARY KEY (report, place)
+    place INTEGER NOT NULL, test TEXT, result TEXT NOT NULL,
+    PRIMARY KEY (report, target_file, target, place)
 ) WITHOUT ROWID;
 CREATE INDEX observations_by_target ON observations (target_file, target);
 PRAGMA user_version = 1;
@@ -206,6 +278,54 @@ fn tables_of_an_older_layout_are_brought_up_to_date_and_nothing_is_parsed_for_it
         let skeleton = reader.skeleton(file).unwrap().unwrap();
         assert_eq!(*skeleton, Skeleton::of(&facts), "{path}");
     }
+    drop(reader);
+
+    // What is written from now on goes into the tables that were there.
+    let run = ObservedRun {
+        target: FactsEnd {
+            path: path("src/b.rs"),
+            facts: checkout.digest("src/b.rs"),
+            local: LocalId(0),
+        },
+        test: Some("fast".to_owned()),
+        result: TestResult::Passed,
+    };
+    store
+        .replace_observations(&working(), &Digest::of(b"report"), &revision('a'), &[run])
+        .unwrap();
+    let reader = store.reader(&working()).unwrap();
+    let seen = reader.observations(only(&reader, "carry"), 9).unwrap();
+    assert_eq!(seen[0].test.as_deref(), Some("fast"));
+}
+
+#[test]
+fn tables_of_the_present_number_that_lack_the_last_column_get_it_and_keep_what_they_hold() {
+    let kept = Kept::new();
+    let checkout = checkout();
+    let commit = view("local", ViewName::Revision(revision('a')));
+    for key in [&working(), &commit] {
+        kept.store
+            .synchronise(key, None, &checkout, &Reading::default())
+            .unwrap();
+    }
+    checkout.take_read();
+    kept.database()
+        .execute_batch("DROP TABLE word_places; ALTER TABLE views DROP COLUMN asked;")
+        .unwrap();
+
+    let store = kept.again();
+    let report = store
+        .synchronise(&working(), None, &checkout, &Reading::default())
+        .unwrap();
+    assert_eq!((report.parsed, report.reused), (0, 3));
+    assert_eq!(checkout.take_read(), [""; 0]);
+    let found = store
+        .reader(&working())
+        .unwrap()
+        .search(&["draw".to_owned()], 5)
+        .unwrap();
+    assert_eq!(found[0].0.file.path, path("src/c.py"));
+    assert_eq!(store.forget_revisions(&commit.shelf, 0, &[]).unwrap(), 1);
 }
 
 #[test]

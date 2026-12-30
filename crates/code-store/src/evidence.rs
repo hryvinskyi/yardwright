@@ -5,10 +5,12 @@
 //! comes back.
 
 mod arriving;
+mod said;
 
 pub(crate) use arriving::{
     Looked, Writing, bindings, observations, witnesses as arriving_witnesses,
 };
+pub(crate) use said::said;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 

@@ -58,7 +58,9 @@ pub(super) fn publish(db: &mut Connection, id: &PublicationId, now: Moment) -> O
     }
 }
 
-/// Makes a target name what has arrived, or leaves it when it does already.
+/// Makes a target name what has arrived, or leaves it when it does already. Where a branch left the
+/// default one is no part of the snapshot and may be another commit after a merge, so the last one that
+/// was announced counts.
 fn switch(
     db: &Connection,
     entry: &mut Entry,
@@ -76,7 +78,11 @@ fn switch(
     if let Some(standing) = standing {
         let number = standing.pointer.generation;
         let named = targets::generation(db, standing.id, number)?;
-        if named.is_some_and(|(_, named)| named == content) {
+        if let Some(named) = named.filter(|named| named.content == content) {
+            let base = entry.announced.base.as_ref();
+            if named.base.as_ref() != base {
+                targets::write_base(db, standing.id, number, base)?;
+            }
             targets::touch(db, standing.id, now)?;
             let published = entry.told.state.publish(number)?;
             entry.end(db, published)?;
@@ -156,7 +162,7 @@ pub(super) fn go_back(
     // Whoever has not seen the last move is told of it first.
     let revision = generation
         .as_ref()
-        .map_or(&before.revision, |(revision, _)| revision);
+        .map_or(&before.revision, |generation| &generation.revision);
     let pointer = Pointer::follow(Some(&before), Some(expected), to, revision)?;
     if generation.is_none() {
         return Err(ArchiveError::NoGeneration.into());

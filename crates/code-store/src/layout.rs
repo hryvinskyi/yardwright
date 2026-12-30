@@ -55,6 +55,18 @@ pub fn latest_layout() -> u32 {
     STEPS.iter().map(|step| step.layout).max().unwrap_or(0)
 }
 
+/// The layout from which on the steps go on. Tables may have the number of the fifth one and lack the
+/// column that it adds last; its step passes over the tables that are there.
+fn reached(db: &Connection) -> Result<u32, StoreError> {
+    const FIFTH: u32 = 5;
+    let found = version(db)?;
+    let is_whole = found != FIFTH
+        || db
+            .prepare("SELECT 1 FROM pragma_table_info('views') WHERE name = 'asked'")?
+            .exists([])?;
+    Ok(if is_whole { found } else { FIFTH - 1 })
+}
+
 /// The layout of the tables that a connection sees.
 pub(crate) fn version(db: &Connection) -> Result<u32, StoreError> {
     Ok(db.pragma_query_value(None, "user_version", |row| row.get(0))?)
@@ -68,13 +80,13 @@ pub(crate) fn bring_up_to_date(db: &mut Connection, patience: Duration) -> Resul
     if found > known {
         return Err(StoreError::NewerLayout { found, known });
     }
-    if found == known {
+    if reached(db)? == known {
         return Ok(());
     }
     write_ahead(db, patience)?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     // Somebody else may have done it while this one waited.
-    let found = version(&tx)?;
+    let found = reached(&tx)?;
     for step in STEPS.iter().filter(|step| step.layout > found) {
         tx.execute_batch(step.tables)?;
         (step.fill)(&tx)?;

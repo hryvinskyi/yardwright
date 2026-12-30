@@ -352,3 +352,40 @@ fn a_view_that_does_not_arrive_whole_leaves_the_one_before() {
     let none = kept.store.manifest(&absent);
     assert!(matches!(none, Err(StoreError::NoView)), "{none:?}");
 }
+
+/// For so long, in seconds, a snapshot that nobody goes on fetching stays.
+const DAY: i64 = 24 * 60 * 60;
+
+#[test]
+fn a_view_that_is_on_its_way_is_not_pruned_until_a_day_is_over() {
+    let archive = Archive::new();
+    archive.publish(
+        &main_branch(),
+        &Machine::at('a', &[("src/a.rs", "fn send")]),
+    );
+    let snapshot = archive.named(&main_branch());
+    let whole = manifest(&archive, &snapshot);
+    for (age, stays) in [(0, true), (DAY - 60, true), (DAY, false)] {
+        let kept = Kept::new();
+        let other = kept.again();
+        let mut pruned = Vec::new();
+        let fetch = |kind, after: Option<&str>| {
+            if kind == PackKind::Facts {
+                if age > 0 {
+                    let database = kept.database();
+                    let earlier = "UPDATE views SET asked = asked - 1000 * ?1";
+                    assert_eq!(database.execute(earlier, [age]).unwrap(), 1);
+                }
+                pruned.push(other.prune(&[]).unwrap().views);
+            }
+            archive.store.export(&snapshot, kind, after)
+        };
+        let ended = kept.store.restore(&base(), &whole, fetch);
+        assert_eq!(pruned, [u64::from(!stays)], "after {age} seconds");
+        assert_eq!(
+            matches!(ended, Ok(Checked::Whole)),
+            stays,
+            "after {age} seconds: {ended:?}"
+        );
+    }
+}

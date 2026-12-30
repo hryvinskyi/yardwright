@@ -293,6 +293,32 @@ fn what_a_target_names_already_makes_no_new_generation_whoever_sends_it() {
 }
 
 #[test]
+fn what_a_target_names_already_takes_the_base_that_it_is_sent_with_last() {
+    let archive = Archive::new();
+    let machine = numbered('e', 1);
+    let topic = branch("topic");
+    archive.publish(&topic, &machine);
+    let before = archive.state(&topic).unwrap();
+
+    // The third asks for the very publication that the first one was.
+    for base in ['a', 'b', 'a'] {
+        let mut new = machine.announce(topic.clone(), Some(before.pointer.clone()));
+        new.base = Some(revision(base));
+        let (store, by) = (&archive.store, publisher("alice"));
+        let begun = store.begin(&shelf("team"), &by, &new, Moment(1)).unwrap();
+        if begun.state.is_open() {
+            archive.send(&begun.id, &machine);
+            assert_eq!(store.check(&begun.id, &Endless).unwrap(), Checked::Whole);
+        }
+        let published = store.publish(&begun.id, Moment(1)).unwrap();
+        assert_eq!((published.generation, published.was_there), (1, true));
+        let mut expected = before.clone();
+        expected.generations[0].base = Some(revision(base));
+        assert_eq!(archive.state(&topic), Some(expected));
+    }
+}
+
+#[test]
 fn nothing_is_published_before_it_was_checked_or_after_it_was_given_up() {
     let archive = Archive::new();
     let machine = numbered('a', 1);

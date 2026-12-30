@@ -4,11 +4,11 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::time::Duration;
 
-use rusqlite::{Connection, Transaction, TransactionBehavior};
+use rusqlite::{Connection, Transaction, TransactionBehavior, params};
 use yw_code_model::adapter::AdapterProgram;
 use yw_code_model::digest::Digest;
 use yw_code_model::interfaces::InterfaceFact;
-use yw_code_model::publication::PackKind;
+use yw_code_model::publication::{PATIENCE_SECONDS, PackKind};
 use yw_code_model::reader::BindingSource;
 use yw_code_model::snapshot::{Revision, Shelf};
 
@@ -22,10 +22,10 @@ use crate::reader::Reader;
 use crate::report::{Bound, Pruned, SyncReport, ViewStatus};
 use crate::source::{Extractor, ViewSource};
 use crate::synchronise::{Order, synchronise};
-use crate::view::{self, View};
+use crate::view::{self, View, now};
 use crate::{documents, facts, kept, layout, texts, vectors};
 
-/// That a view `v` is neither published nor on its way.
+/// That a view `v` is neither published nor of a publication that is on its way.
 macro_rules! nobody_published_it {
     () => {
         "NOT EXISTS (SELECT 1 FROM generations WHERE view = v.id)
@@ -82,8 +82,9 @@ impl Store {
     /// With a `base`, the facts that it names for the same content at the same path are taken without
     /// parsing the file. That is trust in whoever wrote the base: without it, its facts are not used.
     ///
-    /// Others see the view as it was until all of it is written. When nothing changed, nothing is
-    /// written.
+    /// Others see the view as it was until all of it is written. When nothing changed, nothing of it is
+    /// written; of the view of a commit it is noted that it was asked about, unless somebody else is
+    /// writing.
     ///
     /// Several files are read and parsed at one time. Others can write until the first 32 MiB of facts are
     /// made, or all of them, and wait from then on until the view is written.
@@ -138,7 +139,8 @@ impl Store {
         synchronise(&mut self.connect()?, &order)
     }
 
-    /// Does the same as [`Store::synchronise_own`], but parses every file, whatever is known of it.
+    /// Does the same as [`Store::synchronise_own`], but parses every file, whatever is known of it, and
+    /// writes all that is kept of its facts once more. Nothing that was resolved in the view stays.
     ///
     /// # Errors
     /// As [`Store::synchronise`].
@@ -342,8 +344,43 @@ impl Store {
         Ok(())
     }
 
+    /// Deletes the views of commits of a shelf but for the `newest` of them that were synchronised last,
+    /// whether or not anything had changed, and those of `besides`, however old they are. Gives the number
+    /// of those that went. Every other view stays, and so does what was published.
+    ///
+    /// # Errors
+    /// [`StoreError`] when the store cannot be written; nothing is deleted then.
+    pub fn forget_revisions(
+        &self,
+        shelf: &Shelf,
+        newest: usize,
+        besides: &[ViewKey],
+    ) -> Result<u64, StoreError> {
+        let mut db = self.connect()?;
+        let named: BTreeSet<String> = besides
+            .iter()
+            .filter(|key| key.shelf == *shelf)
+            .map(|key| key.name.to_string())
+            .collect();
+        // Most of the time there is none, and that is told without waiting for a writer.
+        if old_revisions(&db, shelf, newest, &named)?.is_empty() {
+            return Ok(0);
+        }
+        let writing = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut deleted = 0;
+        for view in old_revisions(&writing, shelf, newest, &named)? {
+            writing.execute("DELETE FROM views WHERE id = ?1", [view])?;
+            deleted += 1;
+        }
+        facts::sweep(&writing, facts::MOST_UNUSED)?;
+        writing.commit()?;
+        Ok(deleted)
+    }
+
     /// Deletes all views but these, and the facts that none of these holds, and gives the space back.
-    /// What was published stays, and what is on its way. The space waits for the next time when somebody reads or writes meanwhile.
+    /// What was published stays, and so does what is on its way: a snapshot that is being restored for a
+    /// day from its beginning. The space waits for the next time when somebody reads or writes
+    /// meanwhile.
     ///
     /// # Errors
     /// [`StoreError`] when the store cannot be written; nothing is deleted then.
@@ -357,6 +394,30 @@ impl Store {
     }
 }
 
+/// The views of commits of a shelf that nobody published, but for the `newest` that were asked about last
+/// and those of these names.
+fn old_revisions(
+    db: &Connection,
+    shelf: &Shelf,
+    newest: usize,
+    named: &BTreeSet<String>,
+) -> rusqlite::Result<Vec<i64>> {
+    let mut views: Vec<(i64, String)> = db
+        .prepare(concat!(
+            "SELECT v.id, v.name FROM shelves s JOIN views v ON v.shelf = s.id
+                WHERE s.project = ?1 AND s.repository = ?2 AND v.name GLOB 'revision:*' AND ",
+            nobody_published_it!(),
+            " ORDER BY v.asked DESC, v.id DESC"
+        ))?
+        .query_map(params![shelf.project, shelf.repository.as_str()], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?
+        .skip(newest)
+        .collect::<rusqlite::Result<_>>()?;
+    views.retain(|(_, name)| !named.contains(name));
+    Ok(views.into_iter().map(|(id, _)| id).collect())
+}
+
 fn delete_all_but(db: &mut Connection, keep: &[ViewKey]) -> Result<Pruned, StoreError> {
     let writing = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let mut kept = BTreeSet::new();
@@ -366,9 +427,13 @@ fn delete_all_but(db: &mut Connection, keep: &[ViewKey]) -> Result<Pruned, Store
     let all = writing
         .prepare(concat!(
             "SELECT v.id FROM views v WHERE ",
-            nobody_published_it!()
+            nobody_published_it!(),
+            // One that is being restored has no other name yet by which its key could keep it.
+            " AND NOT (EXISTS (SELECT 1 FROM arrivals WHERE view = v.id) AND v.asked > ",
+            now!(),
+            " - 1000 * ?1)"
         ))?
-        .query_map([], |row| row.get(0))?
+        .query_map([PATIENCE_SECONDS], |row| row.get(0))?
         .collect::<rusqlite::Result<BTreeSet<i64>>>()?;
     let mut pruned = Pruned::default();
     for view in all.difference(&kept) {

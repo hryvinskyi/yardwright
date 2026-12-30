@@ -27,6 +27,8 @@ struct Answers {
     told: Vec<(RelativePath, u32, Answer)>,
     /// How many of them were kept from an earlier view, by the question they answer.
     kept: BTreeMap<&'static str, usize>,
+    /// What a search finds, the best match first, each with its weight.
+    found: Vec<(RelativePath, String, f64)>,
 }
 
 /// Resolves every reference of the view, and keeps what had to be worked out.
@@ -36,7 +38,13 @@ fn resolve_all(store: &Store) -> Answers {
     let mut answers = Answers {
         told: Vec::new(),
         kept: BTreeMap::new(),
+        found: Vec::new(),
     };
+    let words = ["send", "open", "store", "method"].map(str::to_owned);
+    for (row, weight) in reader.search(&words, usize::MAX).unwrap() {
+        let path = row.file.path.clone();
+        answers.found.push((path, row.qualified, weight));
+    }
     for row in reader.files(None, usize::MAX).unwrap().rows {
         let facts = reader.facts(row.file.id).unwrap().unwrap();
         for reference in &facts.references {
@@ -118,6 +126,10 @@ fn follow(seed: u64) -> BTreeMap<&'static str, usize> {
             assert_eq!(now, cold, "seed {seed}, step {step}: {story:#?}");
         }
         assert_eq!(now.told.len(), cold.told.len());
+        assert_eq!(
+            now.found, cold.found,
+            "seed {seed}, step {step}: {story:#?}"
+        );
         let status = warm.store.status(&working()).unwrap().unwrap();
         assert_eq!(
             status.version.snapshot, snapshot,

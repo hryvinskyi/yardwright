@@ -56,6 +56,34 @@ fn a_declaration_is_found_by_the_words_of_its_name_and_of_what_holds_it() {
 }
 
 #[test]
+fn a_word_that_few_definitions_of_the_view_hold_counts_for_more_whatever_else_the_store_holds() {
+    let kept = Kept::new();
+    let mut checkout = Checkout::of(&[
+        (
+            "src/a.rs",
+            "fn label_first\nfn label_second\nfn parcel_first",
+        ),
+        (
+            "src/b.rs",
+            "fn parcel_1\nfn parcel_2\nfn parcel_3\nfn parcel_4\nfn parcel_5\nfn parcel_6",
+        ),
+    ]);
+    let synchronise = |checkout: &Checkout| {
+        kept.store
+            .synchronise(&working(), None, checkout, &Reading::default())
+            .unwrap();
+    };
+    synchronise(&checkout);
+    checkout.remove("src/b.rs");
+    synchronise(&checkout);
+
+    assert_eq!(
+        search(&kept, &["parcel", "label"]),
+        ["parcel_first", "label_first", "label_second"]
+    );
+}
+
+#[test]
 fn a_word_finds_the_words_that_begin_as_it_does_without_its_ending_where_four_letters_are_left() {
     let kept = kept();
     for (word, found) in [

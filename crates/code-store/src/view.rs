@@ -180,7 +180,39 @@ pub(crate) fn make_arriving(
             inputs.build.as_ref().map(BuildId::as_str)
         ],
     )?;
-    Ok(db.last_insert_rowid())
+    let view = db.last_insert_rowid();
+    is_asked(db, view)?;
+    Ok(view)
+}
+
+/// The present moment as `asked` has it.
+macro_rules! now {
+    () => {
+        "CAST(unixepoch('subsec') * 1000 AS INTEGER)"
+    };
+}
+pub(crate) use now;
+
+/// Notes that somebody asks about the view now, or begins to make it. The later one of two has the
+/// greater number, even where the clock does not tell them apart or was set back.
+pub(crate) fn is_asked(db: &Connection, view: i64) -> rusqlite::Result<()> {
+    db.prepare_cached(concat!(
+        "UPDATE views SET asked = max(",
+        now!(),
+        ", (SELECT max(asked) + 1 FROM views)) WHERE id = ?1"
+    ))?
+    .execute([view])?;
+    Ok(())
+}
+
+/// Whether somebody asked about the view of another commit on its shelf later than about this view, or
+/// it is not known which of them was the last.
+pub(crate) fn is_overtaken(db: &Connection, view: i64) -> rusqlite::Result<bool> {
+    db.prepare_cached(
+        "SELECT EXISTS (SELECT 1 FROM views v JOIN views o ON o.shelf = v.shelf
+            WHERE v.id = ?1 AND o.id <> v.id AND o.name GLOB 'revision:*' AND o.asked >= v.asked)",
+    )?
+    .query_row([view], |row| row.get(0))
 }
 
 /// The id of a shelf; none while nothing stands on it.
@@ -413,6 +445,7 @@ pub(crate) fn inputs(
         files: files_digest(db, view)?,
         packages: rows_digest(packages(db, view)?)?,
         interfaces: rows_digest(interfaces(db, view)?)?,
+        evidence: evidence::said(db, view)?,
     })
 }
 

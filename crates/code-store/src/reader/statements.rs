@@ -182,7 +182,7 @@ pub(super) const BINDINGS_TO: &str = bindings!(
 pub(super) const OBSERVATIONS: &str = "SELECT p.digest, o.test, o.result, p.revision
     FROM bound_files t CROSS JOIN observations o ON o.target_file = t.id
     CROSS JOIN reports p ON p.id = o.report
-    WHERE t.view = ?1 AND t.file = ?2 AND o.target = ?3 ORDER BY o.report, o.place LIMIT ?4";
+    WHERE t.view = ?1 AND t.file = ?2 AND o.target = ?3 ORDER BY p.digest, o.place LIMIT ?4";
 
 /// The gaps of files whose path stands from `?2` to before `?3`, and that lie between `?4` and `?5` in
 /// them; null stands for a whole file.
@@ -198,21 +198,21 @@ pub(super) const GAPS_OF_VIEW: &str = "SELECT gap FROM view_gaps
         AND (?4 IS NULL OR (start >= ?4 AND end <= ?5))
     ORDER BY place LIMIT ?7";
 
-/// The name of a declaration counts for more than the names of what holds it, and its shelf for nothing.
-pub(super) const SEARCH: &str = concat!(
-    "WITH page AS MATERIALIZED (
-        SELECT f.id AS file, d.id AS row, bm25(words, 0.0, 4.0, 1.0, 1.0) AS rank FROM words w
-            CROSS JOIN declarations d ON d.id = w.rowid
-            CROSS JOIN files f INDEXED BY files_by_facts ON f.facts = d.facts AND f.view = ?1
-            WHERE words MATCH ?2 ORDER BY rank, f.id, d.local LIMIT ?3)
-    SELECT ",
-    file!(),
-    ", ",
-    declaration!(),
-    ", p.rank FROM page p CROSS JOIN declarations r ON r.id = p.row
-        CROSS JOIN files f ON f.view = ?1 AND f.id = p.file
-        CROSS JOIN outlines o ON o.facts = f.facts ORDER BY p.rank, p.file, r.local"
-);
+/// The declarations that a word finds, each with how many words the index holds of it.
+pub(super) const FOUND: &str = "SELECT f.id, d.local, d.id, z.sz FROM words w
+    CROSS JOIN declarations d ON d.id = w.rowid
+    CROSS JOIN files f INDEXED BY files_by_facts ON f.facts = d.facts AND f.view = ?1
+    CROSS JOIN words_docsize z ON z.id = d.id WHERE words MATCH ?2";
+
+/// Every place in a declaration at which a word stands that is among those from `?1` to `?2`, and whether
+/// it is its own name.
+pub(super) const WORD_PLACES: &str = "SELECT doc, col = 'name' FROM word_places
+    WHERE term >= ?1 AND term <= ?2 AND col <> 'shelf'";
+
+/// How many words the index holds of each declaration of the view.
+pub(super) const LENGTHS: &str =
+    "SELECT z.sz FROM files f CROSS JOIN declarations d ON d.facts = f.facts
+    CROSS JOIN words_docsize z ON z.id = d.id WHERE f.view = ?1";
 
 pub(super) const IS_SPOKEN_OF: &str = "SELECT EXISTS (SELECT 1 FROM witnesses WHERE view = ?1)
     OR EXISTS (SELECT 1 FROM reports WHERE view = ?1)";
