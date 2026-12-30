@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::commit::CommitSha;
 use crate::text::string_value;
 
 /// The short name of a branch (`main`, `bob/42-refund-rounding`), as git names the branch a checkout
@@ -63,9 +64,41 @@ impl BranchName {
 
 string_value!(BranchName, BranchNameError);
 
+/// Whether Git takes this `name` for something else than a branch, on a remote too, in whatever case its
+/// letters are, as some disks do not tell that apart. The whole name of a commit is always that commit;
+/// what can be the short one of a commit can name a branch as well.
+pub fn is_no_branch(name: &str) -> bool {
+    let is_commit = matches!(name.len(), 40 | 64) && CommitSha::parse(name).is_ok();
+    let is_ref = name
+        .split_once('/')
+        .is_some_and(|(first, _)| first.eq_ignore_ascii_case("refs"));
+    is_commit || is_ref || name.eq_ignore_ascii_case("HEAD")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn git_takes_some_names_for_no_branch_in_any_case_of_their_letters() {
+        let commit = "0123456789abcdef".repeat(4);
+        for (name, is_none) in [
+            ("HEAD", true),
+            ("head", true),
+            ("refs/heads/zero", true),
+            ("Refs/heads/zero", true),
+            (&commit, true),
+            (&commit.to_uppercase(), true),
+            (commit.split_at(40).0, true),
+            (commit.split_at(39).0, false),
+            (commit.split_at(41).0, false),
+            ("alice/HEAD", false),
+            ("alice/refs/zero", false),
+            ("refs", false),
+        ] {
+            assert_eq!(is_no_branch(name), is_none, "{name}");
+        }
+    }
 
     #[test]
     fn branch_names_follow_the_rules_git_holds_them_to() {

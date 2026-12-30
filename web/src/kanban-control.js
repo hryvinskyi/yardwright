@@ -47,6 +47,7 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  * @property {boolean} takesCommands whether whoever has the code of its terminal reads and changes the
  *   commands of its runs
  * @property {boolean} namesFiles whether it can be asked for the names of its files
+ * @property {boolean} beginsFrom whether it can begin a run from a pull request or from another run, and tell from which
  */
 
 /**
@@ -54,7 +55,11 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  * @typedef {'forge_tool' | 'forge_sign_in'} Lack
  */
 
-/** What a machine is asked to do. @typedef {'start' | 'stop' | 'resume' | 'bring_in_base'} OrderKind */
+/**
+ * What a machine is asked to do. A run that waits for its person publishes what it kept, has its pull
+ * request go into another branch, or goes on from commits that others pushed.
+ * @typedef {'start' | 'stop' | 'resume' | 'bring_in_base' | 'publish' | 'retarget' | 'go_on_from'} OrderKind
+ */
 
 /**
  * How a request stands: it waits for its machine; the machine took it; the machine refused it; no
@@ -72,7 +77,8 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  * @property {string} listener the checkout that was asked
  * @property {string} host
  * @property {OrderStanding} standing
- * @property {string | null} why why the machine refused it, in its own words
+ * @property {string | null} why why the machine refused it, in its own words; of one that waits, why its
+ *   machine cannot carry it out yet
  */
 
 /** @typedef {{ machines: readonly Machine[], orders: readonly Order[] }} Control */
@@ -92,7 +98,7 @@ export const LISTEN = 'yw run listen';
 export const LISTEN_FOR_COMMANDS = `${LISTEN} --commands-from-browser`;
 
 /** @type {readonly OrderKind[]} */
-const KINDS = ['start', 'stop', 'resume', 'bring_in_base'];
+const KINDS = ['start', 'stop', 'resume', 'bring_in_base', 'publish', 'retarget', 'go_on_from'];
 
 /** @type {readonly OrderStanding[]} */
 const STANDINGS = ['waiting', 'taken', 'refused', 'lapsed', 'unheard'];
@@ -101,7 +107,7 @@ const STANDINGS = ['waiting', 'taken', 'refused', 'lapsed', 'unheard'];
 const LACKS = ['forge_tool', 'forge_sign_in'];
 
 /** @type {import('./shape.js').Parse<Agent>} */
-const agent = (value, path) => {
+export const agent = (value, path) => {
   const raw = record(value, path);
   return {
     program: text(raw.program, `${path}.program`),
@@ -150,6 +156,7 @@ const machine = (value, path) => {
     showsSetup: flag(raw.shows_setup, `${path}.shows_setup`),
     takesCommands: flag(raw.takes_commands, `${path}.takes_commands`),
     namesFiles: flag(raw.names_files, `${path}.names_files`),
+    beginsFrom: flag(raw.begins_from, `${path}.begins_from`),
   };
 };
 
@@ -201,6 +208,31 @@ export function tending({ machines }, { run, machine: works }) {
     return 'unknown';
   }
   return there.some(({ resting }) => resting.includes(run)) ? 'resting' : 'carried';
+}
+
+/**
+ * Whether the machine of a run listens and is known to have a yw that can neither begin a run from a pull
+ * request nor be asked for what came with that. Of one that does not listen nobody can say.
+ * @param {Known} known
+ * @param {Pick<RunTag, 'machine'>} run
+ * @returns {boolean}
+ */
+export function hasOldYw({ status, machines }, { machine: works }) {
+  const there = machines.filter((one) => one.id === works?.id);
+  return status === 'shown' && there.length > 0 && !there.some(({ beginsFrom }) => beginsFrom);
+}
+
+/**
+ * The checkout to ask for the branches that the pull request of a run can go into. A machine that listens for
+ * several repositories does not say in which of them the run works, so none is asked then.
+ * @param {Known} known
+ * @param {Pick<RunTag, 'machine'> | null} run
+ * @returns {Machine | null}
+ */
+export function branchesFrom({ machines }, run) {
+  const there = machines.filter((one) => one.id === run?.machine?.id && one.beginsFrom);
+  const [first] = there;
+  return first !== undefined && there.every(({ repository }) => repository === first.repository) ? first : null;
 }
 
 /**

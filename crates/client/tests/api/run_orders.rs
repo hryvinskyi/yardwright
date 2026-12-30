@@ -10,12 +10,14 @@ use yw_client::api::{
     TakeRunOrder,
 };
 use yw_domain::area::QualifiedArea;
-use yw_domain::ids::{RunAskId, RunOrderId, SetupAskId};
+use yw_domain::ids::{ItemId, RunAskId, RunOrderId, SetupAskId};
 use yw_domain::report::MachineId;
 use yw_domain::run::ask::RunWant;
 use yw_domain::run::listener::{MachineLack, RestingRuns, RunMachine};
+use yw_domain::run::order::ItemDigest;
 use yw_domain::run::output::{OutputNumber, OutputPlace, WantedOutput};
 use yw_domain::run::setup::{SealedText, SetupWant};
+use yw_domain::run::start_point::{OpensAs, StartsFrom};
 use yw_domain::run::{RunKey, RunReason};
 use yw_domain::session::CheckoutToken;
 
@@ -44,6 +46,7 @@ fn listening() -> ListenRequest {
         shows_setup: true,
         takes_commands: true,
         names_files: true,
+        begins_from: false,
     }
 }
 
@@ -88,6 +91,9 @@ fn a_listener_is_given_an_order_takes_it_twice_and_ends_it_once() {
                 base: None,
                 profile: None,
                 pipeline: None,
+                from: None,
+                branch: None,
+                opens: None,
                 run: run.map(key),
             },
         };
@@ -212,17 +218,91 @@ fn what_this_client_cannot_read_of_what_is_asked_is_left_out_and_the_rest_is_giv
     assert_eq!(heard.setup_asks, setup_asks);
 }
 
+/// What names a run by a key yw did not make, a branch as git does not, or a base beside the place it
+/// begins from is left out.
 #[test]
-fn a_listener_says_that_it_takes_commands_and_names_files_only_when_it_does() {
-    let said = |takes_commands, names_files| {
+fn a_run_is_given_to_begin_from_elsewhere_and_to_work_at_its_pull_request() {
+    let url = yw_test_server::fixed_answer(
+        200,
+        "application/json",
+        r#"{
+            "waiting": [
+                {"id": 1, "kind": "start_from", "item": 42, "areas": [],
+                 "seen": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                 "from": {"run": "r-ba9876543210"}, "branch": "alice/42-round", "opens": "draft"},
+                {"id": 2, "kind": "start_from", "item": 42, "areas": [], "base": "main",
+                 "seen": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                 "from": {"run": "r-ba9876543210"}},
+                {"id": 3, "kind": "start_from", "item": 42, "areas": [], "branch": "refs/heads/x",
+                 "seen": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+                {"id": 4, "kind": "publish", "run": "r-0123456789ab"},
+                {"id": 5, "kind": "retarget", "run": "r-0123456789ab", "base": "main",
+                 "moved": true},
+                {"id": 6, "kind": "go_on_from", "run": "r-0123456789ab", "head": "cccccccc"},
+                {"id": 7, "kind": "publish", "run": "r-question"},
+                {"id": 8, "kind": "retarget", "run": "r-question", "base": "main", "moved": true},
+                {"id": 9, "kind": "go_on_from", "run": "r-question", "head": "cccccccc"}
+            ],
+            "taken": [], "answered": []
+        }"#,
+    )
+    .unwrap();
+    let heard = run(client(&url, "yw_token").listen_for_runs(&checkout(), &listening())).unwrap();
+    let run = key("r-0123456789ab");
+    let given = [
+        (
+            1,
+            RunOrderWork::Start {
+                item: ItemId(42),
+                areas: BTreeSet::new(),
+                seen: ItemDigest::parse(&"a".repeat(64)).unwrap(),
+                base: None,
+                profile: None,
+                pipeline: None,
+                from: Some(StartsFrom::Run(key("r-ba9876543210"))),
+                branch: Some("alice/42-round".parse().unwrap()),
+                opens: Some(OpensAs::Draft),
+                run: None,
+            },
+        ),
+        (4, RunOrderWork::Publish { run: run.clone() }),
+        (
+            5,
+            RunOrderWork::Retarget {
+                run: run.clone(),
+                base: "main".parse().unwrap(),
+                moved: true,
+            },
+        ),
+        (
+            6,
+            RunOrderWork::GoOnFrom {
+                run,
+                head: "cccccccc".parse().unwrap(),
+            },
+        ),
+    ]
+    .map(|(id, work)| GivenRunOrder {
+        id: RunOrderId(id),
+        work,
+    });
+    assert_eq!(heard.waiting, given);
+}
+
+#[test]
+fn a_listener_says_what_an_older_server_does_not_know_only_when_it_does_it() {
+    let said = |takes_commands, names_files, begins_from| {
         let listening = ListenRequest {
             takes_commands,
             names_files,
+            begins_from,
             ..listening()
         };
         let said = serde_json::to_value(listening).unwrap();
-        ["takes_commands", "names_files"].map(|what| said.get(what).cloned())
+        ["takes_commands", "names_files", "begins_from"].map(|what| said.get(what).cloned())
     };
-    assert_eq!(said(true, false), [Some(true.into()), None]);
-    assert_eq!(said(false, true), [None, Some(true.into())]);
+    let yes = Some(true.into());
+    assert_eq!(said(true, false, false), [yes.clone(), None, None]);
+    assert_eq!(said(false, true, false), [None, yes.clone(), None]);
+    assert_eq!(said(false, false, true), [None, None, yes]);
 }

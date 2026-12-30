@@ -4,7 +4,8 @@
  * agents there, and by which pipeline.
  */
 
-import { isChoice, pairChoices, pairWords } from './kanban-pairs.js';
+import { ChoiceRows } from './kanban-choice-rows.js';
+import { isChoice, pairChoices, pairWords, titleOf } from './kanban-pairs.js';
 import { isPipelineChoice, pipelineChoices } from './kanban-pipelines.js';
 import { onMachine } from './kanban-start.js';
 import { h, useRef } from './preact.js';
@@ -59,24 +60,18 @@ export function WhichAgents({ pairs, chosen, choose }) {
       ? null
       : h('div', { class: 'hint' }, pairWords(usual).map((line) => h('p', { key: line }, line)));
   }
-  return h(
-    'fieldset',
-    { class: 'choices' },
-    h('legend', {}, 'Which agents'),
-    pairChoices(pairs, chosen.profile).map(({ profile, says, out }) => h(
-      'label',
-      { class: 'choice', key: profile ?? '' },
-      h('input', {
-        type: 'radio',
-        name: 'profile',
-        value: profile ?? '',
-        checked: chosen.profile === profile,
-        disabled: out,
-        onInput: () => choose({ ...chosen, profile }),
-      }),
-      h('span', {}, h('b', {}, profile ?? 'As the machine is set'), says.map((line) => h('small', { key: line }, line))),
-    )),
-  );
+  return h(ChoiceRows, {
+    legend: 'Which agents',
+    name: 'profile',
+    rows: pairChoices(pairs, chosen.profile).map(({ profile, says, out }) => ({
+      value: profile ?? '',
+      title: titleOf(profile),
+      says,
+      out,
+      on: chosen.profile === profile,
+      choose: () => choose({ ...chosen, profile }),
+    })),
+  });
 }
 
 /**
@@ -88,22 +83,16 @@ export function WhichAgents({ pairs, chosen, choose }) {
 export function WhichPipeline({ pipelines, chosen, choose }) {
   const offered = useRef(false);
   offered.current ||= isPipelineChoice(pipelines, chosen.pipeline);
-  return !offered.current ? null : h(
-    'fieldset',
-    { class: 'choices' },
-    h('legend', {}, 'Which pipeline'),
-    pipelineChoices(pipelines, chosen.pipeline).map(({ pipeline, says, out }) => h(
-      'label',
-      { class: 'choice', key: pipeline ?? '' },
-      h('input', {
-        type: 'radio',
-        name: 'pipeline',
-        value: pipeline ?? '',
-        checked: chosen.pipeline === pipeline,
-        disabled: out,
-        onInput: () => choose({ ...chosen, pipeline }),
-      }),
-      h('span', {}, h('b', {}, pipeline ?? 'As the machine decides'), h('small', {}, says)),
-    )),
-  );
+  return !offered.current ? null : h(ChoiceRows, {
+    legend: 'Which pipeline',
+    name: 'pipeline',
+    rows: pipelineChoices(pipelines, chosen.pipeline).map(({ pipeline, says, out }) => ({
+      value: pipeline ?? '',
+      title: pipeline ?? 'As the machine decides',
+      says: [says],
+      out,
+      on: chosen.pipeline === pipeline,
+      choose: () => choose({ ...chosen, pipeline }),
+    })),
+  });
 }

@@ -409,6 +409,7 @@ pub fn may_bring(kind: &EventKind, members: &BTreeMap<MemberId, Handle>, me: &Ha
         | EventKind::YieldRequested(_)
         | EventKind::AreaHandedOver(_)
         | EventKind::ClaimNarrowed(_)
+        | EventKind::ClaimPassed(_)
         | EventKind::WaitWithdrawn(_)
         | EventKind::YieldUnescalated(_)
         | EventKind::HookReported(_)

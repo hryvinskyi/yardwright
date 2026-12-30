@@ -4,7 +4,7 @@
  * and the move that was refused in place of one. One form is open at a time.
  */
 
-import { ASKS_MACHINE, MEANT, READ_FOR } from './kanban-asked.js';
+import { ASKS_MACHINE, MEANT, READ_FOR, THEN, followedBy } from './kanban-asked.js';
 import { pickedIn } from './kanban-filled.js';
 import { planMove } from './kanban-moves.js';
 import { startedFrom } from './kanban-new-item.js';
@@ -50,6 +50,34 @@ export function createOpenForm({ state, set, card, readMachines, readBrief, send
     }
   };
 
+  /**
+   * Sends a filled form, and right after it what is to follow it. Once all of that is made, closes the
+   * dialog that sent it, and one opened again for it meanwhile unless something else was picked with that
+   * one than was sent, and gives the focus to the card it was about. When only what follows was refused, the
+   * dialog stays for it.
+   * @param {Ask} ask
+   * @param {import('./kanban-requests.js').Subject | null} subject the item it is about; none for a new one
+   * @param {import('./kanban-filled.js').Filled} filled
+   * @param {readonly import('./kanban-requests.js').Similar[]} similar the items it answers about
+   * @param {string} [pick] what was picked with it
+   * @returns {Promise<import('./kanban-sending.js').Sent>}
+   */
+  const sendFilled = async (ask, subject, filled, similar, pick = '') => {
+    const { asked: sender } = state();
+    const sent = await send(ask, subject, filled, similar, pick);
+    const next = followedBy(ask, filled);
+    if (sent.kind === 'done' && next !== undefined) {
+      return sendFilled(next, subject, filled, [], pickedIn(next, filled));
+    }
+    const { asked: form } = state();
+    const isOfForm = form !== null && (form.ask === ask || THEN[form.ask] === ask) && form.id === (subject?.id ?? null);
+    const answered = form === sender || (form?.pick === '' && form.id !== null) || (form !== null && form.pick === pickedIn(form.ask, filled));
+    if (sent.kind === 'done' && isOfForm && answered) {
+      set({ asked: null, ...focusOn(state(), subject?.id ?? createdItem(sent.body)) });
+    }
+    return sent;
+  };
+
   return {
     /** Opens the form of a request. */
     ask: open,
@@ -88,26 +116,7 @@ export function createOpenForm({ state, set, card, readMachines, readBrief, send
       }
     },
 
-    /**
-     * Sends a filled form. Once its request is made, closes the dialog that sent it, and one opened
-     * again for it meanwhile unless something else was picked with that one than was sent, and gives
-     * the focus to the card it was about.
-     * @param {Ask} ask
-     * @param {import('./kanban-requests.js').Subject | null} subject the item it is about; none for a new one
-     * @param {import('./kanban-filled.js').Filled} filled
-     * @param {readonly import('./kanban-requests.js').Similar[]} similar the items it answers about
-     * @param {string} [pick] what was picked with it
-     * @returns {Promise<import('./kanban-sending.js').Sent>}
-     */
-    async send(ask, subject, filled, similar, pick = '') {
-      const { asked: sender } = state();
-      const sent = await send(ask, subject, filled, similar, pick);
-      const { asked: form } = state();
-      const answered = form === sender || (form?.pick === '' && form.id !== null) || form?.pick === pickedIn(ask, filled);
-      if (sent.kind === 'done' && form?.ask === ask && form.id === (subject?.id ?? null) && answered) {
-        set({ asked: null, ...focusOn(state(), subject?.id ?? createdItem(sent.body)) });
-      }
-      return sent;
-    },
+    /** Sends a filled form. */
+    send: sendFilled,
   };
 }

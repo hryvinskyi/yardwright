@@ -248,6 +248,7 @@ fn given_to_another(lab: &Lab, checkout: &str) -> Vec<SetupWant> {
         shows_setup: true,
         takes_commands: true,
         names_files: true,
+        begins_from: false,
     };
     let checkout = CheckoutToken::parse(checkout).unwrap();
     let runtime = tokio::runtime::Builder::new_current_thread()

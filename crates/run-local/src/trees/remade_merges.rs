@@ -25,9 +25,7 @@ impl Trees {
         if git(&self.checkout, commit)? != format!("{at} {own} {brought}") {
             return Ok(false);
         }
-        let merged = merge_tree(git_command(&self.checkout), own, brought)
-            .env("GIT_ATTR_SOURCE", own.as_str())
-            .output()?;
+        let merged = merging_in_a_tree(&self.checkout, &[], own, brought).output()?;
         self.holds(at, &merged)
     }
 
@@ -57,20 +55,55 @@ impl Trees {
 
     /// Whether `merge` holds just what Git `merged` when it made that merge again.
     fn holds(&self, merge: &CommitSha, merged: &Output) -> Result<bool, TreeError> {
-        match merged.status.code() {
-            Some(0) => {
+        match Made::of(merged)? {
+            Made::Whole(made) => {
                 let tree = format!("{merge}^{{tree}}");
                 let held = git(&self.checkout, ["rev-parse", "--verify", "--quiet", &tree])?;
-                Ok(String::from_utf8_lossy(&merged.stdout).trim() == held.trim())
+                Ok(made == held)
             }
-            // The two conflict, so whatever settled that is a person's.
-            Some(1) => Ok(false),
+            // Whatever settled that is a person's.
+            Made::Conflicting(_) => Ok(false),
+        }
+    }
+}
+
+/// What Git made of two commits as a tree.
+pub(super) enum Made<'o> {
+    /// They merge cleanly, into the tree of this name.
+    Whole(&'o str),
+    /// They conflict. This is what Git printed of where, in the way it was asked to.
+    Conflicting(&'o [u8]),
+}
+
+impl<'o> Made<'o> {
+    /// Reads what came of a [`merge_tree`]. Git ends in the same way after a conflict and where it does
+    /// not have one of the commits, and names a tree after a conflict alone.
+    pub(super) fn of(merged: &'o Output) -> Result<Self, TreeError> {
+        let mut said = merged.stdout.splitn(2, |byte| matches!(byte, 0 | b'\n'));
+        let tree = said.next().and_then(|tree| str::from_utf8(tree).ok());
+        let tree = tree.filter(|tree| !tree.is_empty());
+        match (merged.status.code(), tree) {
+            (Some(0), Some(tree)) => Ok(Self::Whole(tree)),
+            (Some(1), Some(_)) => Ok(Self::Conflicting(said.next().unwrap_or_default())),
             _ => Err(TreeError::Refused {
                 command: "merge-tree".to_owned(),
-                said: "the merge could not be made again".to_owned(),
+                said: String::from_utf8_lossy(&merged.stderr).trim().to_owned(),
             }),
         }
     }
+}
+
+/// The merge of the two commits as a tree, made as Git makes it in a run's tree on `own`: by the
+/// attributes that commit has. Git prints it as the `options` say.
+pub(super) fn merging_in_a_tree(
+    dir: &Path,
+    options: &[&str],
+    own: &CommitSha,
+    brought: &CommitSha,
+) -> Command {
+    let mut command = merge_tree(git_command(dir), options, own, brought);
+    command.env("GIT_ATTR_SOURCE", own.as_str());
+    command
 }
 
 /// The merge of the two commits as a tree, made without this machine's own ways to merge: the forge
@@ -91,12 +124,13 @@ fn merging_as_the_forge_does(dir: &Path, own: &CommitSha, brought: &CommitSha) -
         .args(["-c", "merge.renameLimit=7000"])
         .args(["-c", "merge.directoryRenames=conflict"])
         .args(["-c", "merge.renormalize=false"]);
-    merge_tree(command, own, brought)
+    merge_tree(command, &[], own, brought)
 }
 
 /// `git`, set up as the caller needs it, asked for the merge of the two commits as a tree.
-fn merge_tree(mut git: Command, own: &CommitSha, brought: &CommitSha) -> Command {
+fn merge_tree(mut git: Command, options: &[&str], own: &CommitSha, brought: &CommitSha) -> Command {
     git.args(["merge-tree", "--write-tree", "--no-messages"])
+        .args(options)
         .args([own.as_str(), brought.as_str()])
         .stdin(Stdio::null());
     git
@@ -109,12 +143,16 @@ fn merge_tree(mut git: Command, own: &CommitSha, brought: &CommitSha) -> Command
 /// Git could not be started.
 pub fn remakes_merges() -> io::Result<bool> {
     let said = Command::new("git").arg("--version").output()?.stdout;
-    let said = String::from_utf8_lossy(&said);
+    Ok(is_able(&String::from_utf8_lossy(&said)))
+}
+
+/// Whether the Git that `said` this of its version is one of those.
+pub(super) fn is_able(said: &str) -> bool {
     let mut numbers = said
         .split_whitespace()
         .nth(2)
         .unwrap_or_default()
         .split('.')
         .map_while(|number| number.parse::<u32>().ok());
-    Ok((numbers.next(), numbers.next()) >= (Some(2), Some(41)))
+    (numbers.next(), numbers.next()) >= (Some(2), Some(41))
 }

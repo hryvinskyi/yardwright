@@ -1,0 +1,29 @@
+// @ts-check
+/** How the open pull request of a run differs from what the run knows of it, as its machine told. Pure. */
+
+import { flag, nullable, record, text } from './shape.js';
+
+/**
+ * @typedef {object} Drift
+ * @property {string | null} target the branch the pull request goes into on GitHub, when that is not the one the run
+ *   keeps to
+ * @property {string | null} head the commit its branch shows, when the run did not push it and nobody agreed to it
+ * @property {boolean} unpublished whether the run keeps work on its machine that the pull request does not show
+ */
+
+/** @type {import('./shape.js').Parse<Drift>} */
+export const drift = (value, path) => {
+  const raw = record(value, path);
+  return {
+    target: nullable(text)(raw.target ?? null, `${path}.target`),
+    head: nullable(text)(raw.head ?? null, `${path}.head`),
+    unpublished: flag(raw.unpublished ?? false, `${path}.unpublished`),
+  };
+};
+
+/**
+ * How a run went apart from its pull request; `null` when it did not, or nobody said so.
+ * @param {Pick<import('./kanban-item.js').Item, 'runs'> | null} item
+ * @param {string} key the run
+ */
+export const driftOf = (item, key) => item?.runs.find(({ run }) => run === key)?.drift ?? null;

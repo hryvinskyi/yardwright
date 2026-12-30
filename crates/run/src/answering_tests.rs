@@ -13,6 +13,9 @@ mod answers_tests;
 #[path = "handing_over_tests.rs"]
 mod handing_over_tests;
 
+#[path = "run/turns_tests.rs"]
+mod turns_tests;
+
 #[path = "run/words_tests.rs"]
 mod words_tests;
 

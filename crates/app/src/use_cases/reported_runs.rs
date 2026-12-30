@@ -114,8 +114,12 @@ impl ReportedRuns {
         let kept = KeptRun::reported(before.as_ref(), run, actor.member, report, now);
         work.save_reported_run(actor.project, &kept).await?;
         let wanted = follow_story(&mut work, before.as_ref(), &kept).await?;
-        // A run can call its member for another reason while others see no difference.
-        if moved || kept.calls_since(before.as_ref()) {
+        // Others see no difference when a run calls its member for another reason, tells of a session or
+        // says how its pull request went apart from it.
+        let tells_its_member = kept.calls_since(before.as_ref())
+            || kept.tells_of_sessions_since(before.as_ref())
+            || kept.tells_of_drift_since(before.as_ref());
+        if moved || tells_its_member {
             work.record(now, EventKind::RunMoved(RunMoved::of(&kept)))
                 .await?;
         }
@@ -203,6 +207,11 @@ async fn claimed_under(work: &mut Work, run: &RunKey) -> Result<Option<MemberId>
 mod tests {
     use std::collections::BTreeMap;
 
+    use time::{Duration, OffsetDateTime};
+
+    use yw_domain::run::agents::{AgentProgramName, RunAgent};
+    use yw_domain::run::drift::ToldDrift;
+    use yw_domain::run::sessions::RunSessions;
     use yw_domain::run::{RunItem, RunItems, RunReason, RunStanding, RunState};
 
     use super::*;
@@ -235,6 +244,8 @@ mod tests {
             story: None,
             pipeline: None,
             sessions: None,
+            began: None,
+            drift: None,
         }
     }
 
@@ -360,5 +371,59 @@ mod tests {
             runs.report(bob, key(), next).await.unwrap();
             assert_eq!(env.kinds_after(before).await.len(), announced, "{reason}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_run_whose_pull_request_went_apart_from_it_is_announced_though_others_see_no_difference()
+     {
+        let env = Env::new().await;
+        let item = env.item("gh:acme/widgets#7").await;
+        let runs = ReportedRuns::new(&env.deps);
+        let bob = &env.bob.actor;
+        let waits = |seq| report(seq, RunState::WaitingForPerson, item);
+        runs.report(bob, key(), waits(1)).await.unwrap();
+        let before = env.events().await.len();
+        let left = ToldDrift {
+            unpublished: true,
+            ..ToldDrift::default()
+        };
+        let apart = RunReport {
+            drift: left.drift(),
+            ..waits(2)
+        };
+        runs.report(bob, key(), apart).await.unwrap();
+        let announced = env.kinds_after(before).await;
+        assert!(
+            matches!(&announced[..], [EventKind::RunMoved(_)]),
+            "{announced:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_run_that_goes_on_in_another_session_is_announced_though_others_see_no_difference() {
+        let env = Env::new().await;
+        let item = env.item("gh:acme/widgets#7").await;
+        let runs = ReportedRuns::new(&env.deps);
+        let bob = &env.bob.actor;
+        let agent = || RunAgent {
+            program: AgentProgramName::parse("Agent One").unwrap(),
+            model: None,
+            effort: None,
+        };
+        let mut sessions = RunSessions::begun(None, agent(), OffsetDateTime::UNIX_EPOCH);
+        let told = |seq, sessions: &RunSessions| RunReport {
+            sessions: Some(sessions.clone()),
+            ..report(seq, RunState::Checking, item)
+        };
+        runs.report(bob, key(), told(1, &sessions)).await.unwrap();
+        let before = env.events().await.len();
+        let later = OffsetDateTime::UNIX_EPOCH + Duration::hours(1);
+        sessions.begin_next(None, agent(), later).unwrap();
+        runs.report(bob, key(), told(2, &sessions)).await.unwrap();
+        let announced = env.kinds_after(before).await;
+        assert!(
+            matches!(&announced[..], [EventKind::RunMoved(_)]),
+            "{announced:?}"
+        );
     }
 }

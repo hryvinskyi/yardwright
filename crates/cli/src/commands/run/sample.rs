@@ -1,15 +1,24 @@
 //! Runs as a journal holds them, for the tests of what is told of them.
 
+use std::collections::BTreeMap;
+
 use serde_json::json;
 use yw_domain::commit::CommitSha;
 use yw_domain::ids::ItemId;
+use yw_domain::item::SendingKey;
 use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
+use yw_domain::run::sessions::SessionNumber;
+use yw_domain::run::turns::{FilesWentBack, GoBack};
+use yw_domain::run::wishes::{ChosenAgents, WordsWish};
+use yw_domain::run::words::{RunWords, SaidToRun, WordPictures};
 use yw_run::{
-    Check, Checks, Decision, Expect, Limits, Pipeline, Review, Run, RunKey, Spent, Step, Workplace,
+    BackRequest, Check, Checks, Decision, Expect, FilesOf, GoingBack, Limits, LookOver, Pipeline,
+    PublicationPhase, PutBack, Review, ReviewRequest, Run, RunKey, Spent, Step, Worked, Workplace,
 };
+use yw_run_local::{Landed, RunFile};
 
-use super::journal::record::{CiOutcome, CiRecord, Record};
+use super::journal::record::{CiOutcome, CiRecord, Policy, Record};
 
 /// The record of a run of item 1, with item 2 beside it, after `steps`.
 pub(super) fn record(steps: Vec<Step>, safe: bool) -> Record {
@@ -97,11 +106,142 @@ pub(super) fn published(outcome: CiOutcome, text_due: bool) -> Record {
     record
 }
 
-fn place() -> Workplace {
+/// The record of a run that goes on in a pull request which was open before it, showed nothing there and
+/// waits for its person.
+pub(super) fn begun_in_a_pull() -> Record {
+    let mut record = published(CiOutcome::Accepted, false);
+    let pull = PrRef::parse("acme/widgets#7").unwrap();
+    let attempt = record.publication.as_mut().unwrap();
+    let place = Workplace {
+        from: Some(attempt.target.head.clone()),
+        ..place()
+    };
+    attempt.phase = PublicationPhase::BeganIn { pull: pull.clone() };
+    let steps = [Step::AssignedIn { place, pull }, Step::Stopped];
+    let ended = |run: Run, step| run.after(step, Spent::default()).unwrap();
+    record.progress.run = steps.into_iter().fold(new_run(), ended);
+    record.ci = None;
+    record
+}
+
+/// The same `record` of a run that began by the settings of `file`.
+pub(super) fn with_settings(mut record: Record, file: &str) -> Record {
+    let checks = "[[run.checks]]\nname = 'tests'\ncommand = 'true'\n";
+    let settings = RunFile::parse(&format!("{file}\n{checks}"))
+        .unwrap()
+        .settings;
+    record.policy = Some(Policy {
+        settings,
+        base_chosen: false,
+        implementer: "Some Agent".to_owned(),
+        reviewer: "Some Agent".to_owned(),
+        isolations: BTreeMap::new(),
+    });
+    record
+}
+
+/// What a person says who asks for a review by the reviewer of the `chosen` agents.
+pub(super) fn request(chosen: Option<ChosenAgents>) -> ReviewRequest {
+    let said = SaidToRun {
+        key: SendingKey::parse("w-9").unwrap(),
+        text: RunWords::parse("Look at the rounding.").unwrap(),
+        pictures: WordPictures::default(),
+        wish: Some(WordsWish::for_review(chosen)),
+    };
+    ReviewRequest::try_from(said).unwrap()
+}
+
+/// The `record` of a run whose pull request waits, once the reviewer `Reader` was asked to look at it and
+/// `steps` came after that. The branch holds work that the pull request does not show.
+pub(super) fn asked_to_look(mut record: Record, steps: Vec<Step>) -> Record {
+    let place = record.progress.run.workplace().unwrap().clone();
+    let [shown, at] = ["d", "e"].map(|digit| CommitSha::parse(&digit.repeat(40)).unwrap());
+    record.begin_look("Reader", &shown, at);
+    let request = request(None);
+    let asked = Step::LookOver(Box::new(LookOver { place, request }));
+    for step in std::iter::once(asked).chain(steps) {
+        let next = record.progress.run.after(step, Spent::default());
+        record.progress.run = next.unwrap();
+    }
+    record
+}
+
+/// The words `text` sent under `key`, with the wish to go `back` or with none.
+pub(super) fn said(key: &str, text: &str, back: Option<GoBack>) -> SaidToRun {
+    SaidToRun {
+        key: SendingKey::parse(key).unwrap(),
+        text: RunWords::parse(text).unwrap(),
+        pictures: WordPictures::default(),
+        wish: back.map(WordsWish::to_go_back),
+    }
+}
+
+/// What the agent of a run did that ended its turn `number`, in the session `session`, with this `account`.
+pub(super) fn worked(number: usize, session: u32, account: &str) -> Worked {
+    let commit = |number: usize| CommitSha::parse(&format!("{number:040x}")).unwrap();
+    Worked {
+        session: SessionNumber::new(session).unwrap(),
+        from: commit(number - 1),
+        to: commit(number),
+        account: account.to_owned(),
+        at: time::OffsetDateTime::UNIX_EPOCH,
+    }
+}
+
+/// The `record` of a run at work, once its agent ended a turn in each of these sessions, with this account.
+/// Its person said something between two of them.
+pub(super) fn after_turns(mut record: Record, turns: &[(u32, &str)]) -> Record {
+    for (index, (session, account)) in turns.iter().enumerate() {
+        if index > 0 {
+            let more = Step::Told(said(&format!("w-{index}"), "Do more.", None));
+            let run = &record.progress.run;
+            record.progress.run = run.after(more, Spent::default()).unwrap();
+        }
+        let (worked, spent) = (worked(index + 1, *session, account), Spent::default());
+        let run = &record.progress.run;
+        record.progress.run = run.after_agent(Step::Implemented, spent, worked).unwrap();
+    }
+    record
+}
+
+/// The same record once the run is to go `back`, and nothing of that is done.
+pub(super) fn to_go_back(mut record: Record, back: GoBack) -> Record {
+    let run = &record.progress.run;
+    let there = match run.files_of(back.to) {
+        Some(FilesOf::Can(commit)) => commit,
+        other => panic!("{other:?}"),
+    };
+    let going = GoingBack {
+        request: BackRequest::try_from(said("w-back", "Try it by hand.", Some(back))).unwrap(),
+        from: CommitSha::parse(&"f".repeat(40)).unwrap(),
+        put_back: back.files.then(|| PutBack {
+            to: there,
+            message: "Bring the files back".to_owned(),
+        }),
+    };
+    let goes = Step::GoesBack(Box::new(going));
+    record.progress.run = run.after(goes, Spent::default()).unwrap();
+    record
+}
+
+/// The same record once the run went back, which did that to its `files`.
+pub(super) fn went_back(mut record: Record, files: FilesWentBack) -> Record {
+    let at = time::OffsetDateTime::UNIX_EPOCH;
+    let went = Step::WentBack { at };
+    record.progress.run = record.progress.run.after(went, Spent::default()).unwrap();
+    record.progress.landed = Some(Landed {
+        files,
+        commit: CommitSha::parse(&"f".repeat(40)).unwrap(),
+    });
+    record
+}
+
+pub(super) fn place() -> Workplace {
     Workplace {
         tree: "tree".into(),
         branch: BranchName::parse("alice/1-work").unwrap(),
         base: CommitSha::parse(&"a".repeat(40)).unwrap(),
+        from: None,
     }
 }
 

@@ -20,6 +20,7 @@ use yw_app::tracker_token::TrackerToken;
 use yw_domain::commit::CommitSha;
 use yw_domain::member::ExternalLogin;
 use yw_domain::radar::BranchName;
+use yw_domain::run::foreign_line::ForeignLine;
 use yw_domain::settings::Board;
 use yw_domain::tracker::{CommitStatus, IssueNumber, PullEnd, TrackerRepo, WorkflowRun};
 
@@ -118,6 +119,7 @@ fn pull_of(
     let pull = ForgePull {
         repo: repo.clone(),
         number: IssueNumber::new(wire.number).map_err(|_| unexpected("a pull request's number"))?,
+        title: Some(ForeignLine::of(&wire.title)),
         end,
         draft: wire.draft,
         merged_at,

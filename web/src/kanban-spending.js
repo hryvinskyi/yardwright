@@ -77,3 +77,27 @@ export const spendingWords = (spent) => [
   { name: 'Tokens', words: measureWords(spent.tokens, compactText) },
   { name: 'Fix rounds', words: measureWords(spent.fixes, String) },
 ];
+
+/**
+ * How much of a thing is left; `null` where nothing limits it, or nothing is known of what was taken.
+ * @param {Measure} measured
+ * @param {string} name
+ * @param {(amount: number) => string} write
+ * @returns {string | null}
+ */
+function leftOf({ taken, partial, limit }, name, write) {
+  if (limit === null || (partial && taken === 0)) {
+    return null;
+  }
+  return taken >= limit ? `no ${name}` : `${partial ? 'at most ' : ''}${write(limit - taken)}`;
+}
+
+/**
+ * How much time and money a run has left, in a sentence; `null` when neither is limited and known.
+ * @param {Pick<Spending, 'time' | 'cost'>} spent
+ * @returns {string | null}
+ */
+export function leftWords(spent) {
+  const left = [leftOf(spent.time, 'time', time), leftOf(spent.cost, 'money', dollars)].filter((words) => words !== null);
+  return left.length === 0 ? null : `The run has ${left.join(' and ')} left.`;
+}

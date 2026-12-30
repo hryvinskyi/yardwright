@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { runSessions } from '../src/kanban-context.js';
 import { filledWith } from '../src/kanban-filled.js';
 import { NOTHING, harness, settle, showing, shown } from './kanban-harness.js';
-import { RUN, alice, bob, board, card, claim, held, item, itemRun, standing, ticket } from './kanban-sample.js';
+import { RUN, alice, bob, board, card, claim, held, item, itemRun, standing, stepsOf, text, ticket } from './kanban-sample.js';
 
 /** @template T @typedef {import('../src/kanban-gateway.js').ReadOutcome<T>} ReadOutcome */
 
@@ -38,7 +39,7 @@ test('the answer for a window closed or changed meanwhile is not shown', async (
   kanban.open(2);
   items[0]?.answer({ kind: 'missing' });
   await settle();
-  assert.deepEqual(kanban.state().opened, { id: 2, session: null, status: 'reading', item: null });
+  assert.deepEqual(kanban.state().opened, { id: 2, part: null, status: 'reading', item: null });
 });
 
 test('opening and closing a window goes through the address and keeps the filters', async () => {
@@ -89,6 +90,23 @@ test('the steps of a run are asked for once its item says that it is the viewerâ
   kanban.open(1, { run: 'r-2', helper: null });
   assert.equal(kanban.state().feed, null);
   assert.deepEqual(read, ['r-1 h-1'], 'another memberâ€™s are never asked for');
+});
+
+test('another session of a run is read from its start, and shows none of the steps of the one before', async () => {
+  const { kanban, items, read, steps } = harness({ href: 'https://yw.example.com/ui/kanban/items/1/runs/r-1' });
+  kanban.refresh();
+  const list = [1, 2].map((number) => ({ number, program: 'Some Agent', began_at: '2026-03-02T09:05:00Z' }));
+  const sessions = runSessions({ current: 2, list }, '$');
+  items[0]?.answer({ kind: 'ok', value: item({ id: 1, runs: [itemRun({ run: 'r-1', sessions, agentSession: sessions[1] ?? null })] }) });
+  await settle();
+  const page = { more: false, helpers: [], ended: false, full: false, removed: false, words: null, changed: null };
+  steps[0]?.({ kind: 'ok', value: { ...page, steps: stepsOf({ kind: 'said', text: text('Hi') }) } });
+  await settle();
+  assert.equal(kanban.state().feed?.steps.length, 1);
+
+  kanban.open(1, { run: 'r-1', session: 2, helper: null });
+  assert.deepEqual(read, ['r-1', 'r-1 session 2']);
+  assert.deepEqual(kanban.state().feed?.steps, []);
 });
 
 test('word of a change to the item has the steps of the run in its window read at once', async () => {
@@ -274,7 +292,7 @@ test('a window that turns to a run and back keeps the item it read', async () =>
 
   bar.href = 'https://yw.example.com/ui/kanban/items/1';
   kanban.showAddress();
-  assert.equal(kanban.state().opened?.session, null);
+  assert.equal(kanban.state().opened?.part, null);
   assert.equal(kanban.state().opened?.item?.id, 1);
   assert.equal(kanban.state().feed, null);
 });
@@ -576,6 +594,10 @@ test('a request is on its way until the board was read again, and every form of 
   const refused = await showing([card({ id: 1 })], { change: { kind: 'refused', code: 'too_long', message: 'Too long.', details: {} } });
   await refused.kanban.send('note', { id: 1, label: '#1' }, filledWith([['text', 'See the log']]), []);
   assert.deepEqual(refused.kanban.progress('note', 1), { sending: false, refusal: { why: 'Too long.', similar: [] }, done: 0 });
+
+  const ofField = await showing([card({ id: 1 })], { change: { kind: 'refused', code: 'invalid_request', message: 'No branch.', details: { field: 'base' } } });
+  await ofField.kanban.send('claim', { id: 1, label: '#1' }, filledWith([['who', 'agents']]), []);
+  assert.equal(ofField.kanban.progress('claim', 1).refusal?.field, 'base', 'the form says it beside its field');
 });
 
 test('a dialog closed and opened again is about the request on its way and closes with it, unless it lifts another hold', async () => {
@@ -605,6 +627,7 @@ test('a form about what was picked closes with its request when it was closed an
   for (const { ask, pick, other, filled, body } of /** @type {const} */ ([
     { ask: 'apart', pick: '40', other: '50', filled: [['parent', '40'], ['reason', 'On its own']], body: { item: { id: 7 }, changes: [{ field: 'parent' }] } },
     { ask: 'name-run', pick: 'r-1', other: 'r-2', filled: [['run', 'r-1'], ['name', 'Second try']], body: {} },
+    { ask: 'name-session', pick: 'r-1 2', other: 'r-1 3', filled: [['run', 'r-1'], ['session', '2'], ['name', 'Second try']], body: {} },
   ])) {
     const { kanban, boards } = await showing([card({ id: 7 })], { change: { kind: 'ok', body } });
     kanban.ask(ask, 7, pick);

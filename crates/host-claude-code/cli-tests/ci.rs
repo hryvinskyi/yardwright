@@ -14,6 +14,10 @@ use super::publication::{STORY, says_instead, tells_a_story};
 use super::run_reports::kept;
 use super::{Lab, git, lab, report_merge, text, tree};
 
+#[path = "gone_back.rs"]
+mod gone_back;
+#[path = "looked_over.rs"]
+mod looked_over;
 #[path = "told_again.rs"]
 mod told_again;
 #[path = "word_pictures.rs"]
@@ -940,6 +944,19 @@ fn a_run_whose_branch_somebody_else_pushed_to_leaves_it_and_what_was_said_as_the
         "the words wait on: {}",
         text(&again.stderr)
     );
+
+    let reviews = lab.calls("review");
+    for said in [&["--take-back"][..], &["--review"]] {
+        let told = lab.yw(&[&["run", "tell", &key], said].concat());
+        assert!(told.status.success(), "{}", text(&told.stderr));
+    }
+    let resumed = lab.yw(&["run", "resume", &key]);
+    let said = text(&resumed.stderr);
+    assert!(
+        !resumed.status.success() && said.contains("so no reviewer looks at it"),
+        "{said}"
+    );
+    assert_eq!(lab.calls("review"), reviews);
 }
 
 #[test]

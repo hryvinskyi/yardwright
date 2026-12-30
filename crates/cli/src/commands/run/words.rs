@@ -17,20 +17,31 @@ use yw_client::api::NewRunWords;
 use yw_client::{Client, ClientError, ClientOptions};
 use yw_domain::item::SendingKey;
 use yw_domain::run::RunKey;
-use yw_domain::run::wishes::{ChosenAgents, TakesWithWords, WishKind, WishKinds, WordsWish};
+use yw_domain::run::turns::{GoBack, GoBackTo};
+use yw_domain::run::wishes::{ChosenAgents, ReviewWish, TakesWithWords, WishKind, WordsWish};
 use yw_domain::run::words::{PictureKeys, RunWords, SaidToRun, WordPicture};
 use yw_run::Run;
-use yw_run_local::{WordPictureFiles, Words};
+use yw_run::sessions::RunSessions;
+use yw_run_local::{Heard, Trees, WordPictureFiles, Words, wishes_done};
 
 use self::pictures::ReadPictures;
 use super::binding::Binding;
 use super::journal::Journal;
+use super::takeover::{LeftWaiting, Takeovers};
+use super::way_back::request_in;
 use super::word_pictures::{asked_to, bring};
 use crate::context::{Connection, Context};
 use crate::failure::Failure;
 
 /// How long the run's work waits for the server to say whether anything was said.
 const PATIENCE: Duration = Duration::from_secs(5);
+
+/// How many times a run looks for words and finds that others took their place before it had them.
+/// Whoever goes on changing them longer than that is not done with them, and they wait.
+const MOST_LOOKS: usize = 5;
+
+/// What is said to a reviewer when the member asks for a review without words of their own.
+pub(super) const LOOK_OVER: &str = "Look over the work as it stands.";
 
 /// What the member wants of the words their run hears.
 pub(super) enum Telling<'a> {
@@ -136,6 +147,12 @@ async fn say(key: &RunKey, to_say: &ToSay<'_>, ctx: &Context) -> Result<(), Fail
             1 => ", with a picture".to_owned(),
             count => format!(", with {count} pictures"),
         };
+        if let Some(review) = wish.and_then(WordsWish::review) {
+            let who = whose_reviewer(review);
+            return format!(
+                "Asked{with}. {who} looks at the work once you have the run go on: yw run resume {key}"
+            );
+        }
         let how = wish.map(how).unwrap_or_default();
         format!(
             "Told{with}. Run {key} hears it between two pieces of its work{how}. When its pull request waits for you, have it go on: yw run resume {key}"
@@ -144,8 +161,22 @@ async fn say(key: &RunKey, to_say: &ToSay<'_>, ctx: &Context) -> Result<(), Fail
     Ok(())
 }
 
-/// How a run hears words that go with `wish`, as the end of a sentence.
+/// Who does the `review` that was asked for, as the beginning of a sentence.
+fn whose_reviewer(review: &ReviewWish) -> String {
+    match &review.agents {
+        None => "The reviewer of the run".to_owned(),
+        Some(ChosenAgents { profile: None }) => "The usual reviewer of its machine".to_owned(),
+        Some(ChosenAgents {
+            profile: Some(name),
+        }) => format!("The reviewer of the profile {name}"),
+    }
+}
+
+/// How the agent of a run hears words that go with `wish`, as the end of a sentence.
 fn how(wish: &WordsWish) -> String {
+    if let Some(back) = wish.back() {
+        return once_back(back);
+    }
     let session = if wish.new_session() {
         ", in a new session"
     } else {
@@ -161,6 +192,20 @@ fn how(wish: &WordsWish) -> String {
     format!("{session}{agents}")
 }
 
+/// Where a run is before its agent hears words that ask it to go `back`, as the end of a sentence.
+fn once_back(back: GoBack) -> String {
+    let place = match back.to {
+        GoBackTo::After(turn) => format!("the end of turn {}", turn.get()),
+        GoBackTo::Before(number) => format!("where it was before return {}", number.get()),
+    };
+    let files = if back.files {
+        ", with the files as they were then"
+    } else {
+        ""
+    };
+    format!(", once it went back to {place}{files}")
+}
+
 /// Refuses to ask anything of a run on a server that would drop it without a word.
 async fn require_sessions(connection: &Connection) -> Result<(), Failure> {
     let supported = connection.client.run_sessions_supported().await;
@@ -169,7 +214,7 @@ async fn require_sessions(connection: &Connection) -> Result<(), Failure> {
     }
     Err(Failure::refused(
         "run_sessions_unsupported",
-        "Upgrade the yw server to one that can have a run begin a new session or change its agent. Nothing was said.",
+        "Upgrade the yw server to one that can have a run begin a new session, change its agent, be reviewed or go back to an earlier turn when you ask. Nothing was said.",
     ))
 }
 
@@ -218,12 +263,12 @@ fn written(words: &str) -> Result<RunWords, Failure> {
     RunWords::parse(words).map_err(|error| Failure::config("invalid_words", format!("{error}.")))
 }
 
-/// What the run on this machine takes with words. It can do no wish: words that go with one wait, as it
-/// would otherwise work on them without it.
+/// What the run on this machine takes with words. Those that go with any other wish wait, as it would
+/// otherwise work on them without it.
 fn taken_here() -> TakesWithWords {
     TakesWithWords {
         pictures: true,
-        wishes: WishKinds::default(),
+        wishes: wishes_done(),
     }
 }
 
@@ -244,8 +289,10 @@ pub(super) async fn look(
     pictured(connection, journal, run, waits, stop).await
 }
 
-/// What waits for `run` and it does not know, which its member can no longer change. Its pictures are
-/// copied here, as [`look`] does.
+/// What waits for the `run` and it does not know, which its member can no longer change:
+/// the words that [`look`] has `seen`, or those that wait in their place by now. Its pictures are copied
+/// here, as [`look`] does. Words that `judge` leaves stay its member's to change: those that this machine
+/// cannot do come back as [`LeftWaiting`], and those that are for somebody else as nothing.
 ///
 /// # Errors
 /// As [`look`].
@@ -253,12 +300,35 @@ pub(super) async fn take(
     connection: &Connection,
     journal: &Journal,
     run: &Run,
+    mut seen: Option<SaidToRun>,
     stop: &AtomicBool,
-) -> Result<Option<SaidToRun>, Failure> {
+    judge: &dyn Fn(&SaidToRun) -> Result<bool, LeftWaiting>,
+) -> Result<Result<Option<SaidToRun>, LeftWaiting>, Failure> {
     let takes = taken_here();
-    let waits = connection.client.take_run_words(run.key(), &takes, None);
-    let waits = answered(connection, waits).await?;
-    pictured(connection, journal, run, waits, stop).await
+    for _ in 0..MOST_LOOKS {
+        let waits = match seen.take() {
+            Some(waits) => waits,
+            None => match look(connection, journal, run, stop).await? {
+                Some(waits) => waits,
+                None => return Ok(Ok(None)),
+            },
+        };
+        match judge(&waits) {
+            Ok(true) => {}
+            Ok(false) => return Ok(Ok(None)),
+            Err(left) => return Ok(Err(left)),
+        }
+        let taken = connection
+            .client
+            .take_run_words(run.key(), &takes, Some(&waits.key));
+        let taken = answered(connection, taken).await?;
+        if taken.is_some() {
+            // A server that knows no keys gives what waits now, whatever was seen.
+            let taken = pictured(connection, journal, run, taken, stop).await?;
+            return Ok(Ok(taken));
+        }
+    }
+    Ok(Ok(None))
 }
 
 /// `waits` with a copy of each of its pictures, unless `run` knows it already.
@@ -321,29 +391,59 @@ async fn answered(
 }
 
 /// What the server keeps for one run.
-pub(super) struct SaidOnServer {
+pub(super) struct SaidOnServer<'a> {
     /// None once nothing more is asked, or when it cannot be.
     questions: Option<Sender<Question>>,
     thread: Option<JoinHandle<()>>,
     /// Holds true once the run ends without what is still on its way.
     leaves: watch::Sender<bool>,
+    /// Keeps on this machine why words wait.
+    journal: &'a Journal,
+    /// Tells whether this machine can do what is asked for together with words.
+    takeovers: &'a Takeovers<'a>,
+    /// Those the run works in one of.
+    trees: &'a Trees,
 }
 
 enum Question {
     /// What waits.
-    Waiting {
-        /// When whoever asks goes on without an answer.
-        until: Instant,
-        answer: SyncSender<Option<SaidToRun>>,
-    },
+    Waiting(Asked),
+    /// The words under this key, which can be done here.
+    Take(SendingKey, Asked),
     /// The run wrote these down.
     WrittenDown(SendingKey),
 }
 
-impl SaidOnServer {
-    /// What is said to `run`, whose agents find the pictures beside its `journal`. When it cannot be
-    /// asked for at all, the run goes on without it.
-    pub(super) fn to(connection: &Connection, journal: &Journal, run: &Run) -> Self {
+/// Somebody waits for what was seen.
+struct Asked {
+    /// When whoever asks goes on without an answer.
+    until: Instant,
+    answer: SyncSender<Seen>,
+}
+
+/// What the thread found on the server.
+enum Seen {
+    /// Nothing waits, or nothing under the key any more.
+    Nothing,
+    /// The words under this key wait, and a picture of theirs is not here yet.
+    OnTheWay(SendingKey),
+    /// These wait and are their member's to change: they ask for something that may not be done here.
+    Waits(Box<SaidToRun>),
+    /// These are the run's from now on.
+    Taken(Box<SaidToRun>),
+}
+
+impl<'a> SaidOnServer<'a> {
+    /// What is said to `run`, whose agents find the pictures beside its `journal`, as far as the
+    /// `takeovers` can give what is asked for with it, and as nothing in the run's tree of the `trees` is in
+    /// its way. When it cannot be asked for at all, the run goes on without it.
+    pub(super) fn to(
+        connection: &Connection,
+        journal: &'a Journal,
+        run: &Run,
+        takeovers: &'a Takeovers<'a>,
+        trees: &'a Trees,
+    ) -> Self {
         let (questions, asked) = channel();
         let (leaves, leaving) = watch::channel(false);
         let started = connection
@@ -376,17 +476,66 @@ impl SaidOnServer {
             questions,
             thread,
             leaves,
+            journal,
+            takeovers,
+            trees,
         }
+    }
+
+    /// What the thread answers to `question`; none when it does not in time.
+    fn ask(&self, question: impl FnOnce(Asked) -> Question) -> Option<Seen> {
+        let (answer, answered) = sync_channel(1);
+        let until = Instant::now() + PATIENCE;
+        let question = question(Asked { until, answer });
+        self.questions.as_ref()?.send(question).ok()?;
+        answered.recv_timeout(PATIENCE).ok()
     }
 }
 
-impl Words for SaidOnServer {
-    fn waiting(&self) -> Option<SaidToRun> {
-        let (answer, answered) = sync_channel(1);
-        let until = Instant::now() + PATIENCE;
-        let question = Question::Waiting { until, answer };
-        self.questions.as_ref()?.send(question).ok()?;
-        answered.recv_timeout(PATIENCE).ok().flatten()
+impl Words for SaidOnServer<'_> {
+    /// Whether this machine can do what is asked for with the words is found out while they are still
+    /// their member's to change. That can take longer than anybody waits for the thread.
+    fn waiting(&self, run: &Run, sessions: Option<&RunSessions>) -> Heard {
+        let seen = match self.ask(Question::Waiting) {
+            // The run has them, and only the server did not hear so.
+            Some(Seen::Waits(said)) if run.knows(&said.key) => return Heard::Said(*said),
+            Some(Seen::Waits(said)) => {
+                let judged = self
+                    .takeovers
+                    .takes_at_work(self.trees, &said, run, sessions);
+                match judged {
+                    Ok(true) => self.ask(|asked| Question::Take(said.key, asked)),
+                    // It waits for a reviewer, who comes once the pull request waits for its member, or for
+                    // the run to be at work that it goes back from.
+                    Ok(false) => return Heard::Nothing,
+                    Err(left) => {
+                        let put_off = left.put_off.clone();
+                        let is_news = sessions.is_some_and(|told| told.put_off() != Some(&put_off));
+                        if is_news {
+                            left.note_in(self.journal);
+                        }
+                        // Others are told the reason alone; the names of files are for whoever sits here.
+                        if is_news && request_in(&said).is_some() {
+                            println!("{}", left.into_failure(run.key()).message);
+                        }
+                        return Heard::PutOff(put_off);
+                    }
+                }
+            }
+            seen => seen,
+        };
+        match seen {
+            Some(Seen::Nothing) => Heard::Nothing,
+            Some(Seen::Taken(said)) => Heard::Said(*said),
+            Some(Seen::OnTheWay(key)) => {
+                let put_off = sessions.and_then(RunSessions::put_off);
+                match put_off {
+                    Some(put_off) if put_off.key == key => Heard::Unknown,
+                    Some(_) | None => Heard::Nothing,
+                }
+            }
+            Some(Seen::Waits(_)) | None => Heard::Unknown,
+        }
     }
 
     fn written_down(&self, key: &SendingKey) {
@@ -398,7 +547,7 @@ impl Words for SaidOnServer {
     }
 }
 
-impl Drop for SaidOnServer {
+impl Drop for SaidOnServer<'_> {
     /// Waits for the server to hear what the run wrote down, each request for [`PATIENCE`] at most, and
     /// for no picture.
     fn drop(&mut self) {
@@ -423,18 +572,25 @@ struct Asking {
     leaving: watch::Receiver<bool>,
 }
 
+/// Gives whoever asked what was `seen`. They may have gone on without it, and are given it the next time.
+fn hand(answer: &SyncSender<Seen>, seen: Seen) {
+    if answer.send(seen).is_err() {
+        tracing::debug!("whoever asked what is said to the run went on without it");
+    }
+}
+
 impl Asking {
     /// Answers each question in turn, until nobody asks any more or the server turns out to keep
     /// nothing for runs.
     async fn answer(mut self, asked: &Receiver<Question>) {
         for question in asked {
             let heard = match question {
-                Question::Waiting { until, answer } => self.waiting(until).await.map(|said| {
-                    // The words are not lost: the next question is answered with them.
-                    if answer.send(said).is_err() {
-                        tracing::debug!("whoever asked what is said to the run went on without it");
-                    }
-                }),
+                Question::Waiting(Asked { until, answer }) => {
+                    self.waiting(until).await.map(|seen| hand(&answer, seen))
+                }
+                Question::Take(key, Asked { until, answer }) => {
+                    self.take(&key, until).await.map(|seen| hand(&answer, seen))
+                }
                 Question::WrittenDown(key) => {
                     within(self.client.run_wrote_down(&self.run, &key)).await
                 }
@@ -450,28 +606,49 @@ impl Asking {
         }
     }
 
-    /// What waits, taken from its member's hands once all its pictures are here: until then they can
-    /// change it. None when a picture is not here, and when nobody waits for the answer after `until`.
-    async fn waiting(&mut self, until: Instant) -> Result<Option<SaidToRun>, Option<ClientError>> {
+    /// What waits, once all its pictures are here: until then its member can change it. Words that ask for
+    /// nothing are taken from their hands at once.
+    async fn waiting(&mut self, until: Instant) -> Result<Seen, Option<ClientError>> {
         if self.is_over(until) {
-            return Ok(None);
+            return Ok(Seen::Nothing);
         }
         let takes = taken_here();
         let waits = within(self.client.words_waiting_for(&self.run, &takes)).await?;
         self.keep_only_with(waits.as_ref());
         let Some(waits) = waits else {
-            return Ok(None);
+            return Ok(Seen::Nothing);
         };
-        if !self.has_brought(&waits).await || self.is_over(until) {
-            return Ok(None);
+        if !self.has_brought(&waits).await {
+            return Ok(Seen::OnTheWay(waits.key));
         }
-        // They may have said something else meanwhile.
-        let taken = self.client.take_run_words(&self.run, &takes, None);
+        if waits.wish.is_some() {
+            return Ok(Seen::Waits(Box::new(waits)));
+        }
+        self.take(&waits.key, until).await
+    }
+
+    /// The words under `key`, taken from their member's hands, unless nobody waits for the answer after
+    /// `until`. They may have said something else meanwhile, which the next question finds. A server that
+    /// knows no keys gives that at once.
+    async fn take(
+        &mut self,
+        key: &SendingKey,
+        until: Instant,
+    ) -> Result<Seen, Option<ClientError>> {
+        if self.is_over(until) {
+            return Ok(Seen::OnTheWay(key.clone()));
+        }
+        let takes = taken_here();
+        let taken = self.client.take_run_words(&self.run, &takes, Some(key));
         let Some(taken) = within(taken).await? else {
-            return Ok(None);
+            return Ok(Seen::Nothing);
         };
         self.had.extend_from_slice(taken.pictures.all());
-        Ok(self.has_brought(&taken).await.then_some(taken))
+        Ok(if self.has_brought(&taken).await {
+            Seen::Taken(Box::new(taken))
+        } else {
+            Seen::OnTheWay(taken.key)
+        })
     }
 
     /// Whether an answer after `until` reaches nobody by now.

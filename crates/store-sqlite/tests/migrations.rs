@@ -11,6 +11,8 @@ mod migrations {
     mod item_notes;
     #[path = "item_parents.rs"]
     mod item_parents;
+    #[path = "pull_titles.rs"]
+    mod pull_titles;
     #[path = "run_claims.rs"]
     mod run_claims;
     #[path = "run_marks.rs"]

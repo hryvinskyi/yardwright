@@ -1,7 +1,8 @@
 //! `GET /ui/kanban` and `GET /ui/kanban/items/{id}`: the board, and the board with the window of one
 //! item open over it, which `…/runs/{run}` opens at what a run did and `…/runs/{run}/agents/{helper}`
-//! at what a helper of that run did. These are drawn by a script, not by the server: the page carries the
-//! frame and an empty board, and the script reads the board (`GET /ui/api/kanban`) and an item
+//! at what a helper of that run did, `…/runs/{run}/sessions/{session}` both of them in one session of the
+//! run alone. These are drawn by a script, not by the server: the page carries the frame and an empty
+//! board, and the script reads the board (`GET /ui/api/kanban`) and an item
 //! (`GET /ui/api/kanban/items/{id}`) as JSON, and changes them through the browser's door to the
 //! API ([`crate::ui::api`]).
 //!
@@ -106,21 +107,22 @@ pub async fn inspect(
     draw(&state, &session, &here, status, id).await
 }
 
-/// What the address of a run in the window of its item names; a helper of the run or a file it changed
-/// beside them is for the script to look for.
+/// What the address of a run in the window of its item names; a session of the run, a helper
+/// of it or a file it changed beside them is for the script to look for.
 #[derive(Deserialize)]
 pub struct RunPath {
     id: String,
     run: String,
 }
 
-/// `GET /ui/kanban/items/{id}/runs/{run}`, `…/agents/{helper}`, `…/changes`, `…/changes/{file}`,
-/// `…/output` and `…/output/{number}`: the board with what a run did open in the window of its item. An
-/// address that names no run of the item answers `404` with the board all the same.
+/// `GET /ui/kanban/items/{id}/runs/{run}`, `…/agents/{helper}`, `…/sessions/{session}`,
+/// `…/sessions/{session}/agents/{helper}`, `…/changes`, `…/changes/{file}`, `…/output` and
+/// `…/output/{number}`: the board with what a run did open in the window of its item. An address that
+/// names no run of the item answers `404` with the board all the same.
 ///
 /// # Errors
 /// The answer for a use case's failure.
-pub async fn session(
+pub async fn run(
     State(state): State<AppState>,
     PageSession(session): PageSession,
     here: Here,

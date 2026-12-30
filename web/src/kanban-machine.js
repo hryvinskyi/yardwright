@@ -1,9 +1,11 @@
 // @ts-check
 /**
  * Asking the machine of a run something while its owner looks at the run, until nobody sees the page any
- * more. Nothing asked here changes the run, so what came to nothing is asked anew.
+ * more. What came to nothing can be asked anew: an ask changes nothing of the run, or, where it deletes the
+ * work of one that is over, a repeat goes on with what is left.
  */
 
+import { refusalText } from './kanban-outcomes.js';
 import { askMachine } from './machine-ask.js';
 
 /** @typedef {import('./kanban-machine-answer.js').MachineAnswer} MachineAnswer */
@@ -12,17 +14,23 @@ import { askMachine } from './machine-ask.js';
 
 /**
  * What can be asked: the outputs of the run, with a part of one of them, or its trees, after one was
- * opened or removed when that is wanted.
- * @typedef {{ want: 'outputs', part?: { number: number, place: Place } } | { want: 'trees' | 'open_tree' | 'close_tree' }} Want
+ * opened or removed when that is wanted; which files of its pull request conflict; or to have its work
+ * deleted, with the commits that are nowhere else up to `loses` when its owner agreed to lose them.
+ * @typedef {{ want: 'outputs', part?: { number: number, place: Place } } | { want: 'trees' | 'open_tree' | 'close_tree' | 'conflicts' }
+ *   | { want: 'delete_work', loses?: string }} Want
  */
 
 /**
  * Why there is no answer: no checkout listens on the machine; it did not answer in time; the server has
- * no such run of the viewer's; or the server could not be reached.
- * @typedef {'nobody' | 'silent' | 'missing' | 'failed'} Problem
+ * no such run of the viewer's; it refuses to ask this of the run as it stands; or it could not be reached.
+ * @typedef {'nobody' | 'silent' | 'missing' | 'refused' | 'failed'} Problem
  */
 
-/** @typedef {{ kind: 'answered', answer: MachineAnswer } | { kind: Problem | 'signed-out' | 'given-up' }} Heard */
+/**
+ * What came of an ask; `says` is why the server refuses it.
+ * @typedef {{ kind: 'answered', answer: MachineAnswer } | { kind: 'refused', says: string }
+ *   | { kind: Exclude<Problem, 'refused'> | 'signed-out' | 'given-up' }} Heard
+ */
 
 /** @typedef {(run: string, want: Want, signal: AbortSignal) => Promise<Heard>} Ask */
 
@@ -33,7 +41,18 @@ const AGAIN_MS = 10_000;
 const SEEN_MS = 1000;
 
 /** What the server refuses an ask with. @type {Readonly<Record<string, Problem>>} */
-const REFUSED = Object.freeze({ nobody_listens: 'nobody', not_found: 'missing' });
+const REFUSED = Object.freeze({
+  nobody_listens: 'nobody', not_found: 'missing', starts_unsupported: 'refused', run_not_over: 'refused', run_pull_open: 'refused',
+});
+
+/** The problems that asking the same again does not settle. @type {ReadonlySet<Problem>} */
+const LASTING = new Set(/** @type {const} */ (['missing', 'refused']));
+
+/** What a refusal comes to. @param {Parameters<typeof refusalText>[0]} refusal @returns {Heard} */
+const refused = (refusal) => {
+  const kind = REFUSED[refusal.code] ?? 'failed';
+  return kind === 'refused' ? { kind, says: refusalText(refusal) } : { kind };
+};
 
 /**
  * The way to ask the machines through the board's door.
@@ -52,7 +71,7 @@ export const machineAsker = ({ gateway, timer, hidden }) => async (run, want, si
     timer,
     leaves: hidden,
   }, signal);
-  return heard.kind === 'refused' ? { kind: REFUSED[heard.code] ?? 'failed' } : heard;
+  return heard.kind === 'refused' ? refused(heard) : heard;
 };
 
 /**
@@ -61,18 +80,19 @@ export const machineAsker = ({ gateway, timer, hidden }) => async (run, want, si
  * @property {() => Want} wanted what to ask next
  * @property {(answer: MachineAnswer) => number | null} take answers how long after it the next is asked,
  *   in milliseconds; `null` when nothing more is to come
- * @property {(why: Problem) => void} fail
+ * @property {(why: Problem, says: string | null) => void} fail `says` is why the server refuses the ask
+ * @property {boolean} [once] whether nothing is asked again by itself after a problem
  */
 
 /**
- * Asks the machine of `run` in turns. After a problem it is asked again after a while, since a machine
- * may begin to listen. None is asked while nobody can see the page.
+ * Asks the machine of `run` in turns. After a problem that may pass it is asked again after a while, since a
+ * machine may begin to listen. None is asked while nobody can see the page.
  * @template H
  * @param {{ ask: Ask, timer: import('./coalesce.js').Timer<H>, hidden: () => boolean, onSignedOut: () => void }} deps
  * @param {string} run
  * @param {Turns} turns
  */
-export function askInTurns({ ask, timer, hidden, onSignedOut }, run, { wanted, take, fail }) {
+export function askInTurns({ ask, timer, hidden, onSignedOut }, run, { wanted, take, fail, once = false }) {
   let asking = new AbortController();
   /** @type {{ handle: H } | null} */
   let next = null;
@@ -117,8 +137,8 @@ export function askInTurns({ ask, timer, hidden, onSignedOut }, run, { wanted, t
       return;
     }
     if (heard.kind !== 'answered') {
-      fail(heard.kind);
-      if (heard.kind !== 'missing') {
+      fail(heard.kind, heard.kind === 'refused' ? heard.says : null);
+      if (!once && !LASTING.has(heard.kind)) {
         later(AGAIN_MS);
       }
       return;

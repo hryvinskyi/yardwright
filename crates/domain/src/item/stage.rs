@@ -119,6 +119,7 @@ const fn row(kind: &EventKind) -> Move {
         | EventKind::PrClosed(_)
         | EventKind::PrDropped(_)
         | EventKind::ClaimNarrowed(_)
+        | EventKind::ClaimPassed(_)
         | EventKind::ItemCreated(_)
         | EventKind::ItemUpdated(_)
         | EventKind::ItemChanged(_)

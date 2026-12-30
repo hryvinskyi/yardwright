@@ -1,7 +1,7 @@
 // @ts-check
 /**
- * The list under a field a person writes in: the words they can put in place of the name they type, of
- * texts and of files alike, and a line beneath that says something of them. The list is a node of its own
+ * The list under a field a person writes in: what they can take in place of the name they type, words and
+ * actions alike, and a line beneath that says something of them. The list is a node of its own
  * in the page or in the dialog the field is in, since everything beside an open dialog is dead. The focus
  * stays in the field all along, and to a screen reader the field is a box with a list while there is
  * something to take. The line is a status: nothing takes it.
@@ -24,11 +24,13 @@ const SAID = Object.freeze({ role: 'combobox', 'aria-expanded': 'true', 'aria-au
  * @property {boolean} isWhole whether both are shown to their ends, on more lines where they are long
  * @property {string} label what it is called by who hears it
  * @property {string} words what is put in
+ * @property {(() => void) | null} act what is done once they are; `null` where nothing more is
+ * @property {boolean} goesOn whether there is more to take once they are put in
  */
 
 /** The row of a saved text, with its first line. @param {import('./saved-texts.js').SavedText} text @returns {Row} */
 export const textRow = ({ name, words }) => ({
-  key: `text ${name}`, name, under: words.split('\n', 1)[0] ?? '', isWhole: false, label: name, words,
+  key: `text ${name}`, name, under: words.split('\n', 1)[0] ?? '', isWhole: false, label: name, words, act: null, goesOn: false,
 });
 
 /**
@@ -39,12 +41,12 @@ export const textRow = ({ name, words }) => ({
  * @returns {Row}
  */
 export const fileRow = ({ path, name, folder }, before) => ({
-  key: `file ${path}`, name, under: folder === '' ? path : folder, isWhole: true, label: path, words: wordsAfter(before, path),
+  key: `file ${path}`, name, under: folder === '' ? path : folder, isWhole: true, label: path, words: wordsAfter(before, path), act: null, goesOn: false,
 });
 
-/** Whether two lists have the same rows. @param {readonly Row[]} one @param {readonly Row[]} other */
+/** Whether two lists show the same rows. @param {readonly Row[]} one @param {readonly Row[]} other */
 export const areSameRows = (one, other) => one.length === other.length
-  && one.every(({ key, words }, index) => key === other[index]?.key && words === other[index]?.words);
+  && one.every(({ key, under, words }, index) => key === other[index]?.key && under === other[index]?.under && words === other[index]?.words);
 
 /**
  * @param {Document} doc
@@ -81,7 +83,7 @@ export function sightOf({ visualViewport, innerHeight }) {
  * The list while it is shown.
  * @param {HTMLTextAreaElement} field
  * @param {string} label what the list is called
- * @param {number} at where the `@` of its name is
+ * @param {number} at where the name that is typed begins
  * @param {(index: number) => void} take
  */
 export function shownList(field, label, at, take) {

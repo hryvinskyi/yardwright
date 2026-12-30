@@ -216,6 +216,19 @@ pub fn claim_text(claim: &Claim) -> String {
     text
 }
 
+/// A moment in UTC, `2026-03-02 09:05 UTC`.
+pub fn moment(at: time::OffsetDateTime) -> String {
+    let at = at.to_offset(time::UtcOffset::UTC);
+    format!(
+        "{:04}-{:02}-{:02} {:02}:{:02} UTC",
+        at.year(),
+        u8::from(at.month()),
+        at.day(),
+        at.hour(),
+        at.minute()
+    )
+}
+
 /// A time of day in UTC, `HH:MM UTC`.
 fn clock(at: time::OffsetDateTime) -> String {
     let at = at.to_offset(time::UtcOffset::UTC);

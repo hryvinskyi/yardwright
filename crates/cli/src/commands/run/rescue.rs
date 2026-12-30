@@ -88,7 +88,8 @@ fn rescue_issues(record: &Record) -> Vec<u64> {
     Vec::new()
 }
 
-async fn can_rescue_ending_tree(
+/// Whether the tree of a run that ends is still the run's to change.
+pub(super) async fn can_rescue_ending_tree(
     connection: &Connection,
     ctx: &Context,
     record: &Record,

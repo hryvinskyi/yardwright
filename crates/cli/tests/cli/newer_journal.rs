@@ -35,7 +35,7 @@ impl Newer {
         let state = StateDir::new(&setup.home(&setup.bob).join("state"), &key);
         let journal = state.runs().join(RUN).join("run.json");
         let written = json!({
-            "contract": 2, "run": RUN, "item": 42, "state": "waiting_for_approval",
+            "contract": 4, "run": RUN, "item": 42, "state": "waiting_for_approval",
             "pipeline": "plan-first", "record": {"its": "own"},
         })
         .to_string();
@@ -72,7 +72,7 @@ fn a_run_of_a_newer_yw_is_listed_and_no_command_goes_on_with_it_or_changes_it() 
     let told = json(&newer.yw(&["--json", "run", "status"]));
     let fields = json!([{
         "run": RUN, "item": 42, "state": "waiting_for_approval", "pipeline": "plan-first",
-        "reason": "newer_yw_needed", "contract": 2, "known_contract": 1,
+        "reason": "newer_yw_needed", "contract": 4, "known_contract": 3,
     }]);
     assert_eq!(told, fields);
     newer.is_untouched(&["status"]);
@@ -85,7 +85,7 @@ fn a_run_of_a_newer_yw_is_listed_and_no_command_goes_on_with_it_or_changes_it() 
         assert_eq!(error["code"], "newer_yw_needed", "{command}");
         let why = error["message"].as_str().unwrap();
         assert!(
-            why.contains("contract 2") && why.contains("contract 1"),
+            why.contains("contract 4") && why.contains("up to 3"),
             "{why}"
         );
         newer.is_untouched(&args);

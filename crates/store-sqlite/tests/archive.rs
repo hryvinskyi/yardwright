@@ -280,7 +280,9 @@ mod archive {
                         format!("'{}'", event + events)
                     }
                     ("tracker_passes", "leased_until")
-                    | ("runs", "reason" | "spending" | "story" | "sessions") => "NULL".to_owned(),
+                    | ("runs", "reason" | "spending" | "story" | "sessions" | "began" | "drift") => {
+                        "NULL".to_owned()
+                    }
                     _ => value.clone(),
                 };
                 (column.clone(), value)
@@ -703,6 +705,7 @@ mod archive {
              ALTER TABLE footprints DROP COLUMN ahead; \
              ALTER TABLE tracker_forge_pulls DROP COLUMN draft; \
              ALTER TABLE tracker_forge_pulls DROP COLUMN recorded; \
+             ALTER TABLE tracker_forge_pulls DROP COLUMN title; \
              ALTER TABLE claims DROP COLUMN review_reckoned; \
              DELETE FROM _sqlx_migrations WHERE version >= 28;",
         )

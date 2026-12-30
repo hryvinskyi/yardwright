@@ -1,10 +1,10 @@
 // @ts-check
 /**
  * What the viewer keeps of a run of theirs, in the window of its item: the name they give it, which
- * everybody sees, and a note, which nobody else does.
+ * everybody sees, and the names of its sessions and a note, which nobody else does.
  */
 
-import { filledWith } from './kanban-filled.js';
+import { filledWith, sessionPicked } from './kanban-filled.js';
 import { Lock, Left, Refusal, entriesOf, useSending } from './kanban-form-sending.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
 import { LONGEST_NOTE } from './run-marks.js';
@@ -20,6 +20,20 @@ export const NameRun = ({ item, pick }) => [
   h('input', { type: 'hidden', name: 'run', value: pick }),
   h(RunNameField, { name: item?.runs.find(({ run }) => run === pick)?.name ?? null }),
 ];
+
+/**
+ * The fields that name a session of a run, which `pick` names.
+ * @param {Pick<import('./kanban-dialog.js').BodyProps, 'item' | 'pick'>} props
+ */
+export function NameSession({ item, pick }) {
+  const named = item?.runs.flatMap(({ run, sessions, sessionNames }) => sessions.map(({ number }) => ({ run, number, name: sessionNames.get(number) ?? null })))
+    .find(({ run, number }) => sessionPicked(run, number) === pick);
+  return [
+    h('input', { type: 'hidden', name: 'run', value: named?.run ?? '' }),
+    h('input', { type: 'hidden', name: 'session', value: named?.number ?? '' }),
+    h(RunNameField, { name: named?.name ?? null, hint: 'Only you see it. Without a name the session goes by its number.' }),
+  ];
+}
 
 /**
  * Writing the note. What was typed stays when the window is closed, until it is saved or cancelled.
@@ -91,11 +105,11 @@ function NoteForm({ kanban, item, run: { run, note }, close }) {
 }
 
 /**
- * The note, and the ways to change it and the name. The focus of a form that went is on the button that
- * opens it.
- * @param {KeptProps & { writable: boolean }} props
+ * The note, and the ways to change it and the name, before what else can be done with the run. The focus of a
+ * form that went is on the button that opens it.
+ * @param {KeptProps & { writable: boolean, more: import('./kanban-parts.js').Children }} props
  */
-export function RunKept({ writable, ...props }) {
+export function RunKept({ writable, more, ...props }) {
   const { kanban, item, run: { run, note } } = props;
   const [writing, setWriting] = useState(() => kanban.draft('note-run', item.id, run).length > 0);
   const wrote = useRef(false);
@@ -119,6 +133,7 @@ export function RunKept({ writable, ...props }) {
         { class: 'acts' },
         h('button', { type: 'button', class: 'mini', onClick: () => kanban.ask('name-run', item.id, run) }, 'Rename…'),
         h('button', { ref: opens, type: 'button', class: 'mini', onClick: () => setWriting(true) }, note === null ? 'Write a note' : 'Change the note'),
+        more,
       )
       : null,
   ];

@@ -10,6 +10,9 @@ mod lab;
 
 use lab::{Lab, Program, git, text, write};
 
+#[path = "takeovers.rs"]
+mod takeovers;
+
 const PROGRAM: Program<'static> = Program {
     name: "codex",
     command: "codex",

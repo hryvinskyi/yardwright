@@ -14,6 +14,7 @@ use yw_domain::message::Body;
 use yw_domain::radar::BranchName;
 use yw_domain::repo::RepoId;
 use yw_domain::review::PrRef;
+use yw_domain::run::RunKey;
 use yw_domain::session::HostName;
 
 use super::{Issue, Item, ItemName, SimilarClosed, decided_by};
@@ -82,6 +83,46 @@ pub struct OwnedClaim {
     /// When the claim began.
     #[serde(with = "time::serde::rfc3339")]
     pub claimed_at: OffsetDateTime,
+}
+
+/// `POST /v1/items/{id}/claim/take-on`: a run that goes on in the pull request of its member's claim
+/// asks for that claim, named as the member saw it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TakeOnRequest {
+    /// The run's session, which its label names.
+    pub session_id: SessionId,
+    /// The run.
+    pub run: RunKey,
+    /// Whether the run works in a tree of a pool, which its session then holds for the item. Only
+    /// such a run owns the claim.
+    pub in_pool: bool,
+    /// When the claim began.
+    #[serde(with = "time::serde::rfc3339")]
+    pub claimed_at: OffsetDateTime,
+    /// When it was last claimed again.
+    #[serde(with = "time::serde::rfc3339")]
+    pub renewed_at: OffsetDateTime,
+    /// The pull request the claim recorded and the run goes on in.
+    pub pr: PrRef,
+}
+
+/// `POST /v1/items/{id}/claim/pass-back`: a run that ended gives its member's claim back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PassBackRequest {
+    /// The run.
+    pub run: RunKey,
+    /// When the claim began.
+    #[serde(with = "time::serde::rfc3339")]
+    pub claimed_at: OffsetDateTime,
+}
+
+/// A claim that was to pass to a run or back from it, as it stands now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PassedClaim {
+    /// The claim.
+    pub claim: Claim,
+    /// The item.
+    pub item: ItemName,
 }
 
 /// What a claim's work is.

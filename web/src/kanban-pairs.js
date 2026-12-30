@@ -1,8 +1,8 @@
 // @ts-check
 /**
  * The pairs of agents a machine has for a run, one that does the work and one that reviews it, if
- * anybody does: who they are, which of them the claim form offers, and why no run can be started with the ones chosen.
- * Pure.
+ * anybody does: who they are, which of them the claim form offers, and why no run can be started with the
+ * ones chosen; and which reviewers can be asked for a review, and why one cannot. Pure.
  */
 
 /** @typedef {import('./kanban-control.js').Pair} Pair */
@@ -13,13 +13,16 @@
  * @typedef {{ profile: string | null, says: readonly string[], out: boolean }} PairChoice
  */
 
-/** @param {import('./kanban-control.js').Agent} agent @returns {string} */
-const named = ({ program, model, effort }) => [program, model, effort].filter((word) => word !== null).join(' · ');
+/** What agents are called: by their profile, and the usual ones of a machine have none. @param {string | null} profile @returns {string} */
+export const titleOf = (profile) => profile ?? 'As the machine is set';
+
+/** Who an agent is: its program, and the model and the effort it is given. @param {import('./kanban-control.js').Agent} agent @returns {string} */
+export const agentWords = ({ program, model, effort }) => [program, model, effort].filter((word) => word !== null).join(' · ');
 
 /** Who reviews the work, or that nobody does. @param {Pick<Pair, 'reviews' | 'unreviewed'>} pair @returns {string} */
 const reviewWords = ({ reviews, unreviewed }) => {
   if (reviews !== null) {
-    return `Review: ${named(reviews)}`;
+    return `Review: ${agentWords(reviews)}`;
   }
   return unreviewed === null ? 'Review: nobody' : `Review: nobody, so a run that has a review cannot start. ${unreviewed}`;
 };
@@ -29,7 +32,7 @@ const reviewWords = ({ reviews, unreviewed }) => {
  * @param {Pair} pair
  * @returns {readonly string[]}
  */
-export const pairWords = (pair) => (pair.why === null ? [`Work: ${named(pair.does)}`, reviewWords(pair)] : [pair.why]);
+export const pairWords = (pair) => (pair.why === null ? [`Work: ${agentWords(pair.does)}`, reviewWords(pair)] : [pair.why]);
 
 /**
  * Whether the machine names `chosen`, or it is what the machine is set to.
@@ -77,4 +80,55 @@ export function pairStops({ host, agents }, profile) {
   return agents.length === 0
     ? `${host} does not tell its agents any more.${others}`
     : `${host} names no profile ${profile} any more.${others}`;
+}
+
+/** Why the reviewer of a pair cannot be asked; `null` when it can. @param {Pair} pair @returns {string | null} */
+const noReviewer = (pair) => {
+  if (pair.why !== null) {
+    return pair.why;
+  }
+  return pair.reviews === null ? pair.unreviewed ?? 'Nobody reviews the work of these agents.' : null;
+};
+
+/**
+ * The reviewers to choose from, by the profile of the agents whose work they review.
+ * @param {readonly Pair[]} pairs
+ * @returns {readonly PairChoice[]}
+ */
+export const reviewerChoices = (pairs) => pairs.map((pair) => {
+  const why = noReviewer(pair);
+  return {
+    profile: pair.profile,
+    says: [...(why === null ? [] : [why]), ...(why !== null || pair.reviews === null ? [] : [agentWords(pair.reviews)])],
+    out: why !== null,
+  };
+});
+
+/**
+ * The reviewer a choice begins with: the usual one of the machine, or else the first that can look.
+ * @param {readonly Pair[]} pairs
+ * @returns {string | null | undefined} by the profile; `undefined` when none can look
+ */
+export function firstReviewer(pairs) {
+  const able = pairs.filter((pair) => noReviewer(pair) === null);
+  return (able.find(({ profile }) => profile === null) ?? able[0])?.profile;
+}
+
+/**
+ * Why no review can be asked of the reviewer chosen on a machine; `null` when one can. A machine that tells
+ * nothing of its agents has its usual reviewer look.
+ * @param {Pick<import('./kanban-control.js').Machine, 'host' | 'agents'>} machine
+ * @param {string | null | undefined} profile
+ * @returns {string | null}
+ */
+export function reviewerStops({ host, agents }, profile) {
+  if (agents.length === 0) {
+    return null;
+  }
+  if (firstReviewer(agents) === undefined) {
+    return `No agents on ${host} have a reviewer.`;
+  }
+  const pair = agents.find((one) => one.profile === profile);
+  const why = pair === undefined ? `${host} names no profile ${profile ?? ''} any more.` : noReviewer(pair);
+  return why === null ? null : `${why} Choose another reviewer.`;
 }

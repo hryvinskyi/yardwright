@@ -370,3 +370,17 @@ fn a_description_is_kept_in_the_shape_it_is_written_in_and_read_back_as_it_was()
         "commands are to pass where nothing else is said"
     );
 }
+
+#[test]
+fn the_plan_first_that_comes_with_yw_keeps_every_rule_of_a_description_and_its_work_waits_for_consent()
+ {
+    let pipeline = Pipeline::plan_first();
+    let written = serde_json::to_value(pipeline).unwrap();
+    assert_eq!(read(&written).as_ref(), Ok(pipeline));
+    let steps: Vec<&str> = pipeline
+        .steps()
+        .iter()
+        .map(|step| step.does.kind())
+        .collect();
+    assert_eq!(steps, ["answer", "approval", "work", "checks", "review"]);
+}

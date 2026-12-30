@@ -8,7 +8,7 @@ use yw_domain::commit::CommitSha;
 use yw_domain::radar::BranchName;
 use yw_run::{PublicationTarget, Workplace};
 
-use super::{TreeError, Trees, git, run};
+use super::{TreeError, Trees, git, is_within, run};
 
 /// Where `branch` stands in the repository of `checkout`; none when there is no such branch.
 ///
@@ -49,6 +49,7 @@ impl Trees {
     /// Checks the branch of a published run out again, so that its agent goes on from what the pull
     /// request holds or from the work the run itself left on top of it: in `tree`, made again where a
     /// run has one of its own, and switched to the branch where it is `prepared`.
+    /// The answer names no commit that the work began from: the run knows that one.
     ///
     /// # Errors
     /// The branch holds work that the pull request does not show, the tree has changes nobody
@@ -75,6 +76,25 @@ impl Trees {
                 standing.head
             }
         };
+        let place = Workplace {
+            tree: tree.to_path_buf(),
+            branch: target.branch.clone(),
+            base: self.base_in(start, base)?,
+            from: None,
+        };
+        self.stand_on(&place, prepared, start)?;
+        Ok(place)
+    }
+
+    /// Has the tree of `place` on its branch, and that at the commit `at`, which it may be behind: the
+    /// run's own tree, made where there is none any more, or one that is `prepared`.
+    pub(super) fn stand_on(
+        &self,
+        place: &Workplace,
+        prepared: bool,
+        at: &CommitSha,
+    ) -> Result<(), TreeError> {
+        let (tree, branch) = (&place.tree, place.branch.as_str());
         if prepared {
             self.registered(tree)?;
             self.require_clean(tree)?;
@@ -82,16 +102,10 @@ impl Trees {
         } else {
             self.make_again(tree, branch)?;
         }
-        let place = Workplace {
-            tree: tree.to_path_buf(),
-            branch: target.branch.clone(),
-            base: CommitSha::parse(&git(tree, ["merge-base", start.as_str(), base])?)?,
-        };
-        self.require_branch(&place)?;
+        self.require_branch(place)?;
         self.require_clean(tree)?;
-        git(tree, ["merge", "--quiet", "--ff-only", start.as_str()])?;
-        self.require_at(&place, start)?;
-        Ok(place)
+        git(tree, ["merge", "--quiet", "--ff-only", at.as_str()])?;
+        self.require_at(place, at)
     }
 
     /// The commit `base` stands at on this machine, as it was last fetched.
@@ -134,8 +148,7 @@ impl Trees {
         if let Some(kept) = standing.kept.filter(|kept| *kept == at) {
             return Ok(kept);
         }
-        let shown = ["merge-base", "--is-ancestor", at.as_str(), head.as_str()];
-        if run(&self.checkout, shown)?.status.success() {
+        if is_within(&self.checkout, at, head)? {
             return Ok(head);
         }
         Err(TreeError::WorkChanged(
@@ -144,7 +157,7 @@ impl Trees {
     }
 
     /// The run's own worktree at `tree`, with `branch` checked out where there is none any more.
-    fn make_again(&self, tree: &Path, branch: &str) -> Result<(), TreeError> {
+    pub(super) fn make_again(&self, tree: &Path, branch: &str) -> Result<(), TreeError> {
         if tree.parent() != Some(self.root.as_path()) {
             return Err(TreeError::WorkChanged(
                 "the run's tree is outside the run directory",

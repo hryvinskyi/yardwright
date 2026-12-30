@@ -9,6 +9,7 @@ use serde::Deserialize;
 use yw_domain::run::agents::{ProfileName, Profiles};
 use yw_domain::run::setup::{RunRole, TemplateUse};
 use yw_domain::run::tools::{AgentPlace, AgentVariables, ToolServer};
+use yw_domain::run::wishes::ChosenAgents;
 use yw_run::AgentProfile;
 
 use super::choice::Pipelines;
@@ -275,5 +276,37 @@ impl RunFile {
         }
         settings.profile = Some(name.clone());
         Some(settings)
+    }
+
+    /// How a run by `settings` works from here on, when its person has the `chosen` agents go on with it:
+    /// the agent that does the work is theirs, as the file gives it now, and all else stays. A profile that
+    /// names only a reviewer leaves the work to the usual agent. The same settings when that agent does
+    /// the work already, and nothing when the file has no such profile.
+    pub fn handed_over(
+        &self,
+        settings: &RunSettings,
+        chosen: &ChosenAgents,
+    ) -> Option<RunSettings> {
+        let RunSettings {
+            implementer,
+            implementer_profile,
+            ..
+        } = match &chosen.profile {
+            Some(name) => self.with(name)?,
+            None => self.settings.clone(),
+        };
+        let works_already = settings.implementer == implementer
+            && settings.implementer_profile == implementer_profile
+            && settings.profile_of(RunRole::Implementer) == chosen.profile.as_ref();
+        Some(if works_already {
+            settings.clone()
+        } else {
+            RunSettings {
+                implementer,
+                implementer_profile,
+                chosen: Some(chosen.clone()),
+                ..settings.clone()
+            }
+        })
     }
 }

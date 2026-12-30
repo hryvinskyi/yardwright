@@ -132,7 +132,7 @@ export function Meta({ card, control, runDetails, now }) {
  */
 export const TitleLink = ({ card, kanban, row, about, class: drawn, children }) => h('a', {
   class: drawn,
-  href: addressOf({ ...kanban.state(), spot: { item: card.id, session: null } }),
+  href: addressOf({ ...kanban.state(), spot: { item: card.id, part: null } }),
   'data-card': card.id,
   'data-row': row,
   'aria-describedby': about,

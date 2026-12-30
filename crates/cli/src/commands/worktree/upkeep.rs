@@ -34,10 +34,11 @@ use yw_domain::worktree::WorktreeName;
 use crate::commands::worktree::beats::{Beats, Sent};
 use crate::commands::worktree::pool::Pool;
 use crate::commands::worktree::project::{ProjectCommands, ShellCommands, Site, Step};
-use crate::commands::worktree::{clock, locate, machine};
+use crate::commands::worktree::{locate, machine};
 use crate::context::Context;
 use crate::failure::{Failure, Kind};
 use crate::guard::SystemClock;
+use crate::output::moment;
 
 /// What one run did, as `--json` prints it.
 #[derive(Debug, Default, Serialize)]
@@ -350,7 +351,7 @@ fn upkept_text(pool: &Pool, upkept: &Upkept) -> String {
     for name in &upkept.stopped {
         let since = files
             .free_since(name)
-            .map_or_else(String::new, |at| format!(", free since {}", clock(at)));
+            .map_or_else(String::new, |at| format!(", free since {}", moment(at)));
         line(format!("Stopped the environment of {name}{since}."));
     }
     for name in &upkept.busy {

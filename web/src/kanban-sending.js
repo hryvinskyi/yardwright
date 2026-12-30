@@ -23,8 +23,9 @@ const UNCHANGED = 'Nothing is changed yet.';
 
 /**
  * Why a request was refused, and the similar items to answer about. `lacking` are the files it named that
- * neither the server nor the page has any more, by the names the server knew them by.
- * @typedef {{ why: string, similar: readonly Similar[], lacking?: readonly string[] }} Refusal
+ * neither the server nor the page has any more, by the names the server knew them by. `field` is the one that
+ * the server did not take, by its name in the request.
+ * @typedef {{ why: string, similar: readonly Similar[], lacking?: readonly string[], field?: string }} Refusal
  */
 
 /**
@@ -67,16 +68,16 @@ const UNSENT = Object.freeze({ sending: false, refusal: null, done: 0 });
  * @type {ReadonlySet<Ask>}
  */
 const OF_PICK = new Set(/** @type {const} */ ([
-  'new', 'lift', 'stop', 'resume', 'bring-in-base', 'withdraw', 'apart', 'wait-no-more', 'unlink', 'drop-pr', 'write', 'edit-note', 'delete-note', 'react',
-  'label', 'make-label', 'remove-file', 'tell', 'untell', 'remark', 'name-run', 'note-run',
+  'new', 'lift', 'stop', 'resume', 'bring-in-base', 'publish', 'retarget', 'go-on-from', 'withdraw', 'apart', 'wait-no-more', 'unlink', 'drop-pr', 'write', 'edit-note', 'delete-note', 'react',
+  'label', 'make-label', 'remove-file', 'tell', 'untell', 'remark', 'ask-review', 'go-back', 'name-run', 'name-session', 'note-run',
 ]));
 
 /**
- * The requests that are refused because the words they are about, of a description, of a comment or to an
- * agent, are others by now, or gone: what the window shows is read again then.
+ * The requests that are refused because the words they are about, of a description, of a comment or to a
+ * run, are others by now, or gone: what the window shows is read again then.
  * @type {ReadonlySet<Ask>}
  */
-const OF_WORDS = new Set(/** @type {const} */ (['edit', 'edit-note', 'delete-note', 'react', 'tell', 'untell', 'remark']));
+const OF_WORDS = new Set(/** @type {const} */ (['edit', 'edit-note', 'delete-note', 'react', 'tell', 'untell', 'remark', 'ask-review', 'go-back']));
 
 /**
  * The request a form is about. Each hold of an item is lifted by a request of its own, and so are its
@@ -298,6 +299,7 @@ export function createSending({ deliver, readBack, namesNow, files, newKey, stor
             why: lacking.length === 0 ? refusalText(answer) : lackingText(lacking.length),
             similar: askedAbout(similar, similarIn(answer.details)),
             ...(lacking.length === 0 ? {} : { lacking }),
+            ...(typeof answer.details.field === 'string' ? { field: answer.details.field } : {}),
           });
         }
         if (answer.kind === 'unknown') {

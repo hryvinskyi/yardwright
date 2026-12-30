@@ -33,6 +33,14 @@ fn offer(descriptions: &Descriptions, lines: &str) -> Offer {
     Offer::by(descriptions, file.pipelines().unwrap())
 }
 
+/// Rows of the run settings that lead to these pipelines, each by a label of its own.
+fn leading_to(pipelines: &[&str]) -> String {
+    let rows = pipelines.iter().map(|pipeline| {
+        format!("[[run.pipelines]]\nlabel = 'to {pipeline}'\nuse = '{pipeline}'\n")
+    });
+    rows.collect()
+}
+
 #[test]
 fn only_a_file_that_lies_in_the_directory_itself_under_the_name_of_a_pipeline_describes_one() {
     let (place, descriptions) = descriptions(&[
@@ -80,8 +88,39 @@ fn only_a_file_that_lies_in_the_directory_itself_under_the_name_of_a_pipeline_de
     // The whole directory can be a link to somewhere a branch reaches, too.
     let linked = place.path().join("linked");
     symlink(&descriptions.0, &linked).unwrap();
-    let fit = Descriptions(linked).pipeline(&name("fit"));
+    let linked = Descriptions(linked);
+    let fit = linked.pipeline(&name("fit"));
     assert!(matches!(fit, Err(Unfit::Linked)));
+    let not_there = linked.pipeline(&name("plan-first")).unwrap();
+    assert_eq!(not_there.title(), "A plan you approve first");
+}
+
+#[test]
+fn the_owners_own_plan_first_is_followed_in_place_of_yws_and_one_that_does_not_fit_is_refused() {
+    let (_place, none) = descriptions(&[]);
+    let followed = none.named(&name("plan-first")).unwrap();
+    assert_eq!(followed.title(), "A plan you approve first");
+
+    let (_place, own) = descriptions(&[("plan-first.toml", WITHOUT_REVIEW)]);
+    let followed = own.named(&name("plan-first")).unwrap();
+    assert_eq!(followed.title(), "Read by nobody");
+    let offered = offer(&own, "");
+    let title = PipelineTitle::parse("Read by nobody").unwrap();
+    assert_eq!(
+        offered.named[&name("plan-first")],
+        PipelineChoice::Fit(title)
+    );
+    assert!(offered.has_unreviewed);
+
+    let (_place, odd) = descriptions(&[("plan-first.toml", "contract = 1")]);
+    let refused = odd.named(&name("plan-first")).unwrap_err();
+    assert!(
+        refused.message.contains("plan-first.toml"),
+        "{}",
+        refused.message
+    );
+    let offered = offer(&odd, "");
+    assert_eq!(offered.named[&name("plan-first")], PipelineChoice::Unfit);
 }
 
 #[test]
@@ -97,7 +136,7 @@ fn what_may_repeat_a_description_stays_on_the_machine_and_that_there_is_none_doe
 }
 
 #[test]
-fn a_machine_names_the_usual_pipeline_and_each_described_there_by_its_title_or_as_unfit() {
+fn a_machine_names_the_pipelines_of_yw_and_each_described_there_by_its_title_or_as_unfit() {
     let hidden = WITH_REVIEW.replace("Read by", "Read\u{fe0f} by");
     let (_place, descriptions) = descriptions(&[
         ("fit.toml", WITH_REVIEW),
@@ -109,6 +148,7 @@ fn a_machine_names_the_usual_pipeline_and_each_described_there_by_its_title_or_a
     let title = |title: &str| PipelineChoice::Fit(PipelineTitle::parse(title).unwrap());
     let named = [
         ("feature", title(Pipeline::feature().title())),
+        ("plan-first", title("A plan you approve first")),
         ("fit", title("Read by another")),
         ("hidden", title("Read by another")),
         ("odd", PipelineChoice::Unfit),
@@ -130,14 +170,37 @@ fn of_too_many_pipelines_those_the_settings_lead_to_are_named_first_and_then_the
     // By the names of their files 'p17-b' would come before 'p17'. The file with the name of the
     // usual one describes none, so it takes no place.
     files.extend(
-        ["feature.toml", "p17-b.toml", "usual.toml", "wrong.toml"]
-            .map(|file| (file, WITHOUT_REVIEW)),
+        [
+            "feature.toml",
+            "p17-b.toml",
+            "plan-first.toml",
+            "usual.toml",
+            "wrong.toml",
+        ]
+        .map(|file| (file, WITHOUT_REVIEW)),
     );
     let (_place, descriptions) = descriptions(&files);
-    let bugs = "[[run.pipelines]]\nlabel = 'bug'\nuse = 'wrong'";
-    let offer = offer(&descriptions, &format!("pipeline = 'usual'\n{bugs}"));
+    let rows = leading_to(&["wrong", "plan-first"]);
+    let offer = offer(&descriptions, &format!("pipeline = 'usual'\n{rows}"));
     assert_eq!(offer.named.len(), MachinePipelines::MAX);
-    assert_eq!(offer.left_out, [name("p17-b")]);
+    assert_eq!(offer.left_out, [name("p17"), name("p17-b")]);
+}
+
+#[test]
+fn the_pipelines_of_yw_are_named_however_many_others_the_settings_lead_to() {
+    let others: Vec<String> = (1..=19).map(|number| format!("p{number:02}")).collect();
+    let files: Vec<String> = others.iter().map(|other| format!("{other}.toml")).collect();
+    let files: Vec<(&str, &str)> = files
+        .iter()
+        .map(|file| (file.as_str(), WITHOUT_REVIEW))
+        .collect();
+    let (_place, descriptions) = descriptions(&files);
+    let others: Vec<&str> = others.iter().map(String::as_str).collect();
+    let offer = offer(&descriptions, &leading_to(&others));
+    for of_yw in ["feature", "plan-first"] {
+        assert!(offer.named.contains_key(&name(of_yw)), "{of_yw}");
+    }
+    assert_eq!(offer.left_out, [name("p19")]);
 }
 
 #[test]

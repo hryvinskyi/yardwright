@@ -4,15 +4,16 @@
 use std::collections::BTreeMap;
 use std::env::split_paths;
 use std::ffi::{OsStr, OsString};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use yw_client::git_dirs::GitDirs;
 use yw_client::locations::Locations;
 use yw_domain::run::agents::ProfileName;
+use yw_domain::run::setup::RunRole;
 use yw_run::{AgentIsolation, AgentIsolationError, AgentProgram, ProfileError};
 use yw_run_local::{
-    AgentEnvironments, Environment, NotGiven, ProgramError, Programs, RunFile, RunSettings,
-    choose_explicit, program_in,
+    AgentEnvironment, AgentEnvironments, Environment, NotGiven, ProgramError, Programs, RunFile,
+    RunSettings, choose_explicit, program_in,
 };
 
 use crate::context::Context;
@@ -21,6 +22,10 @@ use crate::hosts;
 
 /// How long a program may take to prove that it works apart from the person's own setup.
 const PROOF: Duration = Duration::from_secs(8);
+
+/// How long what was proven of a program is relied on before an agent is started in it. A run that waits
+/// asks several times a minute whether other agents could go on with it.
+const HOLDS: Duration = Duration::from_secs(60);
 
 /// Why no run can work with the agents that settings name.
 #[derive(Debug)]
@@ -98,12 +103,20 @@ impl From<Unusable> for Failure {
     }
 }
 
-/// What was found of the programs that settings name, each proven once however many of them name it.
+/// What was found of the programs that settings name: each is proven once, however many of them name it,
+/// and anew when that was longer ago than [`HOLDS`].
 #[derive(Default)]
-pub(super) struct Proofs(BTreeMap<&'static str, Option<AgentIsolationError>>);
+pub(super) struct Proofs(BTreeMap<&'static str, Proof>);
+
+/// Whether a program is kept apart, and how where it has to be.
+struct Proof {
+    at: Instant,
+    found: Result<Option<AgentIsolation>, AgentIsolationError>,
+}
 
 impl Proofs {
-    /// Whether a run that begins by `file` can work with the agents of `settings`, `reviewed` or not.
+    /// The programs of a run that begins by `file` with the agents of `settings`, `reviewed` or not, when
+    /// it can work with them.
     ///
     /// # Errors
     /// [`Unusable`] when it cannot.
@@ -113,23 +126,90 @@ impl Proofs {
         settings: &RunSettings,
         reviewed: bool,
         ctx: &Context,
-    ) -> Result<(), Unusable> {
+    ) -> Result<Programs<'static>, Unusable> {
         let programs = begins_by(file, settings, reviewed, ctx)?;
         self.kept_apart(programs.implementer, ctx)?;
-        self.kept_apart(programs.reviewer, ctx)
+        self.kept_apart(programs.reviewer, ctx)?;
+        Ok(programs)
+    }
+
+    /// The same programs with how each is kept apart. That is theirs from then on, and is proven anew for
+    /// whoever asks next.
+    ///
+    /// # Errors
+    /// As [`Self::usable`].
+    pub(super) fn ready(
+        &mut self,
+        file: &RunFile,
+        settings: &RunSettings,
+        reviewed: bool,
+        ctx: &Context,
+    ) -> Result<Programs<'static>, Unusable> {
+        let mut programs = self.usable(file, settings, reviewed, ctx)?;
+        for command in [programs.implementer.command(), programs.reviewer.command()] {
+            let proof = self.0.remove(command);
+            if let Some(isolation) = proof.and_then(|proof| proof.found.ok().flatten()) {
+                programs.isolations.insert(command, isolation);
+            }
+        }
+        Ok(programs)
+    }
+
+    /// The program that a review on request is made in by `file` and `settings`, when it can work. Nothing
+    /// is asked of the agent that does the work by them.
+    ///
+    /// # Errors
+    /// [`Unusable`] when it cannot.
+    pub(super) fn reviewer(
+        &mut self,
+        file: &RunFile,
+        settings: &RunSettings,
+        ctx: &Context,
+    ) -> Result<&'static dyn AgentProgram, Unusable> {
+        let reviewer = settings.reviewer.as_deref();
+        // One that is not named is found beside the agent that does the work.
+        let implementer = reviewer.or(settings.implementer.as_deref());
+        let programs = select(implementer, reviewer, &|name| ctx.var(name));
+        let program = programs.map_err(Unusable::Program)?.reviewer;
+        takes_its_options(RunRole::Reviewer, program, settings)?;
+        reviewer_environment(file, settings, ctx)?;
+        self.kept_apart(program, ctx)?;
+        Ok(program)
+    }
+
+    /// The same program with how it is kept apart, which is proven anew for whoever asks next.
+    ///
+    /// # Errors
+    /// As [`Self::reviewer`].
+    pub(super) fn ready_reviewer(
+        &mut self,
+        file: &RunFile,
+        settings: &RunSettings,
+        ctx: &Context,
+    ) -> Result<(&'static dyn AgentProgram, Option<AgentIsolation>), Unusable> {
+        let program = self.reviewer(file, settings, ctx)?;
+        let proof = self.0.remove(program.command());
+        let isolation = proof.and_then(|proof| proof.found.ok().flatten());
+        Ok((program, isolation))
     }
 
     fn kept_apart(&mut self, program: &dyn AgentProgram, ctx: &Context) -> Result<(), Unusable> {
-        let found = self
+        let command = program.command();
+        if self
             .0
-            .entry(program.command())
-            .or_insert_with(|| isolation(program, ctx).err());
-        match *found {
-            None => Ok(()),
-            Some(error) => Err(Unusable::Isolation {
+            .get(command)
+            .is_none_or(|proof| proof.at.elapsed() > HOLDS)
+        {
+            let found = isolation(program, ctx);
+            let at = Instant::now();
+            self.0.insert(command, Proof { at, found });
+        }
+        match self.0.get(command).map(|proof| &proof.found) {
+            Some(Err(error)) => Err(Unusable::Isolation {
                 program: program.name(),
-                error,
+                error: *error,
             }),
+            Some(Ok(_)) | None => Ok(()),
         }
     }
 }
@@ -165,6 +245,22 @@ pub(super) fn environments(
     let own = |name: &str| run_variable(ctx, locations.as_ref(), name);
     let passed = Environment::new(&own, &settings.variables);
     AgentEnvironments::now(file, settings, reviewed, &passed).map_err(Unusable::Given)
+}
+
+/// What the variables hold by `file` that the reviewer of a run by `settings` is given.
+///
+/// # Errors
+/// [`Unusable::Given`] when it lacks something of it.
+pub(super) fn reviewer_environment(
+    file: &RunFile,
+    settings: &RunSettings,
+    ctx: &Context,
+) -> Result<AgentEnvironment, Unusable> {
+    let locations = ctx.locations().ok();
+    let own = |name: &str| run_variable(ctx, locations.as_ref(), name);
+    let passed = Environment::new(&own, &settings.variables);
+    let given = AgentEnvironments::of(RunRole::Reviewer, file, settings, &passed);
+    given.map_err(Unusable::Given)
 }
 
 /// The programs a run of the repository works with, `reviewed` or not, among those installed on the
@@ -207,20 +303,30 @@ pub(super) fn selected(
     if !reviewed {
         programs.reviewer = programs.implementer;
     }
-    let options = &settings.implementer_profile;
-    let implementer = ("implementer", programs.implementer, options);
-    let reviewer = reviewed.then_some(("reviewer", programs.reviewer, &settings.reviewer_profile));
-    for (role, program, options) in std::iter::once(implementer).chain(reviewer) {
-        program
-            .validate_profile(options)
-            .map_err(|error| Unusable::Options {
-                program: program.name(),
-                role,
-                profile: settings.profile.clone(),
-                error,
-            })?;
+    takes_its_options(RunRole::Implementer, programs.implementer, settings)?;
+    if reviewed {
+        takes_its_options(RunRole::Reviewer, programs.reviewer, settings)?;
     }
     Ok(programs)
+}
+
+/// Whether `program` takes the options that `settings` have for the agent in this `role`.
+fn takes_its_options(
+    role: RunRole,
+    program: &'static dyn AgentProgram,
+    settings: &RunSettings,
+) -> Result<(), Unusable> {
+    let options = match role {
+        RunRole::Implementer => &settings.implementer_profile,
+        RunRole::Reviewer => &settings.reviewer_profile,
+    };
+    let taken = program.validate_profile(options);
+    taken.map_err(|error| Unusable::Options {
+        program: program.name(),
+        role: role.as_str(),
+        profile: settings.profile_of(role).cloned(),
+        error,
+    })
 }
 
 /// The installed programs of these names for the two roles, whatever their options.

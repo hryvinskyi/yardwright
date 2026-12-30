@@ -1,7 +1,6 @@
 //! What a member asks of the machine of a run, and who hears of it.
 
-use yw_domain::ids::RunAskId;
-use yw_domain::run::ask::{MachineAnswer, RunAsk, RunWant};
+use yw_domain::run::ask::{MachineAnswer, RunAsk};
 use yw_domain::run::output::{OutputNumber, OutputPart, OutputPlace, RunOutputs, WantedOutput};
 use yw_domain::run::tree::{OpenedTree, RunTrees};
 use yw_domain::run::tree_files::TreeFiles;
@@ -38,7 +37,7 @@ impl Scene {
     }
 
     async fn ask(&self, who: &Person) -> Result<RunAskId, AppError> {
-        self.asking.ask(&who.actor, key(KEY), end()).await
+        self.asks_run(who, end()).await
     }
 
     fn answered(&self, who: &Person, id: RunAskId, text: &str) -> Result<(), AppError> {

@@ -9,6 +9,7 @@ import { plural } from './amount-text.js';
 import { AlertSwitch } from './kanban-alerts-view.js';
 import { counted } from './kanban-card-parts.js';
 import { ColumnView, Shelf } from './kanban-columns-view.js';
+import { DeleteWork } from './kanban-delete-work-view.js';
 import { RequestDialog, hasDialog } from './kanban-dialog.js';
 import { NO_FILTER, filtered, narrows } from './kanban-filter.js';
 import { Filters, ViewSwitch } from './kanban-filters-view.js';
@@ -186,11 +187,14 @@ export function KanbanView({ kanban, state, root, page, now }) {
         control: state.control,
         looked: state.looked,
         brief: state.brief,
+        starts: state.starts,
         ask: asked.ask,
         id: asked.id,
         pick: asked.pick,
+        now,
       })
       : null,
+    h(DeleteWork, { key: `delete ${state.deletion.of?.run ?? ''}`, desk: kanban.deletion, known: state.deletion }),
     together === null ? null : h(TogetherForm, { key: `together ${together.act}`, kanban, state, board, together }),
     opened === null && state.said !== '' ? h('div', { class: 'toast-region', role: 'status' }, state.said) : null,
     h(Hidden, { children: plural(seen.length, 'card') }),

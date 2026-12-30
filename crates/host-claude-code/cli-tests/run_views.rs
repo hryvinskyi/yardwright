@@ -182,7 +182,7 @@ fn a_run_without_views_tells_and_prints_nothing_of_them_whatever_its_agent_names
         serde_json::from_slice(&lab.yw(&["run", "log", &key, "--json"]).stdout).unwrap();
     let mut parts: Vec<_> = told.as_object().unwrap().keys().collect();
     parts.sort();
-    assert_eq!(parts, ["events", "outputs", "run", "story"]);
+    assert_eq!(parts, ["events", "outputs", "run", "story", "turns"]);
 }
 
 #[test]

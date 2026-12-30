@@ -18,6 +18,10 @@ pub(super) fn begins(wanted: &Wanted) -> Option<&RunKey> {
 }
 
 /// What an order wants, a run that is to begin named by a new key.
+///
+/// # Errors
+/// A [`Failure`] for what only a machine is asked that says it begins runs from elsewhere than their
+/// base, which this one does not say; and when no key can be made.
 pub(super) fn wanted(work: &RunOrderWork) -> Result<Wanted, Failure> {
     Ok(match work {
         RunOrderWork::Start {
@@ -27,6 +31,9 @@ pub(super) fn wanted(work: &RunOrderWork) -> Result<Wanted, Failure> {
             base,
             profile,
             pipeline,
+            from: None,
+            branch: None,
+            opens: None,
             run: _,
         } => Wanted::Start {
             item: *item,
@@ -40,6 +47,15 @@ pub(super) fn wanted(work: &RunOrderWork) -> Result<Wanted, Failure> {
         RunOrderWork::Stop { run } => Wanted::Stop { run: run.clone() },
         RunOrderWork::Resume { run } => Wanted::Resume { run: run.clone() },
         RunOrderWork::BringInBase { run } => Wanted::BringInBase { run: run.clone() },
+        RunOrderWork::Start { .. }
+        | RunOrderWork::Publish { .. }
+        | RunOrderWork::Retarget { .. }
+        | RunOrderWork::GoOnFrom { .. } => {
+            return Err(Failure::refused(
+                "run_order_unknown",
+                "This yw cannot do what the order asks: update it.",
+            ));
+        }
     })
 }
 

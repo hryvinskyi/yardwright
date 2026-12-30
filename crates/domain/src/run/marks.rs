@@ -85,23 +85,28 @@ impl SessionNames {
         &self.0
     }
 
-    /// The names once one session is called as `naming` says.
-    fn with(mut self, naming: SessionNaming) -> Self {
-        match naming.name {
-            Some(name) => self.0.insert(naming.number, name),
-            None => self.0.remove(&naming.number),
-        };
+    /// The names of those that are among `sessions`. A run that came from another server has its names
+    /// before its machine tells of its sessions there.
+    #[must_use]
+    pub fn shown_with(&self, sessions: &RunSessions) -> Self {
+        let named = self.0.iter().filter(|(number, _)| sessions.has(**number));
+        Self(
+            named
+                .map(|(number, name)| (*number, name.clone()))
+                .collect(),
+        )
+    }
+
+    /// The names once each session among `changed` has the one beside it, or none.
+    fn with(mut self, changed: BTreeMap<SessionNumber, Option<RunName>>) -> Self {
+        for (number, name) in changed {
+            match name {
+                Some(name) => self.0.insert(number, name),
+                None => self.0.remove(&number),
+            };
+        }
         self
     }
-}
-
-/// How a member calls one session of a run of theirs from now on.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SessionNaming {
-    /// Which one.
-    pub number: SessionNumber,
-    /// Its name; `None` when it is to have none.
-    pub name: Option<RunName>,
 }
 
 /// What its member keeps of a run. One nobody marked has nothing of all this.
@@ -122,13 +127,14 @@ pub struct RunMarks {
     pub seen_seq: u64,
 }
 
-/// What a member changes of their marks on a run; what is `None` stays as it is.
+/// What a member changes of their marks on a run; what it does not name stays as it is.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MarksChange {
     /// The name, or none in its place.
     pub name: Option<Option<RunName>>,
-    /// The name of one of the run's sessions.
-    pub session_name: Option<SessionNaming>,
+    /// The names of these sessions of the run, or none in their place; every other session keeps its
+    /// own.
+    pub session_names: BTreeMap<SessionNumber, Option<RunName>>,
     /// The note, or none in its place.
     pub note: Option<Option<RunNote>>,
     /// Whether it stays at the top.
@@ -173,6 +179,7 @@ impl RunMarks {
 
     /// The marks after `change`, on a run that stands as `turn` says and told of these `sessions`. A
     /// name is taken back whether or not there is one, and also from a session the run does not name.
+    /// Either all of the change is made or none of it.
     ///
     /// # Errors
     /// [`MarksRefused`] when the change puts away a run that goes on, or gives a name to a session that
@@ -189,19 +196,14 @@ impl RunMarks {
             Some(true) if turn.stands == RunStands::Over => Some(turn.seq),
             Some(true) => return Err(MarksRefused::NotOver),
         };
-        let session_names = match change.session_name {
-            None => self.session_names,
-            Some(naming) => {
-                let is_known = sessions.is_some_and(|sessions| sessions.has(naming.number));
-                if naming.name.is_some() && !is_known {
-                    return Err(MarksRefused::UnknownSession);
-                }
-                self.session_names.with(naming)
-            }
-        };
+        let is_known = |number| sessions.is_some_and(|sessions| sessions.has(number));
+        let mut named = change.session_names.iter();
+        if named.any(|(number, name)| name.is_some() && !is_known(*number)) {
+            return Err(MarksRefused::UnknownSession);
+        }
         Ok(Self {
             name: change.name.unwrap_or(self.name),
-            session_names,
+            session_names: self.session_names.with(change.session_names),
             note: change.note.unwrap_or(self.note),
             pinned: change.pinned.unwrap_or(self.pinned),
             archived_seq,

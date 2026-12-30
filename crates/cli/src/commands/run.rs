@@ -43,7 +43,11 @@ mod settings;
 mod setup;
 #[cfg(unix)]
 mod steps;
+#[cfg(unix)]
+mod takeover;
 pub(crate) mod unfinished_copies;
+#[cfg(unix)]
+mod way_back;
 #[cfg(unix)]
 mod word_pictures;
 #[cfg(unix)]
@@ -147,16 +151,17 @@ pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
             instead,
             pictures,
             wish,
-            take_back: _,
+            take_back,
         }) => {
-            let telling = match &words {
-                None => Telling::TakeBack,
-                Some(words) => Telling::Say(ToSay {
-                    words,
+            let telling = if take_back {
+                Telling::TakeBack
+            } else {
+                Telling::Say(ToSay {
+                    words: words.as_deref().unwrap_or(words::LOOK_OVER),
                     pictures: &pictures,
                     instead,
                     wish: wish.asked(),
-                }),
+                })
             };
             words::tell(&run, &telling, ctx).await
         }

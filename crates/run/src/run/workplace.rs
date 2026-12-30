@@ -14,8 +14,19 @@ pub struct Workplace {
     pub tree: PathBuf,
     /// The branch the work is on.
     pub branch: BranchName,
-    /// The commit the work starts from.
+    /// The newest commit of the base that the branch holds: what the branch changes is counted from it.
     pub base: CommitSha,
+    /// The commit the work starts from when that is not the base. It and those before it are not the
+    /// run's own, and none of them is ever written anew.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<CommitSha>,
+}
+
+impl Workplace {
+    /// The commit the work starts from, at which its tree is made.
+    pub fn start(&self) -> &CommitSha {
+        self.from.as_ref().unwrap_or(&self.base)
+    }
 }
 
 /// Work that comes into a run's branch from beside it, such as what its base got meanwhile.

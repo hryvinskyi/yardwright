@@ -102,35 +102,45 @@ impl AgentEnvironments {
         reviewed: bool,
         passed: &Environment<'_>,
     ) -> Result<Self, NotGiven> {
-        let of = |role| {
-            let options = match role {
-                RunRole::Implementer => &settings.implementer_profile,
-                RunRole::Reviewer => &settings.reviewer_profile,
-            };
-            let profile = settings.profile.as_ref();
-            let says = file.environment(profile, role).cloned().unwrap_or_default();
-            let table = file.table_of(profile, role);
-            let environment = says.only(&options.environment).map_err(|variable| {
-                let table = table.clone();
-                NotGiven::Gone { table, variable }
-            })?;
-            for server in &options.tool_servers {
-                if !server.keeps_its_address_in(file.tool_servers()) {
-                    let server = server.name.clone();
-                    return Err(NotGiven::Server { server });
-                }
-                has_every_header(server, &table, &environment, passed)?;
-            }
-            Ok(environment)
-        };
         Ok(Self {
-            implementer: of(RunRole::Implementer)?,
+            implementer: Self::of(RunRole::Implementer, file, settings, passed)?,
             reviewer: if reviewed {
-                of(RunRole::Reviewer)?
+                Self::of(RunRole::Reviewer, file, settings, passed)?
             } else {
                 AgentEnvironment::default()
             },
         })
+    }
+
+    /// What the variables hold of the agent in this `role` alone, as [`Self::now`] has it.
+    ///
+    /// # Errors
+    /// [`NotGiven`] for the first thing that the agent lacks.
+    pub fn of(
+        role: RunRole,
+        file: &RunFile,
+        settings: &RunSettings,
+        passed: &Environment<'_>,
+    ) -> Result<AgentEnvironment, NotGiven> {
+        let options = match role {
+            RunRole::Implementer => &settings.implementer_profile,
+            RunRole::Reviewer => &settings.reviewer_profile,
+        };
+        let profile = settings.profile_of(role);
+        let says = file.environment(profile, role).cloned().unwrap_or_default();
+        let table = file.table_of(profile, role);
+        let environment = says.only(&options.environment).map_err(|variable| {
+            let table = table.clone();
+            NotGiven::Gone { table, variable }
+        })?;
+        for server in &options.tool_servers {
+            if !server.keeps_its_address_in(file.tool_servers()) {
+                let server = server.name.clone();
+                return Err(NotGiven::Server { server });
+            }
+            has_every_header(server, &table, &environment, passed)?;
+        }
+        Ok(environment)
     }
 }
 

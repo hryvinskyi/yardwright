@@ -193,6 +193,23 @@ fn merge_evidence(target: &PublicationTarget, pull: &PrRef, merged: &CommitSha) 
     )
 }
 
+/// What is told of the merge of `pull` at the commit `merged`, by the `attempt` that the run came to. Of
+/// work that it only began from it has nothing to vouch for.
+pub(super) fn evidence_of(
+    attempt: &PublicationAttempt,
+    pull: &PrRef,
+    merged: &CommitSha,
+) -> String {
+    if attempt.published_in().is_some() {
+        return merge_evidence(&attempt.target, pull, merged);
+    }
+    format!(
+        "Pull request {pull} merged. Run {} began in it and published nothing there, so it \
+         vouches for none of this work.",
+        attempt.target.run.as_str(),
+    )
+}
+
 async fn settle_claims(
     connection: &Connection,
     journal: &Journal,
@@ -208,7 +225,7 @@ async fn settle_claims(
         CheckedPrStatus::Merged(merged_at) => RunReviewEnd::Merged {
             base: attempt.target.base.clone(),
             merged_at,
-            evidence: merge_evidence(&attempt.target, pull, &observed.head),
+            evidence: evidence_of(attempt, pull, &observed.head),
         },
         CheckedPrStatus::Closed => RunReviewEnd::Closed,
         CheckedPrStatus::Open => return Ok(()),

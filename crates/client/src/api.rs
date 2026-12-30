@@ -36,9 +36,9 @@ mod worktrees;
 pub use claims::{
     Announcement, BranchSource, Claim, ClaimKind, ClaimOutcome, ClaimRequest, Claimed,
     DropPrRequest, Ended, EvidenceGiven, EvidenceRequest, Finished, HandedOver, HeldItem, Hold,
-    InsideWide, NarrowRequest, Narrowed, OwnedClaim, PendingArea, PendingNote, ReviewInfo,
-    ReviewRequest, Reviewed, TakeOverRequest, TakenOver, WideArea, WideAreaState, WideClaim,
-    WideRequest, WideScope, WorkState,
+    InsideWide, NarrowRequest, Narrowed, OwnedClaim, PassBackRequest, PassedClaim, PendingArea,
+    PendingNote, ReviewInfo, ReviewRequest, Reviewed, TakeOnRequest, TakeOverRequest, TakenOver,
+    WideArea, WideAreaState, WideClaim, WideRequest, WideScope, WorkState,
 };
 pub use edit_check::{
     EditCheck, EditCheckRequest, HeldReason, InWorktree, OnBranch, PathVerdict, RuleKind, Toucher,

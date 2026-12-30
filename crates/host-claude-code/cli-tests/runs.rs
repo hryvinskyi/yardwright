@@ -60,7 +60,8 @@ mod work_recovery;
 /// `ask-implement` has the implementer ask a question instead, once, or what the file holds; a file
 /// `hang-implement` has the implementer write the fix and then work on until it is ended, and a file
 /// `hang-review` the reviewer. The implementer writes the text of a file `writes-<n>` on its n-th call where there is
-/// one, and answers its reviewer with that of a file `replies-<n>`. What a file `prints-implement`
+/// one, or runs a file `does-<n>` in its tree in place of that, and answers its reviewer with that of a file `replies-<n>`. On its n-th call the reviewer decides
+/// what a file `finds-<n>` holds, where there is one. What a file `prints-implement`
 /// or `prints-review` holds is printed first, as the events of the agent's work. The files its
 /// prompt names it reads, each into `<implement|review>-read-<name>`. So it does with the pictures of
 /// its person's words, into `-saw-<n>-<name>`; `-copies-<n>` lists the folder they are in, and a file
@@ -72,7 +73,8 @@ case " $* " in *" --tools "*) what=review ;; *) what=implement ;; esac
 hang() { if [ -f "$here/hang-$what" ]; then echo $$ > "$here/agent"; sleep 300; exit 0; fi; }
 n=$(( $(cat "$here/$what-count" 2>/dev/null || echo 0) + 1 ))
 echo $n > "$here/$what-count"
-cat > "$here/$what-prompt-$n"
+# Whoever waits for the prompt reads it as soon as it is there.
+cat > "$here/$what-prompt-$n.part" && mv "$here/$what-prompt-$n.part" "$here/$what-prompt-$n"
 echo "$*" > "$here/$what-args-$n"
 files=$(sed -n 's/^<work-item-files folder="\(.*\)">$/\1/p' "$here/$what-prompt-$n")
 if [ -n "$files" ]; then for file in "$files"/*; do cat "$file" > "$here/$what-read-$(basename "$file")"; done; fi
@@ -92,13 +94,14 @@ if [ $what = implement ]; then
     echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s-1","total_cost_usd":0.01,"result":"","structured_output":{"summary":"","assumptions":[],"questions":'"$asks"'},"terminal_reason":"completed"}'
     exit 0
   fi
-  if [ -f "$here/writes-$n" ]; then cat "$here/writes-$n" > refund.rs; else echo 'fn refund() { skip_zero() }' > refund.rs; fi
+  if [ -f "$here/does-$n" ]; then . "$here/does-$n"; elif [ -f "$here/writes-$n" ]; then cat "$here/writes-$n" > refund.rs; else echo 'fn refund() { skip_zero() }' > refund.rs; fi
   reply=$(cat "$here/replies-$n" 2>/dev/null || echo 'The browser tests were not run here.')
   hang
   echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s-1","total_cost_usd":0.01,"result":"","structured_output":{"summary":"Skipped refunds of zero.","assumptions":["A refund of exactly zero only."],"questions":[],"reply":"'"$reply"'"},"terminal_reason":"completed"}'
 else
+  verdict=$(cat "$here/finds-$n" 2>/dev/null || echo '{"verdict":"approve","findings":[]}')
   hang
-  echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s-2","total_cost_usd":0.005,"result":"","structured_output":{"verdict":"approve","findings":[]},"terminal_reason":"completed"}'
+  echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s-2","total_cost_usd":0.005,"result":"","structured_output":'"$verdict"',"terminal_reason":"completed"}'
 fi
 "#;
 

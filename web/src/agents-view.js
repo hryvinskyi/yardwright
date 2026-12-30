@@ -92,7 +92,7 @@ function AgentRow({ agent, feed, live: followed, dark, pointed, point, now }) {
           'li',
           { key: helper },
           h('i', { class: `s s--${live ? 'working' : 'stale'}`, 'aria-hidden': 'true' }),
-          h('a', { href: pathOf({ item, session: { run: run.run, helper } }) }, task),
+          h('a', { href: pathOf({ item, part: { run: run.run, helper } }) }, task),
         ))),
     ),
   );

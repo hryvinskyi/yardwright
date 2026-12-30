@@ -178,16 +178,19 @@ pub(super) fn chosen(
     let Some(name) = profile else {
         return Ok(file.settings.clone());
     };
-    file.with(name).ok_or_else(|| {
-        let known: Vec<&str> = file.profiles().map(ProfileName::as_str).collect();
-        let known = if known.is_empty() {
-            "They name none.".to_owned()
-        } else {
-            format!("They name {}.", known.join(", "))
-        };
-        Failure::config(
-            "unknown_run_profile",
-            format!("The run settings here name no profile {name}. {known}"),
-        )
-    })
+    file.with(name).ok_or_else(|| unknown_profile(file, name))
+}
+
+/// That `file` has no profile `name`, and which ones it has.
+pub(super) fn unknown_profile(file: &RunFile, name: &ProfileName) -> Failure {
+    let known: Vec<&str> = file.profiles().map(ProfileName::as_str).collect();
+    let known = if known.is_empty() {
+        "They name none.".to_owned()
+    } else {
+        format!("They name {}.", known.join(", "))
+    };
+    Failure::config(
+        "unknown_run_profile",
+        format!("The run settings here name no profile {name}. {known}"),
+    )
 }

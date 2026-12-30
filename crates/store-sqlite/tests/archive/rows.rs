@@ -129,19 +129,21 @@ INSERT INTO worktree_holds VALUES
 INSERT INTO runs VALUES
     ({p}, 'r-0123456789ab', ~11, 4, 'failed', 1, 2, 3, 4, 'The disk is full', 1102, 1103, 1104, 1, 2,
         1, 'fedcba9876543210fedcba9876543210', 'desktop',
-        '{"fixes":4}', '{"title":"Round the bill"}', '{"name":"bug"}', 3, '{"current":1}');
+        '{"fixes":4}', '{"title":"Round the bill"}', '{"name":"bug"}', 3, '{"current":1}',
+        '{"profile":"fast"}', '{"unpublished":true}');
 INSERT INTO run_marks VALUES
     ({p}, 'r-0123456789ab', 'The first try', 'Ask Bob about the fee.', 1, 3, 2,
         '{"1":"The rounding"}');
 INSERT INTO run_listeners VALUES
     ({p}, ~11, '0123456789abcdef0123456789abcdef', 'fedcba9876543210fedcba9876543210', 'desktop',
         'default', 3, '["r-0123456789ab"]', 1107, '["forge_tool"]',
-        '{"usual":{"unready":"None is installed"},"profiles":{}}', '{"plan":"unfit"}', 1, 1, 1);
+        '{"usual":{"unready":"None is installed"},"profiles":{}}', '{"plan":"unfit"}', 1, 1, 1, 1);
 INSERT INTO run_orders VALUES
     (~1, {p}, ~11, '0123456789abcdef0123456789abcdef', 'desktop', 'stop', NULL, 'r-0123456789ab',
-        '[]', NULL, 1108, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+        '[]', NULL, 1108, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+        NULL);
 INSERT INTO run_steps VALUES
-    ({p}, 'r-0123456789ab', 1, 1106, NULL, NULL, '{"kind":"lost"}', 1);
+    ({p}, 'r-0123456789ab', 1, 1106, NULL, NULL, '{"kind":"lost"}', 1, 4);
 INSERT INTO run_words VALUES
     ({p}, 'r-0123456789ab', 'w-1', 'Keep the old button.', 1109, NULL, NULL, 1110,
         '{"new_session":true}');
@@ -183,7 +185,7 @@ INSERT INTO tracker_forge_statuses VALUES
     ({p}, 'acme/widgets', 'abc2', 'yw/claims', 'success', 'No overlap', 1132);
 INSERT INTO tracker_forge_pulls VALUES
     ({p}, 'acme/widgets', 43, 'merged', 1133, 1134, 'alice-gh', 'sort', 'acme/widgets', 'abc1',
-        'main', 'etag-5', 'merged', 1, 0, 1);
+        'main', 'etag-5', 'merged', 1, 0, 1, 'Sort the results (#42)');
 INSERT INTO item_text (project_id, item_id, title, summary, notes) VALUES
     ({p}, ~51, 'Sort the results', 'By date.', 'Seen on two pages');
 INSERT INTO item_vectors VALUES ({p}, ~51, 'a-model', '1', X'00000000');

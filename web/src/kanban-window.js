@@ -9,7 +9,7 @@ import { useCloseBeside } from './kanban-beside.js';
 import { pressSends } from './kanban-form-sending.js';
 import { ItemBody } from './kanban-item-body.js';
 import { Outside, Priority, Reference } from './kanban-parts.js';
-import { SessionView } from './kanban-session.js';
+import { RunPartView } from './kanban-session.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
 
 /** @typedef {import('./kanban-parts.js').Children} Children */
@@ -62,7 +62,7 @@ const NOTHING = Object.freeze({
 export function ItemWindow(props) {
   const { kanban, state, opened, clock, now, notice } = props;
   const box = useRef(/** @type {HTMLDialogElement | null} */ (null));
-  const { item, id, session } = opened;
+  const { item, id, part } = opened;
   const card = kanban.card(id);
   const beside = useCloseBeside(kanban.close);
 
@@ -81,13 +81,19 @@ export function ItemWindow(props) {
     if (!reading) {
       box.current?.querySelector('h2')?.focus();
     }
-  }, [isOpen, id, session?.run, session?.helper, reading, empty]);
+  }, [isOpen, id, part?.run, part?.helper, reading, empty]);
+  // A link that leads to another session can go with what it stood in.
+  useLayoutEffect(() => {
+    if (document.activeElement === document.body) {
+      box.current?.querySelector('h2')?.focus();
+    }
+  }, [part?.session]);
 
   return h(
     'dialog',
     {
       ref: box,
-      class: `sheet${session === null ? '' : ' sheet--session'}`,
+      class: `sheet${part === null ? '' : ' sheet--session'}`,
       'aria-label': item === null ? `Item #${id}` : `Item ${item.ticket.label}`,
       onCancel: (/** @type {Event} */ event) => {
         event.preventDefault();
@@ -108,15 +114,15 @@ export function ItemWindow(props) {
         'span',
         { class: 'r' },
         item === null || state.board?.writable !== true ? null : h(Follow, { kanban, item }),
-        h('button', { type: 'button', class: 'mini', onClick: () => props.actions.copyLink(id, session) }, 'Copy link'),
+        h('button', { type: 'button', class: 'mini', onClick: () => props.actions.copyLink(id, part) }, 'Copy link'),
         h('button', { type: 'button', class: 'x', 'aria-label': 'Close', onClick: kanban.close }, '×'),
       ),
     ),
     !isOpen ? null : item === null
       ? h('div', { class: 'notice-page' }, NOTHING[opened.status](id))
-      : session === null
+      : part === null
         ? h(ItemBody, { ...props, key: id, item, card })
-        : h(SessionView, { key: `${id} ${session.run}`, kanban, state, item, session, desk: props.desk, clock, now }),
+        : h(RunPartView, { key: `${id} ${part.run}`, kanban, state, item, part, desk: props.desk, clock, now }),
     notice,
     state.said === '' ? null : h('div', { class: 'toast-region', role: 'status' }, state.said),
   );

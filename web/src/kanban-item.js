@@ -6,11 +6,15 @@
 
 import { area, branch, hold, linkedText, localPath, moment, person, pullRequest, subtaskCount, ticket } from './kanban-references.js';
 import { label } from './kanban-labels.js';
-import { currentSession } from './kanban-context.js';
+import { currentSession, runSessions, sessionNames } from './kanban-context.js';
 import { runMachine, standing } from './kanban-runs.js';
 import { spending } from './kanban-spending.js';
 import { story } from './kanban-story.js';
+import { drift } from './kanban-drift.js';
+import { beganWith } from './kanban-start-like.js';
 import { qa } from './kanban-qa.js';
+import { runTurns } from './kanban-turns.js';
+import { runWishes } from './kanban-wishes.js';
 import { runMarks } from './run-marks.js';
 import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js';
 
@@ -96,6 +100,18 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  *   viewer runs it and the machine said that
  * @property {import('./kanban-context.js').AgentSession | null} agentSession the session its agent works
  *   in, when the viewer runs it and the machine said that
+ * @property {import('./kanban-start-like.js').Began | null} began what it was started with, when the viewer runs it
+ *   and the machine said that
+ * @property {import('./kanban-drift.js').Drift | null} drift how its pull request on GitHub differs from what it knows
+ *   of it, when the viewer runs it and the machine said so
+ * @property {string | null} pipeline the name of the one it follows, when the machine said that
+ * @property {readonly import('./kanban-context.js').AgentSession[]} sessions all it had, when the viewer
+ *   runs it and the machine said that
+ * @property {ReadonlyMap<number, string>} sessionNames what the viewer calls them, by their numbers
+ * @property {import('./kanban-wishes.js').RunWishes | null} wishes what can be asked of it with words, when
+ *   the viewer runs it and the machine told of its sessions
+ * @property {readonly import('./kanban-turns.js').Turn[]} turns the last of its turns, as `wishes` is told
+ * @property {readonly import('./kanban-turns.js').Return[]} returns the last times it went back, as `wishes` is told
  * @property {string | null} reason why it stopped or waits, when the viewer runs it
  * @property {import('./kanban-story.js').Story | null} story what the change it published is about, when
  *   the viewer is told that
@@ -277,6 +293,9 @@ const note = (value, path) => {
 /** @type {readonly NonNullable<Run['steps']>[]} */
 const LEFT = ['none', 'kept', 'removed'];
 
+/** @type {import('./shape.js').Parse<string>} */
+const pipelineName = (value, path) => text(record(value, path).name, `${path}.name`);
+
 /** @type {import('./shape.js').Parse<Run>} */
 const run = (value, path) => {
   const raw = record(value, path);
@@ -291,6 +310,13 @@ const run = (value, path) => {
     machine: nullable(runMachine)(raw.machine, `${path}.machine`),
     spending: nullable(spending)(raw.spending, `${path}.spending`),
     agentSession: nullable(currentSession)(raw.sessions, `${path}.sessions`),
+    began: nullable(beganWith)(raw.began, `${path}.began`),
+    drift: nullable(drift)(raw.drift ?? null, `${path}.drift`),
+    pipeline: nullable(pipelineName)(raw.pipeline, `${path}.pipeline`),
+    sessions: nullable(runSessions)(raw.sessions, `${path}.sessions`) ?? [],
+    sessionNames: nullable(sessionNames)(raw.session_names, `${path}.session_names`) ?? new Map(),
+    wishes: nullable(runWishes)(raw.sessions, `${path}.sessions`),
+    ...(nullable(runTurns)(raw.sessions, `${path}.sessions`) ?? { turns: [], returns: [] }),
     reason: nullable(text)(raw.reason, `${path}.reason`),
     story: nullable(story)(raw.story, `${path}.story`),
     started: moment(raw.started_at, `${path}.started_at`),

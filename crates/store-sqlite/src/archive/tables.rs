@@ -114,9 +114,9 @@ pub(super) const TABLES: &[(&str, Handling)] = &[
     ("run_word_pictures", LeftBehind),
     ("run_words", LeftBehind),
     // The machine a run is on goes along: by it the other server finds the one to stop the run. What
-    // the run took and its sessions are for the member who runs it, as its reason is. So may its story
-    // be, and it stays behind whether it is shared or not. The step it stands on goes along like its
-    // state: every member reads both.
+    // the run took, its sessions, what it was started with and how its pull request went apart from it are
+    // for the member who runs it, as its reason is. So may its story be, and it stays behind whether it is
+    // shared or not. The step it stands on goes along like its state: every member reads both.
     (
         "runs",
         Carried(&[
@@ -124,6 +124,8 @@ pub(super) const TABLES: &[(&str, Handling)] = &[
             ("spending", Emptied),
             ("story", Emptied),
             ("sessions", Emptied),
+            ("began", Emptied),
+            ("drift", Emptied),
         ]),
     ),
     // What a member keeps for themself goes along, so that they have it on the other server.

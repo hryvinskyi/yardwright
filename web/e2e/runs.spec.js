@@ -129,7 +129,9 @@ test('a run is named, pinned and put away from the keyboard, and the focus stays
   await openRuns(page, yw);
   await page.getByRole('button', { name: `Actions for ${PRINT}` }).focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('menuitem')).toHaveText(['Rename…', 'Pin to the top', 'Move to the archive']);
+  await expect(page.getByRole('menuitem')).toHaveText([
+    'Rename…', 'Pin to the top', 'Move to the archive', 'Start another like it…', 'Delete its work…',
+  ]);
   await page.keyboard.press('Enter');
   const form = page.getByRole('dialog', { name: `Rename “${PRINT}”` });
   await expect(form.getByLabel('Name')).toBeFocused();

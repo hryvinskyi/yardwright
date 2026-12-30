@@ -12,8 +12,13 @@ import { mayAsk } from './kanban-next-steps.js';
 import { StateLabel } from './kanban-parts.js';
 import { h } from './preact.js';
 
-/** The form that asks for the same again. @type {Readonly<Record<import('./kanban-control.js').OrderKind, 'claim' | 'stop' | 'resume' | 'bring-in-base'>>} */
-const FORMS = Object.freeze({ start: 'claim', stop: 'stop', resume: 'resume', bring_in_base: 'bring-in-base' });
+/**
+ * The form that asks for the same again.
+ * @type {Readonly<Record<import('./kanban-control.js').OrderKind, 'claim' | 'stop' | 'resume' | 'bring-in-base' | 'publish' | 'retarget' | 'go-on-from'>>}
+ */
+const FORMS = Object.freeze({
+  start: 'claim', stop: 'stop', resume: 'resume', bring_in_base: 'bring-in-base', publish: 'publish', retarget: 'retarget', go_on_from: 'go-on-from',
+});
 
 /**
  * @param {{
@@ -28,7 +33,7 @@ export function OrderView({ kanban, card, order, control, writable }) {
   const { label, note, command, undo } = orderLine(order, control);
   const pick = String(order.id);
   const { sending, refusal } = kanban.progress('withdraw', card.id, pick);
-  const again = !isOpen(order) && mayAsk(card, order.kind);
+  const again = !isOpen(order) && mayAsk(card, order.kind) ? FORMS[order.kind] : null;
 
   const takeAway = () => {
     if (!sending) {
@@ -44,12 +49,12 @@ export function OrderView({ kanban, card, order, control, writable }) {
     note === null && command === null
       ? null
       : h('p', { class: 'run__why dim' }, note, command === null ? null : [' ', h('span', { class: 'mono run__command' }, command)]),
-    !writable || (!again && undo === null)
+    !writable || (again === null && undo === null)
       ? null
       : h(
         'div',
         { class: 'acts' },
-        again ? h('button', { type: 'button', class: 'btn', onClick: () => kanban.ask(FORMS[order.kind], card.id) }, 'Try again…') : null,
+        again === null ? null : h('button', { type: 'button', class: 'btn', onClick: () => kanban.ask(again, card.id) }, 'Try again…'),
         undo === null ? null : h('button', { type: 'button', class: 'btn', 'aria-disabled': sending ? 'true' : undefined, onClick: takeAway }, undo),
       ),
     h(Refusal, { why: sending ? '' : refusal?.why ?? '' }),

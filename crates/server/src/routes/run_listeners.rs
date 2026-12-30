@@ -13,6 +13,7 @@ use serde_json::Value;
 
 use yw_app::use_cases::{ListenInput, ListenerOrders};
 use yw_domain::area::QualifiedArea;
+use yw_domain::commit::CommitSha;
 use yw_domain::ids::{ItemId, RunAskId, RunOrderId, SetupAskId};
 use yw_domain::radar::BranchName;
 use yw_domain::repo::RepoId;
@@ -23,6 +24,7 @@ use yw_domain::run::listener::{MachineLack, RestingRuns};
 use yw_domain::run::order::{ItemDigest, OrderState, RunOrder, Wanted};
 use yw_domain::run::pipeline::PipelineName;
 use yw_domain::run::setup::{SetupAsk, SetupWant};
+use yw_domain::run::start_point::{NewBranchName, OpensAs, StartsFrom};
 use yw_domain::session::CheckoutToken;
 
 use crate::auth::Authed;
@@ -55,6 +57,8 @@ pub struct ListenBody {
     takes_commands: bool,
     #[serde(default)]
     names_files: bool,
+    #[serde(default)]
+    begins_from: bool,
 }
 
 impl ListenBody {
@@ -90,6 +94,7 @@ impl ListenBody {
             shows_setup: self.shows_setup,
             takes_commands: self.takes_commands,
             names_files: self.names_files,
+            begins_from: self.begins_from,
         })
     }
 }
@@ -170,6 +175,38 @@ enum OrderedWork {
         #[serde(skip_serializing_if = "Option::is_none")]
         run: Option<RunKey>,
     },
+    /// A start that only a machine which begins runs from elsewhere than their base can carry out. An
+    /// older one knows no such kind, and so begins no other run than the one that was asked for.
+    StartFrom {
+        item: ItemId,
+        /// The areas the run is to claim.
+        areas: BTreeSet<QualifiedArea>,
+        /// What the item said to the member who asked.
+        seen: ItemDigest,
+        /// The branch the run is to work from; absent for the one the machine's settings name, and when
+        /// `from` says where it begins.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        base: Option<BranchName>,
+        /// The profile whose agents are to do the work; absent for those the machine gives a run
+        /// that names none.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        profile: Option<ProfileName>,
+        /// The pipeline the run is to follow; absent for the one the machine chooses.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pipeline: Option<PipelineName>,
+        /// Where the run is to begin; absent for its base.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        from: Option<StartsFrom>,
+        /// What the branch of the run is to be called; absent for the name the machine makes.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        branch: Option<NewBranchName>,
+        /// How the run is to open its pull request; absent for the way the machine's settings name.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        opens: Option<OpensAs>,
+        /// The run that was begun; absent until the order is taken.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        run: Option<RunKey>,
+    },
     Stop {
         run: RunKey,
     },
@@ -179,6 +216,21 @@ enum OrderedWork {
     BringInBase {
         run: RunKey,
     },
+    Publish {
+        run: RunKey,
+    },
+    Retarget {
+        run: RunKey,
+        /// The branch its pull request is to go into.
+        base: BranchName,
+        /// Whether that goes there already.
+        moved: bool,
+    },
+    GoOnFrom {
+        run: RunKey,
+        /// The commit the member agreed to go on from.
+        head: CommitSha,
+    },
 }
 
 impl GivenOrder {
@@ -187,6 +239,7 @@ impl GivenOrder {
             OrderState::Taken { run, .. } => run,
             OrderState::Waiting | OrderState::Refused { .. } => None,
         };
+        let is_for_a_newer_yw = order.wanted.needs_begins_from();
         Self {
             id: order.id,
             work: match order.wanted {
@@ -197,6 +250,31 @@ impl GivenOrder {
                     base,
                     profile,
                     pipeline,
+                    from,
+                    branch,
+                    opens,
+                } if is_for_a_newer_yw => OrderedWork::StartFrom {
+                    item,
+                    areas,
+                    seen,
+                    base,
+                    profile,
+                    pipeline,
+                    from,
+                    branch,
+                    opens,
+                    run: begun,
+                },
+                Wanted::Start {
+                    item,
+                    areas,
+                    seen,
+                    base,
+                    profile,
+                    pipeline,
+                    from: _,
+                    branch: _,
+                    opens: _,
                 } => OrderedWork::Start {
                     item,
                     areas,
@@ -209,6 +287,9 @@ impl GivenOrder {
                 Wanted::Stop { run } => OrderedWork::Stop { run },
                 Wanted::Resume { run } => OrderedWork::Resume { run },
                 Wanted::BringInBase { run } => OrderedWork::BringInBase { run },
+                Wanted::Publish { run } => OrderedWork::Publish { run },
+                Wanted::Retarget { run, base, moved } => OrderedWork::Retarget { run, base, moved },
+                Wanted::GoOnFrom { run, head } => OrderedWork::GoOnFrom { run, head },
             },
         }
     }
@@ -266,4 +347,118 @@ pub async fn leave(
     let checkout = checkout_in_path(&segment)?;
     state.app.run_listeners.leave(&actor, &checkout).await?;
     Ok(reply(StatusCode::OK, &Done {}))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use time::OffsetDateTime;
+
+    use yw_domain::commit::CommitSha;
+    use yw_domain::ids::MemberId;
+    use yw_domain::run::start_point::{NewBranchName, OpensAs, StartsFrom};
+    use yw_domain::session::HostName;
+
+    use super::*;
+
+    /// What a `yw` reads that knows no other orders than these: it leaves out what it does not know of
+    /// one it does.
+    #[derive(Debug, PartialEq, Deserialize)]
+    #[serde(tag = "kind", rename_all = "snake_case")]
+    enum KnownBefore {
+        Start { item: u64 },
+        Stop { run: String },
+        Resume { run: String },
+        BringInBase { run: String },
+    }
+
+    fn run() -> RunKey {
+        RunKey::parse("r-0123456789ab").unwrap()
+    }
+
+    fn start(from: Option<StartsFrom>, branch: Option<&str>, opens: Option<OpensAs>) -> Wanted {
+        Wanted::Start {
+            item: ItemId(42),
+            areas: BTreeSet::new(),
+            seen: ItemDigest::parse(&"a".repeat(64)).unwrap(),
+            base: None,
+            profile: None,
+            pipeline: None,
+            from,
+            branch: branch.map(|name| NewBranchName::parse(name).unwrap()),
+            opens,
+        }
+    }
+
+    /// An order for `wanted` as it is given to a machine that waits for it.
+    fn given(wanted: Wanted) -> Value {
+        let order = RunOrder {
+            id: RunOrderId(7),
+            member: MemberId(11),
+            listener: CheckoutToken::parse(&"a".repeat(32)).unwrap(),
+            host: HostName::parse("alice-mac").unwrap(),
+            wanted,
+            placed_at: OffsetDateTime::UNIX_EPOCH,
+            state: OrderState::Waiting,
+        };
+        serde_json::to_value(GivenOrder::of(order)).unwrap()
+    }
+
+    #[test]
+    fn a_yw_that_begins_runs_from_their_base_alone_reads_no_order_to_begin_one_otherwise() {
+        let known = |wanted| serde_json::from_value::<KnownBefore>(given(wanted)).ok();
+        assert_eq!(
+            known(start(None, None, None)),
+            Some(KnownBefore::Start { item: 42 })
+        );
+        for newer in [
+            start(Some(StartsFrom::Run(run())), None, None),
+            start(None, Some("alice/42-round"), None),
+            start(None, None, Some(OpensAs::Draft)),
+        ] {
+            assert_eq!(known(newer.clone()), None, "{newer:?}");
+        }
+    }
+
+    #[test]
+    fn an_order_only_a_newer_yw_knows_is_given_with_all_it_says() {
+        let base = BranchName::parse("release").unwrap();
+        let head = CommitSha::parse(&"c".repeat(40)).unwrap();
+        for (wanted, told) in [
+            (
+                start(
+                    Some(StartsFrom::Run(run())),
+                    Some("alice/42-round"),
+                    Some(OpensAs::Ready),
+                ),
+                json!({
+                    "id": 7, "kind": "start_from", "item": 42, "areas": [], "seen": "a".repeat(64),
+                    "from": {"run": run()}, "branch": "alice/42-round", "opens": "ready",
+                }),
+            ),
+            (
+                Wanted::Publish { run: run() },
+                json!({"id": 7, "kind": "publish", "run": run()}),
+            ),
+            (
+                Wanted::Retarget {
+                    run: run(),
+                    base,
+                    moved: true,
+                },
+                json!({
+                    "id": 7, "kind": "retarget", "run": run(), "base": "release", "moved": true,
+                }),
+            ),
+            (
+                Wanted::GoOnFrom {
+                    run: run(),
+                    head: head.clone(),
+                },
+                json!({"id": 7, "kind": "go_on_from", "run": run(), "head": head}),
+            ),
+        ] {
+            assert_eq!(given(wanted), told);
+        }
+    }
 }

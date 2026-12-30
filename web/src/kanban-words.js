@@ -4,12 +4,25 @@
  * Pure: nothing here reads or draws.
  */
 
+import { wishIn } from './kanban-tell-wish.js';
+import { isSameWish } from './kanban-wishes.js';
+
 /** @typedef {import('./kanban-whose.js').RunClaim} RunClaim */
 /** @typedef {import('./kanban-filled.js').Filled} Filled */
 /** @typedef {import('./kanban-steps.js').WaitingWords} WaitingWords */
 
 /** The most characters that are said at once. */
 export const LONGEST = 8000;
+
+/**
+ * That a text is longer than what is said at once, and by how much; `''` when it is not.
+ * @param {string} text
+ * @returns {string}
+ */
+export function tooLongText(text) {
+  const over = Array.from(text).length - LONGEST;
+  return over > 0 ? `This is ${over} ${over === 1 ? 'character' : 'characters'} longer than what is said at once.` : '';
+}
 
 /**
  * What a person can do about saying something: write it, change or take back what waits, only take it
@@ -84,27 +97,35 @@ export function roomOfWords({ standing, ended }, { taken }, claim) {
  */
 export const isKeptFromOldYw = (room, { picturesNotTaken }) => picturesNotTaken && room !== 'taken' && !isTooLate(room);
 
+/** Things in one sentence, the last of them after `word`. @param {readonly string[]} parts @param {'or' | 'and'} word */
+const listed = (parts, word) => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} ${word} ${parts.at(-1)}`);
+
 /**
  * What to do about words that wait for a newer yw. A process keeps the yw it began with, also after an
  * update, and to stop a run that has no pull request yet ends it: a run at work hears the words once it did
  * its part and goes on in a new process. Words that were changed keep what else was asked for with them, so
  * a way without the update is to say them anew. A yw that waits for an answer in a terminal and is ended
  * leaves nobody there to go on with it, until another waits.
- * @param {Pick<WaitingWords, 'pictures'>} words
+ * @param {Pick<WaitingWords, 'pictures' | 'wish' | 'forReviewer' | 'back'>} words
  * @param {RoomOfWords} room
  * @param {{ key: string, isDriven: boolean }} run its key, and whether a process is at it
  * @returns {string}
  */
-export function oldYwText({ pictures }, room, { key, isDriven }) {
-  const [lacks, anew] = pictures.length > 0
-    ? ['to take pictures', 'say it again without the picture']
-    : ['for what was asked with it', 'say it again on its own'];
-  const why = `The yw that runs this is too old ${lacks}, so the agent has not heard this.`;
+export function oldYwText({ pictures, wish: { newSession, agents }, forReviewer, back }, room, { key, isDriven }) {
+  const lacks = [
+    ...(pictures.length > 0 ? [{ does: 'take pictures', part: 'the picture' }] : []),
+    ...(newSession ? [{ does: 'start a new session', part: 'the new session' }] : []),
+    ...(agents === null ? [] : [{ does: 'have another agent go on', part: 'the other agent' }]),
+    ...(forReviewer === null ? [] : [{ does: 'review what waits', part: 'the review' }]),
+    ...(back === null ? [] : [{ does: 'go back', part: 'going back' }]),
+  ];
+  const why = `The yw that runs this is too old to ${listed(lacks.map(({ does }) => does), 'or')}, so ${forReviewer === null ? 'the agent has not heard this' : 'no reviewer has looked'}.`;
+  const anew = `say it again without ${listed(lacks.map(({ part }) => part), 'and')}`;
   if (room === 'held') {
-    return `${why} It waits for your answer first. Update yw there before you answer, and it hears this after the answer. If yw waits for the answer in a terminal, end that yw with Ctrl-C before the update, and start yw run watch ${key} there after it. You can also take this back.`;
+    return `${why} It waits for your answer first. Update yw there before you answer, and ${forReviewer === null ? 'it hears this after the answer' : 'a reviewer looks once the pull request waits for you again'}. If yw waits for the answer in a terminal, end that yw with Ctrl-C before the update, and start yw run watch ${key} there after it. You can also take this back.`;
   }
   return isDriven
-    ? `${why} The run stays on that yw until this piece of its work is over. Update yw there. Once the pull request waits for you, have it go on, and the agent hears this. You can also take this back and ${anew}.`
+    ? `${why} The run stays on that yw until this piece of its work is over. Update yw there. Once the pull request waits for you, have it go on, and ${forReviewer === null ? 'the agent hears this' : 'a reviewer looks'}. You can also take this back and ${anew}.`
     : `${why} Update it there, or take this back and ${anew}.`;
 }
 
@@ -144,31 +165,33 @@ export const chosenFor = (typed, files, gone, words) => [
 export const notAmong = (files, words) => files.filter(({ file }) => words === null || !has(words)(file));
 
 /**
- * Whether what stands in a form is among the words that wait: the same text, and no picture that they do not
- * have. A change of these very words is among them only with all of their pictures. Of other words they may
- * have more: those sent without an answer, whose pictures a reload took out of the form.
+ * Whether what stands in a form is among the words that wait: the same text, the same asked for with it, and
+ * no picture that they do not have. A change of these very words is among them only with all of their
+ * pictures. Of other words they may have more: those sent without an answer, whose pictures a reload took
+ * out of the form.
  * @param {Filled} typed
  * @param {readonly (string | null)[]} chosen the pictures chosen in the form, by the names the server knows them by
- * @param {Pick<WaitingWords, 'key' | 'text' | 'pictures'>} words
+ * @param {Pick<WaitingWords, 'key' | 'text' | 'pictures' | 'wish'>} words
  * @returns {boolean}
  */
 export function isSaid(typed, chosen, words) {
   const pictures = picturesIn(typed, chosen);
   return typed.text('text') === words.text
+    && isSameWish(wishIn(typed), words.wish)
     && pictures.every(has(words))
     && (typed.text('instead_of') !== words.key || pictures.length === words.pictures.length);
 }
 
 /**
- * Whether what stands in a form changes the words that wait, their text or only their pictures. A form
- * without a text or a picture of its own changes nothing.
+ * Whether what stands in a form changes the words that wait: their text, or only their pictures or what is
+ * asked for with them. A form without any of these of its own changes nothing.
  * @param {Filled} typed
  * @param {readonly (string | null)[]} chosen as `isSaid` is given them
- * @param {Pick<WaitingWords, 'key' | 'text' | 'pictures'>} words
+ * @param {Pick<WaitingWords, 'key' | 'text' | 'pictures' | 'wish'>} words
  * @returns {boolean}
  */
 export const isChangeOf = (typed, chosen, words) => typed.text('instead_of') === words.key
-  && (typed.text('text') !== '' || !picturesIn(typed, chosen).every(has(words)))
+  && (typed.text('text') !== '' || !picturesIn(typed, chosen).every(has(words)) || !isSameWish(wishIn(typed), words.wish))
   && !isSaid(typed, chosen, words);
 
 /**
@@ -195,6 +218,18 @@ export function picturesOf(held, words) {
     kept: isFree ? words.pictures.filter(({ key }) => held.includes(key)) : [],
     stayBehind: !isFree && held.length > 0,
   };
+}
+
+/**
+ * That a change goes on its own, since the words it is of wait no longer, and what of them does not go with
+ * it; `''` when nothing of theirs is lost by that.
+ * @param {{ pictures: boolean, back: boolean }} lost whether they have pictures, and whether the run was to
+ *   go back with them
+ * @returns {string}
+ */
+export function aloneText({ pictures, back }) {
+  const without = `${pictures ? ', without their pictures' : ''}${back ? ', and the run does not go back with it' : ''}`;
+  return without === '' ? '' : `The words you were changing do not wait any more. This goes on its own${without}.`;
 }
 
 /**

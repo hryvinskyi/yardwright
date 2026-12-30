@@ -9,6 +9,7 @@ use time::OffsetDateTime;
 use super::RunState;
 use super::output::OutputNumber;
 use super::sessions::SessionNumber;
+use super::turns::{FilesWentBack, GoBackTo, ReturnNumber, TurnNumber};
 use super::wishes::WordsWish;
 use super::words::WordPictures;
 use crate::text::{has_control, one_line, string_value};
@@ -17,7 +18,10 @@ mod review;
 #[cfg(test)]
 mod tests;
 
-pub use review::{ReviewDecision, ReviewFinding, ReviewFindingError, ReviewSaid, ReviewSaidError};
+pub use review::{
+    NoReview, OnRequest, ReviewDecision, ReviewFinding, ReviewFindingError, ReviewSaid,
+    ReviewSaidError,
+};
 
 /// The name a program gives to a call or to a helper of its agent.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -508,6 +512,24 @@ pub enum RunStepBody {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         wish: Option<WordsWish>,
     },
+    /// A review that its person asked for ended without a decision.
+    NotReviewed {
+        /// Why.
+        why: NoReview,
+    },
+    /// The run went back, and its agent goes on from there. The steps after that place stay.
+    WentBack {
+        /// The number of this return.
+        #[serde(rename = "return")]
+        number: ReturnNumber,
+        /// Where to.
+        to: GoBackTo,
+        /// What became of the files.
+        files: FilesWentBack,
+        /// The beginning of what the agent had answered there; `None` when nothing is kept of it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reply: Option<StepText>,
+    },
     /// The agent ended before its answer, and the run starts it again.
     CutOff,
     /// Steps before this one were lost: the process that wrote them down ended early.
@@ -527,6 +549,9 @@ pub struct RunStep {
     /// The session of the run it belongs to; `None` stands for the first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<SessionNumber>,
+    /// The turn that ended with it; `None` for every other step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<TurnNumber>,
     /// What happened.
     #[serde(flatten)]
     pub body: RunStepBody,
@@ -563,6 +588,8 @@ impl RunStepBody {
             | Self::Checked { .. }
             | Self::Asked { .. }
             | Self::Told { .. }
+            | Self::NotReviewed { .. }
+            | Self::WentBack { .. }
             | Self::CutOff
             | Self::Lost => None,
         }
@@ -572,7 +599,7 @@ impl RunStepBody {
     fn held(&self) -> usize {
         let some = |text: &Option<StepText>| text.as_ref().map_or(0, StepText::held);
         match self {
-            Self::Entered { .. } | Self::CutOff | Self::Lost => 0,
+            Self::Entered { .. } | Self::NotReviewed { .. } | Self::CutOff | Self::Lost => 0,
             Self::Said { text, review } => {
                 text.held() + review.as_ref().map_or(0, ReviewSaid::held)
             }
@@ -591,6 +618,7 @@ impl RunStepBody {
             Self::Edited { path, diff, .. } => path.as_str().len() + some(diff),
             Self::HelperStarted { title, task, .. } => title.as_str().len() + task.held(),
             Self::HelperEnded { summary, .. } => some(summary),
+            Self::WentBack { reply, .. } => some(reply),
             Self::Checked { name, output, .. } => name.as_str().len() + output.held(),
         }
     }

@@ -8,7 +8,8 @@ use std::collections::BTreeSet;
 const STATUS_CHANGES: &str = "claimed renewed taken_over released completed force_released \
      reserved wide_claimed wide_granted_by_ack granted grant_revoked review_started pr_merged \
      pr_closed pr_dropped review_ended completed_by_merge completed_by_close branch_recorded \
-     area_handed_over wait_withdrawn claim_narrowed released_stale areas_returned areas_handed_on";
+     area_handed_over wait_withdrawn claim_narrowed released_stale areas_returned areas_handed_on \
+     claim_passed";
 
 /// The kinds of event that change the items, the slots, the worktrees, the escalations and the
 /// overlaps between claims.

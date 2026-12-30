@@ -42,7 +42,7 @@ pub fn named_files(
     let first = changed.into_iter().chain(last);
     let mut names: Vec<RelPath> = first.filter(|name| left.remove(name)).collect();
     names.extend(left);
-    cut(names)
+    cut(names, true)
 }
 
 /// The settings that name the programs through which git reads a file of a tree.
@@ -161,36 +161,39 @@ impl Looking<'_> {
         ended.ok().map(|(status, _)| status)
     }
 
-    /// The path that git printed, when it holds what is sought. None for one that is no text or that no
-    /// person is offered ([`TreeFiles::may_name`]), and for one that is no path of a repository.
+    /// The path that git printed, when a person is offered it and it holds what is sought.
     fn fitting(&self, path: &[u8]) -> Option<RelPath> {
-        let path = str::from_utf8(path).ok()?;
-        if !TreeFiles::may_name(path) {
-            return None;
-        }
-        let sought = self.sought.as_ref();
-        if sought.is_some_and(|sought| !as_compared(path).contains(sought)) {
-            return None;
-        }
-        RelPath::parse(path).ok()
+        let holds = |path: &RelPath| {
+            let sought = self.sought.as_ref();
+            sought.is_none_or(|sought| as_compared(path.as_str()).contains(sought))
+        };
+        offered(path).filter(holds)
     }
+}
+
+/// The path that git printed. None for one that is no text or that no person is offered
+/// ([`TreeFiles::may_name`]), and for one that is no path of a repository.
+pub(super) fn offered(path: &[u8]) -> Option<RelPath> {
+    let path = str::from_utf8(path).ok()?;
+    let may_name = TreeFiles::may_name(path);
+    may_name.then(|| RelPath::parse(path).ok()).flatten()
 }
 
 /// The text in one case, with each letter composed: a disk may keep a letter as two characters where a
 /// person types one.
-fn as_compared(text: &str) -> String {
+pub(super) fn as_compared(text: &str) -> String {
     text.to_lowercase().nfc().collect()
 }
 
-/// The first of `names`, as many as a list has at most.
-fn cut(mut names: Vec<RelPath>) -> Option<TreeFiles> {
+/// The first of `names`, as many as a list has at most. It is whole when none was cut and they `are_all`.
+pub(super) fn cut(mut names: Vec<RelPath>, are_all: bool) -> Option<TreeFiles> {
     let mut bytes = 0;
     let fit = names.iter().take(TreeFiles::MAX_NAMES).take_while(|name| {
         bytes += name.as_str().len();
         bytes <= TreeFiles::MAX_BYTES
     });
     let fit = fit.count();
-    let whole = fit == names.len();
+    let whole = are_all && fit == names.len();
     names.truncate(fit);
     TreeFiles::new(names, whole).ok()
 }

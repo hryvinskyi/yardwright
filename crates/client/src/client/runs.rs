@@ -9,8 +9,9 @@ use yw_domain::run::{RunKey, RunReport};
 
 use super::Client;
 use crate::api::{
-    ClaimRequest, Claimed, HoldRecorded, Noted, RunReportTaken, RunReviewAcknowledged,
-    RunReviewRequest, RunSettled, RunSettlementRequest, RunStepsTaken,
+    ClaimRequest, Claimed, HoldRecorded, Noted, PassBackRequest, PassedClaim, RunReportTaken,
+    RunReviewAcknowledged, RunReviewRequest, RunSettled, RunSettlementRequest, RunStepsTaken,
+    TakeOnRequest,
 };
 use crate::error::ClientError;
 
@@ -115,6 +116,42 @@ impl Client {
                         claim: request,
                         run,
                     }),
+            )
+            .await;
+        self.newer_route(answer)
+    }
+
+    /// Asks for the claim of the run's member, to go on in the pull request it recorded.
+    ///
+    /// # Errors
+    /// [`ClientError::ServerTooOld`] from a server that passes no claims to runs; [`ClientError`].
+    pub async fn take_on_claim(
+        &self,
+        id: ItemId,
+        request: &TakeOnRequest,
+    ) -> Result<PassedClaim, ClientError> {
+        let answer = self
+            .send_repeatable(
+                self.request(Method::POST, &format!("/v1/items/{id}/claim/take-on"))
+                    .json(request),
+            )
+            .await;
+        self.newer_route(answer)
+    }
+
+    /// Gives the claim a run took on back to its member.
+    ///
+    /// # Errors
+    /// [`ClientError::ServerTooOld`] from a server that passes no claims to runs; [`ClientError`].
+    pub async fn pass_claim_back(
+        &self,
+        id: ItemId,
+        request: &PassBackRequest,
+    ) -> Result<PassedClaim, ClientError> {
+        let answer = self
+            .send_repeatable(
+                self.request(Method::POST, &format!("/v1/items/{id}/claim/pass-back"))
+                    .json(request),
             )
             .await;
         self.newer_route(answer)

@@ -1,16 +1,21 @@
 // @ts-check
 /**
  * The form in which a person says something to the agent of a run, or changes what waits to be heard, with
- * the pictures that go with it.
+ * the pictures that go with it and what the person asks for together with it.
  */
 
 import { filesOfRun } from './files-place.js';
 import { ChosenFiles, KeptFiles, PickFiles, useDropZone } from './kanban-attach-view.js';
 import { PICTURE_KINDS } from './kanban-attaching.js';
-import { filledWith } from './kanban-filled.js';
+import { filledWith, placeOfRunPicked } from './kanban-filled.js';
 import { Left, Lock, Refusal, entriesOf, useSending } from './kanban-form-sending.js';
-import { LONGEST, heldOf, picturesOf, startOf } from './kanban-words.js';
+import { withFindings } from './kanban-findings.js';
+import { startWish } from './kanban-tell-wish.js';
+import { WishButton, WishChoices, useWish } from './kanban-tell-wish-view.js';
+import { placeNamed } from './kanban-turns.js';
+import { LONGEST, aloneText, heldOf, picturesOf, startOf } from './kanban-words.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
+import { tellOffer } from './tell-commands.js';
 import { WritingBar } from './writing-bar.js';
 
 /** @typedef {import('./kanban-item.js').Run} Run */
@@ -23,6 +28,20 @@ import { WritingBar } from './writing-bar.js';
  * @property {Run} run
  */
 
+/**
+ * What another agent or a new session is asked for by.
+ * @typedef {object} Asking
+ * @property {import('./kanban-control.js').Known} control what the viewer's machines do
+ * @property {number} advised how often the person took the advice to start a new session
+ */
+
+/**
+ * What a reviewer found, on its way into the form.
+ * @typedef {object} Handing
+ * @property {string | null} handed the findings that the person chose for the agent
+ * @property {() => void} onTaken once they stand in the form
+ */
+
 /** What a request about the words of a run is made of. @param {TellProps} props @param {import('./kanban-requests.js').Ask} ask */
 export const about = ({ kanban, item, run }, ask) => ({
   kanban,
@@ -31,22 +50,45 @@ export const about = ({ kanban, item, run }, ask) => ({
   pick: run.run,
 });
 
+/** When the agent hears what is written. @param {Run} run */
+function hintOf({ standing: { state }, wishes }) {
+  if (state === 'waiting_for_person') {
+    return 'It works on that in the same pull request, once you have the run go on.';
+  }
+  return state === 'reviewing' && wishes?.takes.includes('review') === true
+    ? 'It hears you once the review is over.'
+    : 'It hears you between two pieces of its work.';
+}
+
+/** The field that says that the words a form changes are to have the run go back. */
+const GOES_BACK = 'goes_back';
+
 /**
  * The form. What waited when it was opened to change it is replaced, with the pictures that were left of it;
- * when the run took that meanwhile, the new words are said on their own.
- * @param {TellProps & { instead: WaitingWords | null, close: (() => void) | null }} props
+ * when the run took that meanwhile, the new words are said on their own. A change of words that the run goes
+ * back with says nothing of that, so the run still does.
+ * @param {TellProps & Asking & Handing & {
+ *   instead: WaitingWords | null, close: (() => void) | null, askReview: (() => void) | null,
+ *   back: import('./kanban-back.js').BackAsk | null, steps: readonly import('./kanban-steps.js').Step[], now: Date,
+ *   offerActions: import('./command-offer.js').FieldCommands['offer'],
+ * }} props `askReview` asks for a review; `null` while none can be asked for. `back` says from where the run
+ *   can go back, and `steps` are those that are read
  */
-export function Write({ instead, close, ...props }) {
+export function Write({ instead, close, control, advised, handed, onTaken, askReview, back, steps, now, offerActions, ...props }) {
   const { kanban, item, run } = props;
   const form = useRef(/** @type {HTMLFormElement | null} */ (null));
   const field = useRef(/** @type {HTMLTextAreaElement | null} */ (null));
   const button = useRef(/** @type {HTMLButtonElement | null} */ (null));
   const [begun] = useState(() => {
     const typed = filledWith(kanban.draft('tell', item.id, run.run));
-    return { text: startOf(typed, instead), held: heldOf(typed, instead) };
+    return { text: startOf(typed, instead), held: heldOf(typed, instead), wish: startWish(typed, instead), goesBack: typed.text(GOES_BACK) !== '' && typed.text('text') !== '' };
   });
   const [held, setHeld] = useState(begun.held);
   const { kept, stayBehind } = picturesOf(held, instead);
+  const isBack = instead !== null && !instead.taken && instead.back !== null;
+  const wasBack = useRef(begun.goesBack);
+  wasBack.current ||= isBack;
+  const alone = aloneText({ pictures: stayBehind, back: wasBack.current && !isBack });
   const { busy, waits, why, left, lacking, onTyped, onSubmit } = useSending(about(props, 'tell'));
 
   /** Keeps what stands in the form, without the pictures that go out of it now. @param {readonly string[]} [out] their keys */
@@ -62,6 +104,18 @@ export function Write({ instead, close, ...props }) {
     setHeld((before) => before.filter((key) => !out.includes(key)));
     onTyped();
   };
+  const { entries, choice, turn, show, ...asking } = useWish({
+    ground: { run, control, areas: item.areas.map(({ full }) => full) },
+    begun: begun.wish,
+    advised,
+    // A form that is being sent is locked, and its fields are not read.
+    keep: () => {
+      if (!busy) {
+        keep();
+      }
+    },
+    write: () => field.current?.focus(),
+  });
   const chosen = kanban.attaching('tell', item.id, run.run, kept.length);
   /**
    * Does it, and keeps the form with it: a picture can be all that a person changes, and the form has to
@@ -76,6 +130,19 @@ export function Write({ instead, close, ...props }) {
   };
   const attaching = { ...chosen, add: keptWith(chosen.add), paste: keptWith(chosen.paste), take: keptWith(chosen.take) };
   const { over, takes } = useDropZone(attaching);
+  useLayoutEffect(() => offerActions(() => [{
+    field: field.current,
+    offered: (typed) => tellOffer(typed, {
+      choice: isBack ? null : choice,
+      back,
+      run,
+      steps,
+      now,
+      choose: show,
+      askReview,
+      goBack: (place) => kanban.ask('go-back', item.id, placeOfRunPicked(run.run, placeNamed(place))),
+    }),
+  }]));
   useLayoutEffect(() => {
     if (lacking.some((key) => held.includes(key))) {
       takeOut(lacking);
@@ -89,6 +156,18 @@ export function Write({ instead, close, ...props }) {
       field.current?.setSelectionRange(field.current.value.length, field.current.value.length);
     }
   }, []);
+  useLayoutEffect(() => {
+    const text = field.current;
+    if (handed !== null && text !== null) {
+      text.value = withFindings(text.value, handed);
+      keep();
+      onTyped();
+      text.focus();
+      text.setSelectionRange(text.value.length, text.value.length);
+      text.scrollTop = text.scrollHeight;
+      onTaken();
+    }
+  }, [handed]);
   return h(
     'form',
     {
@@ -108,6 +187,8 @@ export function Write({ instead, close, ...props }) {
         h('input', { type: 'hidden', name: 'run', value: run.run }),
         h('input', { type: 'hidden', name: 'instead_of', value: instead !== null && !instead.taken ? instead.key : '' }),
         kept.map(({ key }) => h('input', { key, type: 'hidden', name: 'picture', value: key })),
+        wasBack.current ? h('input', { type: 'hidden', name: GOES_BACK, value: 'yes' }) : null,
+        isBack ? null : entries.map(([name, value]) => h('input', { key: `${name} ${value}`, type: 'hidden', name, value })),
         h('textarea', {
           ref: field,
           class: 'textarea',
@@ -120,15 +201,14 @@ export function Write({ instead, close, ...props }) {
           'aria-describedby': 'kb-tell-hint',
           defaultValue: begun.text,
           'data-sends': true,
+          'data-actions': true,
           ...filesOfRun(run.run, run.machine?.id ?? null),
         }),
       ],
     }),
     h(KeptFiles, { files: kept, locked: busy, take: (key) => takeOut([key]), button }),
     h(ChosenFiles, { attaching, button }),
-    stayBehind
-      ? h('p', { class: 'hint', role: 'status' }, 'The words you were changing do not wait any more. This goes on its own, without their pictures.')
-      : null,
+    alone === '' ? null : h('p', { class: 'hint', role: 'status' }, alone),
     h(Left, { words: left }),
     h(Refusal, { why }),
     h(
@@ -145,11 +225,12 @@ export function Write({ instead, close, ...props }) {
             close();
           },
         }, 'Cancel'),
+      isBack ? null : h(WishButton, { choice, open: asking.open, turn, disabled: busy }),
       h(WritingBar, { field, disabled: busy }),
       h(PickFiles, { attaching, words: 'Add a picture', button, accept: PICTURE_KINDS.join(',') }),
-      h('span', { class: 'hint', id: 'kb-tell-hint' }, run.standing.state === 'waiting_for_person'
-        ? 'It works on that in the same pull request, once you have the run go on.'
-        : 'It hears you between two pieces of its work.'),
+      askReview === null ? null : h('button', { type: 'button', class: 'mini', onClick: askReview }, 'Ask for a review…'),
+      h('span', { class: 'hint', id: 'kb-tell-hint' }, isBack ? 'Where the run goes back to stays as you chose it.' : hintOf(run)),
     ),
+    isBack ? null : h(WishChoices, { choice, ...asking, disabled: busy }),
   );
 }

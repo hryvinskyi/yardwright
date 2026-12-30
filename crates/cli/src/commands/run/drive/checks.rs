@@ -21,7 +21,7 @@ pub(super) async fn wait(
     stretch: &Stretch<'_>,
     record: &mut Record,
     waiting: &CiSettings,
-    words: &SaidOnServer,
+    words: &SaidOnServer<'_>,
     is_held: bool,
 ) -> Result<(), Failure> {
     let Stretch {

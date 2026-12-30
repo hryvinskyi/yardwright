@@ -5,6 +5,8 @@
  */
 
 import { RUN_STATES } from './kanban-runs.js';
+import { placeTold } from './kanban-turns.js';
+import { askedFor } from './kanban-wishes.js';
 import { count, flag, id, instant, list, nullable, oneOf, record, text } from './shape.js';
 
 /**
@@ -36,14 +38,33 @@ import { count, flag, id, instant, list, nullable, oneOf, record, text } from '.
 /** What a reviewer found at a line of a file. @typedef {{ path: string, line: number, text: StepText }} Finding */
 
 /**
- * What a reviewer decided and found, and how many more findings there were than are kept.
- * @typedef {{ decision: ReviewDecision, findings: readonly Finding[], leftOut: number }} Review
+ * What a reviewer decided and found.
+ * @typedef {object} Review
+ * @property {ReviewDecision} decision
+ * @property {readonly Finding[]} findings
+ * @property {number} leftOut how many more findings there were than are kept
+ * @property {{ unshown: boolean } | null} onRequest for one that its person asked for, whether the reviewer
+ *   also saw work that the pull request does not show; `null` for one that the run does by itself
  */
 
 /**
- * What happened in a step.
+ * Why a review that was asked for decided nothing: a person stopped it, it reached a limit, the reviewer
+ * changed the work, or it could not be done.
+ * @typedef {'stopped' | 'limit' | 'work_changed' | 'failed'} WhyNotReviewed
+ */
+
+/**
+ * What became of the files as a run went back: they became what they were there, they were that already, or
+ * they stayed as they were.
+ * @typedef {'brought' | 'same' | 'kept'} FilesThen
+ */
+
+/**
+ * What happened in a step. A run went back `to` a place, `null` for one not known here; `reply` is how the
+ * answer begins that it went to.
  * @typedef {{ kind: 'entered', state: import('./kanban-runs.js').RunState, round: number, program: string | null }
  *   | { kind: 'said', text: StepText, review: Review | null }
+ *   | { kind: 'not_reviewed', why: WhyNotReviewed }
  *   | { kind: 'thought', text: StepText | null, tookMs: number | null }
  *   | { kind: 'planned', entries: readonly { text: string, state: PlanState }[] }
  *   | { kind: 'called', call: string, tool: string, does: ToolKind, title: string, input: StepText | null }
@@ -53,7 +74,8 @@ import { count, flag, id, instant, list, nullable, oneOf, record, text } from '.
  *   | { kind: 'helper_ended', helper: string, state: HelperEnd, summary: StepText | null }
  *   | { kind: 'checked', name: string, passed: boolean, hadToFail: boolean, output: StepText, whole: number | null }
  *   | { kind: 'asked', text: StepText }
- *   | { kind: 'told', text: StepText, pictures: readonly WordPicture[] }
+ *   | { kind: 'told', text: StepText, pictures: readonly WordPicture[] } & import('./kanban-wishes.js').AskedFor
+ *   | { kind: 'went_back', number: number, to: import('./kanban-turns.js').Place | null, files: FilesThen, reply: StepText | null }
  *   | { kind: 'cut_off' }
  *   | { kind: 'lost' }} StepBody
  */
@@ -63,6 +85,7 @@ import { count, flag, id, instant, list, nullable, oneOf, record, text } from '.
  * @typedef {object} Step
  * @property {number} seq its number in the run
  * @property {Date} at when its machine wrote it down
+ * @property {number | null} turn the turn of the run that ended with it
  * @property {StepBody} body
  */
 
@@ -73,17 +96,24 @@ import { count, flag, id, instant, list, nullable, oneOf, record, text } from '.
  * @property {string} role what kind of helper it is
  * @property {string} title its task in short
  * @property {HelperEnd | null} end how it ended; `null` when nothing said so
+ * @property {boolean} left whether its agent went on in another session before that was told
  */
 
 /**
- * What the viewer said to the agent and the run has not written down yet.
+ * What the viewer said to the agent, or to a reviewer, and the run has not written down yet.
  * @typedef {object} WaitingWords
  * @property {string} key what a change of them or taking them back names them by
  * @property {string} text
  * @property {Date} saidAt
  * @property {boolean} taken whether the run is given them now, when they can no longer be changed
  * @property {readonly WordPicture[]} pictures those that go with them
- * @property {boolean} picturesNotTaken whether a yw came for them that does not take all that goes with them, and so was not given them
+ * @property {import('./kanban-wishes.js').Wish} wish what the viewer asks of the agent together with them
+ * @property {import('./kanban-wishes.js').ReviewWish | null} forReviewer the review they ask for, when they
+ *   go to a reviewer
+ * @property {import('./kanban-turns.js').GoingBack | null} back where the run goes back to before the agent
+ *   hears them, when they ask for that
+ * @property {boolean} picturesNotTaken whether a yw came for them that does not take all that goes with them,
+ *   their pictures or their wish, and so was not given them
  */
 
 /**
@@ -91,7 +121,8 @@ import { count, flag, id, instant, list, nullable, oneOf, record, text } from '.
  * @typedef {object} StepPage
  * @property {readonly Step[]} steps by their numbers
  * @property {boolean} more whether there are others past this page, on the side it was asked for
- * @property {readonly Helper[]} helpers of the whole run, the one started first first
+ * @property {readonly Helper[]} helpers of the run or of the session asked for, the one started
+ *   first first
  * @property {boolean} ended whether the run is over
  * @property {boolean} full whether the run did more than is kept of one
  * @property {boolean} removed whether it had steps that are no longer kept
@@ -137,6 +168,10 @@ const HELPER_ENDS = ['done', 'failed', 'stopped'];
 const REFUSALS = ['can_allow', 'never', 'unknown'];
 /** @type {readonly ReviewDecision[]} */
 const DECISIONS = ['approve', 'revise'];
+/** @type {readonly WhyNotReviewed[]} */
+const WHYS_NOT_REVIEWED = ['stopped', 'limit', 'work_changed', 'failed'];
+/** @type {readonly FilesThen[]} */
+const FILES_THEN = ['brought', 'same', 'kept'];
 
 /** @type {import('./shape.js').Parse<Finding>} */
 const finding = (value, path) => {
@@ -151,6 +186,7 @@ const review = (value, path) => {
     decision: oneOf(DECISIONS)(raw.decision, `${path}.decision`),
     findings: list(finding)(raw.findings, `${path}.findings`),
     leftOut: nullable(count)(raw.left_out, `${path}.left_out`) ?? 0,
+    onRequest: nullable((asked, at) => ({ unshown: record(asked, at).unshown === true }))(raw.on_request, `${path}.on_request`),
   };
 };
 
@@ -170,6 +206,11 @@ const BODIES = {
     text: stepText(raw.text, `${path}.text`),
     review: nullable(review)(raw.review, `${path}.review`),
   }),
+  // A reason that is not known here comes from a newer yw.
+  not_reviewed: (raw, path) => {
+    const said = text(raw.why, `${path}.why`);
+    return { kind: 'not_reviewed', why: WHYS_NOT_REVIEWED.find((known) => known === said) ?? 'failed' };
+  },
   thought: (raw, path) => ({
     kind: 'thought',
     text: nullable(stepText)(raw.text, `${path}.text`),
@@ -231,7 +272,19 @@ const BODIES = {
     kind: 'told',
     text: stepText(raw.text, `${path}.text`),
     pictures: wordPictures(raw.pictures, `${path}.pictures`),
+    ...askedFor(raw.wish, `${path}.wish`),
   }),
+  // What became of the files is said only in words known here: that they are back is not said on a guess.
+  went_back: (raw, path) => {
+    const files = text(raw.files, `${path}.files`);
+    return {
+      kind: 'went_back',
+      number: id(raw.return, `${path}.return`),
+      to: placeTold(raw.to, `${path}.to`),
+      files: FILES_THEN.find((known) => known === files) ?? 'kept',
+      reply: nullable(stepText)(raw.reply, `${path}.reply`),
+    };
+  },
   cut_off: () => ({ kind: 'cut_off' }),
   lost: () => ({ kind: 'lost' }),
 };
@@ -239,7 +292,7 @@ const BODIES = {
 /** @type {readonly StepBody['kind'][]} */
 const KINDS = [
   'entered', 'said', 'thought', 'planned', 'called', 'answered', 'edited', 'helper_started', 'helper_ended', 'checked',
-  'asked', 'told', 'cut_off', 'lost',
+  'asked', 'told', 'not_reviewed', 'went_back', 'cut_off', 'lost',
 ];
 
 /** @type {import('./shape.js').Parse<Step>} */
@@ -248,6 +301,7 @@ const step = (value, path) => {
   return {
     seq: id(raw.seq, `${path}.seq`),
     at: instant(raw.at, `${path}.at`),
+    turn: nullable(id)(raw.turn, `${path}.turn`),
     body: BODIES[oneOf(KINDS)(raw.kind, `${path}.kind`)](raw, path),
   };
 };
@@ -260,6 +314,7 @@ const helper = (value, path) => {
     role: text(raw.role, `${path}.role`),
     title: text(raw.title, `${path}.title`),
     end: nullable(oneOf(HELPER_ENDS))(raw.end, `${path}.end`),
+    left: raw.left === undefined ? false : flag(raw.left, `${path}.left`),
   };
 };
 
@@ -272,6 +327,7 @@ const waitingWords = (value, path) => {
     saidAt: instant(raw.said_at, `${path}.said_at`),
     taken: flag(raw.taken, `${path}.taken`),
     pictures: wordPictures(raw.pictures, `${path}.pictures`),
+    ...askedFor(raw.wish, `${path}.wish`),
     picturesNotTaken: nullable(flag)(raw.pictures_not_taken, `${path}.pictures_not_taken`) ?? false,
   };
 };

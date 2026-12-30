@@ -19,12 +19,13 @@ use crate::views::{Photographed, Photographer, Side, ViewFiles, WantedPicture};
 fn shown_by(step: &Step, run: &Run, proven: Option<&CommitSha>) -> Option<(Side, CommitSha)> {
     match step {
         Step::Prepared(place) if run.published().is_none() && run.pipeline().has_work() => {
-            Some((Side::Before, place.base.clone()))
+            Some((Side::Before, place.start().clone()))
         }
         Step::Checked(checks) if checks.passed() && run.judges_last_work() => {
             proven.map(|commit| (Side::After, commit.clone()))
         }
         Step::Assigned(_)
+        | Step::AssignedIn { .. }
         | Step::Prepared(_)
         | Step::Implemented
         | Step::Explained { .. }
@@ -34,6 +35,9 @@ fn shown_by(step: &Step, run: &Run, proven: Option<&CommitSha>) -> Option<(Side,
         | Step::Answered(_)
         | Step::Told(_)
         | Step::TakenUp(_)
+        | Step::LookOver(_)
+        | Step::GoesBack(_)
+        | Step::WentBack { .. }
         | Step::BroughtIn
         | Step::Conflicts(_)
         | Step::Checked(_)

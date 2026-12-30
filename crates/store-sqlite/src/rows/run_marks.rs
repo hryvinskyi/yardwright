@@ -86,7 +86,8 @@ impl RunMarkRows for SqliteTx {
         member: MemberId,
     ) -> StoreResult<()> {
         let statement = sqlx::query(
-            "UPDATE run_marks SET note = NULL WHERE project_id = ?1 AND note IS NOT NULL \
+            "UPDATE run_marks SET note = NULL, session_names = NULL WHERE project_id = ?1 \
+             AND (note IS NOT NULL OR session_names IS NOT NULL) \
              AND run IN (SELECT run FROM runs WHERE project_id = ?1 AND member_id = ?2)",
         )
         .bind(int(project.get())?)

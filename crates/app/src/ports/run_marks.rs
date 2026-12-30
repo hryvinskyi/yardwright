@@ -27,7 +27,8 @@ pub trait RunMarkRows: Send {
         run: &RunKey,
         marks: &RunMarks,
     ) -> StoreResult<()>;
-    /// Deletes the notes `member` wrote about their runs; the rest they keep of them stays.
+    /// Deletes what only `member` read of what they keep of their runs: their notes, and the names they
+    /// gave to sessions. The rest stays.
     async fn delete_run_notes_of(
         &mut self,
         project: ProjectId,

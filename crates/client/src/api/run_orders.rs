@@ -8,6 +8,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 use yw_domain::area::QualifiedArea;
+use yw_domain::commit::CommitSha;
 use yw_domain::ids::{ItemId, RunAskId, RunOrderId, SetupAskId};
 use yw_domain::radar::BranchName;
 use yw_domain::repo::RepoId;
@@ -17,6 +18,7 @@ use yw_domain::run::listener::{MachineLack, RestingRuns, RunMachine};
 use yw_domain::run::order::ItemDigest;
 use yw_domain::run::pipeline::{MachinePipelines, PipelineName};
 use yw_domain::run::setup::SetupWant;
+use yw_domain::run::start_point::{NewBranchName, OpensAs, StartsFrom, go_together};
 use yw_domain::run::{RunKey, RunReason};
 use yw_domain::session::CheckoutToken;
 
@@ -47,6 +49,10 @@ pub struct ListenRequest {
     /// Whether it names the files of its trees when its member asks.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub names_files: bool,
+    /// Whether it begins a run from elsewhere than its base, opens its pull request as asked, changes a
+    /// pull request that waits, and tells and deletes what a run left.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub begins_from: bool,
 }
 
 /// What a listening checkout is told. An order or an ask this client cannot read is left out of it,
@@ -54,10 +60,10 @@ pub struct ListenRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct RunOrdersGiven {
     /// What it was asked and has not taken, the one asked first first.
-    #[serde(deserialize_with = "readable")]
+    #[serde(deserialize_with = "readable_orders")]
     pub waiting: Vec<GivenRunOrder>,
     /// What it took and has not said how it went.
-    #[serde(deserialize_with = "readable")]
+    #[serde(deserialize_with = "readable_orders")]
     pub taken: Vec<GivenRunOrder>,
     /// The member's runs whose question has an answer they have not read.
     pub answered: BTreeSet<RunKey>,
@@ -106,7 +112,10 @@ pub struct GivenRunOrder {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum RunOrderWork {
-    /// Begin a run of an item.
+    /// Begin a run of an item. The server gives one that begins from elsewhere than its base, whose
+    /// branch was named or whose pull request is opened as asked under a kind of its own, which a client
+    /// that knows nothing of that does not read.
+    #[serde(alias = "start_from")]
     Start {
         /// The item.
         item: ItemId,
@@ -124,6 +133,15 @@ pub enum RunOrderWork {
         /// The pipeline the run is to follow; `None` for the one this machine decides on.
         #[serde(default)]
         pipeline: Option<PipelineName>,
+        /// Where the run is to begin; `None` for its base.
+        #[serde(default)]
+        from: Option<StartsFrom>,
+        /// What its branch is to be called; `None` for the name this machine makes.
+        #[serde(default)]
+        branch: Option<NewBranchName>,
+        /// How it is to open its pull request; `None` for the way the settings here name.
+        #[serde(default)]
+        opens: Option<OpensAs>,
         /// The run that was begun; `None` until the order is taken.
         #[serde(default, deserialize_with = "made_unless_absent")]
         run: Option<RunKey>,
@@ -146,6 +164,51 @@ pub enum RunOrderWork {
         #[serde(deserialize_with = "made")]
         run: RunKey,
     },
+    /// Check, review and show in a pull request the work that a run kept and did not show.
+    Publish {
+        /// The run.
+        #[serde(deserialize_with = "made")]
+        run: RunKey,
+    },
+    /// Give the pull request of a run another base.
+    Retarget {
+        /// The run.
+        #[serde(deserialize_with = "made")]
+        run: RunKey,
+        /// The branch it is to go into.
+        base: BranchName,
+        /// Whether it goes there already, as somebody changed it on the forge.
+        moved: bool,
+    },
+    /// Have a run go on from commits that others pushed to its pull request.
+    GoOnFrom {
+        /// The run.
+        #[serde(deserialize_with = "made")]
+        run: RunKey,
+        /// The last of them, which the member agreed to go on from.
+        head: CommitSha,
+    },
+}
+
+impl RunOrderWork {
+    /// Whether what it asks goes together.
+    fn goes_together(&self) -> bool {
+        match self {
+            Self::Start {
+                base,
+                from,
+                branch,
+                opens,
+                ..
+            } => go_together(base.as_ref(), from.as_ref(), branch.as_ref(), *opens).is_ok(),
+            Self::Stop { .. }
+            | Self::Resume { .. }
+            | Self::BringInBase { .. }
+            | Self::Publish { .. }
+            | Self::Retarget { .. }
+            | Self::GoOnFrom { .. } => true,
+        }
+    }
 }
 
 /// Says that a checkout carries an order out.
@@ -176,6 +239,12 @@ fn readable<'de, D: Deserializer<'de>, T: DeserializeOwned>(given: D) -> Result<
                 .ok()
         })
         .collect())
+}
+
+fn readable_orders<'de, D: Deserializer<'de>>(given: D) -> Result<Vec<GivenRunOrder>, D::Error> {
+    let mut orders: Vec<GivenRunOrder> = readable(given)?;
+    orders.retain(|order| order.work.goes_together());
+    Ok(orders)
 }
 
 /// A key names a directory of the machine that reads it, so only one yw made is taken.

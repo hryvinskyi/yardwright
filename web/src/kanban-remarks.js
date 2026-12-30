@@ -95,14 +95,20 @@ export function placed(remarks, lines) {
   return { on, apart };
 }
 
-/** The line of a remark, in words. @param {Remark} remark */
-const lineWords = ({ side, line, asReviewed = false }) => {
+/** The line of a remark, in words. @param {Pick<Remark, 'side' | 'line' | 'asReviewed'>} remark */
+export const lineWords = ({ side, line, asReviewed = false }) => {
   const number = `${side === 'old' ? 'removed line' : 'line'} ${line}`;
   return asReviewed ? `${number} as the reviewer saw it, which may be elsewhere now or gone` : number;
 };
 
 /** What stands in place of a character that is not printed, which no message can hold. */
 const UNPRINTED = '\u{FFFD}';
+
+/** A text as a message can hold it. @param {string} text */
+export const printed = (text) => text.replace(/[^\P{Cc}\n\t]/gu, UNPRINTED);
+
+/** A place in a file, in one line. @param {string} path @param {string} line in words */
+export const placeWords = (path, line) => `${path.replace(/\p{Cc}/gu, UNPRINTED)}, ${line}`;
 
 /** @param {string} text */
 function quoted(text) {
@@ -123,17 +129,17 @@ export function messageOf(remarks, paths) {
     return at === -1 ? paths.length : at;
   };
   const commits = [...new Set(remarks.map(({ commit }) => commit))];
-  return commits.map((commit) => [
+  return printed(commits.map((commit) => [
     `Remarks on what you changed, as of the commit ${shortCommit(commit)}:`,
     ...remarks
       .filter((remark) => remark.commit === commit)
       .sort((one, other) => place(one) - place(other) || one.path.localeCompare(other.path) || one.line - other.line)
       .map((remark) => [
-        `${remark.path.replace(/\p{Cc}/gu, UNPRINTED)}, ${lineWords(remark)}`,
+        placeWords(remark.path, lineWords(remark)),
         ...(quoted(remark.quote) === '' ? [] : [`> ${quoted(remark.quote)}`]),
         remark.text.trim(),
       ].join('\n')),
-  ].join('\n\n')).join('\n\n').replace(/[^\P{Cc}\n\t]/gu, UNPRINTED);
+  ].join('\n\n')).join('\n\n'));
 }
 
 /** @param {unknown} value @returns {value is Remark} */

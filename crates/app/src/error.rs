@@ -220,6 +220,11 @@ pub enum AppError {
     /// A label is not saved, or an item does not get the labels it was to have.
     #[error(transparent)]
     Label(#[from] LabelRefused),
+    /// The claim a run was given is not the one its member saw: it was renewed or made anew since.
+    #[error(
+        "the claim was renewed or made anew after it was given to this run, so it stays as it is; look at the item and give it to a run again"
+    )]
+    RunClaimChanged,
     /// The run session has no live worktree hold for the item.
     #[error("the run needs a live managed worktree hold for this item")]
     RunWorktreeRequired,
@@ -441,6 +446,7 @@ impl AppError {
             Self::RunNoteChanged => "run_note_changed",
             Self::RunSessionMismatch => "run_session_mismatch",
             Self::RunWorktreeRequired => "run_worktree_required",
+            Self::RunClaimChanged => "run_claim_changed",
             Self::RunOrder(refused) => refused.code(),
             Self::RunWords(refused) => refused.code(),
             Self::RunMarks(refused) => match refused {

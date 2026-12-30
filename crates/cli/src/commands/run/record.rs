@@ -14,13 +14,14 @@ use yw_domain::item::ExternalRef;
 use yw_domain::review::PrRef;
 use yw_domain::run::RunState;
 use yw_domain::run::story::PublishedStory;
-use yw_run::{
-    PublicationAttempt, PublicationPhase, PublicationTarget, State, StepAnswer, Workplace,
-};
+use yw_run::{PublicationAttempt, PublicationTarget, State, StepAnswer, Workplace};
 use yw_run_local::{Progress, RunSettings, StageEvent, StageMetric, StageResult};
 
 use crate::commands::run::lease::Lease;
 
+#[path = "look.rs"]
+mod look;
+pub use look::Look;
 #[path = "pending.rs"]
 mod pending;
 pub(in crate::commands::run) use pending::{PendingCode, PendingNotice, PublicationPending};
@@ -109,6 +110,9 @@ pub struct Record {
     /// forge's merge of the published one and the base.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shown: Option<CommitSha>,
+    /// The review that its person asked for, until the pull request is given back to them after it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look: Option<Look>,
     /// What the run left on its branch when its work on the open pull request ended before it was
     /// published, until it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -163,17 +167,19 @@ impl Record {
         })
     }
 
-    /// The latest publication that reached a pull request, and which one.
+    /// The latest publication of the run that reached a pull request, and which one.
     fn published(&self) -> Option<(&PublicationTarget, &PrRef)> {
         [&self.publication, &self.standing]
             .into_iter()
             .flatten()
-            .find_map(|attempt| match &attempt.phase {
-                PublicationPhase::Found { pull, .. } => Some((&attempt.target, pull)),
-                PublicationPhase::Push
-                | PublicationPhase::Create
-                | PublicationPhase::RetryCreate => None,
-            })
+            .find_map(|attempt| Some((&attempt.target, attempt.published_in()?)))
+    }
+
+    /// The pull request in which the run's branch waits for its person, and what that was last given or
+    /// began with.
+    pub fn in_a_pull(&self) -> Option<(&PublicationTarget, &PrRef)> {
+        let attempt = self.publication.as_ref()?;
+        Some((&attempt.target, attempt.shown_in()?))
     }
 
     /// Whether the work of the run is on a pull request.
@@ -190,7 +196,8 @@ impl Record {
     /// The latest answer that a person reads, while it is not known to stand on the item.
     pub fn unnoted_answer(&self) -> Option<&StepAnswer> {
         let answer = self.progress.run.step_answers().last()?;
-        (self.noted_answer != Some(answer.number)).then_some(answer)
+        let is_newer = self.noted_answer.is_none_or(|noted| answer.number > noted);
+        is_newer.then_some(answer)
     }
 
     /// Whether the run answered and its item is still to be handed to its person: the answer on it, a
@@ -377,9 +384,10 @@ pub struct Policy {
 pub(in crate::commands::run) mod tests {
     use serde_json::json;
     use yw_domain::run::story::Story;
+    use yw_run::{PublicationPhase, Run, Spent, Step};
 
     use super::*;
-    use crate::commands::run::sample::record;
+    use crate::commands::run::sample::{place, record};
 
     /// An attempt to publish the change made because of `why`, which got as far as `phase`.
     pub fn attempt(why: &str, phase: PublicationPhase) -> PublicationAttempt {
@@ -425,6 +433,31 @@ pub(in crate::commands::run) mod tests {
             let story = record.published_story();
             let told = story.as_ref().and_then(|story| story.story.why());
             assert_eq!(told, why, "{:?}", record.publication);
+        }
+    }
+
+    #[test]
+    fn an_answer_is_put_on_the_item_only_when_it_is_newer_than_the_one_that_stands_there() {
+        let mut answered = record(vec![], true);
+        let run = &answered.progress.run;
+        let steps = json!([
+            {"name": "look", "does": "answer", "instructions": "Say it."},
+            {"name": "agreed", "does": "approval"},
+        ]);
+        let pipeline = json!({"name": "research", "title": "Answers", "steps": steps});
+        let said = Step::Explained {
+            text: "Each line is rounded by itself.".to_owned(),
+            said: None,
+        };
+        answered.progress.run = [Step::Prepared(place()), said].into_iter().fold(
+            Run::new(run.key().clone(), run.item(), run.limits())
+                .following(serde_json::from_value(pipeline).unwrap()),
+            |run, step| run.after(step, Spent::default()).unwrap(),
+        );
+        // The second one is an answer that the run went back from.
+        for (noted, is_due) in [(None, true), (Some(1), false), (Some(2), false)] {
+            answered.noted_answer = noted;
+            assert_eq!(answered.unnoted_answer().is_some(), is_due, "{noted:?}");
         }
     }
 }

@@ -1,7 +1,7 @@
 //! How the runs of a member's machine work, shown to that member in the browser and changed from
-//! there, and which files a checkout of theirs has. Both lie on the machine, so a checkout that listens
-//! there is asked, and nothing of it is stored here. To everybody else, an admin included, the checkout
-//! does not exist.
+//! there, which files a checkout of theirs has, and what a run can begin from in it. All of it lies on
+//! the machine, so a checkout that listens there is asked, and nothing of it is stored here. To
+//! everybody else, an admin included, the checkout does not exist.
 
 use std::sync::Arc;
 
@@ -66,6 +66,10 @@ impl RunSetups {
             SetupWant::Files { .. } => (
                 listener.names_files,
                 RunOrderRefused::FilesUnsupported { host },
+            ),
+            SetupWant::Starts { .. } => (
+                listener.begins_from,
+                RunOrderRefused::StartsUnsupported { host },
             ),
             SetupWant::Read | SetupWant::Change { .. } | SetupWant::Sealed { .. } => (
                 listener.shows_setup,

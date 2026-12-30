@@ -8,11 +8,14 @@
 import { lengthText } from './amount-text.js';
 import { formatted } from './formatted.js';
 import { isUnderWay, linesChanged } from './kanban-entries.js';
-import { At, Box, FileName, cutText } from './kanban-entry-parts.js';
-import { refusalWords } from './kanban-entry-words.js';
+import { At, Box, FileName } from './kanban-entry-parts.js';
+import { cutText, refusalWords } from './kanban-entry-words.js';
 import { Anchor, Hidden, Icon, Linked, blocksOf } from './kanban-parts.js';
-import { ReviewFound } from './kanban-review-found.js';
+import { NotReviewed, ReviewFound } from './kanban-review-found.js';
 import { stateWords } from './kanban-runs.js';
+import { isMuted } from './kanban-set-aside.js';
+import { WayBack, WentBack } from './kanban-went-back-view.js';
+import { askedWords } from './kanban-wishes.js';
 import { h, useMemo, useState } from './preact.js';
 
 /** @typedef {import('./kanban-parts.js').Children} Children */
@@ -32,7 +35,8 @@ import { h, useMemo, useState } from './preact.js';
  * @property {boolean} waits whether the run waits for an answer to what it asked
  * @property {Map<number, boolean>} folds which entries a person opened and closed, by their numbers
  * @property {() => void} onUnfold
- * @property {(end: import('./kanban-steps.js').HelperEnd | null) => HelperState} helperState
+ * @property {(end: import('./kanban-steps.js').HelperEnd | null, helper?: string) => HelperState} helperState
+ *   how a helper stands; its name is needed while nothing told how it ended
  * @property {(helper: string) => import('./kanban-references.js').Link} linkTo the steps of a helper
  * @property {import('./kanban-references.js').Link | null} linkToCommands where the commands of the run's
  *   machine are changed; `null` when that takes its files
@@ -40,6 +44,13 @@ import { h, useMemo, useState } from './preact.js';
  * @property {(output: number) => import('./kanban-references.js').Link} linkToOutput all a program of the run printed
  * @property {(key: string) => string} pictureAt the address of a picture that the viewer showed the agent
  * @property {number | null} at the entry a person went to, by its number
+ * @property {import('./kanban-findings-view.js').Picks | null} picks the findings chosen for the agent;
+ *   `null` while none can go to it
+ * @property {(() => void) | null} askReview asks for a review; `null` while none can be asked for
+ * @property {ReadonlyMap<number, import('./kanban-set-aside.js').Aside>} aside the steps the agent goes on without
+ * @property {ReadonlyMap<number, import('./kanban-turns.js').Place>} places where the run can go back to now, by
+ *   the numbers of the steps that say so
+ * @property {(place: import('./kanban-turns.js').Place) => void} goBack
  * @property {import('./kanban-parts.js').Open} open
  */
 
@@ -97,6 +108,15 @@ export const WordPictures = ({ pictures, at }) => (pictures.length === 0 ? null 
   { class: 'shots', 'aria-label': 'Pictures' },
   pictures.map((picture) => h('li', { key: picture.key }, h(SmallPicture, { picture, href: at(picture.key) }))),
 ));
+
+/**
+ * What is asked for together with words, under them.
+ * @param {{ asked: import('./kanban-wishes.js').AskedFor, class: string }} props
+ */
+export const WishLine = ({ asked, class: kind }) => {
+  const words = askedWords(asked);
+  return words === '' ? null : h('p', { class: kind }, words);
+};
 
 /** What a program printed. @param {{ text: StepText, label: string }} props */
 const Printed = ({ text, label }) => h(
@@ -240,7 +260,8 @@ const VIEWS = {
       : h('p', { class: 'entry entry--state' }, stateWords(state), by, h(At, { at, now }));
   },
   said: ({ at, what: { text }, drawing: { now, open } }) => h('div', { class: 'entry' }, h(Words, { text, open }), h(At, { at, now })),
-  review: ({ at, what: { review }, drawing }) => h(ReviewFound, { at, review, drawing }),
+  review: ({ seq, at, what: { review, asked }, drawing }) => h(ReviewFound, { seq, at, review, asked, drawing }),
+  not_reviewed: ({ at, what: { why, asked }, drawing }) => h(NotReviewed, { at, why, asked, drawing }),
   thought: ({ seq, at, what: { text, tookMs }, drawing }) => {
     const took = tookMs === null ? null : lengthText(tookMs);
     const line = [
@@ -276,7 +297,7 @@ const VIEWS = {
     return edit.diff === null ? h(Line, { line }) : h(Fold, { seq, drawing, line, children: h(Patch, { edit, drawing }) });
   },
   helper: ({ at, what: { helper, role, title, end }, drawing: { now, helperState, linkTo, open } }) => {
-    const { words, atWork, bad } = helperState(end?.state ?? null);
+    const { words, atWork, bad } = helperState(end?.state ?? null, helper);
     return h(
       'div',
       { class: 'entry entry--helper' },
@@ -324,13 +345,14 @@ const VIEWS = {
     now,
     children: [h(Words, { text, open }), waits ? h('a', { class: 'btn btn--pri', href: '/ui/questions' }, 'Answer it') : null],
   }),
-  told: ({ at, what: { text, pictures }, drawing: { now, open, pictureAt } }) => h(Box, {
-    name: 'You said',
+  told: ({ at, what: { text, pictures, wish, forReviewer, back }, drawing: { now, open, pictureAt } }) => h(Box, {
+    name: forReviewer === null ? 'You said' : 'You asked for a review',
     at,
     now,
     class: 'entry--told',
-    children: [h(Words, { text, open }), h(WordPictures, { pictures, at: pictureAt })],
+    children: [h(Words, { text, open }), h(WordPictures, { pictures, at: pictureAt }), h(WishLine, { asked: { wish, forReviewer, back }, class: 'hint' })],
   }),
+  went_back: WentBack,
   cut: () => h('p', { class: 'entry entry--note' }, 'The agent broke off here, and the run started it again.'),
   lost: () => h('p', { class: 'entry entry--note' }, 'Some steps before this point were not written down.'),
 };
@@ -343,5 +365,11 @@ const VIEWS = {
 export function EntryView(props) {
   /** @type {(props: Props<K>) => Children} */
   const view = VIEWS[props.what.kind];
-  return h('div', { class: `step${props.drawing.at === props.seq ? ' is-here' : ''}`, 'data-seq': String(props.seq) }, h(view, props));
+  const { seq, at, what, drawing } = props;
+  return h(
+    'div',
+    { class: `step${drawing.at === seq ? ' is-here' : ''}${isMuted(drawing.aside.get(seq)) ? ' dim' : ''}`, 'data-seq': String(seq) },
+    h(view, props),
+    what.kind === 'went_back' ? null : h(WayBack, { seq, at, drawing }),
+  );
 }

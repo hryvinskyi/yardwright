@@ -10,9 +10,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use yw_domain::run::agents::{AgentProgramName, AgentWord, ProfileName};
+use yw_domain::run::drift::{PullDrift, ToldDrift};
 use yw_domain::run::pipeline::{PipelineName, PipelinePlace};
 use yw_domain::run::sessions::{RunSessions, SessionNumber};
 use yw_domain::run::spending::{Amount, Measure, RunSpending};
+use yw_domain::run::start_point::Began;
 use yw_domain::run::story::{PublishedStory, Story};
 use yw_domain::run::view::{Picture, PictureDigest, PngSize, ShownView, ViewName};
 use yw_domain::run::{
@@ -64,6 +66,8 @@ pub struct ReportBody {
     story: Option<Value>,
     pipeline: Option<Value>,
     sessions: Option<Value>,
+    began: Option<Value>,
+    drift: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -188,13 +192,35 @@ fn sessions(told: Value) -> Result<RunSessions, ApiError> {
          and an 'effort', 1 to {} letters, digits and '-', '.', '_', '/', ':' each, and 'agents', the \
          name of a profile, 1 to {} lowercase letters, digits, '-' and '_', all three beginning with \
          a letter or a digit; and a 'context', the tokens 'used' and those its 'window' holds, 1 at \
-         least, and how many times it was 'shortened'",
+         least, and how many times it was 'shortened'; beside the list 'takes' may name what the run \
+         can be asked for together with words, and 'put_off' the 'key' of words it left waiting and \
+         'why'; 'turns' may name the turns of its agents and 'returns' the times it went back, each with \
+         a 'number' that goes up from one to the next and the time 'at' which it was, in RFC 3339; a \
+         turn has its 'session' and under 'files' whether they 'can' go back to it; a return has \
+         'files', whether they went back too, 'files_before', whether they 'can' go back to before it, \
+         and 'to', the 'turn' or the 'return' before it that it led to",
         SessionNumber::MAX,
         AgentProgramName::MAX_CHARS,
         AgentWord::MAX_CHARS,
         ProfileName::MAX_CHARS,
     );
     shaped("sessions", told, &rule)
+}
+
+/// What the run was started with, under `began` of the body.
+fn began(told: Value) -> Result<Began, ApiError> {
+    let rule = "it may have the 'base' and the 'profile' that were chosen, and 'from', where the run \
+                began: a 'pull' with its 'number', from 1, and its 'way', 'go_on' or 'beside', or the \
+                key of a 'run'";
+    shaped("began", told, rule)
+}
+
+/// How the pull request of the run differs from what the run knows of it, under `drift` of the body.
+fn drift(told: Value) -> Result<Option<PullDrift>, ApiError> {
+    let rule = "it may have the 'target', the branch the pull request goes into, the 'head', the commit \
+                its branch shows, in 4 to 64 hexadecimal digits, and 'unpublished', whether the run keeps \
+                work that it does not show";
+    shaped("drift", told, rule).map(ToldDrift::drift)
 }
 
 impl ReportBody {
@@ -231,6 +257,8 @@ impl ReportBody {
             story: self.story.map(story).transpose()?,
             pipeline: self.pipeline.map(pipeline).transpose()?,
             sessions: self.sessions.map(sessions).transpose()?,
+            began: self.began.map(began).transpose()?,
+            drift: self.drift.map(drift).transpose()?.flatten(),
         })
     }
 }

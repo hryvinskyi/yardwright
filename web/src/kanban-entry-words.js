@@ -1,12 +1,18 @@
 // @ts-check
 /**
  * What the page itself says in an entry of a session: of a call that was refused, whether it can be
- * allowed, and of a review, what it came to. Pure.
+ * allowed, of a review, what it came to or why to nothing, and of a text, that a part of it is missing.
+ * Pure.
  */
+
+import { sizeText } from './amount-text.js';
 
 /** @typedef {import('./kanban-references.js').Link} Link */
 /** @typedef {import('./kanban-references.js').LinkedText} LinkedText */
 /** @typedef {import('./kanban-steps.js').Refusal} Refusal */
+
+/** What is said where a part of a text is missing. @param {number} bytes */
+export const cutText = (bytes) => `… ${sizeText(bytes)} left out …`;
 
 /** @param {string} text @param {Link | null} [link] */
 const piece = (text, link = null) => ({ text, link });
@@ -51,3 +57,26 @@ export function reviewWords({ decision, findings, leftOut }) {
     missing: leftOut === 0 ? null : `${leftOut} more ${leftOut === 1 ? 'is' : 'are'} not kept here.`,
   };
 }
+
+/** What a review is called that the person asked for. */
+export const REQUESTED = 'Review you asked for';
+
+/**
+ * What a review is called, and what else is to be said of it at once.
+ * @param {import('./kanban-steps.js').Review['onRequest']} onRequest
+ * @returns {{ name: string, more: string | null }}
+ */
+export const reviewTitle = (onRequest) => (onRequest === null
+  ? { name: 'Review', more: null }
+  : { name: REQUESTED, more: onRequest.unshown ? 'It covers work that the pull request does not show yet.' : null });
+
+/** @type {Readonly<Record<import('./kanban-steps.js').WhyNotReviewed, string>>} */
+const UNDECIDED = Object.freeze({
+  stopped: 'It was stopped before it decided anything.',
+  limit: 'It reached a limit before it decided anything.',
+  work_changed: 'The reviewer changed the work, so what it says does not count.',
+  failed: 'It could not be done.',
+});
+
+/** Why a review decided nothing. @param {import('./kanban-steps.js').WhyNotReviewed} why @returns {string} */
+export const noReviewWords = (why) => UNDECIDED[why];

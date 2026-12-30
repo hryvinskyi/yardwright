@@ -85,13 +85,37 @@ impl From<ReviewFinding> for FindingFields {
     }
 }
 
-/// A reviewer's answer: the decision, the first findings, and how many more there were.
+/// That the person of a run asked for a review of its open pull request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OnRequest {
+    /// Whether the reviewer looked also at work that the pull request does not show.
+    pub unshown: bool,
+}
+
+/// Why a review that was asked for ended without a decision.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NoReview {
+    /// A person stopped it.
+    Stopped,
+    /// It reached a limit, of the run or of the reviewer's own time.
+    Limit,
+    /// The reviewer changed the work, so what it says of it does not count.
+    WorkChanged,
+    /// It could not be done, for this or for a reason not known here, which a newer yw may tell.
+    #[serde(other)]
+    Failed,
+}
+
+/// A reviewer's answer: the decision, the first findings, how many more there were, and whether the
+/// person of the run asked for it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "ReviewFields", into = "ReviewFields")]
 pub struct ReviewSaid {
     decision: ReviewDecision,
     findings: Vec<ReviewFinding>,
     left_out: u32,
+    on_request: Option<OnRequest>,
 }
 
 /// Why something told as a reviewer's answer is none.
@@ -135,6 +159,16 @@ impl ReviewSaid {
             decision,
             findings,
             left_out: u32::try_from(left_out).unwrap_or(u32::MAX),
+            on_request: None,
+        }
+    }
+
+    /// The same review, as one that the person of the run asked for.
+    #[must_use]
+    pub fn on_request(self, request: OnRequest) -> Self {
+        Self {
+            on_request: Some(request),
+            ..self
         }
     }
 
@@ -166,6 +200,8 @@ struct ReviewFields {
     findings: Vec<ReviewFinding>,
     #[serde(default, skip_serializing_if = "is_none")]
     left_out: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    on_request: Option<OnRequest>,
 }
 
 const fn is_none(left_out: &u32) -> bool {
@@ -180,11 +216,13 @@ impl TryFrom<ReviewFields> for ReviewSaid {
             decision,
             findings,
             left_out,
+            on_request,
         } = fields;
         let review = Self {
             decision,
             findings,
             left_out,
+            on_request,
         };
         if review.findings.len() > Self::MAX_FINDINGS || review.held() > Self::MAX_BYTES {
             return Err(ReviewSaidError);
@@ -199,6 +237,7 @@ impl From<ReviewSaid> for ReviewFields {
             decision: review.decision,
             findings: review.findings,
             left_out: review.left_out,
+            on_request: review.on_request,
         }
     }
 }

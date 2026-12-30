@@ -82,14 +82,18 @@ impl Descriptions {
             .map_err(|unfit| self.refusal(name, &unfit))
     }
 
-    /// The pipeline called `name`. The usual one has no file.
+    /// The pipeline called `name`. The usual one has no file. Another of yw's own is followed only where
+    /// no file has its name: what is wrong with a file of the owner's is said, and never passed over.
     fn pipeline(&self, name: &PipelineName) -> Result<Pipeline, Unfit> {
         let usual = Pipeline::feature();
         if name == usual.name() {
-            Ok(usual.clone())
-        } else {
-            self.described(name)
+            return Ok(usual.clone());
         }
+        self.described(name).or_else(|unfit| {
+            let built_in = matches!(unfit, Unfit::Missing(_))
+                .then(|| Pipeline::replaceable().find(|built_in| built_in.name() == name));
+            built_in.flatten().cloned().ok_or(unfit)
+        })
     }
 
     fn described(&self, name: &PipelineName) -> Result<Pipeline, Unfit> {
@@ -99,9 +103,6 @@ impl Descriptions {
 
     fn text(&self, file: &str) -> Result<String, Unfit> {
         let path = self.0.join(file);
-        if is_link(&self.0) {
-            return Err(Unfit::Linked);
-        }
         let unread = |error: io::Error| {
             if error.kind() == io::ErrorKind::NotFound {
                 Unfit::Missing(file.to_owned())
@@ -111,7 +112,7 @@ impl Descriptions {
             }
         };
         let entry = fs::symlink_metadata(&path).map_err(unread)?;
-        if entry.is_symlink() {
+        if entry.is_symlink() || is_link(&self.0) {
             return Err(Unfit::Linked);
         }
         if !entry.is_file() {
@@ -149,8 +150,8 @@ impl Descriptions {
         Ok(found.collect())
     }
 
-    /// The names of the pipelines described in the directory, whether a run can follow them or not. The
-    /// usual one is not among them: no file describes it.
+    /// The names of the pipelines beside the usual one, whether a run can follow them or not: those
+    /// described in the directory, and those of yw's own that a file there can replace.
     fn names(&self) -> BTreeSet<PipelineName> {
         let files = self.files().unwrap_or_else(|error| {
             tracing::debug!(%error, "the pipelines could not be listed");
@@ -158,6 +159,7 @@ impl Descriptions {
         });
         let mut names: BTreeSet<_> = files.iter().filter_map(|file| name_in(file)).collect();
         names.remove(Pipeline::feature().name());
+        names.extend(Pipeline::replaceable().map(|built_in| built_in.name().clone()));
         names
     }
 
@@ -255,7 +257,7 @@ impl Rows {
 /// The pipelines a machine names to its member, who chooses among them when a run is started
 /// elsewhere, as their descriptions read now.
 pub(super) struct Offer {
-    /// The usual one and those described here, [`MachinePipelines::MAX`] at most. Why one is unfit is
+    /// Those of yw's own and those described here, [`MachinePipelines::MAX`] at most. Why one is unfit is
     /// not kept: the reason may repeat its description, and what is named here leaves the machine.
     pub(super) named: BTreeMap<PipelineName, PipelineChoice>,
     /// Those there was no place for, in the order they would have been named.
@@ -266,7 +268,8 @@ pub(super) struct Offer {
 }
 
 impl Offer {
-    /// The offer of the repository, whose run settings lead to `led`: those are named first.
+    /// The offer of the repository, whose run settings lead to `led`: those are named right after yw's
+    /// own.
     pub(super) fn of(dirs: &GitDirs, led: &Pipelines) -> Self {
         Self::by(&Descriptions::of(dirs), led)
     }
@@ -275,8 +278,9 @@ impl Offer {
         let mut others = descriptions.names();
         let labelled = led.labelled().iter().map(|row| row.pipeline.clone());
         let led = labelled.chain([led.by_labels(&[])]);
+        let built_in = Pipeline::replaceable().map(|built_in| built_in.name().clone());
         let mut order = vec![Pipeline::feature().name().clone()];
-        order.extend(led.filter(|name| others.remove(name)));
+        order.extend(built_in.chain(led).filter(|name| others.remove(name)));
         order.extend(others);
         let left_out = order.split_off(order.len().min(MachinePipelines::MAX));
         let mut has_unreviewed = false;

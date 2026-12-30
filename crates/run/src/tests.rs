@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use time::Duration;
+use time::{Duration, OffsetDateTime};
 
 use yw_domain::commit::CommitSha;
 use yw_domain::ids::ItemId;
@@ -11,9 +11,15 @@ use yw_domain::item::SendingKey;
 use yw_domain::paths::RelPath;
 use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
+use yw_domain::run::RunState;
+use yw_domain::run::turns::{GoBack, GoBackTo, TurnNumber};
+use yw_domain::run::wishes::WordsWish;
 use yw_domain::run::words::{RunWords, SaidToRun, WordPictures};
 
 use super::*;
+
+#[path = "already_there_prompt_tests.rs"]
+mod already_there_prompt_tests;
 
 #[path = "budget_record_tests.rs"]
 mod budget_record_tests;
@@ -23,6 +29,9 @@ mod following_tests;
 
 #[path = "profile_tests.rs"]
 mod profile_tests;
+
+#[path = "review_request_prompt_tests.rs"]
+mod review_request_prompt_tests;
 
 #[path = "token_tests.rs"]
 mod token_tests;
@@ -59,6 +68,7 @@ fn workplace() -> Workplace {
         tree: "/work/widgets-1".into(),
         branch: BranchName::parse("alice/42-refund").unwrap(),
         base: sha("aaaa1111"),
+        from: None,
     }
 }
 
@@ -130,7 +140,36 @@ fn taken_up_for(said: Option<SaidToRun>, brings: Option<Bringing>) -> Step {
         place,
         said,
         brings,
+        goes_back: None,
     }))
+}
+
+/// The person asks for a review of the pull request, in words of the key `w-9`.
+fn look_over() -> Step {
+    Step::LookOver(Box::new(LookOver {
+        place: workplace(),
+        request: review_request(said("w-9", "Look at the rounding.")),
+    }))
+}
+
+/// The person asks to go back to a turn, which none of these runs wrote down.
+fn goes_back_to_nothing() -> Step {
+    let to = GoBackTo::After(TurnNumber::new(1).unwrap());
+    let words = SaidToRun {
+        wish: Some(WordsWish::to_go_back(GoBack { to, files: false })),
+        ..said("w-9", "Try it by hand.")
+    };
+    Step::GoesBack(Box::new(GoingBack {
+        request: BackRequest::try_from(words).unwrap(),
+        from: sha("cccc3333"),
+        put_back: None,
+    }))
+}
+
+/// `words` as a request for a review.
+fn review_request(words: SaidToRun) -> ReviewRequest {
+    let wish = Some(WordsWish::for_review(None));
+    ReviewRequest::try_from(SaidToRun { wish, ..words }).unwrap()
 }
 
 fn taken_up() -> Step {
@@ -222,6 +261,10 @@ fn each_state_takes_its_own_steps_and_refuses_every_other() {
     let broken = || Failure::Broken("the disk is full".to_owned());
     let every_step = [
         Step::Assigned(workplace()),
+        Step::AssignedIn {
+            place: workplace(),
+            pull: pr(),
+        },
         prepared(),
         Step::Implemented,
         Step::Explained {
@@ -234,6 +277,11 @@ fn each_state_takes_its_own_steps_and_refuses_every_other() {
         answered(),
         told(),
         taken_up(),
+        look_over(),
+        goes_back_to_nothing(),
+        Step::WentBack {
+            at: OffsetDateTime::UNIX_EPOCH,
+        },
         Step::BroughtIn,
         conflicts(),
         checked(&[true]),
@@ -262,6 +310,7 @@ fn each_state_takes_its_own_steps_and_refuses_every_other() {
             vec![],
             vec![
                 ("assigned", State::Preparing),
+                ("assigned_in", State::Preparing),
                 ("prepared", item.clone()),
                 ("told", State::Preparing),
                 ("held_up", State::Preparing),
@@ -391,8 +440,27 @@ fn each_state_takes_its_own_steps_and_refuses_every_other() {
             vec![
                 ("awaits_ci", State::WaitingForCi(pr())),
                 ("taken_up", State::Preparing),
+                ("look_over", State::Preparing),
                 ("merged", State::Merged(pr())),
                 ("closed", State::Rejected(pr())),
+            ],
+        ),
+        (
+            [to_waiting(), vec![look_over()]].concat(),
+            vec![
+                ("prepared", State::LookingOver),
+                ("held_up", State::Preparing),
+                ("failed", State::WaitingForPerson(pr())),
+                ("stopped", State::WaitingForPerson(pr())),
+            ],
+        ),
+        (
+            [to_waiting(), vec![look_over(), prepared()]].concat(),
+            vec![
+                ("reviewed", State::WaitingForPerson(pr())),
+                ("cut_off", State::LookingOver),
+                ("failed", State::WaitingForPerson(pr())),
+                ("stopped", State::WaitingForPerson(pr())),
             ],
         ),
         (

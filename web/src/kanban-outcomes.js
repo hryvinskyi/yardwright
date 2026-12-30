@@ -4,7 +4,8 @@
  * is made, how a refusal reads, and which items a refused creation asks about.
  */
 
-import { nameSaid } from './run-marks.js';
+import { MOST_SESSIONS } from './kanban-wishes.js';
+import { LONGEST_NAME, nameSaid, sessionNameSaid } from './run-marks.js';
 import { id as parseId, isRecord, list, record, text } from './shape.js';
 
 /** @typedef {import('./kanban-requests.js').Ask} Ask */
@@ -82,6 +83,12 @@ const awaited = (pending) => {
  */
 const asked = (order, does) => `${text(record(order, '$.order').host, '$.order.host')} ${does}.`;
 
+/** What is said of words that were taken back and were not for the agent alone, by what they were for. @type {Readonly<Record<string, string>>} */
+const TAKEN_BACK = Object.freeze({
+  reviewer: 'Taken back. No reviewer looks at it.',
+  back: 'Taken back. The run does not go back.',
+});
+
 /**
  * What the board says once a change is made.
  * @type {Readonly<{ [A in Ask]: (subject: Subject, body: Record<string, unknown>, filled: Filled, nameOf: NameOf) => string }>}
@@ -112,11 +119,17 @@ const SAID = Object.freeze({
   stop: ({ label }, body) => asked(body.order, `stops the run of ${label}`),
   resume: ({ label }, body) => asked(body.order, `goes on with ${label}`),
   'bring-in-base': ({ label }, body) => asked(body.order, `brings the base into the branch of ${label}`),
+  publish: ({ label }, body) => asked(body.order, `checks what the run of ${label} left, and then publishes it`),
+  retarget: ({ label }, body, filled) => asked(body.order, `takes the pull request of ${label} to ${filled.text('base')}`),
+  'go-on-from': ({ label }, body) => asked(body.order, `checks the new commits of ${label}, and the run goes on from them`),
   withdraw: () => 'The request is cleared.',
   tell: () => '',
-  untell: () => 'Taken back. The agent did not hear it.',
+  untell: (_, __, filled) => TAKEN_BACK[filled.text('to')] ?? 'Taken back. The agent did not hear it.',
   remark: () => 'Your remarks wait for the agent now.',
+  'ask-review': () => '',
+  'go-back': () => '',
   'name-run': (_, __, filled) => nameSaid(filled.text('name')),
+  'name-session': (_, __, filled) => sessionNameSaid(filled.text('name')),
   'note-run': (_, __, filled) => (filled.text('text') === '' ? 'Your note is gone.' : 'Your note is saved.'),
   hold: ({ label }, body) => (body.blocked_by === undefined
     ? `${label} is on hold.`
@@ -178,6 +191,8 @@ const UNSEEN = Object.freeze({
   note: 'No answer came, so the comment may or may not be there. Send it again as it is: it is added once.',
   tell: 'No answer came, so the agent may or may not be told. Send it again as it is: it is told once.',
   remark: 'No answer came, so the agent may or may not have them. Send them again as they are: it is told once.',
+  'ask-review': 'No answer came, so your request may or may not be there. Send it again as it is: it is made once.',
+  'go-back': 'No answer came, so your request may or may not be there. Send it again as it is: it is made once.',
   write: 'No answer came, so the message may or may not be sent. Send it again as it is: it is sent once.',
 });
 
@@ -249,8 +264,15 @@ const REFUSALS = Object.freeze({
   picture_gone: (details) => (goneIn({ code: 'picture_gone', details }).length > 1
     ? 'The server does not have some of the pictures any more. Send the words again, and they go with them.'
     : 'The server does not have one of the pictures any more. Send the words again, and the picture goes with them.'),
+  run_words_not_understood: () => 'The yw that runs this has not said that it can do what you ask for. Wait until its agent works, update yw there, or send this without asking for that.',
+  too_many_sessions: () => `This run has had ${MOST_SESSIONS} sessions, the most it can have. Send this to go on in the same session.`,
+  run_not_waiting: () => 'The pull request does not wait for you now, so nothing was asked for.',
+  run_turn_unknown: () => 'The run does not name this place any more. Choose a later one.',
+  run_files_moved: () => 'Work of others came into the branch since. Send this without the files.',
   note_edited_meanwhile: () => 'This comment was changed after you began. Read what it says now, then save again.',
   item_edited_meanwhile: () => DESCRIBED_MEANWHILE,
+  run_session_unknown: () => 'This run does not have this session any more, so it got no name.',
+  invalid_request: ({ field }) => (field === 'session_names' ? `A name is one line of ${LONGEST_NAME} characters at most, with no invisible ones.` : undefined),
   project_moved: () => 'This project moved to another server. Here it can only be read.',
 });
 

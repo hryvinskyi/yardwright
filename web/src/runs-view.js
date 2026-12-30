@@ -7,6 +7,8 @@
 import { SHOWS, narrows } from './agents-place.js';
 import { ageText } from './age-text.js';
 import { clockText } from './clock-text.js';
+import { DeleteWork } from './kanban-delete-work-view.js';
+import { likeAddress } from './kanban-first-form.js';
 import { FormDialog } from './kanban-form-dialog.js';
 import { Lock, Refusal, entriesOf } from './kanban-form-sending.js';
 import { filledWith } from './kanban-filled.js';
@@ -28,13 +30,15 @@ import { useKeptRow } from './runs-focus.js';
 /** The open menu of a run, and the button it hangs from. @typedef {{ run: string, button: HTMLElement }} OpenMenu */
 
 /**
- * What its member can do with a run. Only one that is over goes into the archive.
+ * What its member can do with a run. Only one that is over goes into the archive, has its work deleted, or
+ * another one started like it: that form is over the board, which says when the item is not free.
  * @param {ListedRun} listed
  * @param {Runs} runs
+ * @param {(path: string) => void} follow
  * @returns {readonly import('./menu.js').Entry[]}
  */
-function entriesFor(listed, runs) {
-  const { marks, standing } = listed;
+function entriesFor(listed, runs, follow) {
+  const { run, item, marks, standing } = listed;
   if (marks === null) {
     return [];
   }
@@ -45,6 +49,9 @@ function entriesFor(listed, runs) {
     ...(archived || !isAtWork(standing)
       ? [{ label: archived ? 'Bring back' : 'Move to the archive', run: () => runs.mark(listed, { archived: !archived }) }]
       : []),
+    ...(isAtWork(standing) || item === null ? [] : [{ label: 'Start another like it…', run: () => follow(likeAddress(item.id, run)) }]),
+    // The list does not say where a run began, nor on which machine it worked.
+    ...(isAtWork(standing) ? [] : [{ label: 'Delete its work…', run: () => runs.deletion.open({ run, name: titleOf(listed), host: null, branch: 'unknown' }) }]),
   ];
 }
 
@@ -78,7 +85,7 @@ function Row({ listed, rests, everyone, writable, open, isOpen, now }) {
       {},
       item === null
         ? h('span', { class: 'row__t' }, title)
-        : h('a', { class: 'row__t', href: pathOf({ item: item.id, session: mine ? { run, helper: null } : null }), 'aria-describedby': about }, title),
+        : h('a', { class: 'row__t', href: pathOf({ item: item.id, part: mine ? { run, helper: null } : null }), 'aria-describedby': about }, title),
       h(
         'div',
         { class: 'row__m' },
@@ -181,11 +188,11 @@ function StandsStill({ runs, state: { stream, failed, readAt }, now }) {
 }
 
 /**
- * @param {{ runs: Runs, state: RunsState, now: Date }} props
+ * @param {{ runs: Runs, state: RunsState, follow: (path: string) => void, now: Date }} props `follow` goes to another page
  */
-export function RunsView({ runs, state, now }) {
+export function RunsView({ runs, state, follow, now }) {
   const [menu, setMenu] = useState(/** @type {OpenMenu | null} */ (null));
-  const { place, limit, list, current, failed, stream, control, naming, said } = state;
+  const { place, limit, list, current, failed, stream, control, naming, deletion, said } = state;
   useKeptRow();
   useMenuOfButton(menu, setMenu);
   const toast = said === '' ? null : h('div', { key: 'said', class: 'toast-region', role: 'status' }, said);
@@ -230,7 +237,7 @@ export function RunsView({ runs, state, now }) {
       : h(Menu, {
         key: 'menu',
         label: `Actions for ${titleOf(meant)}`,
-        entries: entriesFor(meant, runs).map((entry) => ({
+        entries: entriesFor(meant, runs, follow).map((entry) => ({
           ...entry,
           run: () => {
             close();
@@ -242,6 +249,7 @@ export function RunsView({ runs, state, now }) {
         close,
       }),
     naming === null ? null : h(Naming, { key: 'naming', runs, naming }),
+    h(DeleteWork, { key: `delete ${deletion.of?.run ?? ''}`, desk: runs.deletion, known: deletion }),
     toast,
   ];
 }

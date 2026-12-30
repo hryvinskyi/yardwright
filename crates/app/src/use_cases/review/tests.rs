@@ -1135,6 +1135,7 @@ async fn read_from_tracker(env: &Env, number: u64, end: Option<PullEnd>, head: &
         pull: ForgePull {
             repo: repo.clone(),
             number: IssueNumber::new(number).unwrap(),
+            title: None,
             end,
             draft: false,
             merged_at: None,

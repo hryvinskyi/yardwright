@@ -15,6 +15,7 @@ mod claim_ending;
 mod claim_footprints;
 mod claim_item;
 mod claim_notice;
+mod claim_passing;
 mod close_ui_session;
 mod common;
 mod complete;
@@ -168,6 +169,7 @@ pub use claim_item::{
     ClaimItem, ClaimItemInput, ClaimMade, MOST_SIMILAR_CLOSED, PendingNote, SimilarClosed,
     WideInput, WideNote,
 };
+pub use claim_passing::{ClaimPassing, PassBackInput, PassedClaim, TakeOnInput};
 pub use close_ui_session::CloseUiSession;
 pub use common::NewMember;
 pub use complete::{Complete, CompleteInput};
@@ -440,6 +442,8 @@ pub struct UseCases {
     pub remove_dependency: RemoveDependency,
     /// See [`ClaimItem`].
     pub claim_item: ClaimItem,
+    /// See [`ClaimPassing`].
+    pub claim_passing: ClaimPassing,
     /// See [`TakeOver`].
     pub take_over: TakeOver,
     /// See [`Release`].
@@ -671,6 +675,7 @@ impl UseCases {
             add_dependency: AddDependency::new(deps),
             remove_dependency: RemoveDependency::new(deps),
             claim_item: ClaimItem::new(deps),
+            claim_passing: ClaimPassing::new(deps),
             take_over: TakeOver::new(deps),
             release: Release::new(deps),
             narrow_claim: NarrowClaim::new(deps),

@@ -7,18 +7,19 @@ use std::sync::Arc;
 use time::Duration;
 
 use yw_domain::handle::Handle;
-use yw_domain::ids::{ItemId, RunOrderId};
+use yw_domain::ids::{ItemId, RunAskId, RunOrderId};
 use yw_domain::item::{ChangeReason, DropReason, FileName, NoteFiles, NoteText, SendingKey, Title};
 use yw_domain::repo::RepoId;
 use yw_domain::report::MachineId;
 use yw_domain::run::agents::{AgentChoice, MachineAgents, ProfileName, Profiles};
+use yw_domain::run::ask::RunWant;
 use yw_domain::run::listener::{RestingRuns, RunMachine};
 use yw_domain::run::order::{OrderStanding, OrderState, Wanted};
 use yw_domain::run::pipeline::{MachinePipelines, PipelineChoice, PipelineName, PipelineTitle};
 use yw_domain::run::{RunItem, RunItems, RunKey, RunReason, RunReport, RunStanding, RunState};
 use yw_domain::session::HostName;
 
-use super::testing::{Env, Person, checkout};
+use super::testing::{Env, Person, SETTINGS, checkout};
 use super::*;
 use crate::AppError;
 use crate::actor::Actor;
@@ -55,6 +56,7 @@ fn says(digit: char, host: &str) -> ListenInput {
         shows_setup: true,
         takes_commands: false,
         names_files: false,
+        begins_from: false,
     }
 }
 
@@ -69,7 +71,12 @@ struct Scene {
 impl Scene {
     /// Alice listens in the checkout `a` on alice-mac.
     async fn new() -> Self {
-        let env = Env::new().await;
+        Self::under(SETTINGS).await
+    }
+
+    /// As [`Self::new`], in a project of these settings.
+    async fn under(settings: &str) -> Self {
+        let env = Env::with_settings(settings).await;
         let asks = Arc::new(RunAsks::default());
         let setup_asks = Arc::new(SetupAsks::default());
         let scene = Self {
@@ -109,6 +116,9 @@ impl Scene {
             base: None,
             profile: None,
             pipeline: None,
+            from: None,
+            branch: None,
+            opens: None,
         }
     }
 
@@ -163,6 +173,9 @@ impl Scene {
                 Wanted::Stop { .. } => "stop",
                 Wanted::Resume { .. } => "resume",
                 Wanted::BringInBase { .. } => "bring_in_base",
+                Wanted::Publish { .. } => "publish",
+                Wanted::Retarget { .. } => "retarget",
+                Wanted::GoOnFrom { .. } => "go_on_from",
             };
             let why = match shown.order.state {
                 OrderState::Refused { why, .. } => Some(why.to_string()),
@@ -182,28 +195,14 @@ impl Scene {
         state: RunState,
         host: Option<&str>,
     ) {
-        let report = RunReport {
-            seq: 1,
-            standing: RunStanding {
-                state,
-                held_up: false,
-                round: 1,
-                checks: None,
-            },
-            reason: None,
-            items: RunItems::new(vec![RunItem {
-                item,
-                claimed_at: None,
-            }])
-            .unwrap(),
-            machine: host.map(machine),
-            spending: None,
-            story: None,
-            pipeline: None,
-            sessions: None,
-        };
+        let report = report(item, state, host);
         let runs = ReportedRuns::new(&self.env.deps);
         runs.report(&who.actor, key(run), report).await.unwrap();
+    }
+
+    /// `who` asks the machine of the run [`KEY`] for what `want` says.
+    async fn asks_run(&self, who: &Person, want: RunWant) -> Result<RunAskId, AppError> {
+        self.asking.ask(&who.actor, key(KEY), want).await
     }
 
     async fn claimed(&self, who: &Person, item: ItemId) {
@@ -217,6 +216,32 @@ impl Scene {
         };
         let claims = ClaimItem::new(&self.env.deps);
         claims.execute(&who.actor, claim).await.unwrap();
+    }
+}
+
+/// The first report of a run of the item, from the machine `host`.
+fn report(item: ItemId, state: RunState, host: Option<&str>) -> RunReport {
+    RunReport {
+        seq: 1,
+        standing: RunStanding {
+            state,
+            held_up: false,
+            round: 1,
+            checks: None,
+        },
+        reason: None,
+        items: RunItems::new(vec![RunItem {
+            item,
+            claimed_at: None,
+        }])
+        .unwrap(),
+        machine: host.map(machine),
+        spending: None,
+        story: None,
+        pipeline: None,
+        sessions: None,
+        began: None,
+        drift: None,
     }
 }
 
@@ -256,7 +281,12 @@ async fn what_was_asked_waits_once_for_the_listener_chosen_for_it() {
     let given = scene.hears(alice, 'a', "alice-mac").await;
     let items = given.waiting.iter().map(|order| match &order.wanted {
         Wanted::Start { item, areas, .. } => (*item, areas.iter().map(ToString::to_string)),
-        Wanted::Stop { .. } | Wanted::Resume { .. } | Wanted::BringInBase { .. } => {
+        Wanted::Stop { .. }
+        | Wanted::Resume { .. }
+        | Wanted::BringInBase { .. }
+        | Wanted::Publish { .. }
+        | Wanted::Retarget { .. }
+        | Wanted::GoOnFrom { .. } => {
             panic!("a start: {order:?}")
         }
     });
@@ -813,3 +843,6 @@ mod asking;
 
 #[path = "run_setups_tests.rs"]
 mod setups;
+
+#[path = "run_starts_tests.rs"]
+mod starts;

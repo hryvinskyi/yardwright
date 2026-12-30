@@ -1,0 +1,186 @@
+// @ts-check
+/**
+ * Deleting what a run that is over left on its machine: what goes with it and what stays, the second word it
+ * takes to lose commits that are nowhere else, and how it goes. The machine is asked again only while it says
+ * that it is at it; after anything else the person asks again.
+ */
+
+import { createAskDesk } from './kanban-ask-desk.js';
+import { LISTEN } from './kanban-control.js';
+import { named } from './kanban-machine-view.js';
+
+/** @typedef {import('./kanban-machine-answer.js').Deletion} Deletion */
+/** @typedef {import('./kanban-machine.js').Problem} Problem */
+/** @typedef {import('./kanban-ask-desk.js').Told<Deletion>} DeletionTold */
+
+/** How long after an answer a machine that is at it is asked again, in milliseconds. */
+const SOON_MS = 1000;
+
+/**
+ * The run whose work is to go. Its local branch goes when the run made it, and stays when the run went on in a
+ * pull request that was there; of some runs that is not known here.
+ * @typedef {{ run: string, name: string, host: string | null, branch: 'goes' | 'stays' | 'unknown' }} Doomed
+ */
+
+/**
+ * Whether the local branch of a run goes with its work, by what the run was started with, `null` where that is
+ * not told.
+ * @param {import('./kanban-start-like.js').Began | null} began
+ * @returns {Doomed['branch']}
+ */
+export function branchOf(began) {
+  if (began === null) {
+    return 'unknown';
+  }
+  return began.from?.kind === 'pull' && began.from.way === 'go_on' ? 'stays' : 'goes';
+}
+
+/** @type {Readonly<Record<Doomed['branch'], string>>} */
+const GOES = Object.freeze({
+  goes: 'its working trees, what its programs printed, and its local branch.',
+  stays: 'its working trees and what its programs printed. Its branch stays: the run went on in a pull request and did not make it.',
+  unknown: 'its working trees, what its programs printed, and its local branch, unless the run went on in a pull request that was there: that branch stays.',
+});
+
+/** What is said after a problem that asking again may settle. */
+const GOES_ON = 'If you ask again, it goes on with what is left.';
+
+/** @type {Readonly<Record<Problem, (host: string, says: string | null) => string>>} */
+const PROBLEMS = Object.freeze({
+  nobody: (host) => `Nothing listens in the run’s checkout on ${host}, so it cannot be asked from here.`,
+  silent: (host) => `Nothing came from ${host} in time, and it may have begun. ${GOES_ON}`,
+  missing: () => 'The server has no such run of yours.',
+  refused: (host, says) => says ?? `The server does not ask ${host} for this now.`,
+  failed: () => `The server did not answer, and the machine may have begun. ${GOES_ON}`,
+});
+
+/**
+ * What the dialog says: what goes, what came of the last ask, why nothing can be asked now, the words of its
+ * button, the commits that would be lost, and what to run on the machine instead.
+ * @typedef {object} DeletionWords
+ * @property {string} goes
+ * @property {string | null} note
+ * @property {string | null} stops
+ * @property {string} send
+ * @property {readonly import('./kanban-machine-answer.js').LostCommit[]} commits
+ * @property {string | null} more how many of them are not named
+ * @property {readonly { words: string, command: string }[]} ways
+ */
+
+/** Of what the machine said, the commits that only a second word gives up. @param {DeletionTold} told */
+const lostIn = ({ answer }) => (answer?.standing === 'only_here' ? answer : null);
+
+/** Why nothing can be asked now. @param {string} host @param {DeletionTold} told */
+function stopsNow(host, { run, status, answer }) {
+  if (run === null) {
+    return null;
+  }
+  if (status === 'reading') {
+    return `Asking ${host}…`;
+  }
+  return status === 'shown' && answer?.standing === 'deleting' ? `Deleting it on ${host}. It goes on there if you close this.` : null;
+}
+
+/**
+ * What came of the last ask, apart from what is under way.
+ * @param {string} host
+ * @param {DeletionTold} told
+ */
+function noteOf(host, { run, status, says, answer }) {
+  if (run === null || status === 'reading') {
+    return null;
+  }
+  if (status !== 'shown') {
+    return PROBLEMS[status](host, says);
+  }
+  return answer?.standing === 'kept' ? `Its work was not deleted. ${answer.why}` : null;
+}
+
+/**
+ * @param {Doomed} of
+ * @param {DeletionTold} told
+ * @returns {DeletionWords}
+ */
+export function deletionWords({ run, host, branch }, told) {
+  const on = named(host);
+  const lost = lostIn(told);
+  const count = lost === null ? 0 : lost.commits.length + lost.more;
+  const agreed = lost === null ? '' : ` --with-commits ${lost.tip}`;
+  return {
+    goes: `This deletes on ${on} ${GOES[branch]}`,
+    note: noteOf(on, told),
+    stops: stopsNow(on, told),
+    send: { 0: 'Delete its work', 1: 'Delete this commit too' }[count] ?? `Delete these ${count} commits too`,
+    commits: lost?.commits ?? [],
+    more: lost === null || lost.more === 0 ? null : `and ${lost.more} more`,
+    ways: told.run === null || told.status !== 'nobody'
+      ? []
+      : [
+        { words: 'To ask it from here, run there:', command: LISTEN },
+        { words: 'Or do it there yourself:', command: `yw run delete ${run}${agreed}` },
+      ],
+  };
+}
+
+/**
+ * @template H
+ * @param {import('./kanban-ask-desk.js').AskDeps<H> & { onChange: () => void, say: (words: string) => void }} deps
+ */
+export function createDeletion({ onChange, say, ...deps }) {
+  /** @type {Doomed | null} */
+  let of = null;
+  /** The commit up to which the person agreed to lose what is nowhere else. @type {string | null} */
+  let agreed = null;
+
+  const close = () => {
+    of = null;
+    agreed = null;
+    desk.leave();
+    onChange();
+  };
+
+  const desk = createAskDesk(deps, {
+    wanted: () => (agreed === null ? { want: 'delete_work' } : { want: 'delete_work', loses: agreed }),
+    read: (answer) => (answer.kind === 'deletion' ? answer.deletion : null),
+    again: ({ standing }) => (standing === 'deleting' ? SOON_MS : null),
+    once: true,
+    onChange: () => {
+      const { status, answer } = desk.known();
+      if (of !== null && status === 'shown' && answer?.standing === 'deleted') {
+        const { name } = of;
+        close();
+        say(`The work of ${name} is deleted.`);
+        return;
+      }
+      onChange();
+    },
+  });
+
+  return {
+    known: () => ({ of, told: desk.known() }),
+
+    /** Opens the dialog about a run. @param {Doomed} doomed */
+    open(doomed) {
+      close();
+      of = doomed;
+      onChange();
+    },
+
+    /** Has the work deleted, with the commits that the dialog names now. */
+    send() {
+      if (of === null || deletionWords(of, desk.known()).stops !== null) {
+        return;
+      }
+      const { answer } = desk.known();
+      if (answer?.standing === 'only_here') {
+        agreed = answer.tip;
+      } else if (answer?.standing === 'kept') {
+        agreed = null;
+      }
+      desk.look(of.run);
+    },
+
+    /** Closes the dialog and asks nothing more; what the machine began goes on there. */
+    close,
+  };
+}

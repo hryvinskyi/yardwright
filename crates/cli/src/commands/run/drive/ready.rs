@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use yw_run::State;
+use yw_run::{PublicationPhase, State};
 use yw_run_local::WorktreeMode;
 
 use super::super::super::journal::Journal;
@@ -29,7 +29,7 @@ pub(super) fn end_at_a_limit(journal: &Journal, record: &mut Record) -> Result<(
 }
 
 /// Now, and when the time the run may still work is over.
-pub(super) fn time_for(record: &Record) -> Result<(Instant, Instant), Failure> {
+pub(in super::super) fn time_for(record: &Record) -> Result<(Instant, Instant), Failure> {
     let remaining = Duration::try_from(
         record
             .progress
@@ -43,10 +43,8 @@ pub(super) fn time_for(record: &Record) -> Result<(Instant, Instant), Failure> {
     // run stops at the publication guard before initiating any new one.
     let budget = if record.publication.as_ref().is_some_and(|attempt| {
         remaining.is_zero()
-            || matches!(
-                attempt.phase,
-                yw_run::PublicationPhase::Create | yw_run::PublicationPhase::Found { .. }
-            )
+            || attempt.published_in().is_some()
+            || attempt.phase == PublicationPhase::Create
     }) {
         remaining.max(Duration::from_secs(120))
     } else {

@@ -5,8 +5,10 @@
  */
 
 import { ItemLabels } from './kanban-label-picker.js';
+import { mayBeginIn } from './kanban-next-steps.js';
 import { Anchor, AreaTag, Block, Hidden, Linked, Reference, StateLabel, When, Who } from './kanban-parts.js';
 import { Parent } from './kanban-relations-view.js';
+import { pullPicked } from './kanban-start-like.js';
 import { h } from './preact.js';
 
 /** @typedef {import('./kanban-parts.js').Children} Children */
@@ -77,11 +79,23 @@ export function Facts({ kanban, item, card, labels, writable, now }) {
 }
 
 /**
- * The pull requests of the item. Whoever works on it by hand records another here, and takes back one
- * that is still open.
- * @param {{ kanban: import('./kanban-store.js').Kanban, item: Item, records: boolean }} props
+ * Gives a pull request to the viewer's agents, where that can be done.
+ * @param {{ kanban: import('./kanban-store.js').Kanban, card: Card | null, title: string }} props `title` is its
+ *   full name
  */
-export const Pulls = ({ kanban, item: { id, pullRequests }, records }) => (pullRequests.length === 0
+function ToAgents({ kanban, card, title }) {
+  const number = Number(/#(\d+)$/.exec(title)?.[1] ?? 0);
+  return card === null || number === 0 || !mayBeginIn(card, number)
+    ? null
+    : h('button', { type: 'button', class: 'mini r', onClick: () => kanban.ask('claim', card.id, pullPicked(number)) }, 'Have agents work on it…');
+}
+
+/**
+ * The pull requests of the item. Whoever works on it by hand records another here, and takes back one
+ * that is still open; where no run is at work, agents can be given an open one.
+ * @param {{ kanban: import('./kanban-store.js').Kanban, item: Item, card: Card | null, records: boolean, writable: boolean }} props
+ */
+export const Pulls = ({ kanban, item: { id, pullRequests }, card, records, writable }) => (pullRequests.length === 0
   ? null
   : h(Block, {
     title: 'Pull requests',
@@ -95,6 +109,7 @@ export const Pulls = ({ kanban, item: { id, pullRequests }, records }) => (pullR
       h('span', { class: `tag${state === 'open' ? ' tag--review' : ''}` }, state),
       conflicts ? h('span', { class: 'tag tag--bad' }, 'conflicts with its base') : null,
       deployedTo.length === 0 ? null : h('span', { class: 'r' }, `on ${deployedTo.join(', ')}`),
+      writable && state === 'open' ? h(ToAgents, { kanban, card, title: pr.title }) : null,
       records && state === 'open'
         ? h(
           'button',

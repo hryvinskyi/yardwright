@@ -259,6 +259,14 @@ pub fn router(
             "/v1/items/{id}/claim-for-run",
             post(routes::claims::claim_for_run),
         )
+        .route(
+            "/v1/items/{id}/claim/take-on",
+            post(routes::claims::take_on),
+        )
+        .route(
+            "/v1/items/{id}/claim/pass-back",
+            post(routes::claims::pass_back),
+        )
         .route("/v1/runs/capabilities", get(routes::runs::capabilities))
         .route("/v1/runs/{run}", put(routes::runs::report))
         .route(

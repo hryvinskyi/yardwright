@@ -4,16 +4,16 @@
 use std::sync::atomic::Ordering;
 
 use yw_domain::commit::CommitSha;
+use yw_domain::run::words::SaidToRun;
 use yw_run::{
-    Assignment, Given, ItemBrief, Order, Spent, Step, Work, Workplace, after_a_cut_in_words,
-    answer_of, implementer_prompt,
+    Assignment, BackRequest, Given, ItemBrief, Order, Spent, Step, Work, Workplace,
+    after_a_cut_in_words, answer_of, implementer_prompt,
 };
 
 use super::ends::{agent_outcome, broken, time_left, tree_failure};
 use super::named::readable;
 use super::{Progress, Rounds};
 use crate::metrics::StageMetric;
-use crate::words::next_words;
 
 impl Rounds<'_> {
     /// The implementer's answer in words, in the session its work goes on with. Nothing it says here
@@ -32,8 +32,10 @@ impl Rounds<'_> {
             Err(error) => return (tree_failure(error), Spent::default()),
         };
         let word_pictures = self.word_pictures_at_hand(run);
+        let changed = self.files_to_hand_over(run, place);
         let given = Given {
             word_pictures: Some(&word_pictures),
+            handing_over: progress.handing_over(changed.as_deref()),
             ..run.given()
         };
         let prompt = implementer_prompt(item, assignment, &[], given);
@@ -89,12 +91,24 @@ impl Rounds<'_> {
 
     /// The step that leaves an answer with `text`, which took `spent`, and with what the person said
     /// meanwhile. A run stopped by then leaves their words where they wait.
-    fn leave_with(&self, text: String, progress: &Progress, spent: Spent) -> Step {
+    fn leave_with(&self, text: String, progress: &mut Progress, spent: Spent) -> Step {
         // Their words are asked for only while another agent may start, this one's work counted.
         let mut accounted = progress.run.clone();
         accounted.mark_agent_returned();
         accounted.record_stage_spent(spent);
-        let said = next_words(self.words, &accounted).map(Box::new);
+        let left = Step::Explained {
+            text: text.clone(),
+            said: None,
+        };
+        let said = match progress.run.after(left, spent) {
+            Ok(left) if accounted.limit_before_agent().is_none() => {
+                progress.next_words_at(&left, self.words)
+            }
+            Ok(_) | Err(_) => None,
+        };
+        // Words that ask to go back are for no agent that works from here on. They wait for the next look.
+        let is_heard = |said: &SaidToRun| BackRequest::try_from(said.clone()).is_err();
+        let said = said.filter(is_heard).map(Box::new);
         if self.stop.load(Ordering::Relaxed) {
             return Step::Stopped;
         }

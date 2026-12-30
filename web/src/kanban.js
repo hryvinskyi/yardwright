@@ -9,7 +9,7 @@ import { CALLED, arrivals } from './alerts.js';
 import { isRelevant } from './change-following.js';
 import { editorOf } from './editors.js';
 import { refuseDrops } from './kanban-attach-view.js';
-import { addressOf, asksForNew, placeOf } from './kanban-filter.js';
+import { openFirstForm } from './kanban-first-form.js';
 import { kanbanGateway } from './kanban-gateway.js';
 import { hiddenColumns } from './kanban-hidden-columns.js';
 import { hiddenParts } from './kanban-hidden-parts.js';
@@ -39,6 +39,7 @@ const AGES_MS = 60_000;
  * @property {import('./editors.js').EditorChoice} editors
  * @property {import('./offers.js').Offers<import('./key-help-view.js').KeyGroup>} keyHelp
  * @property {import('./offers.js').Offers<import('./palette-commands.js').Command>} commands
+ * @property {import('./command-offer.js').FieldCommands['offer']} offerActions
  * @property {() => void} onSignedOut
  */
 
@@ -50,20 +51,21 @@ const AGES_MS = 60_000;
  * @returns {() => void}
  * @throws {import('./shape.js').ContractError} when the page lacks the board's configuration
  */
-export function mountKanban(root, app, { clock, subscribe, window, alerts, editors, keyHelp, commands, onSignedOut }) {
+export function mountKanban(root, app, { clock, subscribe, window, alerts, editors, keyHelp, commands, offerActions, onSignedOut }) {
   const { stream, kinds } = parseScreenConfig(app.dataset);
   const { document, history, location, navigator } = window;
   const door = doorOf(app.dataset);
-  const wantsNew = asksForNew(location.href);
   const columns = hiddenColumns(window);
   const parts = hiddenParts(window);
+  /** @type {import('./kanban-place.js').Address} */
+  const address = {
+    href: () => location.href,
+    push: (path) => history.pushState(null, '', path),
+    replace: (path) => history.replaceState(null, '', path),
+  };
   const kanban = createKanban({
     gateway: kanbanGateway(door),
-    address: {
-      href: () => location.href,
-      push: (path) => history.pushState(null, '', path),
-      replace: (path) => history.replaceState(null, '', path),
-    },
+    address,
     timer: PAGE_TIMER,
     hidden: () => document.hidden,
     opensFiles: () => editorOf(editors.chosen()) !== null,
@@ -94,6 +96,7 @@ export function mountKanban(root, app, { clock, subscribe, window, alerts, edito
     commandKey: commandKeyOf(window),
     keyHelp,
     commands,
+    offerActions,
   };
   const controller = new AbortController();
   const { signal } = controller;
@@ -140,20 +143,7 @@ export function mountKanban(root, app, { clock, subscribe, window, alerts, edito
   });
   const leaveHiding = [columns, parts].map(({ subscribe }) => subscribe(kanban.hidingChosen));
   draw();
-  if (wantsNew) {
-    // The address asks once: read again, it shows the board alone. A board that could not be read keeps
-    // the wish until it was.
-    history.replaceState(null, '', addressOf(placeOf(location.href)));
-    const leave = kanban.subscribe(() => {
-      const { board, asked } = kanban.state();
-      if (board !== null) {
-        leave();
-        if (board.writable && asked === null) {
-          kanban.ask('new', null);
-        }
-      }
-    });
-  }
+  openFirstForm(kanban, address);
   kanban.refresh().catch(onError);
   const unsubscribe = subscribe({
     onEvent: (event) => {

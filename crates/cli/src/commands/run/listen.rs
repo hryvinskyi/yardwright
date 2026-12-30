@@ -229,6 +229,7 @@ impl Listener<'_> {
             shows_setup: true,
             takes_commands: self.sealed_asks.is_some(),
             names_files: true,
+            begins_from: false,
         };
         self.asked = true;
         let asked = self

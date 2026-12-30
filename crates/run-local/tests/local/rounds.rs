@@ -1,13 +1,14 @@
 //! A run's rounds with scripts in place of the agents and of `gh`, and real git and checks.
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use time::OffsetDateTime;
@@ -17,14 +18,14 @@ use yw_domain::ids::ItemId;
 use yw_domain::item::{FileKind, FileName, SendingKey};
 use yw_domain::review::PrRef;
 use yw_domain::run::words::{RunWords, SaidToRun, WordPicture, WordPictures};
-use yw_run::sessions::{SessionContext, SessionNumber};
+use yw_run::sessions::{PutOff, RunSessions, SessionContext, SessionNumber, WhyPutOff};
 use yw_run::{
     AgentIsolation, AgentIsolationError, AgentKind, AgentProgram, AgentSession, Answer, Exit,
     Failure, FilesAtHand, Invocation, ItemBrief, Limits, Money, Order, Pipeline, Report, Run, Said,
     Spent, State, Step, TakenUp, Work, read_report, read_review,
 };
 use yw_run_local::{
-    Agent, AgentEnvironments, Agents, CheckCommand, Checker, Environment, HOOKS_SEEN, Pictures,
+    Agent, AgentEnvironments, Agents, CheckCommand, Checker, Environment, HOOKS_SEEN, Heard,
     Progress, Publisher, Rounds, RunFile, RunSettings, WordPictureFiles, Words,
 };
 
@@ -42,6 +43,21 @@ mod round_evidence;
 
 #[path = "round_merges.rs"]
 mod round_merges;
+
+#[path = "round_requests.rs"]
+mod round_requests;
+
+#[path = "round_returns.rs"]
+mod round_returns;
+
+#[path = "round_returns_to_others.rs"]
+mod round_returns_to_others;
+
+#[path = "round_returns_gone_on.rs"]
+mod round_returns_gone_on;
+
+#[path = "round_sessions.rs"]
+mod round_sessions;
 
 #[path = "round_steps.rs"]
 mod round_steps;
@@ -62,6 +78,9 @@ struct Scripted {
     sizes: Vec<(Option<u64>, u32)>,
     /// Whether it is kept apart from the person's own setup.
     kept_apart: bool,
+    /// What each of its sessions cost so far, by its id, where it counts that. It tells no other cost then,
+    /// so what a call cost is what it adds to the cost that the run knew of.
+    sessions: Option<Mutex<BTreeMap<String, u64>>>,
 }
 
 impl Scripted {
@@ -87,6 +106,7 @@ impl Scripted {
             script,
             sizes: Vec::new(),
             kept_apart: false,
+            sessions: None,
         }
     }
 
@@ -124,6 +144,24 @@ impl Scripted {
             .unwrap()
             .trim()
             .to_owned()
+    }
+
+    /// The session that the call for `order` was in, and what the call cost.
+    fn billed(&self, order: &Order<'_>) -> (AgentSession, Money) {
+        const A_CALL: u64 = 1000;
+        let Some(sessions) = &self.sessions else {
+            let (id, cost) = ("s-1".to_owned(), None);
+            return (AgentSession { id, cost }, Money::from_micros(A_CALL));
+        };
+        let known = order.work.session();
+        let id = known.map_or_else(|| format!("s-{}", self.calls()), |known| known.id.clone());
+        let mut sessions = sessions.lock().unwrap();
+        let all = sessions.entry(id.clone()).or_default();
+        *all += A_CALL;
+        let before = known.and_then(|known| known.cost).map_or(0, Money::micros);
+        let cost = Some(Money::from_micros(*all));
+        let session = AgentSession { id, cost };
+        (session, Money::from_micros(*all - before))
     }
 }
 
@@ -202,12 +240,10 @@ impl AgentProgram for Scripted {
         };
         let told = usize::try_from(self.calls() - 1).unwrap();
         let (used, shortened) = self.sizes.get(told).copied().unwrap_or_default();
+        let (session, cost) = self.billed(order);
         Answer {
-            session: Some(AgentSession {
-                id: "s-1".to_owned(),
-                cost: None,
-            }),
-            cost: Some(Money::from_micros(1000)),
+            session: Some(session),
+            cost: Some(cost),
             tokens: None,
             context: used.map(|used| SessionContext::new(used.into(), 200.into()).unwrap()),
             shortened,
@@ -233,6 +269,8 @@ struct Desk {
     later: Cell<u32>,
     waits: RefCell<Option<SaidToRun>>,
     lost: Cell<bool>,
+    /// Why the machine cannot do what is asked for with the words that wait, while it cannot.
+    unfit: Cell<Option<WhyPutOff>>,
     /// Raised while the run asks what they said, as by a person who stops it just then.
     stops: RefCell<Option<Arc<AtomicBool>>>,
 }
@@ -244,10 +282,8 @@ impl Desk {
 
     fn says_with(&self, state: State, text: &str, pictures: WordPictures) {
         let said = SaidToRun {
-            key: SendingKey::parse("w-1").unwrap(),
-            text: RunWords::parse(text).unwrap(),
             pictures,
-            wish: None,
+            ..words(text)
         };
         self.says.replace(Some((state, said)));
     }
@@ -265,15 +301,28 @@ impl Desk {
     }
 }
 
+/// `text` as its person says it, with nothing beside it.
+fn words(text: &str) -> SaidToRun {
+    SaidToRun {
+        key: SendingKey::parse("w-1").unwrap(),
+        text: RunWords::parse(text).unwrap(),
+        pictures: WordPictures::default(),
+        wish: None,
+    }
+}
+
 impl Words for Desk {
-    fn waiting(&self) -> Option<SaidToRun> {
-        let waits = self.waits.borrow().clone();
-        if waits.is_some()
-            && let Some(stop) = &*self.stops.borrow()
-        {
+    fn waiting(&self, _run: &Run, _sessions: Option<&RunSessions>) -> Heard {
+        let Some(said) = self.waits.borrow().clone() else {
+            return Heard::Nothing;
+        };
+        if let Some(stop) = &*self.stops.borrow() {
             stop.store(true, Ordering::Relaxed);
         }
-        waits
+        match self.unfit.get() {
+            Some(why) => Heard::PutOff(PutOff { key: said.key, why }),
+            None => Heard::Said(said),
+        }
     }
 
     fn written_down(&self, key: &SendingKey) {
@@ -358,7 +407,7 @@ impl Factory {
             .following(pipeline.clone())
             .after(Step::Prepared(place), Spent::default())
             .unwrap();
-        not_begun(run)
+        Progress::of(run)
     }
 
     /// The run's work from where `progress` stands to where it stops.
@@ -465,27 +514,6 @@ impl Factory {
 fn make_executable(file: &Path) {
     let made = Command::new("chmod").arg("+x").arg(file).status();
     assert!(made.unwrap().success());
-}
-
-/// `run` before any agent worked on it.
-fn not_begun(run: Run) -> Progress {
-    Progress {
-        run,
-        session: None,
-        sessions: None,
-        title: String::new(),
-        why: String::new(),
-        changes: Vec::new(),
-        summary: String::new(),
-        assumptions: Vec::new(),
-        reply: String::new(),
-        replies: 0,
-        reviews: 0,
-        by_template: None,
-        pictures: Pictures::default(),
-        views: Vec::new(),
-        no_views: String::new(),
-    }
 }
 
 fn published() -> State {
@@ -621,7 +649,7 @@ fn what_a_person_says_waits_once_no_agent_may_start_and_the_approved_work_is_pub
     assert_eq!(*progress.run.state(), published());
     assert_eq!(factory.implementer.calls(), 1);
     assert_eq!(progress.run.told(), []);
-    assert!(factory.desk.waiting().is_some());
+    assert!(factory.desk.waits.borrow().is_some());
 }
 
 #[test]
@@ -634,7 +662,7 @@ fn a_run_stopped_while_it_asks_leaves_what_was_said_where_it_waits() {
     let progress = factory.work();
     assert_eq!(*progress.run.state(), State::Stopped);
     assert_eq!(progress.run.told(), []);
-    assert!(factory.desk.waiting().is_some());
+    assert!(factory.desk.waits.borrow().is_some());
 }
 
 #[test]
@@ -658,12 +686,7 @@ fn a_question_on_a_published_run_is_answered_in_a_tree_made_ready_again_and_chan
     let head = CommitSha::parse(&git(&factory.tree(), &["rev-parse", "HEAD"])).unwrap();
     factory.began_at = Some(head);
     let place = progress.run.workplace().unwrap().clone();
-    let why = SaidToRun {
-        key: SendingKey::parse("w-1").unwrap(),
-        text: RunWords::parse("Why is the button gone?").unwrap(),
-        pictures: WordPictures::default(),
-        wish: None,
-    };
+    let why = words("Why is the button gone?");
     progress.run = progress
         .run
         .after(
@@ -671,6 +694,7 @@ fn a_question_on_a_published_run_is_answered_in_a_tree_made_ready_again_and_chan
                 place,
                 said: Some(why.clone()),
                 brings: None,
+                goes_back: None,
             })),
             Spent::default(),
         )
@@ -711,7 +735,7 @@ fn what_a_person_says_is_worked_on_once_before_the_review_which_is_told_of_it() 
         "{review}"
     );
     assert!(review.contains("+// one button"), "{review}");
-    assert_eq!(factory.desk.waiting(), None);
+    assert!(factory.desk.waits.borrow().is_none());
     let records = fs::read_dir(factory.bench.dir.path().join("records")).unwrap();
     let of_the_agent = records
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
@@ -879,14 +903,14 @@ fn a_journal_from_before_the_why_was_told_is_read_as_one_that_does_not_know() {
         why: "They cost a fee.".to_owned(),
         changes: vec!["Refunds of zero are free.".to_owned()],
         by_template: Some(true),
-        ..not_begun(run.clone())
+        ..Progress::of(run.clone())
     };
     let mut written = serde_json::to_value(told).unwrap();
     for field in ["why", "changes", "by_template"] {
         assert!(written.as_object_mut().unwrap().remove(field).is_some());
     }
     let read: Progress = serde_json::from_value(written).unwrap();
-    assert_eq!(read, not_begun(run));
+    assert_eq!(read, Progress::of(run));
 }
 
 #[test]

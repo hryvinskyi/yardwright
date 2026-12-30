@@ -50,6 +50,8 @@ fn reported(member: &Client) -> RunKey {
         story: None,
         pipeline: None,
         sessions: Some(sessions.taking(WishKind::all().collect())),
+        began: None,
+        drift: None,
     };
     run(member.report_run(&run_key, &report)).unwrap();
     run_key

@@ -49,6 +49,7 @@ mod tools_file;
 mod trees;
 mod verification;
 mod views;
+mod way_back;
 mod word_pictures;
 mod words;
 
@@ -68,8 +69,8 @@ pub use pipelines::{PipelineFileError, read_pipeline};
 pub use programs::{ProgramError, Programs, choose, choose_explicit, program_in};
 pub use publish::{Publication, PublishError, Publisher, PushEvidence};
 pub use rounds::{
-    CaptionedView, HOOKS_SEEN, Progress, Rounds, before_publication, cleaning_records,
-    opening_records,
+    CaptionedView, HOOKS_SEEN, Landed, Progress, Rounds, Worker, before_publication,
+    cleaning_records, goes_on_in, led_by_another, opening_records, wishes_done,
 };
 pub use run_text::ChangeRefused;
 pub use settings::{
@@ -80,10 +81,12 @@ pub use settings::{
 pub use setup::{Catalogue, MachineProgram, SetupFile};
 pub use tools_file::{ToolsFile, ToolsUnread};
 pub use trees::{
-    Closed, CopyError, GoneBack, NotBeside, NotCopied, Obstacle, Remotes, Saved, Standing,
-    TreeError, Trees, Unfit, branch_at, named_files, remakes_merges,
+    BranchPlace, Closed, Conflicts, CopyError, GoneBack, LetGo, NotBeside, NotCopied, Obstacle,
+    OnlyHere, Remotes, Saved, Standing, StartBranch, TreeError, TreeStart, Trees, Unfit, branch_at,
+    named_files, remakes_merges,
 };
 pub use verification::{LabelFacts, VerificationError, run_label_verifier, verify_label_proof};
 pub use views::{Pictures, Side, ViewFiles};
+pub use way_back::{NoWayBack, going_back, going_on_back, in_the_way, way_back, way_back_at};
 pub use word_pictures::WordPictureFiles;
-pub use words::{Words, next_words, unheard};
+pub use words::{Heard, Words};

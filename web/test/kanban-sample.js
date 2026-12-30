@@ -80,7 +80,7 @@ export const pair = (profile, model = null) => ({
 
 /** A machine that listens, with room. @param {Partial<import('../src/kanban-control.js').Machine>} [over] @returns {import('../src/kanban-control.js').Machine} */
 export const machine = (over = {}) => ({
-  listener: 'a11ce000a11ce000a11ce000a11ce000', id: MAC.id, host: MAC.host, repository: 'api', room: 2, resting: [], lacks: [], agents: [], pipelines: [], showsSetup: true, takesCommands: true, namesFiles: false, ...over,
+  listener: 'a11ce000a11ce000a11ce000a11ce000', id: MAC.id, host: MAC.host, repository: 'api', room: 2, resting: [], lacks: [], agents: [], pipelines: [], showsSetup: true, takesCommands: true, namesFiles: false, beginsFrom: false, ...over,
 });
 
 /** What the viewer asked the machine above to do with item 7. @param {Partial<import('../src/kanban-control.js').Order>} [over] @returns {import('../src/kanban-control.js').Order} */
@@ -201,13 +201,36 @@ export const itemRun = (over = {}) => ({
   machine: MAC,
   spending: null,
   agentSession: null,
+  sessions: [],
+  sessionNames: new Map(),
+  wishes: null,
+  turns: [],
+  returns: [],
   reason: null,
   story: null,
   started: new Date('2026-03-01T09:30:00Z'),
   ended: null,
   steps: 'none',
+  began: null,
+  drift: null,
+  pipeline: null,
   ...over,
 });
+
+/** A turn of a run, in its first session and in force, unless told otherwise. @param {number} number @param {Partial<import('../src/kanban-turns.js').Turn>} [over] @returns {import('../src/kanban-turns.js').Turn} */
+export const turn = (number, over = {}) => ({
+  number, session: 1, at: new Date(Date.UTC(2026, 2, 1, 10, number)), canBring: true, leftTalk: false, leftWork: false, ...over,
+});
+
+/**
+ * That a run went back, after this turn had ended.
+ * @param {number} number
+ * @param {import('../src/kanban-turns.js').Place} to
+ * @param {number} after
+ * @param {boolean} [canBring]
+ * @returns {import('../src/kanban-turns.js').Return}
+ */
+export const goneBack = (number, to, after, canBring = true) => ({ number, at: new Date(Date.UTC(2026, 2, 1, 10, after, number)), to, canBring });
 
 /** A text of a step that is told whole. @param {string} start @returns {import('../src/kanban-steps.js').StepText} */
 export const text = (start) => ({ start, leftOut: 0, end: '' });
@@ -220,5 +243,6 @@ export const text = (start) => ({ start, leftOut: 0, end: '' });
 export const stepsOf = (...bodies) => bodies.map((body, at) => ({
   seq: at + 1,
   at: new Date(Date.UTC(2026, 2, 1, 10, 0, at + 1)),
+  turn: null,
   body: /** @type {import('../src/kanban-steps.js').StepBody} */ (body),
 }));

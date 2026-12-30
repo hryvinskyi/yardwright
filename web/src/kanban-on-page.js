@@ -27,17 +27,20 @@ import { useLayoutEffect } from './preact.js';
  * @property {string} commandKey the name of the key held for a command on this keyboard
  * @property {Pick<import('./offers.js').Offers<import('./key-help-view.js').KeyGroup>, 'offer'>} keyHelp
  * @property {Pick<import('./offers.js').Offers<import('./palette-commands.js').Command>, 'offer'>} commands
+ * @property {import('./command-offer.js').FieldCommands['offer']} offerActions has a field offer what can be
+ *   done by `/` in it
  */
 
 /**
- * What the window of an item does through the page: it copies a text and says so, and knows the editor of
- * the person.
- * @param {Pick<PagePorts, 'copy' | 'editor'>} page
+ * What the window of an item does through the page: it copies a text and says so, knows the editor of
+ * the person, and has a field offer its actions.
+ * @param {Pick<PagePorts, 'copy' | 'editor' | 'offerActions'>} page
  * @param {Pick<import('./kanban-store.js').Kanban, 'say'>} kanban
  * @returns {import('./kanban-session.js').Desk}
  */
 export const deskOn = (page, kanban) => ({
   editor: page.editor(),
+  offerActions: page.offerActions,
   copy: (text, said) => {
     page.copy(text).then(() => kanban.say(said), () => kanban.say('This browser did not let it be copied.'));
   },
@@ -72,15 +75,15 @@ export function useBoardOnPage({ root, kanban, writable, page, menu, setMenu }) 
       if (spot === null) {
         page.follow(link);
       } else {
-        kanban.open(spot.item, spot.session);
+        kanban.open(spot.item, spot.part);
       }
     },
     showMoves: () => setMenu(menu === null ? null : { ...menu, kind: 'moves' }),
     // While cards are marked, the key goes to what can be done with them.
     movesKey: kanban.state().marks.ids.size === 0 ? 'M' : null,
-    copyLink: (item, session = null) => {
+    copyLink: (item, part = null) => {
       setMenu(null);
-      const link = `${page.origin}${pathOf({ item, session })}`;
+      const link = `${page.origin}${pathOf({ item, part })}`;
       page.copy(link).then(() => kanban.say('Link copied.'), () => kanban.say(link));
     },
   };

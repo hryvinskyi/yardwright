@@ -30,6 +30,14 @@ pub const AGENT_PROGRAMS: [(&str, &dyn AgentProgram); 1] = [("claude-code", &Cla
 pub const EXPLICIT_AGENT_PROGRAMS: [(&str, &dyn AgentProgram); 1] = [(Codex::ID.as_str(), &Codex)];
 
 #[cfg(unix)]
+/// The program that a person reads the `name` of, with what `run.toml` calls it; `None` when no host here
+/// has it.
+pub fn agent_program(name: &str) -> Option<(&'static str, &'static dyn AgentProgram)> {
+    let mut known = AGENT_PROGRAMS.into_iter().chain(EXPLICIT_AGENT_PROGRAMS);
+    known.find(|(_, program)| program.name() == name)
+}
+
+#[cfg(unix)]
 /// The operator's environment opts in to checking the isolated host.
 pub fn opted_in(lookup: impl Fn(&str) -> Option<String>) -> bool {
     lookup(Codex::ISOLATED_ROOT).is_some()

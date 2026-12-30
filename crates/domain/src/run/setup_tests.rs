@@ -2,7 +2,9 @@
 
 use serde_json::json;
 
+use super::RunReason;
 use super::setup::*;
+use super::starts::{OfferedPulls, Starts};
 use super::tree_files::TreeFiles;
 use crate::item::SendingKey;
 
@@ -145,19 +147,6 @@ fn a_draft_without_one_of_its_fields_is_none() {
 }
 
 #[test]
-fn a_prefix_takes_the_place_of_the_branches_it_goes_through() {
-    let stems = |prefix: &str| {
-        let prefix = BranchPrefix::parse(prefix).unwrap();
-        prefix.stems().map(str::to_owned).collect::<Vec<_>>()
-    };
-    assert_eq!(stems("agents"), ["agents"]);
-    assert_eq!(
-        stems("team/agents/night"),
-        ["team", "team/agents", "team/agents/night"]
-    );
-}
-
-#[test]
 fn a_sealed_text_is_of_its_letters_alone_and_no_longer_than_is_passed_on() {
     let longest = "A".repeat(SealedText::MAX_CHARS);
     for text in ["AZaz09-_", &longest] {
@@ -205,38 +194,55 @@ fn a_machine_answers_what_it_was_asked() {
         wanted: Box::new(draft().parse().unwrap()),
     };
     let files = TreeFiles::new(Vec::new(), true).unwrap();
+    let starts = SetupAnswer::Starts(Box::new(Starts {
+        pulls: OfferedPulls::Unread {
+            why: RunReason::parse("the forge does not answer").unwrap(),
+        },
+        branches: Vec::new(),
+        all_branches: true,
+        runs: Vec::new(),
+        all_runs: true,
+    }));
     let asked = [
         SetupWant::Read,
         change,
         SetupWant::Sealed { sealed: sealed() },
         SetupWant::Files { sought: None },
+        SetupWant::Starts { search: None },
     ];
     for (answer, answers) in [
-        (standing(), [true, true, false, false]),
+        (standing(), [true, true, false, false, false]),
         (
             SetupAnswer::Closed(SetupClosed::NoFile),
-            [true, true, false, false],
+            [true, true, false, false, false],
         ),
         (
             SetupAnswer::Closed(SetupClosed::Unusable),
-            [true, true, false, false],
+            [true, true, false, false, false],
         ),
         (
             SetupAnswer::Closed(SetupClosed::Commands),
-            [false, false, true, false],
+            [false, false, true, false, false],
         ),
         (
             SetupAnswer::Refused(SetupRefusal::Linked),
-            [false, true, false, false],
+            [false, true, false, false, false],
         ),
-        (SetupAnswer::Sealed(sealed()), [false, false, true, false]),
-        (SetupAnswer::NotOpened, [false, false, true, false]),
-        (SetupAnswer::Files(files), [false, false, false, true]),
+        (
+            SetupAnswer::Sealed(sealed()),
+            [false, false, true, false, false],
+        ),
+        (SetupAnswer::NotOpened, [false, false, true, false, false]),
+        (
+            SetupAnswer::Files(files),
+            [false, false, false, true, false],
+        ),
+        (starts, [false, false, false, false, true]),
     ] {
         let taken = asked.each_ref().map(|want| want.is_answered_by(&answer));
         assert_eq!(
             taken, answers,
-            "{answer:?} to a read, a change, a sealed, files"
+            "{answer:?} to a read, a change, a sealed, files, starts"
         );
     }
 }

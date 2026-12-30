@@ -121,6 +121,7 @@ pub(crate) struct WireBase {
 #[derive(Debug, Deserialize)]
 pub(crate) struct WireForgePull {
     pub number: u64,
+    pub title: String,
     pub state: String,
     #[serde(default)]
     pub draft: bool,

@@ -7,7 +7,8 @@
 
 import { filledWith } from './kanban-filled.js';
 import { messageOf } from './kanban-remarks.js';
-import { LONGEST, isTooLate, roomOfWords, roomToSay } from './kanban-words.js';
+import { REVIEW_WAITS } from './kanban-review-request.js';
+import { isTooLate, roomOfWords, roomToSay, tooLongText } from './kanban-words.js';
 
 /** @typedef {import('./kanban-remarks.js').Remark} Remark */
 
@@ -39,7 +40,7 @@ const HELD = Object.freeze({
  * @param {object} given
  * @param {Pick<import('./kanban-item.js').Run, 'standing' | 'ended'>} given.run
  * @param {import('./kanban-whose.js').RunClaim} given.claim
- * @param {Pick<import('./kanban-steps.js').WaitingWords, 'key' | 'text' | 'taken'> | null} given.words what waits for the agent
+ * @param {Pick<import('./kanban-steps.js').WaitingWords, 'key' | 'text' | 'taken' | 'forReviewer'> | null} given.words what waits for the run
  * @param {readonly Remark[]} given.remarks
  * @param {readonly string[]} given.paths the changed files in their order
  * @param {import('./kanban-remarks.js').Going | null} given.going the message that said them last without an answer
@@ -48,12 +49,12 @@ const HELD = Object.freeze({
  */
 export function outlookOf({ run, claim, words, remarks, paths, going, refused }) {
   const room = words === null ? roomToSay(run, claim) : roomOfWords(run, words, claim);
-  const held = HELD[room];
+  const held = HELD[room] || (words !== null && words.forReviewer !== null ? REVIEW_WAITS : '');
   const own = messageOf(remarks, paths);
   const anew = words === null ? { text: own, insteadOf: '' } : { text: `${words.text}\n\n${own}`, insteadOf: words.key };
   const { text, insteadOf } = going ?? anew;
-  const over = Array.from(text).length - LONGEST;
-  const tooLong = over > 0 ? `This is ${over} ${over === 1 ? 'character' : 'characters'} longer than what is said at once. Shorten or remove some of it.` : '';
+  const longer = tooLongText(text);
+  const tooLong = longer === '' ? '' : `${longer} Shorten or remove some of it.`;
   const notes = [
     ...(words === null ? [] : ['The agent hears what already waits for it first.']),
     ...(run.standing.state === 'waiting_for_person' ? ['The agent hears them once you have the run go on.'] : []),

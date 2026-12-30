@@ -355,6 +355,7 @@ async fn history(
                 | EventKind::YieldRequested(_)
                 | EventKind::AreaHandedOver(_)
                 | EventKind::ClaimNarrowed(_)
+                | EventKind::ClaimPassed(_)
                 | EventKind::WaitWithdrawn(_)
                 | EventKind::YieldUnescalated(_)
                 | EventKind::HookReported(_)

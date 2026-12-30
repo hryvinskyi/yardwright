@@ -11,19 +11,21 @@ use yw_domain::run::words::SaidToRun;
 
 use crate::outcome::{Checks, Review};
 use crate::pipeline::Expect;
-use crate::run::{Bringing, Exchange, StepAnswer, Verdict};
+use crate::run::{Bringing, Exchange, FilesSince, StepAnswer, Verdict};
 use crate::state::Assignment;
 
+mod already_there;
 mod answering;
 mod handing_over;
 mod pictures;
 mod reviewing;
 mod word_pictures;
 
+pub use already_there::{PullBrief, WorkThere};
 pub use answering::after_a_cut_in_words;
 pub use handing_over::{HandingOver, LastAccount};
 pub use pictures::{PicturesAtHand, ViewAtHand};
-pub use reviewing::{AskedFor, reviewer_prompt};
+pub use reviewing::{AskedFor, Requested, requested_review_prompt, reviewer_prompt};
 pub use word_pictures::WordPicturesAtHand;
 use word_pictures::{BEFORE_THE_WORK, words_with_pictures};
 
@@ -355,7 +357,7 @@ fn rules_of_work(commands: &[String], unreviewed: bool) -> String {
 }
 
 /// What a run has for its implementer beside the item.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Given<'a> {
     /// What the step of the pipeline asks for.
     pub instructions: Option<&'a str>,
@@ -380,6 +382,11 @@ pub struct Given<'a> {
     /// What the work before this is to an agent that heard nothing of it; `None` in a session that
     /// was told already.
     pub handing_over: Option<HandingOver<'a>>,
+    /// What the files are to the turn that the run went back to; `None` when no agent goes on from a
+    /// return.
+    pub went_back: Option<FilesSince>,
+    /// The work that the branch held before that of the run; `None` where the run began from the base.
+    pub work_there: Option<WorkThere<'a>>,
     /// What comes into the branch, with the files that conflict with it.
     pub bringing: Option<&'a Bringing>,
     /// The template for the text of the pull request, where one is to be filled.
@@ -396,6 +403,19 @@ fn asked_and_answered(exchange: &Exchange, given: &Given<'_>) -> String {
     match given.handing_over {
         Some(_) => handing_over::asked_before(exchange),
         None => exchange_block(exchange),
+    }
+}
+
+/// How the files are to the agent whose last answer the run went back to, in the session that gave it.
+const fn files_since(files: FilesSince) -> &'static str {
+    match files {
+        FilesSince::AsThen => {
+            "The files of this repository are again as they were after your last answer."
+        }
+        FilesSince::Changed => {
+            "The files of this repository were changed after your last answer: look at them first, and \
+             begin from them as they are."
+        }
     }
 }
 
@@ -490,7 +510,7 @@ fn in_its_session(
         Assignment::Item => {
             let mut prompt = format!(
                 "{}\n\n{}{asks}{}{}\n\n{}",
-                item_block(item, ITEM_IS_DATA),
+                already_there::item_and_work_there(item, ITEM_IS_DATA, given),
                 agreed_block(given.answers),
                 if commands.is_empty() { "\n" } else { " " },
                 rules_of_work(commands, given.unreviewed),
@@ -521,6 +541,8 @@ fn in_its_session(
 /// come after its work, whichever that is. In a step that only answers it is told to change nothing,
 /// and of no command, no template and no view.
 ///
+/// Once the run went back to its last answer, a session is told first how the files are since.
+///
 /// In a session that was told nothing, any assignment comes with all that the first one does, and with
 /// the work before it, which is handed over. The first work with nothing before it is as ever.
 pub fn implementer_prompt(
@@ -529,16 +551,38 @@ pub fn implementer_prompt(
     commands: &[String],
     given: Given<'_>,
 ) -> String {
-    let handing_over = given
-        .handing_over
-        .filter(|before| assignment != Assignment::Item || before.tells_something(&given));
-    let given = Given {
-        handing_over,
-        ..given
+    let is_told =
+        |before: &HandingOver<'_>| assignment != Assignment::Item || before.tells_something(&given);
+    let given = if given.handing_over.as_ref().is_some_and(is_told) {
+        given
+    } else {
+        Given {
+            handing_over: None,
+            ..given
+        }
     };
-    if given.in_words {
-        return answering::prompt(item, assignment, given);
+    let files = given
+        .went_back
+        .filter(|_| given.handing_over.is_none())
+        .map(files_since);
+    let prompt = if given.in_words {
+        answering::prompt(item, assignment, given)
+    } else {
+        prompt_of_work(item, assignment, commands, &given)
+    };
+    match files {
+        Some(files) => format!("{files}\n\n{prompt}"),
+        None => prompt,
     }
+}
+
+/// What the implementer is told for `assignment` in a step that does work.
+fn prompt_of_work(
+    item: &ItemBrief<'_>,
+    assignment: Assignment,
+    commands: &[String],
+    given: &Given<'_>,
+) -> String {
     let step = StepOfWork(
         given
             .instructions
@@ -549,11 +593,11 @@ pub fn implementer_prompt(
             item,
             assignment,
             commands,
-            &given,
+            given,
             before,
-            &asks(assignment, &step, &given),
+            &asks(assignment, &step, given),
         ),
-        None => in_its_session(item, assignment, commands, &given, &step),
+        None => in_its_session(item, assignment, commands, given, &step),
     };
     if let Some(pictures) = given.pictures {
         let _ = write!(prompt, "\n\n{}", pictures.for_the_implementer());

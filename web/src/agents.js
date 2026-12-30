@@ -97,6 +97,7 @@ export function mountAgents(root, app, { clock, subscribe, window, look, onSigne
       runs.turnTo(view);
       turned();
     },
+    follow: (path) => location.assign(path),
     sight: { calm: calm.matches, dark: look.isDark() },
     now: clock.now(),
   }), root);

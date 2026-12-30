@@ -25,7 +25,7 @@ import { h } from './preact.js';
  * @property {(() => void) | null} showMoves turns the menu into the one of the places it can go; `null`
  *   where no menu can open
  * @property {string | null} movesKey the key that shows those places too; `null` while it does something else
- * @property {(item: number, session?: import('./kanban-paths.js').Session | null) => void} copyLink of an
+ * @property {(item: number, part?: import('./kanban-paths.js').RunPart | null) => void} copyLink of an
  *   item's window
  */
 
@@ -44,14 +44,14 @@ const ENTRIES = Object.freeze({
     // What is a next step already is not listed a second time among what can always be done.
     const drops = open && !steps.some(({ label }) => label === DROP_IT.label);
     const run = ownRun(card);
-    const session = run === null ? null : pathOf({ item: card.id, session: { run: run.run, helper: null } });
+    const stepsHref = run === null ? null : pathOf({ item: card.id, part: { run: run.run, helper: null } });
     return [
       ...(actions.showMoves === null ? [] : [{ label: 'Move…', ...(actions.movesKey === null ? {} : { key: actions.movesKey }), run: actions.showMoves }]),
       ...steps.map((step) => ({
         label: step.label,
         run: () => ('request' in step ? actions.ask(step.request, card.id, step.pick) : actions.follow(step.link)),
       })),
-      ...(session === null ? [] : [{ label: 'What the agent did', run: () => actions.follow({ href: session, outside: false }) }]),
+      ...(stepsHref === null ? [] : [{ label: 'What the agent did', run: () => actions.follow({ href: stepsHref, outside: false }) }]),
       ...(open ? [{ label: 'Hold it…', run: () => actions.ask('hold', card.id) }] : []),
       ...(card.done === null ? [{ label: 'Add a subtask…', run: () => actions.ask('new', null, partOfPick(card.id)) }] : []),
       { label: 'Duplicate it…', run: () => actions.ask('new', null, copyPick(card.id)) },

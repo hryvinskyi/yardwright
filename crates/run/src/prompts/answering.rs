@@ -3,9 +3,9 @@
 
 use std::fmt::Write as _;
 
+use super::already_there::item_and_work_there;
 use super::{
-    ASKING, Given, ItemBrief, StepOfWork, agreed_block, asked_and_answered, fenced, item_block,
-    words_block,
+    ASKING, Given, ItemBrief, StepOfWork, agreed_block, asked_and_answered, fenced, words_block,
 };
 use crate::run::{StepAnswer, Verdict};
 use crate::state::Assignment;
@@ -41,11 +41,11 @@ pub(super) fn prompt(item: &ItemBrief<'_>, assignment: Assignment, given: Given<
     let begins = match &given.handing_over {
         Some(before) => format!(
             "{}\n\n{}\n\n",
-            item_block(item, ITEM_IS_DATA),
+            item_and_work_there(item, ITEM_IS_DATA, &given),
             before.told_for(assignment, &given)
         ),
         None if assignment == Assignment::Item => {
-            format!("{}\n\n", item_block(item, ITEM_IS_DATA))
+            format!("{}\n\n", item_and_work_there(item, ITEM_IS_DATA, &given))
         }
         None => String::new(),
     };
@@ -84,14 +84,16 @@ pub(super) fn prompt(item: &ItemBrief<'_>, assignment: Assignment, given: Given<
             changes_block(given.answers, is_new, step.beside_words()),
         ),
         Assignment::Words => format!(
-            "{}{}\nAnswer as they say, and give the whole answer anew: nobody read the one {} gave \
-             before they said it.{}\n\n",
+            "{}{}\nAnswer as they say, and give the whole answer anew{}.{}\n\n",
             step.again(),
             words_block(given.said, given.word_pictures),
-            if is_new {
-                "the agent before you"
-            } else {
-                "you"
+            match (given.went_back, is_new) {
+                // They read the answer that they went back to, or the ones after it.
+                (Some(_), _) => "",
+                (None, true) => {
+                    ": nobody read the one the agent before you gave before they said it"
+                }
+                (None, false) => ": nobody read the one you gave before they said it",
             },
             step.beside_words(),
         ),

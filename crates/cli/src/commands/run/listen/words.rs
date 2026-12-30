@@ -81,6 +81,11 @@ impl Listener<'_> {
             RunOrderWork::Stop { run } => self.not_stopped(run, why),
             RunOrderWork::Resume { run } => self.not_resumed(run, why),
             RunOrderWork::BringInBase { run } => self.not_brought_in(run, why),
+            RunOrderWork::Publish { run }
+            | RunOrderWork::Retarget { run, .. }
+            | RunOrderWork::GoOnFrom { run, .. } => {
+                format!("{}run {run}: not done: {why}", of_item(self.desk.item(run)))
+            }
         }
     }
 

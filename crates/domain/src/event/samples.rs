@@ -312,6 +312,12 @@ pub(crate) fn one_of_each() -> Vec<EventKind> {
             member: ALICE,
             areas: areas.clone(),
         }),
+        EventKind::ClaimPassed(ClaimPassed {
+            item: ITEM,
+            member: ALICE,
+            run: RunKey::parse("r-0123456789ab").unwrap(),
+            to: ClaimOwner::Run,
+        }),
         EventKind::WaitWithdrawn(WaitWithdrawn {
             area: area("api:billing"),
             from: OTHER,

@@ -9,11 +9,15 @@
 
 import { ASKS_MACHINE, OF_STEPS } from './kanban-asked.js';
 import { UNREAD, createBrief } from './kanban-brief.js';
+import { NOBODY_ASKED } from './kanban-ask-desk.js';
 import { NOTHING_READ } from './kanban-changes-feed.js';
 import { hasOwnRunAtWork } from './kanban-whose.js';
 import { withTending } from './kanban-control.js';
 import { openControlFeed } from './kanban-control-feed.js';
 import { nameIn } from './kanban-find-item.js';
+import { createConflicts } from './kanban-conflicts.js';
+import { createDeletion } from './kanban-delete-work.js';
+import { machineAsker } from './kanban-machine.js';
 import { NO_MARKS, createMarks, kept } from './kanban-marks.js';
 import { createOpenForm } from './kanban-open-form.js';
 import { NOTHING_HEARD } from './kanban-output-feed.js';
@@ -24,18 +28,20 @@ import { createRemarkBox } from './kanban-remark-box.js';
 import { createRemarkSending } from './kanban-remark-sending.js';
 import { createSaid } from './kanban-said.js';
 import { createSending } from './kanban-sending.js';
+import { NOT_ASKED as NO_STARTS } from './kanban-start-point.js';
+import { createStartsDesk } from './kanban-starts-desk.js';
 import { createTogether } from './kanban-together-sending.js';
 import { NOT_ASKED } from './kanban-tree-feed.js';
 import { createUploads } from './kanban-uploads.js';
 import { createSeen } from './run-seen.js';
 
-/** @typedef {import('./kanban-paths.js').Session} Session */
+/** @typedef {import('./kanban-paths.js').RunPart} RunPart */
 
 /**
  * The item whose window is open: being read, shown, not in this project, or not readable now.
  * @typedef {object} Opened
  * @property {number} id
- * @property {Session | null} session the run whose steps the window shows, or none
+ * @property {RunPart | null} part what of a run the window shows, or none
  * @property {'reading' | 'shown' | 'missing' | 'failed'} status
  * @property {import('./kanban-item.js').Item | null} item as last read
  */
@@ -71,6 +77,9 @@ import { createSeen } from './run-seen.js';
  * @property {Asked | null} asked
  * @property {boolean} looked whether the machines were read since the form that is open asked for them
  * @property {import('./kanban-brief.js').Brief} brief what the item says that the last form of a claim or of a copy shows
+ * @property {import('./kanban-start-point.js').StartsKnown} starts what a machine says that a run of the open form can begin from
+ * @property {ReturnType<ReturnType<typeof createConflicts>['known']>} conflicts which files of a run's pull request conflict, once somebody asked
+ * @property {ReturnType<ReturnType<typeof createDeletion>['known']>} deletion the dialog that deletes the work of a run
  * @property {Refused | null} refused
  * @property {import('./kanban-marks.js').Marks} marks the cards a person marked to do one thing with
  * @property {import('./kanban-together-sending.js').Together | null} together the form of what is done with the marked cards
@@ -129,6 +138,9 @@ export function createKanban({ gateway, address, timer, hidden, opensFiles, hidd
     asked: null,
     looked: false,
     brief: UNREAD,
+    starts: NO_STARTS,
+    conflicts: NOBODY_ASKED,
+    deletion: { of: null, told: NOBODY_ASKED },
     refused: null,
     marks: NO_MARKS,
     together: null,
@@ -191,6 +203,23 @@ export function createKanban({ gateway, address, timer, hidden, opensFiles, hidd
   });
 
   const brief = createBrief({ read: gateway.item, onChange: (read) => set({ brief: read }), onSignedOut: signedOut });
+
+  const starts = createStartsDesk({
+    send: gateway.send,
+    read: gateway.starts,
+    timer,
+    // The form asks and leaves while it is being drawn, and the page is drawn anew at every change.
+    onChange: () => queueMicrotask(() => set({ starts: starts.known() })),
+    onSignedOut: () => signedOut(),
+  });
+
+  const asked = { ask: machineAsker({ gateway, timer, hidden }), timer, hidden, onSignedOut: () => signedOut() };
+  const conflicts = createConflicts({
+    ...asked,
+    // The window asks no more while it is being drawn, and the page is drawn anew at every change.
+    onChange: () => queueMicrotask(() => set({ conflicts: conflicts.known() })),
+  });
+  const deletion = createDeletion({ ...asked, onChange: () => set({ deletion: deletion.known() }), say: said.say });
 
   /** Reads the board and the open item again, and beside them what the machines do. */
   const refresh = () => {
@@ -365,6 +394,15 @@ export function createKanban({ gateway, address, timer, hidden, opensFiles, hidd
       reads.run.trees()?.close();
     },
 
+    /** Asking a machine what a run can begin from there. */
+    starts,
+
+    /** Asking which files of a run's pull request conflict. */
+    conflicts,
+
+    /** Deleting what a run left on its machine. */
+    deletion,
+
     /** The remarks on what runs changed that are not sent yet. */
     remarks,
 
@@ -412,6 +450,9 @@ export function createKanban({ gateway, address, timer, hidden, opensFiles, hidd
       reads.stop();
       control.stop();
       brief.stop();
+      starts.leave();
+      conflicts.leave();
+      deletion.close();
       uploads.stop();
       listeners.clear();
       said.stop();

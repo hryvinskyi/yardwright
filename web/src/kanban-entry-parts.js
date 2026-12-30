@@ -1,14 +1,10 @@
 // @ts-check
 /** The pieces that entries of a session of any kind are drawn from. */
 
-import { sizeText } from './amount-text.js';
 import { Anchor, When } from './kanban-parts.js';
 import { h } from './preact.js';
 
 /** @typedef {import('./kanban-parts.js').Children} Children */
-
-/** What is said where a part of a text is missing. @param {number} bytes */
-export const cutText = (bytes) => `… ${sizeText(bytes)} left out …`;
 
 /** @param {{ at: Date, now: Date }} props */
 export const At = ({ at, now }) => h('span', { class: 'entry__at' }, h(When, { at, now }));

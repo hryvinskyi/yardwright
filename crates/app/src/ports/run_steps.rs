@@ -3,6 +3,7 @@
 use async_trait::async_trait;
 
 use yw_domain::ids::ProjectId;
+use yw_domain::run::sessions::SessionNumber;
 use yw_domain::run::step::{RunStep, StepId};
 use yw_domain::run::{HelperWord, RunKey};
 
@@ -38,19 +39,23 @@ pub trait RunStepRows: Send {
         run: &RunKey,
         steps: &[RunStep],
     ) -> StoreResult<()>;
-    /// Up to `most` steps of a run, by their numbers.
+    /// Up to `most` steps of a run, by their numbers: those of the session `session`, or of every one. A
+    /// step that names no session is of the first.
     async fn run_steps(
         &mut self,
         project: ProjectId,
         run: &RunKey,
         whose: &StepsOf,
+        session: Option<SessionNumber>,
         page: StepPage,
         most: u32,
     ) -> StoreResult<Vec<RunStep>>;
-    /// What the steps of a run say of its helpers, in the order of the steps.
+    /// What the steps of a run say of its helpers, in the order of the steps: those that
+    /// [`Self::run_steps`] reads of `session`.
     async fn run_helper_words(
         &mut self,
         project: ProjectId,
         run: &RunKey,
+        session: Option<SessionNumber>,
     ) -> StoreResult<Vec<HelperWord>>;
 }

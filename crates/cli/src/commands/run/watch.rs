@@ -319,6 +319,7 @@ mod tests {
                         "0000000000000000000000000000000000000001",
                     )
                     .unwrap(),
+                    from: None,
                 }),
                 Spent::default(),
             )

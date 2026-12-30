@@ -417,7 +417,24 @@ async fn a_teammates_run_moves_the_card_and_what_only_they_may_read_of_it_is_tol
                 "context": {"used": 410_000, "window": 1_000_000}, "shortened": 1,
             },
         ],
+        "turns": [
+            {
+                "number": 1, "session": 1, "at": "2026-03-02T10:30:00Z", "files": "others_came_in",
+                "left_talk": true,
+            },
+            {"number": 2, "session": 2, "at": "2026-03-02T11:30:00Z", "files": "can"},
+        ],
+        "returns": [
+            {
+                "number": 1, "at": "2026-03-02T11:00:00Z", "to": {"turn": 1}, "files": false,
+                "files_before": "can",
+            },
+        ],
     });
+    let began = json!({"base": "release/2", "profile": "quick", "from": {
+        "pull": {"number": 12, "way": "beside"},
+    }});
+    let drift = json!({"target": "release/3", "head": "b".repeat(40), "unpublished": true});
     let (bob, claimed_at) = (&desk.bob, &claimed.body["claim"]["claimed_at"]);
     let report = |seq: u64, state: &'static str, reason: Value| {
         let body = json!({
@@ -431,6 +448,8 @@ async fn a_teammates_run_moves_the_card_and_what_only_they_may_read_of_it_is_tol
             "machine": machine,
             "spending": spending,
             "sessions": sessions,
+            "began": began,
+            "drift": drift,
         });
         async move {
             let path = format!("/v1/runs/{run}");
@@ -467,12 +486,14 @@ async fn a_teammates_run_moves_the_card_and_what_only_they_may_read_of_it_is_tol
     let board = bobs.script(world, Method::GET, BOARD, None).await;
     let theirs = card(&board.body, item).unwrap();
     assert_eq!(theirs["run"]["machine"], machine, "{theirs}");
-    for (browser, mine, reason, steps, works_on, took, talked_in) in [
+    for (browser, mine, reason, steps, works_on, took, talked_in, begun_with, apart) in [
         (
             &desk.browser,
             false,
             Value::Null,
             Value::Null,
+            &Value::Null,
+            &Value::Null,
             &Value::Null,
             &Value::Null,
             &Value::Null,
@@ -485,6 +506,8 @@ async fn a_teammates_run_moves_the_card_and_what_only_they_may_read_of_it_is_tol
             &machine,
             &spending,
             &sessions,
+            &began,
+            &drift,
         ),
     ] {
         let read = browser.script(world, Method::GET, &window, None).await;
@@ -494,6 +517,9 @@ async fn a_teammates_run_moves_the_card_and_what_only_they_may_read_of_it_is_tol
         assert_eq!(shown["steps"], steps, "what is kept of it is theirs alone");
         assert_eq!((&shown["machine"], &shown["spending"]), (works_on, took));
         assert_eq!(&shown["sessions"], talked_in);
+        assert_eq!((&shown["began"], &shown["drift"]), (begun_with, apart));
+        let is_told = read.body.to_string().contains("release/2");
+        assert_eq!(is_told, mine, "{}", read.body);
         assert_eq!(shown["state"], "implementing");
     }
 }

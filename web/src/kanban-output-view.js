@@ -83,7 +83,7 @@ function Outputs({ kanban, item, run, outputs, chosen }) {
       h('ul', {}, inside.map((output) => h('li', { key: output.number }, h(
         Anchor,
         {
-          link: { href: pathOf({ item, session: { run, helper: null, shows: 'output', output: output.number } }), outside: false },
+          link: { href: pathOf({ item, part: { run, helper: null, shows: 'output', output: output.number } }), outside: false },
           open: kanban.open,
           class: 'printed',
           ...(output.number === chosen ? { 'aria-current': /** @type {const} */ ('true') } : {}),

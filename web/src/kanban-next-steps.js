@@ -5,7 +5,7 @@
  */
 
 import {
-  OVER, claimPage, claimable, decision, handedOver, isLeftToPerson, isMine, runToAsk, standsStill, stoppable, underRun,
+  OVER, claimPage, claimable, decision, handedOver, hasInReview, isLeftToPerson, isMine, runToAsk, standsStill, stoppable, underRun,
   waitsWithAnswer,
 } from './kanban-card-work.js';
 import { GO_ON, LIFT_IT, STOP_IT, planMove } from './kanban-moves.js';
@@ -102,6 +102,9 @@ export function nextSteps(card) {
  */
 export const recordsPulls = (card) => card.claim?.mine === true && card.column !== 'qa' && !underRun(card);
 
+/** Whether the pull request of the viewer's run waits for them. @param {Card} card */
+const waitsAtItsPull = (card) => isWithPeople(runToAsk(card)?.standing ?? OVER);
+
 /**
  * Whether each thing a machine can be asked for is possible with a card.
  * @type {Readonly<Record<import('./kanban-control.js').OrderKind, (card: Card) => boolean>>}
@@ -110,7 +113,10 @@ const POSSIBLE = Object.freeze({
   start: (card) => card.claim === null && ownRun(card) === null && claimable(card),
   stop: stoppable,
   resume: standsStill,
-  bring_in_base: (card) => isWithPeople(runToAsk(card)?.standing ?? OVER),
+  bring_in_base: waitsAtItsPull,
+  publish: waitsAtItsPull,
+  retarget: waitsAtItsPull,
+  go_on_from: waitsAtItsPull,
 });
 
 /**
@@ -120,3 +126,12 @@ const POSSIBLE = Object.freeze({
  * @returns {boolean}
  */
 export const mayAsk = (card, kind) => POSSIBLE[kind](card);
+
+/**
+ * Whether agents can be given a pull request of an item: the item is free for them, or the viewer has that very
+ * one in review themselves, with no run on it. The run then takes the claim over.
+ * @param {Card} card
+ * @param {number} number the pull request
+ * @returns {boolean}
+ */
+export const mayBeginIn = (card, number) => mayAsk(card, 'start') || (hasInReview(card, number) && !underRun(card));

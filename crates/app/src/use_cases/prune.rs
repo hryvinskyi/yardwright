@@ -397,6 +397,7 @@ mod tests {
             pull: crate::ports::ForgePull {
                 repo: widgets(),
                 number: yw_domain::tracker::IssueNumber::new(4).unwrap(),
+                title: None,
                 end: None,
                 draft: false,
                 merged_at: None,

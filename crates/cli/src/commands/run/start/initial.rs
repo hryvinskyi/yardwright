@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use yw_client::api::ItemFile;
 use yw_run::Run;
-use yw_run_local::{Pictures, Progress};
+use yw_run_local::Progress;
 
 use super::super::super::journal::record::{Destination, LinkedClaim, Policy, Record};
 
@@ -33,23 +33,7 @@ impl InitialRun {
             files: self.files,
             checkout: self.checkout,
             areas: self.areas,
-            progress: Progress {
-                run: self.run,
-                session: None,
-                sessions: None,
-                title: String::new(),
-                summary: String::new(),
-                assumptions: Vec::new(),
-                reply: String::new(),
-                replies: 0,
-                reviews: 0,
-                why: String::new(),
-                changes: Vec::new(),
-                by_template: None,
-                pictures: Pictures::default(),
-                views: Vec::new(),
-                no_views: String::new(),
-            },
+            progress: Progress::of(self.run),
             preparing_tree: None,
             lease: None,
             policy: Some(self.policy),
@@ -70,6 +54,7 @@ impl InitialRun {
             publication: None,
             standing: None,
             shown: None,
+            look: None,
             kept: None,
             text_of: Vec::new(),
             ci: None,

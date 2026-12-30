@@ -251,6 +251,51 @@ fn a_new_session_has_not_broken_off_yet_whatever_the_one_before_it_did() {
 }
 
 #[test]
+fn chosen_agents_are_waited_for_once_an_agent_is_to_do_the_work_and_until_they_took_it_over() {
+    let fast = || agents(Some("fast"));
+    let told = |wish| Step::Told(asking_for("w-1", Some(wish)));
+    let asked = wish(false, Some(fast()));
+    let preparing = walk(
+        new_run(limits(Duration::HOUR, 0, None)),
+        [told(asked.clone())],
+    );
+    assert_eq!(
+        preparing.awaits_agents(),
+        None,
+        "its tree is made by nobody"
+    );
+
+    let mut at_work = walk(preparing, [prepared()]);
+    assert_eq!(at_work.awaits_agents(), Some(&fast()));
+    at_work.wish_is_done(GoesOnIn::SameSession);
+    assert_eq!(at_work.awaits_agents(), None);
+
+    let anew = roomy([prepared(), told(a_new_session())]);
+    assert_eq!(anew.awaits_agents(), None, "the same agent begins it");
+}
+
+#[test]
+fn a_run_whose_chosen_agents_cannot_work_is_held_up_with_its_work_still_to_do() {
+    let gone = || Step::HeldUp("no profile fast".to_owned());
+    let asked = Step::Told(asking_for(
+        "w-1",
+        Some(wish(false, Some(agents(Some("fast"))))),
+    ));
+    let mut run = roomy([prepared(), asked, gone()]);
+    assert_eq!(
+        (run.held_up(), run.goes_on()),
+        (Some("no profile fast"), false)
+    );
+    assert_eq!(*run.state(), State::Implementing(Assignment::Item));
+    run.go_on();
+    assert_eq!(run.awaits_agents(), Some(&agents(Some("fast"))));
+
+    let theirs = roomy([prepared()]);
+    let refused = theirs.after(gone(), Spent::default());
+    assert!(refused.is_err(), "work that nobody else was chosen for");
+}
+
+#[test]
 fn a_run_with_a_wish_and_a_session_that_was_told_nothing_is_read_back_as_it_was_written() {
     let both = wish(true, Some(agents(None)));
     let asks = roomy([prepared(), Step::Told(asking_for("w-1", Some(both)))]);

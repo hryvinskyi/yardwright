@@ -19,7 +19,7 @@ const turned = (turned, run = RUN) => itemRun({ run, marks: { turned, isNew: tru
  */
 const window = (runs, { run = null, writable = true } = {}) => ({
   board: { ...board([]), writable },
-  opened: { id: 1, session: run === null ? null : { run, helper: null }, status: /** @type {const} */ ('shown'), item: item({ runs }) },
+  opened: { id: 1, part: run === null ? null : { run, helper: null }, status: /** @type {const} */ ('shown'), item: item({ runs }) },
 });
 
 /** What tells the server, over one that answers so. @param {{ answer?: () => ChangeOutcome, hidden?: () => boolean }} [given] */

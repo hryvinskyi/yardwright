@@ -109,8 +109,8 @@ export function ItemBody(props) {
         }),
       h(Files, { kanban, item, attaching, writable, now }),
       h(Relations, { kanban, item, writable, open }),
-      h(Pulls, { kanban, item, records: writable && card !== null && recordsPulls(card) }),
-      h(Branches, { kanban, item, card, control: state.control, writable }),
+      h(Pulls, { kanban, item, card, writable, records: writable && card !== null && recordsPulls(card) }),
+      h(Branches, { kanban, item, card, control: state.control, conflicts: state.conflicts, writable, copy: props.desk.copy }),
       h(Evidence, { item, open: kanban.open }),
     ),
     h(

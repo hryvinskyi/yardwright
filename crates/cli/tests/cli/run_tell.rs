@@ -8,7 +8,8 @@ use yw_client::token::Token;
 use yw_client::{Client, ClientOptions};
 use yw_domain::ids::ItemId;
 use yw_domain::run::agents::{AgentProgramName, RunAgent};
-use yw_domain::run::sessions::RunSessions;
+use yw_domain::run::sessions::{RunSessions, SessionNumber};
+use yw_domain::run::turns::{RunTurn, RunTurns, TurnFiles, TurnNumber};
 use yw_domain::run::wishes::WishKind;
 use yw_domain::run::{RunItem, RunItems, RunKey, RunReport, RunStanding, RunState};
 
@@ -16,7 +17,8 @@ use crate::support::{API_REMOTE, Setup, json, status, text};
 
 const RUN: &str = "r-0123456789ab";
 
-/// Reports a run of Bob's at work on `item`, on a machine that can do every wish.
+/// Reports a run of Bob's at work on `item`, whose agent ended one turn, on a machine that can do every
+/// wish.
 fn report(setup: &Setup, item: u64) {
     let agent = RunAgent {
         program: AgentProgramName::parse("some-agent").unwrap(),
@@ -24,6 +26,15 @@ fn report(setup: &Setup, item: u64) {
         effort: None,
     };
     let sessions = RunSessions::begun(None, agent, OffsetDateTime::UNIX_EPOCH);
+    let turn = RunTurn {
+        number: TurnNumber::new(1).unwrap(),
+        session: SessionNumber::FIRST,
+        at: OffsetDateTime::UNIX_EPOCH,
+        files: TurnFiles::Can,
+        left_talk: false,
+        left_work: false,
+    };
+    let turns = RunTurns::new(vec![turn], Vec::new()).unwrap();
     let report = RunReport {
         seq: 1,
         standing: RunStanding {
@@ -42,20 +53,30 @@ fn report(setup: &Setup, item: u64) {
         spending: None,
         story: None,
         pipeline: None,
-        sessions: Some(sessions.taking(WishKind::all().collect())),
+        sessions: Some(sessions.with_turns(turns).taking(WishKind::all().collect())),
+        began: None,
+        drift: None,
     };
+    let (client, run) = bobs_client(setup);
+    done(client.report_run(&run, &report)).unwrap();
+}
+
+fn bobs_client(setup: &Setup) -> (Client, RunKey) {
     let client = Client::new(
         ServerUrl::parse(&setup.server.url()).unwrap(),
         Token::parse(&setup.bob.token).unwrap(),
         ClientOptions::default(),
-    )
-    .unwrap();
+    );
+    (client.unwrap(), RunKey::parse(RUN).unwrap())
+}
+
+/// What comes of `asking`.
+fn done<T>(asking: impl Future<Output = T>) -> T {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap()
-        .block_on(client.report_run(&RunKey::parse(RUN).unwrap(), &report))
-        .unwrap();
+        .block_on(asking)
 }
 
 #[test]
@@ -92,6 +113,14 @@ fn a_member_tells_a_run_what_it_does_with_their_words_and_hears_what_will_happen
     let told = text(&usual.stdout);
     let hears = "its work, with the usual agent of its machine. ";
     assert!(told.contains(hears), "{told}");
+
+    let back = ["Try it by hand.", "--instead", "--back-to", "1", "--files"];
+    let told = text(&tell(&back).stdout);
+    let hears =
+        "its work, once it went back to the end of turn 1, with the files as they were then. ";
+    assert!(told.contains(hears), "{told}");
+    let wish = fields!({"back": {"turn": 1, "files": true}});
+    assert_eq!(waits()["wish"], wish);
 
     let without = json(&tell(&["Go on.", "--instead", "--as-now", "--json"]));
     assert_eq!(without.get("wish"), None, "{without}");

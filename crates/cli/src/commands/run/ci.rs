@@ -8,18 +8,20 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use yw_domain::commit::CommitSha;
 use yw_domain::review::PrRef;
+use yw_domain::run::sessions::{PutOff, WhyPutOff};
 use yw_domain::run::words::SaidToRun;
 use yw_run::{
-    Check, Checks, CiCheck, CiStanding, Expect, PublicationAttempt, PublicationPhase,
-    PublicationTarget, State, Step, judge_ci, mended_on_the_base, refused_for_a_person,
+    Check, Checks, CiCheck, CiStanding, Expect, GoingBack, PublicationTarget, State, Step,
+    judge_ci, mended_on_the_base, refused_for_a_person,
 };
 use yw_run_local::{
-    CheckedPrStatus, CiJob, CiSettings, GhForge, Stage, StageEvent, StageResult, Trees, Words,
-    next_words,
+    CheckedPrStatus, CiJob, CiSettings, GhForge, Progress, Stage, StageEvent, StageResult, Trees,
+    Words, going_back, way_back,
 };
 
 use super::super::journal::Journal;
 use super::super::journal::record::{CiOutcome, CiRecord, Record};
+use super::super::way_back::request_in;
 use super::reviewed::reconcile_review;
 use super::saved::{begin_stage, checkpoint};
 use super::stepping::settle;
@@ -63,14 +65,11 @@ pub(super) fn settings_of(record: &Record) -> Option<&CiSettings> {
     record.policy.as_ref()?.settings.ci.as_ref()
 }
 
+/// The publication whose checks are the run's to follow: its own. Those of a commit that it did not make
+/// are for whoever made that one.
 pub(super) fn published(record: &Record) -> Option<(PublicationTarget, PrRef)> {
-    match &record.publication {
-        Some(PublicationAttempt {
-            target,
-            phase: PublicationPhase::Found { pull, .. },
-        }) => Some((target.clone(), pull.clone())),
-        _ => None,
-    }
+    let attempt = record.publication.as_ref()?;
+    Some((attempt.target.clone(), attempt.published_in()?.clone()))
 }
 
 /// The publication at the commit the forge's checks judge now: the published one, or what the forge
@@ -114,10 +113,10 @@ pub(super) async fn follow(
     checkpoint(journal, record)?;
     let answer = answer(journal, record, watch, &target, &pull).await?;
     let ended = matches!(answer, Answer::Ended);
-    let told = if let Answer::Told(said) = &answer {
-        Some(said.key.clone())
-    } else {
-        None
+    let told = match &answer {
+        Answer::Told(said) => Some(said.key.clone()),
+        Answer::GoesBack(going) => Some(going.request.said().key.clone()),
+        Answer::Judged(_) | Answer::Left(_) | Answer::Ended | Answer::Stopped => None,
     };
     let (outcome, step, result) = match answer {
         Answer::Judged(checks) if checks.passed() => (
@@ -133,6 +132,7 @@ pub(super) async fn follow(
         Answer::Left(outcome) => (Some(outcome), Step::Unanswered, StageResult::Pending),
         Answer::Ended => (None, Step::Unanswered, StageResult::Passed),
         Answer::Told(said) => (None, Step::Told(said), StageResult::ChangesRequested),
+        Answer::GoesBack(going) => (None, Step::GoesBack(going), StageResult::ChangesRequested),
         Answer::Stopped => (None, Step::Stopped, StageResult::Stopped),
     };
     if let Some(ci) = &mut record.ci {
@@ -142,7 +142,8 @@ pub(super) async fn follow(
         stage.finished(started.elapsed(), result),
     ));
     record.progress.run = settle(&record.progress.run, step);
-    if matches!(record.progress.run.state(), State::Implementing(_)) {
+    let run = &record.progress.run;
+    if matches!(run.state(), State::Implementing(_)) || run.going_back().is_some() {
         record.standing = record.publication.take();
     }
     checkpoint(journal, record)?;
@@ -164,6 +165,8 @@ enum Answer {
     Ended,
     /// The person who runs it said what else to do.
     Told(SaidToRun),
+    /// They said where to go back to, and all that is in the tree is saved.
+    GoesBack(Box<GoingBack>),
     /// A person stopped the run.
     Stopped,
 }
@@ -190,10 +193,15 @@ async fn answer(
         }
         let target = &followed(record, target);
         let looked = look(watch, target, pull);
-        if matches!(looked, Ok(Look::Jobs(_)))
-            && let Some(said) = said_since(record, watch)
-        {
-            return Ok(Answer::Told(said));
+        if matches!(looked, Ok(Look::Jobs(_))) {
+            let before = record.progress.sessions.clone();
+            let said = said_since(record, watch);
+            if let Some(answer) = said.and_then(|said| heard(said, record, watch, target)) {
+                return Ok(answer);
+            }
+            if record.progress.sessions != before {
+                checkpoint(journal, record)?;
+            }
         }
         match looked {
             Ok(Look::Ended) => return Ok(Answer::Ended),
@@ -289,15 +297,44 @@ async fn answer(
 }
 
 /// What the person said since, once the pull request is known to show the commit of the tree a fix is
-/// made in: with the base in, or asked for, its branch is or can be ahead of that tree.
-fn said_since(record: &Record, watch: &Watch<'_>) -> Option<SaidToRun> {
+/// made in: with the base in, or asked for, its branch is or can be ahead of that tree. Which words the
+/// machine cannot do is noted in `record`.
+fn said_since(record: &mut Record, watch: &Watch<'_>) -> Option<SaidToRun> {
     let ci = record.ci.as_ref();
     if !watch.fixable || ci.is_some_and(|ci| ci.base_asked || ci.with_base.is_some()) {
         return None;
     }
-    next_words(watch.words, &record.progress.run)
-        // Stopped while it asked, the run leaves them where they wait.
-        .filter(|_| !watch.stop.load(Ordering::Relaxed))
+    let said = record.progress.next_words(watch.words);
+    // Stopped while it asked, the run leaves them where they wait.
+    said.filter(|_| !watch.stop.load(Ordering::Relaxed))
+}
+
+/// What the run does now about what was `said`. `None` when it cannot go back as that asks: the words wait
+/// on, and why is noted in `record`.
+fn heard(
+    said: SaidToRun,
+    record: &mut Record,
+    watch: &Watch<'_>,
+    target: &PublicationTarget,
+) -> Option<Answer> {
+    let Some(request) = request_in(&said) else {
+        return Some(Answer::Told(said));
+    };
+    let Progress { run, sessions, .. } = &record.progress;
+    let place = run.workplace()?;
+    let settings = record.policy.as_ref().map(|policy| &policy.settings);
+    let issues = settings.map_or(&[][..], |settings| settings.referred(&target.issues));
+    let going = way_back(watch.trees, run, sessions.as_ref(), &request)
+        .and_then(|to| Ok(going_back(watch.trees, place, request, to, issues)?));
+    match going {
+        Ok(going) => Some(Answer::GoesBack(Box::new(going))),
+        Err(error) => {
+            let why = error.why().unwrap_or(WhyPutOff::Other);
+            let put_off = PutOff { key: said.key, why };
+            record.progress.puts_off(Some(put_off));
+            None
+        }
+    }
 }
 
 enum Look {

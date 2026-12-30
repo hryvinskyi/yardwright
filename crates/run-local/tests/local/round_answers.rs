@@ -9,13 +9,13 @@ const PLAN: &str = "Skip refunds of zero in refund.rs.";
 const RULE: &str = "Only refunds of exactly zero.";
 
 /// The branch of a script that closes the turn with `summary` and nothing else.
-fn says(summary: &str) -> String {
+pub(super) fn says(summary: &str) -> String {
     format!(
         r#"printf '%s\n' '{{"title":"T","why":"W","changes":["C"],"summary":"{summary}","assumptions":[],"questions":[],"reply":"No network."}}'"#
     )
 }
 
-fn answers(instructions: &str) -> Does {
+pub(super) fn answers(instructions: &str) -> Does {
     Does::Answer {
         instructions: instructions.to_owned(),
     }
@@ -70,7 +70,7 @@ fn an_answer_is_read_from_an_agent_that_only_reads_and_tells_nothing_of_a_change
         replies: 1,
         session: progress.session.clone(),
         sessions: progress.sessions.clone(),
-        ..not_begun(progress.run.clone())
+        ..Progress::of(progress.run.clone())
     };
     assert_eq!(progress, told_of_it);
     assert!(progress.session.is_some());
@@ -248,7 +248,7 @@ fn what_a_person_says_during_the_last_answer_is_answered_too_and_let_go_of_once_
     let folder = copy.parent().unwrap().to_string_lossy();
     assert_eq!(factory.implementer.readable(2), folder);
     assert_eq!(texts(&progress), ["Slow in refund.rs."]);
-    assert_eq!(factory.desk.waiting(), None);
+    assert!(factory.desk.waits.borrow().is_none());
 }
 
 #[test]
@@ -261,7 +261,7 @@ fn what_a_person_says_during_the_last_answer_waits_when_no_agent_may_start_and_t
     assert_eq!(factory.implementer.calls(), 1);
     assert_eq!(texts(&progress), ["Slow."]);
     assert_eq!(progress.run.told(), []);
-    assert!(factory.desk.waiting().is_some());
+    assert!(factory.desk.waits.borrow().is_some());
 }
 
 #[test]
@@ -271,7 +271,7 @@ fn a_run_stopped_while_it_leaves_an_answer_leaves_what_was_said_where_it_waits()
     let progress = factory.go_on(told_meanwhile(&factory), |_| {});
     assert_eq!(*progress.run.state(), State::Stopped);
     assert_eq!(progress.run.told(), []);
-    assert!(factory.desk.waiting().is_some() && !factory.desk.lost.get());
+    assert!(factory.desk.waits.borrow().is_some() && !factory.desk.lost.get());
 }
 
 #[test]

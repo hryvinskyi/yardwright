@@ -24,6 +24,7 @@ use yw_domain::run::copied::{CopiedPaths, CopiedPathsError};
 use yw_domain::run::setup::{BranchPrefix, BranchPrefixError, RunRole, TemplateText, TemplateUse};
 use yw_domain::run::tools::{AgentPlace, AgentVariables, ToolServer};
 use yw_domain::run::view::{ViewName, ViewNameError};
+use yw_domain::run::wishes::ChosenAgents;
 use yw_domain::settings::parse_duration;
 use yw_run::{AgentProfile, Limits, LimitsError, Money, ProfileError, StepCommand};
 
@@ -55,6 +56,10 @@ pub struct RunSettings {
     /// The profile whose agents these are, in place of those the file names for every run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<ProfileName>,
+    /// Whose agent does the work since the person of the run chose another; `None` while it is the one it
+    /// began with. The reviewer is that of [`Self::profile`] all the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chosen: Option<ChosenAgents>,
     /// Where this run must get its worktree.
     #[serde(default)]
     pub worktree: WorktreeMode,
@@ -463,14 +468,23 @@ impl RunSettings {
         if self.refs { issues } else { &[] }
     }
 
-    /// The variables that the agents of a run by these settings began with, under the profile of the run.
-    /// The reviewer has none in a run that is not `reviewed`.
+    /// The profile that the agent of this `role` has its options and its variables by; `None` for the
+    /// usual agent.
+    pub fn profile_of(&self, role: RunRole) -> Option<&ProfileName> {
+        match (role, &self.chosen) {
+            (RunRole::Implementer, Some(chosen)) => chosen.profile.as_ref(),
+            (RunRole::Implementer, None) | (RunRole::Reviewer, _) => self.profile.as_ref(),
+        }
+    }
+
+    /// The variables that the agents of a run by these settings are given, under the profile of each. The
+    /// reviewer has none in a run that is not `reviewed`.
     pub fn variables(&self, reviewed: bool) -> AgentVariables {
         let reviewer = reviewed.then_some((RunRole::Reviewer, &self.reviewer_profile));
         iter::once((RunRole::Implementer, &self.implementer_profile))
             .chain(reviewer)
             .map(|(role, options)| {
-                let profile = self.profile.clone();
+                let profile = self.profile_of(role).cloned();
                 (AgentPlace { profile, role }, options.environment.clone())
             })
             .collect()
@@ -529,6 +543,7 @@ impl RunSettings {
             implementer_profile,
             reviewer_profile,
             profile: None,
+            chosen: None,
             worktree: table.worktree,
             limits: Limits::new(
                 time,

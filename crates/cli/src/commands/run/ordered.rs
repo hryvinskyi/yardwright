@@ -84,7 +84,8 @@ fn not_gone_on(record: &Record, noted: Option<Refusal>) -> Option<Refusal> {
         | State::Checking
         | State::Reviewing
         | State::Publishing
-        | State::Rechecking => Some(in_the_way().unwrap_or_else(|| {
+        | State::Rechecking
+        | State::LookingOver => Some(in_the_way().unwrap_or_else(|| {
             format!("Run {key} did not go on; yw run log {key} on that machine shows why.").into()
         })),
     }

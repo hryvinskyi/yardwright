@@ -49,7 +49,7 @@ fn what_an_agent_is_given_reaches_its_work_and_its_answers_and_no_other_command(
         .following(steps)
         .after(Step::Assigned(place), Spent::default())
         .unwrap();
-    let progress = factory.go_on(not_begun(run), |_| {});
+    let progress = factory.go_on(Progress::of(run), |_| {});
     assert_eq!(*progress.run.state(), published());
 
     let of = |agent: &Scripted, call| (agent.work(call), agent.log_level(call));

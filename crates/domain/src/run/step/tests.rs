@@ -2,6 +2,7 @@ use super::*;
 use crate::item::{FileKind, FileName, SendingKey};
 use crate::paths::RelPath;
 use crate::run::sessions::SessionNumber;
+use crate::run::turns::{FilesWentBack, GoBackTo, ReturnNumber, TurnNumber};
 use crate::run::wishes::{ChosenAgents, WordsWish};
 use crate::run::words::{WordPicture, WordPictures};
 use crate::testing::at;
@@ -94,6 +95,7 @@ fn a_step_travels_as_one_object_that_names_its_kind() {
         at: at(0),
         agent: Some(StepId::parse("a2ead943").unwrap()),
         session: None,
+        turn: None,
         body: RunStepBody::Answered {
             call: StepId::parse("c-1").unwrap(),
             failed: true,
@@ -172,8 +174,79 @@ fn a_step_travels_with_its_session_what_refused_its_call_what_was_wished_and_wha
 
     let nothing = ReviewSaid::of(ReviewDecision::Approve, []);
     assert_eq!(
-        serde_json::to_value(nothing).unwrap(),
+        serde_json::to_value(&nothing).unwrap(),
         serde_json::json!({ "decision": "approve", "findings": [] })
+    );
+    for unshown in [true, false] {
+        let review = nothing.clone().on_request(OnRequest { unshown });
+        let sent = serde_json::to_value(&review).unwrap();
+        assert_eq!(
+            sent["on_request"],
+            serde_json::json!({ "unshown": unshown })
+        );
+        assert_eq!(serde_json::from_value::<ReviewSaid>(sent).unwrap(), review);
+    }
+}
+
+#[test]
+fn a_review_that_ended_without_a_decision_travels_with_its_reason() {
+    for (code, why) in [
+        ("stopped", NoReview::Stopped),
+        ("limit", NoReview::Limit),
+        ("work_changed", NoReview::WorkChanged),
+        ("failed", NoReview::Failed),
+        ("a_reason_of_a_newer_yw", NoReview::Failed),
+    ] {
+        let told = format!(
+            r#"{{"seq":15,"at":"2026-03-01T10:00:00Z","agent":null,"kind":"not_reviewed","why":"{code}"}}"#
+        );
+        let step: RunStep = serde_json::from_str(&told).unwrap();
+        assert_eq!(step.body, RunStepBody::NotReviewed { why }, "{code}");
+        let again = serde_json::to_string(&step).unwrap();
+        assert_eq!(serde_json::from_str::<RunStep>(&again).unwrap(), step);
+    }
+}
+
+#[test]
+fn a_step_travels_with_the_turn_it_ended_and_a_return_with_where_it_led_and_what_became_of_the_files()
+ {
+    let told = r#"{"seq":16,"at":"2026-03-01T10:00:00Z","agent":null,"session":2,"turn":4,"kind":"said","text":{"start":"Done."}}"#;
+    let step: RunStep = serde_json::from_str(told).unwrap();
+    assert_eq!(step.turn, TurnNumber::new(4).ok());
+    assert_eq!(serde_json::to_string(&step).unwrap(), told);
+
+    let number = ReturnNumber::new(2).unwrap();
+    let turn = GoBackTo::After(TurnNumber::new(4).unwrap());
+    let before = GoBackTo::Before(ReturnNumber::new(1).unwrap());
+    let reply = r#","reply":{"start":"Done."}"#;
+    for (code, files, to, place, reply) in [
+        ("kept", FilesWentBack::Kept, r#"{"turn":4}"#, turn, reply),
+        (
+            "brought",
+            FilesWentBack::Brought,
+            r#"{"return":1}"#,
+            before,
+            "",
+        ),
+        ("same", FilesWentBack::Same, r#"{"turn":4}"#, turn, ""),
+    ] {
+        let told = format!(
+            r#"{{"seq":17,"at":"2026-03-01T10:00:00Z","agent":null,"kind":"went_back","return":2,"to":{to},"files":"{code}"{reply}}}"#
+        );
+        let step: RunStep = serde_json::from_str(&told).unwrap();
+        let body = RunStepBody::WentBack {
+            number,
+            to: place,
+            files,
+            reply: (!reply.is_empty()).then(|| StepText::of("Done.")),
+        };
+        assert_eq!(step.body, body, "{code}");
+        assert_eq!(serde_json::to_string(&step).unwrap(), told);
+    }
+    let newer = r#"{"seq":17,"at":"2026-03-01T10:00:00Z","agent":null,"kind":"went_back","return":2,"to":{"turn":4},"files":"in_part"}"#;
+    let step: RunStep = serde_json::from_str(newer).unwrap();
+    assert!(
+        matches!(step.body, RunStepBody::WentBack { files, .. } if files == FilesWentBack::Kept)
     );
 }
 
@@ -184,6 +257,7 @@ fn a_step_that_names_no_session_is_of_the_first() {
         at: at(0),
         agent: None,
         session,
+        turn: None,
         body: RunStepBody::Lost,
     };
     let second = SessionNumber::new(2).unwrap();
@@ -253,12 +327,13 @@ fn a_review_from_elsewhere_keeps_to_the_same_bounds() {
 }
 
 #[test]
-fn a_step_weighs_what_is_told_of_its_pictures_and_what_a_review_found() {
+fn a_step_weighs_what_is_told_of_its_pictures_what_a_review_found_and_the_reply_gone_back_to() {
     let step = |body| RunStep {
         seq: 14,
         at: at(0),
         agent: None,
         session: None,
+        turn: None,
         body,
     };
     let told = |pictures| {
@@ -287,4 +362,15 @@ fn a_step_weighs_what_is_told_of_its_pictures_and_what_a_review_found() {
     let found = said(Some(review(&[10, 20]))).weight();
     let findings = 2 * "src/a.rs".len() + 10 + 20;
     assert_eq!(found - said(None).weight(), bytes(findings));
+
+    let went_back = |reply| {
+        step(RunStepBody::WentBack {
+            number: ReturnNumber::new(1).unwrap(),
+            to: GoBackTo::After(TurnNumber::new(1).unwrap()),
+            files: FilesWentBack::Kept,
+            reply,
+        })
+    };
+    let reply = went_back(Some(StepText::of("Done."))).weight();
+    assert_eq!(reply - went_back(None).weight(), bytes("Done.".len()));
 }

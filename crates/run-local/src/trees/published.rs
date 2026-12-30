@@ -1,12 +1,16 @@
 //! How the branch of a run stands at the remote its pull request is opened from, and putting work there.
 
+use std::iter;
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 
 use yw_domain::commit::CommitSha;
 use yw_domain::radar::BranchName;
 use yw_run::{PublicationTarget, Workplace};
 
-use super::{TreeError, Trees, git};
+use super::kept_out::{as_sent, own_commits};
+use super::remotes::names_under;
+use super::{TreeError, Trees, answered, git, is_within};
 
 impl Trees {
     pub(crate) fn push_urls(&self, base: &str) -> Result<String, TreeError> {
@@ -141,11 +145,27 @@ impl Trees {
         destination: &str,
         branch: &BranchName,
     ) -> Result<Option<CommitSha>, TreeError> {
-        let exact = format!("refs/heads/{branch}");
+        self.remote_commit(destination, &format!("refs/heads/{branch}"))
+    }
+
+    /// The names of all branches at `destination`.
+    pub(super) fn remote_branches(&self, destination: &str) -> Result<Vec<String>, TreeError> {
+        let list = ["ls-remote", "--heads", "--refs", "--", destination];
+        let listed = self.git_remote(&self.checkout, "ls-remote", list)?;
+        let refs = listed.lines().filter_map(|line| line.split_once('\t'));
+        Ok(names_under("refs/heads/", refs.map(|(_, name)| name)))
+    }
+
+    /// The commit that `destination` keeps under the ref `exact`, if it has that.
+    pub(super) fn remote_commit(
+        &self,
+        destination: &str,
+        exact: &str,
+    ) -> Result<Option<CommitSha>, TreeError> {
         let output = self.git_remote(
             &self.checkout,
             "ls-remote",
-            ["ls-remote", "--refs", "--", destination, &exact],
+            ["ls-remote", "--refs", "--", destination, exact],
         )?;
         if output.is_empty() {
             return Ok(None);
@@ -161,14 +181,19 @@ impl Trees {
         Ok(Some(CommitSha::parse(sha)?))
     }
 
-    /// Checks every outgoing commit message for references that act on issues or claim authors.
+    /// Checks the message of every commit of the run's own for references that act on issues or claim
+    /// authors.
     ///
     /// # Errors
     /// A git error when the range cannot be read or contains a disallowed message.
     pub fn verify_messages(&self, place: &Workplace, head: &CommitSha) -> Result<(), TreeError> {
-        let range = format!("{}..{head}", place.base);
-        let messages = git(&place.tree, ["log", "--format=%B", &range])?;
-        if yw_run::has_disallowed_commit_text(&messages) {
+        let messages = as_sent(&place.tree)
+            .args(["log", "--format=%B"])
+            .args(own_commits(place, head))
+            .stdin(Stdio::null())
+            .output()?;
+        let messages = answered("log", messages)?;
+        if yw_run::has_disallowed_commit_text(&String::from_utf8_lossy(&messages)) {
             return Err(TreeError::WorkChanged(
                 "an outgoing commit uses a closing directive or an attribution trailer",
             ));
@@ -177,14 +202,16 @@ impl Trees {
     }
 
     /// Pushes the branch of `tree` to the remote of `base`, `origin` when `base` is no remote's,
-    /// replacing what an earlier push of it left there and nothing anybody else pushed.
+    /// replacing what an earlier push of it left there and nothing anybody else pushed. Work that began
+    /// from commits of others only goes on from them and from what the remote has.
     ///
     /// Only the hooks in the repository's own git directory run, where no branch can put one: a
     /// hook among the files of the tree may be the agent's, and it would run with the person's
     /// access to the remote.
     ///
     /// # Errors
-    /// [`TreeError`] when git does not push.
+    /// [`TreeError::WouldRewrite`] when such work left one of those commits out, or [`TreeError`] when
+    /// git does not push.
     pub(crate) fn push(
         &self,
         place: &Workplace,
@@ -209,6 +236,13 @@ impl Trees {
         let destination = format!("refs/heads/{branch}");
         let expected = expected_remote.map_or("", CommitSha::as_str);
         self.require_at(place, head)?;
+        if let Some(from) = &place.from {
+            for kept in iter::once(from).chain(expected_remote) {
+                if !is_within(tree, kept, head)? {
+                    return Err(TreeError::WouldRewrite(kept.clone()));
+                }
+            }
+        }
 
         // Resolve the same named remote in the directory where Git will push.
         // Passing a URL here would change the remote seen by pre-push hooks

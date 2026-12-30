@@ -8,6 +8,7 @@ import { NOTHING_READ, openLatest } from './kanban-changes-feed.js';
 import { openFeed } from './kanban-feed.js';
 import { machineAsker } from './kanban-machine.js';
 import { NOTHING_HEARD, openOutputs } from './kanban-output-feed.js';
+import { whoseSteps } from './kanban-run-sessions.js';
 import { isAtWork } from './kanban-runs.js';
 import { NOT_ASKED, openTrees } from './kanban-tree-feed.js';
 
@@ -41,10 +42,10 @@ export function createRunReads({ read, timer, hidden, opensFiles, opened, set, o
 
   const watchSteps = () => {
     const window = opened();
-    const session = window?.session ?? null;
-    const own = window?.item?.runs.some(({ run, mine }) => mine && run === session?.run) === true;
-    const whose = own ? session : null;
-    if (feed?.whose.run === whose?.run && feed?.whose.helper === whose?.helper) {
+    const part = window?.part ?? null;
+    const own = window?.item?.runs.find(({ run, mine }) => mine && run === part?.run);
+    const whose = own === undefined || part === null ? null : whoseSteps(own, part);
+    if (feed?.whose.run === whose?.run && feed?.whose.session === whose?.session && feed?.whose.helper === whose?.helper) {
       return;
     }
     feed?.stop();
@@ -83,7 +84,7 @@ export function createRunReads({ read, timer, hidden, opensFiles, opened, set, o
     }
     const told = feed?.state().changed ?? null;
     const isEntered = !looking;
-    looking = run !== null && told !== null && opened()?.session?.shows === 'changes';
+    looking = run !== null && told !== null && opened()?.part?.shows === 'changes';
     if (!looking || run === null || told === null) {
       return;
     }
@@ -107,7 +108,7 @@ export function createRunReads({ read, timer, hidden, opensFiles, opened, set, o
    */
   const watchMachine = () => {
     const window = opened();
-    const session = window?.session ?? null;
+    const part = window?.part ?? null;
     const run = window?.item?.runs.find((one) => one.run === feed?.whose.run) ?? null;
     if (machine !== null && machine.outputs.run !== run?.run) {
       leaveMachine();
@@ -127,7 +128,7 @@ export function createRunReads({ read, timer, hidden, opensFiles, opened, set, o
     };
     const hasMoved = machine.state !== run.standing.state;
     machine.state = run.standing.state;
-    const opens = session?.shows === 'changes' && opensFiles();
+    const opens = part?.shows === 'changes' && opensFiles();
     const comes = opens && !machine.opensFiles;
     machine.opensFiles = opens;
     if (comes) {
@@ -137,8 +138,8 @@ export function createRunReads({ read, timer, hidden, opensFiles, opened, set, o
     } else if (hasMoved) {
       machine.trees.again();
     }
-    if (session?.shows === 'output') {
-      machine.outputs.show(session.output ?? null, isAtWork(run.standing));
+    if (part?.shows === 'output') {
+      machine.outputs.show(part.output ?? null, isAtWork(run.standing));
     } else {
       machine.outputs.stop();
     }
