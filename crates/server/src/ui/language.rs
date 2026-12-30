@@ -16,6 +16,7 @@ use axum::http::HeaderMap;
 use axum::middleware::Next;
 use axum::response::Response;
 
+use crate::ui::assets::BUNDLE;
 use crate::ui::cookies;
 
 pub use amounts::{Amount, size_words};
@@ -77,12 +78,14 @@ impl Language {
         }
     }
 
-    /// The module with the texts of the scripts, for the browser to read ahead; English has none.
-    pub fn script(self) -> Option<&'static str> {
-        match self {
-            Self::English => None,
-            Self::Ukrainian => Some("texts-uk.js"),
-        }
+    /// The modules with the texts of the scripts; English has none. The browser finds them only once a script
+    /// that needs them runs, unless the page names each of them.
+    pub fn scripts(self) -> impl Iterator<Item = &'static str> {
+        let texts = format!("texts-{}", self.tag());
+        BUNDLE
+            .iter()
+            .map(|(name, _)| *name)
+            .filter(move |name| name.starts_with(&texts))
     }
 
     /// The text of this language among those of all.

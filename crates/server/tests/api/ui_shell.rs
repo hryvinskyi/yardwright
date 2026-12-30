@@ -370,6 +370,35 @@ async fn a_page_and_its_scripts_come_in_the_language_its_browser_chose_and_in_en
 }
 
 #[tokio::test]
+async fn a_page_names_ahead_every_module_that_the_texts_of_its_language_come_from() {
+    let (world, _, _) = team().await;
+    let cookie = format!("{LANGUAGE_COOKIE}=uk");
+    let page = fetch(&world, Method::GET, "/ui/login", Some(&cookie), None).await;
+    let ahead: Vec<&str> = page
+        .text
+        .split(r#"<link rel="modulepreload" href=""#)
+        .skip(1)
+        .filter_map(|rest| rest.split('"').next())
+        .collect();
+    let texts = ahead
+        .iter()
+        .find(|path| path.ends_with("/texts-uk.js"))
+        .expect("the texts are named");
+    let module = fetch(&world, Method::GET, texts, None, None).await;
+    let parts: Vec<&str> = module
+        .text
+        .split("from './")
+        .skip(1)
+        .filter_map(|rest| rest.split('\'').next())
+        .collect();
+    assert!(!parts.is_empty(), "{}", module.text);
+    for part in parts {
+        let path = texts.replace("texts-uk.js", part);
+        assert!(ahead.contains(&path.as_str()), "{path} is not in {ahead:?}");
+    }
+}
+
+#[tokio::test]
 async fn a_grant_request_waiting_for_the_viewer_does_not_raise_the_rails_inbox_count() {
     let (world, alice, bob) = team().await;
     let laptop = world.session(&alice, "laptop").await;
