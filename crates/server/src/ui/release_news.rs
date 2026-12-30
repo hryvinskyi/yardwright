@@ -21,7 +21,7 @@ use crate::ui::signed_page;
 const CHANGELOG: &str = include_str!("../../../../CHANGELOG.md");
 
 /// What the releases brought, drawn once.
-static RELEASES: LazyLock<String> = LazyLock::new(|| markdown::html(released(CHANGELOG)));
+static RELEASES: LazyLock<String> = LazyLock::new(|| markdown::html(released(CHANGELOG), |_| None));
 
 /// The page of the releases.
 #[derive(Template)]

@@ -10,6 +10,8 @@ takes its description from here.
 - **Start without help.** `yw try` starts a server on your own computer with the repository as its project, and takes it
   away again. `yw open` shows the board in the browser, signed in as you. The card *Get started* on Now leads a new
   member to their first run.
+- **Help in the pages.** *Help* in the rail says how to do things in the browser, one short page for each. Pages that
+  have nothing to show yet lead to it.
 - **A page for the project.** An admin names it, looks after its people, invites them by a link or by mail, downloads
   its items as one file, makes another project and has one deleted, with seven days to change their mind.
 - **The agent's sessions.** The window of a run lists the sessions its agent worked in. Your words can ask for a new

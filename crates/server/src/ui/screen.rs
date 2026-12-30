@@ -72,6 +72,8 @@ pub enum Screen {
     Settings,
     /// What the releases of yw brought.
     Releases,
+    /// How the pages are used.
+    Help,
 }
 
 impl Screen {
@@ -91,6 +93,7 @@ impl Screen {
             Self::Project => "project",
             Self::Settings => "settings",
             Self::Releases => "releases",
+            Self::Help => "help",
         }
     }
 
@@ -110,6 +113,7 @@ impl Screen {
             Self::Project => "/ui/project",
             Self::Settings => "/ui/settings",
             Self::Releases => "/ui/new",
+            Self::Help => "/ui/help",
         }
     }
 
@@ -129,6 +133,7 @@ impl Screen {
             Self::Project => "Project",
             Self::Settings => "Settings",
             Self::Releases => "What is new",
+            Self::Help => "Help",
         }
     }
 
@@ -145,6 +150,7 @@ impl Screen {
             Self::Questions => Some('u'),
             Self::Project => Some('p'),
             Self::Settings => Some('s'),
+            Self::Help => Some('h'),
             Self::Search | Self::Item | Self::Releases => None,
         }
     }
@@ -162,7 +168,14 @@ impl Screen {
                 | Self::Project
                 | Self::Settings
                 | Self::Releases
+                | Self::Help
         )
+    }
+
+    /// Whether nothing that happens in the project changes what the screen shows, so the refresh
+    /// leaves its region as it is.
+    pub const fn stands_still(self) -> bool {
+        matches!(self, Self::Releases | Self::Help)
     }
 
     /// Whether a script of its own draws the screen and keeps it current, so the refresh that
@@ -189,7 +202,8 @@ impl Screen {
             | Self::Questions
             | Self::Search
             | Self::Settings
-            | Self::Releases => "",
+            | Self::Releases
+            | Self::Help => "",
         }
     }
 }
@@ -236,7 +250,7 @@ mod tests {
             .collect()
     }
 
-    const ALL: [Screen; 13] = [
+    const ALL: [Screen; 14] = [
         Screen::Now,
         Screen::Kanban,
         Screen::Agents,
@@ -250,6 +264,7 @@ mod tests {
         Screen::Project,
         Screen::Settings,
         Screen::Releases,
+        Screen::Help,
     ];
 
     /// The kinds that change nothing a screen or the rail shows.

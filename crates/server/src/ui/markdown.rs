@@ -1,9 +1,9 @@
 //! The texts that ship with the server, drawn from their Markdown.
 //!
 //! Headings of four levels, paragraphs, lists of one level, blocks of code, and inside a line code, bold
-//! and links. Anything else, HTML above all, stays the text it is. A link leads to an `https` address or
-//! to a page of this server; one that leads elsewhere stays text too. What a member wrote is never drawn
-//! here: its marks have a parser of their own in the browser.
+//! and links. Anything else, HTML above all, stays the text it is. A link leads to an `https` address, to
+//! a page of this server or to another text of the same folder; one that leads elsewhere stays text too.
+//! What a member wrote is never drawn here: its marks have a parser of their own in the browser.
 
 use askama::filters::{Html, escape};
 
@@ -38,20 +38,26 @@ enum Block {
     Code(String),
 }
 
-/// `text` as HTML.
-pub fn html(text: &str) -> String {
+/// The page that shows a file of the folder a text is in, by the file's name; `None` when none does.
+pub type PageOf = fn(&str) -> Option<String>;
+
+/// `text` as HTML. A heading of the second level can be linked to, by the name GitHub gives it.
+pub fn html(text: &str, page_of: PageOf) -> String {
     let mut out = String::new();
     for block in blocks(text) {
         match block {
-            Block::Heading(level, words) => {
-                let tag = format!("h{level}");
-                element(&mut out, &tag, &marked(&words));
+            Block::Heading(2, words) => {
+                let (name, inner) = (anchor(&words), marked(&words, page_of));
+                out.push_str(&format!(r#"<h2 id="{name}">{inner}</h2>"#));
             }
-            Block::Paragraph(words) => element(&mut out, "p", &marked(&words)),
+            Block::Heading(level, words) => {
+                element(&mut out, &format!("h{level}"), &marked(&words, page_of));
+            }
+            Block::Paragraph(words) => element(&mut out, "p", &marked(&words, page_of)),
             Block::List(list, items) => {
                 let mut inner = String::new();
                 for item in &items {
-                    element(&mut inner, "li", &marked(item));
+                    element(&mut inner, "li", &marked(item, page_of));
                 }
                 element(&mut out, list.tag(), &inner);
             }
@@ -137,14 +143,26 @@ fn item(line: &str) -> Option<(List, &str)> {
     is_number.then_some((List::Counted, words))
 }
 
+/// The name of a heading in an address: its letters, digits and hyphens, with hyphens for the spaces.
+fn anchor(words: &str) -> String {
+    words
+        .chars()
+        .filter_map(|letter| match letter {
+            ' ' | '-' => Some('-'),
+            _ => letter.is_alphanumeric().then_some(letter),
+        })
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
 /// `words` with their marks drawn.
-fn marked(words: &str) -> String {
+fn marked(words: &str, page_of: PageOf) -> String {
     let mut out = String::new();
     let mut rest = words;
     while let Some(at) = rest.find(['`', '*', '[']) {
         let (before, from_mark) = rest.split_at(at);
         out.push_str(&escaped(before));
-        if let Some((drawn, after)) = mark(from_mark) {
+        if let Some((drawn, after)) = mark(from_mark, page_of) {
             out.push_str(&drawn);
             rest = after;
         } else {
@@ -158,7 +176,7 @@ fn marked(words: &str) -> String {
 }
 
 /// The mark that `text` begins with, drawn, and what stands after it; `None` when it is a mere letter.
-fn mark(text: &str) -> Option<(String, &str)> {
+fn mark(text: &str, page_of: PageOf) -> Option<(String, &str)> {
     let mut out = String::new();
     if let Some(inner) = text.strip_prefix('`') {
         let (code, after) = inner.split_once('`')?;
@@ -167,23 +185,26 @@ fn mark(text: &str) -> Option<(String, &str)> {
     }
     if let Some(inner) = text.strip_prefix("**") {
         let (bold, after) = inner.split_once("**")?;
-        element(&mut out, "strong", &marked(bold));
+        element(&mut out, "strong", &marked(bold, page_of));
         return Some((out, after));
     }
     let (words, after) = text.strip_prefix('[')?.split_once("](")?;
     let (address, after) = after.split_once(')')?;
-    let outside = if address.starts_with("https://") {
-        r#" rel="noopener noreferrer""#
-    } else if address.starts_with("/ui/") {
-        ""
-    } else {
-        return None;
-    };
     if words.contains('[') {
         return None;
     }
-    let address = escaped(address);
-    let words = marked(words);
+    let (address, outside) = if address.starts_with("https://") {
+        (escaped(address), r#" rel="noopener noreferrer""#)
+    } else if address.starts_with("/ui/") {
+        (escaped(address), "")
+    } else {
+        let (file, part) = match address.split_once('#') {
+            Some((file, part)) => (file, format!("#{part}")),
+            None => (address, String::new()),
+        };
+        (escaped(&(page_of(file)? + &part)), "")
+    };
+    let words = marked(words, page_of);
     Some((
         format!(r#"<a href="{address}"{outside}>{words}</a>"#),
         after,
@@ -204,14 +225,18 @@ fn escaped(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::html;
+    fn html(text: &str) -> String {
+        super::html(text, |file| {
+            (file == "board.md").then(|| "/ui/help/board".to_owned())
+        })
+    }
 
     #[test]
     fn a_text_is_read_as_blocks_and_a_line_goes_on_with_the_one_before_it() {
         let text = "## 1.0.0\n\nIt is\n  here.\n### New\n- One\n  thing\n- Two\n\n- Apart\n1. First\n2. Then\n\n```sh\n# a **line**\n\nyw login\n```\nAfter";
         assert_eq!(
             html(text),
-            "<h2>1.0.0</h2><p>It is here.</p><h3>New</h3><ul><li>One thing</li><li>Two</li></ul>\
+            "<h2 id=\"100\">1.0.0</h2><p>It is here.</p><h3>New</h3><ul><li>One thing</li><li>Two</li></ul>\
              <ul><li>Apart</li></ul><ol><li>First</li><li>Then</li></ol>\
              <pre><code># a **line**\n\nyw login</code></pre><p>After</p>"
         );
@@ -230,10 +255,22 @@ mod tests {
                 r#"[a] and <a href="https://example.com/?a=1&#38;b=2" rel="noopener noreferrer">b</a>"#,
             ),
             ("2 * 3 and `open", "2 * 3 and `open"),
+            (
+                "[a card](board.md) and [its run](board.md#a-run)",
+                r#"<a href="/ui/help/board">a card</a> and <a href="/ui/help/board#a-run">its run</a>"#,
+            ),
         ];
         for (text, drawn) in cases {
             assert_eq!(html(text), format!("<p>{drawn}</p>"), "{text}");
         }
+    }
+
+    #[test]
+    fn a_heading_is_linked_to_by_its_words() {
+        assert_eq!(
+            html("## My machine doesn't listen, `yw` says"),
+            r#"<h2 id="my-machine-doesnt-listen-yw-says">My machine doesn&#39;t listen, <code>yw</code> says</h2>"#
+        );
     }
 
     #[test]
@@ -250,6 +287,7 @@ mod tests {
             ("[x](javascript:alert)", "[x](javascript:alert)"),
             ("[x](http://example.com)", "[x](http://example.com)"),
             ("[x](//example.com/ui/)", "[x](//example.com/ui/)"),
+            ("[x](../secret.md)", "[x](../secret.md)"),
             (
                 r#"[x](/ui/" onclick="a)"#,
                 r#"<a href="/ui/&#34; onclick=&#34;a">x</a>"#,

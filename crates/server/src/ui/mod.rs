@@ -65,6 +65,7 @@ mod enter;
 mod entrance;
 pub mod files;
 mod first_steps;
+mod help;
 mod inbox;
 mod item;
 mod join;
@@ -162,6 +163,8 @@ pub fn routes(state: AppState) -> Router<AppState> {
         .route("/ui/project/keep", post(project::keep))
         .route("/ui/settings", get(settings::page))
         .route("/ui/new", get(release_news::page))
+        .route("/ui/help", get(help::contents))
+        .route("/ui/help/{name}", get(help::page))
         .route("/ui/claims", get(claims::list))
         .route("/ui/claims/{item}", get(claims::inspect))
         .route("/ui/items/{id}", get(item::page))

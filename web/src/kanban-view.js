@@ -43,6 +43,7 @@ const NoItems = ({ kanban, writable }) => h(
   h('p', {}, 'Write down the first thing to do. When its areas are known, you or your agents can claim it.'),
   writable ? h('button', { type: 'button', class: 'btn btn--pri', onClick: () => kanban.ask('new', null) }, 'Create an item') : null,
   h('p', { class: 'faint' }, 'In a terminal: ', h('span', { class: 'mono' }, 'yw new "Export orders as CSV"')),
+  h('p', {}, h('a', { class: 'lnk lnk--help', href: '/ui/help/runs' }, 'How your agents take an item')),
 );
 
 /** Which completed items are shown. @param {import('./kanban-cards.js').Board} board */

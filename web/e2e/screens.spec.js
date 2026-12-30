@@ -38,10 +38,11 @@ const SCREENS = [
   { name: 'Search', address: '/ui/search?q=widgets', nav: null, inspect: null },
   { name: 'Settings', address: '/ui/settings', nav: '/ui/settings', inspect: null },
   { name: 'What is new', address: '/ui/new', nav: null, inspect: null },
+  { name: 'Help', address: '/ui/help', nav: '/ui/help', inspect: null },
 ];
 
 /** The screens whose header holds no field to narrow the list with. */
-const WITHOUT_FILTER = new Set(['Now', 'Agents', 'Questions', 'Settings', 'What is new']);
+const WITHOUT_FILTER = new Set(['Now', 'Agents', 'Questions', 'Settings', 'What is new', 'Help']);
 
 /** @type {readonly ('light' | 'dark')[]} */
 const THEMES = ['light', 'dark'];

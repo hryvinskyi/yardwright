@@ -12,7 +12,7 @@ import { h, render } from './preact.js';
 /** @param {{ groups: readonly KeyGroup[] }} props */
 const Keys = ({ groups }) => [
   h('header', { class: 'keys__head' }, h('h2', { id: 'keys-title' }, 'Keys'), h('form', { method: 'dialog' }, h('button', { type: 'submit', class: 'btn btn--small' }, 'Close'))),
-  h('div', { class: 'keys__body' }, groups.map(({ title, rows }) => h(
+  h('div', { class: 'keys__body' }, h('p', {}, h('a', { class: 'lnk lnk--help', href: '/ui/help' }, 'Read the help')), groups.map(({ title, rows }) => h(
     'section',
     { key: title },
     h('h3', { class: 'label' }, title),

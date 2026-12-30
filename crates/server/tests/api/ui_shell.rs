@@ -35,6 +35,7 @@ async fn every_screen_answers_in_the_frame_with_its_own_entry_current() {
         ("/ui/inbox", "inbox", true),
         ("/ui/search", "search", false),
         ("/ui/new", "releases", false),
+        ("/ui/help", "help", false),
     ];
     for (path, name, split) in screens {
         let page = browser.get(&world, path).await;
@@ -49,7 +50,13 @@ async fn every_screen_answers_in_the_frame_with_its_own_entry_current() {
                 r#"<aside id="rail" class="rail" data-region="rail" aria-label="Project">"#
             )
         );
-        assert!(page.text.contains(r#"data-region="list">"#), "{path}");
+        let stands_still = ["releases", "help"].contains(&name);
+        let list = if stands_still {
+            r#"data-region="list" data-live="own">"#
+        } else {
+            r#"data-region="list">"#
+        };
+        assert!(page.text.contains(list), "{path}");
         let main = if split {
             r#"<main id="main" class="main split">"#
         } else {
@@ -67,7 +74,13 @@ async fn every_screen_answers_in_the_frame_with_its_own_entry_current() {
             assert_eq!(current, 0, "{path} is no entry of the navigation");
         } else {
             assert_eq!(current, 1, "{path}");
-            assert!(page.is_at(path), "{path}: {}", page.text);
+            let is_named = if name == "help" {
+                page.text
+                    .contains(r#"data-go-name="Help" aria-current="page">Help</a>"#)
+            } else {
+                page.is_at(path)
+            };
+            assert!(is_named, "{path}: {}", page.text);
         }
         assert!(
             page.text.contains(r#"<div data-palette-failed hidden><p class="pal__hint" role="status">The search did not answer.</p>"#),
@@ -88,6 +101,35 @@ async fn every_screen_answers_in_the_frame_with_its_own_entry_current() {
             r#"<div class="banner banner--danger" role="alert" data-session-ended hidden>"#
         ));
         assert!(page.text.contains(r#"<div class="toast-region" data-toast role="status" aria-live="polite" data-copied="Copied" data-copy-failed="Copy failed"></div>"#));
+    }
+}
+
+#[tokio::test]
+async fn an_address_of_no_help_page_answers_404_with_what_the_help_tells_of() {
+    let (world, alice, _) = team().await;
+    let browser = sign_in(&world, &alice).await;
+    let page = browser.get(&world, "/ui/help/runs").await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.text);
+    assert!(
+        page.text
+            .contains(r#"<a href="/ui/help/runs" aria-current="page">Start and stop a run</a>"#),
+        "{}",
+        page.text
+    );
+    for path in ["/ui/help/runs.md", "/ui/help/%FF"] {
+        let missing = browser.get(&world, path).await;
+        assert_eq!(missing.status, StatusCode::NOT_FOUND, "{path}");
+        assert!(
+            missing
+                .text
+                .contains("The help has no page at this address."),
+            "{path}: {}",
+            missing.text
+        );
+        assert!(
+            missing.text.contains(r#"<a href="/ui/help/runs">"#),
+            "{path}"
+        );
     }
 }
 
