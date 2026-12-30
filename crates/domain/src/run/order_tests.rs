@@ -8,6 +8,7 @@ use super::order::{
     Wanted, decide_start,
 };
 use super::start_point::{NewBranchName, OpensAs, PullWay, StartsFrom};
+use super::story::{PublishedStory, Story};
 use super::{
     KeptRun, KeptSteps, RunItem, RunItems, RunKey, RunReason, RunReport, RunStanding, RunState,
 };
@@ -567,9 +568,30 @@ fn the_members_own_claim_lets_a_run_go_on_in_the_pull_request_it_has_in_review_a
         ..in_review(ALICE)
     };
     let held = |by| Err(StartRefused::Held { by });
-    let beside = Err(StartRefused::InReview { pull: pull(12) });
+    let of_the_waiting = Claim {
+        run: Some(KEY.to_owned()),
+        ..in_review(ALICE)
+    };
+    let beside_it = || Err(StartRefused::InReview { pull: pull(12) });
     let (go_on, seen) = (PullWay::GoOn, "a");
     let works = [run(ALICE, RunState::Implementing, None)];
+    let waits_with = |number| {
+        let mut waits = run(ALICE, RunState::WaitingForPerson, None);
+        waits.report.story = Some(PublishedStory {
+            story: Story::new("Round the bill", "Cents get lost.", &[], &[]).unwrap(),
+            pull: pull(number),
+            shared: false,
+        });
+        [waits]
+    };
+    let (waits_there, waits_elsewhere) = (waits_with(12), waits_with(13));
+    let waits = || {
+        Err(StartRefused::WaitsThere {
+            pull: pull(12),
+            run: key(KEY),
+            machine: Some(machine()),
+        })
+    };
     for (what, claim, runs, from, is, decided) in [
         (
             "in it",
@@ -593,7 +615,7 @@ fn the_members_own_claim_lets_a_run_go_on_in_the_pull_request_it_has_in_review_a
             &[],
             Some((12, PullWay::Beside)),
             seen,
-            beside,
+            beside_it(),
         ),
         (
             "from the base",
@@ -626,6 +648,46 @@ fn the_members_own_claim_lets_a_run_go_on_in_the_pull_request_it_has_in_review_a
             Some((12, go_on)),
             seen,
             Err(at_work()),
+        ),
+        (
+            "a run waits with it",
+            in_review(ALICE),
+            &waits_there,
+            Some((12, go_on)),
+            seen,
+            waits(),
+        ),
+        (
+            "a run waits with it and has the claim",
+            of_the_waiting,
+            &waits_there,
+            Some((12, go_on)),
+            seen,
+            waits(),
+        ),
+        (
+            "a run waits with it, and another member took the item over",
+            in_review(BOB),
+            &waits_there,
+            Some((12, go_on)),
+            seen,
+            held(BOB),
+        ),
+        (
+            "a run waits with another one",
+            in_review(ALICE),
+            &waits_elsewhere,
+            Some((12, go_on)),
+            seen,
+            Ok(()),
+        ),
+        (
+            "a run waits with it, beside it",
+            in_review(ALICE),
+            &waits_there,
+            Some((12, PullWay::Beside)),
+            seen,
+            beside_it(),
         ),
         (
             "another member's",

@@ -3,6 +3,7 @@
 use time::OffsetDateTime;
 
 use super::deletion::WorkStays;
+use super::start_point::{Began, BeganFrom, PullWay};
 use super::story::{PublishedStory, Story};
 use super::{KeptRun, KeptSteps, RunItem, RunItems, RunKey, RunReport, RunStanding, RunState};
 use crate::claim::Claim;
@@ -108,6 +109,27 @@ fn the_work_of_a_run_is_deleted_once_it_is_over_and_no_pull_request_of_it_is_ope
             Ok(()),
         ),
         (
+            "stopped while it was open, which nothing told of since",
+            RunState::Stopped,
+            Vec::new(),
+            Some(at(59)),
+            open(),
+        ),
+        (
+            "failed while it was open",
+            RunState::Failed,
+            Vec::new(),
+            Some(at(59)),
+            open(),
+        ),
+        (
+            "answered while it was open",
+            RunState::Answered,
+            Vec::new(),
+            Some(at(59)),
+            open(),
+        ),
+        (
             "merged, and still on a claim that has more in review",
             RunState::Merged,
             of_the_claim(7),
@@ -116,6 +138,28 @@ fn the_work_of_a_run_is_deleted_once_it_is_over_and_no_pull_request_of_it_is_ope
         ),
     ] {
         let answer = run(state).may_lose_its_work(&claims, read_open);
+        assert_eq!(answer, decided, "{what}");
+    }
+}
+
+#[test]
+fn a_run_that_went_on_in_a_pull_request_and_published_nothing_has_that_pull_request() {
+    let open = Err(WorkStays::PullOpen { pull: pull(7) });
+    for (what, way, recorded, decided) in [
+        ("it went on in it", PullWay::GoOn, 7, open),
+        ("another one is on the claim", PullWay::GoOn, 8, Ok(())),
+        ("it worked beside it", PullWay::Beside, 7, Ok(())),
+    ] {
+        let mut run = run(RunState::Stopped);
+        run.report.story = None;
+        run.report.began = Some(Began {
+            from: Some(BeganFrom::Pull {
+                number: 7.try_into().unwrap(),
+                way,
+            }),
+            ..Began::default()
+        });
+        let answer = run.may_lose_its_work(&[in_review_with(recorded)], None);
         assert_eq!(answer, decided, "{what}");
     }
 }

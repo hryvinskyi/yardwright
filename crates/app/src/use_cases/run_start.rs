@@ -11,7 +11,7 @@ use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::{ItemId, MemberId};
 use yw_domain::item::ItemStatus;
 use yw_domain::repo::RepoId;
-use yw_domain::review::PrRef;
+use yw_domain::review::{PrRef, Review};
 use yw_domain::run::KeptRun;
 use yw_domain::run::listener::RunListener;
 use yw_domain::run::order::{AskedStart, ItemDigest, StartRefused, decide_start};
@@ -90,7 +90,7 @@ impl StartScene {
         let asked = AskedStart {
             by: self.member,
             seen,
-            from: begins.and_then(|begins| self.recorded(begins)),
+            from: begins.and_then(|begins| self.known(begins)),
         };
         let decided = decide_start(
             &asked,
@@ -111,15 +111,30 @@ impl StartScene {
                 run,
                 host: machine.map(|machine| machine.host),
             },
+            (StartRefused::WaitsThere { pull, run, machine }, _) => RunOrderRefused::WaitsThere {
+                run,
+                host: machine.map(|machine| machine.host),
+                pull,
+            },
             (StartRefused::Changed, _) => RunOrderRefused::Changed,
         };
         Some(refused.into())
     }
 
-    /// The pull request a run begins from, when the claim on the item has it in review.
-    fn recorded(&self, begins: BeginsIn<'_>) -> Option<(&PrRef, PullWay)> {
-        let (claim, _) = self.claim.as_ref()?;
-        let pull = claim.state.review()?.prs().iter().find(|pull| {
+    /// The pull request a run begins from, when the claim on the item has it in review or a run of the
+    /// member on the item shows its work in it.
+    fn known(&self, begins: BeginsIn<'_>) -> Option<(&PrRef, PullWay)> {
+        let review = self
+            .claim
+            .as_ref()
+            .and_then(|(claim, _)| claim.state.review());
+        let in_review = review.into_iter().flat_map(Review::prs);
+        let stories = self
+            .own_runs
+            .iter()
+            .filter_map(|run| run.report.story.as_ref());
+        let shown = stories.map(|story| &story.pull);
+        let pull = in_review.chain(shown).find(|pull| {
             let repo = self.settings.repo_of_pr(pull);
             pull.number() == begins.pull.number.get()
                 && repo.is_some_and(|repo| repo.id == *begins.repository)
@@ -137,18 +152,25 @@ pub(super) struct BeginsIn<'a> {
 
 impl<'a> BeginsIn<'a> {
     /// The pull request of `from`, whose number is one of the repository that the `checkout` among the
-    /// `heard` has. `None` when the run begins elsewhere, and for a checkout nobody heard of.
+    /// `heard` has. `None` when the run begins elsewhere.
+    ///
+    /// # Errors
+    /// [`RunOrderRefused::NobodyListens`] for a checkout that is not among them: which pull request the
+    /// number names is not known then.
     pub(super) fn of(
         from: Option<&'a StartsFrom>,
         checkout: &CheckoutToken,
         heard: &'a [RunListener],
-    ) -> Option<Self> {
-        let pull = match from? {
-            StartsFrom::Pull(pull) => pull,
-            StartsFrom::Run(_) => return None,
+    ) -> Result<Option<Self>, RunOrderRefused> {
+        let pull = match from {
+            Some(StartsFrom::Pull(pull)) => pull,
+            Some(StartsFrom::Run(_)) | None => return Ok(None),
         };
-        let listener = heard.iter().find(|one| one.checkout == *checkout)?;
+        let listener = heard
+            .iter()
+            .find(|one| one.checkout == *checkout)
+            .ok_or(RunOrderRefused::NobodyListens { host: None })?;
         let repository = &listener.repository;
-        Some(Self { pull, repository })
+        Ok(Some(Self { pull, repository }))
     }
 }

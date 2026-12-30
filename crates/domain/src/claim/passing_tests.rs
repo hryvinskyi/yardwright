@@ -10,6 +10,7 @@ use crate::ids::{ItemId, SessionId};
 use crate::radar::{BranchName, BranchSource, RecordedBranch};
 use crate::repo::RepoId;
 use crate::review::{ClaimState, Review};
+use crate::run::story::{PublishedStory, Story};
 use crate::run::{KeptSteps, RunItem, RunItems, RunReport, RunStanding, RunState};
 use crate::testing::{ALICE, BOB, at, claim};
 
@@ -100,6 +101,17 @@ fn working(run: &str, member: MemberId, state: RunState) -> KeptRun {
     }
 }
 
+/// A run of `member` that waits for them with the pull request.
+fn waiting_with(run: &str, member: MemberId, number: u64) -> KeptRun {
+    let mut waits = working(run, member, RunState::WaitingForPerson);
+    waits.report.story = Some(PublishedStory {
+        story: Story::new("Round the bill", "Cents get lost.", &[], &[]).unwrap(),
+        pull: pull(number),
+        shared: false,
+    });
+    waits
+}
+
 #[test]
 fn a_claim_passes_to_one_run_with_its_areas_its_start_and_its_pull_request() {
     for (in_pool, owner, second_refused) in [
@@ -171,14 +183,23 @@ fn a_claim_that_is_not_as_its_member_saw_it_does_not_pass_to_a_run() {
 }
 
 #[test]
-fn only_another_run_of_the_member_at_work_on_the_item_keeps_the_claim_from_passing() {
+fn another_run_of_the_member_at_work_or_waiting_with_that_pull_request_keeps_the_claim_from_passing()
+ {
+    let waits_there = TakeOnRefused::WaitsThere {
+        pull: pull(12),
+        run: key(OTHER),
+        machine: None,
+    };
     let at_work = TakeOnRefused::AtWork {
         run: key(OTHER),
         machine: None,
     };
     for (run, refused) in [
         (working(OTHER, ALICE, RunState::Implementing), Some(at_work)),
-        (working(OTHER, ALICE, RunState::WaitingForPerson), None),
+        (waiting_with(OTHER, ALICE, 12), Some(waits_there)),
+        (waiting_with(OTHER, ALICE, 13), None),
+        (waiting_with(OTHER, BOB, 12), None),
+        (waiting_with(RUN, ALICE, 12), None),
         (working(OTHER, BOB, RunState::Implementing), None),
         (working(RUN, ALICE, RunState::Preparing), None),
     ] {

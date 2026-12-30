@@ -31,7 +31,7 @@ mod numbered;
 #[cfg(test)]
 mod numbered_tests;
 
-pub use numbered::{ClaimedIssue, NamingPull, claim_named_by};
+pub use numbered::{ClaimedIssue, Naming, NamingPull, NumberedItem, claim_named_by};
 
 /// A pull request of a forge repository, `<owner>/<name>#<number>`, in one canonical form: the
 /// repository's path lowercased (a namespace of several segments kept whole) and the number without

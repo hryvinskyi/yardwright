@@ -438,7 +438,8 @@ pub struct AskedStart<'a> {
     /// What the item said to them.
     pub seen: &'a ItemDigest,
     /// The pull request the run is to begin from, and whose branch it is to work on; `None` for a run
-    /// that begins elsewhere, and when the claim on the item records no such pull request.
+    /// that begins elsewhere, and when neither the claim on the item nor a run of the member on it has
+    /// that pull request.
     pub from: Option<(&'a PrRef, PullWay)>,
 }
 
@@ -452,6 +453,33 @@ impl AskedStart<'_> {
             Some((_, PullWay::GoOn)) => Ok(()),
             Some((pull, PullWay::Beside)) => Err(StartRefused::InReview { pull: pull.clone() }),
             None => Err(StartRefused::Held { by: claim.member }),
+        }
+    }
+
+    /// Whether none of `own_runs`, the member's on the item, is in the way of the run: none is at work,
+    /// and none waits with the pull request the run is to go on in.
+    fn gets_past_runs(
+        &self,
+        claim: Option<&Claim>,
+        own_runs: &[KeptRun],
+        now: OffsetDateTime,
+    ) -> Result<(), StartRefused> {
+        if let Some(run) = own_runs.iter().find(|run| run.is_at_work(claim, now)) {
+            return Err(StartRefused::AtWork {
+                run: run.run.clone(),
+                machine: run.report.machine.clone(),
+            });
+        }
+        let Some((pull, PullWay::GoOn)) = self.from else {
+            return Ok(());
+        };
+        match own_runs.iter().find(|run| run.waits_with(pull)) {
+            Some(run) => Err(StartRefused::WaitsThere {
+                pull: pull.clone(),
+                run: run.run.clone(),
+                machine: run.report.machine.clone(),
+            }),
+            None => Ok(()),
         }
     }
 }
@@ -477,6 +505,16 @@ pub enum StartRefused {
         /// The machine it works on, when its reports name one.
         machine: Option<RunMachine>,
     },
+    /// The run was to go on in a pull request with which another run of the member waits for them: two
+    /// would push to its branch, and the work of one would not reach it.
+    WaitsThere {
+        /// The pull request.
+        pull: PrRef,
+        /// The run that waits.
+        run: RunKey,
+        /// The machine it is on, when its reports name one.
+        machine: Option<RunMachine>,
+    },
     /// It no longer says what it said when the run was asked for.
     Changed,
 }
@@ -484,9 +522,10 @@ pub enum StartRefused {
 /// Whether a run may begin on an item, given the claim on it, the runs of the member who asks that
 /// work on it, and what it says now. A claim stands in the way however silent its holder is, their own
 /// included, but for a run that goes on in the pull request which their own claim has in review and no
-/// run owns: that run takes the claim over. When the claim is the member's own and a run of theirs is
-/// at work on the item, that run is what they are told of. The areas are not looked at: the run claims
-/// them when it begins, and is refused there.
+/// run owns: that run takes the claim over. When the claim is not another member's and a run of theirs
+/// is [at work](KeptRun::is_at_work) on the item, or [waits with](KeptRun::waits_with) the pull request
+/// the new one is to go on in, that run is what they are told of. The areas are not looked at: the run
+/// claims them when it begins, and is refused there.
 ///
 /// # Errors
 /// [`StartRefused`] with what is in the way.
@@ -497,14 +536,8 @@ pub fn decide_start(
     is: &ItemDigest,
     now: OffsetDateTime,
 ) -> Result<(), StartRefused> {
-    let at_work = own_runs.iter().find(|run| run.is_at_work(claim, now));
-    if let Some(run) = at_work
-        && claim.is_none_or(|claim| claim.member == run.member)
-    {
-        return Err(StartRefused::AtWork {
-            run: run.run.clone(),
-            machine: run.report.machine.clone(),
-        });
+    if claim.is_none_or(|claim| claim.member == asked.by) {
+        asked.gets_past_runs(claim, own_runs, now)?;
     }
     if let Some(claim) = claim {
         asked.gets_past(claim)?;

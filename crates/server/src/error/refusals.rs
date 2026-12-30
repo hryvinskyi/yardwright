@@ -141,6 +141,7 @@ pub(super) fn status_of(error: &AppError) -> StatusCode {
             | RunOrderRefused::OwnClaim
             | RunOrderRefused::InReview { .. }
             | RunOrderRefused::AtWork { .. }
+            | RunOrderRefused::WaitsThere { .. }
             | RunOrderRefused::Changed,
         )
         | AppError::RunWords(_)

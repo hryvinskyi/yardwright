@@ -14,7 +14,6 @@ use crate::asks::{SetupAsked, SetupAsks};
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, Missing, RunOrderRefused};
 use crate::ports::{Clock, IdGen, Store};
-use crate::use_cases::authenticate::is_in_use;
 use crate::use_cases::run_asking::asker;
 use crate::work::Work;
 
@@ -134,20 +133,4 @@ impl RunSetups {
     pub fn forget(&self) -> usize {
         self.asks.forget(self.clock.now())
     }
-}
-
-/// Those of `asked` whose member still has the token they asked with. A token is replaced because
-/// somebody else may have it, and what they asked would stay in a file.
-pub(super) async fn still_meant(
-    work: &mut Work,
-    actor: &Actor,
-    asked: Vec<SetupAsked>,
-) -> Result<Vec<SetupAsk>, AppError> {
-    let mut meant = Vec::new();
-    for SetupAsked { ask, token } in asked {
-        if is_in_use(work, actor.member, &token).await? {
-            meant.push(ask);
-        }
-    }
-    Ok(meant)
 }

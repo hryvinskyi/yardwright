@@ -81,6 +81,22 @@ impl Scene {
         started.unwrap();
     }
 
+    /// Alice's run [`KEY`] of the item came to `state` on alice-mac, its work shown in the pull request.
+    async fn published(&self, item: ItemId, state: RunState, pr: &str) {
+        let story = Story::new("Round the bill", "Cents get lost.", &[], &[]).unwrap();
+        let report = RunReport {
+            story: Some(PublishedStory {
+                story,
+                pull: pull(pr),
+                shared: false,
+            }),
+            ..report(item, state, Some("alice-mac"))
+        };
+        let runs = ReportedRuns::new(&self.env.deps);
+        let alice = &self.env.alice.actor;
+        runs.report(alice, key(KEY), report).await.unwrap();
+    }
+
     /// A run of the item from pull request 12.
     async fn start_from_12(&self, item: ItemId, way: PullWay) -> RunOrderAsk {
         let mut ask = self.start(item).await;
@@ -147,6 +163,62 @@ async fn a_run_goes_on_in_the_pull_request_of_the_members_own_claim_and_in_no_ot
             (answer, _) => panic!("{what}: {answer:?}"),
         }
     }
+}
+
+#[tokio::test]
+async fn a_run_goes_on_in_no_pull_request_that_another_of_the_member_waits_with() {
+    for is_claimed in [true, false] {
+        let scene = Scene::new().await;
+        scene.says(says_of("default", true)).await;
+        let alice = &scene.env.alice;
+        let item = scene.env.item("gh:acme/widgets#42").await;
+        if is_claimed {
+            scene.in_review(item, "acme/widgets#12").await;
+        }
+        let state = RunState::WaitingForPerson;
+        scene.published(item, state, "acme/widgets#12").await;
+        let start = scene.start_from_12(item, PullWay::GoOn).await;
+        let (code, said) = refusal(scene.place(alice, start).await);
+        assert_eq!(code, "run_waits_there", "claimed: {is_claimed}");
+        for named in [KEY, "alice-mac", "acme/widgets#12"] {
+            assert!(said.contains(named), "{said}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_start_in_a_pull_request_is_told_that_its_checkout_listens_no_more() {
+    let scene = Scene::new().await;
+    let alice = &scene.env.alice;
+    let item = scene.env.item("gh:acme/widgets#42").await;
+    scene.in_review(item, "acme/widgets#12").await;
+    let start = scene.start_from_12(item, PullWay::GoOn).await;
+    let checkout = checkout('a');
+    let left = scene.listeners.leave(&alice.actor, &checkout);
+    left.await.unwrap();
+    assert_eq!(code(scene.place(alice, start).await), "nobody_listens");
+}
+
+#[tokio::test]
+async fn a_run_begins_from_the_work_of_no_run_but_one_of_the_same_member() {
+    let scene = Scene::new().await;
+    let (alice, bob) = (&scene.env.alice, &scene.env.bob);
+    scene.says(says_of("default", true)).await;
+    let item = scene.env.item("gh:acme/widgets#42").await;
+    let over = RunState::Stopped;
+    scene.reported(alice, KEY, item, over, None).await;
+    scene.reported(bob, OTHER_KEY, item, over, None).await;
+    let start = async |run: &str| {
+        let mut ask = scene.start(item).await;
+        if let RunOrderAsk::Start { from, .. } = &mut ask {
+            *from = Some(StartsFrom::Run(key(run)));
+        }
+        scene.place(alice, ask).await
+    };
+    for not_hers in [OTHER_KEY, "r-000000000001"] {
+        assert_eq!(code(start(not_hers).await), "not_found", "{not_hers}");
+    }
+    start(KEY).await.unwrap();
 }
 
 #[tokio::test]
@@ -294,17 +366,7 @@ async fn the_work_of_a_run_is_deleted_only_once_the_run_is_over_and_its_pull_req
         scene.says(says_of("web", true)).await;
         let alice = &scene.env.alice;
         let item = scene.env.item("gh:acme/widgets#42").await;
-        let story = Story::new("Round the bill", "Cents get lost.", &[], &[]).unwrap();
-        let report = RunReport {
-            story: Some(PublishedStory {
-                story,
-                pull: pull("acme/widgets#7"),
-                shared: false,
-            }),
-            ..report(item, state, Some("alice-mac"))
-        };
-        let runs = ReportedRuns::new(&scene.env.deps);
-        runs.report(&alice.actor, key(KEY), report).await.unwrap();
+        scene.published(item, state, "acme/widgets#7").await;
         if recorded {
             scene.in_review(item, "acme/widgets#7").await;
         }

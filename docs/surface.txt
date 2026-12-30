@@ -2557,6 +2557,7 @@ run_session_mismatch
 run_session_unknown
 run_setup_unsupported
 run_turn_unknown
+run_waits_there
 run_words_heard
 run_words_not_understood
 run_words_wait

@@ -73,11 +73,23 @@ pub enum TakeOnRefused {
         /// The machine it works on, when its reports name one.
         machine: Option<RunMachine>,
     },
+    /// Another run of the member waits for them with the pull request: two would push to its branch, and
+    /// the work of one would not reach it.
+    #[error("the run {run} waits with the pull request {pull}")]
+    WaitsThere {
+        /// The pull request.
+        pull: PrRef,
+        /// That run.
+        run: RunKey,
+        /// The machine it is on, when its reports name one.
+        machine: Option<RunMachine>,
+    },
 }
 
 /// Decides whether a claim passes to `asking`, given the runs of its member that work on the item.
 /// It does when it is the member's own, in review with the pull request the member saw, untouched
-/// since and owned by no run, and no other run of theirs is at work on the item. Its areas, its
+/// since and owned by no run, and no other run of theirs is [at work](KeptRun::is_at_work) on the item or
+/// [waits with](KeptRun::waits_with) that pull request. Its areas, its
 /// branches, its pull requests and when it began stay as they are; the claim is renewed at `now` by
 /// the session of the run, which owns it when it works in a pool. A run that asks again for the claim
 /// it took on finds it passed.
@@ -113,11 +125,19 @@ pub fn decide_take_on(
     if !is_the_one_seen || claim.renewed_at != seen.renewed_at {
         return Err(TakeOnRefused::Changed);
     }
-    let in_the_way = runs.iter().find(|run| {
-        run.member == asking.member && run.run != asking.run && run.is_at_work(Some(claim), now)
-    });
-    if let Some(run) = in_the_way {
+    let others = || {
+        runs.iter()
+            .filter(|run| run.member == asking.member && run.run != asking.run)
+    };
+    if let Some(run) = others().find(|run| run.is_at_work(Some(claim), now)) {
         return Err(TakeOnRefused::AtWork {
+            run: run.run.clone(),
+            machine: run.report.machine.clone(),
+        });
+    }
+    if let Some(run) = others().find(|run| run.waits_with(&seen.pull)) {
+        return Err(TakeOnRefused::WaitsThere {
+            pull: seen.pull.clone(),
             run: run.run.clone(),
             machine: run.report.machine.clone(),
         });

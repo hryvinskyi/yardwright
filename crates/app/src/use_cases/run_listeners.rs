@@ -17,14 +17,14 @@ use yw_domain::run::{RunKey, RunReason};
 use yw_domain::session::CheckoutToken;
 
 use crate::actor::Actor;
-use crate::asks::{RunAsks, SetupAsks};
+use crate::asks::{Asked, RunAsks, SetupAsks};
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, RunOrderRefused};
 use crate::ports::{Clock, Store, StoreError};
 use crate::use_cases::RunQuestions;
+use crate::use_cases::authenticate::is_in_use;
 use crate::use_cases::run_asking::asker;
 use crate::use_cases::run_orders::own_order;
-use crate::use_cases::run_setups::still_meant;
 use crate::use_cases::run_start::{BeginsIn, StartScene};
 use crate::work::Work;
 
@@ -133,11 +133,12 @@ impl RunListeners {
         let setup_asks = self
             .setup_asks
             .waiting_for(asker(actor), &said.checkout, now);
+        let asks = self.asks.waiting_for(asker(actor), &said.checkout, now);
         let mut told = ListenerOrders {
             waiting: Vec::new(),
             taken: Vec::new(),
             answered: answered(&mut work, actor).await?,
-            asks: self.asks.waiting_for(asker(actor), &said.checkout, now),
+            asks: still_meant(&mut work, actor, asks).await?,
             setup_asks: still_meant(&mut work, actor, setup_asks).await?,
         };
         let orders = work.run_orders_of(project, member).await?;
@@ -231,7 +232,7 @@ impl RunListeners {
             Wanted::Start {
                 item, seen, from, ..
             } => {
-                let begins = BeginsIn::of(from.as_ref(), checkout, &heard);
+                let begins = BeginsIn::of(from.as_ref(), checkout, &heard)?;
                 StartScene::read(&mut work, &self.hot_rules, actor.member, *item)
                     .await?
                     .refusal(seen, begins, now)
@@ -327,6 +328,22 @@ async fn passed_on(
         }
     }
     Ok(passed)
+}
+
+/// Those of `asked` whose member still has the token they asked with. A token is taken out of use
+/// because somebody else may have it, and what they asked would still be done on the machine.
+async fn still_meant<A>(
+    work: &mut Work,
+    actor: &Actor,
+    asked: Vec<Asked<A>>,
+) -> Result<Vec<A>, AppError> {
+    let mut meant = Vec::new();
+    for Asked { ask, token } in asked {
+        if is_in_use(work, actor.member, &token).await? {
+            meant.push(ask);
+        }
+    }
+    Ok(meant)
 }
 
 /// The caller's runs whose question has an answer they have not read.

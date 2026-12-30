@@ -1,6 +1,6 @@
-use super::numbered::{ClaimedIssue, NamingPull, claim_named_by};
+use super::numbered::{ClaimedIssue, NamingPull, NumberedItem, claim_named_by};
 use crate::claim::Claim;
-use crate::ids::MemberId;
+use crate::ids::{ItemId, MemberId};
 use crate::item::ExternalRef;
 use crate::radar::{BranchName, BranchSource, RecordedBranch};
 use crate::repo::RepoId;
@@ -14,8 +14,29 @@ fn on(item: u64, member: MemberId, reference: Option<&str>) -> (Claim, Option<Ex
     (claim(item, member, &["api:billing"], 0), reference)
 }
 
-/// The item that bob's pull request in `acme/api` is for, as `branch` and `title` say.
+/// The claim on work that is on `branch` of the repository `repo`.
+fn works_on(repo: &str, branch: &str, claim: Claim) -> Claim {
+    let branch = BranchName::parse(branch).unwrap();
+    let recorded = RecordedBranch::new(branch, BranchSource::Checkout);
+    Claim {
+        branches: [(RepoId::parse(repo).unwrap(), recorded)].into(),
+        ..claim
+    }
+}
+
+/// The item that bob's pull request in `acme/api` is for, as `branch` and `title` say, in a project
+/// whose other open items have numbers of their own.
 fn named(
+    claims: &[(Claim, Option<ExternalRef>)],
+    branch: &str,
+    title: Option<&str>,
+) -> Option<u64> {
+    named_among(&[], claims, branch, title)
+}
+
+/// As [`named`], where these items are open, each by its number and its reference in the tracker.
+fn named_among(
+    open: &[(u64, Option<&str>)],
     claims: &[(Claim, Option<ExternalRef>)],
     branch: &str,
     title: Option<&str>,
@@ -35,7 +56,19 @@ fn named(
         branch: &BranchName::parse(branch).unwrap(),
         title: title.as_ref(),
     };
-    claim_named_by(&claimed, &pull, &two_repo_settings()).map(|claim| claim.item.get())
+    let naming = claim_named_by(&claimed, &pull, &two_repo_settings())?;
+    let open: Vec<(ItemId, Option<ExternalRef>)> = open
+        .iter()
+        .map(|(item, reference)| {
+            let reference = reference.map(|text| ExternalRef::parse(text).unwrap());
+            (ItemId(*item), reference)
+        })
+        .collect();
+    let open = open.iter().map(|(item, reference)| NumberedItem {
+        item: *item,
+        reference: reference.as_ref(),
+    });
+    naming.is_meant_among(open).then(|| naming.claim.item.get())
 }
 
 #[test]
@@ -92,6 +125,10 @@ fn a_pull_request_is_for_the_only_claim_its_numbers_fit_when_its_author_holds_it
     };
     let issue = |member| on(7, member, Some("gh:acme/api#42"));
     let both = || on(42, BOB, Some("gh:acme/api#42"));
+    let elsewhere = |repo| {
+        let (claim, reference) = bobs();
+        (works_on(repo, "bob/totals", claim), reference)
+    };
     for (claims, item, why) in [
         (vec![bobs(), on(8, ALICE, None)], Some(42), "it alone fits"),
         (vec![both()], Some(42), "one claim, however often it fits"),
@@ -99,6 +136,12 @@ fn a_pull_request_is_for_the_only_claim_its_numbers_fit_when_its_author_holds_it
         (vec![on(42, ALICE, None)], None, "alice's"),
         (vec![bobs(), issue(ALICE)], None, "bob's or alice's"),
         (vec![of_a_run()], None, "the run records its own"),
+        (
+            vec![elsewhere("api")],
+            None,
+            "its work is on another branch",
+        ),
+        (vec![elsewhere("web")], Some(42), "it has no branch here"),
     ] {
         let title = Some("Rates (#42)");
         assert_eq!(named(&claims, "bob/42-rates", title), item, "{why}");
@@ -107,14 +150,43 @@ fn a_pull_request_is_for_the_only_claim_its_numbers_fit_when_its_author_holds_it
 
 #[test]
 fn a_number_says_nothing_of_a_pull_request_from_a_branch_a_claim_is_on() {
-    let (mut works_there, reference) = on(8, BOB, None);
-    let branch = BranchName::parse("bob/42-rates").unwrap();
-    works_there.branches = [(
-        RepoId::parse("api").unwrap(),
-        RecordedBranch::new(branch, BranchSource::Checkout),
-    )]
-    .into();
+    let (claim, reference) = on(8, BOB, None);
+    let works_there = works_on("api", "bob/42-rates", claim);
     let claims = [on(42, BOB, None), (works_there, reference)];
     assert_eq!(named(&claims, "bob/42-rates", None), None);
     assert_eq!(named(&claims, "bob/42-totals", None), Some(42));
+}
+
+#[test]
+fn a_number_in_a_branch_that_two_open_items_go_by_says_nothing_of_either() {
+    let issue = Some("gh:acme/api#42");
+    let claims = [on(7, BOB, issue)];
+    for (open, branch, title, item, why) in [
+        ((7, issue), "42-rates", None, Some(7), "it alone goes by it"),
+        ((42, None), "42-rates", None, None, "another one is item 42"),
+        (
+            (9, Some("gh:acme/web#42")),
+            "42-rates",
+            None,
+            None,
+            "another one has an issue 42",
+        ),
+        (
+            (42, None),
+            "42-rates",
+            Some("Rates (#42)"),
+            Some(7),
+            "the title names the issue",
+        ),
+        (
+            (42, None),
+            "42-rates/7-half",
+            None,
+            Some(7),
+            "the branch names the item by a number of its own as well",
+        ),
+    ] {
+        let named = named_among(&[open], &claims, branch, title);
+        assert_eq!(named, item, "{why}");
+    }
 }
