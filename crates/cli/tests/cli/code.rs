@@ -5,6 +5,7 @@ mod agents;
 mod evidence;
 #[cfg(unix)]
 mod kept_code;
+mod measure;
 
 use std::path::PathBuf;
 use std::process::{Command, Output};

@@ -56,6 +56,7 @@ pub use documents::DocumentKey;
 pub use error::StoreError;
 pub use evidence::{BoundPair, CoveredFile, ObservedRun};
 pub use key::{ViewKey, ViewName};
+pub use layout::latest_layout;
 pub use reader::Reader;
 pub use report::{
     Bound, CoveredAt, Pruned, Reanalysis, Reason, Report, SyncReport, ViewStatus, Witness,

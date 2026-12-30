@@ -50,6 +50,11 @@ const STEPS: [Step; 5] = [
     },
 ];
 
+/// The layout that this version of the program keeps its tables in.
+pub fn latest_layout() -> u32 {
+    STEPS.iter().map(|step| step.layout).max().unwrap_or(0)
+}
+
 /// The layout of the tables that a connection sees.
 pub(crate) fn version(db: &Connection) -> Result<u32, StoreError> {
     Ok(db.pragma_query_value(None, "user_version", |row| row.get(0))?)
@@ -58,7 +63,7 @@ pub(crate) fn version(db: &Connection) -> Result<u32, StoreError> {
 /// Brings the tables to the present layout, all steps or none, and waits so long for others that do the
 /// same. Tables of a later layout are refused before anything is written.
 pub(crate) fn bring_up_to_date(db: &mut Connection, patience: Duration) -> Result<(), StoreError> {
-    let known = STEPS.iter().map(|step| step.layout).max().unwrap_or(0);
+    let known = latest_layout();
     let found = version(db)?;
     if found > known {
         return Err(StoreError::NewerLayout { found, known });

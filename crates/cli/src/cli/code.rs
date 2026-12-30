@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use clap::{Args, Subcommand};
-use yw_code_graph::{Languages, Limits, View};
+use yw_code_graph::{Languages, Limits, View, place_in};
 use yw_code_model::adapter::Operation;
 use yw_code_model::answer::Continuation;
 use yw_code_model::digest::Digest;
@@ -133,6 +133,24 @@ pub enum CodeCommand {
     },
     /// Offer yw_explore and yw_impact, and no other tool, to a trusted client over stdio.
     Mcp,
+    /// Hold the answers over a commit against labelled ones, and take the times and the sizes.
+    #[command(hide = true)]
+    Measure(MeasureCode),
+}
+
+#[derive(Debug, Args)]
+pub struct MeasureCode {
+    /// The file with the commit and the labelled questions.
+    pub examples: PathBuf,
+    /// How many times every question is asked for the times of its answers, from 1 to 1000.
+    #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u16).range(1..=1000))]
+    pub runs: u16,
+    /// Take in this index of a build of the commit first, in the SCIP format.
+    #[arg(long, requires = "manifest")]
+    pub scip: Option<PathBuf>,
+    /// The manifest that the build wrote beside its index.
+    #[arg(long, requires = "scip")]
+    pub manifest: Option<PathBuf>,
 }
 
 #[derive(Debug, Args)]
@@ -336,19 +354,7 @@ pub struct Position {
 impl Position {
     fn parse(text: &str) -> Result<Self, String> {
         let form = || "give the place as path:line:column, as in src/lib.rs:12:5".to_owned();
-        let mut parts = text.rsplitn(3, ':');
-        let mut number = || {
-            parts
-                .next()?
-                .parse::<u32>()
-                .ok()
-                .filter(|number| *number > 0)
-        };
-        let (column, line) = (number().ok_or_else(form)?, number().ok_or_else(form)?);
-        let path = parts.next().and_then(|path| RelativePath::parse(path).ok());
-        Ok(Self {
-            path: path.ok_or_else(form)?,
-            place: Place { line, column },
-        })
+        let (path, place) = place_in(text).ok_or_else(form)?;
+        Ok(Self { path, place })
     }
 }

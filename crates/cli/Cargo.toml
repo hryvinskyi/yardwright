@@ -80,7 +80,7 @@ name = "codex"
 path = "../host-codex/cli-tests/main.rs"
 
 [target."cfg(unix)".dependencies]
-nix = { version = "0.31.3", default-features = false, features = ["signal", "user"] }
+nix = { version = "0.31.3", default-features = false, features = ["resource", "signal", "user"] }
 signal-hook = { version = "0.4.6", default-features = false }
 
 [target."cfg(unix)".dev-dependencies]

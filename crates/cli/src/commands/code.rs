@@ -5,6 +5,7 @@ mod adapters;
 mod based;
 mod desk;
 mod local;
+mod measure;
 mod team;
 mod telling;
 mod tools;
@@ -42,10 +43,14 @@ pub fn run(
     let state = Locations::from_env(&|key| env.get(key).cloned())
         .map_err(|error| Failure::config("no_directory", error.to_string()))?;
     let directory = std::env::current_dir().map_err(|_| failure(Error::Git))?;
-    // The programs are listed and allowed without the graph, also when an entry of theirs is refused.
+    // The programs are listed and allowed without the graph, also when an entry of theirs is refused, and
+    // a measurement has a graph of its own.
     let operation = match operation {
         CodeOperation::Code(CodeCommand::Adapters { command }) => {
             return adapters::run(command, &directory, env, printer);
+        }
+        CodeOperation::Code(CodeCommand::Measure(args)) => {
+            return measure::run(&args, &directory, printer);
         }
         other @ (CodeOperation::Code(_)
         | CodeOperation::Explore { .. }
@@ -317,6 +322,7 @@ fn maintain(
         // Answered before the graph is opened.
         CodeCommand::Adapters { .. }
         | CodeCommand::Mcp
+        | CodeCommand::Measure(_)
         | CodeCommand::Publications { .. }
         | CodeCommand::Back { .. }
         | CodeCommand::Catalog => {}

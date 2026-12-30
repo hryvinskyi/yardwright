@@ -7,6 +7,7 @@ mod answers;
 #[cfg(test)]
 mod answers_tests;
 mod changes;
+mod measured;
 mod state;
 mod team;
 
@@ -19,6 +20,7 @@ use yw_secret::model::shown;
 
 pub(super) use answers::{Beside, exploration, types};
 pub(super) use changes::impact;
+pub(super) use measured::measured;
 pub(super) use state::{
     Brought, Known, anchors, artifact, brought, census, files, known, observed, synchronised,
 };

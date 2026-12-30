@@ -7,8 +7,8 @@ use yw_code_model::digest::Digest;
 
 use super::{Checkout, git, section, status, text};
 
-const API: &str = "<?php\nfunction send() {}\n";
-const CLIENT: &str = "<?php\nfunction run() { deliver(); }\n";
+pub const API: &str = "<?php\nfunction send() {}\n";
+pub const CLIENT: &str = "<?php\nfunction run() { deliver(); }\n";
 
 /// A field of the wire format that holds bytes.
 fn field(number: u8, bytes: &[u8]) -> Vec<u8> {
@@ -35,7 +35,7 @@ fn put(checkout: &Checkout, name: &str, bytes: &[u8]) -> String {
 }
 
 /// Writes an index of these files, and gives the arguments that take it in.
-fn index(checkout: &Checkout, files: &[&str]) -> [String; 5] {
+pub fn index(checkout: &Checkout, files: &[&str]) -> [String; 5] {
     let mut index = field(1, b"\x12\x06\x0a\x01x\x12\x011\x1a\x09file:///p");
     let mut texts = serde_json::Map::new();
     for path in files {

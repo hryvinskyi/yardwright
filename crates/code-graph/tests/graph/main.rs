@@ -22,6 +22,8 @@ mod known;
 #[cfg(test)]
 mod languages;
 #[cfg(test)]
+mod measuring;
+#[cfg(test)]
 mod members;
 #[cfg(test)]
 mod moved;

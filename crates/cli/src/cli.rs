@@ -30,8 +30,8 @@ pub use claims::{
     RevokeGrantArgs, TakeoverArgs,
 };
 pub use code::{
-    AdapterCommand, AllowAdapter, CodeCommand, CodeOperation, Elsewhere, PublishCode, RestoreCode,
-    Walk,
+    AdapterCommand, AllowAdapter, CodeCommand, CodeOperation, Elsewhere, MeasureCode, PublishCode,
+    RestoreCode, Walk,
 };
 pub use items::{
     DepArgs, DepCommand, HistoryArgs, ItemsArgs, KeyArgs, NewArgs, PageArgs, SearchArgs,

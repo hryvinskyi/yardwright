@@ -435,6 +435,29 @@ Of a text file that no adapter reads, such as a YAML or a shell file, only the w
 file when it holds the name that was asked for. Of a [document of an interface](#documents-of-interfaces) in YAML the
 operations are read too, and the answer says that only these are.
 
+### Measure the graph
+
+```sh
+yw code measure crates/code-graph/tests/examples/measure/yardwright.json
+```
+
+This command is for people who work on yw, and `yw code --help` does not list it. It reads the commit that the file of
+examples names, holds the answers against the labels of the file, and takes times and sizes. Run a release build: the
+times of a debug build mean nothing, and the report says so.
+
+- A question of the file has an `id`, a `query` and what it `asks`: `used_by`, `uses`, `implementations`, `type` or
+  `search`. `used_by` and `uses` also have a `relation`, which is `calls` or `references`.
+- `expected` lists the definitions that belong to the answer. `proven` says whether the code alone proves each of them.
+  `tolerated` lists those that are right to tell and right to leave out. They count nowhere.
+- A definition is written as `path#name`, or as `sha256:` with the SHA-256 of that text. `why` is for the reader of the
+  file.
+- `--runs` says how many times each question is asked for the times, 20 without it. `--scip` with `--manifest` takes in
+  the [index of a build](#add-semantic-bindings-for-a-commit) of the commit first.
+- The report lists each wrong and each missed definition by the id of its question. What it lists under "Proven and
+  wrong" is a defect of yw or a wrong label.
+- The graph is kept in a temporary directory, which is deleted at the end. The checkout and its cache stay as they were,
+  and no program that you allowed is asked. The report ends with what its numbers do not cover.
+
 ### In a worktree of a pool
 
 A worktree that `yw worktree take` lends goes from one holder to the next. What one session has not committed is never
