@@ -12,10 +12,11 @@ use std::collections::HashMap;
 
 use tree_sitter::Node;
 use yw_code_model::digest::{Digest, Digester};
+use yw_code_model::facts::Declaration;
 use yw_code_model::reader::Budget;
 use yw_code_model::terms::Term;
 
-use super::terms::without_places;
+use super::terms::{is_all_stated, without_places};
 use super::walk::{Open, Visitor, Walked, Way, walk};
 
 /// What a node is for the digests of the declaration around it.
@@ -90,6 +91,26 @@ pub fn with_types<'a>(signature: Digest, terms: impl IntoIterator<Item = &'a Ter
         digester.part(&written.unwrap_or_else(|error| error.to_string().into_bytes()));
     }
     digester.finish()
+}
+
+/// Gives a declaration the digests of its text. What its users see of it that no token of it states
+/// counts as signature too: the types of its parameters and of its result that a comment states or
+/// that were found, and `more`.
+pub fn tell_digests(own: &mut Declaration, found: Option<Digested>, more: &[Term]) {
+    if let Some(found) = found {
+        own.signature = found.signature;
+        own.body = found.body;
+        own.tokens = found.tokens;
+    }
+    let parameters = own.parameters.iter().map(|parameter| &parameter.term);
+    let told: Vec<&Term> = parameters
+        .chain([&own.result])
+        .filter(|term| !is_all_stated(term))
+        .chain(more)
+        .collect();
+    if !told.is_empty() {
+        own.signature = with_types(own.signature, told);
+    }
 }
 
 /// The part of a declaration that tokens belong to.

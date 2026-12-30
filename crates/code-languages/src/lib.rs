@@ -24,6 +24,7 @@ mod manifests;
 pub mod parts;
 mod php;
 mod rust;
+mod typescript;
 
 pub use adapter::{Capabilities, ExtractError, LanguageAdapter};
 pub use languages::{Census, LanguageEntry, Languages};

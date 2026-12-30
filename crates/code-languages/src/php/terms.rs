@@ -4,8 +4,8 @@ use yw_code_model::place::Span;
 use yw_code_model::terms::{Origin, Term, TermKind};
 
 pub(super) use crate::parts::terms::{
-    assumed, builtin, class, function, inferred, is_unknown, member, named, nameless, null,
-    result_of, result_of_member, stated, union, unknown,
+    builtin, class, falsy, function, inferred, is_deferred, is_unknown, member, named, nameless,
+    null, result_of, result_of_member, stated, union, unknown, without,
 };
 
 /// An array whose values have this type.
@@ -26,24 +26,13 @@ pub(super) fn element(term: &Term, at: Span) -> Term {
     if let Some(held) = held(term) {
         return held.first().cloned().unwrap_or_else(|| unknown(at));
     }
-    match &term.kind {
-        TermKind::Unknown(_) => term.clone(),
-        TermKind::ResultOf(_)
-        | TermKind::Member { .. }
-        | TermKind::Element(_)
-        | TermKind::Union(_)
-        | TermKind::Without { .. }
-        | TermKind::Only { .. } => stated(TermKind::Element(Box::new(term.clone())), at),
-        TermKind::Null
-        | TermKind::Builtin(_)
-        | TermKind::Named { .. }
-        | TermKind::Parameter { .. }
-        | TermKind::This
-        | TermKind::Parent
-        | TermKind::Class(_)
-        | TermKind::Function { .. }
-        | TermKind::Awaited(_) => unknown(at),
+    if is_unknown(term) {
+        return term.clone();
     }
+    if is_deferred(term) {
+        return stated(TermKind::Element(Box::new(term.clone())), at);
+    }
+    unknown(at)
 }
 
 /// What an array is after a value was put into it.
@@ -61,20 +50,6 @@ pub(super) fn filled(array: Option<Term>, value: Term, at: Span) -> Term {
         return array;
     }
     union([array, array_of(value, at)], at).unwrap_or_else(|| unknown(at))
-}
-
-/// The type without a part that a check or an operator takes away.
-pub(super) fn without(term: Term, removed: Term, at: Span) -> Term {
-    if is_unknown(&term) {
-        return term;
-    }
-    let (term, removed) = (Box::new(term), Box::new(removed));
-    stated(TermKind::Without { term, removed }, at)
-}
-
-/// Everything that counts as false and is no object.
-pub(super) fn falsy(at: Span) -> Term {
-    union([null(at), builtin("false", at)], at).unwrap_or_else(|| null(at))
 }
 
 /// Whether a type says of a value less than that it is of a class: only that it is some array, some
@@ -125,28 +100,12 @@ pub(super) fn settled(native: Option<Term>, said: Option<Term>, at: Span) -> Opt
 
 /// What a variable is given of which a comment before the statement speaks too.
 pub(super) fn given_as(value: Term, said: Term, at: Span) -> Term {
-    match &value.kind {
-        TermKind::Unknown(_) => said,
+    if is_deferred(&value) {
         // The narrower of the two is the one that counts, and only the graph can tell which that is.
-        TermKind::ResultOf(_)
-        | TermKind::Member { .. }
-        | TermKind::Element(_)
-        | TermKind::Awaited(_)
-        | TermKind::Union(_)
-        | TermKind::Without { .. }
-        | TermKind::Only { .. } => {
-            let (term, kept) = (Box::new(value), Box::new(said));
-            stated(TermKind::Only { term, kept }, at)
-        }
-        TermKind::Builtin(_) if is_loose(&value) => said,
-        TermKind::Named { .. } if held(&value).is_some_and(<[Term]>::is_empty) => said,
-        TermKind::Null
-        | TermKind::Builtin(_)
-        | TermKind::Named { .. }
-        | TermKind::Parameter { .. }
-        | TermKind::This
-        | TermKind::Parent
-        | TermKind::Class(_)
-        | TermKind::Function { .. } => value,
+        let (term, kept) = (Box::new(value), Box::new(said));
+        return stated(TermKind::Only { term, kept }, at);
     }
+    let says_nothing =
+        is_unknown(&value) || is_loose(&value) || held(&value).is_some_and(<[Term]>::is_empty);
+    if says_nothing { said } else { value }
 }

@@ -4,9 +4,10 @@ use yw_code_model::facts::GrammarVersion;
 use yw_code_model::names::{Ecosystem, Language, RelativePath};
 
 use crate::adapter::{Capabilities, LanguageAdapter};
-use crate::manifests::{CargoReader, ComposerReader, ManifestReader};
+use crate::manifests::{CargoReader, ComposerReader, ManifestReader, NpmReader};
 use crate::php::PhpAdapter;
 use crate::rust::RustAdapter;
+use crate::typescript::ScriptAdapter;
 
 /// The adapters of languages and the readers of manifests.
 #[derive(Default)]
@@ -46,8 +47,11 @@ impl Languages {
         Self::none()
             .with(Box::new(RustAdapter))
             .with(Box::new(PhpAdapter))
+            .with(Box::new(ScriptAdapter::TypeScript))
+            .with(Box::new(ScriptAdapter::JavaScript))
             .with_manifests(Box::new(CargoReader))
             .with_manifests(Box::new(ComposerReader))
+            .with_manifests(Box::new(NpmReader))
     }
 
     /// The same with one more language. Of two adapters that read a file the later one is asked.

@@ -6,9 +6,9 @@ use yw_code_model::gaps::GapReason;
 use yw_code_model::place::Span;
 use yw_code_model::terms::Term;
 
-use super::checks::Checks;
 use super::types::of_language;
 use super::{Gives, Reader, first_value, taken, taken_value, terms};
+use crate::parts::checks::Checks;
 use crate::parts::walk::Open;
 use crate::php::names::{NameKind, Written};
 use crate::php::written::{Literal, is_identifier, literal, segments};

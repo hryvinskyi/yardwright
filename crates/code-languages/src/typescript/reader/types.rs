@@ -1,0 +1,446 @@
+//! Types: those that the code states, and those that comments speak of.
+
+use tree_sitter::Node;
+use yw_code_model::facts::{ModuleRef, NameGround, NamePath, ReferenceRole, Target};
+use yw_code_model::place::Span;
+use yw_code_model::terms::{DEEPEST_TERM, MOST_TERM_NODES, Origin, Term, TermKind};
+
+use super::names::{DEFAULT, Within, imported_from, nowhere, path_of_import};
+use super::{Left, Reader, terms};
+use crate::parts::source::Source;
+use crate::typescript::comments::{Heard, Meaning, Written};
+use crate::typescript::modules::module_named;
+use crate::typescript::outline::{Kind, What};
+use crate::typescript::written::{child_of, literal, member_name, named_children};
+
+impl<'t> Reader<'t, '_> {
+    /// The type that a node states.
+    pub(super) fn type_at(&self, node: Node<'t>) -> Term {
+        self.type_within(node, DEEPEST_TERM)
+    }
+
+    /// The same up to a depth. What lies deeper would be kept by no type.
+    fn type_within(&self, node: Node<'t>, depth: usize) -> Term {
+        let at = self.source.span(node);
+        let Some(depth) = depth.checked_sub(1) else {
+            return terms::unknown(at);
+        };
+        let first = || {
+            let own = node.named_child(0);
+            own.map_or_else(|| terms::unknown(at), |own| self.type_within(own, depth))
+        };
+        match node.kind() {
+            "type_annotation" | "constraint" | "parenthesized_type" | "readonly_type"
+            | "rest_type" => first(),
+            "optional_type" | "flow_maybe_type" => terms::or_null(first(), terms::null(at), at),
+            "type_identifier" | "identifier" => {
+                self.type_named(self.source.text(node), Vec::new(), at)
+            }
+            "nested_type_identifier" => {
+                let path = self.path_of_nested(node);
+                terms::named(path, Vec::new(), at)
+            }
+            "generic_type" => self.generic(node, depth, at),
+            "predefined_type" => match self.source.text(node) {
+                "any" | "unknown" => terms::unknown(at),
+                "void" | "undefined" => terms::null(at),
+                name => terms::builtin(name, at),
+            },
+            "literal_type" => self.literal_type(node, at),
+            "template_literal_type" => terms::builtin("string", at),
+            "this_type" => terms::stated(TermKind::This, at),
+            "union_type" => {
+                let parts = self.union_parts(node, MOST_TERM_NODES + 1).into_iter();
+                let parts = parts.map(|part| self.type_within(part, depth));
+                terms::union(parts, at).unwrap_or_else(|| terms::unknown(at))
+            }
+            "intersection_type" => {
+                let mut parts = named_children(node).into_iter();
+                let (Some(term), Some(kept)) = (parts.next(), parts.next()) else {
+                    return first();
+                };
+                let term = Box::new(self.type_within(term, depth));
+                let kept = Box::new(self.type_within(kept, depth));
+                terms::stated(TermKind::Only { term, kept }, at)
+            }
+            "array_type" => terms::array_of(first(), at),
+            "tuple_type" => {
+                let parts = named_children(node).into_iter().take(MOST_TERM_NODES);
+                let parts = parts.map(|part| {
+                    let own = part.child_by_field_name("type").unwrap_or(part);
+                    self.type_within(own, depth)
+                });
+                terms::tuple(parts.collect(), at)
+            }
+            "function_type" => {
+                let result = node.child_by_field_name("return_type");
+                let result = result.map(|own| self.type_within(own, depth));
+                let result = result.unwrap_or_else(|| terms::unknown(at));
+                terms::function(result, at, Origin::Declared)
+            }
+            "type_predicate" | "type_predicate_annotation" => terms::builtin("boolean", at),
+            "asserts" | "asserts_annotation" => terms::null(at),
+            "type_query" => self.type_of_value(node, at),
+            "lookup_type" => {
+                let index = node.named_child(1).and_then(|own| own.named_child(0));
+                let index = index.and_then(|own| literal(own, self.source));
+                index.map_or_else(
+                    || terms::unknown(at),
+                    |index| terms::member(first(), index.text, at),
+                )
+            }
+            _ => terms::unknown(at),
+        }
+    }
+
+    /// The variants of a type that is written with `|`, which stand in each other, up to so many.
+    pub(super) fn union_parts(&self, node: Node<'t>, most: usize) -> Vec<Node<'t>> {
+        let mut found = Vec::new();
+        let mut waiting = vec![node];
+        while let Some(node) = waiting.pop() {
+            if node.kind() != "union_type" {
+                found.push(node);
+                continue;
+            }
+            // The last variant stands beside all the others, so that they are found from the end.
+            waiting.extend(named_children(node));
+            if found.len() == most {
+                break;
+            }
+        }
+        found.reverse();
+        found
+    }
+
+    fn literal_type(&self, node: Node<'t>, at: Span) -> Term {
+        let own = node.named_child(0);
+        match own.map_or("", |own| own.kind()) {
+            "string" => terms::builtin("string", at),
+            "number" | "unary_expression" => terms::builtin("number", at),
+            "true" => terms::builtin("true", at),
+            "false" => terms::builtin("false", at),
+            "null" | "undefined" => terms::null(at),
+            _ => terms::unknown(at),
+        }
+    }
+
+    fn generic(&self, node: Node<'t>, depth: usize, at: Span) -> Term {
+        let Some(name) = node.child_by_field_name("name") else {
+            return terms::unknown(at);
+        };
+        let given = node.child_by_field_name("type_arguments");
+        let given = given.map(named_children).unwrap_or_default().into_iter();
+        let given = given.take(MOST_TERM_NODES);
+        let given = given.map(|own| self.type_within(own, depth)).collect();
+        if name.kind() == "nested_type_identifier" {
+            return terms::named(self.path_of_nested(name), given, at);
+        }
+        self.type_named(self.source.text(name), given, at)
+    }
+
+    pub(super) fn type_arguments(&self, node: Node<'t>) -> Vec<Term> {
+        let given = node.child_by_field_name("type_arguments");
+        let given = given.map(named_children).unwrap_or_default().into_iter();
+        given
+            .take(MOST_TERM_NODES)
+            .map(|own| self.type_at(own))
+            .collect()
+    }
+
+    /// The type that a name states with what is given to it.
+    fn type_named(&self, name: &str, given: Vec<Term>, at: Span) -> Term {
+        let known = self.lookup(name, true);
+        let Some((id, own)) = known.and_then(|id| Some((id, self.outline.binding(id)?))) else {
+            return terms::of_library(name, &given, at)
+                .unwrap_or_else(|| terms::nameless(name, given, at));
+        };
+        match &own.kind {
+            Kind::Parameter(bound) => {
+                let bound = bound.and_then(|bound| self.path_of_bound(bound));
+                let kind = TermKind::Parameter {
+                    name: name.to_owned(),
+                    bounds: bound.into_iter().collect(),
+                };
+                terms::stated(kind, at)
+            }
+            Kind::Class | Kind::Interface | Kind::Alias | Kind::Enum | Kind::Said => {
+                terms::named(self.path(id), given, at)
+            }
+            Kind::Import(import) => match import.what {
+                What::Named(_) => terms::named(path_of_import(import, name), given, at),
+                What::Required => {
+                    let path = imported_from(import.module.as_ref(), DEFAULT, name);
+                    terms::named(path, given, at)
+                }
+                What::Whole => terms::unknown(at),
+            },
+            Kind::Variable | Kind::Function | Kind::Namespace(_) | Kind::Hidden => {
+                terms::unknown(at)
+            }
+        }
+    }
+
+    /// The type that a parameter stands under. What that is given is not looked at, as it may be the
+    /// parameter itself.
+    fn path_of_bound(&self, bound: Node<'t>) -> Option<NamePath> {
+        let own = match bound.kind() {
+            "constraint" => bound.named_child(0)?,
+            _ => bound,
+        };
+        let (path, name) = self.path_of_supertype(own)?;
+        let id = self.lookup(self.source.text(name), true);
+        let known = id.and_then(|id| self.outline.binding(id));
+        let is_parameter = known.is_some_and(|own| matches!(own.kind, Kind::Parameter(_)));
+        (!is_parameter).then_some(path)
+    }
+
+    /// `typeof x` where a type stands.
+    fn type_of_value(&self, node: Node<'t>, at: Span) -> Term {
+        let own = node.named_child(0).filter(|own| own.kind() == "identifier");
+        let known = own.and_then(|own| self.lookup(self.source.text(own), false));
+        known
+            .and_then(|id| self.term_of(id, at))
+            .unwrap_or_else(|| terms::unknown(at))
+    }
+
+    /// What a name with a module or a namespace before it stands under.
+    fn within_of(&self, node: Node<'t>) -> Option<Within> {
+        let mut parts = self.source.text(node).split('.').map(str::trim);
+        let first = self.lookup(parts.next()?, false)?;
+        let mut within = match &self.outline.binding(first)?.kind {
+            Kind::Namespace(space) => Within {
+                module: self.module_of_space(*space)?,
+                space: Some(*space),
+            },
+            Kind::Import(import) if !matches!(import.what, What::Named(_)) => Within {
+                module: import.module.clone()?,
+                space: None,
+            },
+            Kind::Import(_)
+            | Kind::Variable
+            | Kind::Function
+            | Kind::Class
+            | Kind::Interface
+            | Kind::Alias
+            | Kind::Enum
+            | Kind::Parameter(_)
+            | Kind::Said
+            | Kind::Hidden => return None,
+        };
+        for part in parts {
+            // What another file holds in a namespace is not told apart from a class there.
+            let next = self.outline.space_of_name(within.space?, part)?;
+            within = Within {
+                module: self.module_of_space(next)?,
+                space: Some(next),
+            };
+        }
+        Some(within)
+    }
+
+    fn path_of_nested(&self, node: Node<'t>) -> NamePath {
+        let written = self.source.text(node);
+        let (Some(module), Some(name)) = (
+            node.child_by_field_name("module"),
+            node.child_by_field_name("name"),
+        ) else {
+            return nowhere(written);
+        };
+        let name = self.source.text(name);
+        match self.within_of(module) {
+            Some(Within {
+                space: Some(space), ..
+            }) => self.own_path(space, name),
+            Some(Within { module, .. }) => imported_from(Some(&module), name, name),
+            None => nowhere(name),
+        }
+    }
+
+    pub(super) fn refer_to_nested_type(&mut self, node: Node<'t>) {
+        let role = self.roles.remove(&node.id());
+        let path = self.path_of_nested(node);
+        if let Some(module) = node.child_by_field_name("module") {
+            let name = self.source.text(module).split('.').next().unwrap_or("");
+            if let Some(id) = self.lookup(name, false) {
+                let own = Target::Path(self.path(id));
+                let start = module.start_byte();
+                let at = self.source.between(start, start + name.len());
+                self.refer(ReferenceRole::Value, name, own, at);
+            }
+        }
+        if let Some(name) = node.child_by_field_name("name") {
+            let role = role.unwrap_or(ReferenceRole::Type);
+            let (text, at) = (self.source.text(name), self.source.span(name));
+            self.refer(role, text, Target::Path(path), at);
+        }
+    }
+
+    /// States a name of a type, unless it is declared there or is a parameter.
+    pub(super) fn refer_to_type(&mut self, left: &Left<'t>, around: Option<Node<'t>>) {
+        let node = left.node;
+        let role = self.roles.remove(&node.id());
+        let is_declared = left.field == Some("name")
+            && around.is_some_and(|around| around.kind() != "generic_type");
+        if is_declared || around.is_some_and(|around| around.kind() == "infer_type") {
+            return;
+        }
+        let (name, at) = (self.source.text(node), self.source.span(node));
+        let known = self.lookup(name, true);
+        let is_parameter = known.is_some_and(|id| {
+            let own = self.outline.binding(id);
+            own.is_some_and(|own| matches!(own.kind, Kind::Parameter(_)))
+        });
+        if is_parameter {
+            return;
+        }
+        let path = match known {
+            Some(id) => self.path_told(id, at),
+            None => nowhere(name),
+        };
+        self.refer(
+            role.unwrap_or(ReferenceRole::Type),
+            name,
+            Target::Path(path),
+            at,
+        );
+    }
+
+    /// The parameters of a type or a function, in their order.
+    pub(super) fn generics(&self, node: Node<'t>) -> Vec<String> {
+        let own = child_of(node, &["type_parameters"]);
+        let own = own.map(named_children).unwrap_or_default().into_iter();
+        own.filter_map(|own| self.source.name(own.child_by_field_name("name")?))
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// Whether waiting for a value of a type may give another one. A class of the file is no promise.
+    pub(super) fn may_be_promise(&self, term: &Term) -> bool {
+        let TermKind::Named { path, .. } = &term.kind else {
+            return matches!(term.kind, TermKind::Parameter { .. } | TermKind::This);
+        };
+        let Some(own) = path.candidates.first() else {
+            return false;
+        };
+        if own.ground != NameGround::SameFile {
+            return true;
+        }
+        let is_of_file = matches!(&own.module, ModuleRef::Tree(parts) if parts == self.file.module);
+        let known = is_of_file.then(|| self.outline.held(0, true, &own.name));
+        let known = known.flatten().and_then(|id| self.outline.binding(id));
+        !known.is_some_and(|own| matches!(own.kind, Kind::Class | Kind::Enum | Kind::Interface))
+    }
+
+    /// What a name in a comment stands for here.
+    fn meant(&self, name: Written<'_>, at: Span) -> Term {
+        match name {
+            Written::Of(module, name) => {
+                let module = module_named(self.file.directory, module);
+                let path = imported_from(module.as_ref(), name, name);
+                terms::named(path, Vec::new(), at)
+            }
+            Written::Plain(name) => {
+                let Some((first, last)) = name.split_once('.') else {
+                    return self.type_named(name, Vec::new(), at);
+                };
+                let known = self.lookup(first, false);
+                let own = known.and_then(|id| self.outline.binding(id));
+                if let Some(Kind::Import(import)) = own.map(|own| &own.kind)
+                    && !matches!(import.what, What::Named(_))
+                    && member_word(last)
+                {
+                    let path = imported_from(import.module.as_ref(), last, name);
+                    return terms::named(path, Vec::new(), at);
+                }
+                terms::nameless(name, Vec::new(), at)
+            }
+        }
+    }
+
+    /// Reads something out of a comment, and keeps the names in it to be searched for.
+    pub(super) fn hear<T>(
+        &mut self,
+        read: impl FnOnce(&Source<'t>, &Meaning<'_>) -> Heard<'t, T>,
+    ) -> T {
+        let heard = read(self.source, &|name, at| self.meant(name, at));
+        for name in heard.names {
+            for word in name.split('.') {
+                self.facts.word(word);
+            }
+        }
+        heard.said
+    }
+
+    /// Notes what the names of a clause are for that states what a type stands under.
+    pub(super) fn mark_supertypes(&mut self, clause: Node<'t>) {
+        for own in named_children(clause) {
+            if let Some(name) = name_of_type(own) {
+                self.roles.insert(name.id(), ReferenceRole::Supertype);
+            }
+        }
+    }
+
+    /// Where the name leads that a clause states a type by; none when it is no name.
+    pub(super) fn path_of_supertype(&self, node: Node<'t>) -> Option<(NamePath, Node<'t>)> {
+        let own = name_of_type(node)?;
+        let path = match own.kind() {
+            "nested_type_identifier" => self.path_of_nested(own),
+            "member_expression" => {
+                let object = own.child_by_field_name("object")?;
+                let name = own.child_by_field_name("property")?;
+                let name = member_name(name, self.source)?.text;
+                match self.within_of(object)? {
+                    Within {
+                        space: Some(space), ..
+                    } => self.own_path(space, name),
+                    Within { module, .. } => imported_from(Some(&module), name, name),
+                }
+            }
+            _ => {
+                let name = self.source.text(own);
+                // A class is a value where another one extends it.
+                let is_type = own.kind() == "type_identifier";
+                match self.lookup(name, is_type) {
+                    None => nowhere(name),
+                    Some(id) => match &self.outline.binding(id)?.kind {
+                        Kind::Import(import) if matches!(import.what, What::Required) => {
+                            imported_from(import.module.as_ref(), DEFAULT, name)
+                        }
+                        Kind::Import(_)
+                        | Kind::Variable
+                        | Kind::Function
+                        | Kind::Class
+                        | Kind::Interface
+                        | Kind::Alias
+                        | Kind::Enum
+                        | Kind::Namespace(_)
+                        | Kind::Parameter(_)
+                        | Kind::Said
+                        | Kind::Hidden => self.path(id),
+                    },
+                }
+            }
+        };
+        let last = own
+            .child_by_field_name("name")
+            .or_else(|| own.child_by_field_name("property"));
+        Some((path, last.unwrap_or(own)))
+    }
+}
+
+fn member_word(name: &str) -> bool {
+    !name.is_empty() && !name.contains('.')
+}
+
+/// The node of the name in a type or in what a class extends; none when it is something else.
+fn name_of_type(node: Node<'_>) -> Option<Node<'_>> {
+    let own = match node.kind() {
+        "generic_type" => node.child_by_field_name("name")?,
+        _ => node,
+    };
+    matches!(
+        own.kind(),
+        "type_identifier" | "nested_type_identifier" | "identifier" | "member_expression"
+    )
+    .then_some(own)
+}

@@ -27,6 +27,15 @@ pub(super) struct Entry<'t> {
     pub(super) value: Json<'t>,
 }
 
+/// How a text of JSON is written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Form {
+    /// By the rules of JSON alone.
+    Strict,
+    /// With comments, and with a comma behind the last value, as people write configurations.
+    Relaxed,
+}
+
 /// Why a text is no JSON.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{reason}")]
@@ -41,11 +50,15 @@ impl<'t> Json<'t> {
     ///
     /// # Errors
     /// [`JsonError`] when it breaks the rules of JSON or is nested deeper than any manifest is.
-    pub(super) fn parse(text: &'t str) -> Result<Self, JsonError> {
+    pub(super) fn parse(text: &'t str, form: Form) -> Result<Self, JsonError> {
+        let strict = match form {
+            Form::Strict => Cow::Borrowed(text),
+            Form::Relaxed => Cow::Owned(strictly(text)),
+        };
         // This tells what is wrong, and that the text is not too deep to be read by a function that
         // calls itself. What is left to do is to find the places.
-        serde_json::from_str::<serde_json::Value>(text).map_err(|error| {
-            let at = offset(text, error.line(), error.column());
+        serde_json::from_str::<serde_json::Value>(&strict).map_err(|error| {
+            let at = offset(&strict, error.line(), error.column());
             JsonError {
                 reason: error.to_string(),
                 at: at..at,
@@ -115,7 +128,7 @@ impl Entry<'_> {
     }
 }
 
-/// Reads a text that is known to be JSON.
+/// Reads a text that is known to be JSON, with or without comments in it.
 struct Reading<'t> {
     text: &'t str,
     at: usize,
@@ -152,7 +165,7 @@ impl<'t> Reading<'t> {
             }
             _ => {
                 let rest = self.rest();
-                let ends = |letter: char| ",]}".contains(letter) || letter.is_whitespace();
+                let ends = |letter: char| ",]}/".contains(letter) || letter.is_whitespace();
                 self.at += rest.find(ends).unwrap_or(rest.len());
                 Kind::Other
             }
@@ -201,9 +214,93 @@ impl<'t> Reading<'t> {
         self.rest().chars().next()
     }
 
+    /// Goes over what says nothing.
     fn blanks(&mut self) {
-        let rest = self.rest();
-        self.at += rest.len() - rest.trim_start().len();
+        loop {
+            let rest = self.rest();
+            let own = rest.trim_start();
+            self.at += rest.len() - own.len();
+            let end = if own.starts_with("//") {
+                own.find('\n')
+            } else if own.starts_with("/*") {
+                own.match_indices("*/")
+                    .map(|(end, _)| end)
+                    .find(|end| *end > 1)
+                    .map(|end| end + 2)
+            } else {
+                return;
+            };
+            self.at += end.unwrap_or(own.len());
+        }
+    }
+}
+
+/// The same text by the rules of JSON alone. What these do not know becomes blanks, so that every
+/// other thing keeps its place.
+fn strictly(text: &str) -> String {
+    let mut strict = String::with_capacity(text.len());
+    let mut letters = text.chars().peekable();
+    // A comma behind which no value has come yet.
+    let mut comma: Option<usize> = None;
+    while let Some(letter) = letters.next() {
+        match (letter, letters.peek()) {
+            ('"', _) => {
+                comma = None;
+                strict.push(letter);
+                let mut is_escaped = false;
+                for letter in letters.by_ref() {
+                    strict.push(letter);
+                    if letter == '"' && !is_escaped {
+                        break;
+                    }
+                    is_escaped = letter == '\\' && !is_escaped;
+                }
+            }
+            ('/', Some('/')) => {
+                blank(&mut strict, letter);
+                while let Some(letter) = letters.next_if(|letter| *letter != '\n') {
+                    blank(&mut strict, letter);
+                }
+            }
+            ('/', Some('*')) => {
+                blank(&mut strict, letter);
+                letters.next();
+                blank(&mut strict, '*');
+                let mut before = ' ';
+                for letter in letters.by_ref() {
+                    blank(&mut strict, letter);
+                    if before == '*' && letter == '/' {
+                        break;
+                    }
+                    before = letter;
+                }
+            }
+            (',', _) => {
+                comma = Some(strict.len());
+                strict.push(letter);
+            }
+            _ => {
+                if matches!(letter, ']' | '}')
+                    && let Some(comma) = comma
+                {
+                    strict.replace_range(comma..=comma, " ");
+                }
+                if !letter.is_whitespace() {
+                    comma = None;
+                }
+                strict.push(letter);
+            }
+        }
+    }
+    strict
+}
+
+/// Puts blanks in the place of a letter, and leaves the ends of lines.
+fn blank(text: &mut String, letter: char) {
+    if letter == '\n' {
+        text.push(letter);
+    } else {
+        text.extend(std::iter::repeat_n(' ', letter.len_utf8()));
     }
 }
 

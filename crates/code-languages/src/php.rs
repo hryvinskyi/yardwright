@@ -22,10 +22,9 @@ use yw_code_model::reader::Budget;
 use yw_code_model::terms::{Term, TermKind};
 
 use crate::adapter::{Capabilities, ExtractError, LanguageAdapter};
-use crate::parts::digests::{Digested, digests, with_types};
+use crate::parts::digests::{digests, tell_digests};
 use crate::parts::gathering::Gathering;
 use crate::parts::source::{Source, Unread};
-use crate::parts::terms::is_all_stated;
 use crate::parts::test_files::is_for_tests;
 use crate::parts::trees::TreeParser;
 use outline::Outline;
@@ -115,7 +114,7 @@ fn gather(
     for (id, node) in (0..).zip(&nodes) {
         if let Some(own) = facts.declaration(LocalId(id)) {
             let found = node.and_then(|node| digested.get(&node));
-            digest(own, found);
+            tell_digests(own, found.copied(), &mixed_in(own));
             if spaces.last() != Some(&own.module) {
                 spaces.push(own.module.clone());
             }
@@ -134,33 +133,16 @@ fn gather(
     Some((facts, module))
 }
 
-/// Gives a declaration the digests of its text. What its users see of it that no token of it tells
-/// counts as signature too: types that a comment states or that were found, and the traits whose
-/// members a class takes in.
-fn digest(own: &mut Declaration, found: Option<&Digested>) {
-    if let Some(found) = found {
-        own.signature = found.signature;
-        own.body = found.body;
-        own.tokens = found.tokens;
-    }
-    let mixed: Vec<Term> = own
-        .supertypes
-        .iter()
-        .filter(|supertype| supertype.role == SupertypeRole::Mixes)
+/// The traits whose members a class takes in, which its users see and no token of it tells.
+fn mixed_in(own: &Declaration) -> Vec<Term> {
+    let supertypes = own.supertypes.iter();
+    let mixed = supertypes.filter(|supertype| supertype.role == SupertypeRole::Mixes);
+    mixed
         .map(|supertype| {
             let (path, arguments) = (supertype.path.clone(), Vec::new());
             terms::stated(TermKind::Named { path, arguments }, supertype.site.span)
         })
-        .collect();
-    let parameters = own.parameters.iter().map(|parameter| &parameter.term);
-    let told: Vec<&Term> = parameters
-        .chain([&own.result])
-        .filter(|term| !is_all_stated(term))
-        .chain(&mixed)
-        .collect();
-    if !told.is_empty() {
-        own.signature = with_types(own.signature, told);
-    }
+        .collect()
 }
 
 fn common_beginning(spaces: &[Vec<String>]) -> Vec<String> {

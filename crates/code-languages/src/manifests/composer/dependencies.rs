@@ -5,9 +5,11 @@ use yw_code_model::packages::Dependency;
 
 use super::Repository;
 use super::lock::Lock;
-use super::manifest::{Manifest, namespaces};
+use super::namespaces::namespaces;
 use crate::manifests::json::Json;
+use crate::manifests::manifest::Manifest;
 use crate::manifests::paths::{above, resolved};
+use crate::manifests::patterns::matches_part;
 
 /// The lists of dependencies, and whether only the development of the package needs them.
 const LISTS: [(&str, bool); 2] = [("require", false), ("require-dev", true)];
@@ -118,23 +120,4 @@ fn matches(pattern: &Directory, directory: &Directory) -> bool {
             .iter()
             .zip(&own)
             .all(|(pattern, own)| matches_part(pattern, own))
-}
-
-/// Whether a name is what a pattern describes.
-fn matches_part(pattern: &str, name: &str) -> bool {
-    let Some((first, others)) = pattern.split_once('*') else {
-        return pattern == name;
-    };
-    let Some(mut rest) = name.strip_prefix(first) else {
-        return false;
-    };
-    let mut pieces: Vec<&str> = others.split('*').collect();
-    let last = pieces.pop().unwrap_or_default();
-    for piece in pieces {
-        let Some((_, behind)) = rest.split_once(piece) else {
-            return false;
-        };
-        rest = behind;
-    }
-    rest.ends_with(last)
 }

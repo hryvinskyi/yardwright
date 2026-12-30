@@ -6,11 +6,15 @@
 //! - [`digests`] tells what of a declaration its users depend on, apart from the rest of it.
 //! - [`terms`] puts types together from types.
 //! - [`scopes`] knows the type of each local variable at the place that was reached.
+//! - [`checks`] is what a condition says of the variables in it.
+//! - [`comments`] finds the tags of a comment and reads what stands behind them.
 //! - [`paths`] collects the places that a name may lead to.
 //! - [`gathering`] takes the facts in, up to as many as are kept of one file.
 //! - [`limits`] holds how large the pieces of facts may be, and shortens what is larger.
 //! - [`test_files`] tells by a path that a file is there for tests.
 
+pub mod checks;
+pub mod comments;
 pub mod digests;
 pub mod gathering;
 pub mod limits;

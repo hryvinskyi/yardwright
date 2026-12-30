@@ -2,7 +2,8 @@
 
 use std::collections::HashMap;
 
-use super::manifest::{Manifest, namespaces};
+use super::namespaces::namespaces;
+use crate::manifests::manifest::Manifest;
 
 /// The packages of a lock file, by name.
 pub(super) struct Lock(HashMap<String, Locked>);

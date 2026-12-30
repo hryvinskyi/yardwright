@@ -1,4 +1,4 @@
-//! What single entries of a manifest say.
+//! A manifest that is written in JSON.
 
 use std::ops::Range;
 
@@ -6,8 +6,8 @@ use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::names::RelativePath;
 use yw_code_model::place::Site;
 
-use crate::manifests::json::Json;
-use crate::manifests::text::ManifestText;
+use super::json::{Form, Json};
+use super::text::ManifestText;
 
 /// A manifest or a lock file that could be parsed.
 pub(super) struct Manifest<'f> {
@@ -20,10 +20,10 @@ impl<'f> Manifest<'f> {
     ///
     /// # Errors
     /// The [`Gap`] that it leaves when it is no text or no table of JSON.
-    pub(super) fn read(path: &'f RelativePath, bytes: &'f [u8]) -> Result<Self, Gap> {
+    pub(super) fn read(path: &'f RelativePath, bytes: &'f [u8], form: Form) -> Result<Self, Gap> {
         let text = ManifestText::read(path, bytes)?;
         let broken = |at, detail: &str| text.gap(GapReason::GrammarError, Some(at), detail);
-        let root = Json::parse(text.all()).map_err(|error| {
+        let root = Json::parse(text.all(), form).map_err(|error| {
             let detail = error.to_string();
             broken(error.at, &detail)
         })?;
@@ -53,25 +53,4 @@ impl<'f> Manifest<'f> {
     pub(super) fn missing(&self, path: &str, at: Range<usize>) -> Gap {
         self.text.gap(GapReason::UnresolvedName, Some(at), path)
     }
-}
-
-/// The namespaces that the code of a package begins with, by the entry that says how it is loaded.
-pub(super) fn namespaces(autoload: Option<&Json<'_>>) -> Vec<Vec<String>> {
-    let mut found = Vec::new();
-    for standard in ["psr-4", "psr-0"] {
-        let own = autoload.and_then(|autoload| autoload.get(standard));
-        for entry in own.map(Json::entries).unwrap_or_default() {
-            // Without a sign for namespaces it is the beginning of the names of classes.
-            let space = namespace(entry.key());
-            if entry.key().ends_with('\\') && !space.is_empty() && !found.contains(&space) {
-                found.push(space);
-            }
-        }
-    }
-    found
-}
-
-pub(super) fn namespace(text: &str) -> Vec<String> {
-    let parts = text.split('\\').filter(|part| !part.is_empty());
-    parts.map(str::to_owned).collect()
 }

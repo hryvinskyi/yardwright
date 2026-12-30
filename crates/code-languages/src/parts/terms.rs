@@ -146,6 +146,43 @@ pub fn union(terms: impl IntoIterator<Item = Term>, at: Span) -> Option<Term> {
     variants.pop()
 }
 
+/// The type without a part that a check or an operator takes away.
+pub fn without(term: Term, removed: Term, at: Span) -> Term {
+    if is_unknown(&term) {
+        return term;
+    }
+    let (term, removed) = (Box::new(term), Box::new(removed));
+    stated(TermKind::Without { term, removed }, at)
+}
+
+/// Everything that counts as false and is no object.
+pub fn falsy(at: Span) -> Term {
+    union([null(at), builtin("false", at)], at).unwrap_or_else(|| null(at))
+}
+
+/// Whether a type is one that only the graph finds: what something gives or holds that another file
+/// may declare, or several types together.
+pub const fn is_deferred(term: &Term) -> bool {
+    match &term.kind {
+        TermKind::ResultOf(_)
+        | TermKind::Member { .. }
+        | TermKind::Element(_)
+        | TermKind::Awaited(_)
+        | TermKind::Union(_)
+        | TermKind::Without { .. }
+        | TermKind::Only { .. } => true,
+        TermKind::Unknown(_)
+        | TermKind::Null
+        | TermKind::Builtin(_)
+        | TermKind::Named { .. }
+        | TermKind::Parameter { .. }
+        | TermKind::This
+        | TermKind::Parent
+        | TermKind::Class(_)
+        | TermKind::Function { .. } => false,
+    }
+}
+
 fn collapsed(term: Term) -> Term {
     let mut inner = &term;
     loop {

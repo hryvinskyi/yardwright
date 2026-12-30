@@ -6,9 +6,10 @@ use yw_code_model::gaps::Gap;
 use yw_code_model::names::Directory;
 use yw_code_model::packages::SourceRoot;
 
-use super::manifest::{Manifest, namespace};
+use super::namespaces::namespace;
 use crate::manifests::ManifestFiles;
 use crate::manifests::json::Json;
+use crate::manifests::manifest::Manifest;
 use crate::manifests::paths::{child, resolved};
 
 /// The entries that say how code is loaded, and whether it is there for tests.

@@ -4,6 +4,7 @@ use yw_code_model::place::Span;
 use yw_code_model::terms::{DEEPEST_TERM, Origin, Term, TermKind};
 
 use super::Meaning;
+use crate::parts::comments::Cursor;
 use crate::parts::source::Source;
 use crate::parts::terms::{assumed, builtin, function, nameless, null, stated, union, unknown};
 
@@ -12,11 +13,7 @@ const DEEPEST: usize = DEEPEST_TERM;
 
 /// Reads the text behind a tag from its beginning.
 pub(super) struct Types<'t, 'm> {
-    text: &'t str,
-    /// Where the text starts in the file.
-    start: usize,
-    /// How far it was read.
-    at: usize,
+    cursor: Cursor<'t>,
     /// Where the last word starts.
     last: usize,
     depth: usize,
@@ -46,9 +43,7 @@ impl<'t, 'm> Types<'t, 'm> {
         meaning: &'m Meaning<'m>,
     ) -> Self {
         Self {
-            text,
-            start,
-            at: 0,
+            cursor: Cursor::new(text, start),
             last: 0,
             depth: 0,
             source,
@@ -86,18 +81,18 @@ impl<'t, 'm> Types<'t, 'm> {
     /// A method as `static Type name(` with the type and `static` left out or not.
     pub(super) fn method(&mut self) -> Option<(&'t str, Span, Term)> {
         self.blanks();
-        let before = self.at;
+        let before = self.cursor.at;
         let is_static = self.word() == Some("static") && self.rest().starts_with([' ', '\t']);
         if !is_static {
-            self.at = before;
+            self.cursor.at = before;
         }
         self.blanks();
-        let from = self.at;
+        let from = self.cursor.at;
         let found = self.names.len();
         let mut result = unknown(self.span_from(from));
         let name = self.word();
         if name.is_none() || !self.rest().starts_with('(') {
-            self.at = from;
+            self.cursor.at = from;
             result = self.read()?;
             self.blanks();
             let name = self.word()?;
@@ -112,7 +107,7 @@ impl<'t, 'm> Types<'t, 'm> {
 
     fn either(&mut self) -> Option<Term> {
         self.blanks();
-        let from = self.at;
+        let from = self.cursor.at;
         if self.eat("?") {
             let own = self.both()?;
             let at = self.span_from(from);
@@ -130,7 +125,7 @@ impl<'t, 'm> Types<'t, 'm> {
 
     fn both(&mut self) -> Option<Term> {
         self.blanks();
-        let from = self.at;
+        let from = self.cursor.at;
         let mut own = self.with_brackets()?;
         while self.goes_on_with("&") {
             let kept = Box::new(self.with_brackets()?);
@@ -143,7 +138,7 @@ impl<'t, 'm> Types<'t, 'm> {
     /// A type with `[]` behind it for each list around it.
     fn with_brackets(&mut self) -> Option<Term> {
         self.blanks();
-        let from = self.at;
+        let from = self.cursor.at;
         let mut own = self.single()?;
         while self.eat("[]") {
             own = self.list_of(own, from);
@@ -156,7 +151,7 @@ impl<'t, 'm> Types<'t, 'm> {
     }
 
     fn single(&mut self) -> Option<Term> {
-        let from = self.at;
+        let from = self.cursor.at;
         if self.eat("(") {
             let inner = self.read()?;
             self.blanks();
@@ -165,7 +160,7 @@ impl<'t, 'm> Types<'t, 'm> {
         for quote in ["'", "\""] {
             if self.eat(quote) {
                 let length = self.rest().find(quote)?;
-                self.at += length + quote.len();
+                self.cursor.at += length + quote.len();
                 return Some(assumed(builtin("string", self.span_from(from))));
             }
         }
@@ -176,7 +171,7 @@ impl<'t, 'm> Types<'t, 'm> {
         }
         match known(word) {
             Known::Plain(name) => {
-                self.skip_arguments()?;
+                self.cursor.skip_brackets()?;
                 Some(assumed(builtin(name, self.span_from(from))))
             }
             Known::Null => Some(assumed(null(self.span_from(from)))),
@@ -191,7 +186,7 @@ impl<'t, 'm> Types<'t, 'm> {
 
     fn collection(&mut self, name: &str, from: usize) -> Option<Term> {
         if !self.rest().starts_with('<') {
-            self.skip_arguments()?;
+            self.cursor.skip_brackets()?;
             return Some(assumed(builtin(name, self.span_from(from))));
         }
         let element = self.arguments()?.pop()?;
@@ -202,7 +197,7 @@ impl<'t, 'm> Types<'t, 'm> {
         if !self.rest().starts_with('(') {
             return Some(assumed(builtin("callable", self.span_from(from))));
         }
-        self.skip_arguments()?;
+        self.cursor.skip_brackets()?;
         let result = if self.eat(":") {
             self.read()?
         } else {
@@ -253,41 +248,17 @@ impl<'t, 'm> Types<'t, 'm> {
         }
     }
 
-    /// Passes what stands between brackets, if it does here.
-    fn skip_arguments(&mut self) -> Option<()> {
-        if !self.rest().starts_with(['<', '(', '{']) {
-            return Some(());
-        }
-        let mut open = 0_usize;
-        for (at, letter) in self.rest().char_indices() {
-            match letter {
-                '<' | '(' | '{' => open += 1,
-                '>' | ')' | '}' => open -= 1,
-                _ => {}
-            }
-            if open == 0 {
-                self.at += at + letter.len_utf8();
-                return Some(());
-            }
-        }
-        None
-    }
-
     fn rest(&self) -> &'t str {
-        self.text.get(self.at..).unwrap_or_default()
+        self.cursor.rest()
     }
 
     fn eat(&mut self, mark: &str) -> bool {
-        let is_here = self.rest().starts_with(mark);
-        if is_here {
-            self.at += mark.len();
-        }
-        is_here
+        self.cursor.eat(mark)
     }
 
     /// Whether another part of the type follows behind a mark. `&` before a variable is none.
     fn goes_on_with(&mut self, mark: &str) -> bool {
-        let before = self.at;
+        let before = self.cursor.at;
         self.blanks();
         if self.eat(mark) {
             self.blanks();
@@ -297,20 +268,12 @@ impl<'t, 'm> Types<'t, 'm> {
                 return true;
             }
         }
-        self.at = before;
+        self.cursor.at = before;
         false
     }
 
-    /// Passes spaces, and the star that begins a line of the comment.
     fn blanks(&mut self) {
-        let rest = self.rest();
-        let mut is_begin_of_line = false;
-        let end = rest.char_indices().find(|(_, letter)| {
-            let is_blank = letter.is_whitespace() || (is_begin_of_line && *letter == '*');
-            is_begin_of_line = *letter == '\n' || (is_begin_of_line && letter.is_whitespace());
-            !is_blank
-        });
-        self.at += end.map_or(rest.len(), |(at, _)| at);
+        self.cursor.blanks();
     }
 
     fn word(&mut self) -> Option<&'t str> {
@@ -323,14 +286,14 @@ impl<'t, 'm> Types<'t, 'm> {
         if let Some(dots) = rest.find("...") {
             length = length.min(dots);
         }
-        let word = rest.get(..length).filter(|word| !word.is_empty())?;
-        self.last = self.at;
-        self.at += length;
+        let before = self.cursor.at;
+        let word = self.cursor.take(length)?;
+        self.last = before;
         Some(word)
     }
 
     fn span_from(&self, from: usize) -> Span {
-        self.source.between(self.start + from, self.start + self.at)
+        self.cursor.span_from(from, self.source)
     }
 }
 

@@ -5,7 +5,7 @@
 
 mod dependencies;
 mod lock;
-mod manifest;
+mod namespaces;
 mod roots;
 
 use std::collections::BTreeMap;
@@ -13,10 +13,11 @@ use std::collections::BTreeMap;
 use yw_code_model::names::{Directory, Ecosystem};
 use yw_code_model::packages::Package;
 
+use super::json::Form;
+use super::manifest::Manifest;
 use super::{ManifestFiles, ManifestReader, ManifestReport};
 use dependencies::dependencies;
 use lock::Lock;
-use manifest::Manifest;
 use roots::roots;
 
 const MANIFEST: &str = "composer.json";
@@ -48,7 +49,7 @@ impl ManifestReader for ComposerReader {
         let mut read = |name| {
             let mut found = BTreeMap::new();
             for (path, bytes) in files.named(name) {
-                match Manifest::read(path, bytes) {
+                match Manifest::read(path, bytes, Form::Strict) {
                     Ok(manifest) => {
                         found.insert(path.directory(), manifest);
                     }

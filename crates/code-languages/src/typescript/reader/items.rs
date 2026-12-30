@@ -1,0 +1,328 @@
+//! Declarations of a file or a namespace that are no functions and no variables.
+
+use tree_sitter::Node;
+use yw_code_model::digest::Digest;
+use yw_code_model::facts::{Declaration, DeclarationKind, LocalId, SupertypeRole, Visibility};
+use yw_code_model::place::Span;
+use yw_code_model::terms::Term;
+
+use super::flow::Opened;
+use super::members::{Class, Shape};
+use super::variables::seen;
+use super::{Reader, terms};
+use crate::parts::digests::Portion;
+use crate::parts::limits::is_name;
+use crate::parts::scopes::Reach;
+use crate::typescript::comments::Comment;
+use crate::typescript::outline::Kind;
+use crate::typescript::written::{child_of, literal, named_children};
+
+/// What makes two parts of the text one declaration.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(super) struct Key {
+    container: Option<LocalId>,
+    space: usize,
+    kind: DeclarationKind,
+    is_static: bool,
+    name: String,
+}
+
+impl Key {
+    /// What holds the declaration, and its name there.
+    pub(super) fn member(&self) -> (Option<LocalId>, &str) {
+        (self.container, &self.name)
+    }
+}
+
+/// A declaration that is about to be added.
+pub(super) struct New<'n, 't> {
+    /// The node that its digests are taken of; none for one that stands in a comment.
+    pub(super) node: Option<Node<'t>>,
+    /// The node of its name.
+    pub(super) named: Option<Node<'t>>,
+    /// Its whole text, where that is more than the node.
+    pub(super) extent: Option<Span>,
+    pub(super) name: &'n str,
+    pub(super) at: Span,
+    pub(super) kind: DeclarationKind,
+    pub(super) generics: Vec<String>,
+    pub(super) visibility: Visibility,
+    pub(super) replaceable: bool,
+    pub(super) is_static: bool,
+    pub(super) container: Option<LocalId>,
+    pub(super) space: usize,
+    pub(super) result: Option<Term>,
+}
+
+impl<'n, 't> New<'n, 't> {
+    pub(super) const fn of(node: Node<'t>, name: &'n str, at: Span, kind: DeclarationKind) -> Self {
+        Self {
+            node: Some(node),
+            named: None,
+            extent: None,
+            name,
+            at,
+            kind,
+            generics: Vec::new(),
+            visibility: Visibility::Private,
+            replaceable: false,
+            is_static: false,
+            container: None,
+            space: 0,
+            result: None,
+        }
+    }
+}
+
+impl<'t> Reader<'t, '_> {
+    /// The namespace of this place.
+    pub(super) fn space(&self) -> usize {
+        self.spaces.last().copied().unwrap_or_default()
+    }
+
+    /// Adds a declaration, or a part to one that was written in part already.
+    pub(super) fn declare(&mut self, new: New<'_, 't>) -> Option<LocalId> {
+        let site = self.source.site(new.at)?;
+        if !is_name(new.name) {
+            return None;
+        }
+        let outline = self.outline;
+        let path = outline.spaces.get(new.space)?.path.as_ref()?;
+        let extent = new
+            .extent
+            .or_else(|| new.node.map(|node| self.source.span(node)))?;
+        if let Some(node) = new.node {
+            self.mark(node, Portion::Declaration);
+        }
+        if let Some(name) = new.named.filter(|_| new.named != new.node) {
+            self.mark(name, Portion::Name);
+        }
+        let key = Key {
+            container: new.container,
+            space: new.space,
+            kind: new.kind,
+            is_static: new.is_static,
+            name: new.name.to_owned(),
+        };
+        let node = new.node.map(|node| node.id());
+        if let Some(id) = self.keys.get(&key).copied() {
+            let place = usize::try_from(id.0).ok()?;
+            self.nodes.get_mut(place)?.extend(node);
+            let own = self.facts.declaration(id)?;
+            // A container may be written anywhere again, and what stands between is none of it.
+            if matches!(
+                new.kind,
+                DeclarationKind::Function | DeclarationKind::Method | DeclarationKind::Field
+            ) {
+                own.extent.end = own.extent.end.max(extent.end);
+            }
+            return Some(id);
+        }
+        let id = self.facts.declare(Declaration {
+            id: LocalId(0),
+            container: new.container,
+            module: path.iter().map(|&part| part.to_owned()).collect(),
+            name: new.name.to_owned(),
+            generics: new.generics,
+            kind: new.kind,
+            visibility: new.visibility,
+            test: self.file.is_test,
+            replaceable: new.replaceable,
+            conditions: Vec::new(),
+            site,
+            extent,
+            signature: Digest::of(&[]),
+            body: Digest::of(&[]),
+            tokens: 0,
+            result: new.result.unwrap_or_else(|| terms::unknown(new.at)),
+            parameters: Vec::new(),
+            supertypes: Vec::new(),
+            target: None,
+            contract: None,
+        })?;
+        self.nodes.push(node.into_iter().collect());
+        self.keys.insert(key, id);
+        Some(id)
+    }
+
+    /// Declares what a name of the block around a node stands for.
+    pub(super) fn declare_named(
+        &mut self,
+        node: Node<'t>,
+        named: Node<'t>,
+        kind: DeclarationKind,
+    ) -> Option<LocalId> {
+        let name = self.source.text(named);
+        let is_type = matches!(kind, DeclarationKind::Interface | DeclarationKind::Alias);
+        let outline = self.outline;
+        let own = outline.binding(self.lookup(name, is_type)?)?;
+        let container = self.held.last().copied().filter(|_| !own.is_item);
+        if container.is_none() && !own.is_item && !outline.is_only(name) {
+            // It would look like one that the whole file sees.
+            return None;
+        }
+        self.declare(New {
+            named: Some(named),
+            generics: self.generics(node),
+            visibility: if own.is_item {
+                seen(own)
+            } else {
+                Visibility::Private
+            },
+            container,
+            space: own.space,
+            ..New::of(node, name, self.source.span(named), kind)
+        })
+    }
+
+    /// Goes into the members of a type.
+    pub(super) fn hold(&mut self, node: Node<'t>, body: Option<Node<'t>>, class: Class<'t>) {
+        if let Some(id) = class.id {
+            self.held.push(id);
+            self.later(node, Opened::Held);
+            if let Some(body) = body {
+                self.mark(body, Portion::Members);
+            }
+        }
+        self.classes.push(class);
+        self.later(node, Opened::Class);
+    }
+
+    pub(super) fn enter_interface(&mut self, node: Node<'t>) {
+        let name = node.child_by_field_name("name");
+        let id = name.and_then(|name| self.declare_named(node, name, DeclarationKind::Interface));
+        self.see_names(node, Reach::Block);
+        let body = node.child_by_field_name("body");
+        self.hold(node, body, Class::of(id, body, Shape::Interface));
+        if let Some(clause) = child_of(node, &["extends_type_clause"]) {
+            for own in named_children(clause) {
+                self.stand_under(id, own, SupertypeRole::Extends);
+            }
+        }
+    }
+
+    pub(super) fn enter_alias(&mut self, node: Node<'t>) {
+        let value = node.child_by_field_name("value");
+        let members = value.filter(|value| value.kind() == "object_type");
+        let kind = if members.is_some() {
+            DeclarationKind::Interface
+        } else {
+            DeclarationKind::Alias
+        };
+        let name = node.child_by_field_name("name");
+        let id = name.and_then(|name| self.declare_named(node, name, kind));
+        self.see_names(node, Reach::Block);
+        self.hold(node, members, Class::of(id, members, Shape::Interface));
+        if members.is_none()
+            && let Some(value) = value
+        {
+            let term = self.type_at(value);
+            if let Some(own) = id.and_then(|id| self.facts.declaration(id)) {
+                own.result = term;
+            }
+        }
+    }
+
+    pub(super) fn enter_enum(&mut self, node: Node<'t>) {
+        let name = node.child_by_field_name("name");
+        let id = name.and_then(|name| self.declare_named(node, name, DeclarationKind::Enum));
+        let body = node.child_by_field_name("body");
+        let own = name.and_then(|name| self.lookup(self.source.text(name), false));
+        let path = own.map(|own| self.path(own));
+        self.hold(
+            node,
+            body,
+            Class {
+                path,
+                ..Class::of(id, body, Shape::Enum)
+            },
+        );
+    }
+
+    pub(super) fn enter_variant(&mut self, node: Node<'t>) {
+        let named = node.child_by_field_name("name").unwrap_or(node);
+        let Some((name, at)) = self.member_name(named) else {
+            return;
+        };
+        let Some(class) = self.classes.last() else {
+            return;
+        };
+        let (Some(container), Some(path)) = (class.id, class.path.clone()) else {
+            return;
+        };
+        let id = self.declare(New {
+            named: Some(named),
+            container: Some(container),
+            visibility: Visibility::Public,
+            result: Some(terms::named(path, Vec::new(), at)),
+            space: self.space(),
+            ..New::of(node, name, at, DeclarationKind::Variant)
+        });
+        if let Some(value) = node.child_by_field_name("value") {
+            self.mark(value, Portion::Body);
+        }
+        if let Some(id) = id {
+            self.held.push(id);
+            self.later(node, Opened::Held);
+        }
+    }
+
+    /// Declares a namespace, and with `A.B` both.
+    pub(super) fn enter_namespace(&mut self, node: Node<'t>) {
+        let Some(name) = node.child_by_field_name("name") else {
+            return;
+        };
+        if let Some(body) = node.child_by_field_name("body") {
+            self.mark(body, Portion::Members);
+        }
+        let text = literal(name, self.source);
+        let start = text.map_or(name.start_byte(), |own| own.start);
+        let written = text.map_or_else(|| self.source.text(name), |own| own.text);
+        let parts: Vec<&'t str> = if text.is_some() {
+            vec![written]
+        } else {
+            written.split('.').collect()
+        };
+        let outline = self.outline;
+        let first = self.lookup(parts.first().map_or("", |own| own.trim()), false);
+        let first = first.and_then(|id| outline.binding(id));
+        let mut visibility = match first {
+            Some(own) if matches!(own.kind, Kind::Namespace(_)) => seen(own),
+            _ => Visibility::Private,
+        };
+        let mut space = self.space();
+        let mut at = start;
+        for part in parts {
+            let own = part.trim();
+            let from = at + (part.len() - part.trim_start().len());
+            let span = self.source.between(from, from + own.len());
+            self.declare(New {
+                named: (own.len() == name.byte_range().len()).then_some(name),
+                visibility,
+                space,
+                ..New::of(node, own, span, DeclarationKind::Module)
+            });
+            at += part.len() + 1;
+            visibility = Visibility::Public;
+            let Some(next) = outline.space_of_name(space, own) else {
+                return;
+            };
+            space = next;
+        }
+    }
+
+    /// Declares the types that a comment states.
+    pub(super) fn declare_said(&mut self, node: Node<'t>) {
+        let comment = Comment::of(node, self.source);
+        let said = self.hear(|source, meaning| comment.typedefs(source, meaning));
+        for own in said {
+            self.declare(New {
+                node: None,
+                extent: Some(own.extent),
+                visibility: Visibility::Public,
+                result: Some(own.term),
+                ..New::of(node, own.name, own.at, DeclarationKind::Alias)
+            });
+        }
+    }
+}

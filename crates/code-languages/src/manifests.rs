@@ -3,11 +3,16 @@
 mod cargo;
 mod composer;
 mod json;
+mod manifest;
+mod npm;
 mod paths;
+mod patterns;
+mod stream;
 mod text;
 
 pub(crate) use cargo::CargoReader;
 pub(crate) use composer::ComposerReader;
+pub(crate) use npm::NpmReader;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -65,10 +70,23 @@ impl ManifestFiles {
         &'a self,
         file_name: &'a str,
     ) -> impl Iterator<Item = (&'a RelativePath, &'a [u8])> {
+        self.texts_of(move |name| name == file_name)
+    }
+
+    /// The texts of the files whose names are asked for, in the order of their paths.
+    pub fn texts_of<'a>(
+        &'a self,
+        is_asked: impl Fn(&str) -> bool + 'a,
+    ) -> impl Iterator<Item = (&'a RelativePath, &'a [u8])> {
         self.texts
             .iter()
-            .filter(move |(path, _)| path.file_name() == file_name)
+            .filter(move |(path, _)| is_asked(path.file_name()))
             .map(|(path, text)| (path, text.as_slice()))
+    }
+
+    /// The paths of all files, in their order.
+    pub fn paths(&self) -> impl Iterator<Item = &RelativePath> {
+        self.paths.iter()
     }
 
     /// Whether the repository has this file.

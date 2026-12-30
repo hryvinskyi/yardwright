@@ -6,9 +6,9 @@ use tree_sitter::Node;
 use yw_code_model::gaps::GapReason;
 use yw_code_model::terms::TermKind;
 
-use super::checks::Checks;
 use super::values::Value;
 use super::{Gives, Reader, first_value, taken, taken_value, terms};
+use crate::parts::checks::Checks;
 use crate::parts::walk::Open;
 use crate::php::outline::Change;
 use crate::php::written::{is_inclusion, variable};

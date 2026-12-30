@@ -8,6 +8,9 @@ use yw_code_model::place::{Lines, Site, Span};
 
 use crate::parts::limits::shortened;
 
+/// The largest manifest or lock file that is read, in bytes.
+const MOST_BYTES: usize = 64 * 1024 * 1024;
+
 /// The text of a manifest or a lock file.
 #[derive(Debug, Clone)]
 pub(super) struct ManifestText<'f> {
@@ -20,13 +23,17 @@ impl<'f> ManifestText<'f> {
     /// The text of these bytes.
     ///
     /// # Errors
-    /// The [`Gap`] that a file leaves when it is no text.
+    /// The [`Gap`] that a file leaves when it is no text or too large.
     pub(super) fn read(path: &'f RelativePath, bytes: &'f [u8]) -> Result<Self, Gap> {
         let gap = |reason, detail: &str| Gap {
             path: Some(path.clone()),
             detail: Some(shortened(detail)),
             ..Gap::new(reason)
         };
+        if bytes.len() > MOST_BYTES {
+            let detail = "a manifest is read up to a size of 64 MiB";
+            return Err(gap(GapReason::FileTooLarge, detail));
+        }
         let lines =
             Lines::of(bytes).map_err(|error| gap(GapReason::FileTooLarge, &error.to_string()))?;
         let text = std::str::from_utf8(bytes)

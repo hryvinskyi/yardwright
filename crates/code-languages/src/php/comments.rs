@@ -11,6 +11,7 @@ use yw_code_model::place::Span;
 use yw_code_model::terms::Term;
 
 use super::written::is_identifier;
+use crate::parts::comments::{Tag, TagsBegin, tags};
 use crate::parts::source::Source;
 use crate::parts::terms;
 use types::Types;
@@ -21,20 +22,14 @@ pub(super) type Meaning<'m> = dyn Fn(&str, Span) -> Term + 'm;
 /// The tags of a comment, each with the text behind it.
 #[derive(Debug, Default, Clone)]
 pub(super) struct Comment<'t> {
-    tags: Vec<Tag<'t>>,
+    tags: Vec<Told<'t>>,
 }
 
+/// A tag, and whether it is for a tool that reads more than the common tags say.
 #[derive(Debug, Clone, Copy)]
-struct Tag<'t> {
-    /// Without the name of the tool that it is for.
-    name: &'t str,
-    /// Whether it is for a tool that reads more than the common tags say.
+struct Told<'t> {
+    tag: Tag<'t>,
     is_special: bool,
-    text: &'t str,
-    /// Where the text starts in the file.
-    start: usize,
-    /// Where the tag starts in the file.
-    tag_start: usize,
 }
 
 /// What is said of one name.
@@ -72,39 +67,29 @@ pub(super) struct Heard<'t, T> {
 impl<'t> Comment<'t> {
     /// The tags of a comment that is there for tools; none of any other.
     pub(super) fn of(node: Node<'t>, source: &Source<'t>) -> Self {
-        let text = source.text(node);
-        let Some(inner) = text
-            .strip_prefix("/**")
-            .map(|rest| rest.strip_suffix("*/").unwrap_or(rest))
-        else {
-            return Self::default();
-        };
-        let mut tags: Vec<Tag<'t>> = Vec::new();
-        let first = node.start_byte() + 3;
-        let mut line_start = 0;
-        let mut open: Option<(usize, usize)> = None;
-        for line in inner.split_inclusive('\n') {
-            let said =
-                line.trim_start_matches(|letter: char| letter.is_whitespace() || letter == '*');
-            if said.starts_with('@') {
-                let at = line_start + (line.len() - said.len());
-                if let Some((from, _)) = open.replace((at, at)) {
-                    tags.extend(tag(inner, from, at, first));
-                }
+        let found = tags(source.text(node), node.start_byte(), TagsBegin::Lines).into_iter();
+        let tags = found.map(|tag| {
+            let common = ["phpstan-", "psalm-"]
+                .iter()
+                .find_map(|tool| tag.name.strip_prefix(tool));
+            let name = common.unwrap_or(tag.name);
+            Told {
+                tag: Tag { name, ..tag },
+                is_special: common.is_some(),
             }
-            line_start += line.len();
+        });
+        Self {
+            tags: tags.collect(),
         }
-        if let Some((from, _)) = open {
-            tags.extend(tag(inner, from, inner.len(), first));
-        }
-        Self { tags }
     }
 
     fn named(&self, names: &'static [&'static str]) -> impl Iterator<Item = &Tag<'t>> {
         // What a tool is told comes last, so that it counts where both speak of one name.
         let all = |special| {
             let tags = self.tags.iter();
-            tags.filter(move |tag| tag.is_special == special && names.contains(&tag.name))
+            let tags = tags.filter(move |own| own.is_special == special);
+            tags.map(|own| &own.tag)
+                .filter(|tag| names.contains(&tag.name))
         };
         all(false).chain(all(true))
     }
@@ -163,7 +148,7 @@ impl<'t> Comment<'t> {
     pub(super) fn templates(&self) -> Vec<Template<'t>> {
         let mut found: Vec<Template<'t>> = Vec::new();
         let mut names = HashSet::new();
-        for tag in &self.tags {
+        for Told { tag, .. } in &self.tags {
             if !tag.name.starts_with("template") {
                 continue;
             }
@@ -217,31 +202,4 @@ impl<'t> Comment<'t> {
         }
         Heard { said, names }
     }
-}
-
-impl Tag<'_> {
-    const fn end(&self) -> usize {
-        self.start + self.text.len()
-    }
-
-    fn span(&self, source: &Source<'_>) -> Span {
-        source.between(self.start, self.end())
-    }
-}
-
-/// The tag between two places of a comment.
-fn tag(inner: &str, from: usize, to: usize, first: usize) -> Option<Tag<'_>> {
-    let whole = inner.get(from..to)?.trim_end();
-    let word = whole.split(|letter: char| letter.is_whitespace()).next()?;
-    let name = word.strip_prefix('@')?;
-    let common = ["phpstan-", "psalm-"]
-        .iter()
-        .find_map(|tool| name.strip_prefix(tool));
-    Some(Tag {
-        name: common.unwrap_or(name),
-        is_special: common.is_some(),
-        text: whole.strip_prefix(word)?,
-        start: first + from + word.len(),
-        tag_start: first + from,
-    })
 }

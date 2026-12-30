@@ -43,3 +43,8 @@ fn rust() {
 fn php() {
     check("php");
 }
+
+#[test]
+fn typescript() {
+    check("typescript");
+}
