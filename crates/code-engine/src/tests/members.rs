@@ -10,7 +10,7 @@ use yw_code_model::terms::{Origin, Term, TermKind};
 
 use super::support::{
     Graph, Repository, Told, calling, declared, imported, member, named, namespace, null,
-    result_of, stands_under, told, union, with_origin,
+    result_of, stands_under, told, tree, union, with_origin,
 };
 
 const ZOO: &str = "\
@@ -175,8 +175,8 @@ fn the_nearest_member_wins_the_types_own_first_and_the_contracts_last() {
         ("Shop", "find", proven("Finder::find()")),
         ("Finder", "find", proven("Finder::find()")),
         ("Depot", "open", proven("Store::open()")),
-        ("Store", "nothing", unknown(GapReason::UnresolvedName)),
-        ("Round", "nothing", unknown(GapReason::UnresolvedName)),
+        ("Store", "nothing", unknown(GapReason::MemberNotHere)),
+        ("Round", "nothing", unknown(GapReason::MemberNotHere)),
         ("Magic", "nothing", unknown(GapReason::DynamicRegistration)),
         ("Ring", "open", unknown(GapReason::TypeCycle)),
     ] {
@@ -215,10 +215,10 @@ fn a_field_and_a_method_of_one_name_never_answer_for_each_other() {
         )
     };
     assert_eq!(field("Store", "open"), proven("Store::open"));
-    assert_eq!(field("Shop", "open"), unknown(GapReason::UnresolvedName));
+    assert_eq!(field("Shop", "open"), unknown(GapReason::MemberNotHere));
     assert_eq!(
         called(of("Store"), "size"),
-        unknown(GapReason::UnresolvedName)
+        unknown(GapReason::MemberNotHere)
     );
 }
 
@@ -255,20 +255,18 @@ fn every_type_the_receiver_may_have_gives_a_target_and_the_absence_of_a_value_gi
 
 #[test]
 fn a_call_gives_the_declared_result_and_an_inferred_or_assumed_one_proves_nothing() {
-    let store = |confidence: &str| told(&[&format!("{confidence} zoo.php#Store::open()")], &[]);
+    let store = || proven("Store::open()");
+    let unsure = || possible(&["Store::open()"], &[GapReason::NotStated]);
     for (receiver, expected) in [
-        (result_of(zoo("make")), store("proven")),
-        (result_of(zoo("Store")), store("proven")),
-        (result_of(zoo("guess")), store("possible")),
-        (calling(of("Store"), "find"), store("proven")),
-        (calling(of("Finder"), "find"), store("proven")),
-        (
-            with_origin(Origin::Assumed, of("Store").kind),
-            store("possible"),
-        ),
+        (result_of(zoo("make")), store()),
+        (result_of(zoo("Store")), store()),
+        (result_of(zoo("guess")), unsure()),
+        (calling(of("Store"), "find"), store()),
+        (calling(of("Finder"), "find"), store()),
+        (with_origin(Origin::Assumed, of("Store").kind), unsure()),
         (
             with_origin(Origin::Assumed, result_of(zoo("make")).kind),
-            store("possible"),
+            unsure(),
         ),
         (
             result_of(zoo("anything")),
@@ -353,4 +351,55 @@ fn a_name_that_is_computed_claims_nothing() {
         graph.told("a.php", "$name", "$name"),
         unknown(GapReason::DynamicName)
     );
+}
+
+#[test]
+fn a_variant_is_named_as_a_type_is_and_its_fields_are_taken_of_it() {
+    let text = "enum Kind { Open { size, more: u8 }, Shut { size: u8 } }";
+    let ask = "fn ask() { Open Open.size Shut.size Shut.more any.more }";
+    let kind = |name: &str| imported(tree("src::kind"), name);
+    let class = || declared(TermKind::Class(Box::new(named(kind("Kind")))));
+    let of = |variant: &str| {
+        declared(TermKind::Member {
+            receiver: Box::new(class()),
+            name: variant.to_owned(),
+        })
+    };
+    let graph = Repository::default()
+        .file("src/kind.rs", "src::kind", text, |file| {
+            use DeclarationKind::{Enum, Field, Variant};
+            file.declare(Enum, text, "Kind");
+            file.declare(Variant, "Open { size, more: u8 }", "Open");
+            file.declare(Field, "size, ", "size");
+            file.declare(Field, "more: u8", "more");
+            file.declare(Variant, "Shut { size: u8 }", "Shut");
+            file.declare(Field, "size: u8", "size");
+        })
+        .file("src/ask.rs", "src::ask", ask, |file| {
+            use ReferenceRole::{Field, Type};
+            file.refer(Type, "{ Open", "Open", member(class(), "Open"));
+            file.refer(Field, "Open.size", "size", member(of("Open"), "size"));
+            file.refer(Field, "Shut.size", "size", member(of("Shut"), "size"));
+            file.refer(Field, "Shut.more", "more", member(of("Shut"), "more"));
+            file.refer(
+                Field,
+                "any.more",
+                "more",
+                member(named(kind("Kind")), "more"),
+            );
+        })
+        .graph();
+    for (piece, name, expected) in [
+        ("{ Open", "Open", Some("Open")),
+        ("Open.size", "size", Some("Open::size")),
+        ("Shut.size", "size", Some("Shut::size")),
+        ("Shut.more", "more", None),
+        // It is not said of which variant the value is.
+        ("any.more", "more", None),
+    ] {
+        let expected = expected.map_or(unknown(GapReason::UnresolvedName), |target| {
+            told(&[&format!("proven src/kind.rs#Kind::{target}")], &[])
+        });
+        assert_eq!(graph.told("src/ask.rs", piece, name), expected, "{piece}");
+    }
 }

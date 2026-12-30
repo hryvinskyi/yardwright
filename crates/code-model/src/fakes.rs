@@ -4,6 +4,7 @@ mod facts;
 mod graph;
 #[cfg(test)]
 mod graph_tests;
+mod index;
 
 pub use facts::{BuildError, FactsBuilder, leads_to, segments};
 pub use graph::MemoryGraph;

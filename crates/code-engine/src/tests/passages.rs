@@ -399,19 +399,30 @@ fn what_may_have_come_through_and_is_not_known_is_told() {
 }
 
 #[test]
-fn who_came_through_the_name_of_a_module_is_said_to_be_unknown() {
+fn who_came_through_a_module_that_is_passed_on_no_more_is_broken() {
+    let user = "
+        fn into { lib::inner::push }
+        fn further { lib::inner::deep }
+        fn below { lib::inner::parts::cut }
+        fn straight { mail::queue::push }
+    ";
     let with = |lib: &str| {
         program(&[
             ("lib", lib),
-            ("mail/queue", "fn push"),
-            ("use", "fn through { lib::inner::push }"),
+            ("mail/queue", "fn push\npass deep = low::deep\nchild parts"),
+            ("mail/queue/parts", "fn cut"),
+            ("low", "fn deep"),
+            ("use", user),
         ])
     };
     let answer = between(&with("pass inner = mail::queue"), &with(""));
-    assert!(consumers(&answer.result).is_empty());
-    let [gap] = answer.gaps() else {
-        panic!("one gap and not {:?}", answer.gaps());
-    };
-    assert_eq!(gap.path, Some(super::support::path("src/lib.rs")));
-    assert!(gap.detail.as_ref().unwrap().contains("inner"));
+    assert_eq!(
+        consumers(&answer.result),
+        [
+            "broken before 1 use#into calls mail/queue#push",
+            "broken before 1 use#further calls low#deep",
+            "broken before 1 use#below calls mail/queue/parts#cut",
+        ]
+    );
+    assert!(answer.gaps().is_empty(), "{:?}", answer.gaps());
 }

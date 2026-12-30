@@ -190,15 +190,17 @@ impl<R: GraphReader + ?Sized> Engine<'_, R> {
         }
         let mut waiting = vec![own];
         while let Some(name) = waiting.pop() {
-            for alias in self.question().lookups.aliases(&name)? {
-                let Some(other) = alias.import.name else {
+            for alias in self.question().lookups.aliases(&name)?.iter() {
+                // With everything of a module no declaration gets another name.
+                let other = alias.import.name.as_ref();
+                let Some(other) = other.filter(|_| !alias.import.everything) else {
                     continue;
                 };
-                if names.contains(&other) {
+                if names.contains(other) {
                     continue;
                 }
                 let at = Spot {
-                    file: alias.file,
+                    file: Arc::clone(&alias.file),
                     site: alias.import.site,
                 };
                 let leads = self
@@ -207,7 +209,7 @@ impl<R: GraphReader + ?Sized> Engine<'_, R> {
                 let is_it = leads.found.iter().any(|lead| lead.row.id() == target.id());
                 if is_it || (leads.found.is_empty() && !leads.missing.is_empty()) {
                     names.insert(other.clone());
-                    waiting.push(other);
+                    waiting.push(other.clone());
                 }
             }
         }
@@ -279,7 +281,9 @@ fn leaves_open(resolution: &Resolution) -> bool {
     resolution.gaps.iter().any(|gap| match gap.reason {
         // Those that disagree each name what they mean.
         GapReason::ConflictingEvidence => false,
-        GapReason::SeveralTargets | GapReason::Conditional => !leads_here,
+        // It is known where the name does not lead.
+        GapReason::MemberNotHere => false,
+        GapReason::SeveralTargets | GapReason::Conditional | GapReason::NotStated => !leads_here,
         GapReason::ExternalPackage => !leads_out,
         GapReason::UnknownLanguage
         | GapReason::GrammarError

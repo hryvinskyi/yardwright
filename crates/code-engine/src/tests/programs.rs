@@ -16,7 +16,7 @@
 //! | `post` | a call |
 //! | `mail::post` | a call of an imported name |
 //! | `Client.send` | a call of a member |
-//! | `~mail::post` | a call of what a glob import may bring in |
+//! | `~mail::post` | a call of what is there under a condition only |
 //! | `@far::post` | a call of what a package `far` has |
 //! | `&post` | the name as a value |
 //! | `:Client` | the name as a type |
@@ -338,10 +338,11 @@ impl Word {
                 None => (ReferenceRole::Call, word),
             },
         };
-        let (ground, word) = match word.strip_prefix('~') {
-            Some(word) => (NameGround::Glob, word),
-            None => (NameGround::Import, word),
+        let (conditions, word) = match word.strip_prefix('~') {
+            Some(word) => (under(&["unix"]), word),
+            None => (Vec::new(), word),
         };
+        let ground = NameGround::Import;
         if let Some(far) = word.strip_prefix('@') {
             let (package, name) = far.split_once("::").unwrap();
             let target = Target::Path(leads_to(absolute(package), name, ground));
@@ -355,7 +356,10 @@ impl Word {
             }
             Some((of, name)) => (name, member(named(path_to(of, own, ground)), name)),
             None => {
-                let path = path_to(word, own, ground);
+                let mut path = path_to(word, own, ground);
+                for candidate in &mut path.candidates {
+                    candidate.conditions.clone_from(&conditions);
+                }
                 (word.rsplit("::").next().unwrap(), Target::Path(path))
             }
         };

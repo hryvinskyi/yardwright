@@ -8,7 +8,6 @@ use yw_code_model::facts::{
     Condition, Declaration, DeclarationKind, FileFacts, FileModule, Import, ModuleRef, NamePath,
     Visibility,
 };
-use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::names::RelativePath;
 use yw_code_model::place::Site;
 use yw_code_model::reader::{
@@ -18,7 +17,7 @@ use yw_code_model::reader::{
 use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::evaluation::Spot;
-use crate::modules::{stands_in, whole_module};
+use crate::modules::{Followed, stands_in, whole_module};
 use crate::wanted::{Wanted, is_type};
 
 /// A file before and after a change, in those of the two states that have it.
@@ -46,8 +45,6 @@ pub(crate) struct Closed {
     cut_off: Vec<BTreeSet<RelativePath>>,
     /// The definitions of the old state to which it led.
     pub ends: BTreeMap<SymbolId, Arc<DeclarationRow>>,
-    /// Through what users may have come of which nothing is known.
-    pub gaps: Vec<Gap>,
 }
 
 /// Whether a use came through something that is closed now.
@@ -66,8 +63,10 @@ type Names<'n> = Option<&'n BTreeSet<String>>;
 struct Ends<'c, 'e, R: GraphReader + ?Sized> {
     engine: &'c Engine<'e, R>,
     closed: &'c mut Closed,
-    /// The modules of which everything was taken already.
+    /// The modules of which what they offer was taken already.
     seen: BTreeSet<FileModule>,
+    /// The modules of which everything was taken already, and of those below them.
+    whole: BTreeSet<FileModule>,
 }
 
 impl<'f> Offered<'f> {
@@ -240,6 +239,7 @@ impl<'c, 'e, R: GraphReader + ?Sized> Ends<'c, 'e, R> {
             engine,
             closed,
             seen: BTreeSet::new(),
+            whole: BTreeSet::new(),
         }
     }
 
@@ -268,7 +268,7 @@ impl<'c, 'e, R: GraphReader + ?Sized> Ends<'c, 'e, R> {
                 site: import.site,
             };
             if !(import.everything && import.name.is_none()) {
-                self.named(&import, &at)?;
+                waiting.extend(self.named(&import, &at)?);
                 continue;
             }
             for candidate in &import.path.candidates {
@@ -283,24 +283,45 @@ impl<'c, 'e, R: GraphReader + ?Sized> Ends<'c, 'e, R> {
         Ok(())
     }
 
-    /// What an import that gives one name leads to.
-    fn named(&mut self, import: &Import, at: &Spot) -> Result<(), EngineError> {
-        let leads = self
-            .engine
-            .question()
-            .lead(&import.path, at, Wanted::Anything)?;
-        if leads.found.is_empty() && (leads.is_module || import.everything) {
-            let name = import.name.as_deref().unwrap_or(&import.path.written);
-            let detail = format!("who came through the module that is passed on as {name}");
-            let gap = at.gap(GapReason::Other, Some(detail));
-            if !self.closed.gaps.contains(&gap) {
-                self.closed.gaps.push(gap);
-            }
-        }
+    /// What an import that gives one name leads to: definitions, or everything of a module and of
+    /// those below it.
+    fn named(
+        &mut self,
+        import: &Import,
+        at: &Spot,
+    ) -> Result<Vec<(Import, Arc<SourceFile>)>, EngineError> {
+        let question = self.engine.question();
+        let leads = if import.everything {
+            question.whole(import, at, &mut Followed::default())?
+        } else {
+            question.lead(&import.path, at, Wanted::Anything)?
+        };
         for lead in leads.found {
             self.add(lead.row)?;
         }
-        Ok(())
+        let mut passed_on = Vec::new();
+        for lead in leads.modules {
+            if !self.whole.insert(lead.module.clone()) {
+                continue;
+            }
+            let files = match &lead.module {
+                FileModule::Tree(path) => files_below(self.engine, path)?,
+                FileModule::Named(_) => Vec::new(),
+            };
+            let files = if files.is_empty() {
+                question.files_with(&lead.module, at)?
+            } else {
+                files
+            };
+            for file in files {
+                for row in question.lookups.declared_in(&file)? {
+                    self.add(row)?;
+                }
+                let exports = self.exports_of(&file)?.into_iter();
+                passed_on.extend(exports.map(|import| (import, Arc::clone(&file))));
+            }
+        }
+        Ok(passed_on)
     }
 
     /// Takes what a module offers itself, and gives the imports with which it passes on more.
@@ -391,6 +412,7 @@ fn declarations_of<R: GraphReader + ?Sized>(
         for row in question
             .lookups
             .files_of(&FileModule::Tree(above.to_vec()))?
+            .iter()
         {
             if let Some(facts) = question.lookups.facts(&row.file)? {
                 look_in(&facts);
@@ -413,7 +435,7 @@ fn files_below<R: GraphReader + ?Sized>(
         if !seen.insert(path.clone()) {
             continue;
         }
-        for row in question.lookups.files_of(&FileModule::Tree(path))? {
+        for row in question.lookups.files_of(&FileModule::Tree(path))?.iter() {
             if let Some(facts) = question.lookups.facts(&row.file)? {
                 for child in &facts.children {
                     if let ModuleRef::Tree(path) = &child.module {
@@ -421,7 +443,7 @@ fn files_below<R: GraphReader + ?Sized>(
                     }
                 }
             }
-            files.push(row.file);
+            files.push(Arc::clone(&row.file));
         }
     }
     Ok(files)

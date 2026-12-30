@@ -3,10 +3,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use super::index::{Index, position, under};
 use crate::digest::{Digest, EncodeError};
 use crate::facts::{
-    Condition, Declaration, DeclarationKind, FileFacts, FileModule, Import, Local, LocalId,
-    ModuleRef, NamePath,
+    Condition, Declaration, FileFacts, FileModule, Import, Local, LocalId, ModuleRef,
 };
 use crate::gaps::{Gap, GapReason};
 use crate::interfaces::InterfaceFact;
@@ -19,12 +19,13 @@ use crate::reader::{
 };
 use crate::snapshot::{Layer, Revision, Version};
 
-/// A whole graph over the facts of some files. It answers as a kept one has to, by looking at every
-/// row. Its files have their ids in the order of their paths.
+/// A whole graph over the facts of some files. It answers as a kept one has to. Its files have their
+/// ids in the order of their paths.
 #[derive(Debug)]
 pub struct MemoryGraph {
     version: Version,
     files: Vec<MemoryFile>,
+    index: Index,
     packages: Arc<[Package]>,
     interfaces: Arc<[InterfaceFact]>,
     bindings: Vec<Binding>,
@@ -75,7 +76,12 @@ impl MemoryGraph {
         let snapshot = files.iter().fold(String::new(), |all, file| {
             format!("{all}{} {}\n", file.row.file.path, file.row.facts)
         });
+        let mut index = Index::default();
+        for file in &files {
+            index.add(file.row.file.id, &file.row.file.path, &file.facts);
+        }
         Ok(Self {
+            index,
             version: Version {
                 repository: RepositoryId::made_up(),
                 revision: Revision::zero(),
@@ -164,7 +170,7 @@ impl MemoryGraph {
     }
 
     fn at(&self, path: &RelativePath) -> Option<&MemoryFile> {
-        self.files.iter().find(|file| file.row.file.path == *path)
+        self.by_id(*self.index.paths.get(path)?)
     }
 
     fn by_id(&self, id: FileId) -> Option<&MemoryFile> {
@@ -182,28 +188,31 @@ impl MemoryGraph {
             .flat_map(move |file| file.declarations(fits))
     }
 
-    fn all_references(&self) -> impl Iterator<Item = ReferenceRow> {
-        self.files.iter().flat_map(MemoryFile::references)
+    fn symbol(&self, id: SymbolId) -> Option<DeclarationRow> {
+        self.by_id(id.file)?.declaration(id.local)
+    }
+
+    /// The references with these ids that stand behind another one.
+    fn references_behind(
+        &self,
+        ids: impl Iterator<Item = ReferenceId>,
+        after: Option<ReferenceId>,
+    ) -> impl Iterator<Item = ReferenceRow> {
+        ids.filter(move |id| Some(*id) > after)
+            .filter_map(|id| self.by_id(id.file)?.reference(id.local))
     }
 
     fn all_imports(&self) -> impl Iterator<Item = ImportRow> {
-        self.files.iter().flat_map(|file| {
-            file.facts.imports.iter().map(|import| ImportRow {
-                file: Arc::clone(&file.row.file),
-                import: import.clone(),
-            })
-        })
+        self.files.iter().flat_map(MemoryFile::imports)
     }
 
-    fn all_gaps(&self) -> impl Iterator<Item = Gap> {
-        self.files
-            .iter()
-            .flat_map(|file| {
-                file.facts.gaps.iter().map(|gap| Gap {
-                    path: Some(file.row.file.path.clone()),
-                    ..gap.clone()
-                })
-            })
+    /// The gaps of some files, and those that the facts of no file state.
+    fn gaps_of<'g>(
+        &'g self,
+        files: impl Iterator<Item = &'g MemoryFile>,
+    ) -> impl Iterator<Item = Gap> {
+        files
+            .flat_map(MemoryFile::gaps)
             .chain(self.gaps.iter().cloned())
     }
 }
@@ -228,10 +237,30 @@ impl MemoryFile {
         })
     }
 
-    fn references(&self) -> impl Iterator<Item = ReferenceRow> {
-        self.facts.references.iter().map(|reference| ReferenceRow {
+    fn reference(&self, id: LocalId) -> Option<ReferenceRow> {
+        let reference = self.facts.references.get(position(id)?)?;
+        Some(ReferenceRow {
             file: Arc::clone(&self.row.file),
             reference: reference.clone(),
+        })
+    }
+
+    fn import(&self, position: usize) -> Option<ImportRow> {
+        let import = self.facts.imports.get(position)?;
+        Some(ImportRow {
+            file: Arc::clone(&self.row.file),
+            import: import.clone(),
+        })
+    }
+
+    fn imports(&self) -> impl Iterator<Item = ImportRow> {
+        (0..self.facts.imports.len()).filter_map(|position| self.import(position))
+    }
+
+    fn gaps(&self) -> impl Iterator<Item = Gap> {
+        self.facts.gaps.iter().map(|gap| Gap {
+            path: Some(self.row.file.path.clone()),
+            ..gap.clone()
         })
     }
 
@@ -354,10 +383,8 @@ impl GraphReader for MemoryGraph {
     }
 
     fn files_of(&self, module: &FileModule) -> Result<Vec<FileRow>, ReadError> {
-        Ok(self
-            .files
-            .iter()
-            .filter(|file| file.facts.module == *module)
+        Ok(under(&self.index.modules, module)
+            .filter_map(|id| self.by_id(id))
             .map(|file| file.row.clone())
             .collect())
     }
@@ -367,7 +394,7 @@ impl GraphReader for MemoryGraph {
         name: &str,
         most: usize,
     ) -> Result<Page<DeclarationRow>, ReadError> {
-        let rows = self.all_declarations(|declaration| declaration.name == name);
+        let rows = under(&self.index.declarations, name).filter_map(|id| self.symbol(id));
         Ok(Page::first(rows, most))
     }
 
@@ -381,9 +408,7 @@ impl GraphReader for MemoryGraph {
     }
 
     fn declaration(&self, id: SymbolId) -> Result<Option<DeclarationRow>, ReadError> {
-        Ok(self
-            .by_id(id.file)
-            .and_then(|file| file.declaration(id.local)))
+        Ok(self.symbol(id))
     }
 
     fn declaration_at(
@@ -408,24 +433,14 @@ impl GraphReader for MemoryGraph {
     }
 
     fn implementations_of(&self, type_or_contract: &str) -> Result<Vec<DeclarationRow>, ReadError> {
-        let leads = |path: &NamePath| path.may_lead_to(type_or_contract);
-        Ok(self
-            .all_declarations(|declaration| {
-                declaration.kind == DeclarationKind::Implementation
-                    && (declaration.target.iter().any(leads)
-                        || declaration.contract.iter().any(leads))
-            })
+        Ok(under(&self.index.blocks, type_or_contract)
+            .filter_map(|id| self.symbol(id))
             .collect())
     }
 
     fn subtypes_of(&self, name: &str) -> Result<Vec<DeclarationRow>, ReadError> {
-        Ok(self
-            .all_declarations(|declaration| {
-                declaration
-                    .supertypes
-                    .iter()
-                    .any(|supertype| supertype.path.may_lead_to(name))
-            })
+        Ok(under(&self.index.subtypes, name)
+            .filter_map(|id| self.symbol(id))
             .collect())
     }
 
@@ -449,9 +464,7 @@ impl GraphReader for MemoryGraph {
     fn reference(&self, id: ReferenceId) -> Result<Option<ReferenceRow>, ReadError> {
         Ok(self
             .by_id(id.file)
-            .into_iter()
-            .flat_map(MemoryFile::references)
-            .find(|row| row.reference.id == id.local))
+            .and_then(|file| file.reference(id.local)))
     }
 
     fn references_named(
@@ -460,10 +473,8 @@ impl GraphReader for MemoryGraph {
         after: Option<ReferenceId>,
         most: usize,
     ) -> Result<Page<ReferenceRow>, ReadError> {
-        let rows = self
-            .all_references()
-            .filter(|row| row.reference.name == name && Some(row.id()) > after);
-        Ok(Page::first(rows, most))
+        let ids = under(&self.index.references, name);
+        Ok(Page::first(self.references_behind(ids, after), most))
     }
 
     fn references_from(
@@ -472,10 +483,8 @@ impl GraphReader for MemoryGraph {
         after: Option<ReferenceId>,
         most: usize,
     ) -> Result<Page<ReferenceRow>, ReadError> {
-        let rows = self
-            .all_references()
-            .filter(|row| row.source() == Some(source) && Some(row.id()) > after);
-        Ok(Page::first(rows, most))
+        let ids = under(&self.index.sources, &source);
+        Ok(Page::first(self.references_behind(ids, after), most))
     }
 
     fn reference_at(
@@ -484,8 +493,9 @@ impl GraphReader for MemoryGraph {
         offset: u32,
     ) -> Result<Option<ReferenceRow>, ReadError> {
         Ok(self.at(path).and_then(|file| {
-            file.references()
-                .find(|row| row.reference.site.span.contains(offset))
+            let mut references = file.facts.references.iter();
+            let there = references.find(|one| one.site.span.contains(offset))?;
+            file.reference(there.id)
         }))
     }
 
@@ -500,12 +510,8 @@ impl GraphReader for MemoryGraph {
     }
 
     fn aliases_of(&self, name: &str) -> Result<Vec<ImportRow>, ReadError> {
-        Ok(self
-            .all_imports()
-            .filter(|row| {
-                row.import.name.as_deref().is_some_and(|own| own != name)
-                    && row.import.path.may_lead_to(name)
-            })
+        Ok(under(&self.index.aliases, name)
+            .filter_map(|(file, position)| self.by_id(file)?.import(position))
             .collect())
     }
 
@@ -564,7 +570,23 @@ impl GraphReader for MemoryGraph {
                         .is_some_and(|site| row.declaration.extent.holds(site.span))
             }),
         };
-        Ok(self.all_gaps().filter(holds).take(most).collect())
+        let only = match &scope {
+            GapScope::Everything | GapScope::Directory(_) => None,
+            GapScope::File(path) => Some(self.at(path)),
+            GapScope::Declaration(id) => Some(self.by_id(id.file)),
+        };
+        Ok(match only {
+            Some(file) => self
+                .gaps_of(file.into_iter())
+                .filter(holds)
+                .take(most)
+                .collect(),
+            None => self
+                .gaps_of(self.files.iter())
+                .filter(holds)
+                .take(most)
+                .collect(),
+        })
     }
 
     fn mentions(&self, name: &str, most: usize) -> Result<Page<RelativePath>, ReadError> {

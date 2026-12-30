@@ -87,7 +87,7 @@ fn run(t: &dyn Transport) { t.send(); }
         listed(&graph, "src/lib.rs#Transport::send()"),
         [
             "src/lib.rs#<Client as Transport>::send()",
-            "test perhaps src/a_tests.rs#<Mock as Transport>::send()",
+            "test src/a_tests.rs#<Mock as Transport>::send()",
         ]
     );
     let first = &graph
@@ -215,4 +215,26 @@ fn what_stands_in_a_root_for_tests_is_told_as_a_test() {
         "{}",
         found[0].chosen_by
     );
+}
+
+#[test]
+fn a_block_for_another_name_of_a_type_is_one_of_the_type() {
+    let text =
+        "trait Go { fn go(); } type Far = Client; struct Client; impl Go for Far { fn go() {} }";
+    let graph = Repository::default()
+        .file("src/a.rs", "src::a", text, |file| {
+            let own = |name: &str| leads_to(tree("src::a"), name, NameGround::SameFile);
+            file.declare(DeclarationKind::Trait, "trait Go { fn go(); }", "Go");
+            file.declare(DeclarationKind::Method, "fn go();", "go");
+            file.declare(DeclarationKind::Alias, "type Far = Client;", "Far")
+                .result = named(own("Client"));
+            file.declare(DeclarationKind::Type, "struct Client;", "Client");
+            let piece = "impl Go for Far { fn go() {} }";
+            let block = file.declare(DeclarationKind::Implementation, piece, "Far");
+            block.target = Some(own("Far"));
+            block.contract = Some(own("Go"));
+            file.declare(DeclarationKind::Method, "fn go() {}", "go");
+        })
+        .graph();
+    assert_eq!(listed(&graph, "src/a.rs#Go"), ["src/a.rs#Client"]);
 }

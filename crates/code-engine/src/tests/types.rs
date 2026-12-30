@@ -343,13 +343,16 @@ fn what_a_collection_or_a_promise_holds_is_its_argument_and_is_proven_only_of_th
                 of_the_language("Map"),
                 vec![of("Store"), of("Shop")],
             )),
-            told(&["possible Store"], &[]),
+            told(&["possible Store"], &[GapReason::NotStated]),
         ),
         (
             element(generic(far(), vec![of("Store")])),
-            told(&["possible Store"], &[]),
+            told(&["possible Store"], &[GapReason::NotStated]),
         ),
-        (awaited(of("Store")), told(&["possible Store"], &[])),
+        (
+            awaited(of("Store")),
+            told(&["possible Store"], &[GapReason::NotStated]),
+        ),
         (element(of("Store")), told(&[], gap)),
         (element(builtin("int")), told(&[], gap)),
     ] {
@@ -360,11 +363,13 @@ fn what_a_collection_or_a_promise_holds_is_its_argument_and_is_proven_only_of_th
 
 #[test]
 fn a_parameter_has_the_members_of_all_its_bounds_where_it_is_declared() {
-    let mail = |confidence: &str| told(&[&format!("{confidence} types.php#Mail::send()")], &[]);
+    let mail = |confidence: &str, gaps: &[GapReason]| {
+        told(&[&format!("{confidence} types.php#Mail::send()")], gaps)
+    };
     let far = "far Copy";
     for (bounds, name, expected) in [
-        (&["Mail"][..], "send", mail("proven")),
-        (&["Mail", far], "send", mail("proven")),
+        (&["Mail"][..], "send", mail("proven", &[])),
+        (&["Mail", far], "send", mail("proven", &[])),
         (
             &["Mail", "Bag"],
             "send",
@@ -379,7 +384,7 @@ fn a_parameter_has_the_members_of_all_its_bounds_where_it_is_declared() {
         (
             &["Mail", far],
             "gone",
-            told(&[], &[GapReason::UnresolvedName]),
+            told(&[], &[GapReason::UnresolvedName, GapReason::MemberNotHere]),
         ),
         (&[], "send", told(&[], &[GapReason::UnknownReceiver])),
     ] {
@@ -390,7 +395,10 @@ fn a_parameter_has_the_members_of_all_its_bounds_where_it_is_declared() {
         );
     }
     // Whoever holds a bag knows what it was made for, and this graph does not.
-    assert_eq!(called(calling(of("Bag"), "pick"), "send"), mail("possible"));
+    assert_eq!(
+        called(calling(of("Bag"), "pick"), "send"),
+        mail("possible", &[GapReason::NotStated])
+    );
 }
 
 #[test]

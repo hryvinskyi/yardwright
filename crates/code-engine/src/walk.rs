@@ -196,8 +196,8 @@ impl<'w, 't, R: GraphReader + ?Sized> Walk<'w, 't, R> {
         let mut joint = match met {
             Met::Nothing => return self.telling.step(),
             Met::Unknown(mut gaps) => {
-                // That code uses other packages is told of the start only.
-                gaps.retain(|gap| turn.distance == 0 || gap.reason != GapReason::ExternalPackage);
+                // That code uses what is not of the repository is told of the start only.
+                gaps.retain(|gap| turn.distance == 0 || !gap.reason.leads_out());
                 return self.telling.tell(Piece::gaps(doubts.first(gaps)));
             }
             Met::Joint(joint) => joint,

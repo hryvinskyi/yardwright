@@ -240,7 +240,9 @@ impl FileFacts {
                 TermKind::Builtin(own)
                 | TermKind::Member { name: own, .. }
                 | TermKind::ResultOf(Callee::Member { name: own, .. }) => name(own)?,
-                TermKind::Named { path: named, .. } | TermKind::ResultOf(Callee::Path(named)) => {
+                TermKind::Named { path: named, .. }
+                | TermKind::ResultOf(Callee::Path(named))
+                | TermKind::ValueOf(named) => {
                     path(named)?;
                 }
                 TermKind::Parameter { name: own, bounds } => {

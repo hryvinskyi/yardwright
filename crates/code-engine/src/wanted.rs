@@ -3,7 +3,7 @@
 use yw_code_model::facts::{DeclarationKind, ReferenceRole, Target};
 
 /// What a name is looked for as.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Wanted {
     /// Something that is called by its name.
     Called,
@@ -11,6 +11,8 @@ pub(crate) enum Wanted {
     CalledMember,
     /// A type.
     Type,
+    /// A type or a module: whatever can hold the name that is behind it.
+    Holder,
     /// A member that is read or written as a field.
     Field,
     /// Anything that can stand for a value.
@@ -48,7 +50,11 @@ impl Wanted {
                 Function | Method | Constant | Type | Enum | Variant | Alias | Other
             ),
             Self::CalledMember => matches!(kind, Function | Method | Type | Variant | Other),
-            Self::Type => matches!(kind, Type | Interface | Trait | Enum | Alias | Other),
+            // Where a variant is made or matched, its name stands where the name of a type does.
+            Self::Type | Self::Holder => matches!(
+                kind,
+                Type | Interface | Trait | Enum | Variant | Alias | Other
+            ),
             Self::Field => matches!(kind, Field | Constant | Variant | Other),
             Self::Value => matches!(
                 kind,
@@ -59,10 +65,25 @@ impl Wanted {
         }
     }
 
+    /// The same where the name is taken of a module, which has no members of its own.
+    #[must_use]
+    pub const fn in_module(self) -> Self {
+        match self {
+            Self::CalledMember => Self::Called,
+            Self::Field => Self::Value,
+            Self::Called
+            | Self::Type
+            | Self::Holder
+            | Self::Value
+            | Self::Macro
+            | Self::Anything => self,
+        }
+    }
+
     /// Whether the name of a module can be meant.
     pub const fn admits_modules(self) -> bool {
         match self {
-            Self::Value | Self::Anything => true,
+            Self::Value | Self::Holder | Self::Anything => true,
             Self::Called | Self::CalledMember | Self::Type | Self::Field | Self::Macro => false,
         }
     }

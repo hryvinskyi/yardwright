@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use yw_code_model::answer::{Found, Node, PathBetween};
-use yw_code_model::gaps::{Gap, GapReason, StopReason};
+use yw_code_model::gaps::{Gap, StopReason};
 use yw_code_model::reader::{DeclarationRow, GraphReader, SymbolId};
 
 use crate::error::EngineError;
@@ -153,7 +153,7 @@ impl Reach {
                 Met::Nothing => {}
                 Met::Unknown(gaps) => {
                     // What leads out of the repository leads to nothing in it.
-                    let is_open = |gap: &Gap| gap.reason != GapReason::ExternalPackage;
+                    let is_open = |gap: &Gap| !gap.reason.leads_out();
                     open.extend(gaps.into_iter().filter(is_open));
                 }
                 Met::Joint(joint) => {

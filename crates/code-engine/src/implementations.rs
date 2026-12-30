@@ -210,7 +210,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             trail.through(&block);
             let way = trail.then(way);
             let types = match &block.declaration.target {
-                Some(target) => self.lead(target, &at, Wanted::Type)?,
+                Some(target) => self.types_behind(self.lead(target, &at, Wanted::Type)?, &at)?,
                 None => Leads::default(),
             };
             for lead in &types.found {

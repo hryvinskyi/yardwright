@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use yw_code_model::evidence::{Confidence, Evidence};
-use yw_code_model::facts::{Condition, Target};
+use yw_code_model::facts::{Condition, Import, ReferenceRole, Target};
 use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::reader::{
     Binding, BindingSource, BindingTarget, DeclarationRow, GraphReader, OutsideTarget, ReferenceId,
@@ -14,6 +14,7 @@ use yw_code_model::terms::Origin;
 
 use crate::error::EngineError;
 use crate::evaluation::{Evaluation, Spot};
+use crate::modules::Followed;
 use crate::packages::name_of;
 use crate::trail::{Lead, Leads, Missing, Trail};
 use crate::types::Taken;
@@ -58,6 +59,15 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     pub fn leads_of(&self, row: &ReferenceRow) -> Result<Leads, EngineError> {
         let at = Spot::of_reference(row);
         let wanted = Wanted::by(row.reference.role, &row.reference.target);
+        if row.reference.role == ReferenceRole::Import {
+            let imports = self.lookups.imports(&row.file)?;
+            let is_stated_here = |import: &&Import| {
+                import.everything && import.name.is_some() && import.site == row.reference.site
+            };
+            if let Some(import) = imports.iter().find(is_stated_here) {
+                return self.whole(import, &at, &mut Followed::default());
+            }
+        }
         match &row.reference.target {
             Target::Path(path) => self.lead(path, &at, wanted),
             Target::Member { receiver, name } => {
@@ -80,20 +90,21 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 }
                 Ok(all)
             }
-            Target::Dynamic => Ok(Leads::lacking(Missing {
-                gap: at.gap(GapReason::DynamicName, None),
-                outside: None,
-            })),
+            Target::Dynamic => {
+                let gap = at.gap(GapReason::DynamicName, None);
+                Ok(Leads::lacking(Missing::of(gap)))
+            }
         }
     }
 
     /// Holds what was found to the rules of proof. The text proves a target when it is the only
     /// one, nothing was unknown, every way to it is stated firmly, and no way needs a condition of
-    /// compilation that the place does not stand under itself.
+    /// compilation that the place does not stand under itself. Whatever breaks one of these is told
+    /// as a gap, so that nothing is only possible without a reason.
     fn stated(&self, leads: Leads, at: &Spot, place: &BTreeSet<Condition>) -> Stated {
         let choice = distinct(&leads).choice();
         let mut gaps: Vec<Gap> = leads.missing.iter().map(|one| one.gap.clone()).collect();
-        gaps.extend(leads.found.iter().flat_map(|lead| lead.trail.gaps.clone()));
+        gaps.extend(leads.found.iter().flat_map(|lead| lead.trail.doubts()));
         if let Some(reason) = choice {
             gaps.push(at.gap(reason, Some(told(&leads.found))));
         }
@@ -110,9 +121,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         for lead in leads.found {
             ways.entry(lead.row.id()).or_default().push(lead);
         }
-        let is_proven = ways.len() == 1
-            && gaps.is_empty()
-            && ways.values().flatten().all(|lead| lead.trail.is_firm());
+        let is_proven = ways.len() == 1 && gaps.is_empty();
         Stated {
             ways,
             missing: leads.missing,

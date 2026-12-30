@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use yw_code_model::evidence::{Step, StepKind};
-use yw_code_model::facts::Condition;
+use yw_code_model::facts::{Condition, FileModule};
 use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::reader::{DeclarationRow, OutsideTarget, SourceFile, SymbolId};
 use yw_code_model::terms::Origin;
@@ -52,10 +52,26 @@ impl Trail {
             .extend(row.declaration.conditions.iter().cloned());
     }
 
-    /// Whether every step is stated and leaves no other place where the name could lead, and nothing
-    /// was unknown.
+    /// Whether every step is stated, and nothing was unknown.
     pub fn is_firm(&self) -> bool {
         self.gaps.is_empty() && self.steps.iter().all(is_firm)
+    }
+
+    /// Whether the way is firm and there under every condition.
+    pub fn is_certain(&self) -> bool {
+        self.is_firm() && self.conditions.is_empty()
+    }
+
+    /// Everything that leaves a doubt about the way: what was not known on it, and each step that no
+    /// text states.
+    pub fn doubts(&self) -> impl Iterator<Item = Gap> {
+        let not_stated = self.steps.iter().filter(|step| !is_firm(step));
+        let not_stated = not_stated.map(|step| Gap {
+            path: Some(step.path.clone()),
+            site: Some(step.site),
+            ..Gap::new(GapReason::NotStated)
+        });
+        self.gaps.iter().cloned().chain(not_stated)
     }
 
     /// How little the way says; the least of two says more.
@@ -80,16 +96,18 @@ impl Trail {
     }
 }
 
-/// Whether a step is stated and leaves no other place where it could lead.
-pub(crate) fn is_firm(step: &Step) -> bool {
-    let stated = match step.origin {
+/// Whether the text states a step. What else a name could mean at it is told by the gaps of the way.
+pub(crate) const fn is_firm(step: &Step) -> bool {
+    let is_declared = match step.origin {
         Origin::Declared => true,
         Origin::Inferred | Origin::Assumed => false,
     };
-    let leaves_no_choice = match step.what {
+    let is_in_the_text = match step.what {
         StepKind::SameFile
         | StepKind::Import
         | StepKind::SameModule
+        | StepKind::Glob
+        | StepKind::Ambient
         | StepKind::Reexport
         | StepKind::Dependency
         | StepKind::Type
@@ -102,9 +120,9 @@ pub(crate) fn is_firm(step: &Step) -> bool {
         | StepKind::Narrowed
         | StepKind::Argument
         | StepKind::Bound => true,
-        StepKind::Glob | StepKind::Ambient | StepKind::Other => false,
+        StepKind::Other => false,
     };
-    stated && leaves_no_choice
+    is_declared && is_in_the_text
 }
 
 /// A declaration and the way to it.
@@ -112,6 +130,23 @@ pub(crate) fn is_firm(step: &Step) -> bool {
 pub(crate) struct Lead {
     pub row: Arc<DeclarationRow>,
     pub trail: Trail,
+}
+
+/// A module that a name leads to, and the way to it.
+#[derive(Debug, Clone)]
+pub(crate) struct ModuleLead {
+    pub module: FileModule,
+    pub trail: Trail,
+}
+
+impl ModuleLead {
+    /// A module at the end of a way.
+    pub fn to(module: FileModule) -> Self {
+        Self {
+            module,
+            trail: Trail::default(),
+        }
+    }
 }
 
 /// Something that a name leads to and the graph does not hold, or something that is not known.
@@ -122,13 +157,29 @@ pub(crate) struct Missing {
     pub outside: Option<OutsideTarget>,
 }
 
+impl Missing {
+    /// Something that is not known, and not in another package either as far as anybody says.
+    pub const fn of(gap: Gap) -> Self {
+        Self { gap, outside: None }
+    }
+
+    /// The same for a name that is taken of what is missing.
+    #[must_use]
+    pub fn with_member(mut self, name: &str) -> Self {
+        if let Some(outside) = &mut self.outside {
+            outside.name = format!("{}::{name}", outside.name);
+        }
+        self
+    }
+}
+
 /// Where a name leads. What is missing beside a find could be what is meant as well.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Leads {
     pub found: Vec<Lead>,
     pub missing: Vec<Missing>,
-    /// Whether the name is that of a module, which is no definition.
-    pub is_module: bool,
+    /// The modules that have the name. A module is no definition, but the way to those it holds.
+    pub modules: Vec<ModuleLead>,
 }
 
 impl Leads {
@@ -141,7 +192,22 @@ impl Leads {
 
     /// Whether there is nothing to say of the name.
     pub fn is_silent(&self) -> bool {
-        self.found.is_empty() && self.missing.is_empty() && !self.is_module
+        self.leads_nowhere() && self.missing.is_empty()
+    }
+
+    /// Whether neither a definition nor a module was found.
+    pub const fn leads_nowhere(&self) -> bool {
+        self.found.is_empty() && self.modules.is_empty()
+    }
+
+    fn trails(&self) -> impl Iterator<Item = &Trail> {
+        let found = self.found.iter().map(|lead| &lead.trail);
+        found.chain(self.modules.iter().map(|lead| &lead.trail))
+    }
+
+    pub fn trails_mut(&mut self) -> impl Iterator<Item = &mut Trail> {
+        let found = self.found.iter_mut().map(|lead| &mut lead.trail);
+        found.chain(self.modules.iter_mut().map(|lead| &mut lead.trail))
     }
 
     /// The way to one of the finds, with all that leaves a doubt whether it is the one.
@@ -159,14 +225,14 @@ impl Leads {
     pub fn join(&mut self, other: Self) {
         self.found.extend(other.found);
         self.missing.extend(other.missing);
-        self.is_module |= other.is_module;
+        self.modules.extend(other.modules);
     }
 
     /// The same leads at the end of a way.
     #[must_use]
     pub fn behind(mut self, way: &Trail) -> Self {
-        for lead in &mut self.found {
-            lead.trail = way.clone().then(std::mem::take(&mut lead.trail));
+        for trail in self.trails_mut() {
+            *trail = way.clone().then(std::mem::take(trail));
         }
         self
     }
@@ -176,44 +242,50 @@ impl Leads {
     #[must_use]
     pub fn in_doubt(mut self, at: &Spot) -> Self {
         if let Some(reason) = self.choice() {
-            for lead in &mut self.found {
-                lead.trail.gaps.push(at.gap(reason, None));
+            for trail in self.trails_mut() {
+                trail.gaps.push(at.gap(reason, None));
             }
         }
         self
     }
 
-    /// Leaves one way to each declaration: the one that the least weakens.
+    /// Leaves one way to each declaration and to each module: the one that the least weakens.
     pub fn merge(&mut self) {
-        let mut merged: Vec<Lead> = Vec::new();
-        for lead in self.found.drain(..) {
-            match merged
-                .iter_mut()
-                .find(|kept| kept.row.id() == lead.row.id())
-            {
-                None => merged.push(lead),
-                Some(kept) if lead.trail.weakness() < kept.trail.weakness() => *kept = lead,
-                Some(_) => {}
-            }
-        }
-        self.found = merged;
+        let is_one = |one: &Lead, other: &Lead| one.row.id() == other.row.id();
+        self.found = surest(std::mem::take(&mut self.found), is_one, |lead| &lead.trail);
+        let is_one = |one: &ModuleLead, other: &ModuleLead| one.module == other.module;
+        let modules = std::mem::take(&mut self.modules);
+        self.modules = surest(modules, is_one, |lead| &lead.trail);
     }
 
     /// Why several finds are several. None when there is at most one.
     pub fn choice(&self) -> Option<GapReason> {
-        if self.found.len() < 2 {
+        let many = self.found.len() + self.modules.len();
+        if many < 2 {
             return None;
         }
         let conditions: BTreeSet<&BTreeSet<Condition>> = self
-            .found
-            .iter()
-            .map(|lead| &lead.trail.conditions)
+            .trails()
+            .map(|trail| &trail.conditions)
             .filter(|conditions| !conditions.is_empty())
             .collect();
-        if conditions.len() == self.found.len() {
+        if conditions.len() == many {
             Some(GapReason::Conditional)
         } else {
             Some(GapReason::SeveralTargets)
         }
     }
+}
+
+/// Each thing once, by the way that the least weakens.
+fn surest<T>(all: Vec<T>, is_one: impl Fn(&T, &T) -> bool, trail: impl Fn(&T) -> &Trail) -> Vec<T> {
+    let mut merged: Vec<T> = Vec::new();
+    for one in all {
+        match merged.iter_mut().find(|kept| is_one(kept, &one)) {
+            None => merged.push(one),
+            Some(kept) if trail(&one).weakness() < trail(kept).weakness() => *kept = one,
+            Some(_) => {}
+        }
+    }
+    merged
 }

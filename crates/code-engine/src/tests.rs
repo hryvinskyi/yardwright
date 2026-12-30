@@ -1,21 +1,28 @@
 //! The questions over graphs in memory.
 
+mod bases;
+mod constants;
 mod continuations;
 mod deltas;
 mod doubts;
 mod evidence;
 mod generated;
 mod generics;
+mod globs;
 mod impacts;
 mod implementations;
+mod kept_names;
+mod macros;
 mod members;
 mod names;
 mod packages;
 mod passages;
+mod passed_modules;
 mod places;
 mod programs;
 mod proof;
 mod questions;
+mod receivers;
 mod renames;
 mod renumbered;
 mod roles;

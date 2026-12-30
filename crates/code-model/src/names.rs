@@ -78,6 +78,11 @@ impl Language {
     pub fn python() -> Self {
         Self("python".to_owned())
     }
+
+    /// A text that no adapter reads.
+    pub fn text() -> Self {
+        Self("text".to_owned())
+    }
 }
 
 validated_text!(Language, NameError);

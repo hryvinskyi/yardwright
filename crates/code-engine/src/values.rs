@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use yw_code_model::facts::FileModule;
 use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::names::RelativePath;
 use yw_code_model::place::Site;
@@ -9,6 +10,7 @@ use yw_code_model::reader::{DeclarationRow, OutsideTarget, SymbolId};
 use yw_code_model::terms::{Term, TermKind};
 
 use crate::evaluation::Spot;
+use crate::modules::segments;
 use crate::trail::{Missing, Trail};
 
 /// How many types may be given to each other for a type to be told apart from others. Only one that
@@ -32,6 +34,8 @@ pub(crate) enum ValueKind {
     Instance(DeclaredType),
     /// A declared type as a value.
     Itself(DeclaredType),
+    /// A module as a value, whose members are what it offers.
+    Module(FileModule),
     /// A function that is not called.
     Function { result: Term, setting: Setting },
     /// Something of all these types at once.
@@ -58,6 +62,8 @@ pub(crate) struct DeclaredType {
     pub row: Arc<DeclarationRow>,
     /// None when it is not known what its parameters stand for.
     pub given: Option<Arc<Given>>,
+    /// The one of its variants that the text names. Two values are of one type whichever they are.
+    pub variant: Option<Arc<DeclarationRow>>,
 }
 
 /// What the parameters of a declaration stand for. It is never empty.
@@ -93,6 +99,7 @@ pub(crate) enum Key {
     Builtin(String),
     Instance(SymbolId, Option<GivenKey>),
     Itself(SymbolId, Option<GivenKey>),
+    Module(FileModule),
     All(Vec<Key>),
     Foreign {
         written: String,
@@ -191,7 +198,11 @@ fn depends_on_object(term: &Term) -> bool {
 impl DeclaredType {
     /// A type of which it is not known what its parameters stand for.
     pub const fn bare(row: Arc<DeclarationRow>) -> Self {
-        Self { row, given: None }
+        Self {
+            row,
+            given: None,
+            variant: None,
+        }
     }
 
     fn given_key(&self) -> Option<GivenKey> {
@@ -206,6 +217,7 @@ impl ValueKind {
             Self::Builtin(name) => Key::Builtin(name.clone()),
             Self::Instance(of) => Key::Instance(of.row.id(), of.given_key()),
             Self::Itself(of) => Key::Itself(of.row.id(), of.given_key()),
+            Self::Module(module) => Key::Module(module.clone()),
             Self::Function { setting, .. } => Key::Function {
                 site: setting.at.site,
                 setting: setting.key(),
@@ -223,6 +235,7 @@ impl ValueKind {
             Self::Itself(of) => Key::Itself(of.row.id(), None),
             Self::Null
             | Self::Builtin(_)
+            | Self::Module(_)
             | Self::Function { .. }
             | Self::All(_)
             | Self::Foreign(_)
@@ -239,7 +252,7 @@ impl ValueKind {
             | Self::Foreign(Foreign { given, .. }) => of(given),
             Self::Function { setting, .. } => setting.size(),
             Self::All(parts) => parts.iter().map(|part| part.kind.size()).sum(),
-            Self::Null | Self::Builtin(_) | Self::Unknown(_) => 0,
+            Self::Null | Self::Builtin(_) | Self::Module(_) | Self::Unknown(_) => 0,
         }
     }
 
@@ -250,6 +263,7 @@ impl ValueKind {
             Self::All(parts) => parts.iter().flat_map(|part| part.kind.declared()).collect(),
             Self::Null
             | Self::Builtin(_)
+            | Self::Module(_)
             | Self::Function { .. }
             | Self::Foreign(_)
             | Self::Unknown(_) => Vec::new(),
@@ -263,6 +277,7 @@ impl ValueKind {
             Self::Builtin(name) => name.clone(),
             Self::Instance(of) => of.row.declaration.name.clone(),
             Self::Itself(of) => format!("type {}", of.row.declaration.name),
+            Self::Module(module) => format!("module {}", segments(module).join("::")),
             Self::Function { .. } => "function".to_owned(),
             Self::All(parts) => {
                 let names: Vec<String> = parts.iter().map(|part| part.kind.name()).collect();
@@ -281,6 +296,7 @@ impl ValueKind {
             | Self::Builtin(_)
             | Self::Instance(_)
             | Self::Itself(_)
+            | Self::Module(_)
             | Self::Function { .. }
             | Self::Foreign(_)
             | Self::Unknown(_) => &[],
@@ -296,6 +312,7 @@ impl ValueKind {
             | Self::Builtin(_)
             | Self::Instance(_)
             | Self::Itself(_)
+            | Self::Module(_)
             | Self::Function { .. }
             | Self::All(_) => None,
         }
@@ -308,6 +325,7 @@ impl ValueKind {
             Self::Null
             | Self::Builtin(_)
             | Self::Instance(_)
+            | Self::Module(_)
             | Self::Function { .. }
             | Self::All(_)
             | Self::Foreign(_)

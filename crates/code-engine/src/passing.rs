@@ -1,0 +1,480 @@
+//! What a module passes on: names, whole modules, and everything of another one.
+
+use std::sync::Arc;
+
+use yw_code_model::evidence::StepKind;
+use yw_code_model::facts::{Candidate, DeclarationKind, FileModule, Import, ModuleRef};
+use yw_code_model::gaps::{Gap, GapReason};
+use yw_code_model::names::Language;
+use yw_code_model::reader::{DeclarationRow, GraphReader};
+use yw_code_model::terms::Origin;
+
+use crate::error::EngineError;
+use crate::evaluation::{Evaluation, Spot};
+use crate::modules::{
+    Followed, ITSELF, Passage, Room, Sees, Sought, declared_here, innermost, innermost_module,
+    whole_module,
+};
+use crate::trail::{Leads, Missing, Trail};
+use crate::values::DeclaredType;
+use crate::wanted::Wanted;
+
+/// How many modules may pass a name on, each to the next one.
+const MOST_PASSED_ON: u32 = 32;
+
+/// A module in which nothing is declared under a name that is looked for.
+#[derive(Clone, Copy)]
+pub(crate) struct Holder<'h> {
+    pub module: &'h FileModule,
+    pub passages: &'h [Passage],
+    /// The place that asks for the name.
+    pub at: &'h Spot,
+    /// Why the module may declare more than is known.
+    pub hides: Option<&'h Gap>,
+}
+
+/// The imports of a module that may give a name: those that name it, and those that take in
+/// everything of another module.
+#[derive(Default)]
+struct Passing<'p> {
+    named: Vec<(&'p Passage, Import)>,
+    everything: Vec<(&'p Passage, Import)>,
+}
+
+impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
+    /// What a module passes on under a name, or else keeps to itself. What is named stands before a
+    /// module inside this one, and that before what comes in with everything of another one.
+    pub fn passed_on(
+        &self,
+        holder: Holder<'_>,
+        kept: Vec<Arc<DeclarationRow>>,
+        sought: Sought<'_>,
+        followed: &mut Followed,
+    ) -> Result<Leads, EngineError> {
+        let sees_everything = sought.sees == Sees::Everything;
+        let (mut offers, mut takes_in) = (Passing::default(), Passing::default());
+        for passage in holder.passages {
+            for import in self.imports_of(passage)? {
+                let is_offered = import.exported || sees_everything;
+                // A namespace is joined from many files, and what one of them imports is its own.
+                if !import.exported && matches!(holder.module, FileModule::Named(_)) {
+                    continue;
+                }
+                let passing = if is_offered {
+                    &mut offers
+                } else {
+                    &mut takes_in
+                };
+                if import.name.as_deref() == Some(sought.name) {
+                    passing.named.push((passage, import));
+                } else if import.everything && import.name.is_none() {
+                    passing.everything.push((passage, import));
+                }
+            }
+        }
+
+        let mut leads = Leads::default();
+        for (passage, import) in &offers.named {
+            leads.join(self.through(passage, import, sought, followed)?);
+        }
+        if !leads.is_silent() {
+            return Ok(leads);
+        }
+        leads.modules = self.module_inside(holder.module, holder.at, sought)?;
+        if !leads.is_silent() {
+            return Ok(leads);
+        }
+        leads = self.through_all(&offers.everything, holder, sought, followed)?;
+        if !leads.leads_nowhere() || sought.sees != Sees::OfferedFirst {
+            return Ok(leads);
+        }
+        leads.found = kept.into_iter().map(declared_here).collect();
+        for (passage, import) in &takes_in.named {
+            leads.join(self.through(passage, import, sought, followed)?);
+        }
+        if leads.leads_nowhere() {
+            leads.join(self.through_all(&takes_in.everything, holder, sought, followed)?);
+        }
+        Ok(leads)
+    }
+
+    /// Where a name leads that has to be behind the last segment of a path that is no module
+    /// itself: the segment may name a module that is passed on there, or a type.
+    pub fn behind_holder(
+        &self,
+        module: &FileModule,
+        at: &Spot,
+        sought: Sought<'_>,
+        followed: &mut Followed,
+    ) -> Result<Room, EngineError> {
+        let mut room = Room::default();
+        let FileModule::Tree(path) = module else {
+            return Ok(room);
+        };
+        let Some((name, above)) = path.split_last() else {
+            return Ok(room);
+        };
+        let above = FileModule::Tree(above.to_vec());
+        let holder = Sought {
+            name,
+            wanted: Wanted::Holder,
+            sees: Sees::OfferedFirst,
+            ..sought
+        };
+        let found = deeper(followed, |followed| {
+            self.look_in(&above, at, holder, followed)
+        });
+        let Some(found) = found else {
+            room.leads = too_far(at, name);
+            return Ok(room);
+        };
+        let found = found?;
+        if found.leads.is_silent() {
+            // In Rust a module is there only where the one above it says so.
+            room.is_nowhere = at.file.language == Language::rust()
+                && (found.is_nowhere
+                    || (found.is_there && !self.says_it_holds(&above, module, at)?));
+            room.hides = found.hides;
+            return Ok(room);
+        }
+        self.behind(found.leads, at, sought, followed)
+    }
+
+    /// Where a name leads that is taken of whatever other names lead to.
+    pub fn behind(
+        &self,
+        holders: Leads,
+        at: &Spot,
+        sought: Sought<'_>,
+        followed: &mut Followed,
+    ) -> Result<Room, EngineError> {
+        let mut room = Room::default();
+        let holders = holders.in_doubt(at);
+        for lead in holders.modules {
+            let inside = self.look_in(&lead.module, at, sought, followed)?;
+            room.is_there |= inside.is_there;
+            room.hides = room.hides.or(inside.hides);
+            room.leads.join(inside.leads.behind(&lead.trail));
+        }
+        // A type is no module that could be taken as a whole.
+        let types = holders.found.into_iter();
+        for lead in types.filter(|_| sought.name != ITSELF) {
+            room.is_there = true;
+            let leads = match sought.sees {
+                Sees::ByGlob | Sees::Offered => self.values_of(&lead.row, sought)?,
+                Sees::Everything | Sees::OfferedFirst | Sees::OfferedOnly => {
+                    let of = DeclaredType::bare(Arc::clone(&lead.row));
+                    let nearest = self.deeper(|| self.nearest(&of, sought.name, sought.wanted, at));
+                    nearest.unwrap_or_else(|| Ok(too_far(at, sought.name)))?
+                }
+            };
+            room.leads.join(leads.behind(&lead.trail));
+        }
+        let missing = holders.missing.into_iter();
+        let missing = missing.map(|one| one.with_member(sought.name));
+        room.leads.missing.extend(missing);
+        Ok(room)
+    }
+
+    /// What a glob brings in of a type: the values of an enumeration.
+    fn values_of(&self, row: &DeclarationRow, sought: Sought<'_>) -> Result<Leads, EngineError> {
+        let members = self.members_named(row, sought.name, sought.wanted)?;
+        let values = members
+            .into_iter()
+            .filter(|member| member.declaration.kind == DeclarationKind::Variant);
+        Ok(Leads {
+            found: values.map(declared_here).collect(),
+            ..Leads::default()
+        })
+    }
+
+    /// The imports of a passage. What is offered to others is of the module, wherever it stands
+    /// there, and any other one inside a function is of that function only. In Rust that is so of
+    /// all of them.
+    fn imports_of(&self, passage: &Passage) -> Result<Vec<Import>, EngineError> {
+        let imports = self.lookups.imports(&passage.file)?;
+        if imports.is_empty() {
+            return Ok(Vec::new());
+        }
+        let Some(facts) = self.lookups.facts(&passage.file)? else {
+            return Ok(Vec::new());
+        };
+        Ok(imports
+            .iter()
+            .filter(|import| {
+                let span = import.site.span;
+                let is_of_the_module = import.exported && passage.file.language != Language::rust();
+                let holder = if is_of_the_module {
+                    innermost_module(&facts, span)
+                } else {
+                    innermost(&facts, span)
+                };
+                holder == passage.inner
+            })
+            .cloned()
+            .collect())
+    }
+
+    /// Where an import leads that gives the name.
+    fn through(
+        &self,
+        passage: &Passage,
+        import: &Import,
+        sought: Sought<'_>,
+        followed: &mut Followed,
+    ) -> Result<Leads, EngineError> {
+        let at = passage.spot(import);
+        let leads = deeper(followed, |followed| {
+            if import.everything {
+                self.whole(import, &at, followed)
+            } else {
+                self.lead_on(&import.path, &at, sought.wanted, followed)
+            }
+        });
+        let Some(leads) = leads else {
+            return Ok(too_far(&at, sought.name));
+        };
+        Ok(self.behind_import(passage, import, leads?))
+    }
+
+    /// The module of which an import takes everything under one name. It is no declaration, whatever
+    /// else has the name of the module.
+    pub fn whole(
+        &self,
+        import: &Import,
+        at: &Spot,
+        followed: &mut Followed,
+    ) -> Result<Leads, EngineError> {
+        let sought = Sought {
+            name: ITSELF,
+            wanted: Wanted::Holder,
+            across_languages: true,
+            sees: Sees::OfferedFirst,
+        };
+        let room = self.enter_first(import, at, sought, followed)?;
+        if room.leads.is_silent() {
+            return Ok(Leads::lacking(room.lacking(at, &import.path.written)));
+        }
+        Ok(room.leads)
+    }
+
+    /// Looks for a name in the first module that is there of those an import may take everything of.
+    fn enter_first(
+        &self,
+        import: &Import,
+        at: &Spot,
+        sought: Sought<'_>,
+        followed: &mut Followed,
+    ) -> Result<Room, EngineError> {
+        let mut candidates: Vec<&Candidate> = import.path.candidates.iter().collect();
+        candidates.sort_by_key(|candidate| candidate.rank);
+        let mut room = Room::default();
+        for candidate in candidates {
+            room = self.enter(&whole_module(candidate), at, sought, followed)?;
+            if room.is_there || !room.leads.is_silent() {
+                break;
+            }
+        }
+        Ok(room)
+    }
+
+    /// Where the name leads through imports that take in everything of a module. Whatever the
+    /// module may declare unseen would stand before it.
+    fn through_all(
+        &self,
+        imports: &[(&Passage, Import)],
+        holder: Holder<'_>,
+        sought: Sought<'_>,
+        followed: &mut Followed,
+    ) -> Result<Leads, EngineError> {
+        let mut leads = Leads::default();
+        for (passage, import) in imports {
+            leads.join(self.through_everything(passage, import, sought, followed)?);
+        }
+        if let Some(gap) = holder.hides
+            && !leads.leads_nowhere()
+        {
+            leads.missing.push(Missing::of(gap.clone()));
+        }
+        Ok(leads)
+    }
+
+    fn through_everything(
+        &self,
+        passage: &Passage,
+        import: &Import,
+        sought: Sought<'_>,
+        followed: &mut Followed,
+    ) -> Result<Leads, EngineError> {
+        let at = passage.spot(import);
+        let is_seen_from_outside = import.exported && sought.sees != Sees::Everything;
+        let inside = Sought {
+            sees: if is_seen_from_outside {
+                Sees::Offered
+            } else {
+                Sees::ByGlob
+            },
+            across_languages: true,
+            ..sought
+        };
+        let entered = deeper(followed, |followed| {
+            self.enter_first(import, &at, inside, followed)
+        });
+        let Some(room) = entered else {
+            return Ok(too_far(&at, sought.name));
+        };
+        let mut room = room?;
+        if room.leads.is_silent() && !room.surely_lacks_it() {
+            return Ok(Leads::lacking(room.lacking(&at, sought.name)));
+        }
+        self.by_glob(&mut room.leads, &at)?;
+        Ok(self.behind_import(passage, import, room.leads))
+    }
+
+    fn behind_import(&self, passage: &Passage, import: &Import, mut leads: Leads) -> Leads {
+        let at = passage.spot(import);
+        let before = |to: Option<&DeclarationRow>, trail: &mut Trail| {
+            let mut way = Trail::of(self.step(&at, StepKind::Reexport, to, Origin::Declared));
+            way.through_file(&passage.file);
+            way.conditions.extend(passage.conditions.iter().cloned());
+            way.conditions.extend(import.conditions.iter().cloned());
+            let mut rest = std::mem::take(trail);
+            // That the module imports the name and that it passes it on is stated by one text.
+            if rest.steps.first().map(|step| step.what) == Some(StepKind::Import) {
+                rest.steps.remove(0);
+            }
+            *trail = way.then(rest);
+        };
+        for lead in &mut leads.found {
+            before(Some(&lead.row), &mut lead.trail);
+        }
+        for lead in &mut leads.modules {
+            before(None, &mut lead.trail);
+        }
+        leads
+    }
+
+    /// Where a name leads that a glob of the file brings in. A path may begin with a module of
+    /// which only the glob says that it is there, and then that one is asked for it.
+    pub fn brought_in(
+        &self,
+        candidate: &Candidate,
+        at: &Spot,
+        sought: Sought<'_>,
+        followed: &mut Followed,
+    ) -> Result<Leads, EngineError> {
+        let mut rooms = Vec::new();
+        for import in self.lookups.imports(&at.file)?.iter() {
+            if !(import.everything && import.name.is_none()) {
+                continue;
+            }
+            for all_of in &import.path.candidates {
+                let module = whole_module(all_of);
+                let Some((first, rest)) = below(&module, &candidate.module) else {
+                    continue;
+                };
+                rooms.push(self.behind_glob(&module, (first, rest), at, sought, followed)?);
+            }
+        }
+        if rooms.is_empty() {
+            rooms.push(self.enter(&candidate.module, at, sought, followed)?);
+        }
+        let mut leads = Leads::default();
+        for room in rooms {
+            if room.leads.is_silent() && !room.surely_lacks_it() {
+                leads.missing.push(room.lacking(at, sought.name));
+            }
+            leads.join(room.leads);
+        }
+        leads.merge();
+        self.by_glob(&mut leads, at)?;
+        Ok(leads)
+    }
+
+    /// Looks for a name in a module below the one of which a glob takes everything.
+    fn behind_glob(
+        &self,
+        all_of: &ModuleRef,
+        (first, rest): (&String, &[String]),
+        at: &Spot,
+        sought: Sought<'_>,
+        followed: &mut Followed,
+    ) -> Result<Room, EngineError> {
+        let holder = Sought {
+            name: first,
+            wanted: Wanted::Holder,
+            ..sought
+        };
+        let mut found = self.enter(all_of, at, holder, followed)?;
+        if found.leads.is_silent() {
+            return Ok(found);
+        }
+        let deeper_ones = rest.iter().map(|name| (name.as_str(), Wanted::Holder));
+        for (name, wanted) in deeper_ones.chain([(sought.name, sought.wanted)]) {
+            let next = Sought {
+                name,
+                wanted,
+                sees: Sees::OfferedFirst,
+                ..sought
+            };
+            found = self.behind(found.leads, at, next, followed)?;
+            if found.leads.is_silent() {
+                return Ok(Room {
+                    is_there: false,
+                    ..found
+                });
+            }
+        }
+        Ok(found)
+    }
+}
+
+impl Passage {
+    fn spot(&self, import: &Import) -> Spot {
+        Spot {
+            file: Arc::clone(&self.file),
+            site: import.site,
+        }
+    }
+}
+
+fn deeper<T>(followed: &mut Followed, work: impl FnOnce(&mut Followed) -> T) -> Option<T> {
+    if followed.depth >= MOST_PASSED_ON {
+        return None;
+    }
+    followed.depth += 1;
+    let done = work(followed);
+    followed.depth -= 1;
+    Some(done)
+}
+
+fn too_far(at: &Spot, name: &str) -> Leads {
+    let detail = format!("{name} is passed on by more than {MOST_PASSED_ON} modules");
+    Leads::lacking(Missing::of(at.gap(GapReason::UnresolvedName, Some(detail))))
+}
+
+/// The segments of a module's path behind that of another one which holds it.
+fn below<'m>(above: &ModuleRef, module: &'m ModuleRef) -> Option<(&'m String, &'m [String])> {
+    let (above, path) = match (above, module) {
+        (ModuleRef::Tree(above), ModuleRef::Tree(path))
+        | (ModuleRef::Root(above), ModuleRef::Root(path))
+        | (ModuleRef::Absolute(above), ModuleRef::Absolute(path))
+        | (ModuleRef::Named(above), ModuleRef::Named(path)) => (above, path),
+        (
+            ModuleRef::Package {
+                name: own,
+                path: above,
+            },
+            ModuleRef::Package { name, path },
+        ) if own == name => (above, path),
+        (
+            ModuleRef::Tree(_)
+            | ModuleRef::Root(_)
+            | ModuleRef::Absolute(_)
+            | ModuleRef::Named(_)
+            | ModuleRef::Package { .. },
+            _,
+        ) => return None,
+    };
+    path.strip_prefix(above.as_slice())?.split_first()
+}

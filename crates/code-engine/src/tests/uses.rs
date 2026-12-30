@@ -209,5 +209,5 @@ fn a_member_of_a_type_that_the_graph_does_not_hold_is_never_a_use() {
     let send = graph.symbol("src/a.rs#send()");
     let uses = graph.engine().uses_of(send, None, 10).unwrap();
     assert!(uses.proven.is_empty() && uses.possible.is_empty());
-    assert_eq!(uses.unresolved.len(), 1);
+    assert!(uses.unresolved.is_empty());
 }

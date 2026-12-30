@@ -43,7 +43,8 @@ impl Term {
             | TermKind::Parameter { .. }
             | TermKind::This
             | TermKind::Parent
-            | TermKind::ResultOf(Callee::Path(_)) => Vec::new(),
+            | TermKind::ResultOf(Callee::Path(_))
+            | TermKind::ValueOf(_) => Vec::new(),
             TermKind::Named { arguments, .. } => arguments.iter().collect(),
             TermKind::Union(variants) => variants.iter().collect(),
             TermKind::Class(term)
@@ -108,7 +109,8 @@ impl Term {
             | TermKind::Parameter { .. }
             | TermKind::This
             | TermKind::Parent
-            | TermKind::ResultOf(Callee::Path(_)) => Vec::new(),
+            | TermKind::ResultOf(Callee::Path(_))
+            | TermKind::ValueOf(_) => Vec::new(),
             TermKind::Named { arguments, .. } => arguments.iter_mut().collect(),
             TermKind::Union(variants) => variants.iter_mut().collect(),
             TermKind::Class(term)

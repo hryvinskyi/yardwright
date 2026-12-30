@@ -131,7 +131,10 @@ fn a_cast_to_several_types_is_as_unsure_as_a_cast_to_one() {
     let cast = with_origin(Origin::Assumed, union(vec![of("Store")]).kind);
     assert_eq!(
         called(cast, "open"),
-        told(&["possible types.php#Store::open()"], &[])
+        told(
+            &["possible types.php#Store::open()"],
+            &[GapReason::NotStated]
+        )
     );
 }
 
@@ -141,7 +144,10 @@ fn two_ways_to_one_type_are_as_unsure_as_the_weaker_one() {
     for order in [[of("Store"), cast.clone()], [cast, of("Store")]] {
         assert_eq!(
             called(union(order.to_vec()), "open"),
-            told(&["possible types.php#Store::open()"], &[])
+            told(
+                &["possible types.php#Store::open()"],
+                &[GapReason::NotStated]
+            )
         );
     }
 }
@@ -209,7 +215,7 @@ fn a_block_of_a_type_that_is_not_known_may_have_what_a_contract_promises() {
 
 #[test]
 fn a_check_takes_away_only_what_surely_is_the_checked_type() {
-    let perhaps = named(one_of(vec![candidate(
+    let all = named(one_of(vec![candidate(
         namespace("Acme"),
         "Shop",
         NameGround::Glob,
@@ -227,7 +233,7 @@ fn a_check_takes_away_only_what_surely_is_the_checked_type() {
     ]));
     let one_of_two = named(either("Shop", "Shelf"));
     let both = union(vec![of("Shop"), of("Shelf")]);
-    for sure in [of("Shop"), both] {
+    for sure in [of("Shop"), all, both] {
         assert_eq!(types_of(without(sure)), ["proven Store"]);
     }
     let guessed = with_origin(Origin::Assumed, union(vec![of("Shop")]).kind);
@@ -237,10 +243,6 @@ fn a_check_takes_away_only_what_surely_is_the_checked_type() {
             ["possible Store", "possible Shop"]
         );
     }
-    assert_eq!(
-        types_of(without(perhaps)),
-        ["possible Store", "possible Shop"]
-    );
 }
 
 #[test]
@@ -604,12 +606,18 @@ fn a_module_is_looked_into_again_by_who_may_see_more_of_it() {
         });
     let path = one_of(vec![
         candidate(tree("src::all"), "send", NameGround::Glob, 0),
-        candidate(tree("src::a"), "send", NameGround::Glob, 0),
+        candidate(tree("src::a"), "send", NameGround::Import, 0),
         candidate(tree("src::b"), "send", NameGround::SameModule, 1),
     ]);
+    let ask = "fn ask() { send() }";
+    let graph = others
+        .file("src/a/ask.rs", "src::a::ask", ask, |file| {
+            caller(file, ask, "ask", "send", Target::Path(path));
+        })
+        .graph();
     assert_eq!(
-        asked(path, others),
-        told(&["possible src/a.rs#send()"], &[])
+        graph.told("src/a/ask.rs", ask, "send"),
+        told(&["proven src/a.rs#send()"], &[])
     );
 }
 

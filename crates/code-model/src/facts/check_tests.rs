@@ -6,7 +6,7 @@ use crate::fakes::{FactsBuilder, leads_to, segments};
 use crate::gaps::{Gap, GapReason};
 use crate::names::{Language, RelativePath, RepositoryId};
 use crate::place::{Place, Span};
-use crate::terms::{MOST_TERM_NODES, Origin, Term, TermKind};
+use crate::terms::{Callee, MOST_TERM_NODES, Origin, Term, TermKind};
 
 const TEXT: &str =
     "struct Shop;\nimpl Shop { fn open(&self) {} }\nfn run(shop: Shop) { shop.open(); }\n";
@@ -212,22 +212,23 @@ fn facts_that_do_not_hold_together_are_refused() {
 
 #[test]
 fn a_name_inside_a_type_is_held_to_the_same_length() {
-    let mut broken = facts();
-    broken.locals[0].term = Term::new(
-        TermKind::Awaited(Box::new(Term::new(
-            TermKind::Named {
-                path: leads_to(
-                    ModuleRef::Named(vec!["a".repeat(MOST_NAME_BYTES + 1)]),
-                    "Shop",
-                    NameGround::Import,
-                ),
-                arguments: Vec::new(),
-            },
-            None,
-            Origin::Declared,
-        ))),
-        None,
-        Origin::Declared,
-    );
-    assert_eq!(broken.check(), Err(FactsError::Name));
+    let far = || {
+        let module = ModuleRef::Named(vec!["a".repeat(MOST_NAME_BYTES + 1)]);
+        leads_to(module, "Shop", NameGround::Import)
+    };
+    let named = TermKind::Named {
+        path: far(),
+        arguments: Vec::new(),
+    };
+    for kind in [
+        named,
+        TermKind::ResultOf(Callee::Path(far())),
+        TermKind::ValueOf(far()),
+    ] {
+        let mut broken = facts();
+        let inner = Term::new(kind.clone(), None, Origin::Declared);
+        let outer = TermKind::Awaited(Box::new(inner));
+        broken.locals[0].term = Term::new(outer, None, Origin::Declared);
+        assert_eq!(broken.check(), Err(FactsError::Name), "{kind:?}");
+    }
 }

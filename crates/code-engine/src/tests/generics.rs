@@ -251,8 +251,13 @@ fn called(term: Term, name: &str) -> Told {
     world(term, name).told("src/ask.rs", &format!("x.{name}"), name)
 }
 
+/// The only target, which is not proven where a step to it is not stated.
 fn opens(word: &str, name: &str) -> Told {
-    told(&[&format!("{word} src/types.rs#{name}::open()")], &[])
+    let gaps: &[GapReason] = match word {
+        "possible" => &[GapReason::NotStated],
+        _ => &[],
+    };
+    told(&[&format!("{word} src/types.rs#{name}::open()")], gaps)
 }
 
 #[test]

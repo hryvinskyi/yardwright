@@ -31,6 +31,11 @@ pub enum GapReason {
     UnknownReceiver,
     /// The name leads to no declaration that was found.
     UnresolvedName,
+    /// The type that a member is taken of is known, and nothing in the repository gives it the
+    /// member. What gives it is code that is not here.
+    MemberNotHere,
+    /// Something on the way to a declaration is inferred or assumed, and no text states it.
+    NotStated,
     /// It leads into a package whose code is not in the repository.
     ExternalPackage,
     /// Several declarations fit and nothing tells them apart.
@@ -63,6 +68,38 @@ pub enum GapReason {
 }
 
 impl GapReason {
+    /// Whether the name leads out of the repository, as far as that is known.
+    pub const fn leads_out(self) -> bool {
+        match self {
+            Self::ExternalPackage | Self::MemberNotHere => true,
+            Self::UnknownLanguage
+            | Self::GrammarError
+            | Self::FileTooLarge
+            | Self::TooManyFacts
+            | Self::TermTooLarge
+            | Self::Conditional
+            | Self::MacroCall
+            | Self::DynamicName
+            | Self::DynamicRegistration
+            | Self::UnknownReceiver
+            | Self::UnresolvedName
+            | Self::NotStated
+            | Self::SeveralTargets
+            | Self::TypeCycle
+            | Self::ConflictingEvidence
+            | Self::NoSemanticIndex
+            | Self::AdapterMissing
+            | Self::AdapterFailed
+            | Self::AdapterSilent
+            | Self::VersionUnknown
+            | Self::BaseMoved
+            | Self::NoSnapshot
+            | Self::TextUnavailable
+            | Self::Restricted
+            | Self::Other => false,
+        }
+    }
+
     /// The reason as a person reads it.
     pub const fn words(self) -> &'static str {
         match self {
@@ -77,6 +114,8 @@ impl GapReason {
             Self::DynamicRegistration => "it is registered or replaced at run time",
             Self::UnknownReceiver => "the type of the receiver is not known",
             Self::UnresolvedName => "the name leads to nothing that was found",
+            Self::MemberNotHere => "no code here gives this type the member",
+            Self::NotStated => "a step of the way is inferred or assumed",
             Self::ExternalPackage => "it leads into another package",
             Self::SeveralTargets => "several declarations fit",
             Self::TypeCycle => "the types refer to each other in a circle",

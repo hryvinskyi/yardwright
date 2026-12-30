@@ -1,0 +1,397 @@
+//! What a known type has of a name that its own text does not give it, and when it is known that
+//! nothing here does.
+
+use std::collections::{BTreeSet, VecDeque};
+use std::sync::Arc;
+
+use yw_code_model::evidence::StepKind;
+use yw_code_model::facts::{DeclarationKind, NamePath};
+use yw_code_model::gaps::{Gap, GapReason};
+use yw_code_model::reader::{DeclarationRow, GraphReader, SymbolId};
+use yw_code_model::terms::{Origin, TermKind};
+
+use crate::error::EngineError;
+use crate::evaluation::{Evaluation, Spot};
+use crate::modules::declared_here;
+use crate::trail::{Lead, Leads, Missing, Trail};
+use crate::types::Taken;
+use crate::values::{Foreign, ValueKind};
+use crate::wanted::{Wanted, is_contract, is_type};
+
+/// The types of languages that say nothing of what a value is, so that it may be one of ours.
+const LOOSE: [&str; 14] = [
+    "Any", "Callable", "Function", "Object", "any", "callable", "iterable", "mixed", "object",
+    "self", "static", "type", "unknown", "{}",
+];
+
+/// The members of one name, each with what holds it.
+struct Holders {
+    rows: Vec<(Arc<DeclarationRow>, Arc<DeclarationRow>)>,
+    /// Whether there are more of the name than were looked at.
+    is_cut: bool,
+}
+
+impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
+    fn holders_of(&self, name: &str, wanted: Wanted) -> Result<Holders, EngineError> {
+        let members = self.lookups.named(name, |row| {
+            row.declaration.container.is_some() && wanted.admits(row.declaration.kind)
+        })?;
+        let mut rows = Vec::new();
+        for member in members.rows {
+            let holder = member.declaration.container.map(|local| SymbolId {
+                local,
+                ..member.id()
+            });
+            if let Some(id) = holder
+                && let Some(holder) = self.lookups.declaration(id)?
+            {
+                rows.push((member, holder));
+            }
+        }
+        Ok(Holders {
+            rows,
+            is_cut: members.cut,
+        })
+    }
+
+    /// The blocks with a member of this name that call the type by another name which is declared
+    /// for it.
+    pub fn blocks_by_alias(
+        &self,
+        row: &DeclarationRow,
+        name: &str,
+        wanted: Wanted,
+        fulfils: bool,
+    ) -> Result<Vec<Arc<DeclarationRow>>, EngineError> {
+        let own = self.names_of(row)?;
+        let mut blocks: Vec<Arc<DeclarationRow>> = Vec::new();
+        for (_, holder) in self.holders_of(name, wanted)?.rows {
+            let is_one = holder.declaration.contract.is_some() == fulfils
+                && blocks.iter().all(|known| known.id() != holder.id());
+            let Some(target) = holder.declaration.target.as_ref().filter(|_| is_one) else {
+                continue;
+            };
+            let target = target.name();
+            let is_alias = |row: &DeclarationRow| row.declaration.kind == DeclarationKind::Alias;
+            if !own.contains(target) && !self.lookups.named(target, is_alias)?.rows.is_empty() {
+                blocks.push(holder);
+            }
+        }
+        Ok(blocks)
+    }
+
+    /// The same leads where each other name of a type is replaced by what it stands for.
+    pub fn types_behind(&self, leads: Leads, at: &Spot) -> Result<Leads, EngineError> {
+        let mut types = Leads {
+            missing: leads.missing,
+            modules: leads.modules,
+            ..Leads::default()
+        };
+        for lead in leads.found {
+            if lead.row.declaration.kind != DeclarationKind::Alias {
+                types.found.push(lead);
+                continue;
+            }
+            for value in self.named_by(&lead.row, None, at)? {
+                types
+                    .missing
+                    .extend(value.kind.gap().cloned().map(Missing::of));
+                let rows = value.kind.declared().into_iter();
+                types.found.extend(rows.map(|of| Lead {
+                    row: Arc::clone(&of.row),
+                    trail: lead.trail.clone().then(value.trail.clone()),
+                }));
+            }
+        }
+        Ok(types)
+    }
+
+    /// What blocks give to every type that fits them. Whether the type does is not looked at.
+    pub fn given_to_every(
+        &self,
+        name: &str,
+        wanted: Wanted,
+        at: &Spot,
+    ) -> Result<Leads, EngineError> {
+        let mut leads = Leads::default();
+        for (member, holder) in self.holders_of(name, wanted)?.rows {
+            if is_for_every(&holder) {
+                leads.found.push(self.by_block(&holder, member, at));
+            } else if is_contract(holder.declaration.kind) {
+                for block in self.blocks_for_every(&holder)? {
+                    if self.members_named(&block, name, wanted)?.is_empty() {
+                        let member = Arc::clone(&member);
+                        leads.found.push(self.by_block(&block, member, at));
+                    }
+                }
+            }
+        }
+        Ok(leads)
+    }
+
+    /// The blocks that fulfil a contract for every type.
+    fn blocks_for_every(
+        &self,
+        contract: &DeclarationRow,
+    ) -> Result<Vec<Arc<DeclarationRow>>, EngineError> {
+        let mut all: Vec<Arc<DeclarationRow>> = Vec::new();
+        for name in self.names_of(contract)? {
+            let names_it = |path: &NamePath| path.may_lead_to(&name);
+            let blocks = self
+                .lookups
+                .implementations(&name, |block| block.contract.as_ref().is_some_and(names_it))?;
+            for block in blocks {
+                let Some(path) = &block.declaration.contract else {
+                    continue;
+                };
+                if !is_for_every(&block) || all.iter().any(|known| known.id() == block.id()) {
+                    continue;
+                }
+                let leads = self.lead(path, &Spot::of_declaration(&block), Wanted::Type)?;
+                if leads
+                    .found
+                    .iter()
+                    .any(|lead| lead.row.id() == contract.id())
+                {
+                    all.push(block);
+                }
+            }
+        }
+        Ok(all)
+    }
+
+    /// A member that a block gives to a type which may have one of its own, or may not fit.
+    fn by_block(&self, block: &DeclarationRow, member: Arc<DeclarationRow>, at: &Spot) -> Lead {
+        let stated = Spot::of_declaration(block);
+        let what = StepKind::Implementation;
+        let mut trail = Trail::of(self.step(&stated, what, Some(block), Origin::Declared));
+        trail.through(block);
+        trail.gaps.push(at.gap(GapReason::NotStated, None));
+        let lead = declared_here(member);
+        Lead {
+            row: lead.row,
+            trail: trail.then(lead.trail),
+        }
+    }
+
+    /// Where a member leads that is taken of a type which the graph does not hold, and which the
+    /// value has for certain or perhaps.
+    pub fn member_of_foreign(
+        &self,
+        of: &Foreign,
+        taken: Taken<'_>,
+        is_certain: bool,
+        at: &Spot,
+    ) -> Result<Leads, EngineError> {
+        let Taken { name, wanted, .. } = taken;
+        let is_outside = |missing: &Missing| missing.gap.reason == GapReason::ExternalPackage;
+        if let Some(missing) = of.missing.as_ref().filter(|one| !is_outside(one)) {
+            return Ok(Leads::lacking(missing.clone().with_member(name)));
+        }
+        let mut leads = self.given_by_blocks(of, name, wanted, at)?;
+        leads.join(self.given_to_every(name, wanted, at)?);
+        let is_silent = leads.found.is_empty() && leads.missing.is_empty();
+        let is_told = of.missing.as_ref().is_some_and(|one| one.outside.is_some());
+        let hands_on = is_silent && self.may_hand_on(of, taken, at)?;
+        let is_closed = is_silent && is_certain && !hands_on;
+        if is_closed && !is_told && !self.may_be_ours(of, name, wanted)? {
+            let detail = Some(format!("{}::{name}", of.written));
+            let gap = at.gap(GapReason::MemberNotHere, detail);
+            return Ok(Leads::lacking(Missing::of(gap)));
+        }
+        if let Some(missing) = &of.missing {
+            let mut missing = missing.clone().with_member(name);
+            missing.outside = missing.outside.filter(|_| !hands_on);
+            leads.missing.push(missing);
+        } else if is_silent {
+            let detail = Some(format!("{}::{name}", of.written));
+            let gap = at.gap(GapReason::UnresolvedName, detail);
+            leads.missing.push(Missing::of(gap));
+        }
+        Ok(leads)
+    }
+
+    /// Whether a type that is not here is one of others of which one may have the member. A pointer
+    /// or a guard gives the members of what it holds as its own.
+    fn may_hand_on(&self, of: &Foreign, taken: Taken<'_>, at: &Spot) -> Result<bool, EngineError> {
+        let Some(given) = &of.given else {
+            return Ok(false);
+        };
+        let is_elsewhere = |missing: &Missing| {
+            missing.gap.reason == GapReason::MemberNotHere || missing.outside.is_some()
+        };
+        for argument in &given.arguments {
+            for value in self.evaluate(argument, &given.setting)? {
+                if matches!(value.kind, ValueKind::Null) {
+                    continue;
+                }
+                let Some(leads) = self.deeper(|| self.member(&value, taken, at)) else {
+                    return Ok(true);
+                };
+                let leads = leads?;
+                if !leads.leads_nowhere() || !leads.missing.iter().all(is_elsewhere) {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    /// What blocks here give to a type that is not here, themselves or by the contract that they
+    /// fulfil.
+    fn given_by_blocks(
+        &self,
+        of: &Foreign,
+        name: &str,
+        wanted: Wanted,
+        at: &Spot,
+    ) -> Result<Leads, EngineError> {
+        let blocks = self.lookups.implementations(&of.written, |block| {
+            let target = block.target.as_ref();
+            target.is_some_and(|target| target.may_lead_to(&of.written))
+        })?;
+        let mut leads = Leads::default();
+        for block in blocks {
+            if is_for_every(&block) || !self.is_block_of(&block, of)? {
+                continue;
+            }
+            let members = self.members_named(&block, name, wanted)?;
+            let has_it = !members.is_empty();
+            let own = members.into_iter();
+            leads
+                .found
+                .extend(own.map(|member| self.by_block(&block, member, at)));
+            if let Some(contract) = block.declaration.contract.as_ref().filter(|_| !has_it) {
+                let contracts = self.lead(contract, &Spot::of_declaration(&block), Wanted::Type)?;
+                let promised = self.promised_by(contracts, name, wanted, at)?;
+                let promised = promised.found.into_iter();
+                leads
+                    .found
+                    .extend(promised.map(|lead| self.by_block(&block, lead.row, at)));
+            }
+        }
+        Ok(leads)
+    }
+
+    /// Whether a block is one of a type that is not here.
+    fn is_block_of(&self, block: &DeclarationRow, of: &Foreign) -> Result<bool, EngineError> {
+        let Some(target) = &block.declaration.target else {
+            return Ok(false);
+        };
+        let Some(missing) = &of.missing else {
+            return Ok(target.candidates.is_empty());
+        };
+        if target.candidates.is_empty() {
+            return Ok(false);
+        }
+        let leads = self.lead(target, &Spot::of_declaration(block), Wanted::Type)?;
+        // Of a package that no manifest lists only the name is known.
+        let is_same = |one: &Missing| {
+            one.gap.reason == GapReason::ExternalPackage
+                && one.outside == missing.outside
+                && one.gap.detail == missing.gap.detail
+        };
+        Ok(leads.found.is_empty() && leads.missing.iter().any(is_same))
+    }
+
+    /// Whether a value of a type that is not here may have a member that something here declares.
+    fn may_be_ours(&self, of: &Foreign, name: &str, wanted: Wanted) -> Result<bool, EngineError> {
+        let is_declared = |row: &DeclarationRow| {
+            is_type(row.declaration.kind) || row.declaration.kind == DeclarationKind::Alias
+        };
+        if LOOSE.contains(&of.written.as_str()) {
+            return Ok(true);
+        }
+        if of.missing.is_none()
+            && !self
+                .lookups
+                .named(&of.written, is_declared)?
+                .rows
+                .is_empty()
+        {
+            return Ok(true);
+        }
+        let holders = self.holders_of(name, wanted)?;
+        Ok(holders.may_be_promised()
+            || (!holders.rows.is_empty() && !self.lookups.subtypes(&of.written)?.is_empty()))
+    }
+
+    /// Why a type that is declared here is not found to have a member. `passed` are the types that
+    /// were looked at for it, the type itself among them.
+    pub fn why_it_lacks(
+        &self,
+        row: &Arc<DeclarationRow>,
+        passed: &[Lead],
+        name: &str,
+        wanted: Wanted,
+        at: &Spot,
+    ) -> Result<Missing, EngineError> {
+        let detail = Some(format!("{}::{name}", row.qualified));
+        for lead in passed {
+            let module = &lead.row.declaration.module;
+            if let Some(gap) = self.lookups.hides(&lead.row.file, module)? {
+                return Ok(Missing::of(Gap { detail, ..gap }));
+            }
+        }
+        let holders = self.holders_of(name, wanted)?;
+        let is_of_a_variant = |holder: &DeclarationRow| {
+            holder.file.id == row.file.id
+                && holder.declaration.container == Some(row.declaration.id)
+        };
+        let may_have_it = holders.may_be_promised()
+            || holders
+                .rows
+                .iter()
+                .any(|(_, holder)| is_of_a_variant(holder))
+            || (!holders.rows.is_empty() && self.is_given_below(row, name, wanted)?);
+        let reason = if may_have_it {
+            GapReason::UnresolvedName
+        } else {
+            GapReason::MemberNotHere
+        };
+        Ok(Missing::of(at.gap(reason, detail)))
+    }
+
+    /// Whether a type that stands under another one has a member, or perhaps does. An object of the
+    /// upper type may be one of the lower one.
+    fn is_given_below(
+        &self,
+        row: &Arc<DeclarationRow>,
+        name: &str,
+        wanted: Wanted,
+    ) -> Result<bool, EngineError> {
+        let mut seen = BTreeSet::from([row.id()]);
+        let mut waiting = VecDeque::from([Arc::clone(row)]);
+        while let Some(above) = waiting.pop_front() {
+            for below in self.directly_below(&above)? {
+                let Some(below) = below.row else {
+                    return Ok(true);
+                };
+                if !seen.insert(below.id()) {
+                    continue;
+                }
+                if !self.takes_a_step() || self.may_have_itself(&below, name, wanted)? {
+                    return Ok(true);
+                }
+                waiting.push_back(below);
+            }
+        }
+        Ok(false)
+    }
+}
+
+impl Holders {
+    /// Whether a contract has the name, which something may fulfil that is not seen, or whether not
+    /// all of the name were looked at.
+    fn may_be_promised(&self) -> bool {
+        let mut holders = self.rows.iter().map(|(_, holder)| holder);
+        self.is_cut || holders.any(|holder| is_contract(holder.declaration.kind))
+    }
+}
+
+/// Whether a block gives its members to every type that fits it, and not to one.
+fn is_for_every(block: &DeclarationRow) -> bool {
+    let declaration = &block.declaration;
+    declaration.kind == DeclarationKind::Implementation
+        && matches!(declaration.result.kind, TermKind::Parameter { .. })
+}

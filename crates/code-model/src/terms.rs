@@ -91,6 +91,8 @@ pub enum TermKind {
     },
     /// What a call gives.
     ResultOf(Callee),
+    /// The type of what a name stands for when it is read and not called.
+    ValueOf(NamePath),
     /// The type of a member.
     Member {
         /// The type the member is taken of.

@@ -1,0 +1,317 @@
+//! What is told of a member that nothing here gives to a type that is known.
+
+use yw_code_model::facts::{Declaration, DeclarationKind, NamePath, ReferenceRole, SupertypeRole};
+use yw_code_model::fakes::FactsBuilder;
+use yw_code_model::gaps::GapReason;
+use yw_code_model::names::Ecosystem;
+use yw_code_model::terms::{Origin, Term, TermKind};
+
+use super::support::{
+    Graph, Repository, Told, a_dependency, a_package, calling, declared, imported, member, named,
+    package_module, stands_under, told, tree, with_origin,
+};
+
+fn builtin(name: &str) -> Term {
+    declared(TermKind::Builtin(name.to_owned()))
+}
+
+/// A type that the language brings under a name, as an array is.
+fn brought(name: &str) -> Term {
+    named(NamePath {
+        candidates: Vec::new(),
+        written: name.to_owned(),
+    })
+}
+
+fn parameter(name: &str) -> Term {
+    declared(TermKind::Parameter {
+        name: name.to_owned(),
+        bounds: vec![imported(tree("src::lib"), "Named")],
+    })
+}
+
+fn local(name: &str) -> NamePath {
+    imported(tree("src::lib"), name)
+}
+
+const LIB: &str = "\
+struct Item;
+struct Store { fn open() { 1 } fn send() { 2 } }
+trait Named { fn name() { 7 } }
+trait Shout { fn shout() { 3 } fn cry() { 4 } }
+class Base {}
+class Below extends Base { fn send() { 5 } }
+impl Shout for it { fn shout() { 6 } }
+";
+
+/// Types and a contract that a block fulfils for one of them, or for every type.
+fn world(block: Option<Term>) -> Repository {
+    let line = |start: &str| LIB.lines().find(|line| line.starts_with(start)).unwrap();
+    Repository::default().file("src/lib.rs", "src::lib", LIB, |file| {
+        use DeclarationKind::{Implementation, Method, Trait, Type};
+        file.declare(Type, line("struct Item"), "Item");
+        file.declare(Type, line("struct Store"), "Store");
+        file.declare(Method, "fn open() { 1 }", "open");
+        file.declare(Method, "fn send() { 2 }", "send");
+        file.declare(Trait, line("trait Named"), "Named");
+        file.declare(Method, "fn name() { 7 }", "name");
+        file.declare(Trait, line("trait Shout"), "Shout");
+        file.declare(Method, "fn shout() { 3 }", "shout");
+        file.declare(Method, "fn cry() { 4 }", "cry");
+        file.declare(Type, line("class Base"), "Base");
+        let below = file.declare(Type, line("class Below"), "Below");
+        stands_under(below, SupertypeRole::Extends, local("Base"));
+        file.declare(Method, "fn send() { 5 }", "send");
+        if let Some(of) = block {
+            let block = file.declare(Implementation, line("impl Shout"), "it");
+            of_type(block, of);
+            block.contract = Some(local("Shout"));
+            file.declare(Method, "fn shout() { 6 }", "shout");
+        }
+    })
+}
+
+fn of_type(block: &mut Declaration, of: Term) {
+    let path = match &of.kind {
+        TermKind::Named { path, .. } => path.clone(),
+        TermKind::Builtin(name) | TermKind::Parameter { name, .. } => NamePath {
+            candidates: Vec::new(),
+            written: name.clone(),
+        },
+        other => panic!("no block is of {other:?}"),
+    };
+    block.target = Some(path);
+    block.result = of;
+}
+
+fn calls(world: Repository, receiver: Term, name: &str) -> Graph {
+    let text = format!("it.{name}()");
+    world
+        .file(
+            "src/ask.rs",
+            "src::ask",
+            &text,
+            |file: &mut FactsBuilder| {
+                file.refer(ReferenceRole::Call, &text, name, member(receiver, name));
+            },
+        )
+        .graph()
+}
+
+fn called(world: Repository, receiver: Term, name: &str) -> Told {
+    calls(world, receiver, name).told("src/ask.rs", &format!("it.{name}()"), name)
+}
+
+/// How many places are told as ones that perhaps use `Store::send`.
+fn open_places(world: Repository, receiver: Term) -> usize {
+    let graph = calls(world, receiver, "send");
+    let send = graph.symbol("src/lib.rs#Store::send()");
+    let uses = graph.engine().uses_of(send, None, 10).unwrap();
+    assert!(uses.proven.is_empty() && uses.possible.is_empty());
+    uses.unresolved.len()
+}
+
+#[test]
+fn a_member_of_a_known_type_that_nothing_here_gives_it_is_no_use_of_ours() {
+    let assumed = with_origin(Origin::Assumed, builtin("str").kind);
+    let perhaps = with_origin(Origin::Assumed, named(local("Item")).kind);
+    let class = declared(TermKind::Class(Box::new(named(local("Item")))));
+    for (receiver, reason, open) in [
+        (builtin("str"), GapReason::MemberNotHere, 0),
+        (brought("[_]"), GapReason::MemberNotHere, 0),
+        (named(local("Item")), GapReason::MemberNotHere, 0),
+        (class, GapReason::MemberNotHere, 0),
+        // The type is only assumed, or not here, or says nothing of what a value is.
+        (assumed, GapReason::UnresolvedName, 1),
+        (perhaps, GapReason::UnresolvedName, 1),
+        (named(local("Gone")), GapReason::UnresolvedName, 1),
+        (builtin("object"), GapReason::UnresolvedName, 1),
+        // A type of ours is written so where the text does not say which one.
+        (brought("Item"), GapReason::UnresolvedName, 1),
+        // An object of the type may be one of the type below it.
+        (named(local("Base")), GapReason::UnresolvedName, 1),
+    ] {
+        let words = format!("{receiver:?}");
+        let of = |receiver| calls(world(None), receiver, "send");
+        let told_of = of(receiver.clone()).told("src/ask.rs", "it.send()", "send");
+        assert_eq!(told_of, told(&[], &[reason]), "{words}");
+        assert_eq!(open_places(world(None), receiver), open, "{words}");
+    }
+}
+
+/// A type outside, of the standard library or of a package, with what it holds.
+fn holding(package: &str, held: Term) -> Term {
+    let guard = imported(package_module(package, "sync"), "Guard");
+    declared(TermKind::Named {
+        path: guard,
+        arguments: vec![held],
+    })
+}
+
+#[test]
+fn what_holds_a_type_of_ours_may_hand_on_its_members() {
+    let ours = |name: &str| named(local(name));
+    let listed = || {
+        let mut own = a_package("own", Ecosystem::cargo(), "");
+        own.dependencies = vec![a_dependency("far", &[])];
+        world(None).package(own)
+    };
+    for (receiver, reason, open) in [
+        (holding("std", ours("Store")), GapReason::ExternalPackage, 1),
+        (holding("far", ours("Store")), GapReason::ExternalPackage, 1),
+        (
+            holding("std", holding("std", ours("Store"))),
+            GapReason::ExternalPackage,
+            1,
+        ),
+        (holding("std", ours("Item")), GapReason::MemberNotHere, 0),
+        (holding("far", ours("Item")), GapReason::ExternalPackage, 0),
+    ] {
+        let words = format!("{receiver:?}");
+        let told_of = called(listed(), receiver.clone(), "send");
+        assert_eq!(told_of, told(&[], &[reason]), "{words}");
+        assert_eq!(open_places(listed(), receiver), open, "{words}");
+    }
+}
+
+#[test]
+fn the_result_of_a_member_that_is_not_here_may_be_of_any_type() {
+    let trimmed = || calling(builtin("str"), "trim");
+    let unknown = told(&[], &[GapReason::UnknownReceiver]);
+    assert_eq!(called(world(None), trimmed(), "send"), unknown);
+    assert_eq!(open_places(world(None), trimmed()), 1);
+}
+
+#[test]
+fn a_type_of_a_file_that_was_not_read_whole_may_have_any_member() {
+    let text = "struct Torn; impl To";
+    let world = world(None).file("src/torn.rs", "src::torn", text, |file| {
+        file.declare(DeclarationKind::Type, "struct Torn;", "Torn");
+        file.gap(GapReason::GrammarError, "impl To");
+    });
+    assert_eq!(
+        called(world, named(imported(tree("src::torn"), "Torn")), "send"),
+        told(&[], &[GapReason::GrammarError])
+    );
+}
+
+#[test]
+fn the_gap_says_the_type_and_the_member() {
+    let graph = calls(world(None), builtin("str"), "send");
+    let resolution = graph.resolution("src/ask.rs", "it.send()", "send");
+    let details: Vec<_> = resolution
+        .gaps
+        .iter()
+        .map(|gap| gap.detail.as_deref())
+        .collect();
+    assert_eq!(details, [Some("str::send")]);
+}
+
+#[test]
+fn a_block_for_a_type_of_the_language_or_for_every_type_may_give_the_member() {
+    let own = |of: &str| format!("possible src/lib.rs#<{of} as Shout>::shout()");
+    let (of_str, of_slice, of_every) = (own("str"), own("[_]"), own("T"));
+    let promised = "possible src/lib.rs#Shout::cry()";
+    let unsure = |target: &str| told(&[target], &[GapReason::NotStated]);
+    let none = || told(&[], &[GapReason::UnresolvedName]);
+    for (block, receiver, name, expected) in [
+        (builtin("str"), builtin("str"), "shout", unsure(&of_str)),
+        (builtin("str"), builtin("str"), "cry", unsure(promised)),
+        (brought("[_]"), brought("[_]"), "shout", unsure(&of_slice)),
+        (parameter("T"), builtin("str"), "shout", unsure(&of_every)),
+        (
+            parameter("T"),
+            named(local("Item")),
+            "shout",
+            unsure(&of_every),
+        ),
+        (
+            parameter("T"),
+            named(local("Item")),
+            "cry",
+            unsure(promised),
+        ),
+        // A contract here promises the member, and something may fulfil it that is not seen.
+        (builtin("str"), builtin("u8"), "shout", none()),
+    ] {
+        let words = format!("{block:?} {receiver:?} {name}");
+        let told_of = called(world(Some(block)), receiver, name);
+        assert_eq!(told_of, expected, "{words}");
+    }
+}
+
+#[test]
+fn a_type_of_a_package_has_what_blocks_here_give_it_beside_what_is_its_own() {
+    let list_of = |package: &str, name: &str| named(imported(package_module(package, "vec"), name));
+    let list = |name: &str| list_of("std", name);
+    let outside = &[GapReason::NotStated, GapReason::ExternalPackage][..];
+    let own = "possible src/lib.rs#<Vec as Shout>::shout()";
+    for (receiver, name, expected) in [
+        ("Vec", "shout", told(&[own], outside)),
+        ("Deque", "shout", told(&[], &[GapReason::ExternalPackage])),
+        ("Vec", "gone", told(&[], &[GapReason::MemberNotHere])),
+    ] {
+        let world = world(Some(list("Vec")));
+        assert_eq!(
+            called(world, list(receiver), name),
+            expected,
+            "{receiver} {name}"
+        );
+    }
+    let namesake = called(world(Some(list("Vec"))), list_of("far", "Vec"), "shout");
+    assert_eq!(namesake, told(&[], &[GapReason::ExternalPackage]));
+    let mut own = a_package("own", Ecosystem::cargo(), "");
+    own.dependencies = vec![a_dependency("far", &[])];
+    let listed = world(Some(list_of("far", "Vec"))).package(own);
+    let other = named(imported(package_module("far", "other"), "Vec"));
+    assert_eq!(
+        called(listed, other, "shout"),
+        told(&[], &[GapReason::ExternalPackage])
+    );
+    // A type that is only assumed is outside all the same.
+    let assumed = with_origin(Origin::Assumed, list("Vec").kind);
+    let expected = told(&[], &[GapReason::ExternalPackage]);
+    assert_eq!(called(world(None), assumed, "gone"), expected);
+}
+
+#[test]
+fn a_block_for_every_type_stands_behind_what_the_type_has_itself() {
+    let text = "struct Item { fn shout() {} }";
+    let world = world(Some(parameter("T"))).file("src/own.rs", "src::own", text, |file| {
+        file.declare(DeclarationKind::Type, text, "Item");
+        file.declare(DeclarationKind::Method, "fn shout() {}", "shout");
+    });
+    assert_eq!(
+        called(world, named(imported(tree("src::own"), "Item")), "shout"),
+        told(&["proven src/own.rs#Item::shout()"], &[])
+    );
+}
+
+#[test]
+fn the_object_of_a_block_for_every_type_has_what_the_block_asks_of_the_type() {
+    let text = "impl Shout for T { fn all() { this.name(); this.cry(); } }";
+    let world = world(None).file("src/every.rs", "src::every", text, |file| {
+        let block = file.declare(DeclarationKind::Implementation, text, "T");
+        of_type(block, parameter("T"));
+        block.contract = Some(local("Shout"));
+        let all = "fn all() { this.name(); this.cry(); }";
+        file.declare(DeclarationKind::Method, all, "all");
+        let this = || declared(TermKind::This);
+        for name in ["name", "cry"] {
+            let taken = member(this(), name);
+            file.refer(ReferenceRole::Call, &format!("this.{name}"), name, taken);
+        }
+    });
+    let graph = world.graph();
+    assert_eq!(
+        graph.told("src/every.rs", "this.name", "name"),
+        told(&["proven src/lib.rs#Named::name()"], &[])
+    );
+    assert_eq!(
+        graph.told("src/every.rs", "this.cry", "cry"),
+        told(
+            &["possible src/lib.rs#Shout::cry()"],
+            &[GapReason::NotStated]
+        )
+    );
+}

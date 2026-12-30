@@ -4,13 +4,14 @@
 use std::cell::Cell;
 use std::collections::BTreeSet;
 
+use yw_code_model::evidence::Confidence;
 use yw_code_model::facts::{
     Declaration, DeclarationKind, FileFacts, ModuleRef, NameGround, NamePath, ReferenceRole,
     SupertypeRole, Target,
 };
 use yw_code_model::fakes::{FactsBuilder, leads_to};
 use yw_code_model::reader::{
-    GraphReader, ModuleDigest, ReferenceId, Resolution, SymbolAddressDigest, Used,
+    GraphReader, ModuleDigest, ReferenceId, Resolution, ResolvedTarget, SymbolAddressDigest, Used,
 };
 use yw_code_model::terms::{Callee, Origin, Term, TermKind};
 
@@ -84,7 +85,8 @@ fn name_path(numbers: &mut Numbers) -> NamePath {
 fn term(numbers: &mut Numbers, depth: u32) -> Term {
     let part = |numbers: &mut Numbers| Box::new(term(numbers, depth + 1));
     let kind = match numbers.below(if depth > 3 { 4 } else { 14 }) {
-        0 | 1 => TermKind::Named {
+        0 => TermKind::ValueOf(name_path(numbers)),
+        1 => TermKind::Named {
             path: name_path(numbers),
             arguments: Vec::new(),
         },
@@ -213,6 +215,11 @@ fn facts(numbers: &mut Numbers, own: &str) -> FileFacts {
         };
         file.refer(role, &format!("call{n}"), &format!("call{n}"), target);
     }
+    if numbers.one_in(4) {
+        let make = Target::Path(name_path(numbers));
+        let piece = *numbers.of(&["make0", "take0", "type0 {"]);
+        file.refer(ReferenceRole::Macro, piece, piece, make);
+    }
     file.build().unwrap()
 }
 
@@ -285,6 +292,35 @@ fn conditions_changed(before: &Graph, after: &Graph) -> BTreeSet<Used> {
         .filter(|(one, other)| one.file.conditions != other.file.conditions)
         .map(|(one, _)| Used::Module(ModuleDigest::of(&one.file.module)))
         .collect()
+}
+
+#[test]
+fn a_target_is_proven_or_something_says_why_it_is_not() {
+    let (mut proven, mut possible) = (0, 0);
+    for seed in 1..=500_u64 {
+        let mut numbers = Numbers(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        let files: Vec<(&str, FileFacts)> = FILES
+            .iter()
+            .map(|own| (*own, facts(&mut numbers, own)))
+            .collect();
+        let graph = graph(&files);
+        for id in references(&graph) {
+            let told = graph.engine().target_of(id).unwrap();
+            let is_proven = |target: &ResolvedTarget| target.confidence == Confidence::Proven;
+            let all_proven = told.targets.iter().all(is_proven);
+            if told.targets.is_empty() {
+                continue;
+            }
+            assert_eq!(all_proven, told.gaps.is_empty(), "seed {seed}: {told:?}");
+            assert!(
+                !all_proven || told.targets.len() == 1,
+                "seed {seed}: {told:?}"
+            );
+            proven += usize::from(all_proven);
+            possible += usize::from(!all_proven);
+        }
+    }
+    assert!(proven > 500 && possible > 500, "{proven} {possible}");
 }
 
 #[test]

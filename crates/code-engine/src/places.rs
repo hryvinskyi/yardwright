@@ -274,7 +274,12 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             let whole: Vec<&Value> = [value].into_iter().chain(value.kind.parts()).collect();
             let unknown = gaps.len();
             for part in &whole {
-                gaps.extend(part.trail.gaps.iter().cloned());
+                // Of what is not known, no step says how surely it is.
+                if part.kind.gap().is_some() {
+                    gaps.extend(part.trail.gaps.iter().cloned());
+                } else {
+                    gaps.extend(part.trail.doubts());
+                }
                 gaps.extend(part.kind.gap().cloned());
             }
             let beyond: BTreeSet<&str> = whole
@@ -291,13 +296,12 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 ValueKind::Instance(of) | ValueKind::Itself(of) => Some(self.address(&of.row)),
                 ValueKind::Null
                 | ValueKind::Builtin(_)
+                | ValueKind::Module(_)
                 | ValueKind::Function { .. }
                 | ValueKind::All(_)
                 | ValueKind::Foreign(_) => None,
             };
-            let is_proven = gaps.len() == unknown
-                && (is_only || is_absence(value))
-                && whole.iter().all(|part| part.trail.is_firm());
+            let is_proven = gaps.len() == unknown && (is_only || is_absence(value));
             result.variants.push(Variant {
                 name: value.kind.name(),
                 address,

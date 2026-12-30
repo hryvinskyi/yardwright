@@ -372,10 +372,11 @@ fn places_that_may_be_uses_are_told_as_unknown_and_never_as_uses() {
 }
 
 #[test]
-fn that_code_uses_another_package_is_told_of_the_root_and_opens_no_search() {
+fn what_surely_leads_to_nothing_here_is_told_of_the_root_only_and_opens_no_search() {
     let mut package = a_package("mail", Ecosystem::cargo(), "");
     package.dependencies = vec![a_dependency("far", &[])];
-    let text = "fn root { @far::post next }\nfn next { @far::other }\nfn alone";
+    let text = "fn root { @far::post next }\nfn next { @far::other Bare.gone }\nfn alone\n\
+                type Bare\nend";
     let graph = repository(&[("a", text)]).package(package).graph();
     let answer = explored(&graph, "`root` `alone`", wide()).unwrap();
     let [gap] = answer.gaps() else {

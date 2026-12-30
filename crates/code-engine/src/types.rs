@@ -117,6 +117,10 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 let leads = self.lead(path, at, Wanted::Called)?;
                 self.use_all(leads, Using::Calling, None, at, term.origin)
             }
+            TermKind::ValueOf(path) => {
+                let leads = self.lead(path, at, Wanted::Value)?;
+                self.use_all(leads, Using::Reading, None, at, term.origin)
+            }
             TermKind::ResultOf(Callee::Member { receiver, name }) => {
                 let taken = Taken {
                     receiver,
@@ -216,18 +220,25 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         if path.candidates.is_empty() {
             return Ok(vec![foreign(None)]);
         }
-        let leads = self.lead(path, at, Wanted::Type)?.in_doubt(at);
+        let leads = self.lead(path, at, Wanted::Holder)?.in_doubt(at);
         let mut values = Vec::new();
+        for lead in leads.modules {
+            let way = Trail::of(self.step(at, StepKind::Type, None, origin)).then(lead.trail);
+            values.push(Value::new(ValueKind::Module(lead.module), way));
+        }
         for lead in leads.found {
             let way =
                 Trail::of(self.step(at, StepKind::Type, Some(&lead.row), origin)).then(lead.trail);
             if lead.row.declaration.kind == DeclarationKind::Alias {
                 let named = self.named_by(&lead.row, given.clone(), at)?;
                 values.extend(named.into_iter().map(|value| value.behind(&way)));
+            } else if lead.row.declaration.kind == DeclarationKind::Variant {
+                values.push(self.of_variant(lead.row, way, at, origin)?);
             } else {
                 let of = DeclaredType {
                     row: lead.row,
                     given: given.clone(),
+                    variant: None,
                 };
                 values.push(Value::new(ValueKind::Instance(of), way));
             }
@@ -368,6 +379,10 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 given: None,
                 own: setting.own,
             };
+            // A block for every type has only what it asks of the type.
+            if matches!(holder.declaration.result.kind, TermKind::Parameter { .. }) {
+                return self.evaluate(&holder.declaration.result, &setting);
+            }
             let arguments = arguments_of_block(&holder);
             return self.named_type(target, arguments, origin, &setting, &stated);
         }
@@ -439,13 +454,8 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             });
         }
         if all.is_empty() {
-            let missing = Missing {
-                gap: at.gap(
-                    GapReason::UnresolvedName,
-                    Some(format!("null::{}", taken.name)),
-                ),
-                outside: None,
-            };
+            let detail = Some(format!("null::{}", taken.name));
+            let missing = Missing::of(at.gap(GapReason::UnresolvedName, detail));
             all.push(MemberOf {
                 receiver: ValueKind::Null,
                 leads: Leads::lacking(missing),
@@ -489,16 +499,49 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     ) -> Result<Vec<Value>, EngineError> {
         let leads = leads.in_doubt(at);
         let mut values = Vec::new();
+        for lead in leads.modules {
+            let module = ValueKind::Module(lead.module);
+            values.push(match using {
+                Using::Reading => Value::new(module, lead.trail),
+                Using::Calling => {
+                    Value::unknown(at.gap(GapReason::UnknownReceiver, Some(module.name())))
+                }
+            });
+        }
         for lead in leads.found {
             values.extend(self.used(lead, using, this.clone(), at, origin)?);
         }
-        values.extend(
-            leads
-                .missing
-                .into_iter()
-                .map(|missing| Value::unknown(missing.gap)),
-        );
+        for missing in leads.missing {
+            let mut gap = missing.gap;
+            // That no code here gives the member says nothing of what the member gives.
+            if gap.reason == GapReason::MemberNotHere {
+                gap.reason = GapReason::UnknownReceiver;
+            }
+            values.push(Value::unknown(gap));
+        }
         Ok(values)
+    }
+
+    /// The type that a variant belongs to.
+    fn of_variant(
+        &self,
+        variant: Arc<DeclarationRow>,
+        way: Trail,
+        at: &Spot,
+        origin: Origin,
+    ) -> Result<Value, EngineError> {
+        let Some(row) = self.holder(Some(variant.id()))? else {
+            return Ok(Value::unknown(at.gap(GapReason::UnknownReceiver, None)));
+        };
+        let step = self.step(at, StepKind::Result, Some(&row), origin);
+        let of = DeclaredType {
+            variant: Some(variant),
+            ..DeclaredType::bare(row)
+        };
+        Ok(Value::new(
+            ValueKind::Instance(of),
+            way.then(Trail::of(step)),
+        ))
     }
 
     /// The types that using a declaration gives.
@@ -540,16 +583,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                     .map(|value| value.behind(&way))
                     .collect())
             }
-            Variant => {
-                let holder = self.holder(Some(row.id()))?;
-                Ok(vec![match holder {
-                    Some(of) => {
-                        let way = given(&of);
-                        Value::new(ValueKind::Instance(DeclaredType::bare(of)), way)
-                    }
-                    None => Value::unknown(at.gap(GapReason::UnknownReceiver, None)),
-                }])
-            }
+            Variant => Ok(vec![self.of_variant(row, trail, at, origin)?]),
             Function | Method | Other => match using {
                 Using::Calling => {
                     if let Some(gap) = self.circle(&row, this.as_ref(), at) {
@@ -610,6 +644,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             | ValueKind::Builtin(_)
             | ValueKind::Instance(_)
             | ValueKind::Itself(_)
+            | ValueKind::Module(_)
             | ValueKind::All(_)
             | ValueKind::Foreign(_) => Ok(vec![Value::unknown(
                 at.gap(GapReason::UnknownReceiver, Some(kind.name())),
@@ -645,7 +680,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     }
 
     /// The type that another name of a type stands for.
-    fn named_by(
+    pub fn named_by(
         &self,
         alias: &Arc<DeclarationRow>,
         given: Option<Arc<Given>>,
@@ -697,6 +732,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             | ValueKind::Builtin(_)
             | ValueKind::Instance(_)
             | ValueKind::Itself(_)
+            | ValueKind::Module(_)
             | ValueKind::Function { .. }
             | ValueKind::All(_) => {
                 let detail = Some(value.kind.name());
@@ -724,6 +760,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             | ValueKind::Builtin(_)
             | ValueKind::Instance(_)
             | ValueKind::Itself(_)
+            | ValueKind::Module(_)
             | ValueKind::Function { .. }
             | ValueKind::All(_) => {
                 let step = self.step(at, StepKind::Awaited, None, Origin::Assumed);
@@ -764,6 +801,7 @@ fn as_type(value: Value) -> Value {
         ValueKind::Null
         | ValueKind::Builtin(_)
         | ValueKind::Itself(_)
+        | ValueKind::Module(_)
         | ValueKind::Function { .. }
         | ValueKind::All(_)
         | ValueKind::Foreign(_)

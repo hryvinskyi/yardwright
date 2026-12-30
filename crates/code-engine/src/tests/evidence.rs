@@ -12,7 +12,7 @@ use yw_code_model::reader::OutsideTarget;
 
 use super::support::{
     Graph, Repository, build, build_outside, candidate, far_send, imported, null, one_of, path,
-    told, tree,
+    told, tree, under,
 };
 
 const TEXT: &str = "fn linux() {} fn macos() {} fn ask() { send() }";
@@ -166,13 +166,11 @@ fn world_outside(stated: NamePath, here: &[(&str, &str, &str)], far: &[OutsideTa
 }
 
 /// Something that the text alone can only guess.
-fn perhaps_linux() -> NamePath {
-    one_of(vec![candidate(
-        tree("src::a"),
-        "linux",
-        NameGround::Ambient,
-        0,
-    )])
+/// The function where the text says that it is there under a condition only.
+fn perhaps(name: &str) -> NamePath {
+    let mut one = candidate(tree("src::a"), name, NameGround::Ambient, 0);
+    one.conditions = under(&["unix"]);
+    one_of(vec![one])
 }
 
 #[test]
@@ -184,11 +182,16 @@ fn a_name_that_every_build_leads_outside_means_nothing_here_and_leaves_nothing_o
     };
     let newer = far_send("wire", "2.0.0");
     for (what, stated, far, expected) in [
-        ("the text guesses", perhaps_linux(), vec![one.clone()], &one),
+        (
+            "the text guesses",
+            perhaps("linux"),
+            vec![one.clone()],
+            &one,
+        ),
         ("the text knows nothing", nowhere(), vec![one.clone()], &one),
         (
             "two versions of one package",
-            perhaps_linux(),
+            perhaps("linux"),
             vec![newer, one.clone()],
             &both_versions,
         ),
@@ -264,14 +267,7 @@ fn a_place_that_leads_outside_is_no_use_of_a_definition_here_and_leaves_no_doubt
             uses.unresolved.len(),
         )
     };
-    let guess = || {
-        one_of(vec![candidate(
-            tree("src::a"),
-            "send",
-            NameGround::Ambient,
-            0,
-        )])
-    };
+    let guess = || perhaps("send");
     assert_eq!(counted(&[], guess()), (0, 1, 0));
     assert_eq!(counted(from_ref(&wire), guess()), (0, 0, 0));
     assert_eq!(counted(&[], nowhere()), (0, 0, 1));
@@ -283,7 +279,7 @@ fn a_place_that_leads_outside_is_no_use_of_a_definition_here_and_leaves_no_doubt
 #[test]
 fn an_answer_at_a_place_that_a_build_leads_outside_says_where_to() {
     let far = [far_send("wire", "1.0.0")];
-    let graph = world_outside(perhaps_linux(), &[], &far);
+    let graph = world_outside(perhaps("linux"), &[], &far);
     let offset = graph.offset("src/a.rs", "{ send() }", "send");
     let at = path("src/a.rs");
     let definition = graph.engine().declaration_at(&at, offset).unwrap();

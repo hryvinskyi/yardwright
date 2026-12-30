@@ -114,6 +114,11 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         Ok(Led::Here(modules))
     }
 
+    /// Whether a manifest is here of the package that a place is in.
+    pub fn has_manifest(&self, at: &Spot) -> Result<bool, EngineError> {
+        Ok(package_of(&self.lookups.packages()?, &at.file.path).is_some())
+    }
+
     /// Whether a file stands where only tests are.
     pub fn is_for_tests(&self, path: &RelativePath) -> Result<bool, EngineError> {
         Ok(stands_among_tests(&self.lookups.packages()?, path))

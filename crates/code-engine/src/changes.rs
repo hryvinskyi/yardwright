@@ -163,7 +163,6 @@ impl Comparison {
             // The walk goes to all who use what changed itself, and once is enough.
             closed.ends.remove(&row.id());
         }
-        gaps.append(&mut closed.gaps);
         Ok(Self {
             all,
             gaps,

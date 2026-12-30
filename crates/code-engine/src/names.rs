@@ -4,14 +4,15 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use yw_code_model::evidence::StepKind;
-use yw_code_model::facts::{Candidate, FileModule, ModuleRef, NameGround, NamePath};
-use yw_code_model::gaps::GapReason;
+use yw_code_model::facts::{Candidate, FileModule, Import, ModuleRef, NameGround, NamePath};
+use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::reader::{DeclarationRow, GraphReader, SymbolId};
 use yw_code_model::terms::Origin;
 
 use crate::error::EngineError;
 use crate::evaluation::{Evaluation, Spot};
 use crate::modules::{Followed, Sees, Sought, declared_here, segments, stands_in};
+use crate::packages::Led;
 use crate::trail::{Leads, Missing, Trail};
 use crate::wanted::Wanted;
 
@@ -20,6 +21,8 @@ struct Outcome {
     leads: Leads,
     /// Whether no later candidate may be looked at: the text says that the name leads here.
     ends: bool,
+    /// What else the name could mean where anything is found at this rank or behind it.
+    doubt: Option<Missing>,
 }
 
 impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
@@ -39,8 +42,12 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         wanted: Wanted,
         followed: &mut Followed,
     ) -> Result<Leads, EngineError> {
+        if let Some(leads) = self.whole_named(path, at, followed)? {
+            return Ok(leads);
+        }
         let ranks: BTreeSet<u8> = path.candidates.iter().map(|one| one.rank).collect();
         let mut hidden = Vec::new();
+        let mut doubts = Vec::new();
         for rank in ranks {
             let mut leads = Leads::default();
             let mut ends = false;
@@ -48,24 +55,61 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 let outcome = self.try_candidate(candidate, at, wanted, followed)?;
                 leads.join(outcome.leads);
                 ends |= outcome.ends;
+                doubts.extend(outcome.doubt);
             }
             hidden.append(&mut leads.missing);
-            if ends || !leads.found.is_empty() || leads.is_module {
+            if ends || !leads.leads_nowhere() {
+                if !leads.leads_nowhere() {
+                    hidden.append(&mut doubts);
+                }
                 leads.missing = hidden;
                 leads.merge();
                 return Ok(leads);
             }
         }
         if hidden.is_empty() {
-            hidden.push(Missing {
-                gap: at.gap(GapReason::UnresolvedName, Some(path.written.clone())),
-                outside: None,
-            });
+            let gap = at.gap(GapReason::UnresolvedName, Some(path.written.clone()));
+            hidden.push(Missing::of(gap));
         }
         Ok(Leads {
             missing: hidden,
             ..Leads::default()
         })
+    }
+
+    /// The module that a name stands for by which the file takes in a module as a whole. Something
+    /// may have the name of that module beside it, and only the import says that it is not meant.
+    fn whole_named(
+        &self,
+        path: &NamePath,
+        at: &Spot,
+        followed: &mut Followed,
+    ) -> Result<Option<Leads>, EngineError> {
+        if path
+            .candidates
+            .iter()
+            .all(|one| one.ground != NameGround::Import)
+        {
+            return Ok(None);
+        }
+        let imports = self.lookups.imports(&at.file)?;
+        let is_it = |import: &&Import| {
+            import.everything
+                && import.name.as_ref() == Some(&path.written)
+                && import.path.candidates == path.candidates
+        };
+        let Some(import) = imports.iter().find(is_it) else {
+            return Ok(None);
+        };
+        let mut leads = self.whole(import, at, followed)?;
+        let step = self.step(at, StepKind::Import, None, Origin::Declared);
+        for lead in &mut leads.modules {
+            let mut way = Trail::of(step.clone());
+            let stated = path.candidates.iter().flat_map(|one| &one.conditions);
+            way.conditions.extend(stated.cloned());
+            lead.trail = way.then(std::mem::take(&mut lead.trail));
+        }
+        Ok(Some(leads))
     }
 
     fn try_candidate(
@@ -78,7 +122,8 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         let (across_languages, sees) = match candidate.ground {
             NameGround::SameFile | NameGround::SameModule => (false, Sees::Everything),
             NameGround::Ambient => (false, Sees::OfferedFirst),
-            NameGround::Import | NameGround::Glob => (true, Sees::OfferedFirst),
+            NameGround::Import => (true, Sees::OfferedFirst),
+            NameGround::Glob => (true, Sees::ByGlob),
         };
         let sought = Sought {
             name: &candidate.name,
@@ -86,35 +131,73 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             across_languages,
             sees,
         };
-        let mut leads = if candidate.ground == NameGround::SameFile {
-            self.in_own_file(candidate, at, wanted)?
-        } else {
-            let room = self.enter(&candidate.module, at, sought, followed)?;
-            let has_to_be_there = match candidate.ground {
-                NameGround::Import => true,
-                NameGround::Glob => !room.is_there,
-                NameGround::SameFile | NameGround::SameModule | NameGround::Ambient => false,
-            };
-            if room.leads.is_silent() && (has_to_be_there || room.hides.is_some()) {
-                Leads::lacking(room.lacking(at, &candidate.name))
-            } else {
-                room.leads
+        let mut is_nowhere = false;
+        let mut leads = match candidate.ground {
+            NameGround::SameFile => self.in_own_file(candidate, at, wanted)?,
+            NameGround::Glob => self.brought_in(candidate, at, sought, followed)?,
+            NameGround::Import | NameGround::SameModule | NameGround::Ambient => {
+                let room = self.enter(&candidate.module, at, sought, followed)?;
+                is_nowhere = room.is_nowhere;
+                let has_to_be_there = candidate.ground == NameGround::Import && !is_nowhere;
+                if room.leads.is_silent() && (has_to_be_there || room.hides.is_some()) {
+                    Leads::lacking(room.lacking(at, &candidate.name))
+                } else {
+                    room.leads
+                }
             }
         };
+        let doubt = self.doubt_at(candidate, &leads, at)?;
         let was_cut = leads
             .missing
             .iter()
             .any(|missing| missing.gap.reason == GapReason::SeveralTargets);
-        for lead in &mut leads.found {
+        let before = |to: Option<&DeclarationRow>, trail: &mut Trail| {
             let ground = StepKind::from(candidate.ground);
-            let mut way = Trail::of(self.step(at, ground, Some(&lead.row), Origin::Declared));
+            let mut way = Trail::of(self.step(at, ground, to, Origin::Declared));
             way.conditions.extend(candidate.conditions.iter().cloned());
-            lead.trail = way.then(std::mem::take(&mut lead.trail));
+            *trail = way.then(std::mem::take(trail));
+        };
+        for lead in &mut leads.found {
+            before(Some(&lead.row), &mut lead.trail);
+        }
+        for lead in &mut leads.modules {
+            before(None, &mut lead.trail);
         }
         Ok(Outcome {
             leads,
-            ends: was_cut || candidate.ground == NameGround::Import,
+            ends: was_cut || (candidate.ground == NameGround::Import && !is_nowhere),
+            doubt,
         })
+    }
+
+    /// What could have the name nearer than a glob or the language brings it, and is not known: what
+    /// a macro of the file declares, or a package that adds to the module of the place.
+    fn doubt_at(
+        &self,
+        candidate: &Candidate,
+        leads: &Leads,
+        at: &Spot,
+    ) -> Result<Option<Missing>, EngineError> {
+        let gap = match (candidate.ground, &candidate.module) {
+            (NameGround::Glob | NameGround::Ambient, _) if !leads.leads_nowhere() => {
+                self.lookups.hides(&at.file, &self.modules_inside(at)?)?
+            }
+            (NameGround::SameModule, ModuleRef::Named(path)) if leads.is_silent() => {
+                match self.in_dependency(at, &candidate.module, path, &candidate.name)? {
+                    Led::Outside(missing) => Some(missing.gap),
+                    Led::Here(_) | Led::Nowhere => None,
+                }
+            }
+            (
+                NameGround::SameFile
+                | NameGround::SameModule
+                | NameGround::Import
+                | NameGround::Glob
+                | NameGround::Ambient,
+                _,
+            ) => None,
+        };
+        Ok(gap.map(Missing::of))
     }
 
     /// What the file of the name declares itself.
@@ -153,12 +236,12 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             );
         }
         if leads.found.is_empty()
-            && let Some(reason) = self.lookups.hides(&at.file)?
+            && let Some(gap) = self.lookups.hides(&at.file, &self.modules_inside(at)?)?
         {
-            leads.missing.push(Missing {
-                gap: at.gap(reason, Some(candidate.name.clone())),
-                outside: None,
-            });
+            leads.missing.push(Missing::of(Gap {
+                detail: Some(candidate.name.clone()),
+                ..gap
+            }));
         }
         Ok(leads)
     }

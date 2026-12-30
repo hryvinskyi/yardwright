@@ -1,0 +1,444 @@
+//! Modules that other modules pass on, and what is named through them.
+
+use yw_code_model::evidence::StepKind;
+use yw_code_model::facts::{
+    DeclarationKind, ModuleRef, NameGround, NamePath, ReferenceRole, Target, Visibility,
+};
+use yw_code_model::fakes::{FactsBuilder, leads_to};
+use yw_code_model::gaps::GapReason;
+use yw_code_model::names::Ecosystem;
+use yw_code_model::terms::{Term, TermKind};
+
+use super::support::{
+    Graph, Repository, Told, a_dependency, a_package, a_root, absolute, caller, declared,
+    directory, imported, member, named, path, root, steps_of, told, tree, under,
+};
+
+const PUSH: &str = "fn push() {}";
+
+fn pushes(file: &mut FactsBuilder) {
+    file.declare(DeclarationKind::Function, PUSH, "push");
+}
+
+/// Passes something on under a name.
+fn pass(file: &mut FactsBuilder, piece: &str, name: &str, path: NamePath) {
+    file.import(piece, Some(name), path).exported = true;
+}
+
+/// Passes a whole module on under a name.
+fn pass_whole(file: &mut FactsBuilder, piece: &str, name: &str, path: NamePath) {
+    let import = file.import(piece, Some(name), path);
+    import.exported = true;
+    import.everything = true;
+}
+
+const API: &str = "use queue; use mail; use far; use up; use down; use on;";
+
+/// A package whose module `api` passes on a module of its own, one of another package here and one
+/// of a package that is not here.
+fn world() -> Repository {
+    let mut app = a_package("app", Ecosystem::cargo(), "app");
+    app.roots = vec![a_root("app/src", "")];
+    let mut mail = a_dependency("yw-mail", &["yw_mail"]);
+    mail.local = Some(directory("mail"));
+    app.dependencies = vec![mail, a_dependency("far", &["far"])];
+    let mut mail = a_package("yw-mail", Ecosystem::cargo(), "mail");
+    mail.roots = vec![a_root("mail/src", "")];
+    let kinds = "enum Kind { Open } fn post() {}";
+    Repository::default()
+        .package(app)
+        .package(mail)
+        .file("mail/src/lib.rs", "mail::src", kinds, |file| {
+            file.declare(DeclarationKind::Enum, "enum Kind { Open }", "Kind");
+            file.declare(DeclarationKind::Variant, "Open", "Open");
+            file.declare(DeclarationKind::Function, "fn post() {}", "post");
+        })
+        .file("mail/src/deep.rs", "mail::src::deep", PUSH, pushes)
+        .file("app/src/lib.rs", "app::src", "", |_| {})
+        .file("app/src/queue.rs", "app::src::queue", PUSH, pushes)
+        .file("app/src/api.rs", "app::src::api", API, |file| {
+            pass(file, "use queue;", "queue", imported(root(""), "queue"));
+            pass(file, "use mail;", "mail", imported(absolute(""), "yw_mail"));
+            pass(file, "use far;", "far", imported(absolute(""), "far"));
+            pass(file, "use up;", "up", imported(root("circle"), "down"));
+            pass(file, "use on;", "on", imported(root(""), "queue"));
+        })
+        .file("app/src/circle.rs", "app::src::circle", "use up;", |file| {
+            pass(file, "use up;", "down", imported(root("api"), "up"));
+        })
+        .file("app/src/all.rs", "app::src::all", "use api;", |file| {
+            let all = file.import("use api;", None, imported(root("api"), "*"));
+            all.everything = true;
+            all.exported = true;
+        })
+        .file("app/src/unix.rs", "app::src::unix", "use queue;", |file| {
+            let queue = file.import("use queue;", Some("queue"), imported(root(""), "queue"));
+            queue.exported = true;
+            queue.conditions = under(&["unix"]);
+        })
+}
+
+const ASK: &str = "fn ask() { it }";
+
+fn asked(module: ModuleRef, name: &str) -> Graph {
+    world()
+        .file("app/src/ask.rs", "app::src::ask", ASK, |file| {
+            file.declare(DeclarationKind::Function, ASK, "ask");
+            let path = Target::Path(imported(module, name));
+            file.refer(ReferenceRole::Value, "{ it }", "it", path);
+        })
+        .graph()
+}
+
+#[test]
+fn a_name_behind_a_module_that_another_one_passes_on_leads_into_that_module() {
+    let push = "app/src/queue.rs#push()";
+    for (module, name, expected) in [
+        (
+            "api::queue",
+            "push",
+            told(&[&format!("proven {push}")], &[]),
+        ),
+        ("api::on", "push", told(&[&format!("proven {push}")], &[])),
+        (
+            "all::queue",
+            "push",
+            told(&[&format!("proven {push}")], &[]),
+        ),
+        (
+            "unix::queue",
+            "push",
+            told(&[&format!("possible {push}")], &[GapReason::Conditional]),
+        ),
+        (
+            "api::mail",
+            "post",
+            told(&["proven mail/src/lib.rs#post()"], &[]),
+        ),
+        (
+            "api::mail::deep",
+            "push",
+            told(&["proven mail/src/deep.rs#push()"], &[]),
+        ),
+        // A type holds names as a module does.
+        (
+            "api::mail::Kind",
+            "Open",
+            told(&["proven mail/src/lib.rs#Kind::Open"], &[]),
+        ),
+        ("api", "queue", told(&[], &[])),
+        (
+            "api::queue",
+            "gone",
+            told(&[], &[GapReason::UnresolvedName]),
+        ),
+        ("api::gone", "push", told(&[], &[GapReason::UnresolvedName])),
+        ("api::up", "push", told(&[], &[GapReason::UnresolvedName])),
+        ("api::far", "push", told(&[], &[GapReason::ExternalPackage])),
+    ] {
+        let graph = asked(root(module), name);
+        let told = graph.told("app/src/ask.rs", "{ it }", "it");
+        assert_eq!(told, expected, "{module}::{name}");
+    }
+}
+
+#[test]
+fn everything_that_a_glob_takes_of_an_enumeration_are_its_values() {
+    let kind = "enum Kind { Open fn open() {} }";
+    let told_of = |name: &str| {
+        Repository::default()
+            .file("src/kind.rs", "src::kind", kind, |file| {
+                file.declare(DeclarationKind::Enum, kind, "Kind");
+                file.declare(DeclarationKind::Variant, "Open", "Open");
+                file.declare(DeclarationKind::Method, "fn open() {}", "open");
+            })
+            .file("src/ask.rs", "src::ask", ASK, |file| {
+                file.declare(DeclarationKind::Function, ASK, "ask");
+                let glob = leads_to(tree("src::kind::Kind"), name, NameGround::Glob);
+                file.refer(ReferenceRole::Value, "{ it }", "it", Target::Path(glob));
+            })
+            .graph()
+            .told("src/ask.rs", "{ it }", "it")
+    };
+    assert_eq!(
+        told_of("Open"),
+        told(&["proven src/kind.rs#Kind::Open"], &[])
+    );
+    assert_eq!(told_of("open"), told(&[], &[GapReason::UnresolvedName]));
+}
+
+#[test]
+fn the_steps_name_the_place_that_passed_the_module_on() {
+    let graph = asked(root("api::queue"), "push");
+    let steps = steps_of(&graph.resolution("app/src/ask.rs", "{ it }", "it"));
+    let passed: Vec<_> = steps
+        .iter()
+        .filter(|step| step.what == StepKind::Reexport)
+        .map(|step| (step.path.clone(), step.site.span.start))
+        .collect();
+    let at = graph.offset("app/src/api.rs", "use queue;", "use queue;");
+    assert_eq!(passed, [(path("app/src/api.rs"), at)]);
+}
+
+/// Where a member leads that is taken of a module as a value, in `src/ask.ts`.
+fn taken_of(repository: Repository, of: NamePath, name: &str) -> Told {
+    let text = format!("function ask() {{ it.{name}(); }}");
+    let taken = declared(TermKind::Class(Box::new(named(of))));
+    repository
+        .file("src/ask.ts", "src::ask", &text, |file| {
+            caller(file, &text, "ask", name, member(taken, name));
+        })
+        .graph()
+        .told("src/ask.ts", &text, name)
+}
+
+#[test]
+fn a_module_that_is_a_value_has_what_it_offers_as_its_members() {
+    let mail = "function push() {} function own() {} class Box { open() {} } const push2 = push;";
+    let index = "export * as mail; import * as far; export { far }; export * as gone;";
+    let world = || {
+        Repository::default()
+            .file("src/mail.ts", "src::mail", mail, |file| {
+                use DeclarationKind::{Function, Method, Type};
+                file.declare(Function, "function push() {}", "push");
+                file.declare(Function, "function own() {}", "own")
+                    .visibility = Visibility::Private;
+                file.declare(Type, "class Box { open() {} }", "Box");
+                file.declare(Method, "open() {}", "open");
+            })
+            .file("src/index.ts", "src", index, |file| {
+                let mail = || imported(tree("src"), "mail");
+                pass_whole(file, "export * as mail;", "mail", mail());
+                let far = file.import("import * as far;", Some("near"), mail());
+                far.everything = true;
+                pass_whole(file, "export { far };", "far", mail());
+                let gone = imported(tree("src"), "gone");
+                pass_whole(file, "export * as gone;", "gone", gone);
+            })
+    };
+    let push = || told(&["proven src/mail.ts#push()"], &[]);
+    for (of, name, expected) in [
+        ("mail", "push", push()),
+        ("far", "push", push()),
+        ("mail", "Box", told(&["proven src/mail.ts#Box"], &[])),
+        ("mail", "nothing", told(&[], &[GapReason::UnresolvedName])),
+        ("gone", "push", told(&[], &[GapReason::UnresolvedName])),
+    ] {
+        let of_it = imported(tree("src"), of);
+        assert_eq!(taken_of(world(), of_it, name), expected, "{of}.{name}");
+    }
+}
+
+fn value_of(path: NamePath) -> Term {
+    declared(TermKind::ValueOf(path))
+}
+
+#[test]
+fn a_package_passes_on_the_module_inside_it_that_has_the_name_itself() {
+    let text = "queue.push()";
+    let graph = Repository::default()
+        .file("acme/__init__.py", "acme", "from . import queue", |file| {
+            let own = imported(tree("acme"), "queue");
+            pass(file, "from . import queue", "queue", own);
+        })
+        .file("acme/queue.py", "acme::queue", "def push(): pass", |file| {
+            file.declare(DeclarationKind::Function, "def push(): pass", "push");
+        })
+        .file("ask.py", "ask", text, |file| {
+            let queue = value_of(imported(tree("acme"), "queue"));
+            file.refer(ReferenceRole::Call, text, "push", member(queue, "push"));
+        })
+        .graph();
+    assert_eq!(
+        graph.told("ask.py", text, "push"),
+        told(&["proven acme/queue.py#push()"], &[])
+    );
+}
+
+#[test]
+fn an_import_of_a_whole_module_leads_to_it_and_not_to_what_has_its_name() {
+    let api = "class Client { send() {} } const api = new Client();";
+    let index = "export * as shared from './api'; export { api } from './api';";
+    let app = "function ask() { shared.api.send(); }";
+    let graph = Repository::default()
+        .file("src/api.ts", "src::api", api, |file| {
+            file.declare(
+                DeclarationKind::Type,
+                "class Client { send() {} }",
+                "Client",
+            );
+            file.declare(DeclarationKind::Method, "send() {}", "send");
+            let constant = "api = new Client()";
+            file.declare(DeclarationKind::Constant, constant, "api")
+                .result = named(imported(tree("src::api"), "Client"));
+        })
+        .file("src/index.ts", "src", index, |file| {
+            let (whole, one) = (
+                || imported(tree("src"), "api"),
+                || imported(tree("src::api"), "api"),
+            );
+            pass_whole(file, "shared", "shared", whole());
+            file.refer(
+                ReferenceRole::Import,
+                "shared",
+                "shared",
+                Target::Path(whole()),
+            );
+            pass(file, "{ api }", "api", one());
+            file.refer(
+                ReferenceRole::Import,
+                "{ api }",
+                "{ api }",
+                Target::Path(one()),
+            );
+        })
+        .file("src/app.ts", "src::app", app, |file| {
+            let shared = || value_of(imported(tree("src"), "shared"));
+            file.declare(DeclarationKind::Function, app, "ask");
+            let taken = member(shared(), "api");
+            file.refer(ReferenceRole::Field, "shared.api", "api", taken);
+            let api = declared(TermKind::Member {
+                receiver: Box::new(shared()),
+                name: "api".to_owned(),
+            });
+            let sent = member(api, "send");
+            file.refer(ReferenceRole::Call, "api.send", "send", sent);
+        })
+        .graph();
+    let constant = || told(&["proven src/api.ts#api"], &[]);
+    let index = |piece: &str| graph.told("src/index.ts", piece, piece);
+    assert_eq!(index("shared"), told(&[], &[]));
+    assert_eq!(index("{ api }"), constant());
+    assert_eq!(graph.told("src/app.ts", "shared.api", "api"), constant());
+    assert_eq!(
+        graph.told("src/app.ts", "api.send", "send"),
+        told(&["proven src/api.ts#Client::send()"], &[])
+    );
+}
+
+#[test]
+fn a_name_of_a_whole_module_is_the_module_wherever_the_file_uses_it() {
+    let index = "export { api } from './api';";
+    let app = "import * as held; import { api }; give(held); give(api); held.api; \
+               import * as late; late.api;";
+    let graph = Repository::default()
+        .file("src/api.ts", "src::api", "const api = 1;", |file| {
+            file.declare(DeclarationKind::Constant, "api = 1", "api");
+        })
+        .file("src/index.ts", "src", index, |file| {
+            pass(file, "{ api }", "api", imported(tree("src::api"), "api"));
+        })
+        .file("src/app.ts", "src::app", app, |file| {
+            // Both names are read from one place, and only the import says what is meant there.
+            let place = |written: &str| NamePath {
+                written: written.to_owned(),
+                ..imported(tree("src"), "api")
+            };
+            file.import("* as held", Some("held"), place("held"))
+                .everything = true;
+            file.import("{ api }", Some("api"), place("api"));
+            for (piece, name) in [("give(held)", "held"), ("give(api)", "api")] {
+                file.refer(ReferenceRole::Value, piece, name, Target::Path(place(name)));
+            }
+            let mut late = place("late");
+            late.candidates[0].conditions = under(&["debug"]);
+            file.import("* as late", Some("late"), late.clone())
+                .everything = true;
+            for (piece, whole) in [("held.api", place("held")), ("late.api", late)] {
+                let taken = member(value_of(whole), "api");
+                file.refer(ReferenceRole::Field, piece, "api", taken);
+            }
+        })
+        .graph();
+    let constant = || told(&["proven src/api.ts#api"], &[]);
+    let used = |piece: &str, name: &str| graph.told("src/app.ts", piece, name);
+    assert_eq!(used("give(held)", "held"), told(&[], &[]));
+    assert_eq!(used("give(api)", "api"), constant());
+    assert_eq!(used("held.api", "api"), constant());
+    assert_eq!(
+        used("late.api", "api"),
+        told(&["possible src/api.ts#api"], &[GapReason::Conditional])
+    );
+}
+
+#[test]
+fn a_type_is_no_module_that_an_import_takes_as_a_whole() {
+    let app = "import * as kind; kind.open()";
+    let graph = Repository::default()
+        .file("src/shop.ts", "src::shop", "enum Kind {}", |file| {
+            file.declare(DeclarationKind::Enum, "enum Kind {}", "Kind");
+        })
+        .file("src/app.ts", "src::app", app, |file| {
+            // No file is here for what the import names.
+            let gone = NamePath {
+                written: "kind".to_owned(),
+                ..imported(tree("src::shop"), "Kind")
+            };
+            file.import("* as kind", Some("kind"), gone.clone())
+                .everything = true;
+            let open = member(value_of(gone), "open");
+            file.refer(ReferenceRole::Call, "kind.open()", "open", open);
+        })
+        .graph();
+    assert_eq!(
+        graph.told("src/app.ts", "kind.open()", "open"),
+        told(&[], &[GapReason::UnresolvedName])
+    );
+}
+
+#[test]
+fn what_a_file_offers_is_offered_wherever_in_the_file_that_stands() {
+    let own = |name: &str| leads_to(tree("lib::boxes"), name, NameGround::SameFile);
+    let unknown = |written: &str| NamePath {
+        candidates: Vec::new(),
+        written: written.to_owned(),
+    };
+    let boxes = "keep() {} post() {} wrap = f() { own }; wrap = post; \
+                 late = keep; change() { late = other }";
+    let ask = "fn ask() { wrap() late() }";
+    let told_in = |file: &str, asks: &str, called: &str| {
+        Repository::default()
+            .file(file, "lib::boxes", boxes, |file| {
+                for (piece, name) in [
+                    ("keep() {}", "keep"),
+                    ("post() {}", "post"),
+                    ("wrap = f() { own }", "wrap"),
+                    ("change() { late = other }", "change"),
+                ] {
+                    file.declare(DeclarationKind::Function, piece, name)
+                        .visibility = Visibility::Private;
+                }
+                // The first of them stands inside the declaration that it names.
+                pass(file, "own", "wrap", own("wrap"));
+                pass(file, "wrap = post", "wrap", own("post"));
+                pass(file, "late = keep", "late", own("keep"));
+                pass(file, "late = other", "late", unknown("other"));
+            })
+            .file(asks, "lib::ask", ask, |file| {
+                let call = Target::Path(imported(tree("lib::boxes"), called));
+                caller(file, ask, "ask", called, call);
+            })
+            .graph()
+            .told(asks, ask, called)
+    };
+    let both = [
+        "possible lib/boxes.js#post()",
+        "possible lib/boxes.js#wrap()",
+    ];
+    assert_eq!(
+        told_in("lib/boxes.js", "lib/ask.js", "wrap"),
+        told(&both, &[GapReason::SeveralTargets])
+    );
+    assert_eq!(
+        told_in("lib/boxes.js", "lib/ask.js", "late"),
+        told(
+            &["possible lib/boxes.js#keep()"],
+            &[GapReason::UnresolvedName]
+        )
+    );
+    // In Rust an item of a function is seen in the function only.
+    assert_eq!(
+        told_in("lib/boxes.rs", "lib/ask.rs", "late"),
+        told(&["proven lib/boxes.rs#keep()"], &[])
+    );
+}

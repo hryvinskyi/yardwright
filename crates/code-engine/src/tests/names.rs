@@ -132,7 +132,7 @@ fn the_lowest_rank_at_which_a_name_exists_wins_and_its_equals_stand_beside_each_
         ),
         (
             vec![from("src::a", Glob, 0), from("src::b", SameModule, 1)],
-            told(&["possible src/a.rs#send()"], &[]),
+            told(&["proven src/a.rs#send()"], &[]),
         ),
         (
             vec![from("src::lacks", SameModule, 0)],
@@ -163,8 +163,9 @@ fn an_import_that_leads_nowhere_ends_the_search_before_a_namesake() {
 #[test]
 fn a_glob_beside_one_that_may_hold_the_name_as_well_is_told_with_what_is_not_known() {
     let a = &["possible src/a.rs#send()"][..];
+    let proven = &["proven src/a.rs#send()"][..];
     for (beside, expected) in [
-        ("src::lacks", told(a, &[])),
+        ("src::lacks", told(proven, &[])),
         ("src::gone", told(a, &[GapReason::UnresolvedName])),
         ("src::broken", told(a, &[GapReason::GrammarError])),
     ] {

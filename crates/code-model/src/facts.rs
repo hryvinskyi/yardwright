@@ -39,7 +39,7 @@ pub struct FactsVersion(pub u32);
 
 impl FactsVersion {
     /// The version of the facts that this crate describes.
-    pub const CURRENT: Self = Self(1);
+    pub const CURRENT: Self = Self(2);
 }
 
 /// The version of a grammar and of the adapter that reads its trees.
