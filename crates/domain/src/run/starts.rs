@@ -7,7 +7,7 @@ use thiserror::Error;
 use super::bounded::at_most;
 use super::foreign_line::ForeignLine;
 use super::{RunKey, RunReason};
-use crate::commit::CommitSha;
+use crate::commit::{CommitSha, read_full};
 use crate::ids::ItemId;
 use crate::member::ExternalLogin;
 use crate::radar::BranchName;
@@ -89,6 +89,7 @@ pub struct OfferedPull {
     /// The branch it goes into.
     pub base: ForeignLine,
     /// The commit it shows, by its full name.
+    #[serde(deserialize_with = "read_full")]
     pub head: CommitSha,
     /// Whether the person who is signed in on the machine opened it.
     pub is_own: bool,

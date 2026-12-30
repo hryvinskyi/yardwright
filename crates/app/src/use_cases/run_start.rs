@@ -1,8 +1,6 @@
 //! Whether a run may begin on an item now, as it is decided when a member asks for the run and
 //! again when their machine is about to begin it.
 
-use std::collections::BTreeSet;
-
 use time::OffsetDateTime;
 
 use yw_domain::claim::Claim;
@@ -10,7 +8,7 @@ use yw_domain::handle::Handle;
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::{ItemId, MemberId};
 use yw_domain::item::ItemStatus;
-use yw_domain::run::KeptRun;
+use yw_domain::run::OpenRun;
 use yw_domain::run::order::{AskedStart, ItemDigest, StartRefused, decide_start};
 use yw_domain::run::start_point::StartsFrom;
 use yw_domain::settings::ProjectSettings;
@@ -18,7 +16,7 @@ use yw_domain::settings::ProjectSettings;
 use crate::error::{AppError, RunOrderRefused};
 use crate::evidence::digest_of_item;
 use crate::named::Names;
-use crate::use_cases::common::existing_item;
+use crate::use_cases::common::{existing_item, open_runs};
 use crate::work::Work;
 
 /// An item as it is when a run of it is asked for or about to begin.
@@ -27,14 +25,15 @@ pub(super) struct StartScene {
     pub(super) settings: ProjectSettings,
     /// What the item says to do.
     digest: ItemDigest,
+    item: ItemId,
     member: MemberId,
     shut: Option<ItemStatus>,
     claim: Option<(Claim, Handle)>,
-    own_runs: Vec<KeptRun>,
+    own_runs: Vec<OpenRun>,
 }
 
 impl StartScene {
-    /// Reads the item inside `work`, with the claim on it and the runs of `member` that work on it.
+    /// Reads the item inside `work`, with the claim on it and the runs of `member` that are not over.
     ///
     /// # Errors
     /// [`AppError::NotFound`] for an unknown item; [`AppError::StoredSettings`] and
@@ -59,15 +58,14 @@ impl StartScene {
             }
             None => None,
         };
-        let mut own_runs = work.runs_on_items(project, &BTreeSet::from([item])).await?;
-        own_runs.retain(|run| run.member == member);
         Ok(Self {
             settings,
             digest,
+            item,
             member,
             shut: opening.err().map(|shut| shut.status),
             claim,
-            own_runs,
+            own_runs: open_runs(work, member).await?,
         })
     }
 
@@ -85,6 +83,7 @@ impl StartScene {
         let claim = self.claim.as_ref();
         let asked = AskedStart {
             by: self.member,
+            item: self.item,
             seen,
             from: match from {
                 Some(StartsFrom::Pull(pull)) => Some((&pull.pr, pull.way)),
@@ -110,11 +109,7 @@ impl StartScene {
                 run,
                 host: machine.map(|machine| machine.host),
             },
-            (StartRefused::WaitsThere { pull, run, machine }, _) => RunOrderRefused::WaitsThere {
-                run,
-                host: machine.map(|machine| machine.host),
-                pull,
-            },
+            (StartRefused::PullTaken(taken), _) => taken.into(),
             (StartRefused::Changed, _) => RunOrderRefused::Changed,
         };
         Some(refused.into())

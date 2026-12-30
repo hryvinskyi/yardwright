@@ -7,7 +7,7 @@ use time::OffsetDateTime;
 use yw_domain::commit::CommitSha;
 use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
-use yw_domain::run::start_point::{Agreed, FromPull, PullWay, StartsFrom};
+use yw_domain::run::start_point::{Agreed, Began, BeganFrom, FromPull, PullWay, StartsFrom};
 use yw_domain::run::story::{PublishedStory, Story};
 use yw_domain::tracker::{IssueNumber, TrackerRepo};
 
@@ -140,22 +140,34 @@ async fn a_run_goes_on_in_the_pull_request_of_the_members_own_claim_and_in_no_ot
 }
 
 #[tokio::test]
-async fn a_run_goes_on_in_no_pull_request_that_another_of_the_member_waits_with() {
-    for is_claimed in [true, false] {
+async fn a_run_goes_on_in_no_pull_request_that_another_of_the_member_is_in() {
+    let (here, elsewhere) = ("gh:acme/widgets#42", "gh:acme/widgets#43");
+    let waits = (RunState::WaitingForPerson, "run_waits_there");
+    let works = (RunState::Implementing, "run_at_work");
+    for (is_claimed, worked_on, (state, refused)) in [
+        (true, here, waits),
+        (false, here, waits),
+        (false, elsewhere, waits),
+        (false, elsewhere, works),
+    ] {
         let scene = Scene::new().await;
         scene.says(says_of("default", true)).await;
         let alice = &scene.env.alice;
-        let item = scene.env.item("gh:acme/widgets#42").await;
+        let item = scene.env.item(here).await;
         if is_claimed {
             scene.in_review(item, "acme/widgets#12").await;
         }
-        let state = RunState::WaitingForPerson;
-        scene.published(item, state, "acme/widgets#12").await;
+        let its_item = if worked_on == here {
+            item
+        } else {
+            scene.env.item(worked_on).await
+        };
+        scene.published(its_item, state, "acme/widgets#12").await;
         let start = scene
             .start_from(item, "acme/widgets#12", PullWay::GoOn)
             .await;
         let (code, said) = refusal(scene.place(alice, start).await);
-        assert_eq!(code, "run_waits_there", "claimed: {is_claimed}");
+        assert_eq!(code, refused, "{state} on {worked_on}: {said}");
         for named in [KEY, "alice-mac", "acme/widgets#12"] {
             assert!(said.contains(named), "{said}");
         }
@@ -310,6 +322,36 @@ async fn a_run_works_at_its_pull_request_for_its_own_member_while_that_waits_for
 
 /// How the forge is known to have shown pull request 7: open, as it changed last at this instant.
 type ReadOpen = Option<OffsetDateTime>;
+
+#[tokio::test]
+async fn the_work_of_a_run_that_went_on_in_an_open_pull_request_stays_though_no_claim_has_it() {
+    let scene = Scene::new().await;
+    scene.says(says_of("web", true)).await;
+    let alice = &scene.env.alice;
+    let item = scene.env.item("gh:acme/widgets#42").await;
+    let went_on = Began {
+        from: Some(BeganFrom::Pull {
+            pr: pull("acme/widgets#7"),
+            way: PullWay::GoOn,
+        }),
+        ..Began::default()
+    };
+    let stopped = RunReport {
+        began: Some(went_on),
+        ..report(item, RunState::Stopped, Some("alice-mac"))
+    };
+    let runs = ReportedRuns::new(&scene.env.deps);
+    runs.report(&alice.actor, key(KEY), stopped).await.unwrap();
+    let mut tx = scene.env.deps.store.begin().await.unwrap();
+    let seen = open_pull(7, OffsetDateTime::UNIX_EPOCH);
+    tx.put_forge_pull(scene.env.project, &seen).await.unwrap();
+    tx.commit().await.unwrap();
+
+    let asked = scene.asks_run(alice, RunWant::DeleteWork { loses: None });
+    let (code, said) = refusal(asked.await);
+    assert_eq!(code, "run_pull_open");
+    assert!(said.contains("acme/widgets#7"), "{said}");
+}
 
 #[tokio::test]
 async fn the_work_of_a_run_is_deleted_only_once_the_run_is_over_and_its_pull_request_is_not_open() {

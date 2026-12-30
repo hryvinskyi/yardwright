@@ -4,11 +4,11 @@ use thiserror::Error;
 
 use yw_domain::handle::Handle;
 use yw_domain::review::PrRef;
-use yw_domain::run::RunKey;
 use yw_domain::run::agents::ProfileName;
 use yw_domain::run::deletion::WorkStays;
 use yw_domain::run::order::{OrderRefusal, RunOrder};
 use yw_domain::run::pipeline::PipelineName;
+use yw_domain::run::{PullTaken, RunKey};
 use yw_domain::session::HostName;
 
 /// Why nothing was asked of a member's machine, or a machine was not given what was asked of it.
@@ -136,6 +136,19 @@ pub enum RunOrderRefused {
         /// The machine it works on, when its reports name one.
         host: Option<HostName>,
     },
+    /// The run was to go on in a pull request in which another run of the caller is at work.
+    #[error(
+        "your run {run}{} is at work in {pull}, so no other run goes on in that pull request",
+        on_host(host.as_ref())
+    )]
+    WorksThere {
+        /// The run at work.
+        run: RunKey,
+        /// The machine it works on, when its reports name one.
+        host: Option<HostName>,
+        /// The pull request.
+        pull: PrRef,
+    },
     /// The run was to go on in a pull request with which another run of the caller waits for them.
     #[error(
         "your run {run}{} waits for you with {pull}, so no other run goes on in that pull request; have that run go on there",
@@ -175,7 +188,7 @@ impl RunOrderRefused {
             Self::Gone => "run_order_gone",
             Self::Key => "invalid_request",
             Self::Held { .. } | Self::OwnClaim | Self::InReview { .. } => "run_item_held",
-            Self::AtWork { .. } => "run_at_work",
+            Self::AtWork { .. } | Self::WorksThere { .. } => "run_at_work",
             Self::WaitsThere { .. } => "run_waits_there",
             Self::Changed => "run_item_changed",
         }
@@ -211,6 +224,23 @@ fn nobody_listens(host: Option<&HostName>) -> String {
         ),
     };
     format!("{nobody}; start yw run listen {there} and ask again")
+}
+
+impl From<PullTaken> for RunOrderRefused {
+    fn from(taken: PullTaken) -> Self {
+        let PullTaken {
+            pull,
+            run,
+            machine,
+            waits,
+        } = taken;
+        let host = machine.map(|machine| machine.host);
+        if waits {
+            Self::WaitsThere { run, host, pull }
+        } else {
+            Self::WorksThere { run, host, pull }
+        }
+    }
 }
 
 /// Where a run works, when its machine is known: ` on alice-mac`.

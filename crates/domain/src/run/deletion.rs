@@ -5,7 +5,6 @@ use time::OffsetDateTime;
 
 use super::bounded::at_most;
 use super::foreign_line::ForeignLine;
-use super::start_point::{BeganFrom, PullWay};
 use super::{KeptRun, RunReason, RunState};
 use crate::claim::Claim;
 use crate::commit::CommitSha;
@@ -64,10 +63,9 @@ pub enum WorkStays {
 }
 
 impl KeptRun {
-    /// Whether the work the run left on its machine may be deleted: it is over, and its pull request is
-    /// not open, as the `claims` on its items tell, or the forge, which was `read_open` with a change of
-    /// that instant. A run that went on in a pull request that was there before it, and published
-    /// nothing, has that one.
+    /// Whether the work the run left on its machine may be deleted: it is over, and
+    /// [its pull request](Self::pull) is not open, as the `claims` on its items tell, or the forge, which
+    /// was `read_open` with a change of that instant.
     ///
     /// # Errors
     /// [`WorkStays`] with what the work is still for.
@@ -93,32 +91,11 @@ impl KeptRun {
             }
             RunState::Stopped | RunState::Failed | RunState::Answered => read_open,
         };
-        let open = match &self.report.story {
-            Some(story) => {
-                let is_in_review = claims.iter().any(|claim| claim.state.records(&story.pull));
-                (is_in_review || read_open.is_some()).then_some(&story.pull)
-            }
-            None => self.went_on_in(claims),
-        };
+        let is_in_review = |pull: &&PrRef| claims.iter().any(|claim| claim.state.records(pull));
+        let open = self.pull();
+        let open = open.filter(|pull| read_open.is_some() || is_in_review(pull));
         open.map_or(Ok(()), |pull| {
             Err(WorkStays::PullOpen { pull: pull.clone() })
         })
-    }
-
-    /// The pull request the run went on in, when one of `claims` has it in review.
-    fn went_on_in(&self, claims: &[Claim]) -> Option<&PrRef> {
-        let went_on_in = match self.report.began.as_ref()?.from.as_ref()? {
-            BeganFrom::Pull {
-                pr,
-                way: PullWay::GoOn,
-            } => pr,
-            BeganFrom::Pull {
-                way: PullWay::Beside,
-                ..
-            }
-            | BeganFrom::Run(_) => return None,
-        };
-        let is_in_review = claims.iter().any(|claim| claim.state.records(went_on_in));
-        is_in_review.then_some(went_on_in)
     }
 }

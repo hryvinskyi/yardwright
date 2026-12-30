@@ -9,7 +9,9 @@ use crate::review::{ClaimState, PrRef, Review};
 use crate::run::order_tests::{KEY, OTHER_KEY, digest, key, machine};
 use crate::run::start_point::PullWay;
 use crate::run::story::{PublishedStory, Story};
-use crate::run::{KeptRun, KeptSteps, RunItem, RunItems, RunReport, RunStanding, RunState};
+use crate::run::{
+    KeptRun, KeptSteps, OpenRun, PullTaken, RunItem, RunItems, RunReport, RunStanding, RunState,
+};
 use crate::testing::{ALICE, BOB, at, claim};
 
 /// When every run of these tests was last reported.
@@ -59,10 +61,20 @@ fn at_work() -> StartRefused {
     }
 }
 
-/// Alice asks for a run from the base, on an item that said `seen`.
+/// The runs as they are read, `claim` on the item they work on.
+fn open(runs: &[KeptRun], claim: Option<&Claim>) -> Vec<OpenRun> {
+    let open = |run: &KeptRun| OpenRun {
+        run: run.clone(),
+        claim: claim.cloned(),
+    };
+    runs.iter().map(open).collect()
+}
+
+/// Alice asks for a run from the base, on item 42, that said `seen`.
 fn asked(seen: &ItemDigest) -> AskedStart<'_> {
     AskedStart {
         by: ALICE,
+        item: ItemId(42),
         seen,
         from: None,
     }
@@ -74,7 +86,7 @@ fn a_run_begins_only_when_no_other_of_the_member_is_at_work_on_the_item() {
     let held = claim(42, ALICE, &[], 3);
     let decide = |held: Option<&Claim>, runs: &[KeptRun], now| {
         let seen = digest("a");
-        decide_start(&asked(&seen), held, runs, &digest("a"), now)
+        decide_start(&asked(&seen), held, &open(runs, held), &digest("a"), now)
     };
     assert_eq!(decide(None, &[], REPORTED), Ok(()));
     for state in RunState::ALL {
@@ -106,7 +118,8 @@ fn a_run_begins_only_on_an_item_nobody_holds_and_that_is_as_the_person_saw_it() 
     let now = REPORTED + Duration::days(30);
     let decide = |holder: Option<MemberId>, runs: &[KeptRun], is: &ItemDigest| {
         let held = holder.map(|holder| claim(42, holder, &[], 3));
-        decide_start(&asked(&seen), held.as_ref(), runs, is, now)
+        let held = held.as_ref();
+        decide_start(&asked(&seen), held, &open(runs, held), is, now)
     };
     let implementing = |claimed| [run(ALICE, RunState::Implementing, claimed)];
     for holder in [ALICE, BOB] {
@@ -159,12 +172,26 @@ fn the_members_own_claim_lets_a_run_go_on_in_the_pull_request_it_has_in_review_a
         [waits]
     };
     let (waits_there, waits_elsewhere) = (waits_with(12), waits_with(13));
+    let on_another_item = |runs: &[KeptRun]| {
+        let moved = |run: &KeptRun| {
+            let mut run = run.clone();
+            let item = RunItem {
+                item: ItemId(43),
+                claimed_at: None,
+            };
+            run.report.items = RunItems::new(vec![item]).unwrap();
+            run
+        };
+        runs.iter().map(moved).collect::<Vec<_>>()
+    };
+    let (works_beside, waits_beside) = (on_another_item(&works), on_another_item(&waits_there));
     let waits = || {
-        Err(StartRefused::WaitsThere {
+        Err(StartRefused::PullTaken(PullTaken {
             pull: pull(12),
             run: key(KEY),
             machine: Some(machine()),
-        })
+            waits: true,
+        }))
     };
     for (what, claim, runs, from, is, decided) in [
         (
@@ -256,6 +283,22 @@ fn the_members_own_claim_lets_a_run_go_on_in_the_pull_request_it_has_in_review_a
             Ok(()),
         ),
         (
+            "a run is at work on another item",
+            in_review(ALICE),
+            &works_beside,
+            Some((12, go_on)),
+            seen,
+            Ok(()),
+        ),
+        (
+            "a run on another item waits with it",
+            in_review(ALICE),
+            &waits_beside,
+            Some((12, go_on)),
+            seen,
+            waits(),
+        ),
+        (
             "a run waits with it, beside it",
             in_review(ALICE),
             &waits_there,
@@ -278,7 +321,8 @@ fn the_members_own_claim_lets_a_run_go_on_in_the_pull_request_it_has_in_review_a
             from: from.as_ref().map(|(pull, way)| (pull, *way)),
             ..asked(&seen)
         };
-        let answer = decide_start(&asked, Some(&claim), runs, &digest(is), at(9));
+        let runs = open(runs, Some(&claim));
+        let answer = decide_start(&asked, Some(&claim), &runs, &digest(is), at(9));
         assert_eq!(answer, decided, "{what}");
     }
 }

@@ -129,6 +129,19 @@ impl RunRows for MemoryTx {
         Ok(found)
     }
 
+    async fn open_runs_of(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+    ) -> StoreResult<Vec<KeptRun>> {
+        let runs = &self.work.runs;
+        let open = runs.of(project, Some(member));
+        let open = open.filter(|run| run.ended_at.is_none());
+        let mut found: Vec<KeptRun> = open.map(|run| runs.read(project, run)).collect();
+        found.sort_by_key(|run| Reverse(run.started_at));
+        Ok(found)
+    }
+
     async fn delete_old_run_steps(
         &mut self,
         project: ProjectId,

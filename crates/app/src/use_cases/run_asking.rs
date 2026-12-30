@@ -152,8 +152,7 @@ async fn its_work_may_go(work: &mut Work, run: &KeptRun) -> Result<(), AppError>
     for named in run.report.items.all() {
         claims.extend(work.claim(project, named.item).await?);
     }
-    let shown = run.report.story.as_ref();
-    let read = match shown.and_then(|story| tracked_pull(&story.pull)) {
+    let read = match run.pull().and_then(tracked_pull) {
         Some((repo, number)) => work.forge_pull(project, &repo, number).await?,
         None => None,
     };

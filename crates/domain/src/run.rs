@@ -23,6 +23,7 @@ pub mod deletion;
 pub mod drift;
 pub mod foreign_line;
 mod helpers;
+mod in_pull;
 mod kept;
 mod kept_steps;
 pub mod listener;
@@ -53,6 +54,7 @@ pub mod words;
 
 use drift::PullDrift;
 pub use helpers::{HelperNews, HelperWord, RunHelper};
+pub use in_pull::{OpenRun, PullTaken};
 pub use kept::{KeptRun, run_of_claim};
 pub use kept_steps::KeptSteps;
 use listener::RunMachine;
@@ -70,6 +72,8 @@ mod copied_tests;
 mod deletion_tests;
 #[cfg(test)]
 mod drift_tests;
+#[cfg(test)]
+mod in_pull_tests;
 #[cfg(test)]
 mod listener_tests;
 #[cfg(test)]

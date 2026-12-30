@@ -257,6 +257,23 @@ impl RunRows for SqliteTx {
         self.runs_of(project, &rows).await
     }
 
+    async fn open_runs_of(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+    ) -> StoreResult<Vec<KeptRun>> {
+        let statement = sqlx::query(concat!(
+            "SELECT ",
+            run_columns!(),
+            " FROM runs WHERE project_id = ?1 AND ended_at IS NULL AND member_id = ?2 \
+             ORDER BY started_at DESC, run"
+        ))
+        .bind(int(project.get())?)
+        .bind(int(member.get())?);
+        let rows = self.all(statement).await?;
+        self.runs_of(project, &rows).await
+    }
+
     async fn delete_old_run_steps(
         &mut self,
         project: ProjectId,

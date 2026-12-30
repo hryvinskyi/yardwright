@@ -11,7 +11,7 @@ use crate::radar::{BranchName, BranchSource, RecordedBranch};
 use crate::repo::RepoId;
 use crate::review::{ClaimState, Review};
 use crate::run::story::{PublishedStory, Story};
-use crate::run::{KeptSteps, RunItem, RunItems, RunReport, RunStanding, RunState};
+use crate::run::{KeptRun, KeptSteps, RunItem, RunItems, RunReport, RunStanding, RunState};
 use crate::testing::{ALICE, BOB, at, claim};
 
 const RUN: &str = "r-0123456789ab";
@@ -65,15 +65,15 @@ fn seen() -> TakeOn {
     }
 }
 
-/// A run of `member` in `state` on item 42, heard of at minute 60.
-fn working(run: &str, member: MemberId, state: RunState) -> KeptRun {
+/// A run of alice's in `state` on the item, heard of at minute 60.
+fn working(run: &str, item: u64, state: RunState) -> KeptRun {
     let item = RunItem {
-        item: ItemId(42),
+        item: ItemId(item),
         claimed_at: Some(at(0)),
     };
     KeptRun {
         run: key(run),
-        member,
+        member: ALICE,
         report: RunReport {
             seq: 1,
             standing: RunStanding {
@@ -101,9 +101,9 @@ fn working(run: &str, member: MemberId, state: RunState) -> KeptRun {
     }
 }
 
-/// A run of `member` that waits for them with the pull request.
-fn waiting_with(run: &str, member: MemberId, number: u64) -> KeptRun {
-    let mut waits = working(run, member, RunState::WaitingForPerson);
+/// A run of alice's on the item that waits for her with the pull request.
+fn waiting_with(run: &str, item: u64, number: u64) -> KeptRun {
+    let mut waits = working(run, item, RunState::WaitingForPerson);
     waits.report.story = Some(PublishedStory {
         story: Story::new("Round the bill", "Cents get lost.", &[], &[]).unwrap(),
         pull: pull(number),
@@ -185,27 +185,31 @@ fn a_claim_that_is_not_as_its_member_saw_it_does_not_pass_to_a_run() {
 #[test]
 fn another_run_of_the_member_at_work_or_waiting_with_that_pull_request_keeps_the_claim_from_passing()
  {
-    let waits_there = TakeOnRefused::WaitsThere {
+    let waits_there = TakeOnRefused::PullTaken(PullTaken {
         pull: pull(12),
         run: key(OTHER),
         machine: None,
-    };
+        waits: true,
+    });
     let at_work = TakeOnRefused::AtWork {
         run: key(OTHER),
         machine: None,
     };
     for (run, refused) in [
-        (working(OTHER, ALICE, RunState::Implementing), Some(at_work)),
-        (waiting_with(OTHER, ALICE, 12), Some(waits_there)),
-        (waiting_with(OTHER, ALICE, 13), None),
-        (waiting_with(OTHER, BOB, 12), None),
-        (waiting_with(RUN, ALICE, 12), None),
-        (working(OTHER, BOB, RunState::Implementing), None),
-        (working(RUN, ALICE, RunState::Preparing), None),
+        (working(OTHER, 42, RunState::Implementing), Some(at_work)),
+        (working(OTHER, 43, RunState::Implementing), None),
+        (waiting_with(OTHER, 42, 12), Some(waits_there.clone())),
+        (waiting_with(OTHER, 43, 12), Some(waits_there)),
+        (waiting_with(OTHER, 42, 13), None),
+        (waiting_with(RUN, 42, 12), None),
+        (working(RUN, 42, RunState::Preparing), None),
     ] {
         let decided = decide_take_on(
             Some(&waiting()),
-            std::slice::from_ref(&run),
+            &[OpenRun {
+                run: run.clone(),
+                claim: None,
+            }],
             &asking(RUN, true),
             &seen(),
             at(60),

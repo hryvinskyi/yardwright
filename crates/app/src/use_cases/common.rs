@@ -13,6 +13,7 @@ use yw_domain::ids::{ItemId, MemberId, NoteId, SessionId};
 use yw_domain::member::Role;
 use yw_domain::program;
 use yw_domain::review::PrRef;
+use yw_domain::run::OpenRun;
 use yw_domain::settings::ProjectSettings;
 use yw_domain::tracker::{IssueNumber, TrackerRepo};
 
@@ -51,6 +52,21 @@ pub(crate) async fn own_session(
         .await?
         .filter(|session| session.member == actor.member)
         .ok_or(AppError::NotFound(Missing::Session(id)))
+}
+
+/// The runs of `member` that are not over, the one started last first.
+pub(crate) async fn open_runs(work: &mut Work, member: MemberId) -> Result<Vec<OpenRun>, AppError> {
+    let project = work.project_id();
+    let mut claims = work.claims(project).await?;
+    claims.retain(|claim| claim.member == member);
+    let runs = work.open_runs_of(project, member).await?;
+    let open = |run| {
+        let mut open = OpenRun { run, claim: None };
+        let its_own = claims.iter().find(|claim| open.works_on(claim.item));
+        open.claim = its_own.cloned();
+        open
+    };
+    Ok(runs.into_iter().map(open).collect())
 }
 
 /// The item of this id in the transaction's project.

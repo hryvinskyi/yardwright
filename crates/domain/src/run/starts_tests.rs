@@ -57,6 +57,14 @@ fn a_machine_offers_its_branches_and_runs_when_the_forge_does_not_answer() {
 }
 
 #[test]
+fn a_machine_names_the_commit_a_pull_request_shows_in_full() {
+    let mut told = starts(1, 0, 0);
+    told["pulls"]["listed"]["pulls"][0]["head"] = json!("aaaaaaa");
+    let refused = serde_json::from_value::<Starts>(told).unwrap_err();
+    assert!(refused.to_string().contains("in full"), "{refused}");
+}
+
+#[test]
 fn what_others_wrote_is_told_on_one_line_with_its_hidden_characters_and_no_control_ones() {
     for (text, told) in [
         ("Round\thalf\r\nup\u{7}", "Round half up"),
