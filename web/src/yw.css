@@ -773,7 +773,7 @@ a.sq:hover { transform: scale(1.2); }
 .item-facts .drop-list { position: static; }
 .sheet .sec__head .mini, .sec__head .attach { margin-left: auto; }
 .sheet .sec__head .faint { font-size: 12px; }
-.sheet .rowlist .mini { color: var(--accent); white-space: nowrap; }
+.rowlist .mini { color: var(--accent); white-space: nowrap; }
 .rowlist .r > .mini { margin-left: 8px; }
 .rowlist .r + .r { margin-left: 8px; }
 .row__name { min-width: 0; overflow-wrap: anywhere; }
@@ -1239,10 +1239,10 @@ button.ln:focus-visible { outline-offset: -2px; }
   .sheet__top { padding: 10px 10px 10px 16px; }
   .sheet__top .x { padding: 6px 12px; }
   .sheet__main, .sheet__side { padding: 18px 16px 32px; }
-  .sheet .rowlist li { flex-wrap: wrap; }
+  .rowlist li { flex-wrap: wrap; }
   .change dl > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .change__pair { grid-template-columns: minmax(0, 1fr); }
-  .sheet .rowlist .r { white-space: normal; overflow-wrap: anywhere; }
+  .rowlist .r { white-space: normal; overflow-wrap: anywhere; }
   .session__head { padding: 10px 16px 0; }
   .session__title { font-size: 17px; }
   .feedbar { padding: 8px 16px; }

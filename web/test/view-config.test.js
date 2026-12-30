@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { ContractError } from '../src/shape.js';
-import { countLabel, isLocalPath, parseThreadConfig } from '../src/view-config.js';
+import { isLocalPath, parseThreadConfig } from '../src/view-config.js';
 
 const thread = {
   after: '17',
@@ -10,8 +10,6 @@ const thread = {
   me: 'alice',
   sender: 'bob',
   systemAuthor: 'from yw',
-  newMessageLabel: '1 new message',
-  newMessagesLabel: '{count} new messages',
   ackAction: '/ui/threads/4/messages/{message}/ack',
 };
 
@@ -22,8 +20,6 @@ test('a thread page configuration parses from its attributes', () => {
     me: 'alice',
     sender: 'bob',
     systemAuthor: 'from yw',
-    newMessageLabel: '1 new message',
-    newMessagesLabel: '{count} new messages',
     ackAction: '/ui/threads/4/messages/{message}/ack',
   });
   assert.equal(parseThreadConfig({ ...thread, after: '0' }).after, 0);
@@ -50,12 +46,6 @@ test('a missing or malformed attribute is a contract error naming it', () => {
       path,
     );
   }
-});
-
-test('the count label is the single form for one and the counted form otherwise', () => {
-  assert.equal(countLabel(1, '1 new message', '{count} new messages'), '1 new message');
-  assert.equal(countLabel(3, '1 new message', '{count} new messages'), '3 new messages');
-  assert.equal(countLabel(0, 'one', '{count} of {count}'), '0 of 0');
 });
 
 test('a local path starts with one slash and holds no backslash, space or control character', () => {

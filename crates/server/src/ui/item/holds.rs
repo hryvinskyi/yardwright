@@ -54,9 +54,12 @@ trait Waiting {
 impl Waiting for UntilItem {
     fn wait(&self, links: &LinkContext) -> Wait {
         let label = match &self.reaches {
-            ItemMilestone::Merged => "Until another item is merged".to_owned(),
+            ItemMilestone::Merged => tr!("Until another item is merged").to_owned(),
             ItemMilestone::Deployed(environment) => {
-                format!("Until another item is deployed to {environment}")
+                tr!(
+                    "Until another item is deployed to {environment}",
+                    environment = environment
+                )
             }
         };
         Wait {
@@ -70,9 +73,16 @@ impl Waiting for UntilItem {
 impl Waiting for UntilCommit {
     fn wait(&self, _: &LinkContext) -> Wait {
         Wait {
-            label: format!("Until a commit is deployed to {}", self.environment),
+            label: tr!(
+                "Until a commit is deployed to {environment}",
+                environment = self.environment
+            ),
             item: None,
-            detail: Some(format!("{} of {}", short(&self.commit), self.repo)),
+            detail: Some(tr!(
+                "{commit} of {repository}",
+                commit = short(&self.commit),
+                repository = self.repo
+            )),
         }
     }
 }
@@ -80,9 +90,9 @@ impl Waiting for UntilCommit {
 impl Waiting for NeedsPerson {
     fn wait(&self, _: &LinkContext) -> Wait {
         Wait {
-            label: "Needs a person".to_owned(),
+            label: tr!("Needs a person").to_owned(),
             item: None,
-            detail: Some("Only a member lifts it.".to_owned()),
+            detail: Some(tr!("Only a member lifts it.").to_owned()),
         }
     }
 

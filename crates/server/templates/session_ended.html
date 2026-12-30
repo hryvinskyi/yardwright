@@ -4,28 +4,28 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 {% call looks::scheme(look) %}{% endcall %}
-<title>{{ tr!(self.look, "Session ended") }} · Yardwright</title>
+<title>{{ tr!("Session ended") }} · Yardwright</title>
 <link rel="stylesheet" href="/ui/static/{{ assets }}/yw.css">
-{% call looks::texts(look, assets) %}{% endcall %}<script type="module" src="/ui/static/{{ assets }}/session-ended.js"></script>
+{% call looks::texts(assets) %}{% endcall %}<script type="module" src="/ui/static/{{ assets }}/session-ended.js"></script>
 </head>
 <body>
-<a class="skip" href="#main">{{ tr!(self.look, "Skip to content") }}</a>
+<a class="skip" href="#main">{{ tr!("Skip to content") }}</a>
 <header class="bar-top">
   <div class="brand"><a href="/ui/"><b>Yardwright</b></a></div>
-  <nav class="nav" aria-label="{{ tr!(self.look, "Main") }}">
-    <a href="/ui/">{{ tr!(self.look, "Now") }}</a>
-    <a href="/ui/claims">{{ tr!(self.look, "Claims") }}</a>
-    <a href="/ui/queue">{{ tr!(self.look, "Queue") }}</a>
-    <a href="/ui/areas">{{ tr!(self.look, "Areas") }}</a>
-    <a href="/ui/inbox">{{ tr!(self.look, "Inbox") }}</a>
+  <nav class="nav" aria-label="{{ tr!("Main") }}">
+    <a href="/ui/">{{ tr!("Now") }}</a>
+    <a href="/ui/claims">{{ tr!("Claims") }}</a>
+    <a href="/ui/queue">{{ tr!("Queue") }}</a>
+    <a href="/ui/areas">{{ tr!("Areas") }}</a>
+    <a href="/ui/inbox">{{ tr!("Inbox") }}</a>
   </nav>
-  <div class="account"><a href="{{ sign_in }}"{% if leads_back %} data-sign-in{% endif %}>{{ tr!(self.look, "Sign in") }}</a></div>
+  <div class="account"><a href="{{ sign_in }}"{% if leads_back %} data-sign-in{% endif %}>{{ tr!("Sign in") }}</a></div>
 </header>
 <main id="main" class="notice-page">
 <div class="banner banner--danger" role="alert">
   <span class="banner__icon" aria-hidden="true">▲</span>
-  <p class="banner__text">{{ tr!(self.look, "Your session ended — sign in again") }}</p>
-  <a class="banner__action" href="{{ sign_in }}"{% if leads_back %} data-sign-in{% endif %}>{{ tr!(self.look, "Sign in") }}</a>
+  <p class="banner__text">{{ tr!("Your session ended — sign in again") }}</p>
+  <a class="banner__action" href="{{ sign_in }}"{% if leads_back %} data-sign-in{% endif %}>{{ tr!("Sign in") }}</a>
 </div>
 </main>
 </body>

@@ -46,6 +46,11 @@ takes its description from here.
 - `yw` asks a server on the same computer directly, not through a proxy.
 - Texts in Cyrillic are drawn in the font of the pages.
 
+### Fixed
+
+- A link to your machines in the settings shows them also when they are read late.
+- The page of an item is no longer cut at the edge of a phone.
+
 ### Upgrading
 
 - Take a snapshot first: the database is migrated, and the older server does not start on it.

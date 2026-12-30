@@ -9,6 +9,7 @@
  * «Зберегти».
  */
 
+import { TEXTS as conversation } from './texts-uk-conversation.js';
 import { TEXTS as settings } from './texts-uk-settings.js';
 
-export const TEXTS = Object.freeze({ ...settings });
+export const TEXTS = Object.freeze({ ...conversation, ...settings });

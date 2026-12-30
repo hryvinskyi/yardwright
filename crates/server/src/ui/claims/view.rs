@@ -15,6 +15,7 @@ use yw_domain::radar::OverlapKind;
 use yw_domain::repo::RepoId;
 
 use crate::ui::claims::classify::{finished, held_over_a_week, other_ticket, silent};
+use crate::ui::language::granted_because;
 use crate::ui::links::{
     AreaView, BranchView, Link, LinkContext, LinkedText, PersonView, PullRequestView, TicketView,
 };
@@ -53,6 +54,15 @@ impl Activity {
             Self::Working => "working",
             Self::Review => "review",
             Self::Silent => "stale",
+        }
+    }
+
+    /// What the holder is doing, in words.
+    pub(crate) fn words(self) -> &'static str {
+        match self {
+            Self::Working => tr!("working"),
+            Self::Review => tr!("in review"),
+            Self::Silent => tr!("silent"),
         }
     }
 }
@@ -148,7 +158,7 @@ impl Agreement {
     /// How `decided` agreed, when it did.
     fn of(decided: Option<GrantDecision>) -> Option<Self> {
         let decided = decided?;
-        Some(match decided.why() {
+        Some(match granted_because(decided) {
             Some(why) => Self::Dibs { why },
             None => Self::Holder,
         })
@@ -272,12 +282,7 @@ impl ClaimView {
     /// title, the holder, the areas, the branches, the pull requests of its review and the merged
     /// ones that moved its base.
     pub(crate) fn text(&self) -> String {
-        let title: String = self
-            .title
-            .pieces
-            .iter()
-            .map(|piece| piece.text.as_str())
-            .collect();
+        let title = self.title.plain();
         [self.ticket.title.as_str(), &title, &self.holder.handle]
             .into_iter()
             .map(str::to_owned)

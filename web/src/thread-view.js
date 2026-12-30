@@ -16,7 +16,8 @@ import { ackOf, messageOf } from './events.js';
 import { buildMessage, showAck } from './message-elements.js';
 import { createRerender } from './message-rerender.js';
 import { ackEntryView, messageView } from './message-view.js';
-import { countLabel, parseThreadConfig } from './view-config.js';
+import { trCount } from './translate.js';
+import { parseThreadConfig } from './view-config.js';
 
 /**
  * What a conversation is given.
@@ -101,7 +102,7 @@ export function mount(root, deps) {
     if (fresh === 1) {
       pill.href = `#${view.anchor}`;
     }
-    pillText.textContent = countLabel(fresh, config.newMessageLabel, config.newMessagesLabel);
+    pillText.textContent = trCount('1 new message', '{count} new messages', fresh);
     pill.hidden = false;
   };
 
