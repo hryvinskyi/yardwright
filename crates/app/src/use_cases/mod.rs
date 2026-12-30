@@ -11,6 +11,7 @@ mod ask_grant;
 mod attach_file;
 mod authenticate;
 mod change_note;
+mod change_role;
 mod claim_ending;
 mod claim_footprints;
 mod claim_item;
@@ -42,9 +43,11 @@ mod hold_item;
 mod import_project;
 mod inbox;
 mod init_project;
+mod invitations;
 mod item_context;
 mod item_history;
 mod item_reports;
+mod join_project;
 mod labels;
 mod link_items;
 mod list_claims;
@@ -58,6 +61,7 @@ mod list_threads;
 mod mark_read;
 mod mark_read_together;
 mod me;
+mod member_holdings;
 mod move_item;
 mod news;
 mod no_session;
@@ -165,6 +169,7 @@ pub use ask_grant::{AskGrant, AskGrantInput, AskGrantResult, GrantAsked, Granted
 pub use attach_file::{AttachFile, AttachFileInput, FileMade};
 pub use authenticate::Authenticate;
 pub use change_note::{ChangeNote, ChangeNoteInput, ChangedNote};
+pub use change_role::{ChangeRole, ChangeRoleInput, ChangedRole};
 pub use claim_item::{
     ClaimItem, ClaimItemInput, ClaimMade, MOST_SIMILAR_CLOSED, PendingNote, SimilarClosed,
     WideInput, WideNote,
@@ -206,12 +211,14 @@ pub use inbox::{
     MAX_GRANT_ASKS, PendingGrantAsk, PendingOffer, UnreadConversations,
 };
 pub use init_project::{InitProject, InitProjectInput, InitializedProject};
+pub use invitations::{Invitations, InviteInput, MadeInvitation, Mailing, NotMailed};
 pub use item_context::{
     Blocker, EVIDENCE_HEAD, EvidenceExcerpt, GetItemContext, ItemContext, ItemContextInput,
     NamedNote,
 };
 pub use item_history::{HistoryPage, ItemHistory};
 pub use item_reports::{ItemReport, ItemReports};
+pub use join_project::{Inviter, JoinInput, JoinProject, ShownInvitation};
 pub use labels::{Labelling, Labels};
 pub use link_items::{LinkItems, LinkItemsInput, LinkMade};
 pub use list_claims::ListClaims;
@@ -225,6 +232,7 @@ pub use list_threads::ListThreads;
 pub use mark_read::MarkRead;
 pub use mark_read_together::{MarkReadTogether, ReadTogether};
 pub use me::{Me, MeView};
+pub use member_holdings::{Holdings, MemberHoldings};
 pub use move_item::{MoveItem, MoveItemInput, MoveTo, MovedItem};
 pub use news::{MOST_COUNTED, MOST_LISTED, News, NewsEntry, NewsList, UnreadNews};
 pub use no_session::{AT_WORK_WITHIN, NoSessionAtWork};
@@ -518,6 +526,14 @@ pub struct UseCases {
     pub operate_project: OperateProject,
     /// See [`CreateMember`].
     pub create_member: CreateMember,
+    /// See [`ChangeRole`].
+    pub change_role: ChangeRole,
+    /// See [`Invitations`].
+    pub invitations: Invitations,
+    /// See [`JoinProject`].
+    pub join_project: JoinProject,
+    /// See [`MemberHoldings`].
+    pub member_holdings: MemberHoldings,
     /// See [`RotateToken`].
     pub rotate_token: RotateToken,
     /// See [`RemoveMember`].
@@ -713,6 +729,10 @@ impl UseCases {
             init_project: InitProject::new(deps),
             operate_project: OperateProject::new(deps),
             create_member: CreateMember::new(deps),
+            change_role: ChangeRole::new(deps),
+            invitations: Invitations::new(deps),
+            join_project: JoinProject::new(deps),
+            member_holdings: MemberHoldings::new(deps),
             rotate_token: RotateToken::new(deps),
             remove_member: RemoveMember::new(deps),
             set_tracker_token: SetTrackerToken::new(deps),

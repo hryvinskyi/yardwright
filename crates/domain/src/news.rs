@@ -66,6 +66,13 @@ impl EventKind {
             | Self::SlotStallTakenOver(_)
             | Self::Escalated(_)
             | Self::MemberRemoved(_)
+            | Self::ProjectChanged(_)
+            | Self::MemberRoleChanged(_)
+            | Self::MemberJoined(_)
+            | Self::InvitationMade(_)
+            | Self::InvitationWithdrawn(_)
+            | Self::ProjectEnding(_)
+            | Self::ProjectKept(_)
             | Self::Pruned(_)
             | Self::ThreadDeleted(_)
             | Self::PrMerged(_)
@@ -148,6 +155,13 @@ impl EventKind {
             Self::GrantRevoked(e) => e.by,
             Self::SlotForceReleased(e) => e.by,
             Self::MemberRemoved(e) => e.by,
+            Self::ProjectChanged(e) => e.by,
+            Self::MemberRoleChanged(e) => e.by,
+            Self::MemberJoined(e) => Some(e.member),
+            Self::InvitationMade(e) => e.by,
+            Self::InvitationWithdrawn(e) => e.by,
+            Self::ProjectEnding(e) => e.by,
+            Self::ProjectKept(e) => e.by,
             Self::ThreadDeleted(e) => e.by,
             Self::WorktreeReleased(e) => e.by,
             Self::HoldLifted(e) => e.by,

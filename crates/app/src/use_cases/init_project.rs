@@ -50,11 +50,7 @@ impl InitProject {
             store: deps.store.clone(),
             clock: deps.clock.clone(),
             ids: deps.ids.clone(),
-            enrolment: Enrolment {
-                ids: deps.ids.clone(),
-                tokens: deps.tokens.clone(),
-                hasher: deps.hasher.clone(),
-            },
+            enrolment: Enrolment::new(deps),
         }
     }
 
@@ -70,18 +66,16 @@ impl InitProject {
         if work.project_by_slug(&input.slug).await?.is_some() {
             return Err(AppError::Duplicate(Duplicate::Project(input.slug)));
         }
-        let project = ProjectRecord {
-            id,
-            slug: input.slug,
-            created_at: now,
-            moved: None,
-        };
+        let project = ProjectRecord::new(id, input.slug, now);
         work.insert_project(&project).await?;
         let admin = self
             .enrolment
             .add_member(&mut work, input.admin, Role::Admin, now)
             .await?;
-        let token = self.enrolment.issue_token(&mut work, admin.id, now).await?;
+        let token = self
+            .enrolment
+            .issue_token(&mut work, admin.id, None, now)
+            .await?;
         work.commit_quietly().await?;
         Ok(InitializedProject {
             project,

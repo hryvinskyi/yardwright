@@ -15,7 +15,7 @@ mod schedule;
 #[cfg(test)]
 mod tests;
 
-pub use channel::{AddressError, ChannelAddress, ChannelKind, ChannelKindError};
+pub use channel::{AddressError, ChannelAddress, ChannelKind, ChannelKindError, MailAddress};
 pub use code::{
     CODE_ALPHABET, CODE_LEN, CONFIRM_FOR, CONFIRM_TRIES, ConfirmCode, ConfirmCodeError,
     ConfirmRefused, PendingConfirm, decide_confirm, message_can_carry_a_code,

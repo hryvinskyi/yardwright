@@ -154,6 +154,7 @@ pub fn use_cases_with(
         ref_schemes,
         channels: notify.channels,
         link_inbox: notify.link_inbox,
+        mailer: None,
         public_url: notify.public_url,
         tracker_tokens: tracker,
         tracker: github

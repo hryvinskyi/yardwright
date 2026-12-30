@@ -5,6 +5,8 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::text::string_value;
+
 /// An outside channel a member can be told through.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -126,6 +128,25 @@ impl ChannelAddress {
         &self.text
     }
 }
+
+/// An email address, by the rule of [`ChannelKind::Email`], for a mail to somebody who has no channel
+/// yet.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct MailAddress(String);
+
+impl MailAddress {
+    /// The address `text` names, taken as written.
+    ///
+    /// # Errors
+    /// The [`AddressError`] of the first rule the text breaks.
+    pub fn parse(text: &str) -> Result<Self, AddressError> {
+        email(text)?;
+        Ok(Self(text.to_owned()))
+    }
+}
+
+string_value!(MailAddress, AddressError);
 
 /// The most characters a Slack member id holds after its prefix.
 const SLACK_ID_MAX: usize = 20;

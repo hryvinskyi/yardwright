@@ -3,7 +3,8 @@
 use serde::Serialize;
 
 use yw_app::records::KeptLabel;
-use yw_domain::label::{LabelColour, LabelName};
+use yw_domain::colour::Colour;
+use yw_domain::label::LabelName;
 
 /// A label of the project.
 #[derive(Debug, Serialize)]
@@ -11,7 +12,7 @@ pub struct LabelView {
     /// What it is known by.
     pub name: LabelName,
     /// Its colour.
-    pub colour: LabelColour,
+    pub colour: Colour,
     /// How many items have it, whatever stage they are at.
     pub items: u64,
 }

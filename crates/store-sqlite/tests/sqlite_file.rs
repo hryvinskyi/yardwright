@@ -26,12 +26,11 @@ mod sqlite_file {
     }
 
     fn project(id: u64, slug: &str) -> ProjectRecord {
-        ProjectRecord {
-            id: ProjectId(id),
-            slug: ProjectSlug::parse(slug).unwrap(),
-            created_at: OffsetDateTime::UNIX_EPOCH,
-            moved: None,
-        }
+        ProjectRecord::new(
+            ProjectId(id),
+            ProjectSlug::parse(slug).unwrap(),
+            OffsetDateTime::UNIX_EPOCH,
+        )
     }
 
     fn member(id: u64, handle: &str) -> MemberRecord {
@@ -100,7 +99,7 @@ mod sqlite_file {
         .await;
         assert_eq!(
             applied,
-            "1:1,2:1,3:1,4:1,5:1,6:1,7:1,8:1,9:1,10:1,11:1,12:1,13:1,14:1,15:1,16:1,17:1,18:1,19:1,20:1,21:1,22:1,23:1,24:1,25:1,26:1,27:1,28:1,29:1,30:1,31:1,32:1,33:1,34:1,35:1,36:1,37:1,38:1,39:1,40:1,41:1,42:1,43:1,44:1,45:1,46:1,47:1,48:1,49:1,50:1,51:1,52:1,53:1,54:1,55:1,56:1,57:1,58:1,59:1,60:1,61:1,62:1,63:1,64:1,65:1"
+            "1:1,2:1,3:1,4:1,5:1,6:1,7:1,8:1,9:1,10:1,11:1,12:1,13:1,14:1,15:1,16:1,17:1,18:1,19:1,20:1,21:1,22:1,23:1,24:1,25:1,26:1,27:1,28:1,29:1,30:1,31:1,32:1,33:1,34:1,35:1,36:1,37:1,38:1,39:1,40:1,41:1,42:1,43:1,44:1,45:1,46:1,47:1,48:1,49:1,50:1,51:1,52:1,53:1,54:1,55:1,56:1,57:1,58:1,59:1,60:1,61:1,62:1,63:1,64:1,65:1,66:1"
         );
         assert_eq!(scalar(&path, "PRAGMA journal_mode").await, "wal");
     }
@@ -198,7 +197,8 @@ mod sqlite_file {
                  MIN(s.next_attempt_at) AS due_at FROM notification_sends s \
                  JOIN notifications n ON n.project_id = s.project_id AND n.id = s.notification_id \
                  WHERE s.state = 'pending' AND s.next_attempt_at <= 10 AND n.state = 'pending' \
-                 AND s.project_id NOT IN (SELECT id FROM projects WHERE moved_at IS NOT NULL) \
+                 AND s.project_id NOT IN (SELECT id FROM projects \
+                 WHERE moved_at IS NOT NULL OR ends_at IS NOT NULL) \
                  GROUP BY s.project_id, n.member_id, s.kind \
                  ORDER BY due_at, s.project_id, n.member_id, s.kind LIMIT 10",
                 "notification_sends_due (next_attempt_at<?)",
@@ -206,7 +206,8 @@ mod sqlite_file {
             (
                 "EXPLAIN QUERY PLAN SELECT EXISTS (SELECT 1 FROM notify_channels \
                  WHERE state = 'pending' AND kind = 'telegram' AND expires_at > 10 \
-                 AND project_id NOT IN (SELECT id FROM projects WHERE moved_at IS NOT NULL))",
+                 AND project_id NOT IN (SELECT id FROM projects \
+                 WHERE moved_at IS NOT NULL OR ends_at IS NOT NULL))",
                 "notify_links_pending (expires_at>?)",
             ),
         ] {

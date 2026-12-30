@@ -538,10 +538,11 @@ fn a_listener_that_died_with_a_run_begun_has_the_next_one_answer_for_it_and_begi
     let listener = Listener::start(&lab, &[]);
     let browser = browser(&lab);
     let order = ask_to_start(&browser, item, &[]);
-    until("the order's process is begun", || {
+    // The listener marks the order as started before there is a process; the process itself locks it.
+    until("the order's process is there", || {
         kept(&lab, "run-orders")
             .iter()
-            .any(|dir| dir.join("started").exists())
+            .any(|dir| dir.join("lock").exists())
     });
     listener.crash();
     // The process outlives whoever began it, and works on.

@@ -397,8 +397,11 @@ impl Follower {
                 Ok(())
             }
             Err(error) => {
-                if matches!(error, AppError::Unauthorized) {
-                    tracing::info!("an event stream ended: its token no longer works");
+                if matches!(error, AppError::Unauthorized | AppError::Forbidden) {
+                    tracing::info!(
+                        code = error.code(),
+                        "an event stream ended: its member may no longer read it as they opened it"
+                    );
                 } else {
                     tracing::error!(code = error.code(), error = ?error, "an event stream failed");
                 }

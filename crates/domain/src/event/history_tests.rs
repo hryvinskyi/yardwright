@@ -101,7 +101,7 @@ fn an_items_history_is_kept_for_good_and_every_other_kind_is_pruned() {
 }
 
 /// The kinds that name no item.
-const NAME_NONE: [&str; 27] = [
+const NAME_NONE: [&str; 34] = [
     "label_changed",
     "message_posted",
     "settings_changed",
@@ -119,6 +119,13 @@ const NAME_NONE: [&str; 27] = [
     "slot_resumed",
     "slot_stall_taken_over",
     "member_removed",
+    "project_changed",
+    "member_role_changed",
+    "member_joined",
+    "invitation_made",
+    "invitation_withdrawn",
+    "project_ending",
+    "project_kept",
     "pruned",
     "thread_deleted",
     "hook_reported",

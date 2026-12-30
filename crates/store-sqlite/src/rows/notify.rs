@@ -318,7 +318,7 @@ impl NotifyRows for SqliteTx {
         let statement = sqlx::query(concat!(
             "SELECT DISTINCT project_id FROM notify_channels \
              WHERE state = 'confirmed' AND project_id NOT IN ",
-            moved_projects!(),
+            closed_projects!(),
             " ORDER BY project_id"
         ));
         self.all(statement)
@@ -489,7 +489,7 @@ impl NotifyRows for SqliteTx {
             " FROM notify_channels c \
              WHERE c.state = 'pending' AND c.kind = 'telegram' AND c.code_hash = ?1 \
              AND c.project_id NOT IN ",
-            moved_projects!()
+            closed_projects!()
         ))
         .bind(code.as_str().to_owned());
         self.optional(statement)
@@ -512,7 +512,7 @@ impl NotifyRows for SqliteTx {
             "SELECT EXISTS (SELECT 1 FROM notify_channels \
              WHERE state = 'pending' AND kind = 'telegram' AND expires_at > ?1 \
              AND project_id NOT IN ",
-            moved_projects!(),
+            closed_projects!(),
             ") AS waiting"
         ))
         .bind(nanos(now)?);
@@ -541,7 +541,7 @@ impl NotifyRows for SqliteTx {
         let statement = sqlx::query(concat!(
             "SELECT member_id, kind FROM run_question_opt_ins WHERE project_id = ?1
              AND project_id NOT IN ",
-            moved_projects!(),
+            closed_projects!(),
             " ORDER BY member_id, kind"
         ))
         .bind(int(project.get())?);
@@ -571,7 +571,7 @@ impl NotifyRows for SqliteTx {
                  SELECT project_id, member_id, kind FROM notify_channels
                  WHERE project_id = ?1 AND member_id = ?2 AND kind = ?3 AND state = 'confirmed'
                  AND EXISTS (SELECT 1 FROM members WHERE project_id = ?1 AND id = ?2 AND removed_at IS NULL)
-                 AND project_id NOT IN ", moved_projects!(),
+                 AND project_id NOT IN ", closed_projects!(),
                 " ON CONFLICT DO NOTHING"
             )
         } else {
@@ -597,7 +597,7 @@ impl NotifyRows for SqliteTx {
             " FROM run_question_deliveries
              WHERE project_id = ?1 AND member_id = ?2 AND hold_id = ?3 AND kind = ?4
              AND project_id NOT IN ",
-            moved_projects!()
+            closed_projects!()
         ))
         .bind(int(project.get())?)
         .bind(int(member.get())?)
@@ -632,7 +632,7 @@ impl NotifyRows for SqliteTx {
                 JOIN notify_channels c USING (project_id, member_id, kind)
                 WHERE o.project_id = ?1 AND o.member_id = ?2 AND o.kind = ?4
                     AND c.state = 'confirmed' AND c.at = ?5 AND o.project_id NOT IN ",
-            moved_projects!(),
+            closed_projects!(),
             ") AND EXISTS (
                 SELECT 1 FROM item_holds
                 WHERE project_id = ?1 AND id = ?3 AND set_by = ?2
@@ -677,7 +677,7 @@ impl NotifyRows for SqliteTx {
             " FROM run_question_deliveries
              WHERE project_id = ?1 AND member_id = ?2 AND confirmed_at = ?3
              AND bot_id = ?4 AND message_id = ?5 AND kind = 'telegram' AND sent = 1 AND project_id NOT IN ",
-            moved_projects!()
+            closed_projects!()
         ))
         .bind(int(project.get())?)
         .bind(int(member.get())?)
@@ -696,7 +696,7 @@ impl NotifyRows for SqliteTx {
             "SELECT 1 FROM run_question_deliveries
              WHERE kind = 'telegram' AND message_id IS NOT NULL AND sent = 1
              AND project_id NOT IN ",
-            moved_projects!(),
+            closed_projects!(),
             " LIMIT 1"
         ));
         Ok(self.optional(statement).await?.is_some())
@@ -888,7 +888,7 @@ impl NotifyRows for SqliteTx {
              JOIN notifications n ON n.project_id = s.project_id AND n.id = s.notification_id \
              WHERE s.state = 'pending' AND s.next_attempt_at <= ?1 AND n.state = 'pending' \
              AND s.project_id NOT IN ",
-            moved_projects!(),
+            closed_projects!(),
             " GROUP BY s.project_id, n.member_id, s.kind \
              ORDER BY due_at, s.project_id, n.member_id, s.kind LIMIT ?2"
         ))

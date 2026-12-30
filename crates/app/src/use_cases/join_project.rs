@@ -1,0 +1,217 @@
+//! Joining a project with the link of an invitation.
+
+use std::sync::Arc;
+
+use time::OffsetDateTime;
+
+use yw_domain::event::{EventKind, MemberJoined};
+use yw_domain::handle::Handle;
+use yw_domain::ids::MemberId;
+use yw_domain::invitation::{Invitation, InvitationEnd};
+use yw_domain::member::{DisplayName, PersonRole, SENT_AGAIN_WITHIN};
+use yw_domain::project::{ProjectLook, ProjectSlug};
+
+use crate::dependencies::Dependencies;
+use crate::error::{AppError, MembershipRefused};
+use crate::ports::{Clock, EventNotifier, Store, TokenHasher, Tx};
+use crate::records::InProject;
+use crate::token::{SecretToken, TokenHash};
+use crate::use_cases::common::Enrolment;
+use crate::use_cases::{CreatedMember, NewMember};
+use crate::work::Work;
+
+/// What an open invitation shows whoever has its link, before they join.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShownInvitation {
+    /// The slug of the project it leads into.
+    pub project: ProjectSlug,
+    /// How that project looks.
+    pub look: ProjectLook,
+    /// The admin who made it; `None` for the service's operator.
+    pub by: Option<Inviter>,
+    /// The role of whoever joins with it.
+    pub role: PersonRole,
+    /// Since when nobody joins with it any more.
+    pub expires_at: OffsetDateTime,
+}
+
+/// An admin who invites.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Inviter {
+    /// Their handle.
+    pub handle: Handle,
+    /// Their name.
+    pub name: DisplayName,
+}
+
+/// Somebody who joins.
+#[derive(Debug)]
+pub struct JoinInput {
+    /// Who they are in the project.
+    pub member: NewMember,
+    /// A secret of the page they join from, so that the same request sent again is known as theirs.
+    pub key: SecretToken,
+}
+
+/// Makes whoever has the link of an open invitation a member of its project, once, and issues their
+/// token (`member_joined`). The link is all they show: every link that lets nobody join is refused
+/// alike, whatever became of it.
+pub struct JoinProject {
+    store: Arc<dyn Store>,
+    clock: Arc<dyn Clock>,
+    hasher: Arc<dyn TokenHasher>,
+    notifier: Arc<dyn EventNotifier>,
+    enrolment: Enrolment,
+}
+
+impl JoinProject {
+    /// Builds the use case.
+    pub fn new(deps: &Dependencies) -> Self {
+        Self {
+            store: deps.store.clone(),
+            clock: deps.clock.clone(),
+            hasher: deps.hasher.clone(),
+            notifier: deps.notifier.clone(),
+            enrolment: Enrolment::new(deps),
+        }
+    }
+
+    /// What the invitation of this secret leads into. Looking changes nothing.
+    ///
+    /// # Errors
+    /// [`AppError::Membership`] when nobody joins with the secret; [`AppError::ProjectMoved`] when the
+    /// project of an open invitation moved to another server; [`AppError::Store`] when the store fails.
+    pub async fn look(&self, secret: &str) -> Result<ShownInvitation, AppError> {
+        let now = self.clock.now();
+        let mut tx = self.store.read().await?;
+        let found = self.invitation(&mut *tx, secret).await?;
+        let invitation = found.record;
+        if !invitation.is_open(now) {
+            return Err(gone());
+        }
+        let mut work = Work::adopt(tx, found.project);
+        work.require_here().await?;
+        let project = work.project(found.project).await?.ok_or_else(gone)?;
+        let by = match invitation.by {
+            Some(admin) => work.member(found.project, admin).await?,
+            None => None,
+        };
+        Ok(ShownInvitation {
+            project: project.slug,
+            look: project.look,
+            by: by.map(|admin| Inviter {
+                handle: admin.handle,
+                name: admin.display_name,
+            }),
+            role: invitation.role,
+            expires_at: invitation.expires_at,
+        })
+    }
+
+    /// Joins with the invitation of this secret.
+    ///
+    /// Whoever sent the request and never read its answer cannot know whether they joined, and the
+    /// token in it is kept nowhere. So the same key sent again soon after they joined replaces that
+    /// token with a new one, as long as nobody replaced or revoked it since.
+    ///
+    /// # Errors
+    /// [`AppError::Membership`] when nobody joins with the secret; [`AppError::Duplicate`] when the
+    /// handle or the login is taken in the project, which leaves the invitation open;
+    /// [`AppError::ProjectMoved`] when the project moved to another server; [`AppError::Store`] when the
+    /// store fails.
+    pub async fn join(&self, secret: &str, input: JoinInput) -> Result<CreatedMember, AppError> {
+        let now = self.clock.now();
+        let key = self.hasher.hash(&input.key);
+        let mut tx = self.store.begin().await?;
+        let found = self.invitation(&mut *tx, secret).await?;
+        let work = Work::adopt(tx, found.project);
+        let invitation = found.record;
+        match invitation.end {
+            None if invitation.is_open(now) => {
+                self.first(work, &invitation, input.member, key, now).await
+            }
+            Some(InvitationEnd::Used { at, member }) if now - at <= SENT_AGAIN_WITHIN => {
+                self.again(work, member, key, now).await
+            }
+            None | Some(InvitationEnd::Used { .. } | InvitationEnd::Withdrawn { .. }) => {
+                Err(gone())
+            }
+        }
+    }
+
+    /// The invitation of this secret, open or not.
+    async fn invitation(
+        &self,
+        tx: &mut dyn Tx,
+        secret: &str,
+    ) -> Result<InProject<Invitation>, AppError> {
+        let secret = SecretToken::parse(secret).map_err(|_| gone())?;
+        let found = tx.invitation_by_secret(&self.hasher.hash(&secret)).await?;
+        found.ok_or_else(gone)
+    }
+
+    /// Makes `new` a member with the open invitation, which nobody joins with again.
+    async fn first(
+        &self,
+        mut work: Work,
+        invitation: &Invitation,
+        new: NewMember,
+        key: TokenHash,
+        now: OffsetDateTime,
+    ) -> Result<CreatedMember, AppError> {
+        work.require_here().await?;
+        let project = work.project_id();
+        let role = invitation.role.into();
+        let member = self.enrolment.add_member(&mut work, new, role, now).await?;
+        let token = self
+            .enrolment
+            .issue_token(&mut work, member.id, Some(key), now)
+            .await?;
+        let used = InvitationEnd::Used {
+            at: now,
+            member: member.id,
+        };
+        work.end_invitation(project, invitation.id, &used).await?;
+        let joined = MemberJoined {
+            member: member.id,
+            role,
+            invited_by: invitation.by,
+        };
+        work.record(now, EventKind::MemberJoined(joined)).await?;
+        work.commit(&*self.notifier).await?;
+        Ok(CreatedMember { member, token })
+    }
+
+    /// Replaces the token `member` was given for the request of this key, while it works.
+    async fn again(
+        &self,
+        mut work: Work,
+        member: MemberId,
+        key: TokenHash,
+        now: OffsetDateTime,
+    ) -> Result<CreatedMember, AppError> {
+        let project = work.project_id();
+        let tokens = work.tokens_of(project, member).await?;
+        let lost = tokens
+            .iter()
+            .find(|token| token.is_active() && token.again_key.as_ref() == Some(&key))
+            .ok_or_else(gone)?;
+        let member = work.member(project, member).await?.ok_or_else(gone)?;
+        work.revoke_token(project, &lost.hash, now).await?;
+        let token = self
+            .enrolment
+            .issue_token(&mut work, member.id, Some(key), now)
+            .await?;
+        work.commit_quietly().await?;
+        Ok(CreatedMember { member, token })
+    }
+}
+
+/// The one answer to every link that lets nobody join.
+fn gone() -> AppError {
+    MembershipRefused::InvitationGone.into()
+}
+
+#[cfg(test)]
+#[path = "join_project_tests.rs"]
+mod tests;

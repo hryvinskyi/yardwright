@@ -2,6 +2,7 @@
 //! stand in a file of their own.
 
 mod label;
+mod membership;
 mod run_orders;
 mod run_pictures;
 mod run_words;
@@ -20,8 +21,8 @@ use yw_domain::escalation::EscalationRefused;
 use yw_domain::grant::{AskRefused, GrantRefused, RevokeRefused};
 use yw_domain::handle::Handle;
 use yw_domain::ids::{
-    ActionId, EventId, FileId, GrantId, ItemId, MessageId, NoteId, RunAskId, RunOrderId, SessionId,
-    SetupAskId, ThreadId,
+    ActionId, EventId, FileId, GrantId, InvitationId, ItemId, MessageId, NoteId, RunAskId,
+    RunOrderId, SessionId, SetupAskId, ThreadId,
 };
 use yw_domain::import::BatchRefused;
 use yw_domain::item::{
@@ -29,6 +30,7 @@ use yw_domain::item::{
     SendingKey,
 };
 use yw_domain::label::LabelName;
+use yw_domain::member::ExternalLogin;
 use yw_domain::message::{AckRefused, ImportanceLimited, RecipientsError};
 use yw_domain::notify::{AddressError, ConfirmRefused};
 use yw_domain::repo::RepoId;
@@ -50,6 +52,7 @@ use crate::use_cases::SimilarCandidate;
 use yw_domain::project::ProjectSlug;
 
 pub use label::LabelRefused;
+pub use membership::MembershipRefused;
 pub use run_orders::RunOrderRefused;
 pub use run_pictures::RunPictureRefused;
 pub use run_words::RunWordsRefused;
@@ -114,6 +117,9 @@ pub enum Missing {
     /// No member of that handle.
     #[error("there is no member '{0}'")]
     Member(Handle),
+    /// No invitation of that id.
+    #[error("there is no invitation {0}")]
+    Invitation(InvitationId),
     /// No session of that id belonging to the caller.
     #[error("there is no session {0} of yours; register the session first")]
     Session(SessionId),
@@ -143,6 +149,11 @@ pub enum Duplicate {
     /// A member of that handle exists in the project.
     #[error("the handle '{0}' is taken in this project")]
     Handle(Handle),
+    /// Another member of the project goes by that login in the outside tracker.
+    #[error(
+        "another member of this project goes by '{0}' in the outside tracker; a login belongs to one member"
+    )]
+    Login(ExternalLogin),
 }
 
 /// Why a use case refused or failed. [`AppError::code`] names each cause in a stable form; the
@@ -340,6 +351,9 @@ pub enum AppError {
         /// The address it moved to; `None` when the move named none.
         to: Option<PublicUrl>,
     },
+    /// Nobody is invited, joins, or gets another role.
+    #[error(transparent)]
+    Membership(#[from] MembershipRefused),
     /// An admin asked to remove themself.
     #[error("you cannot remove yourself from the project; another admin, or the operator, can")]
     SelfRemoval,
@@ -428,6 +442,7 @@ impl AppError {
             Self::NotFound(_) => "not_found",
             Self::Duplicate(Duplicate::Project(_)) => "project_exists",
             Self::Duplicate(Duplicate::Handle(_)) => "handle_taken",
+            Self::Duplicate(Duplicate::Login(_)) => "login_taken",
             Self::ItemClosed { .. } => "item_closed",
             Self::NotARecipient(_) => "not_a_recipient",
             Self::NotAuthor => "not_author",
@@ -572,6 +587,7 @@ impl AppError {
             Self::Escalation(EscalationRefused::NoArbiters) => "no_arbiters",
             Self::AlreadyEscalated { .. } => "already_escalated",
             Self::ProjectMoved { .. } => "project_moved",
+            Self::Membership(refused) => refused.code(),
             Self::SelfRemoval => "self_removal",
             Self::CursorExpired { .. } => "cursor_expired",
             Self::ChannelUnavailable => "channel_unavailable",

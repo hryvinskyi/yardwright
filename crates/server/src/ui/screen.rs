@@ -11,8 +11,8 @@ const STATUS_CHANGES: &str = "claimed renewed taken_over released completed forc
      area_handed_over wait_withdrawn claim_narrowed released_stale areas_returned areas_handed_on \
      claim_passed";
 
-/// The kinds of event that change the items, the slots, the worktrees, the escalations and the
-/// overlaps between claims.
+/// The kinds of event that change the items, the slots, the worktrees, the escalations, the overlaps
+/// between claims, and the project itself with its people.
 const PROJECT_CHANGES: &str = "item_created item_updated dependency_added dependency_removed \
      settings_changed slot_taken slot_renewed slot_queued slot_left slot_offered \
      slot_offer_lapsed slot_released slot_expired slot_force_released slot_stalled slot_resumed \
@@ -21,7 +21,8 @@ const PROJECT_CHANGES: &str = "item_created item_updated dependency_added depend
      claim_narrowed item_reopened worktree_taken worktree_released released_stale \
      areas_returned areas_handed_on item_changed item_moved hold_set hold_lifted note_added \
      note_changed note_removed file_attached file_removed linked unlinked item_dropped stage_changed evidence_given \
-     qa_told item_published label_changed";
+     qa_told item_published label_changed project_changed member_role_changed member_joined \
+     project_ending project_kept";
 
 /// The kinds of event that change the conversations: one started, written in, acknowledged,
 /// deleted by an admin, or removed by the daily retention.
@@ -229,7 +230,7 @@ mod tests {
     ];
 
     /// The kinds that change nothing a screen or the rail shows.
-    const UNSHOWN: [&str; 4] = [
+    const UNSHOWN: [&str; 6] = [
         // A pending area's escalation time, which no screen shows.
         "yield_unescalated",
         // A machine's day counts, kept for admins and that member, shown on no screen.
@@ -238,6 +239,9 @@ mod tests {
         "feedback_given",
         // Whether a pull request merges cleanly, shown on no screen.
         "pr_state_reported",
+        // The invitations into the project, which no screen lists.
+        "invitation_made",
+        "invitation_withdrawn",
     ];
 
     #[test]

@@ -57,9 +57,10 @@ impl FollowEvents {
     /// [`EventCursor::Latest`] the page holds no event, only the cursor of the newest one.
     ///
     /// # Errors
-    /// [`AppError::Forbidden`] for an integration; [`AppError::Unauthorized`] when the caller's
-    /// token was revoked or its member is gone; [`AppError::CursorExpired`] for a cursor behind
-    /// events the retention removed; [`AppError::Store`] when the store fails.
+    /// [`AppError::Forbidden`] for an integration, and for an admin who is none any more;
+    /// [`AppError::Unauthorized`] when the caller's token was revoked or its member is gone;
+    /// [`AppError::CursorExpired`] for a cursor behind events the retention removed;
+    /// [`AppError::Store`] when the store fails.
     pub async fn execute(
         &self,
         actor: &Actor,
@@ -212,7 +213,7 @@ mod tests {
         assert!(first.more);
         assert_eq!(first.next, Some(all[1].id));
         let rest = follow
-            .execute(&env.bob.actor, EventCursor::After(all[1].id), 2)
+            .execute(&env.bob.actor, EventCursor::After(all[1].id), MAX_PAGE)
             .await
             .unwrap();
         let ids: Vec<EventId> = rest.events.iter().map(|e| e.event.event.id).collect();

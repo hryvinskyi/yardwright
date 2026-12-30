@@ -24,8 +24,8 @@ pub struct RotatedToken {
 
 /// Revokes every token of a member and issues a new one, for an admin of the project or the operator
 /// of the service. Browser sessions the old tokens opened end with them, what was asked of the
-/// member's machines and is not begun is forgotten, and the member's channels are unlinked, to be
-/// confirmed again with the new token.
+/// member's machines and is not begun is forgotten, the invitations the member made that are open are
+/// withdrawn, and the member's channels are unlinked, to be confirmed again with the new token.
 pub struct RotateToken {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
@@ -38,11 +38,7 @@ impl RotateToken {
         Self {
             store: deps.store.clone(),
             clock: deps.clock.clone(),
-            enrolment: Enrolment {
-                ids: deps.ids.clone(),
-                tokens: deps.tokens.clone(),
-                hasher: deps.hasher.clone(),
-            },
+            enrolment: Enrolment::new(deps),
         }
     }
 
@@ -70,9 +66,12 @@ impl RotateToken {
         work.delete_channels_of(project, member.id).await?;
         // They may have asked the member's machines for runs too.
         work.delete_run_orders_of(project, member.id).await?;
+        // They may have made links that let somebody else in.
+        work.withdraw_invitations_of(project, member.id, now)
+            .await?;
         let token = self
             .enrolment
-            .issue_token(&mut work, member.id, now)
+            .issue_token(&mut work, member.id, None, now)
             .await?;
         work.commit_quietly().await?;
         Ok(RotatedToken { member, token })

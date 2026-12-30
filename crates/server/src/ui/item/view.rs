@@ -12,10 +12,11 @@ use yw_app::named::NamedFile;
 use yw_app::records::{ItemRecord, KeptLabel};
 use yw_app::use_cases::{EvidenceExcerpt, ItemContext, NamedNote};
 use yw_domain::claim::Claim;
+use yw_domain::colour::Colour;
 use yw_domain::handle::Handle;
 use yw_domain::ids::{FileId, ItemId, MemberId, NoteId};
 use yw_domain::item::{FileSize, ItemRepository, ItemStatus, Reaction, Stage};
-use yw_domain::label::{Label, LabelColour, LabelName};
+use yw_domain::label::{Label, LabelName};
 use yw_domain::radar::Footprint;
 use yw_domain::repo::RepoId;
 
@@ -110,7 +111,7 @@ pub(in crate::ui) struct LabelTag {
     /// What it is known by.
     pub name: LabelName,
     /// Its colour.
-    pub colour: LabelColour,
+    pub colour: Colour,
 }
 
 /// Who holds the item, or where it stands.

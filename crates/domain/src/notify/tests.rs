@@ -125,6 +125,11 @@ fn an_email_address_is_refused_for_the_rule_it_breaks() {
             "{forbidden}"
         );
     }
+    assert!(MailAddress::parse("alice@example.com").is_ok());
+    assert_eq!(
+        MailAddress::parse("alice@example.com\nBcc: bob@example.com"),
+        Err(AddressError::EmailCharacter)
+    );
 }
 
 #[test]

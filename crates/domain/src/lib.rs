@@ -17,6 +17,7 @@
 
 pub mod area;
 pub mod claim;
+pub mod colour;
 pub mod commit;
 pub mod config_names;
 pub mod delivery;
@@ -32,6 +33,7 @@ pub mod hot_rule;
 pub mod ids;
 pub mod import;
 pub mod integration;
+pub mod invitation;
 pub mod item;
 pub mod label;
 pub mod member;

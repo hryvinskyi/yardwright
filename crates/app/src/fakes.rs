@@ -30,15 +30,15 @@ use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::{EventId, ProjectId};
 use yw_domain::item::AttachedFile;
 use yw_domain::member::ExternalLogin;
-use yw_domain::notify::{ChannelAddress, ChannelKind, ConfirmCode};
+use yw_domain::notify::{ChannelAddress, ChannelKind, ConfirmCode, SendFailureKind};
 use yw_domain::ref_scheme::RefSchemeRegistry;
 
 use crate::dependencies::Dependencies;
 use crate::ports::{
-    ChannelRegistry, ChannelSender, Clock, EmbedError, Embedder, EventNotifier, IdGen, ItemScope,
-    ItemSimilarity, LinkInbox, LinkUpdate, ModelId, Outgoing, Pacer, SendFailure, SimilarItem,
-    SimilarTo, SimilarityError, TextRole, TokenGenerator, TokenHasher, TokenVerifier, TrackerOff,
-    TrackerTokens, Vector, Verified, VerifyError,
+    ChannelRegistry, ChannelSender, Clock, EmbedError, Embedder, EventNotifier, FailureReason,
+    IdGen, ItemScope, ItemSimilarity, Letter, LinkInbox, LinkUpdate, Mailer, ModelId, Outgoing,
+    Pacer, SendFailure, SimilarItem, SimilarTo, SimilarityError, TextRole, TokenGenerator,
+    TokenHasher, TokenVerifier, TrackerOff, TrackerTokens, Vector, Verified, VerifyError,
 };
 use crate::token::{SecretToken, TokenHash};
 use crate::tracker_token::TrackerToken;
@@ -481,6 +481,46 @@ impl ItemSimilarity for ScriptedSimilarity {
     }
 }
 
+/// A mail server that keeps what it is sent, or refuses it as the test says.
+#[derive(Debug, Default)]
+pub struct FakeMailer {
+    sent: Mutex<Vec<Letter>>,
+    refuses: Mutex<Option<FailureReason>>,
+}
+
+impl FakeMailer {
+    /// Refuses every letter from now on, for this reason; takes them again on `None`.
+    pub fn refuse(&self, reason: Option<FailureReason>) {
+        *self.refuses.lock().unwrap_or_else(PoisonError::into_inner) = reason;
+    }
+
+    /// Every letter it took, oldest first.
+    pub fn sent(&self) -> Vec<Letter> {
+        self.sent
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+#[async_trait]
+impl Mailer for FakeMailer {
+    async fn send(&self, letter: &Letter) -> Result<(), SendFailure> {
+        let refuses = *self.refuses.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(reason) = refuses {
+            return Err(SendFailure {
+                kind: SendFailureKind::Permanent,
+                reason,
+            });
+        }
+        self.sent
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(letter.clone());
+        Ok(())
+    }
+}
+
 /// One fake of every port, kept so a test can move the clock, read the store and see the
 /// notifications after driving the use cases built from [`Fakes::dependencies`].
 #[derive(Clone)]
@@ -546,6 +586,7 @@ impl Fakes {
             ref_schemes: Arc::new(RefSchemeRegistry::standard()),
             channels: Arc::new(ChannelRegistry::default()),
             link_inbox: None,
+            mailer: None,
             public_url: None,
             tracker_tokens: TrackerTokens::Off(TrackerOff::NoKey),
             tracker: Some(self.tracker.clone()),

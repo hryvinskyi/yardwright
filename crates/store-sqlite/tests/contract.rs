@@ -39,7 +39,7 @@ mod contract {
     use yw_domain::item::{
         ExternalRef, ItemRepository, ItemStatus, Priority, SourceId, SourceStatus, Title,
     };
-    use yw_domain::member::{DisplayName, ExternalLogin, Role};
+    use yw_domain::member::{DisplayName, ExternalLogin, PersonRole, Role};
     use yw_domain::message::{Ack, Author, Body, Importance, Recipients, SessionLabel, Subject};
     use yw_domain::notify::{ChannelAddress, ChannelKind, NotifySubject};
     use yw_domain::paths::{RelPath, RepoPath};
@@ -109,6 +109,7 @@ mod contract {
         projects_are_unique_by_id_and_by_slug,
         members_are_scoped_to_their_project,
         tokens_are_found_by_hash_anywhere_and_by_prefix_in_their_project,
+        a_member_gets_another_role_in_their_own_project_only,
         a_revoked_token_keeps_its_first_revocation,
         sessions_are_replaced_by_id_and_unique_by_label_per_member,
         items_are_unique_by_reference_and_filtered,
@@ -208,11 +209,12 @@ mod contract {
         a_notify_row_naming_a_missing_record_fails_the_commit,
     );
 
+    mod closed_projects;
     mod files;
+    mod invitations;
     mod item_index;
     mod item_reads;
     mod labels;
-    mod moved_projects;
     mod news;
     mod notes;
     mod run_list;
@@ -244,12 +246,7 @@ mod contract {
     }
 
     fn project(id: ProjectId, slug: &str) -> ProjectRecord {
-        ProjectRecord {
-            id,
-            slug: ProjectSlug::parse(slug).unwrap(),
-            created_at: at(0),
-            moved: None,
-        }
+        ProjectRecord::new(id, ProjectSlug::parse(slug).unwrap(), at(0))
     }
 
     fn member(id: MemberId, handle: &str) -> MemberRecord {
@@ -271,6 +268,7 @@ mod contract {
             member,
             created_at: at(created),
             revoked_at: None,
+            again_key: None,
         }
     }
 
@@ -534,7 +532,12 @@ mod contract {
         seed(&store).await;
         let mut tx = store.begin().await.unwrap();
         let newer = token("hash:b", "AAAAAAAB", ALICE, 20);
-        let older = token("hash:c", "AAAAAAAC", ALICE, 10);
+        let asked = |record: TokenRecord| TokenRecord {
+            again_key: Some(TokenHash::new("key:1".to_owned())),
+            ..record
+        };
+        let older = asked(token("hash:c", "AAAAAAAC", ALICE, 10));
+        let daves = asked(token("hash:dave", "AAAAAAAA", DAVE, 5));
         let same_time = token("hash:a", "AAAAAAAA", ALICE, 20);
         for record in [&newer, &older, &same_time] {
             tx.insert_token(A, record).await.unwrap();
@@ -542,9 +545,7 @@ mod contract {
         tx.insert_token(A, &token("hash:bob", "BBBBBBBB", BOB, 5))
             .await
             .unwrap();
-        tx.insert_token(B, &token("hash:dave", "AAAAAAAA", DAVE, 5))
-            .await
-            .unwrap();
+        tx.insert_token(B, &daves).await.unwrap();
         tx.commit().await.unwrap();
 
         let mut tx = store.begin().await.unwrap();
@@ -554,7 +555,7 @@ mod contract {
                 .unwrap(),
             Some(InProject {
                 project: B,
-                record: token("hash:dave", "AAAAAAAA", DAVE, 5),
+                record: daves,
             })
         );
         assert_eq!(
@@ -583,6 +584,31 @@ mod contract {
             tx.insert_token(A, &token("hash:new", "BBBBBBBB", ALICE, 5))
                 .await
         ));
+    }
+
+    async fn a_member_gets_another_role_in_their_own_project_only(store: Arc<dyn Store>) {
+        seed(&store).await;
+        let mut tx = store.begin().await.unwrap();
+        tx.set_member_role(A, ALICE, PersonRole::Admin)
+            .await
+            .unwrap();
+        tx.set_member_role(B, BOB, PersonRole::Admin).await.unwrap();
+        tx.commit().await.unwrap();
+        let mut tx = store.read().await.unwrap();
+        for (member, role) in [(ALICE, Role::Admin), (BOB, Role::Member)] {
+            let kept = tx.member(A, member).await.unwrap().unwrap();
+            assert_eq!(kept.role, role, "{member}");
+        }
+        drop(tx);
+
+        let mut tx = store.begin().await.unwrap();
+        tx.set_member_role(A, ALICE, PersonRole::Member)
+            .await
+            .unwrap();
+        assert_eq!(
+            tx.member(A, ALICE).await.unwrap(),
+            Some(member(ALICE, "alice"))
+        );
     }
 
     async fn a_revoked_token_keeps_its_first_revocation(store: Arc<dyn Store>) {

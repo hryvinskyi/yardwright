@@ -11,7 +11,7 @@
 
 mod copy;
 mod mark;
-mod tables;
+pub(crate) mod tables;
 
 use std::fs::File;
 use std::future::Future;
@@ -33,6 +33,7 @@ use crate::error::{corrupt, store_error};
 use crate::files::{Unfinished, stands};
 use crate::{MIGRATOR, SqliteStore, SqliteTx, connection};
 
+pub(crate) use copy::quoted;
 pub use mark::is_export;
 
 /// The files projects travel in, over the database file of one server, which exists and has the
@@ -166,15 +167,15 @@ async fn send_rows(pool: &SqlitePool, project: ProjectId, to: &Path) -> Result<(
 }
 
 impl SqliteTx {
-    /// Copies the project here from the database attached, with no mark of having moved, and marks
-    /// this database as an export.
+    /// Copies the project here from the database attached, with no mark that it moved or is to be
+    /// deleted, and marks this database as an export.
     async fn send_project(&mut self, project: ProjectId) -> StoreResult<()> {
         let id = int(project.get())?;
         let stored = self
             .run(
                 sqlx::query(
-                    "INSERT INTO main.projects (id, slug, created_at) \
-                     SELECT id, slug, created_at FROM moving.projects WHERE id = ?1",
+                    "INSERT INTO main.projects (id, slug, created_at, name, colour) \
+                     SELECT id, slug, created_at, name, colour FROM moving.projects WHERE id = ?1",
                 )
                 .bind(id),
             )

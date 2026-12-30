@@ -95,12 +95,11 @@ async fn a_snapshot_of_an_older_schema_is_brought_up_to_date_by_the_restore() {
     restore(&empty, &target).await.unwrap();
     let store = SqliteStore::open(&target).await.unwrap();
     let mut tx = store.begin().await.unwrap();
-    let record = yw_app::records::ProjectRecord {
-        id: yw_domain::ids::ProjectId(1),
-        slug: ProjectSlug::parse("widgets").unwrap(),
-        created_at: time::OffsetDateTime::UNIX_EPOCH,
-        moved: None,
-    };
+    let record = yw_app::records::ProjectRecord::new(
+        yw_domain::ids::ProjectId(1),
+        ProjectSlug::parse("widgets").unwrap(),
+        time::OffsetDateTime::UNIX_EPOCH,
+    );
     tx.insert_project(&record).await.unwrap();
     tx.commit().await.unwrap();
     store.close().await;

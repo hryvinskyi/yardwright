@@ -8,7 +8,7 @@ use yw_app::ports::{MemberRows, StoreResult};
 use yw_app::records::MemberRecord;
 use yw_domain::handle::Handle;
 use yw_domain::ids::{MemberId, ProjectId};
-use yw_domain::member::{DisplayName, ExternalLogin};
+use yw_domain::member::{DisplayName, ExternalLogin, PersonRole};
 
 use crate::SqliteTx;
 use crate::codec::{Fields, int, name, nanos, opt_nanos};
@@ -120,6 +120,21 @@ impl MemberRows for SqliteTx {
                 .bind(int(project.get())?)
                 .bind(int(member.get())?)
                 .bind(login.as_str().to_owned());
+        self.run(statement).await?;
+        Ok(())
+    }
+
+    async fn set_member_role(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+        role: PersonRole,
+    ) -> StoreResult<()> {
+        let statement =
+            sqlx::query("UPDATE members SET role = ?3 WHERE project_id = ?1 AND id = ?2")
+                .bind(int(project.get())?)
+                .bind(int(member.get())?)
+                .bind(name(&role)?);
         self.run(statement).await?;
         Ok(())
     }

@@ -5,7 +5,7 @@ use time::OffsetDateTime;
 
 use yw_domain::handle::Handle;
 use yw_domain::ids::{MemberId, ProjectId};
-use yw_domain::member::ExternalLogin;
+use yw_domain::member::{ExternalLogin, PersonRole};
 
 use super::store::StoreResult;
 use crate::records::{InProject, MemberRecord, TokenRecord, UiSessionRecord};
@@ -37,6 +37,13 @@ pub trait MemberRows: Send {
         project: ProjectId,
         member: MemberId,
         login: &ExternalLogin,
+    ) -> StoreResult<()>;
+    /// Gives the member another role.
+    async fn set_member_role(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+        role: PersonRole,
     ) -> StoreResult<()>;
     /// Marks the member removed at `at`; a member removed before keeps their first time.
     async fn remove_member(

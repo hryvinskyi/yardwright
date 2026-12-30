@@ -85,7 +85,11 @@ async fn the_feed_pages_by_cursor_and_names_members_by_handle() {
     }
     let all = world.get(&board, "/v1/events").await;
     assert_eq!(all.status, StatusCode::OK, "{}", all.body);
-    let events = all.body["events"].as_array().unwrap().clone();
+    let events = all.body["events"].as_array().unwrap();
+    let (joined, events) = events.split_first().unwrap();
+    assert_eq!(joined["kind"], "member_joined");
+    let member = joined["payload"]["member"].as_u64().unwrap();
+    assert_eq!(joined["members"], json!({ member.to_string(): "board" }));
     assert_eq!(events.len(), 3);
     let first = &events[0];
     assert_eq!(first["kind"], "item_created");
@@ -98,8 +102,8 @@ async fn the_feed_pages_by_cursor_and_names_members_by_handle() {
     assert!(ids.windows(2).all(|pair| pair[0] < pair[1]));
     assert_eq!(all.body["next"], ids[2]);
 
-    let page = world.get(&board, "/v1/events?after=0&limit=2").await;
-    assert_eq!(page.body["events"].as_array().unwrap().len(), 2);
+    let page = world.get(&board, "/v1/events?after=0&limit=3").await;
+    assert_eq!(page.body["events"].as_array().unwrap().len(), 3);
     assert_eq!(page.body["next"], ids[1]);
     let rest = world
         .get(&board, &format!("/v1/events?after={}", ids[1]))
@@ -141,7 +145,7 @@ async fn the_feed_carries_no_subject_or_text_and_stays_in_its_project() {
         .iter()
         .map(|e| e["kind"].as_str().unwrap())
         .collect();
-    assert_eq!(kinds, ["thread_started", "message_posted"]);
+    assert_eq!(kinds, ["member_joined", "thread_started", "message_posted"]);
     let empty = world.get(&dave, "/v1/events").await;
     assert_eq!(empty.body, json!({"events": [], "next": null}));
 }
