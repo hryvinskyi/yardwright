@@ -2,6 +2,7 @@
 /** How the settings show a choice of one among a few, and that the browser did not keep a choice. */
 
 import { h } from './preact.js';
+import { tr } from './translate.js';
 
 /**
  * One of a few.
@@ -21,4 +22,4 @@ export const oneOf = ({ legend, name, value, options, pick }) => h(
 );
 
 /** What is said when the browser refused to keep a choice. */
-export const NotKept = () => h('p', { class: 'field-error', role: 'alert' }, 'This browser keeps nothing for yw, so the choice was not made.');
+export const NotKept = () => h('p', { class: 'field-error', role: 'alert' }, tr('This browser keeps nothing for yw, so the choice was not made.'));

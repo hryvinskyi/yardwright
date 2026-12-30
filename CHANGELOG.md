@@ -44,6 +44,7 @@ takes its description from here.
 - What a person makes is made once, also when the answer was lost and it is sent again.
 - *Questions* names the item of each question by its number in the tracker and its title.
 - `yw` asks a server on the same computer directly, not through a proxy.
+- Texts in Cyrillic are drawn in the font of the pages.
 
 ### Upgrading
 

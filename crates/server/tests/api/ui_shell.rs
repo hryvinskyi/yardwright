@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use time::Duration;
 
 use yw_server::http::HttpOptions;
-use yw_server::ui::{RAIL_COOKIE, SESSION_COOKIE, THEME_COOKIE};
+use yw_server::ui::{LANGUAGE_COOKIE, RAIL_COOKIE, SESSION_COOKIE, THEME_COOKIE};
 
 use crate::support::{Person, World, two_repositories};
 use crate::ui_support::{Page, claim, fetch, sign_in, team};
@@ -341,6 +341,31 @@ async fn a_page_comes_in_the_colours_and_with_the_rail_its_browser_chose_also_to
             assert_eq!(page.status, status, "{path}: {}", page.text);
             assert_eq!(drawn(&page), look, "{path} with {chosen}");
         }
+    }
+}
+
+#[tokio::test]
+async fn a_page_and_its_scripts_come_in_the_language_its_browser_chose_and_in_english_for_any_other()
+ {
+    let (world, _, _) = team().await;
+    for (chosen, tag, words) in [
+        ("uk", "uk", "Вставте свій токен"),
+        ("de", "en", "Paste your token"),
+    ] {
+        let cookie = format!("{LANGUAGE_COOKIE}={chosen}");
+        let page = fetch(&world, Method::GET, "/ui/login", Some(&cookie), None).await;
+        assert!(
+            page.text.contains(&format!(r#"<html lang="{tag}">"#)),
+            "{}",
+            page.text
+        );
+        assert!(page.text.contains(words), "{}", page.text);
+        assert_eq!(
+            page.text.contains("/texts-uk.js"),
+            tag == "uk",
+            "{}",
+            page.text
+        );
     }
 }
 

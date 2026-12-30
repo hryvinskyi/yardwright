@@ -6,7 +6,7 @@
 {% call looks::scheme(shell.look) %}{% endcall %}
 <title>{% block title %}{% endblock %} · {{ shell.project.shown }} · Yardwright</title>
 <link rel="stylesheet" href="/ui/static/{{ shell.assets }}/yw.css">
-<script type="module" src="/ui/static/{{ shell.assets }}/main.js"></script>
+{% call looks::texts(shell.look, shell.assets) %}{% endcall %}<script type="module" src="/ui/static/{{ shell.assets }}/main.js"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>

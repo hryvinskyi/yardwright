@@ -21,6 +21,7 @@ import { Machines } from './settings-machines.js';
 import { Part } from './settings-part.js';
 import { Problems } from './settings-report.js';
 import { SavedTexts } from './settings-texts.js';
+import { tr, trOf } from './translate.js';
 
 /** @typedef {import('./kanban-control.js').Known} Known */
 
@@ -47,15 +48,15 @@ import { SavedTexts } from './settings-texts.js';
 
 /** @type {readonly { value: import('./look.js').Theme, label: string }[]} */
 const THEMES = Object.freeze([
-  { value: 'system', label: 'As the system is' },
-  { value: 'light', label: 'Light' },
-  { value: 'dark', label: 'Dark' },
+  { value: 'system', label: tr('As the system is') },
+  { value: 'light', label: tr('Light') },
+  { value: 'dark', label: tr('Dark') },
 ]);
 
 /** @param {string} commandKey the name of the key held for a command on this keyboard */
 const senders = (commandKey) => /** @type {const} */ ([
-  { value: 'command', label: `${commandKey} Enter`, says: 'Enter makes a new line.' },
-  { value: 'plain', label: 'Enter', says: `Shift Enter makes a new line. ${commandKey} Enter sends too.` },
+  { value: 'command', label: `${commandKey} Enter`, says: tr('Enter makes a new line.') },
+  { value: 'plain', label: 'Enter', says: tr('Shift Enter makes a new line. {commandKey} Enter sends too.', { commandKey }) },
 ]);
 
 /** @param {{ label: string, checked: boolean, disabled?: boolean, turn: () => void }} props */
@@ -69,10 +70,10 @@ const Switch = ({ label, checked, disabled = false, turn }) => h(
 /** @param {{ account: import('./account.js').Account }} props */
 const You = ({ account }) => h(
   Part,
-  { id: 'settings-you', title: 'You', says: 'How this project knows you. It is not changed here.' },
+  { id: 'settings-you', title: tr('You'), says: tr('How this project knows you. It is not changed here.') },
   h('dl', { class: 'settings__facts' }, accountRows(account).map(({ label, value }) => h('div', { key: label }, h('dt', {}, label), h('dd', {}, value)))),
   h('p', {}, h(ToRun, { remedy: newToken(account) })),
-  h('p', { class: 'hint' }, 'Your old tokens stop working then: you sign in again, here and on your machines, and link your notification channels again.'),
+  h('p', { class: 'hint' }, tr('Your old tokens stop working then: you sign in again, here and on your machines, and link your notification channels again.')),
 );
 
 /** @param {Pick<SettingsPorts, 'look' | 'firstSteps'>} props */
@@ -82,11 +83,11 @@ function Appearance({ look, firstSteps }) {
   const isLed = firstSteps.chosen() === 'shown';
   return h(
     Part,
-    { id: 'settings-look', title: 'Appearance', says: 'Kept in this browser, for all its tabs.' },
-    oneOf({ legend: 'Colours', name: 'theme', value: theme, options: THEMES, pick: look.choose }),
-    h(Switch, { label: 'Fold the left panel on wide screens', checked: isRailFolded, turn: () => look.foldRail(!isRailFolded) }),
+    { id: 'settings-look', title: tr('Appearance'), says: tr('Kept in this browser, for all its tabs.') },
+    oneOf({ legend: tr('Colours'), name: 'theme', value: theme, options: THEMES, pick: look.choose }),
+    h(Switch, { label: tr('Fold the left panel on wide screens'), checked: isRailFolded, turn: () => look.foldRail(!isRailFolded) }),
     h(Switch, {
-      label: 'Show the first steps on Now until each is taken',
+      label: tr('Show the first steps on Now until each is taken'),
       checked: isLed,
       turn: () => setUnkept(!firstSteps.choose(isLed ? 'hidden' : 'shown')),
     }),
@@ -99,16 +100,16 @@ function Keys({ sends, commandKey, showHelp }) {
   const [unkept, setUnkept] = useState(false);
   return h(
     Part,
-    { id: 'settings-keys', title: 'Keys', says: 'Kept in this browser, for all its tabs.' },
+    { id: 'settings-keys', title: tr('Keys'), says: tr('Kept in this browser, for all its tabs.') },
     oneOf({
-      legend: 'What sends a comment, an answer or a message',
+      legend: tr('What sends a comment, an answer or a message'),
       name: 'sends',
       value: sends.chosen(),
       options: senders(commandKey),
       pick: (picked) => setUnkept(!sends.choose(picked)),
     }),
     unkept ? h(NotKept, {}) : null,
-    h('p', {}, h('button', { type: 'button', class: 'btn', onClick: showHelp }, 'Show the keys')),
+    h('p', {}, h('button', { type: 'button', class: 'btn', onClick: showHelp }, tr('Show the keys'))),
   );
 }
 
@@ -118,14 +119,14 @@ function Alerts({ alerts }) {
   const failed = (/** @type {unknown} */ error) => console.error('yw: the alerts could not be changed', error);
   return h(
     Part,
-    { id: 'settings-alerts', title: 'Alerts', says: 'Kept for this tab, so that several tabs do not call you at once.' },
+    { id: 'settings-alerts', title: tr('Alerts'), says: tr('Kept for this tab, so that several tabs do not call you at once.') },
     h(Switch, {
-      label: 'Call me when a run of mine stops, is ready or answered, or an agent asks me something',
+      label: tr('Call me when a run of mine stops, is ready or answered, or an agent asks me something'),
       checked: stand === 'on',
       disabled: stand === 'unavailable' || stand === 'refused' || stand === 'asking',
       turn: () => alerts.toggle().catch(failed),
     }),
-    h(Switch, { label: 'With a sound', checked: sound, disabled: stand !== 'on', turn: () => alerts.toggleSound().catch(failed) }),
+    h(Switch, { label: tr('With a sound'), checked: sound, disabled: stand !== 'on', turn: () => alerts.toggleSound().catch(failed) }),
     h('p', { class: 'hint', role: 'status' }, note),
   );
 }
@@ -133,13 +134,13 @@ function Alerts({ alerts }) {
 /** @param {Pick<SettingsPorts, 'releases'>} props */
 const Release = ({ releases }) => h(
   Part,
-  { id: 'settings-release', title: 'Release', says: `This server runs yw ${releases.release}.` },
-  h('p', {}, h('a', { class: 'lnk lnk--named', href: '/ui/new' }, 'What is new'), releases.isNew() ? h('span', { class: 'hint' }, ' · not read yet') : null),
+  { id: 'settings-release', title: trOf('of yw', 'Release'), says: tr('This server runs yw {release}.', { release: releases.release }) },
+  h('p', {}, h('a', { class: 'lnk lnk--named', href: '/ui/new' }, tr('What is new')), releases.isNew() ? h('span', { class: 'hint' }, ` · ${tr('not read yet')}`) : null),
 );
 
 /** @param {{ ports: SettingsPorts, account: import('./account.js').Account, known: Known, commandKey: string }} props */
 export const SettingsView = ({ ports, account, known, commandKey }) => [
-  h('div', { class: 'bar-top' }, h('h1', { tabIndex: -1 }, 'Settings')),
+  h('div', { class: 'bar-top' }, h('h1', { tabIndex: -1 }, tr('Settings'))),
   h(
     'div',
     { class: 'settings__body' },

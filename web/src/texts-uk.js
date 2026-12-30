@@ -1,0 +1,14 @@
+// @ts-check
+/**
+ * The texts of the pages in Ukrainian, by the English ones of the code.
+ *
+ * One word for one thing: a run is «прогін», an item «задача», a claim «взята задача», a machine «машина», a
+ * checkout «робоча копія», a worktree «дерево», a branch «гілка», an area «ділянка», a slot «слот», a review
+ * «рев’ю», a check «перевірка», an alert «сповіщення», a saved text «заготовка», the rail «ліва панель». A pull request
+ * stays pull request, and so do the names of programs, commands and files. The person is «ви». A button says what it does:
+ * «Зберегти».
+ */
+
+import { TEXTS as settings } from './texts-uk-settings.js';
+
+export const TEXTS = Object.freeze({ ...settings });

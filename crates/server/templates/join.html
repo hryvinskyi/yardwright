@@ -4,15 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 {% call looks::scheme(look) %}{% endcall %}
-<title>Join a project · Yardwright</title>
+<title>{{ tr!(self.look, "Join a project") }} · Yardwright</title>
 <link rel="stylesheet" href="/ui/static/{{ assets }}/yw.css">
-<script type="module" src="/ui/static/{{ assets }}/join.js"></script>
+{% call looks::texts(look, assets) %}{% endcall %}<script type="module" src="/ui/static/{{ assets }}/join.js"></script>
 </head>
 <body>
-<a class="skip" href="#main">Skip to content</a>
+<a class="skip" href="#main">{{ tr!(self.look, "Skip to content") }}</a>
 <main id="main" class="login" data-form-token="{{ form_token }}">
   <div class="brand"><b>Yardwright</b></div>
-  <noscript><p>Joining a project needs scripts, which this browser does not run here. Allow them for this address, or open the link in another browser.</p></noscript>
+  <noscript><p>{{ tr!(self.look, "Joining a project needs scripts, which this browser does not run here. Allow them for this address, or open the link in another browser.") }}</p></noscript>
   <div data-join></div>
 </main>
 </body>

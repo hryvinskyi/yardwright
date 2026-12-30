@@ -7,6 +7,7 @@ import { Field } from './kanban-form-parts.js';
 import { h, useState } from './preact.js';
 import { NotKept, oneOf } from './settings-choices.js';
 import { Part } from './settings-part.js';
+import { tr, trCount, trOf } from './translate.js';
 
 /** @typedef {import('./editors.js').EditorId} EditorId */
 /** @typedef {import('./editors.js').OwnEditor} OwnEditor */
@@ -14,24 +15,24 @@ import { Part } from './settings-part.js';
 
 /** @type {readonly { value: EditorId, label: string, says?: string }[]} */
 const CHOICES = Object.freeze([
-  { value: 'none', label: 'None' },
+  { value: 'none', label: tr('None') },
   .../** @type {(keyof typeof EDITORS)[]} */ (Object.keys(EDITORS)).map((value) => ({ value, label: EDITORS[value].name })),
-  { value: 'own', label: 'Another one', says: 'You say by which address it opens a file.' },
+  { value: 'own', label: tr('Another one'), says: tr('You say by which address it opens a file.') },
 ]);
 
 /** @type {Readonly<Record<import('./editor-pattern.js').PatternFault, string>>} */
 const FAULTS = Object.freeze({
-  signs: 'An address has no spaces and only the letters, digits and signs of a plain keyboard.',
-  long: `The address is longer than ${LONGEST_PATTERN} characters.`,
-  scheme: 'Begin with the scheme of the editor, like myeditor://.',
-  browser: 'Your browser opens such an address itself. Begin with the scheme of the editor, like myeditor://.',
-  path: 'Write {path} once, where the file goes.',
+  signs: tr('An address has no spaces and only the letters, digits and signs of a plain keyboard.'),
+  long: trCount('The address is longer than one character.', 'The address is longer than {count} characters.', LONGEST_PATTERN),
+  scheme: tr('Begin with the scheme of the editor, like myeditor://.'),
+  browser: tr('Your browser opens such an address itself. Begin with the scheme of the editor, like myeditor://.'),
+  path: tr('Write {path} once, where the file goes.', { path: '{path}' }),
 });
 
 /** What is wrong with what was typed. @param {OwnEditor} typed @returns {{ field: keyof OwnEditor, why: string } | null} */
 function wrongWith({ name, pattern }) {
   if (name === '') {
-    return { field: 'name', why: 'Name the editor. Its button on an item is called so.' };
+    return { field: 'name', why: tr('Name the editor. Its button on an item is called so.') };
   }
   const fault = patternFault(pattern);
   return fault === null ? null : { field: 'pattern', why: FAULTS[fault] };
@@ -92,17 +93,17 @@ function OwnForm({ own, keep }) {
   };
   return h(
     'form',
-    { class: 'settings__form settings__one', 'aria-label': 'Another editor', noValidate: true, onSubmit },
-    typing({ field: 'name', label: 'Name', hint: 'As you call it.' }),
+    { class: 'settings__form settings__one', 'aria-label': tr('Another editor'), noValidate: true, onSubmit },
+    typing({ field: 'name', label: trOf('an editor', 'Name'), hint: tr('As you call it.') }),
     typing({
       field: 'pattern',
-      label: 'Address',
-      hint: 'The address from the documentation of the editor, with {path} where the file goes and {line} where its line goes, like myeditor://open?file={path}&line={line}. yw only opens it as a link: it cannot run a command.',
+      label: tr('Address'),
+      hint: tr('The address from the documentation of the editor, with {path} where the file goes and {line} where its line goes, like myeditor://open?file={path}&line={line}. yw only opens it as a link: it cannot run a command.', { path: '{path}', line: '{line}' }),
       isMono: true,
     }),
-    h('div', { class: 'acts' }, h('button', { type: 'submit', class: 'btn' }, 'Save')),
+    h('div', { class: 'acts' }, h('button', { type: 'submit', class: 'btn' }, tr('Save'))),
     said === 'unkept' ? h(NotKept, {}) : null,
-    h('p', { class: 'hint', role: 'status' }, said === 'saved' ? 'Saved. The files of a run open in it.' : ''),
+    h('p', { class: 'hint', role: 'status' }, said === 'saved' ? tr('Saved. The files of a run open in it.') : ''),
   );
 }
 
@@ -123,10 +124,10 @@ export function Editor({ editors }) {
     Part,
     {
       id: 'settings-editor',
-      title: 'Editor',
-      says: 'Kept in this browser, for all its tabs. The files of a run are opened on this computer, unless you say at your machine, further down, that it is another one.',
+      title: tr('Editor'),
+      says: tr('Kept in this browser, for all its tabs. The files of a run are opened on this computer, unless you say at your machine, further down, that it is another one.'),
     },
-    oneOf({ legend: 'What opens the files of a run', name: 'editor', value, options: CHOICES, pick }),
+    oneOf({ legend: tr('What opens the files of a run'), name: 'editor', value, options: CHOICES, pick }),
     unkept ? h(NotKept, {}) : null,
     value === 'own' ? h(OwnForm, {
       own,

@@ -127,6 +127,7 @@ jobs:
       - name: The vendored bundle is what its packages build
         run: npm --prefix web run vendor && git diff --exit-code -- web/src/preact.js
       - run: npm --prefix web run typecheck
+      - run: npm --prefix web run texts
       - run: npm --prefix web test
 
   e2e:

@@ -54,6 +54,7 @@ cargo xtask release-notes          # what CHANGELOG.md says of the workspace's v
 cargo run -p yw -- ratchet --base origin/main
 npm --prefix web ci
 npm --prefix web run typecheck
+npm --prefix web run texts          # each text of the scripts is in each language
 npm --prefix web test
 npm --prefix web run vendor        # rebuilds web/src/preact.js; it must not change
 cargo build -p yw -p yw-server && cargo test -p yw-e2e
@@ -131,6 +132,22 @@ the pictures again and look at them:
 cargo build -p yw-server
 npm --prefix web run guide:pictures   # writes docs/guide/images
 ```
+
+### The language of the pages
+
+The code and the templates hold the English text, and each other language a table by it: `web/src/texts-uk*.js` for the
+scripts and `crates/server/src/ui/language/ukrainian.rs` for what the server draws. A text whose English changed is a
+text without a translation, so change the table with it.
+
+- In a script, `tr('Runs on {host}', { host })` from `translate.js` gives the text in the language of the page.
+  `trCount` takes an amount, `trWith` a value that is drawn rather than written, and `trOf` tells two uses of one
+  English word apart. Write the text out in the call: `npm --prefix web run texts` finds it there, and names those that
+  a table lacks and those that no script holds. `node web/texts/check.js <script>` lists what in a script is not
+  translated.
+- In a template or in the server's code, `tr!(look, "Runs on {host}", host = host)` does the same, and does not compile
+  when a table lacks the text.
+- Say a whole sentence in one call. A sentence put together from pieces cannot be said in another language.
+- Commands, codes, what people and agents write, the help and the change log are not translated.
 
 ### Environment variables
 
