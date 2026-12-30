@@ -4,11 +4,12 @@ use std::path::PathBuf;
 
 use clap::{ArgGroup, Args};
 
+use yw_domain::colour::Colour;
 use yw_domain::commit::CommitSha;
 use yw_domain::item::{
     Environment, ItemKey, LinkKind, Priority, QaResult, Reaches, Severity, Stage, Title,
 };
-use yw_domain::label::{LabelColour, LabelName};
+use yw_domain::label::LabelName;
 use yw_domain::repo::RepoId;
 
 /// `yw edit`.
@@ -125,8 +126,8 @@ pub struct LabelArgs {
     pub name: Option<LabelName>,
     /// Its colour: gray, red, orange, green, teal, blue, violet or pink. A new label is gray
     /// unless you say.
-    #[arg(long, visible_alias = "color", value_parser = LabelColour::parse, requires = "name")]
-    pub colour: Option<LabelColour>,
+    #[arg(long, visible_alias = "color", value_parser = Colour::parse, requires = "name")]
+    pub colour: Option<Colour>,
     /// The name it gets instead, on every work item that has it.
     #[arg(long, value_name = "NEW_NAME", value_parser = LabelName::parse, requires = "name")]
     pub rename: Option<LabelName>,

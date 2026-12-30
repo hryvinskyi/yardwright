@@ -38,6 +38,10 @@ id_type!(
     MemberId
 );
 id_type!(
+    /// An invitation into a project.
+    InvitationId
+);
+id_type!(
     /// One running agent process (or browser or MCP server) of a member.
     SessionId
 );

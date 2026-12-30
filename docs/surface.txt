@@ -1074,6 +1074,8 @@ event::EventKind(granted).payload: event::Granted
 event::EventKind(hold_lifted).payload: event::HoldLifted
 event::EventKind(hold_set).payload: event::HoldSet
 event::EventKind(hook_reported).payload: event::HookReported
+event::EventKind(invitation_made).payload: people::InvitationMade
+event::EventKind(invitation_withdrawn).payload: people::InvitationWithdrawn
 event::EventKind(item_changed).payload: event::ItemChanged
 event::EventKind(item_created).payload: event::ItemCreated
 event::EventKind(item_dropped).payload: event::ItemDropped
@@ -1083,7 +1085,9 @@ event::EventKind(item_reopened).payload: event::ItemReopened
 event::EventKind(item_updated).payload: event::ItemUpdated
 event::EventKind(label_changed).payload: event::LabelChanged
 event::EventKind(linked).payload: event::Linked
+event::EventKind(member_joined).payload: people::MemberJoined
 event::EventKind(member_removed).payload: event::MemberRemoved
+event::EventKind(member_role_changed).payload: people::MemberRoleChanged
 event::EventKind(message_posted).payload: event::MessagePosted
 event::EventKind(note_added).payload: event::NoteAdded
 event::EventKind(note_changed).payload: event::AuthoredNote
@@ -1096,6 +1100,9 @@ event::EventKind(pr_dropped).payload: event::PrReported
 event::EventKind(pr_head_changed).payload: event::PrHeadChanged
 event::EventKind(pr_merged).payload: event::PrMerged
 event::EventKind(pr_state_reported).payload: event::PrStateReported
+event::EventKind(project_changed).payload: people::ProjectChanged
+event::EventKind(project_ending).payload: people::ProjectEnding
+event::EventKind(project_kept).payload: people::ProjectKept
 event::EventKind(pruned).payload: event::Pruned
 event::EventKind(qa_told).payload: event::QaTold
 event::EventKind(released).payload: event::Released
@@ -1155,6 +1162,8 @@ event::EventKind.kind = granted
 event::EventKind.kind = hold_lifted
 event::EventKind.kind = hold_set
 event::EventKind.kind = hook_reported
+event::EventKind.kind = invitation_made
+event::EventKind.kind = invitation_withdrawn
 event::EventKind.kind = item_changed
 event::EventKind.kind = item_created
 event::EventKind.kind = item_dropped
@@ -1164,7 +1173,9 @@ event::EventKind.kind = item_reopened
 event::EventKind.kind = item_updated
 event::EventKind.kind = label_changed
 event::EventKind.kind = linked
+event::EventKind.kind = member_joined
 event::EventKind.kind = member_removed
+event::EventKind.kind = member_role_changed
 event::EventKind.kind = message_posted
 event::EventKind.kind = note_added
 event::EventKind.kind = note_changed
@@ -1177,6 +1188,9 @@ event::EventKind.kind = pr_dropped
 event::EventKind.kind = pr_head_changed
 event::EventKind.kind = pr_merged
 event::EventKind.kind = pr_state_reported
+event::EventKind.kind = project_changed
+event::EventKind.kind = project_ending
+event::EventKind.kind = project_kept
 event::EventKind.kind = pruned
 event::EventKind.kind = qa_told
 event::EventKind.kind = released
@@ -1729,6 +1743,22 @@ output::OutputPlace.before
 output::OutputPlace.end
 output::WantedOutput.number
 output::WantedOutput.place: output::OutputPlace
+people::InvitationMade.by (may be null)
+people::InvitationMade.role = admin | member
+people::InvitationWithdrawn.by (may be null)
+people::MemberJoined.invited_by (may be null)
+people::MemberJoined.member
+people::MemberJoined.role = admin | member | importer
+people::MemberRoleChanged.by (may be null)
+people::MemberRoleChanged.from = admin | member
+people::MemberRoleChanged.member
+people::MemberRoleChanged.to = admin | member
+people::ProjectChanged.by (may be null)
+people::ProjectChanged.colour = gray | red | orange | green | teal | blue | violet | pink
+people::ProjectChanged.name (may be null)
+people::ProjectEnding.at
+people::ProjectEnding.by (may be null)
+people::ProjectKept.by (may be null)
 place::FieldRefused.field
 place::FieldRefused.why
 radar::ClaimsAnswer.claims[]: radar::LiveClaimView

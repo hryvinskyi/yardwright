@@ -137,6 +137,20 @@ pub enum EventKind {
     Escalated(Escalated),
     /// A member was removed from the project; what they held was released before.
     MemberRemoved(MemberRemoved),
+    /// The project got another name or another colour.
+    ProjectChanged(ProjectChanged),
+    /// A person of the project got another role.
+    MemberRoleChanged(MemberRoleChanged),
+    /// Somebody became a member of the project.
+    MemberJoined(MemberJoined),
+    /// An invitation into the project was made.
+    InvitationMade(InvitationMade),
+    /// An invitation into the project was taken back.
+    InvitationWithdrawn(InvitationWithdrawn),
+    /// The project takes no changes any more, and is deleted when its time runs out.
+    ProjectEnding(ProjectEnding),
+    /// The project is not deleted after all, and takes changes again.
+    ProjectKept(ProjectKept),
     /// The daily retention removed what was past its date.
     Pruned(Pruned),
     /// An admin deleted a conversation at once.
@@ -279,6 +293,13 @@ impl EventKind {
             Self::SlotStallTakenOver(_) => "slot_stall_taken_over",
             Self::Escalated(_) => "escalated",
             Self::MemberRemoved(_) => "member_removed",
+            Self::ProjectChanged(_) => "project_changed",
+            Self::MemberRoleChanged(_) => "member_role_changed",
+            Self::MemberJoined(_) => "member_joined",
+            Self::InvitationMade(_) => "invitation_made",
+            Self::InvitationWithdrawn(_) => "invitation_withdrawn",
+            Self::ProjectEnding(_) => "project_ending",
+            Self::ProjectKept(_) => "project_kept",
             Self::Pruned(_) => "pruned",
             Self::ThreadDeleted(_) => "thread_deleted",
             Self::ReviewStarted(_) => "review_started",
@@ -406,6 +427,13 @@ impl EventKind {
             | Self::SlotResumed(_)
             | Self::SlotStallTakenOver(_)
             | Self::MemberRemoved(_)
+            | Self::ProjectChanged(_)
+            | Self::MemberRoleChanged(_)
+            | Self::MemberJoined(_)
+            | Self::InvitationMade(_)
+            | Self::InvitationWithdrawn(_)
+            | Self::ProjectEnding(_)
+            | Self::ProjectKept(_)
             | Self::Pruned(_)
             | Self::ThreadDeleted(_)
             | Self::HookReported(_)
@@ -497,6 +525,13 @@ impl EventKind {
             | Self::SlotStallTakenOver(_)
             | Self::Escalated(_)
             | Self::MemberRemoved(_)
+            | Self::ProjectChanged(_)
+            | Self::MemberRoleChanged(_)
+            | Self::MemberJoined(_)
+            | Self::InvitationMade(_)
+            | Self::InvitationWithdrawn(_)
+            | Self::ProjectEnding(_)
+            | Self::ProjectKept(_)
             | Self::Pruned(_)
             | Self::ThreadDeleted(_)
             | Self::BranchRecorded(_)
@@ -562,6 +597,13 @@ impl EventKind {
             | Self::SlotStallTakenOver(_)
             | Self::Escalated(_)
             | Self::MemberRemoved(_)
+            | Self::ProjectChanged(_)
+            | Self::MemberRoleChanged(_)
+            | Self::MemberJoined(_)
+            | Self::InvitationMade(_)
+            | Self::InvitationWithdrawn(_)
+            | Self::ProjectEnding(_)
+            | Self::ProjectKept(_)
             | Self::Pruned(_)
             | Self::ThreadDeleted(_)
             | Self::ReviewStarted(_)
@@ -652,6 +694,13 @@ impl EventKind {
             Self::SlotStallTakenOver(e) => vec![Some(e.member), Some(e.previous)],
             Self::Escalated(e) => vec![Some(e.by)],
             Self::MemberRemoved(e) => vec![Some(e.member), e.by],
+            Self::ProjectChanged(e) => vec![e.by],
+            Self::MemberRoleChanged(e) => vec![Some(e.member), e.by],
+            Self::MemberJoined(e) => vec![Some(e.member), e.invited_by],
+            Self::InvitationMade(e) => vec![e.by],
+            Self::InvitationWithdrawn(e) => vec![e.by],
+            Self::ProjectEnding(e) => vec![e.by],
+            Self::ProjectKept(e) => vec![e.by],
             Self::Pruned(_) => Vec::new(),
             Self::ThreadDeleted(e) => vec![e.by],
             Self::ReviewStarted(e) => vec![Some(e.member)],
@@ -737,6 +786,13 @@ impl EventKind {
             | Self::SlotStallTakenOver(_)
             | Self::Escalated(_)
             | Self::MemberRemoved(_)
+            | Self::ProjectChanged(_)
+            | Self::MemberRoleChanged(_)
+            | Self::MemberJoined(_)
+            | Self::InvitationMade(_)
+            | Self::InvitationWithdrawn(_)
+            | Self::ProjectEnding(_)
+            | Self::ProjectKept(_)
             | Self::Pruned(_)
             | Self::ThreadDeleted(_)
             | Self::ReviewStarted(_)
@@ -797,6 +853,13 @@ impl EventKind {
             }) => Some(*thread),
             Self::Escalated(_)
             | Self::MemberRemoved(_)
+            | Self::ProjectChanged(_)
+            | Self::MemberRoleChanged(_)
+            | Self::MemberJoined(_)
+            | Self::InvitationMade(_)
+            | Self::InvitationWithdrawn(_)
+            | Self::ProjectEnding(_)
+            | Self::ProjectKept(_)
             | Self::Pruned(_)
             | Self::ThreadDeleted(_) => None,
             Self::ItemCreated(_)
@@ -916,6 +979,13 @@ impl EventKind {
             | Self::WideGrantedByAck(_)
             | Self::Escalated(_)
             | Self::MemberRemoved(_)
+            | Self::ProjectChanged(_)
+            | Self::MemberRoleChanged(_)
+            | Self::MemberJoined(_)
+            | Self::InvitationMade(_)
+            | Self::InvitationWithdrawn(_)
+            | Self::ProjectEnding(_)
+            | Self::ProjectKept(_)
             | Self::Pruned(_)
             | Self::ThreadDeleted(_)
             | Self::ReviewStarted(_)
@@ -1010,6 +1080,13 @@ impl EventKind {
             | Self::SlotStallTakenOver(_)
             | Self::Escalated(_)
             | Self::MemberRemoved(_)
+            | Self::ProjectChanged(_)
+            | Self::MemberRoleChanged(_)
+            | Self::MemberJoined(_)
+            | Self::InvitationMade(_)
+            | Self::InvitationWithdrawn(_)
+            | Self::ProjectEnding(_)
+            | Self::ProjectKept(_)
             | Self::Pruned(_)
             | Self::ThreadDeleted(_)
             | Self::ReviewStarted(_)
@@ -2095,7 +2172,13 @@ pub struct ItemPublished {
     pub reference: ExternalRef,
 }
 
+mod people;
 mod words;
+
+pub use people::{
+    InvitationMade, InvitationWithdrawn, MemberJoined, MemberRoleChanged, ProjectChanged,
+    ProjectEnding, ProjectKept,
+};
 
 #[cfg(test)]
 mod created_tests;

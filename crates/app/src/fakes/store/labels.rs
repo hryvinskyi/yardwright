@@ -4,15 +4,16 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use async_trait::async_trait;
 
+use yw_domain::colour::Colour;
 use yw_domain::ids::ProjectId;
-use yw_domain::label::{Label, LabelColour, LabelName};
+use yw_domain::label::{Label, LabelName};
 
 use super::MemoryTx;
 use crate::ports::{LabelRows, StoreResult};
 use crate::records::KeptLabel;
 
 /// The colour of each label, by its project and its name.
-pub(super) type LabelState = BTreeMap<(ProjectId, LabelName), LabelColour>;
+pub(super) type LabelState = BTreeMap<(ProjectId, LabelName), Colour>;
 
 impl MemoryTx {
     /// The labels of each item of the project.

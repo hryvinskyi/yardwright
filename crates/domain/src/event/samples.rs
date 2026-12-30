@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use time::OffsetDateTime;
 
 use super::*;
+use crate::colour::Colour;
 use crate::escalation::EscalationSubject;
 use crate::grant::GrantDecision;
 use crate::handover::WithdrawReason;
@@ -13,6 +14,8 @@ use crate::item::{
     ChangeReason, EvidenceDigest, FieldChange, FileName, HoldKind, HoldText, ItemField,
     ItemMilestone, LiftReason, LinkKind, QaResult, QaSummary, Rank, Reaction, Stage, UntilItem,
 };
+use crate::member::{PersonRole, Role};
+use crate::project::ProjectName;
 use crate::radar::{OrderRule, OverlapOrder};
 use crate::report::{DayCounts, Feedback, FeedbackReason, ReportDay};
 use crate::testing::{ALICE, BOB, area};
@@ -234,6 +237,32 @@ pub(crate) fn one_of_each() -> Vec<EventKind> {
             member: BOB,
             by: Some(ALICE),
         }),
+        EventKind::ProjectChanged(ProjectChanged {
+            name: Some(ProjectName::parse("The widgets shop").unwrap()),
+            colour: Colour::Teal,
+            by: Some(ALICE),
+        }),
+        EventKind::MemberRoleChanged(MemberRoleChanged {
+            member: BOB,
+            from: PersonRole::Member,
+            to: PersonRole::Admin,
+            by: Some(ALICE),
+        }),
+        EventKind::MemberJoined(MemberJoined {
+            member: BOB,
+            role: Role::Member,
+            invited_by: Some(ALICE),
+        }),
+        EventKind::InvitationMade(InvitationMade {
+            role: PersonRole::Member,
+            by: Some(ALICE),
+        }),
+        EventKind::InvitationWithdrawn(InvitationWithdrawn { by: None }),
+        EventKind::ProjectEnding(ProjectEnding {
+            at: OffsetDateTime::UNIX_EPOCH,
+            by: Some(ALICE),
+        }),
+        EventKind::ProjectKept(ProjectKept { by: Some(BOB) }),
         EventKind::Pruned(Pruned {
             counts: PruneCounts::default(),
         }),

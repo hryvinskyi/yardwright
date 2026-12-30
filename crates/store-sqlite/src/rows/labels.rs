@@ -4,8 +4,9 @@ use async_trait::async_trait;
 
 use yw_app::ports::{LabelRows, StoreResult};
 use yw_app::records::KeptLabel;
+use yw_domain::colour::Colour;
 use yw_domain::ids::ProjectId;
-use yw_domain::label::{Label, LabelColour, LabelName};
+use yw_domain::label::{Label, LabelName};
 
 use crate::SqliteTx;
 use crate::codec::{Fields, int};
@@ -26,7 +27,7 @@ impl LabelRows for SqliteTx {
                 Ok(KeptLabel {
                     label: Label {
                         name: f.parse("name", LabelName::parse)?,
-                        colour: f.parse("colour", LabelColour::parse)?,
+                        colour: f.parse("colour", Colour::parse)?,
                     },
                     items: f.number("items")?,
                 })

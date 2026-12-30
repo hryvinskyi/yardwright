@@ -5,8 +5,9 @@ use super::*;
 
 use yw_app::ports::Tx;
 use yw_app::records::KeptLabel;
+use yw_domain::colour::Colour;
 use yw_domain::item::ItemState;
-use yw_domain::label::{Label, LabelColour, LabelName};
+use yw_domain::label::{Label, LabelName};
 
 contract!(
     what_becomes_of_a_label_becomes_of_it_on_every_item_of_its_project_and_of_no_other,
@@ -23,7 +24,7 @@ fn names(texts: &[&str]) -> BTreeSet<LabelName> {
     texts.iter().copied().map(name).collect()
 }
 
-fn label(text: &str, colour: LabelColour) -> Label {
+fn label(text: &str, colour: Colour) -> Label {
     Label {
         name: name(text),
         colour,
@@ -68,7 +69,7 @@ async fn what_becomes_of_a_label_becomes_of_it_on_every_item_of_its_project_and_
         (B, "bug"),
         (B, "ui"),
     ] {
-        let label = label(called, LabelColour::Red);
+        let label = label(called, Colour::Red);
         tx.put_label(project, &label).await.unwrap();
     }
     put_on(&mut *tx, A, FIRST, &["bug", "ui"]).await;
@@ -77,15 +78,13 @@ async fn what_becomes_of_a_label_becomes_of_it_on_every_item_of_its_project_and_
     tx.commit().await.unwrap();
 
     let mut tx = store.begin().await.unwrap();
-    tx.put_label(A, &label("bug", LabelColour::Blue))
-        .await
-        .unwrap();
+    tx.put_label(A, &label("bug", Colour::Blue)).await.unwrap();
     assert_eq!(
         tx.labels(A).await.unwrap(),
         [
-            ("bug", LabelColour::Blue, 2),
-            (NEEDS_DESIGN, LabelColour::Red, 0),
-            ("ui", LabelColour::Red, 1),
+            ("bug", Colour::Blue, 2),
+            (NEEDS_DESIGN, Colour::Red, 0),
+            ("ui", Colour::Red, 1),
         ]
         .map(|(called, colour, items)| KeptLabel {
             label: label(called, colour),
@@ -133,7 +132,7 @@ async fn what_becomes_of_a_label_becomes_of_it_on_every_item_of_its_project_and_
 async fn an_item_with_a_label_its_project_does_not_have_fails_the_commit(store: Arc<dyn Store>) {
     seed(&store).await;
     let mut tx = store.begin().await.unwrap();
-    let elsewhere = label("bug", LabelColour::Red);
+    let elsewhere = label("bug", Colour::Red);
     tx.put_label(B, &elsewhere).await.unwrap();
     put_on(&mut *tx, A, FIRST, &["bug"]).await;
     assert!(

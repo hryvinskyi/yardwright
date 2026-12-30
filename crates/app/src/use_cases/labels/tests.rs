@@ -20,7 +20,7 @@ impl Env {
     async fn save(
         &self,
         called: &str,
-        colour: Option<LabelColour>,
+        colour: Option<Colour>,
         instead_of: Option<&str>,
     ) -> Result<(), AppError> {
         let labels = Labels::new(&self.deps);
@@ -86,11 +86,11 @@ async fn each_change_of_a_label_is_told_once_and_a_repeated_one_not_at_all() {
     let labels = Labels::new(&env.deps);
     let (bug, defect) = (name("bug"), name("defect"));
     for _ in 0..2 {
-        env.save("bug", Some(LabelColour::Red), None).await.unwrap();
+        env.save("bug", Some(Colour::Red), None).await.unwrap();
     }
     env.new_item(&["bug"], None).await.unwrap();
     for _ in 0..2 {
-        env.save("defect", Some(LabelColour::Blue), Some("bug"))
+        env.save("defect", Some(Colour::Blue), Some("bug"))
             .await
             .unwrap();
     }
@@ -108,7 +108,7 @@ async fn each_change_of_a_label_is_told_once_and_a_repeated_one_not_at_all() {
             _ => None,
         })
         .collect();
-    let (before, after) = (LabelColour::Red, LabelColour::Blue);
+    let (before, after) = (Colour::Red, Colour::Blue);
     assert_eq!(
         told,
         [
