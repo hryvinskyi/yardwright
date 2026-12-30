@@ -185,7 +185,7 @@ INSERT INTO tracker_forge_statuses VALUES
     ({p}, 'acme/widgets', 'abc2', 'yw/claims', 'success', 'No overlap', 1132);
 INSERT INTO tracker_forge_pulls VALUES
     ({p}, 'acme/widgets', 43, 'merged', 1133, 1134, 'alice-gh', 'sort', 'acme/widgets', 'abc1',
-        'main', 'etag-5', 'merged', 1, 0, 1);
+        'main', 'etag-5', 'merged', 1, 0, 1, 'Sort the results (#42)');
 INSERT INTO item_text (project_id, item_id, title, summary, notes) VALUES
     ({p}, ~51, 'Sort the results', 'By date.', 'Seen on two pages');
 INSERT INTO item_vectors VALUES ({p}, ~51, 'a-model', '1', X'00000000');

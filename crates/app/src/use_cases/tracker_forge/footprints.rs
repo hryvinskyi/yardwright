@@ -396,6 +396,7 @@ mod tests {
             pull: ForgePull {
                 repo: tracked(),
                 number: IssueNumber::new(number).unwrap(),
+                title: None,
                 end,
                 draft: false,
                 merged_at: end.map(|_| env.now()),

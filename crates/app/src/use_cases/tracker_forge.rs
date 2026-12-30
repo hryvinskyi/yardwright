@@ -22,11 +22,14 @@
 //! An open pull request that is no draft is recorded on its author's claims on its very branch, as
 //! they would record it: nobody has to name it. That is done once for as long as it stays open, so a
 //! holder who works on again afterwards is left alone, and whichever came first, the pull request or
-//! the claim that names its branch. The first one of a claim with branches in several repositories
-//! says that more follow, so its merge does not complete the item. One from a branch the repository
-//! protects or merges into by default proposes many people's work, and is recorded on no claim; while
-//! the default branch is not known, none is recorded. A claim that changed meanwhile, so that it
-//! takes no pull request any more, leaves its pull request to the next pass.
+//! the claim that names its branch. While no live claim is on its branch, it is recorded on the one
+//! claim whose item or issue its branch names by number, or whose issue its title does: only when that
+//! number fits no other live claim, whoever holds it, and no run holds the claim. The first one of a
+//! claim with branches in several repositories says that more follow, so its merge does not complete
+//! the item. One from a branch the repository protects or merges into by default proposes many
+//! people's work, and is recorded on no claim; while the default branch is not known, none is
+//! recorded. A claim that changed meanwhile, so that it takes no pull request any more, leaves its
+//! pull request to the next pass.
 //!
 //! Then the pass writes, on the head of each open pull request a member opened, the commit status
 //! the server decides for the repository and its base, where the repository wants one: once per

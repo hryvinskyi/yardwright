@@ -244,6 +244,7 @@ mod tracker {
                 pull: ForgePull {
                     repo: repo.clone(),
                     number: IssueNumber::new(pr.number()).unwrap(),
+                    title: None,
                     end: Some(PullEnd::Merged),
                     draft: false,
                     merged_at: Some(OffsetDateTime::UNIX_EPOCH),

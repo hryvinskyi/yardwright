@@ -705,6 +705,7 @@ mod archive {
              ALTER TABLE footprints DROP COLUMN ahead; \
              ALTER TABLE tracker_forge_pulls DROP COLUMN draft; \
              ALTER TABLE tracker_forge_pulls DROP COLUMN recorded; \
+             ALTER TABLE tracker_forge_pulls DROP COLUMN title; \
              ALTER TABLE claims DROP COLUMN review_reckoned; \
              DELETE FROM _sqlx_migrations WHERE version >= 28;",
         )

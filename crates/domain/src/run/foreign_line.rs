@@ -7,7 +7,8 @@ use crate::text::{has_control, one_line, string_value};
 
 /// The title of a pull request or a commit, or a branch as its forge names it: one line without control
 /// characters. Characters that a reader would not see stay in it, for whoever shows it to make them
-/// seen. It may be empty, and is to be shown and nothing else.
+/// seen. It may be empty. It is to be shown, and at most read for the issues it names: no branch and no
+/// command is made of it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct ForeignLine(String);

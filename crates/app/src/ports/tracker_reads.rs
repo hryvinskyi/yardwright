@@ -17,6 +17,7 @@ use yw_domain::commit::CommitSha;
 use yw_domain::member::ExternalLogin;
 use yw_domain::paths::RelPath;
 use yw_domain::radar::{BaseDistance, BranchName};
+use yw_domain::run::foreign_line::ForeignLine;
 use yw_domain::settings::Board;
 use yw_domain::tracker::{
     AllowanceLeft, CommitStatus, IssueNumber, PullEnd, STATUS_FIELD, TrackerRepo, WorkflowRun,
@@ -359,6 +360,8 @@ pub struct ForgePull {
     pub repo: TrackerRepo,
     /// Its number.
     pub number: IssueNumber,
+    /// Its title; `None` when it was last read before yw kept titles.
+    pub title: Option<ForeignLine>,
     /// How it ended; `None` while it is open.
     pub end: Option<PullEnd>,
     /// Whether it is a draft: opened, and not proposed for review yet.
