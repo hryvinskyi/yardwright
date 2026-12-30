@@ -68,22 +68,20 @@ impl Delta {
     /// changes nothing when one of them is there in both states.
     #[must_use]
     pub fn with_renamed(mut self, before: &RelativePath, after: &RelativePath) -> Self {
-        let gone = FileChange {
-            before: Some(before.clone()),
-            after: None,
-        };
-        let new = FileChange {
-            before: None,
-            after: Some(after.clone()),
-        };
-        if self.files.contains(&gone) && self.files.contains(&new) {
-            self.files.retain(|file| *file != gone && *file != new);
-            self.files.push(FileChange {
-                before: Some(before.clone()),
-                after: Some(after.clone()),
-            });
-            self.files
-                .sort_by(|one, other| one.path().cmp(&other.path()));
+        let gone = self
+            .files
+            .iter()
+            .position(|file| file.before.as_ref() == Some(before) && file.after.is_none());
+        let new = self
+            .files
+            .iter()
+            .position(|file| file.before.is_none() && file.after.as_ref() == Some(after));
+        if let (Some(gone), Some(new)) = (gone, new) {
+            // The files stand in the order of the paths that they had.
+            if let Some(file) = self.files.get_mut(gone) {
+                file.after = Some(after.clone());
+            }
+            self.files.remove(new);
         }
         self
     }

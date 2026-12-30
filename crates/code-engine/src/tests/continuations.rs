@@ -11,13 +11,20 @@ use yw_code_model::fakes::MemoryGraph;
 use yw_code_model::gaps::StopReason;
 use yw_code_model::reader::GraphReader;
 
-use super::programs::{limits, program, wide};
+use super::programs::{begins, limits, program, wide};
 use super::renumbered::Renumbered;
 use super::support::{Endless, Ends, Graph};
 use crate::{Delta, Engine, EngineError, Limits, Question, impact};
 
 /// Calls both ways over three files, a circle, contracts, tests, and names of which nothing is known.
+///
+/// One of the names is passed on by another file until the change takes that out.
 fn world(changed: &str) -> Graph {
+    let lib = if changed == "1" {
+        "pass lookup = mail::lookup"
+    } else {
+        ""
+    };
     let mail = format!(
         "
         trait Transport
@@ -34,6 +41,8 @@ fn world(changed: &str) -> Graph {
     );
     program(&[
         ("mail", &mail),
+        ("lib", lib),
+        ("through", "fn finds { lib::lookup }\nfn asks { finds }"),
         (
             "shop",
             "
@@ -111,14 +120,16 @@ impl Told {
     }
 }
 
-/// Asks for one part after another, each with the time that its number gives it.
+/// Asks for one part after another, each with the time that its number gives it once it has begun.
 fn in_parts<T>(
     time: impl Fn(u32) -> u32,
     ask: impl Fn(&Ends, Option<&Continuation>) -> Answer<T>,
 ) -> Vec<Answer<T>> {
     let mut parts: Vec<Answer<T>> = Vec::new();
+    let begins = begins(|budget| ask(budget, None));
     loop {
-        let budget = Ends(Cell::new(time(u32::try_from(parts.len()).unwrap())));
+        let time = time(u32::try_from(parts.len()).unwrap());
+        let budget = Ends(Cell::new(begins + time));
         let part = ask(&budget, parts.last().and_then(|part| part.more.as_ref()));
         assert_eq!(part.stopped().is_some(), part.more.is_some());
         let ends = part.more.is_none();
@@ -191,7 +202,7 @@ fn parts_of_any_size_together_say_what_one_answer_says() {
 }
 
 #[test]
-fn a_part_that_was_given_no_time_still_goes_one_step_on() {
+fn a_part_whose_time_ends_when_it_has_begun_still_goes_one_step_on() {
     let graph = world("1");
     let parts = exploration_in_parts(&graph.reader, wide(), |_| 0);
     let last = parts.len() - 1;

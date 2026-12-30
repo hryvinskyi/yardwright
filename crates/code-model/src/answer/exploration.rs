@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::{Address, Found, Link, Node, NodeKey};
-use crate::evidence::Evidence;
+use crate::evidence::{Confidence, Evidence};
 
 /// Definitions, what stands around them, and how they are joined.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -93,6 +93,8 @@ pub struct Implementation {
     /// What decides which one runs; none when the graph does not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chosen_by: Option<String>,
+    /// How sure it is that it may run there.
+    pub confidence: Confidence,
     /// What says that it fulfils the contract.
     pub evidence: Vec<Evidence>,
 }

@@ -7,13 +7,14 @@ use yw_code_model::answer::{Address, Consumer, Implementation, NodeKey, RelatedT
 use yw_code_model::evidence::Relation;
 use yw_code_model::gaps::{Gap, GapReason, StopReason};
 use yw_code_model::names::RelativePath;
-use yw_code_model::reader::{DeclarationRow, GraphReader, ReferenceRow, SymbolId};
+use yw_code_model::reader::{DeclarationRow, GraphReader, SymbolId};
 
 use crate::chains::Chains;
 use crate::error::EngineError;
 use crate::evaluation::Spot;
+use crate::fates::{Fate, FateOf};
 use crate::telling::{Piece, Telling, Told};
-use crate::view::{Met, View};
+use crate::view::{Joint, Met, View};
 use crate::wanted::is_type;
 
 /// How many things that are not known are told one by one for each definition that is gone through.
@@ -31,6 +32,9 @@ pub(crate) enum Way {
     Inwards,
     /// To what it uses.
     Outwards,
+    /// To those whose use of it the change closed the way of. The definition itself is as it was,
+    /// so that its other users are none of the change; behind the first step this is `Inwards`.
+    Through,
 }
 
 /// When a definition is gone through: the nearest first, then in the order of the addresses.
@@ -45,13 +49,9 @@ struct Turn {
 /// What makes a link the same one, whichever end the walk came to it from.
 type SameLink = (ViewSide, (NodeKey, NodeKey, Relation), (RelativePath, u32));
 
-/// Says whether a use of a changed definition is broken by the change.
-pub(crate) type IsBroken<'w> =
-    dyn Fn(ViewSide, SymbolId, &ReferenceRow) -> Result<bool, EngineError> + 'w;
-
 pub(crate) struct Walk<'w, 't, R: GraphReader + ?Sized> {
     telling: &'w mut Telling<'t>,
-    is_broken: &'w IsBroken<'w>,
+    fate_of: &'w FateOf<'w>,
     turns: BTreeMap<Turn, (&'w View<'w, R>, Arc<DeclarationRow>)>,
     queued: BTreeSet<(ViewSide, SymbolId, Way)>,
     links: BTreeSet<SameLink>,
@@ -66,10 +66,10 @@ struct Doubts {
 }
 
 impl<'w, 't, R: GraphReader + ?Sized> Walk<'w, 't, R> {
-    pub fn new(telling: &'w mut Telling<'t>, is_broken: &'w IsBroken<'w>) -> Self {
+    pub fn new(telling: &'w mut Telling<'t>, fate_of: &'w FateOf<'w>) -> Self {
         Self {
             telling,
-            is_broken,
+            fate_of,
             turns: BTreeMap::new(),
             queued: BTreeSet::new(),
             links: BTreeSet::new(),
@@ -79,7 +79,7 @@ impl<'w, 't, R: GraphReader + ?Sized> Walk<'w, 't, R> {
 
     /// Adds a definition that the walk starts from.
     pub fn start(&mut self, view: &'w View<'w, R>, row: &Arc<DeclarationRow>, way: Way) {
-        if way == Way::Inwards {
+        if way != Way::Outwards {
             self.chains.start(view.side, view.node(row));
         }
         self.queue(view, row, way, 0);
@@ -117,7 +117,17 @@ impl<'w, 't, R: GraphReader + ?Sized> Walk<'w, 't, R> {
                     let hidden = view.where_it_is_hidden(&row)?;
                     self.telling.tell(Piece::gaps(doubts.first(hidden)))?;
                 }
-                Way::Outwards => view.each_used(&row, &mut then)?,
+                Way::Outwards => {
+                    if turn.distance == 0 {
+                        view.each_member(&row, &mut then)?;
+                    }
+                    view.each_used(&row, &mut then)?;
+                }
+                Way::Through => {
+                    view.each_use(&row, &mut then)?;
+                    let hidden = view.where_it_is_hidden(&row)?;
+                    self.telling.tell(Piece::gaps(doubts.first(hidden)))?;
+                }
             }
             for gap in doubts.rest(&row) {
                 self.telling.tell(Piece::gaps(vec![gap]))?;
@@ -144,11 +154,11 @@ impl<'w, 't, R: GraphReader + ?Sized> Walk<'w, 't, R> {
                 contract: node.key.clone(),
                 implementation: other.key.clone(),
                 chosen_by: Some(one.chosen_by.clone()),
+                confidence: one.confidence,
                 evidence: one.evidence.clone(),
             };
-            let told = Told::Implementation(told, one.confidence);
-            self.telling
-                .tell(Piece::of(told, vec![node.clone(), other]))?;
+            let piece = Piece::of(Told::Implementation(told), vec![node.clone(), other]);
+            self.telling.tell(piece)?;
         }
         let lookups = view.engine.question().lookups;
         let mut runs = lookups.observations(row.id(), MOST_RUNS + 1)?;
@@ -192,14 +202,30 @@ impl<'w, 't, R: GraphReader + ?Sized> Walk<'w, 't, R> {
             }
             Met::Joint(joint) => joint,
         };
-        // Who uses a contract does not use every type that fulfils it.
-        let goes_on =
-            turn.way == Way::Outwards || joint.comes_from_other || !is_type(row.declaration.kind);
+        let fate = match (turn.way, turn.distance) {
+            (Way::Inwards | Way::Through, 0) => (self.fate_of)(view.side, row, &joint)?,
+            (Way::Inwards | Way::Outwards | Way::Through, _) => Fate::Same,
+        };
+        let next = match (turn.way, fate) {
+            (Way::Through, Fate::Same) => return self.telling.step(),
+            (Way::Through, Fate::Unknown) => {
+                let gap = way_unknown(row, &joint);
+                return self.telling.tell(Piece::gaps(doubts.first(vec![gap])));
+            }
+            (Way::Through, Fate::Other | Fate::Broken) => Way::Inwards,
+            (way, _) => way,
+        };
+        // Who uses a contract does not use every type that fulfils it, and what a type holds is
+        // told and not gone through.
+        let goes_on = joint.relation != Relation::Defines
+            && (turn.way == Way::Outwards
+                || joint.comes_from_other
+                || !is_type(row.declaration.kind));
         if let Some(other) = &joint.other
             && goes_on
         {
             self.telling.visit(&joint.other_node().key)?;
-            self.queue(view, other, turn.way, turn.distance + 1);
+            self.queue(view, other, next, turn.distance + 1);
         }
         let same = (
             view.side,
@@ -207,16 +233,10 @@ impl<'w, 't, R: GraphReader + ?Sized> Walk<'w, 't, R> {
             (joint.path.clone(), joint.at.span.start),
         );
         if self.links.insert(same) {
-            let broken = match (&joint.reference, turn.distance) {
-                (Some(reference), 0) if turn.way == Way::Inwards => {
-                    (self.is_broken)(view.side, row.id(), reference)?
-                }
-                _ => false,
-            };
             let gaps = doubts.first(std::mem::take(&mut joint.gaps));
             let consumer = Consumer {
                 side: view.side,
-                broken,
+                broken: fate == Fate::Broken,
                 link: joint.link(turn.distance + 1),
             };
             self.telling.tell(Piece {
@@ -227,12 +247,25 @@ impl<'w, 't, R: GraphReader + ?Sized> Walk<'w, 't, R> {
         } else {
             self.telling.step()?;
         }
-        if turn.way == Way::Inwards && goes_on {
+        if next == Way::Inwards && goes_on {
             for (test, nodes) in self.chains.join(view.side, &joint) {
                 self.telling.tell(Piece::of(Told::Test(test), nodes))?;
             }
         }
         Ok(())
+    }
+}
+
+/// What is said of a use that leads elsewhere now and of which only a build says where it led.
+fn way_unknown(row: &DeclarationRow, joint: &Joint) -> Gap {
+    let name = &row.qualified;
+    Gap {
+        path: Some(joint.path.clone()),
+        site: Some(joint.at),
+        detail: Some(format!(
+            "a build led it to {name}, and nothing says through which files"
+        )),
+        ..Gap::new(GapReason::Other)
     }
 }
 

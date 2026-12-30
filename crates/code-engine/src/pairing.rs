@@ -1,21 +1,23 @@
 //! Which definition of the state before a change is which one of the state after it.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
 use yw_code_model::digest::Digest;
-use yw_code_model::facts::{DeclarationKind, ReferenceRole};
+use yw_code_model::facts::{DeclarationKind, LocalId, ReferenceRole};
 use yw_code_model::names::RelativePath;
-use yw_code_model::packages::Package;
-use yw_code_model::reader::{DeclarationRow, GraphReader, SourceFile, SymbolId};
+use yw_code_model::reader::{Budget, DeclarationRow, FileId, GraphReader, SourceFile, SymbolId};
 
 use crate::error::EngineError;
-use crate::lookups::Lookups;
+use crate::lookups::{Lookups, go_on};
 use crate::packages::package_of;
 use crate::wanted::is_type;
 
 /// How many tokens a body has that says by itself which definition it is of.
 const TELLING_BODY: u32 = 24;
+
+/// The most definitions that are named as fitting another one equally well.
+const MOST_PARTNERS: usize = 10;
 
 type Row = Arc<DeclarationRow>;
 
@@ -24,7 +26,16 @@ pub(crate) struct State {
     pub rows: Vec<Row>,
     /// Those that call themselves, so that their body changes with their name.
     recursive: BTreeSet<SymbolId>,
-    packages: Arc<[Package]>,
+    /// The package of each file that has one.
+    packages: BTreeMap<FileId, String>,
+}
+
+/// The definitions that fit another one equally well.
+pub(crate) struct Partners {
+    /// The first of them by their addresses.
+    pub first: Vec<Row>,
+    /// How many more there are.
+    pub more: usize,
 }
 
 /// The definitions that are one before and after a change.
@@ -32,12 +43,15 @@ pub(crate) struct Pairing {
     /// The path after the change of each file that is there in both states and changed.
     pub paths: BTreeMap<RelativePath, RelativePath>,
     pub pairs: BTreeMap<SymbolId, (Row, Row)>,
+    /// The name that each type of a file has after the change, by the file and the name before it.
+    /// Of several with one name it is that of the first.
+    names: BTreeMap<(FileId, String), (LocalId, String)>,
     /// The definitions of the new state that have a pair.
     taken: BTreeSet<SymbolId>,
     /// Those that fit a definition of the old state equally well, so that none was taken.
-    pub partners_after: BTreeMap<SymbolId, Vec<Row>>,
+    pub partners_after: BTreeMap<SymbolId, Arc<Partners>>,
     /// The same for a definition of the new state.
-    pub partners_before: BTreeMap<SymbolId, Vec<Row>>,
+    pub partners_before: BTreeMap<SymbolId, Arc<Partners>>,
 }
 
 /// What stands around a definition, by what it is after the change.
@@ -112,9 +126,13 @@ impl State {
         let mut state = Self {
             rows: Vec::new(),
             recursive: BTreeSet::new(),
-            packages: lookups.packages()?,
+            packages: BTreeMap::new(),
         };
+        let packages = lookups.packages()?;
         for file in files {
+            if let Some(package) = package_of(&packages, &file.path) {
+                state.packages.insert(file.id, package.name.clone());
+            }
             state.rows.extend(lookups.declared_in(file)?);
             let Some(facts) = lookups.facts(file)? else {
                 continue;
@@ -136,40 +154,63 @@ impl State {
     }
 }
 
+impl Partners {
+    fn of(rows: &[Row]) -> Self {
+        let mut first = rows.to_vec();
+        first.sort_by_cached_key(|row| {
+            let path = row.file.path.clone();
+            (path, row.qualified.clone(), row.declaration.site)
+        });
+        first.truncate(MOST_PARTNERS);
+        Self {
+            more: rows.len() - first.len(),
+            first,
+        }
+    }
+}
+
 impl Pairing {
     /// Finds the pairs. A definition is first looked for at its address in the file, then by each
     /// ground, from the strongest to the weakest; a pair may show what stands around others, so
     /// that they are gone through until nothing new is found. What a ground leaves open between
     /// several stays open.
-    pub fn of(before: &State, after: &State, paths: BTreeMap<RelativePath, RelativePath>) -> Self {
+    ///
+    /// # Errors
+    /// [`EngineError::Stopped`] when the budget ends, which is asked for every definition.
+    pub fn of(
+        before: &State,
+        after: &State,
+        paths: BTreeMap<RelativePath, RelativePath>,
+        budget: &dyn Budget,
+    ) -> Result<Self, EngineError> {
         let mut pairing = Self {
             paths,
             pairs: BTreeMap::new(),
+            names: BTreeMap::new(),
             taken: BTreeSet::new(),
             partners_after: BTreeMap::new(),
             partners_before: BTreeMap::new(),
         };
         pairing.pair_by_address(before, after);
-        while GROUNDS
-            .iter()
-            .any(|ground| pairing.pair_by(*ground, before, after))
-        {}
+        while pairing.pair_by_a_ground(before, after, budget)? {}
         for ground in GROUNDS {
-            for (old, new) in pairing.alike(ground, before, after).into_values() {
+            for (old, new) in pairing.alike(ground, before, after, budget)?.into_values() {
                 if old.is_empty() || new.is_empty() {
                     continue;
                 }
+                let of_old = Arc::new(Partners::of(&new));
+                let of_new = Arc::new(Partners::of(&old));
                 for row in &old {
                     let partners = pairing.partners_after.entry(row.id());
-                    partners.or_insert_with(|| new.clone());
+                    partners.or_insert_with(|| Arc::clone(&of_old));
                 }
                 for row in &new {
                     let partners = pairing.partners_before.entry(row.id());
-                    partners.or_insert_with(|| old.clone());
+                    partners.or_insert_with(|| Arc::clone(&of_new));
                 }
             }
         }
-        pairing
+        Ok(pairing)
     }
 
     pub fn has_pair(&self, side_after: SymbolId) -> bool {
@@ -199,48 +240,92 @@ impl Pairing {
             }
         }
         for (old, new) in places.into_values() {
-            self.pair_in_order(old, new);
+            self.pair_in_order(&old, &new);
         }
     }
 
-    /// Pairs by one ground, and says whether there was a pair.
-    fn pair_by(&mut self, ground: Ground, before: &State, after: &State) -> bool {
+    /// Pairs by the strongest ground that shows a pair, and says whether there was one.
+    fn pair_by_a_ground(
+        &mut self,
+        before: &State,
+        after: &State,
+        budget: &dyn Budget,
+    ) -> Result<bool, EngineError> {
+        for ground in GROUNDS {
+            if self.pair_by(ground, before, after, budget)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    fn pair_by(
+        &mut self,
+        ground: Ground,
+        before: &State,
+        after: &State,
+        budget: &dyn Budget,
+    ) -> Result<bool, EngineError> {
         let known = self.pairs.len();
-        for (old, new) in self.alike(ground, before, after).into_values() {
+        for (old, new) in self.alike(ground, before, after, budget)?.into_values() {
             if ground.has_an_order() {
-                self.pair_in_order(old, new);
+                self.pair_in_order(&old, &new);
             } else if let ([old], [new]) = (old.as_slice(), new.as_slice()) {
                 self.pair(old, new);
             }
         }
-        self.pairs.len() > known
+        Ok(self.pairs.len() > known)
     }
 
     /// Pairs those that did not change at all first, and the others one after the other.
-    fn pair_in_order(&mut self, old: Vec<Row>, mut new: Vec<Row>) {
+    fn pair_in_order(&mut self, old: &[Row], new: &[Row]) {
         let digests = |row: &Row| (row.declaration.signature, row.declaration.body);
+        let mut same: BTreeMap<_, VecDeque<&Row>> = BTreeMap::new();
+        for row in new {
+            same.entry(digests(row)).or_default().push_back(row);
+        }
         let mut rest = Vec::new();
         for row in old {
-            match new.iter().position(|other| digests(other) == digests(&row)) {
-                Some(position) => self.pair(&row, &new.remove(position)),
+            match same.get_mut(&digests(row)).and_then(VecDeque::pop_front) {
+                Some(new) => self.pair(row, new),
                 None => rest.push(row),
             }
         }
-        for (old, new) in rest.iter().zip(&new) {
+        let left = new.iter().filter(|row| !self.taken.contains(&row.id()));
+        let left: Vec<&Row> = left.collect();
+        for (old, new) in rest.into_iter().zip(left) {
             self.pair(old, new);
         }
     }
 
     fn pair(&mut self, old: &Row, new: &Row) {
         self.taken.insert(new.id());
+        if is_type(old.declaration.kind) {
+            let renamed = (old.declaration.id, new.declaration.name.clone());
+            self.names
+                .entry((old.file.id, old.declaration.name.clone()))
+                .and_modify(|known| {
+                    if renamed.0 < known.0 {
+                        known.clone_from(&renamed);
+                    }
+                })
+                .or_insert(renamed);
+        }
         self.pairs
             .insert(old.id(), (Arc::clone(old), Arc::clone(new)));
     }
 
     /// The definitions without a pair, by what they have of a ground.
-    fn alike(&self, ground: Ground, before: &State, after: &State) -> Alike {
+    fn alike(
+        &self,
+        ground: Ground,
+        before: &State,
+        after: &State,
+        budget: &dyn Budget,
+    ) -> Result<Alike, EngineError> {
         let mut alike = Alike::new();
         for row in &before.rows {
+            go_on(budget)?;
             if !self.pairs.contains_key(&row.id())
                 && let Some(mark) = self.mark(ground, row, before, Side::Before)
             {
@@ -248,6 +333,7 @@ impl Pairing {
             }
         }
         for row in &after.rows {
+            go_on(budget)?;
             if !self.taken.contains(&row.id())
                 && let Some(mark) = self.mark(ground, row, after, Side::After)
                 && let Some((_, new)) = alike.get_mut(&mark)
@@ -255,7 +341,7 @@ impl Pairing {
                 new.push(Arc::clone(row));
             }
         }
-        alike
+        Ok(alike)
     }
 
     fn mark(&self, ground: Ground, row: &Row, state: &State, side: Side) -> Option<Mark> {
@@ -273,10 +359,9 @@ impl Pairing {
         let signature = Some(declaration.signature);
         let is_telling = declaration.tokens >= TELLING_BODY;
         let named = |has_ground: bool| {
-            let package = package_of(&state.packages, &row.file.path);
             has_ground.then(|| Mark {
                 name: Some(row.qualified.clone()),
-                package: package.map(|package| package.name.clone()),
+                package: state.packages.get(&row.file.id).cloned(),
                 ..nothing.clone()
             })
         };
@@ -354,14 +439,15 @@ impl Pairing {
 
     /// The name that the type of a block has after the change.
     fn name_after(&self, block: &DeclarationRow, side: Side) -> String {
-        let name = &block.declaration.name;
-        let renamed = self.pairs.values().find(|(old, _)| {
-            side == Side::Before
-                && old.file.id == block.file.id
-                && is_type(old.declaration.kind)
-                && old.declaration.name == *name
-        });
-        renamed.map_or_else(|| name.clone(), |(_, new)| new.declaration.name.clone())
+        let name = block.declaration.name.clone();
+        match side {
+            Side::Before => {
+                let before = (block.file.id, name);
+                let now = self.names.get(&before).map(|(_, now)| now.clone());
+                now.unwrap_or(before.1)
+            }
+            Side::After => name,
+        }
     }
 }
 

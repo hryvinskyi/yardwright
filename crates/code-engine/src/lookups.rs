@@ -53,6 +53,13 @@ pub(crate) struct Namesakes {
     pub cut: bool,
 }
 
+/// Ends a question whose budget has ended. Work that asks a graph for nothing calls this itself.
+pub(crate) fn go_on(budget: &dyn Budget) -> Result<(), EngineError> {
+    budget
+        .stop()
+        .map_or(Ok(()), |reason| Err(EngineError::Stopped(reason)))
+}
+
 impl<'a, R: GraphReader + ?Sized> Lookups<'a, R> {
     pub const fn new(reader: &'a R, budget: &'a dyn Budget) -> Self {
         Self {
@@ -65,9 +72,7 @@ impl<'a, R: GraphReader + ?Sized> Lookups<'a, R> {
 
     /// The reader, for a question that rests on these. Nothing else here gives it.
     fn ask(&self, used: impl IntoIterator<Item = Used>) -> Result<&'a R, EngineError> {
-        if let Some(reason) = self.budget.stop() {
-            return Err(EngineError::Stopped(reason));
-        }
+        go_on(self.budget)?;
         self.used.borrow_mut().extend(used);
         Ok(self.reader)
     }

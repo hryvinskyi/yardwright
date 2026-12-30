@@ -11,7 +11,6 @@ use serde::Serialize;
 use yw_code_model::answer::{
     Change, Consumer, Cursor, Implementation, Node, NodeKey, PathBetween, RelatedTest, Root,
 };
-use yw_code_model::evidence::Confidence;
 use yw_code_model::gaps::{Gap, StopReason};
 use yw_code_model::reader::Budget;
 
@@ -42,7 +41,7 @@ pub(crate) enum Told {
     Root(Root),
     Change(Box<Change>),
     Link(Box<Consumer>),
-    Implementation(Implementation, Confidence),
+    Implementation(Implementation),
     Test(RelatedTest),
     Path(PathBetween),
 }
@@ -53,7 +52,7 @@ pub(crate) struct Part {
     pub roots: Vec<Root>,
     pub changes: Vec<Change>,
     pub links: Vec<Consumer>,
-    pub implementations: Vec<(Implementation, Confidence)>,
+    pub implementations: Vec<Implementation>,
     pub tests: Vec<RelatedTest>,
     pub paths: Vec<PathBetween>,
     pub nodes: BTreeMap<NodeKey, Node>,
@@ -276,7 +275,7 @@ impl Part {
             Told::Root(root) => self.roots.push(root),
             Told::Change(change) => self.changes.push(*change),
             Told::Link(link) => self.links.push(*link),
-            Told::Implementation(one, confidence) => self.implementations.push((one, confidence)),
+            Told::Implementation(one) => self.implementations.push(one),
             Told::Test(test) => self.tests.push(test),
             Told::Path(path) => self.paths.push(path),
         }
@@ -298,16 +297,15 @@ impl Part {
                 (link.from().clone(), link.relation(), consumer.side),
             )
         });
-        self.implementations
-            .sort_by_cached_key(|(one, confidence)| {
-                (
-                    *confidence,
-                    is_for_tests(&one.implementation),
-                    package(&one.implementation) != package(&one.contract),
-                    one.implementation.clone(),
-                    one.contract.clone(),
-                )
-            });
+        self.implementations.sort_by_cached_key(|one| {
+            (
+                one.confidence,
+                is_for_tests(&one.implementation),
+                package(&one.implementation) != package(&one.contract),
+                one.implementation.clone(),
+                one.contract.clone(),
+            )
+        });
         self.tests.sort_by_cached_key(|one| {
             (
                 !one.observed,
@@ -335,7 +333,7 @@ fn length_of(piece: &Piece) -> usize {
         Told::Root(root) => length(root),
         Told::Change(change) => length(change),
         Told::Link(link) => length(link),
-        Told::Implementation(one, _) => length(one),
+        Told::Implementation(one) => length(one),
         Told::Test(test) => length(test),
         Told::Path(path) => length(path),
     };

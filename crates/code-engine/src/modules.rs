@@ -149,6 +149,49 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         }
     }
 
+    /// Every module that a place may mean, there or not.
+    pub fn modules_meant(
+        &self,
+        module: &ModuleRef,
+        at: &Spot,
+    ) -> Result<Vec<FileModule>, EngineError> {
+        let (mut modules, path) = match module {
+            ModuleRef::Tree(path) => return Ok(vec![FileModule::Tree(path.clone())]),
+            ModuleRef::Root(path) => return self.under_own_root(&at.file, path),
+            ModuleRef::Named(path) => (vec![FileModule::Named(path.clone())], path.clone()),
+            ModuleRef::Absolute(path) => (self.under_roots(&at.file, path)?, path.clone()),
+            ModuleRef::Package { name, path } => {
+                let whole = [name].into_iter().chain(path).cloned().collect();
+                (Vec::new(), whole)
+            }
+        };
+        match self.in_dependency(at, module, &path, "*")? {
+            Led::Here(found) => modules.extend(found),
+            Led::Nowhere | Led::Outside(_) => {}
+        }
+        Ok(modules)
+    }
+
+    /// The files that are a module, or else those that hold it inside, in whatever language.
+    pub fn files_with(
+        &self,
+        module: &FileModule,
+        at: &Spot,
+    ) -> Result<Vec<Arc<SourceFile>>, EngineError> {
+        let files = self.lookups.files_of(module)?;
+        if !files.is_empty() {
+            return Ok(files.into_iter().map(|row| row.file).collect());
+        }
+        let inner = self.inner_modules(module, &at.file.language)?;
+        let mut files: Vec<Arc<SourceFile>> = Vec::new();
+        for row in inner.rows {
+            if files.iter().all(|file| file.id != row.file.id) {
+                files.push(Arc::clone(&row.file));
+            }
+        }
+        Ok(files)
+    }
+
     fn follow(
         &self,
         led: Led,
@@ -504,7 +547,7 @@ pub(crate) fn innermost(facts: &FileFacts, span: Span) -> Option<LocalId> {
 
 /// The module that an import takes everything of. It is named by its own name in the one that holds
 /// it, or by `*` in itself.
-fn whole_module(candidate: &Candidate) -> ModuleRef {
+pub(crate) fn whole_module(candidate: &Candidate) -> ModuleRef {
     let mut module = candidate.module.clone();
     if candidate.name != "*" {
         match &mut module {

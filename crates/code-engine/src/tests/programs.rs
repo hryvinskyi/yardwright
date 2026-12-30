@@ -5,6 +5,10 @@
 //! `block Client : Transport` hold the lines up to `end`; `type Client < Base` takes over the members
 //! of another one. `test` before any of them says that it is there for tests.
 //!
+//! `pass push = queue::push` passes a name on, `pass * = queue` everything of a module, and `child queue`
+//! says that the module `queue` below this one is held by another file. ` if unix` behind either puts
+//! it under a condition.
+//!
 //! What a body holds, and what `top` puts outside every declaration:
 //!
 //! | Word | Meaning |
@@ -20,6 +24,7 @@
 //! | `!send` | the name where no reference covers it |
 //! | `9` | nothing but one token more |
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 
 use yw_code_model::answer::{
@@ -28,16 +33,17 @@ use yw_code_model::answer::{
 use yw_code_model::digest::Digest;
 use yw_code_model::evidence::Confidence;
 use yw_code_model::facts::{
-    Declaration, DeclarationKind, ModuleRef, NameGround, NamePath, ReferenceRole, SupertypeRole,
-    Target,
+    Condition, Declaration, DeclarationKind, ModuleRef, NameGround, NamePath, ReferenceRole,
+    SupertypeRole, Target,
 };
 use yw_code_model::fakes::{FactsBuilder, MemoryGraph, leads_to};
-use yw_code_model::gaps::GapReason;
+use yw_code_model::gaps::{GapReason, StopReason};
 use yw_code_model::reader::GraphReader;
 use yw_code_model::terms::{Term, TermKind};
 
 use super::support::{
-    Graph, Repository, absolute, declared, member, named, parts, path, stands_under, tree,
+    Ends, Graph, Repository, absolute, declared, imported, member, named, parts, path,
+    stands_under, tree, under,
 };
 use crate::{EngineError, Limits, Question};
 
@@ -48,6 +54,15 @@ pub fn wide() -> Limits {
 
 pub fn limits(depth: u32, nodes: usize) -> Limits {
     Limits::new(depth, nodes, 10_000_000).unwrap()
+}
+
+/// How often a budget is asked before an answer has begun.
+pub fn begins<T>(ask: impl Fn(&Ends) -> Answer<T>) -> u32 {
+    let has_begun = |time: &u32| {
+        let answer = ask(&Ends(Cell::new(*time)));
+        answer.stopped() != Some(StopReason::Time) || answer.more.is_some()
+    };
+    (0..10_000).find(has_begun).unwrap()
 }
 
 /// The same graph with something more known of it.
@@ -82,6 +97,12 @@ pub fn repository(files: &[(&str, &str)]) -> Repository {
                 for word in &written.words {
                     word.state(file, &module);
                 }
+                for passed in &written.passes {
+                    passed.state(file);
+                }
+                for (child, conditions) in &written.children {
+                    file.child(tree(&format!("{module}::{child}")), conditions.clone());
+                }
             })
         })
 }
@@ -92,6 +113,16 @@ struct Written {
     text: String,
     declarations: Vec<Declared>,
     words: Vec<Word>,
+    passes: Vec<Passed>,
+    children: Vec<(String, Vec<Condition>)>,
+}
+
+/// A name that a file passes on; none for everything of a module.
+struct Passed {
+    name: Option<String>,
+    from: String,
+    conditions: Vec<Condition>,
+    piece: String,
 }
 
 struct Declared {
@@ -127,6 +158,9 @@ impl Written {
                 written.text.push_str("end\n");
                 let piece = written.text.split_at(start).1.to_owned();
                 written.declarations[declaration].piece = piece;
+                continue;
+            }
+            if written.reads_module(number, line) {
                 continue;
             }
             let (test, line) = match line.strip_prefix("test ") {
@@ -190,6 +224,33 @@ impl Written {
         written
     }
 
+    /// Reads a line that is about modules and declares nothing.
+    fn reads_module(&mut self, number: usize, line: &str) -> bool {
+        let (line, conditions) = match line.split_once(" if ") {
+            Some((line, condition)) => (line, under(&[condition])),
+            None => (line, Vec::new()),
+        };
+        if let Some(child) = line.strip_prefix("child ") {
+            self.children.push((child.to_owned(), conditions));
+            return true;
+        }
+        let Some((name, from)) = line
+            .strip_prefix("pass ")
+            .and_then(|line| line.split_once(" = "))
+        else {
+            return false;
+        };
+        let piece = format!("p{number}; ");
+        self.text.push_str(&piece);
+        self.passes.push(Passed {
+            name: Some(name.to_owned()).filter(|name| name != "*"),
+            from: from.to_owned(),
+            conditions,
+            piece,
+        });
+        true
+    }
+
     fn write_words(&mut self, line: usize, body: &str) -> Vec<String> {
         let words: Vec<String> = body.split_whitespace().map(str::to_owned).collect();
         for (place, word) in words.iter().enumerate() {
@@ -247,6 +308,19 @@ impl Declared {
         } else if let Some(above) = above {
             stands_under(declaration, SupertypeRole::Implements, above);
         }
+    }
+}
+
+impl Passed {
+    fn state(&self, file: &mut FactsBuilder) {
+        let path = match &self.name {
+            Some(_) => path_to(&self.from, "", NameGround::Import),
+            None => imported(tree(&format!("src::{}", self.from)), "*"),
+        };
+        let import = file.import(&self.piece, self.name.as_deref(), path);
+        import.exported = true;
+        import.everything = self.name.is_none();
+        import.conditions.clone_from(&self.conditions);
     }
 }
 
@@ -382,6 +456,9 @@ pub fn changes(result: &Impact) -> Vec<String> {
             }
             for partner in &change.partners {
                 told = format!("{told} or {}#{}", partner.path, partner.qualified);
+            }
+            if let Some(detail) = &change.detail {
+                told = format!("{told}; {detail}");
             }
             told
         })

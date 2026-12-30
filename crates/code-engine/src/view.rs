@@ -311,15 +311,26 @@ impl<'v, R: GraphReader + ?Sized> View<'v, R> {
         if !is_type(row.declaration.kind) {
             return Ok(());
         }
-        let mut members = question.lookups.members(row, |_| true)?;
-        for fulfils in [false, true] {
-            for block in question.blocks_of(row, fulfils)? {
-                if question.way_from_block(row, &block)?.is_some() {
-                    members.extend(question.lookups.members(&block, |_| true)?);
-                }
-            }
-        }
+        let mut members = question.members_of_type(row)?;
         members.sort_by_cached_key(|member| self.address(member));
+        for member in members {
+            then(self.defines(row, &member, false))?;
+        }
+        Ok(())
+    }
+
+    /// Everything that a type holds, in the order of the places. A definition that is no type holds
+    /// nothing of which this tells.
+    pub fn each_member(
+        &self,
+        row: &Arc<DeclarationRow>,
+        then: Then<'_>,
+    ) -> Result<(), EngineError> {
+        if !is_type(row.declaration.kind) {
+            return Ok(());
+        }
+        let mut members = self.engine.question().members_of_type(row)?;
+        members.sort_by_cached_key(|one| (one.file.path.clone(), one.declaration.site));
         for member in members {
             then(self.defines(row, &member, false))?;
         }

@@ -9,7 +9,7 @@ use yw_code_model::gaps::{Gap, GapReason, StopReason};
 use yw_code_model::reader::Observation;
 use yw_code_model::snapshot::Revision;
 
-use super::programs::{changes, consumers, limits, program, tests, wide, with_reader};
+use super::programs::{begins, changes, consumers, limits, program, tests, wide, with_reader};
 use super::support::{Ends, Graph, path};
 use crate::{Delta, Engine, Limits, impact};
 
@@ -120,9 +120,11 @@ fn a_consumer_three_calls_away_is_reached_step_by_step() {
     assert_eq!(small.stopped(), Some(StopReason::Size));
 
     let delta = Delta::between(&before.reader, &after.reader).unwrap();
-    let budget = Ends(Cell::new(0));
-    let hasty = Engine::new(&before.reader, &budget);
-    let answer = impact(&hasty, &after.engine(), &delta, &wide(), None).unwrap();
+    let hasty = |budget: &Ends| {
+        let hasty = Engine::new(&before.reader, budget);
+        impact(&hasty, &after.engine(), &delta, &wide(), None).unwrap()
+    };
+    let answer = hasty(&Ends(Cell::new(begins(hasty))));
     assert_eq!(answer.stopped(), Some(StopReason::Time));
     assert_eq!(answer.result.changes.len(), 1);
 

@@ -4,14 +4,15 @@ use std::cell::Cell;
 
 use yw_code_model::answer::{Found, FoundBy};
 use yw_code_model::digest::Digest;
-use yw_code_model::evidence::{Evidence, TestResult};
+use yw_code_model::evidence::{Confidence, Evidence, TestResult};
 use yw_code_model::gaps::{Gap, GapReason, StopReason};
 use yw_code_model::names::Ecosystem;
 use yw_code_model::reader::{GraphReader, Observation};
 use yw_code_model::snapshot::Revision;
 
 use super::programs::{
-    explored, limits, link, links, names, program, repository, roots, tests, wide, with_reader,
+    begins, explored, limits, link, links, names, program, repository, roots, tests, wide,
+    with_reader,
 };
 use super::support::{Ends, a_dependency, a_package, a_root};
 use crate::{Engine, EngineError, Limits, Question};
@@ -125,6 +126,11 @@ fn implementations_stand_apart_and_a_call_of_the_contract_is_none_of_theirs() {
             (contract, "a_mock#<Mock as Transport>::send", true),
         ]
     );
+    let sure = answer.result.implementations.iter();
+    assert!(
+        sure.map(|one| one.confidence)
+            .all(|one| one == Confidence::Proven)
+    );
     let chosen = answer.result.implementations[0].chosen_by.as_ref().unwrap();
     assert!(chosen.contains("Client"), "{chosen}");
 }
@@ -155,6 +161,7 @@ fn who_names_a_contract_uses_no_type_that_fulfils_it() {
         told,
         [
             "1 mail#Client implements mail#Transport",
+            "1 mail#Client defines mail#<Client as Transport>::send",
             "1 mail#makes references mail#Client",
         ]
     );
@@ -202,6 +209,50 @@ fn what_stands_among_tests_is_there_for_tests() {
     let of_tests = answer.result.nodes.iter().filter(|node| node.test);
     let of_tests: Vec<&str> = of_tests.map(|node| known[&node.key].as_str()).collect();
     assert_eq!(of_tests, ["checks/b#helper"]);
+}
+
+#[test]
+fn a_type_that_is_asked_for_tells_its_members_and_one_on_the_way_does_not() {
+    let text = "
+        type Client
+          field zone
+          fn send { helper }
+        end
+        block Client
+          fn open
+        end
+        fn helper { Other.close }
+        type Other
+          fn close
+        end
+    ";
+    let graph = program(&[("mail", text), ("low", "block mail::Client\n  fn far\nend")]);
+    let answer = explored(&graph, "`Client`", wide()).unwrap();
+    // In the order of their places, those of other files by the paths.
+    let members = [
+        "1 mail#Client defines low#Client::far",
+        "1 mail#Client defines mail#Client::zone",
+        "1 mail#Client defines mail#Client::send",
+        "1 mail#Client defines mail#Client::open",
+    ];
+    assert_eq!(links(&answer.result), members);
+    assert_eq!(answer.stopped(), None);
+
+    // They count as every other definition does.
+    let few = explored(&graph, "`Client`", limits(8, 2)).unwrap();
+    assert_eq!(links(&few.result), members[..2]);
+    assert_eq!(few.stopped(), Some(StopReason::Nodes));
+
+    let above = program(&[("a", "fn asks { :Client }\ntype Client\n  fn send\nend")]);
+    let answer = explored(&above, "`asks`", wide()).unwrap();
+    assert_eq!(links(&answer.result), ["1 a#asks references a#Client"]);
+
+    let method = explored(&graph, "Client::send", wide()).unwrap();
+    assert!(
+        links(&method.result)
+            .iter()
+            .all(|one| !one.contains("defines"))
+    );
 }
 
 #[test]
@@ -368,11 +419,12 @@ fn a_limit_that_ends_the_walk_is_named_and_none_is_when_all_was_seen() {
     let written = serde_json::to_vec(&small).unwrap().len();
     assert!(written <= bytes, "{written}");
 
-    let budget = Ends(Cell::new(3));
     let question = Question::parse("`root`").unwrap();
-    let hasty = Engine::new(&graph.reader, &budget)
-        .explore(&question, &[], &wide(), None)
-        .unwrap();
+    let hasty = |budget: &Ends| {
+        let engine = Engine::new(&graph.reader, budget);
+        engine.explore(&question, &[], &wide(), None).unwrap()
+    };
+    let hasty = hasty(&Ends(Cell::new(begins(hasty) + 3)));
     assert_eq!(hasty.stopped(), Some(StopReason::Time));
     assert!(hasty.more.is_some());
 
@@ -451,10 +503,11 @@ fn no_way_between_two_is_not_the_same_as_a_search_that_ended_early() {
     assert_eq!(way("`start` `end_of_it`", limits(1, 200)), ended);
 
     let question = Question::parse("`start` `alone`").unwrap();
-    let budget = Ends(Cell::new(9));
-    let answer = Engine::new(&graph.reader, &budget)
-        .explore(&question, &[], &wide(), None)
-        .unwrap();
+    let hasty = |budget: &Ends| {
+        let engine = Engine::new(&graph.reader, budget);
+        engine.explore(&question, &[], &wide(), None).unwrap()
+    };
+    let answer = hasty(&Ends(Cell::new(begins(hasty) + 9)));
     assert_eq!(answer.result.paths[0].found, Found::Incomplete);
     assert_eq!(answer.stopped(), Some(StopReason::Time));
 

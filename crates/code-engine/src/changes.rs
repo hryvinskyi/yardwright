@@ -3,20 +3,21 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use yw_code_model::answer::{Address, Change, ChangeKind, PairGround};
+use yw_code_model::answer::{Change, ChangeKind, PairGround};
 use yw_code_model::facts::{
-    ChildModule, Condition, DeclarationKind, FileFacts, Import, NamePath, ReferenceRole, Target,
+    ChildModule, Condition, DeclarationKind, FileFacts, ReferenceRole, Target,
 };
 use yw_code_model::gaps::Gap;
 use yw_code_model::names::RelativePath;
-use yw_code_model::reader::{
-    DeclarationRow, FileRow, GraphReader, ReferenceRow, SourceFile, SymbolId,
-};
+use yw_code_model::reader::{DeclarationRow, FileRow, GraphReader, SymbolId};
 
 use crate::delta::Delta;
+use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::evaluation::Evaluation;
-use crate::pairing::{Pairing, State};
+use crate::lookups::go_on;
+use crate::pairing::{Pairing, Partners, State};
+use crate::passages::{Closed, Offered, Pair};
 
 /// Everything that changed between two states.
 pub(crate) struct Comparison {
@@ -24,9 +25,13 @@ pub(crate) struct Comparison {
     pub all: Vec<Altered>,
     /// Why there may be more changes than were found.
     pub gaps: Vec<Gap>,
-    pairing: Pairing,
-    /// The paths of the files that changed in any way.
-    changed: BTreeMap<RelativePath, Option<RelativePath>>,
+    /// The definitions of the old state whose users cannot find them where they were.
+    pub gone: BTreeSet<SymbolId>,
+    /// Through what definitions were come to that is there no longer, or not as it was.
+    pub closed: Closed,
+    pub pairing: Pairing,
+    /// The paths that the files which changed in any way had, each with the one that it has now.
+    pub changed: BTreeMap<RelativePath, Option<RelativePath>>,
 }
 
 /// One change with the definitions that it is of.
@@ -49,7 +54,7 @@ impl Altered {
     }
 
     /// Whether what used the old definition cannot find it where it was.
-    pub fn is_elsewhere(&self) -> bool {
+    fn is_elsewhere(&self) -> bool {
         match (&self.before, &self.after) {
             (Some(before), Some(after)) => {
                 before.file.path != after.file.path || before.qualified != after.qualified
@@ -69,57 +74,73 @@ impl Altered {
 impl Comparison {
     /// Compares what the files of a delta say.
     pub fn of<R: GraphReader + ?Sized>(
-        before: &Evaluation<'_, R>,
-        after: &Evaluation<'_, R>,
+        before_engine: &Engine<'_, R>,
+        after_engine: &Engine<'_, R>,
         delta: &Delta,
     ) -> Result<Self, EngineError> {
-        let (mut old, mut new) = (Vec::new(), Vec::new());
-        let mut both = Vec::new();
+        let (before, after) = (&before_engine.question(), &after_engine.question());
+        let budgets = (before_engine.budget(), after_engine.budget());
+        let mut files: Vec<Pair> = Vec::new();
         let mut gaps = Vec::new();
         for file in &delta.files {
-            let old_row = row_of(before, file.before.as_ref(), &mut gaps)?;
-            let new_row = row_of(after, file.after.as_ref(), &mut gaps)?;
-            old.extend(old_row.iter().map(|row| Arc::clone(&row.file)));
-            new.extend(new_row.iter().map(|row| Arc::clone(&row.file)));
-            both.extend(old_row.zip(new_row));
+            let old = row_of(before, file.before.as_ref(), &mut gaps)?;
+            let new = row_of(after, file.after.as_ref(), &mut gaps)?;
+            files.push((old, new));
         }
-        let paths = both
+        let sources = |row: Option<&FileRow>| row.map(|row| Arc::clone(&row.file));
+        let old: Vec<_> = files
             .iter()
-            .map(|(old, new)| (old.file.path.clone(), new.file.path.clone()))
+            .filter_map(|(old, _)| sources(old.as_ref()))
             .collect();
+        let new: Vec<_> = files
+            .iter()
+            .filter_map(|(_, new)| sources(new.as_ref()))
+            .collect();
+        let paths = files.iter().filter_map(|(old, new)| {
+            let (old, new) = (old.as_ref()?, new.as_ref()?);
+            Some((old.file.path.clone(), new.file.path.clone()))
+        });
         let old = State::of(&before.lookups, &old)?;
         let new = State::of(&after.lookups, &new)?;
-        let pairing = Pairing::of(&old, &new, paths);
+        let pairing = Pairing::of(&old, &new, paths.collect(), budgets.0)?;
 
         let mut all = Vec::new();
         for row in &old.rows {
+            go_on(budgets.0)?;
             all.extend(match pairing.pairs.get(&row.id()) {
                 Some((old, new)) => changed(before, after, &pairing, old, new),
                 None => Some(Altered {
-                    change: Change {
-                        before: Some(before.address(row)),
-                        partners: addresses(after, pairing.partners_after.get(&row.id())),
-                        ..change(ChangeKind::Removed)
-                    },
+                    change: with_partners(
+                        Change {
+                            before: Some(before.address(row)),
+                            ..change(ChangeKind::Removed)
+                        },
+                        after,
+                        pairing.partners_after.get(&row.id()),
+                    ),
                     before: Some(Arc::clone(row)),
                     after: None,
                 }),
             });
         }
         for row in new.rows.iter().filter(|row| !pairing.has_pair(row.id())) {
+            go_on(budgets.1)?;
             all.push(Altered {
-                change: Change {
-                    after: Some(after.address(row)),
-                    partners: addresses(before, pairing.partners_before.get(&row.id())),
-                    ..change(ChangeKind::Added)
-                },
+                change: with_partners(
+                    Change {
+                        after: Some(after.address(row)),
+                        ..change(ChangeKind::Added)
+                    },
+                    before,
+                    pairing.partners_before.get(&row.id()),
+                ),
                 before: None,
                 after: Some(Arc::clone(row)),
             });
         }
         all.sort_by_cached_key(Altered::position);
-        for (old, new) in &both {
-            all.extend(outside_definitions(before, after, old, new)?);
+        for pair in &files {
+            all.extend(outside_definitions(before, after, pair)?);
         }
         for (manifest, dependency) in &delta.dependencies {
             let mut altered = Altered::of_file(ChangeKind::Dependency, manifest.clone());
@@ -134,58 +155,23 @@ impl Comparison {
         }
         let changed = delta.files.iter();
         let changed = changed.filter_map(|file| Some((file.before.clone()?, file.after.clone())));
+        let gone = all.iter().filter(|altered| altered.is_elsewhere());
+        let gone = gone.filter_map(|altered| altered.before.as_ref());
+        let gone = gone.map(|row| row.id()).collect();
+        let mut closed = Closed::between(before_engine, after_engine, &files)?;
+        for row in all.iter().filter_map(|altered| altered.before.as_ref()) {
+            // The walk goes to all who use what changed itself, and once is enough.
+            closed.ends.remove(&row.id());
+        }
+        gaps.append(&mut closed.gaps);
         Ok(Self {
             all,
             gaps,
+            gone,
+            closed,
             changed: changed.collect(),
             pairing,
         })
-    }
-
-    /// The same use after the change: the one that stands at the same count among those that its
-    /// definition makes of the name. None when it is no longer there.
-    pub fn use_after<R: GraphReader + ?Sized>(
-        &self,
-        before: &Evaluation<'_, R>,
-        after: &Evaluation<'_, R>,
-        reference: &ReferenceRow,
-    ) -> Result<Option<ReferenceRow>, EngineError> {
-        let path = &reference.file.path;
-        let new_path = match self.changed.get(path) {
-            None => path,
-            Some(Some(path)) => path,
-            Some(None) => return Ok(None),
-        };
-        let Some(file) = after.lookups.file(new_path)? else {
-            return Ok(None);
-        };
-        let source = match reference.source() {
-            None => None,
-            // A file with the same bytes declares the same.
-            Some(id) if !self.changed.contains_key(path) => Some(id.local),
-            Some(id) => match self.pairing.pairs.get(&id) {
-                Some((_, new)) if new.file.path == *new_path => Some(new.declaration.id),
-                _ => return Ok(None),
-            },
-        };
-        let own = &reference.reference;
-        let Some(facts) = before.lookups.facts(&reference.file)? else {
-            return Ok(None);
-        };
-        let alike = facts.references.iter().filter(|other| {
-            other.source == own.source && other.name == own.name && other.role == own.role
-        });
-        let count = alike.take_while(|other| other.id != own.id).count();
-        let Some(facts) = after.lookups.facts(&file.file)? else {
-            return Ok(None);
-        };
-        let mut alike = facts.references.iter().filter(|other| {
-            other.source == source && other.name == own.name && other.role == own.role
-        });
-        Ok(alike.nth(count).map(|found| ReferenceRow {
-            file: file.file,
-            reference: found.clone(),
-        }))
     }
 }
 
@@ -214,17 +200,24 @@ fn row_of<R: GraphReader + ?Sized>(
     state.lookups.file(path)
 }
 
-fn addresses<R: GraphReader + ?Sized>(
+/// Tells the definitions that fit equally well, and how many more of them there are.
+fn with_partners<R: GraphReader + ?Sized>(
+    change: Change,
     state: &Evaluation<'_, R>,
-    rows: Option<&Vec<Arc<DeclarationRow>>>,
-) -> Vec<Address> {
-    let mut addresses: Vec<Address> = rows
-        .into_iter()
-        .flatten()
-        .map(|row| state.address(row))
-        .collect();
-    addresses.sort();
-    addresses
+    partners: Option<&Arc<Partners>>,
+) -> Change {
+    let Some(partners) = partners else {
+        return change;
+    };
+    Change {
+        partners: partners
+            .first
+            .iter()
+            .map(|row| state.address(row))
+            .collect(),
+        detail: (partners.more > 0).then(|| format!("{} more fit as well", partners.more)),
+        ..change
+    }
 }
 
 /// What became of a definition that is there in both states; none when nothing did, or nothing but
@@ -288,57 +281,64 @@ struct Offers<'f> {
     conditions: &'f [Condition],
 }
 
-/// A name that a file passes on, wherever in it that is said.
-#[derive(PartialEq)]
-struct Offered<'f> {
-    name: Option<&'f str>,
-    path: &'f NamePath,
-    everything: bool,
-    conditions: &'f [Condition],
-}
-
-impl<'f> Offered<'f> {
-    fn of(import: &'f Import) -> Self {
-        Self {
-            name: import.name.as_deref(),
-            path: &import.path,
-            everything: import.everything,
-            conditions: &import.conditions,
-        }
-    }
-}
-
-/// The changes of a file that are of no definition of it.
+/// The changes of a file that are of no definition it has. One that only passes names on is told of
+/// by this alone, also when it is new, gone or another module now.
 fn outside_definitions<R: GraphReader + ?Sized>(
     before: &Evaluation<'_, R>,
     after: &Evaluation<'_, R>,
-    old: &FileRow,
-    new: &FileRow,
+    (old, new): &Pair,
 ) -> Result<Vec<Altered>, EngineError> {
-    let facts = (
-        before.lookups.facts(&old.file)?,
-        after.lookups.facts(&new.file)?,
-    );
-    let (Some(old_facts), Some(new_facts)) = facts else {
+    let Some(path) = new.as_ref().or(old.as_ref()).map(|row| &row.file.path) else {
         return Ok(Vec::new());
     };
+    let facts = (
+        facts_of(before, old.as_ref())?,
+        facts_of(after, new.as_ref())?,
+    );
+    let one = facts.0.as_deref().zip(old.as_ref());
+    let other = facts.1.as_deref().zip(new.as_ref());
     let mut changes = Vec::new();
-    let path = &new.file.path;
-    if offers(&old_facts, &old.file) != offers(&new_facts, &new.file) {
+    let is_offered_otherwise = match (one, other) {
+        (Some(one), Some(other)) => {
+            let offered = offers(one);
+            let has_moved = one.1.file.module != other.1.file.module;
+            offered != offers(other) || (has_moved && !offered.is_nothing())
+        }
+        (Some(one), None) | (None, Some(one)) => !offers(one).is_nothing(),
+        (None, None) => false,
+    };
+    if is_offered_otherwise {
         changes.push(Altered::of_file(ChangeKind::Configuration, path.clone()));
     }
-    if runs(&old_facts) != runs(&new_facts) {
+    if let (Some((old, _)), Some((new, _))) = (one, other)
+        && runs(old) != runs(new)
+    {
         changes.push(Altered::of_file(ChangeKind::Body, path.clone()));
     }
     Ok(changes)
 }
 
-fn offers<'f>(facts: &'f FileFacts, file: &'f SourceFile) -> Offers<'f> {
-    let exported = facts.imports.iter().filter(|import| import.exported);
+fn facts_of<R: GraphReader + ?Sized>(
+    state: &Evaluation<'_, R>,
+    row: Option<&FileRow>,
+) -> Result<Option<Arc<FileFacts>>, EngineError> {
+    match row {
+        Some(row) => state.lookups.facts(&row.file),
+        None => Ok(None),
+    }
+}
+
+fn offers<'f>((facts, row): (&'f FileFacts, &'f FileRow)) -> Offers<'f> {
     Offers {
-        imports: exported.map(Offered::of).collect(),
+        imports: Offered::all(facts),
         children: &facts.children,
-        conditions: &file.conditions,
+        conditions: &row.file.conditions,
+    }
+}
+
+impl Offers<'_> {
+    const fn is_nothing(&self) -> bool {
+        self.imports.is_empty() && self.children.is_empty()
     }
 }
 
@@ -349,14 +349,5 @@ fn runs(facts: &FileFacts) -> Vec<(&str, ReferenceRole, &Target)> {
         .iter()
         .filter(|one| one.source.is_none() && one.role != ReferenceRole::Import)
         .map(|one| (one.name.as_str(), one.role, &one.target))
-        .collect()
-}
-
-/// The definitions of the old state whose users cannot find them where they were.
-pub(crate) fn elsewhere(all: &[Altered]) -> BTreeSet<SymbolId> {
-    all.iter()
-        .filter(|altered| altered.is_elsewhere())
-        .filter_map(|altered| altered.before.as_ref())
-        .map(|row| row.id())
         .collect()
 }

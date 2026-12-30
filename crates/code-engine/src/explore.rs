@@ -3,7 +3,7 @@
 use std::cell::Cell;
 
 use yw_code_model::answer::{
-    Answer, Continuation, Cursor, Exploration, FoundBy, Node, Resumption, Root, ViewSide,
+    Answer, Continuation, Cursor, Exploration, Found, FoundBy, Node, Resumption, Root, ViewSide,
 };
 use yw_code_model::digest::{Digest, Digester, digest_of_rows};
 use yw_code_model::gaps::StopReason;
@@ -11,7 +11,7 @@ use yw_code_model::reader::{Budget, GraphReader, SymbolId};
 
 use crate::engine::Engine;
 use crate::error::EngineError;
-use crate::evaluation::Evaluation;
+use crate::fates::Fate;
 use crate::limits::Limits;
 use crate::question::Question;
 use crate::roots::Starts;
@@ -101,9 +101,16 @@ impl<R: GraphReader + ?Sized> Engine<'_, R> {
         more: Option<&Continuation>,
         most: usize,
     ) -> Result<Answer<Exploration>, EngineError> {
-        // What a question names has bounds of its own, and without it there is no answer to begin.
-        let locating = Evaluation::new(self.reader(), &Unlimited);
-        let starts = locating.starts(question, more_roots)?;
+        let locating = self.question();
+        let starts = match locating.starts(question, more_roots) {
+            // Before the starts are known there is nothing that a next part could go on with.
+            Err(EngineError::Stopped(reason)) => {
+                let mut answer = locating.answer(Exploration::default(), Found::No);
+                answer.stop(Some(reason));
+                return Ok(answer);
+            }
+            starts => starts?,
+        };
         let bound = Bound {
             snapshots: vec![self.reader().version().snapshot],
             question: digest_of(question, &starts, more_roots, limits)?,
@@ -140,11 +147,7 @@ impl<R: GraphReader + ?Sized> Engine<'_, R> {
             nodes: part.sorted_nodes(),
             roots: part.roots,
             links: part.links.into_iter().map(|one| one.link).collect(),
-            implementations: part
-                .implementations
-                .into_iter()
-                .map(|(one, _)| one)
-                .collect(),
+            implementations: part.implementations,
             tests: part.tests,
             paths: part.paths,
             ..Exploration::default()
@@ -206,8 +209,8 @@ fn tell_all<R: GraphReader + ?Sized>(
         tell_path(view, telling, &from.row, &to.row)?;
         *searching = None;
     }
-    let is_broken = |_, _, _: &_| Ok(false);
-    let mut walk = Walk::new(telling, &is_broken);
+    let fate_of = |_, _: &_, _: &_| Ok(Fate::Same);
+    let mut walk = Walk::new(telling, &fate_of);
     for start in starts.all.iter().filter(|start| start.is_meant) {
         walk.start(view, &start.row, Way::Inwards);
         walk.start(view, &start.row, Way::Outwards);

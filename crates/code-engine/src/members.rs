@@ -416,6 +416,22 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         Ok(blocks)
     }
 
+    /// Everything that a type holds, that of its blocks too, in no order.
+    pub fn members_of_type(
+        &self,
+        row: &DeclarationRow,
+    ) -> Result<Vec<Arc<DeclarationRow>>, EngineError> {
+        let mut members = self.lookups.members(row, |_| true)?;
+        for fulfils in [false, true] {
+            for block in self.blocks_of(row, fulfils)? {
+                if self.way_from_block(row, &block)?.is_some() {
+                    members.extend(self.lookups.members(&block, |_| true)?);
+                }
+            }
+        }
+        Ok(members)
+    }
+
     /// The name of a declaration, and those under which a module passes it on.
     pub fn names_of(&self, row: &DeclarationRow) -> Result<BTreeSet<String>, EngineError> {
         let own = &row.declaration.name;
