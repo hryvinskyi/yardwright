@@ -78,6 +78,9 @@ export function translationIn(language, texts) {
       { ...values, count },
     ).join(''),
 
+    /** A number as the language writes it. @param {number} value @param {Intl.NumberFormatOptions} [form] */
+    trNumber: (value, form) => new Intl.NumberFormat(language, form).format(value),
+
     /** Names in a row, as in `a, b and c`. @param {readonly string[]} names */
     trList: (names) => new Intl.ListFormat(listing, { type: 'conjunction' }).format(names),
 

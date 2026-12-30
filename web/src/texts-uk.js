@@ -10,9 +10,14 @@
  */
 
 import { TEXTS as conversation } from './texts-uk-conversation.js';
+import { TEXTS as entry } from './texts-uk-entry.js';
 import { TEXTS as machines } from './texts-uk-machines.js';
+import { TEXTS as pages } from './texts-uk-pages.js';
 import { TEXTS as project } from './texts-uk-project.js';
+import { TEXTS as runs } from './texts-uk-runs.js';
 import { TEXTS as settings } from './texts-uk-settings.js';
 import { TEXTS as writing } from './texts-uk-writing.js';
 
-export const TEXTS = Object.freeze({ ...conversation, ...machines, ...project, ...settings, ...writing });
+export const TEXTS = Object.freeze({
+  ...conversation, ...entry, ...machines, ...pages, ...project, ...runs, ...settings, ...writing,
+});

@@ -6,6 +6,8 @@
  * meaning, so a name may miss the point; it is only ever shown beside the title itself.
  */
 
+import { tr } from './translate.js';
+
 /** @param {string} words @returns {ReadonlySet<string>} */
 const setOf = (words) => new Set(words.split(' '));
 
@@ -173,7 +175,7 @@ export function nameOf(title, label) {
   const ukrainian = /[а-яіїєґ]/i.test(title);
   const picked = eachOnce(pickedOf(title, ukrainian));
   if (picked.length === 0) {
-    return `Task ${numberOf(label)}`;
+    return tr('Task {number}', { number: numberOf(label) });
   }
   const words = fits(picked) ? picked : [picked.reduce((longest, word) => (word.length >= longest.length ? word : longest))];
   const name = ukrainian ? capital(words.join(' ')) : words.map(capital).join(' ');

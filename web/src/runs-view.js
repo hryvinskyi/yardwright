@@ -23,6 +23,7 @@ import { MOST, titleOf } from './run-list.js';
 import { RunNameField } from './run-name-field.js';
 import { SHOW_WORDS, hostOf } from './runs-filters.js';
 import { useKeptRow } from './runs-focus.js';
+import { tr, trCount, trList, trWith } from './translate.js';
 
 /** @typedef {import('./run-list.js').ListedRun} ListedRun */
 /** @typedef {import('./runs-store.js').Runs} Runs */
@@ -44,14 +45,14 @@ function entriesFor(listed, runs, follow) {
   }
   const { pinned, archived } = marks;
   return [
-    { label: 'Rename…', run: () => runs.askName(listed) },
-    { label: pinned ? 'Unpin' : 'Pin to the top', run: () => runs.mark(listed, { pinned: !pinned }) },
+    { label: tr('Rename…'), run: () => runs.askName(listed) },
+    { label: pinned ? tr('Unpin') : tr('Pin to the top'), run: () => runs.mark(listed, { pinned: !pinned }) },
     ...(archived || !isAtWork(standing)
-      ? [{ label: archived ? 'Bring back' : 'Move to the archive', run: () => runs.mark(listed, { archived: !archived }) }]
+      ? [{ label: archived ? tr('Bring back') : tr('Move to the archive'), run: () => runs.mark(listed, { archived: !archived }) }]
       : []),
-    ...(isAtWork(standing) || item === null ? [] : [{ label: 'Start another like it…', run: () => follow(likeAddress(item.id, run)) }]),
+    ...(isAtWork(standing) || item === null ? [] : [{ label: tr('Start another like it…'), run: () => follow(likeAddress(item.id, run)) }]),
     // The list does not say where a run began, nor on which machine it worked.
-    ...(isAtWork(standing) ? [] : [{ label: 'Delete its work…', run: () => runs.deletion.open({ run, name: titleOf(listed), host: null, branch: 'unknown' }) }]),
+    ...(isAtWork(standing) ? [] : [{ label: tr('Delete its work…'), run: () => runs.deletion.open({ run, name: titleOf(listed), host: null, branch: 'unknown' }) }]),
   ];
 }
 
@@ -73,7 +74,7 @@ function Row({ listed, rests, everyone, writable, open, isOpen, now }) {
   const isNew = marks?.isNew === true;
   const about = `run-${run}`;
   const facts = [
-    ...(moreItems === 0 ? [] : [`and ${moreItems} more item${moreItems === 1 ? '' : 's'}`]),
+    ...(moreItems === 0 ? [] : [trCount('and 1 more item', 'and {count} more items', moreItems)]),
     ...runFacts(standing),
   ];
   return h(
@@ -89,9 +90,9 @@ function Row({ listed, rests, everyone, writable, open, isOpen, now }) {
       h(
         'div',
         { class: 'row__m' },
-        isNew ? h('b', { class: 'row__new' }, 'New') : null,
-        marks?.pinned === true ? h('span', { class: 'tag' }, 'Pinned') : null,
-        item === null ? h('span', {}, 'Its item is gone') : h(Reference, { named: item.ticket, open: null }),
+        isNew ? h('b', { class: 'row__new' }, tr('New')) : null,
+        marks?.pinned === true ? h('span', { class: 'tag' }, tr('Pinned')) : null,
+        item === null ? h('span', {}, tr('Its item is gone')) : h(Reference, { named: item.ticket, open: null }),
         name === null || item === null ? null : h('span', { class: 'row__of' }, item.title),
         facts.length === 0 ? null : h('span', {}, facts.join(' · ')),
       ),
@@ -100,12 +101,12 @@ function Row({ listed, rests, everyone, writable, open, isOpen, now }) {
       'div',
       { class: 'row__e' },
       h('div', { class: 'row__s', id: about }, everyone ? h(Who, { person: holder }) : null, h(StateLabel, { label: runLabel(standing, rests ? 'resting' : 'unknown') })),
-      h('span', { class: 'age', title: `Changed ${clockText(changed, now)}, started ${clockText(started, now)}` }, h(Hidden, { children: 'Changed ' }), ageText(changed, now)),
+      h('span', { class: 'age', title: tr('Changed {changed}, started {started}', { changed: clockText(changed, now), started: clockText(started, now) }) }, h(Hidden, { children: `${tr('Changed')} ` }), ageText(changed, now)),
       writable && marks !== null
         ? h('button', {
           type: 'button',
           class: 'card__more',
-          'aria-label': `Actions for ${title}`,
+          'aria-label': tr('Actions for {title}', { title }),
           'aria-haspopup': 'menu',
           'aria-expanded': String(isOpen),
           onClick: (/** @type {MouseEvent} */ { currentTarget }) => {
@@ -123,12 +124,12 @@ function Row({ listed, rests, everyone, writable, open, isOpen, now }) {
 function Naming({ runs, naming: { title, name, sending, why } }) {
   const close = () => runs.askName(null);
   return h(FormDialog, {
-    title: `Rename “${title}”`,
-    send: 'Save',
+    title: tr('Rename “{title}”', { title }),
+    send: tr('Save'),
     busy: sending,
     stops: null,
     close,
-    putAway: { words: 'Cancel', run: close },
+    putAway: { words: tr('Cancel'), run: close },
     submit: ({ currentTarget }) => {
       if (currentTarget instanceof HTMLFormElement) {
         runs.rename(filledWith(entriesOf(currentTarget)).text('name'));
@@ -145,19 +146,18 @@ function Empty({ runs, state }) {
   if (!narrows(place)) {
     return place.whose === 'all'
       ? h(Nobody, {
-        title: 'Nobody has a run here',
-        children: h('p', { class: 'faint' }, 'Yours may be ', archive('in the archive'), '.'),
+        title: tr('Nobody has a run here'),
+        children: h('p', { class: 'faint' }, trWith('Yours may be {place}.', { place: archive(tr('in the archive')) })),
       })
       : h(Nobody, {
-        title: 'You have no runs here',
+        title: tr('You have no runs here'),
         children: h(
           'p',
           { class: 'faint' },
-          'There may be more: ',
-          h('button', { type: 'button', class: 'mini', onClick: () => runs.narrow({ whose: 'all' }) }, 'everyone’s runs'),
-          ' and ',
-          archive('those in the archive'),
-          '.',
+          trWith('There may be more: {everyone} and {archived}.', {
+            everyone: h('button', { type: 'button', class: 'mini', onClick: () => runs.narrow({ whose: 'all' }) }, tr('everyone’s runs')),
+            archived: archive(tr('those in the archive')),
+          }),
         ),
       });
   }
@@ -165,17 +165,19 @@ function Empty({ runs, state }) {
   const isOnOne = machine !== ALL_RUNS.machine;
   const there = list?.machine ?? null;
   if (there !== null && !narrows({ ...place, machine: ALL_RUNS.machine })) {
-    return h('p', { class: 'note', role: 'status' }, `Your runs on ${there.host} are all `, archive('in the archive'), '.');
+    /** @type {Readonly<Record<'host' | 'place', string | ReturnType<typeof archive>>>} */
+    const said = { host: there.host, place: archive(tr('in the archive')) };
+    return h('p', { class: 'note', role: 'status' }, trWith('Your runs on {host} are all {place}.', said));
   }
   const by = [
-    ...(isOnOne ? [`worked on ${hostOf(state) ?? 'that machine'}`] : []),
-    ...(show === SHOWS[0] ? [] : [`is under “${SHOW_WORDS[show]}”`]),
-    ...(q.trim() === '' ? [] : [`has “${q.trim()}” in its name, title or number`]),
+    ...(isOnOne ? [tr('worked on {host}', { host: hostOf(state) ?? tr('that machine') })] : []),
+    ...(show === SHOWS[0] ? [] : [tr('is under “{show}”', { show: SHOW_WORDS[show] })]),
+    ...(q.trim() === '' ? [] : [tr('has “{words}” in its name, title or number', { words: q.trim() })]),
   ];
   return h(
     'p',
     { class: 'note', role: 'status' },
-    `No run${place.whose === 'all' && !isOnOne ? '' : ' of yours'} ${by.join(' and ')}.`,
+    place.whose === 'all' && !isOnOne ? tr('No run {does}.', { does: trList(by) }) : tr('No run of yours {does}.', { does: trList(by) }),
   );
 }
 
@@ -191,8 +193,8 @@ export function RunsView({ runs, state, follow, now }) {
   if (list === null || (failed && !current)) {
     return [
       failed || isOver
-        ? h('p', { key: 'none', class: 'note', role: 'alert' }, 'The runs could not be read. ', isOver ? null : h('button', { type: 'button', class: 'mini', onClick: () => runs.refresh() }, 'Read them again'))
-        : h('p', { key: 'none', class: 'note', role: 'status' }, 'Reading the runs…'),
+        ? h('p', { key: 'none', class: 'note', role: 'alert' }, tr('The runs could not be read.'), ' ', isOver ? null : h('button', { type: 'button', class: 'mini', onClick: () => runs.refresh() }, tr('Read them again')))
+        : h('p', { key: 'none', class: 'note', role: 'status' }, tr('Reading the runs…')),
       toast,
     ];
   }
@@ -205,7 +207,7 @@ export function RunsView({ runs, state, follow, now }) {
       ? h(Empty, { key: 'none', runs, state })
       : h(
         'ul',
-        { key: 'rows', class: 'runs', 'aria-label': 'Runs', 'aria-busy': current ? undefined : 'true' },
+        { key: 'rows', class: 'runs', 'aria-label': tr('Runs'), 'aria-busy': current ? undefined : 'true' },
         rows.map((listed) => h(Row, {
           key: listed.run,
           listed,
@@ -217,17 +219,17 @@ export function RunsView({ runs, state, follow, now }) {
           now,
         })),
       ),
-    h('p', { key: 'count', class: 'visually-hidden', role: 'status' }, current && rows.length > 0 ? `${more ? 'The first ' : ''}${rows.length} run${rows.length === 1 ? '' : 's'}` : ''),
+    h('p', { key: 'count', class: 'visually-hidden', role: 'status' }, current && rows.length > 0 ? (more ? trCount('The first run', 'The first {count} runs', rows.length) : trCount('1 run', '{count} runs', rows.length)) : ''),
     !more || !current
       ? null
       : limit < MOST
-        ? h('button', { key: 'more', type: 'button', class: 'more', onClick: () => runs.more() }, 'Show more')
-        : h('p', { key: 'more', class: 'note' }, `The first ${MOST} are shown. Look for the others by their name or number.`),
+        ? h('button', { key: 'more', type: 'button', class: 'more', onClick: () => runs.more() }, tr('Show more'))
+        : h('p', { key: 'more', class: 'note' }, tr('The first {most} are shown. Look for the others by their name or number.', { most: MOST })),
     menu === null || meant === undefined
       ? null
       : h(Menu, {
         key: 'menu',
-        label: `Actions for ${titleOf(meant)}`,
+        label: tr('Actions for {title}', { title: titleOf(meant) }),
         entries: entriesFor(meant, runs, follow).map((entry) => ({
           ...entry,
           run: () => {

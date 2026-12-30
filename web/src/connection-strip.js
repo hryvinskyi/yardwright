@@ -7,9 +7,10 @@
  */
 
 import { READ_AGAIN, connectionWords } from './connection-words.js';
+import { tr } from './translate.js';
 
 /** Said of a request without an answer while the page does not know yet whether the server is there. */
-const SILENT = 'The server did not answer. Try again.';
+const SILENT = tr('The server did not answer. Try again.');
 
 /**
  * Keeps the strip of `doc` as the connection stands.

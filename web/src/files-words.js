@@ -2,6 +2,7 @@
 /** What the line under the files a person can call says: whose they are, or why there are none. */
 
 import { LISTEN } from './kanban-control.js';
+import { tr, trAnyOf } from './translate.js';
 
 /**
  * How the files stand, and what each standing is about: the machine is asked; it named them, or named some
@@ -26,17 +27,17 @@ import { LISTEN } from './kanban-control.js';
 
 /** @type {Readonly<{ [S in keyof Facts]: (facts: Facts[S]) => string }>} */
 const SAYS = Object.freeze({
-  asking: ({ host }) => `Looking at the files on ${host}…`,
-  there: ({ host }) => `Files on ${host}`,
-  some: ({ host }) => `Some of the files on ${host}. Type 3 letters to look among all of them.`,
-  silent: ({ host }) => `No files: ${host} did not answer.`,
-  unlisted: ({ host }) => `No files: ${host} could not list them.`,
-  unreached: () => 'No files: the server could not be reached.',
-  deaf: () => `No files: nothing listens on your machine. Run ${LISTEN} there.`,
-  unheard: ({ repositories }) => `No files: none of your machines listens for ${repositories.join(' or ')}.`,
-  old: ({ host }) => `No files: the yw on ${host} is too old.`,
-  unnamed: () => 'No files: this item names no repository.',
-  several: () => 'No files: this item is in more than one repository.',
+  asking: ({ host }) => tr('Looking at the files on {host}…', { host }),
+  there: ({ host }) => tr('Files on {host}', { host }),
+  some: ({ host }) => tr('Some of the files on {host}. Type 3 letters to look among all of them.', { host }),
+  silent: ({ host }) => tr('No files: {host} did not answer.', { host }),
+  unlisted: ({ host }) => tr('No files: {host} could not list them.', { host }),
+  unreached: () => tr('No files: the server could not be reached.'),
+  deaf: () => tr('No files: nothing listens on your machine. Run {command} there.', { command: LISTEN }),
+  unheard: ({ repositories }) => tr('No files: none of your machines listens for {repositories}.', { repositories: trAnyOf(repositories) }),
+  old: ({ host }) => tr('No files: the yw on {host} is too old.', { host }),
+  unnamed: () => tr('No files: this item names no repository.'),
+  several: () => tr('No files: this item is in more than one repository.'),
 });
 
 /** @template {keyof Facts} K @param {Standing<K>} standing */

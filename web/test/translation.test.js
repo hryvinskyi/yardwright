@@ -27,3 +27,8 @@ test('an amount is told as the language tells it', () => {
   assert.deepEqual(told(trCount), ['build: 1 прогін', 'build: 2 прогони', 'build: 5 прогонів', 'build: 11 прогонів', 'build: 21 прогін', 'build: 0 прогонів']);
   assert.deepEqual(told(translationIn('en', {}).trCount), ['One run on build', '2 runs on build', '5 runs on build', '11 runs on build', '21 runs on build', '0 runs on build']);
 });
+
+test('a number is written as the language of the page writes it', () => {
+  const written = (/** @type {string} */ language) => translationIn(language, {}).trNumber(1234.5);
+  assert.deepEqual([written('uk'), written('en')], ['1\u00a0234,5', '1,234.5']);
+});

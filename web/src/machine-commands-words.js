@@ -51,7 +51,7 @@ const ofText = (part) => ({
   was: ORIGIN_UNKNOWN,
   path_empty: TEXTS[part].empty,
   path_long: tr('This is longer than {bytes} bytes.', { bytes: BOUNDS[part].bytes }),
-  path_absolute: 'A path goes from the top of the checkout, so it does not begin with /.',
+  path_absolute: tr('A path goes from the top of the checkout, so it does not begin with /.'),
   path_character: TEXTS[part].character,
   path_part: tr('A path has no . or .. between its /, and no / at its end or beside another.'),
   path_gits_own: tr('Git keeps its own files there, and those are not copied.'),

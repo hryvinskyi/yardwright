@@ -4,6 +4,8 @@
  * the page of their questions that turns the browser's alerts on.
  */
 
+import { tr } from './translate.js';
+
 const CONTROL = '[data-question-notifications]';
 const TAG = 'yw-questions';
 
@@ -36,7 +38,7 @@ export function questionNotifications(doc, win, alerts) {
     const { alerts: stand, note } = alerts.state();
     button.toggleAttribute('hidden', stand === 'unavailable' || stand === 'refused');
     button.toggleAttribute('disabled', stand === 'asking');
-    button.textContent = stand === 'on' ? 'Turn off browser alerts' : 'Enable browser alerts';
+    button.textContent = stand === 'on' ? tr('Turn off browser alerts') : tr('Enable browser alerts');
     status.textContent = note;
   }
 
@@ -58,7 +60,7 @@ export function questionNotifications(doc, win, alerts) {
       if (keys.length === 0) alerts.close(TAG);
       if (fresh) {
         alerts.show([{
-          title: 'An agent needs your answer', body: 'Open your questions in yw.', tag: TAG, open: openQuestions,
+          title: tr('An agent needs your answer'), body: tr('Open your questions in yw.'), tag: TAG, open: openQuestions,
         }]);
       }
       render();

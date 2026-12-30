@@ -57,6 +57,7 @@ import { mountSignOut } from './sign-out.js';
 import { catchingUp } from './stream-catch-up.js';
 import { textSource } from './text-offer.js';
 import { mount as mountThread } from './thread-view.js';
+import { tr } from './translate.js';
 import { isLocalPath, required } from './view-config.js';
 
 /**
@@ -178,7 +179,7 @@ function startScreen(app, look) {
   const { fetch: fetchImpl, isLost } = connection;
   const door = { ...doorOf(app.dataset), fetchImpl, isLost };
   const strip = mountConnectionStrip(doc, connection, clock);
-  holdForms(doc, { isLost, onHeld: () => strip.missed('Nothing was sent.') });
+  holdForms(doc, { isLost, onHeld: () => strip.missed(tr('Nothing was sent.')) });
   const pages = regionsOfPages({ loginPath: login, member: door.member, fetchImpl });
   const notices = pageNotices(doc);
   const signedOut = () => {
@@ -281,7 +282,7 @@ function startScreen(app, look) {
         strip.settle();
         screen.onNavigate();
       },
-      onUnanswered: () => strip.missed('That could not be shown.'),
+      onUnanswered: () => strip.missed(tr('That could not be shown.')),
       showSignedOut: signedOut,
     });
     mountNewsReading(app, {

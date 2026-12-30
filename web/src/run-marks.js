@@ -5,6 +5,7 @@
  */
 
 import { count, flag, record } from './shape.js';
+import { tr } from './translate.js';
 
 /**
  * @typedef {object} RunMarks
@@ -40,7 +41,7 @@ export const runMarks = (value, path) => {
 export const marksPath = (run) => `/runs/${encodeURIComponent(run)}`;
 
 /** What is said once a run got its name, or lost it. @param {string} name @returns {string} */
-export const nameSaid = (name) => (name === '' ? 'The run goes by its item again.' : `The run is called “${name}” now.`);
+export const nameSaid = (name) => (name === '' ? tr('The run goes by its item again.') : tr('The run is called “{name}” now.', { name }));
 
 /** What is said once a session of a run got its name, or lost it. @param {string} name @returns {string} */
-export const sessionNameSaid = (name) => (name === '' ? 'The session goes by its number again.' : `The session is called “${name}” now.`);
+export const sessionNameSaid = (name) => (name === '' ? tr('The session goes by its number again.') : tr('The session is called “{name}” now.', { name }));

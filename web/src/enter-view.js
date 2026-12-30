@@ -7,6 +7,7 @@ import { Lock, Refusal, entriesOf } from './kanban-form-sending.js';
 import { h, useLayoutEffect, useRef } from './preact.js';
 import { Shown } from './project-look.js';
 import { calledText } from './project-words.js';
+import { tr, trWith } from './translate.js';
 
 /** @typedef {import('./enter-desk.js').EnterDesk} EnterDesk */
 /** @typedef {import('./enter-desk.js').EnterState} EnterState */
@@ -44,16 +45,16 @@ function EnterForm({ desk, state, keepsWords, isUsed }) {
   return h(
     'form',
     { class: 'login__card', onSubmit },
-    h(Title, { isUsed, children: ['Sign in to ', h(Shown, { project: entry })] }),
-    h('p', {}, 'This link signs this browser in as ', h('b', {}, calledText(who)), '.'),
-    h('p', {}, 'Go on only if you made the link yourself just now, with ', h(Command, {}), '. With the link of somebody else, you would work here as them.'),
+    h(Title, { isUsed, children: trWith('Sign in to {project}', { project: h(Shown, { project: entry }) }) }),
+    h('p', {}, trWith('This link signs this browser in as {name}.', { name: h('b', {}, calledText(who)) })),
+    h('p', {}, trWith('Go on only if you made the link yourself just now, with {command}. With the link of somebody else, you would work here as them.', { command: h(Command, {}) })),
     signedIn === null ? null : h(Lock, {
       busy: isLocked,
       children: h(GivesUp, { key: `agrees-${signedIn.member}`, signedIn, losesWords: keepsWords(signedIn.member) }),
     }),
-    h('p', { class: 'form-stops', role: 'status' }, isLocked ? 'Signing in…' : null),
+    h('p', { class: 'form-stops', role: 'status' }, isLocked ? tr('Signing in…') : null),
     h(Refusal, { why: refused ?? '' }),
-    h('button', { type: 'submit', class: 'btn btn--pri', id: SEND_ID, 'aria-disabled': isLocked ? 'true' : undefined }, 'Sign in'),
+    h('button', { type: 'submit', class: 'btn btn--pri', id: SEND_ID, 'aria-disabled': isLocked ? 'true' : undefined }, tr('Sign in')),
   );
 }
 
@@ -64,10 +65,10 @@ function EnterForm({ desk, state, keepsWords, isUsed }) {
 const Over = ({ state: { why, warning, mayBeIn }, next, isUsed }) => h(
   'div',
   { class: 'login__card' },
-  h(Title, { isUsed, children: 'Sign in' }),
-  h('p', { role: 'status' }, why, ' For another link, run ', h(Command, {}), ' again.'),
+  h(Title, { isUsed, children: tr('Sign in') }),
+  h('p', { role: 'status' }, why, ' ', trWith('For another link, run {command} again.', { command: h(Command, {}) })),
   warning === null ? null : h('p', {}, warning),
-  h('a', { class: 'btn', href: next }, mayBeIn ? 'Open the page' : 'Sign in with your token'),
+  h('a', { class: 'btn', href: next }, mayBeIn ? tr('Open the page') : tr('Sign in with your token')),
 );
 
 /** What stands in the card. @param {{ desk: EnterDesk, next: string, keepsWords: KeepsWords, isUsed: boolean }} props */
@@ -75,16 +76,16 @@ function Card({ desk, next, keepsWords, isUsed }) {
   const state = desk.state();
   switch (state.at) {
     case 'reading':
-      return h('p', { role: 'status' }, 'Reading the link…');
+      return h('p', { role: 'status' }, tr('Reading the link…'));
     case 'leaving':
-      return h('p', { role: 'status' }, 'You are signed in. The page opens…');
+      return h('p', { role: 'status' }, tr('You are signed in. The page opens…'));
     case 'unread':
       return h(
         'div',
         { class: 'login__card' },
-        h(Title, { isUsed, children: 'Sign in' }),
+        h(Title, { isUsed, children: tr('Sign in') }),
         h('p', { role: 'status' }, state.why),
-        h('button', { type: 'button', class: 'btn', onClick: () => { desk.look().catch(broken); } }, 'Look again'),
+        h('button', { type: 'button', class: 'btn', onClick: () => { desk.look().catch(broken); } }, tr('Look again')),
       );
     case 'over':
       return h(Over, { state, next, isUsed });

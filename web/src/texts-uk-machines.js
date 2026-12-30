@@ -209,6 +209,7 @@ export const TEXTS = Object.freeze({
   'Add a variable': 'Додати змінну',
   'Files copied into a run’s tree': 'Файли, які копіюються в дерево прогону',
   'Paths from the top of the checkout to files that git does not keep.': 'Шляхи від кореня робочої копії до файлів, яких git не зберігає.',
+  'A path goes from the top of the checkout, so it does not begin with /.': 'Шлях пишуть від кореня робочої копії, тож він не починається з /.',
   Path: 'Шлях',
   'Add a path': 'Додати шлях',
   'row {at}': 'рядок {at}',

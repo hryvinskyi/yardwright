@@ -11,4 +11,4 @@ const LANGUAGES = Object.freeze({
 const language = globalThis.document?.documentElement.lang ?? 'en';
 const texts = Object.hasOwn(LANGUAGES, language) ? (await LANGUAGES[language]?.())?.TEXTS : undefined;
 
-export const { tr, trOf, trWith, trCount, trList, trAnyOf } = translationIn(language, texts ?? {});
+export const { tr, trOf, trWith, trCount, trList, trAnyOf, trNumber } = translationIn(language, texts ?? {});

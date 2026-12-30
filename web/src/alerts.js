@@ -8,6 +8,7 @@
 
 import { isHeldUp, isWithPeople } from './kanban-runs.js';
 import { ownRun } from './kanban-whose.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-cards.js').Board} Board */
 /** @typedef {'stopped' | 'ready' | 'answered'} Reason */
@@ -24,9 +25,9 @@ const REASONS = ['stopped', 'ready', 'answered'];
 
 /** What each call says. @type {Readonly<Record<Reason, import('./browser-alerts.js').Alert>>} */
 export const CALLED = Object.freeze({
-  stopped: { title: 'A run of yours stopped', body: 'Open the board in yw to see why.', tag: 'yw-run-stopped' },
-  ready: { title: 'A run of yours is ready to review', body: 'Its pull request waits. Open the board in yw.', tag: 'yw-run-ready' },
-  answered: { title: 'A run of yours answered', body: 'Its answer is a note on the item. Open the board in yw.', tag: 'yw-run-answered' },
+  stopped: { title: tr('A run of yours stopped'), body: tr('Open the board in yw to see why.'), tag: 'yw-run-stopped' },
+  ready: { title: tr('A run of yours is ready to review'), body: tr('Its pull request waits. Open the board in yw.'), tag: 'yw-run-ready' },
+  answered: { title: tr('A run of yours answered'), body: tr('Its answer is a note on the item. Open the board in yw.'), tag: 'yw-run-answered' },
 });
 
 /**
