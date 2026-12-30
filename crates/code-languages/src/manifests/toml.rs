@@ -8,11 +8,12 @@ use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::names::RelativePath;
 use yw_code_model::place::Site;
 
-use crate::manifests::text::ManifestText;
+use crate::file_text::FileText;
+use crate::manifests::text;
 
 /// A manifest or a lock file that could be parsed.
 pub(super) struct Manifest<'f> {
-    text: ManifestText<'f>,
+    text: FileText<'f>,
     table: Spanned<DeTable<'f>>,
 }
 
@@ -37,7 +38,7 @@ impl<'f> Manifest<'f> {
     /// # Errors
     /// The [`Gap`] that it leaves when it is no text or breaks the rules of its format.
     pub(super) fn read(path: &'f RelativePath, bytes: &'f [u8]) -> Result<Self, Gap> {
-        let text = ManifestText::read(path, bytes)?;
+        let text = text::read(path, bytes)?;
         let table = DeTable::parse(text.all())
             .map_err(|error| text.gap(GapReason::GrammarError, error.span(), error.message()))?;
         Ok(Self { text, table })

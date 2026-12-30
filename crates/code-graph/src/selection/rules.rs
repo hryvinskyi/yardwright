@@ -6,7 +6,7 @@ use yw_code_model::snapshot::SelectionVersion;
 
 /// The version of these rules and of the limits of size. The number is raised with every change by which
 /// another file would be read: a graph that was made by other rules is made anew.
-pub(crate) const RULES: SelectionVersion = SelectionVersion(2);
+pub(crate) const RULES: SelectionVersion = SelectionVersion(3);
 
 /// The directories that hold what a tool put there: dependencies, and what was built.
 const NOT_WRITTEN_HERE: [&str; 9] = [

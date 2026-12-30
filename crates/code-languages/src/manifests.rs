@@ -8,7 +8,6 @@ mod npm;
 mod paths;
 mod patterns;
 mod python;
-mod stream;
 mod text;
 mod toml;
 

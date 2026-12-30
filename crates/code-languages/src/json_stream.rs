@@ -8,9 +8,11 @@ const DEEPEST: usize = 128;
 
 /// One part of a text.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum Part<'t> {
+pub(crate) enum Part<'t> {
     /// A list or a table begins.
-    Begin,
+    Begin {
+        is_table: bool,
+    },
     /// The innermost one ends.
     End,
     /// The key of the value that follows.
@@ -22,7 +24,7 @@ pub(super) enum Part<'t> {
 
 /// Why a text cannot be read on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-pub(super) enum Broken {
+pub(crate) enum Broken {
     #[error("the text is no JSON")]
     NoJson,
     #[error("the text is nested too deep")]
@@ -44,7 +46,7 @@ enum Next {
 
 /// Reads a text from its beginning to its end.
 #[derive(Debug)]
-pub(super) struct Stream<'t> {
+pub(crate) struct Stream<'t> {
     text: &'t str,
     /// Where the last part stands.
     at: Range<usize>,
@@ -54,7 +56,7 @@ pub(super) struct Stream<'t> {
 }
 
 impl<'t> Stream<'t> {
-    pub(super) const fn new(text: &'t str) -> Self {
+    pub(crate) const fn new(text: &'t str) -> Self {
         Self {
             text,
             at: 0..0,
@@ -64,7 +66,7 @@ impl<'t> Stream<'t> {
     }
 
     /// Where the part stands that was read last, or what broke the reading.
-    pub(super) fn span(&self) -> Range<usize> {
+    pub(crate) fn span(&self) -> Range<usize> {
         self.at.clone()
     }
 
@@ -72,7 +74,7 @@ impl<'t> Stream<'t> {
     ///
     /// # Errors
     /// [`Broken`] when no JSON follows.
-    pub(super) fn part(&mut self) -> Result<Option<Part<'t>>, Broken> {
+    pub(crate) fn part(&mut self) -> Result<Option<Part<'t>>, Broken> {
         let mut first = self.sign();
         if self.next == Next::Behind {
             let Some(is_table) = self.above.last().copied() else {
@@ -120,7 +122,7 @@ impl<'t> Stream<'t> {
             } else {
                 Next::FirstValue
             };
-            return Ok(Part::Begin);
+            return Ok(Part::Begin { is_table });
         }
         self.next = Next::Behind;
         if first == b'"' {

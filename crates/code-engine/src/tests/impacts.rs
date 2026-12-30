@@ -6,11 +6,13 @@ use yw_code_model::answer::{Answer, ChangeKind, Found, Impact, PairGround, Relat
 use yw_code_model::digest::Digest;
 use yw_code_model::evidence::TestResult;
 use yw_code_model::gaps::{Gap, GapReason, StopReason};
+use yw_code_model::interfaces::Side;
 use yw_code_model::reader::Observation;
 use yw_code_model::snapshot::Revision;
 
 use super::programs::{
-    begins, changes, consumers, limits, program, repository, tests, wide, with_reader,
+    an_operation, begins, changes, consumers, describing, limits, program, repository, tests, wide,
+    with_reader,
 };
 use super::support::{Ends, Graph, path};
 use crate::{Delta, Engine, Limits, impact};
@@ -345,6 +347,19 @@ fn a_changed_file_that_nothing_reads_leaves_the_answer_open() {
     let told: Vec<_> = answer.gaps().iter().map(|gap| gap.reason).collect();
     assert_eq!(told, [GapReason::UnknownLanguage]);
     assert_eq!(answer.gaps()[0].path, Some(path("conf/app.yaml")));
+    let detail = answer.gaps()[0].detail.as_deref();
+    assert_eq!(detail, Some("nothing reads the file"));
+
+    let document = |word: &str| {
+        let facts = vec![an_operation(Side::Unstated, "conf/app.yaml", None)];
+        describing(with(word), facts)
+    };
+    let answer = reached(&document("one"), &document("two"), wide());
+    let detail = answer.gaps()[0].detail.as_deref();
+    assert_eq!(
+        detail,
+        Some("of this document only the operations are read")
+    );
 }
 
 #[test]

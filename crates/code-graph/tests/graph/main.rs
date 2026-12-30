@@ -12,6 +12,8 @@ mod changes;
 #[cfg(test)]
 mod dependencies;
 #[cfg(test)]
+mod interfaces;
+#[cfg(test)]
 mod keeping;
 #[cfg(test)]
 mod known;

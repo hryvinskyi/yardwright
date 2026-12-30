@@ -38,6 +38,8 @@ use yw_code_model::facts::{
 };
 use yw_code_model::fakes::{FactsBuilder, MemoryGraph, leads_to};
 use yw_code_model::gaps::{GapReason, StopReason};
+use yw_code_model::interfaces::{InterfaceFact, Protocol, Side};
+use yw_code_model::place::{Place, Site, Span};
 use yw_code_model::reader::GraphReader;
 use yw_code_model::terms::{Term, TermKind};
 
@@ -481,4 +483,29 @@ pub fn tests(nodes: &[Node], tests: &[RelatedTest]) -> Vec<String> {
             format!("{test} {how} {}", names[&one.of])
         })
         .collect()
+}
+
+/// `GET /widgets/{id}`, as a document describes it.
+pub fn an_operation(side: Side, document: &str, handler: Option<&str>) -> InterfaceFact {
+    InterfaceFact {
+        side,
+        protocol: Protocol::Http,
+        document: path(document),
+        title: "Widgets".to_owned(),
+        version: Some("3".to_owned()),
+        operation: "own".to_owned(),
+        method: Some("GET".to_owned()),
+        route: Some("/widgets/{id}".to_owned()),
+        handler: handler.map(str::to_owned),
+        content: Digest::of(b"as it is"),
+        site: Site {
+            span: Span::default(),
+            place: Place { line: 7, column: 3 },
+        },
+    }
+}
+
+/// The graph with documents that describe these operations.
+pub fn describing(graph: Graph, facts: Vec<InterfaceFact>) -> Graph {
+    with_reader(graph, |reader| reader.with_interfaces(facts))
 }

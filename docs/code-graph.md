@@ -68,6 +68,7 @@ for implementations, tests and code. Besides definitions, these can be changed:
 |---|---|---|
 | `dependency changed` | A package was added or removed, or its version changed. The versions are the locked ones. They are the required ones when none is locked, or when the lock file holds the same version before and after | The imports that lead to the package, in the files of the package whose manifest needs it |
 | `configuration changed` | A manifest says something else that is not about a dependency | The files in which a name leads to another module by the new manifest, and those with code under a feature of `Cargo.toml` that switches on something else |
+| `configuration changed`, with an operation or a version behind the path | A [document of an interface](#documents-of-interfaces) describes the operation for the first time, no longer or otherwise, or it has another version | The documents of other repositories that describe the same operation. These commands read one checkout, so they name none |
 | `evidence changed` | The file is the same in both states, and the builds of the two say something else of it | Nobody: the code is the same |
 
 A use of a package by its full path, without an import, is not listed.
@@ -78,6 +79,67 @@ the exit status is 0.
 
 A test in the answer is a candidate for review. Unless a report of coverage saw it run, nothing shows that it covers
 the change. The graph never changes a work item, claim or required check.
+
+### Documents of interfaces
+
+yw reads documents that describe an HTTP interface or events:
+
+| Format | Names of the files | What is read |
+|---|---|---|
+| OpenAPI 3 | `openapi.json`, `openapi.yaml`, `openapi.yml`, or a name of its own before that, as in `shop.openapi.yaml` | The operations under `paths`, each by its method and route |
+| AsyncAPI 2 and 3 | `asyncapi.json`, `asyncapi.yaml`, `asyncapi.yml`, or a name of its own before that | The events that the application sends or receives, each by its channel and the name of its message |
+
+`yw impact` names each operation that changed, with the version from `info.version`:
+
+```text
+Changed
+  configuration changed  openapi.yaml  (DELETE /widgets/{id} removed, version 1.4.0)
+  configuration changed  openapi.yaml  (GET /widgets/{id} changed, version 1.4.0 -> 2.0.0)
+```
+
+An operation counts as changed when its text changed, a part of the document that it refers to, or what the document
+states for all operations, such as `security`. Moving it or putting its keys in another order is no change. When you
+rename a parameter of its route, yw tells the operation as changed, and not as removed and added.
+
+**Which code serves an operation.** An OpenAPI document does not say whether the repository serves an operation or
+calls it. yw takes the repository for the one that serves it when exactly one public definition outside of tests has the
+name in `operationId`. When several have it, or the only one is not public, `yw explore` of such a definition says under
+"Not known":
+
+```text
+the name leads to nothing that was found (GET /widgets/{id}: which code serves it is not known)  openapi.yaml:5:5
+```
+
+An AsyncAPI document says itself whether an event is sent or received. In version 2, `subscribe` stands for the events
+that the application sends and `publish` for those it receives.
+
+**How sure it is.** A document says what should be there, not what the code calls. So a link that rests on one is always
+possible and never proven. Two documents describe the same request when the method and the route are the same. The names
+of the parameters do not count, and an equal `operationId` alone links nothing.
+
+**What is not read.** `yw code census` lists each of these under "Not known", with its place:
+
+- a `$ref` to another file or address: yw opens neither;
+- what a YAML table takes over with `<<`;
+- a document over 16 MiB, one nested more than 128 levels deep, and what is behind the first 5,000 operations of one
+  document;
+- a document that is broken, or of another version of its format, such as Swagger 2;
+- a document that is a symbolic link.
+
+When one of these may hide an operation, such as a broken document or a path that is a `$ref` to another file, `yw code
+census` also says that the document may describe more operations than were read. yw calls an operation removed, and its
+users broken, only when it read the whole document after the change, or when the document is gone. It calls an operation
+added only when it read the whole document before the change. Otherwise it says what it cannot tell:
+
+```text
+Changed
+  configuration changed  openapi.yaml  (GET /widgets/{id}: it is not known whether the document still describes it)
+```
+
+Webhooks, callbacks, replies and channels without an operation are not read, and nothing is said of them.
+
+A change inside a JSON document that yw could not read whole, neither before nor after it, is not told either, unless it
+concerns an operation that yw knows.
 
 ### Get more or less
 
@@ -203,7 +265,8 @@ though it does not store full source files. Keep sensitive source outside any ch
 
 Files whose names keys and passwords are kept under, such as `.env`, `*.pem` and `credentials.yml`, are never read.
 Of a text file that no adapter reads, such as a YAML or a shell file, only the words are kept. An answer names such a
-file when it holds the name that was asked for.
+file when it holds the name that was asked for. Of a [document of an interface](#documents-of-interfaces) in YAML the
+operations are read too, and the answer says that only these are.
 
 ## Add semantic bindings for a commit
 

@@ -329,7 +329,7 @@ impl Reader {
     /// The files of a scope; none when it names a declaration that is not there.
     fn range(&self, scope: &GapScope) -> Answer<Option<Range>> {
         Ok(match scope {
-            GapScope::Everything => Some(Range::all(true)),
+            GapScope::Everything | GapScope::Listed => Some(Range::all(true)),
             GapScope::Directory(directory) => Some(match directory.path() {
                 None => Range::all(false),
                 Some(path) => Range {
@@ -573,12 +573,16 @@ impl GraphReader for Reader {
         );
         let view = self.view.id;
         let of = params![view, from, before, start, end, at_most(most)];
-        let mut gaps = self.all(statements::GAPS_IN_FILES, of, |row| {
-            Ok(Gap {
-                path: Some(text(row, 0)?),
-                ..json(row, 1)?
-            })
-        })?;
+        let mut gaps = if scope == GapScope::Listed {
+            Vec::new()
+        } else {
+            self.all(statements::GAPS_IN_FILES, of, |row| {
+                Ok(Gap {
+                    path: Some(text(row, 0)?),
+                    ..json(row, 1)?
+                })
+            })?
+        };
         let rest = at_most(most.saturating_sub(gaps.len()));
         let of = params![view, from, before, start, end, pathless, rest];
         gaps.extend(self.all(statements::GAPS_OF_VIEW, of, |row| json(row, 0))?);

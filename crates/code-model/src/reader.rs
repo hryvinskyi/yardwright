@@ -42,6 +42,9 @@ pub enum ReadError {
 pub enum GapScope {
     /// All of it, with the gaps that are of no file.
     Everything,
+    /// What was said of the files when they were chosen and of no single fact in them, with the gaps
+    /// that are of no file.
+    Listed,
     /// The files below a directory.
     Directory(Directory),
     /// One file.

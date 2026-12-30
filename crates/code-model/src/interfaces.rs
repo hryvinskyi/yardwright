@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::digest::Digest;
 use crate::names::RelativePath;
 use crate::place::Site;
 
@@ -73,6 +74,9 @@ pub struct InterfaceFact {
     /// The name of the declaration that serves or uses it, where the document leads to one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handler: Option<String>,
+    /// The digest of all that the document says of it. The place and the order of the text do not
+    /// change it, and neither does the version of the document.
+    pub content: Digest,
     /// Where the document describes it.
     pub site: Site,
 }

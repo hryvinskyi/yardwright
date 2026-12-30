@@ -318,7 +318,10 @@ impl<'v, R: GraphReader + ?Sized> View<'v, R> {
             .into_iter()
             .map(|path| uncovered(name, path))
             .collect();
-        gaps.extend(hidden.unread.into_iter().map(|path| unread(name, path)));
+        let lookups = &self.engine.question().lookups;
+        for path in hidden.unread {
+            gaps.push(unread(lookups, name, path)?);
+        }
         if hidden.more {
             gaps.push(Gap {
                 detail: Some(format!(

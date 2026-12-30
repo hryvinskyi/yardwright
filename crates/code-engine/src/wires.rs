@@ -5,27 +5,32 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use yw_code_model::answer::{Address, Node};
+use yw_code_model::answer::{Address, Consumer, Link, LinkParts, Node};
 use yw_code_model::digest::{Digest, digest_of_rows};
 use yw_code_model::evidence::{Confidence, Evidence, InterfaceDocument, Relation};
-use yw_code_model::facts::{DeclarationKind, FileModule, Visibility};
+use yw_code_model::facts::{DeclarationKind, FileModule};
 use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::interfaces::{InterfaceFact, Protocol, Side};
 use yw_code_model::reader::{DeclarationRow, GraphReader};
 
+use crate::delta::Delta;
 use crate::error::EngineError;
+use crate::lookups::go_on;
 use crate::packages::package_of;
+use crate::telling::{Piece, Telling, Told};
 use crate::view::{Joint, View};
-use crate::views::Views;
+use crate::views::{HOME, Sight, Views};
 
 /// What makes two descriptions those of one operation.
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
-struct Operation {
+pub(crate) struct Operation {
     protocol: Protocol,
     /// The method of a request, or the name of an event.
     what: String,
     /// The route of a request without the names of its parameters, or the channel of an event.
     route: String,
+    /// Whether an event is sent; none where the two sides describe one operation alike.
+    is_sent: Option<bool>,
 }
 
 /// An operation that code of one repository serves and a document of another one uses.
@@ -79,91 +84,292 @@ impl Wire {
     }
 }
 
+/// An operation as a document of one of the repositories describes it.
+type Description<'v, 'r, R> = (&'v View<'r, R>, InterfaceFact);
+
+/// The descriptions of each operation.
+type Descriptions<'v, 'r, R> = BTreeMap<Operation, Vec<Description<'v, 'r, R>>>;
+
+/// Everything that the documents of some repositories describe.
+fn described<'v, 'r, R: GraphReader + ?Sized>(
+    views: impl Iterator<Item = &'v View<'r, R>>,
+) -> Result<Descriptions<'v, 'r, R>, EngineError> {
+    let mut all: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    for view in views {
+        for fact in view.engine.question().lookups.interfaces()?.iter() {
+            if let Some(operation) = Operation::of(fact) {
+                all.entry(operation).or_default().push((view, fact.clone()));
+            }
+        }
+    }
+    Ok(all)
+}
+
+/// What the documents of the repositories describe that the question is not asked of.
+fn described_elsewhere<'s, R: GraphReader + ?Sized>(
+    sight: Sight<'s, R>,
+) -> Result<Descriptions<'s, 's, R>, EngineError> {
+    described(sight.views().all().filter(|view| view.member != HOME))
+}
+
 /// Every operation that one of the repositories serves and another one uses.
 pub(crate) fn wires_between<R: GraphReader + ?Sized>(
     views: &[&View<'_, R>],
 ) -> Result<Vec<Wire>, EngineError> {
-    let mut provided: BTreeMap<Operation, Vec<(&View<'_, R>, InterfaceFact)>> = BTreeMap::new();
-    let mut used = Vec::new();
-    for view in views {
-        for fact in view.engine.question().lookups.interfaces()?.iter() {
-            let Some(operation) = Operation::of(fact) else {
-                continue;
-            };
-            match fact.side {
-                Side::Provides => {
-                    let same = provided.entry(operation).or_default();
-                    same.push((*view, fact.clone()));
-                }
-                Side::Uses | Side::Unstated => used.push((*view, operation, fact.clone())),
-            }
-        }
-    }
     let mut wires = Vec::new();
-    for (user, operation, fact) in used {
-        let mut ends: Vec<(&View<'_, R>, &InterfaceFact, Arc<DeclarationRow>)> = Vec::new();
-        for (view, served) in provided.get(&operation).into_iter().flatten() {
-            if view.member != user.member
-                && let Some(row) = view.handler_of(served, true)?
-            {
-                ends.push((*view, served, row));
-            }
-        }
-        if ends.is_empty() {
+    for described in described(views.iter().copied())?.into_values() {
+        let is_shared = described.iter().any(|(view, _)| {
+            described
+                .iter()
+                .any(|(other, _)| view.member != other.member)
+        });
+        if !is_shared {
             continue;
         }
-        let code = user.handler_of(&fact, false)?;
-        let node = match &code {
-            Some(row) => user.node(row),
-            None => user.described(&fact)?,
-        };
-        let servers: BTreeSet<_> = ends
+        let mut servers = Vec::new();
+        for (view, fact) in described
             .iter()
-            .map(|(view, _, row)| (view.member, row.id()))
-            .collect();
-        let choice = (servers.len() > 1).then(|| {
-            user.signed(Gap {
-                path: Some(fact.document.clone()),
-                site: Some(fact.site),
-                detail: Some(name_of(&fact)),
-                ..Gap::new(GapReason::SeveralTargets)
-            })
-        });
-        for (view, served, row) in ends {
-            wires.push(Wire {
-                provider: (view.member, row),
-                user: user.member,
-                code: code.clone(),
-                node: node.clone(),
-                evidence: Evidence::Interface {
-                    provided: view.document_of(served),
-                    used: user.document_of(&fact),
-                },
-                gaps: choice.iter().cloned().collect(),
-                fact: fact.clone(),
-            });
+            .filter(|(_, fact)| fact.side == Side::Provides)
+        {
+            if let Some(row) = view.handler_of(fact)? {
+                servers.push((*view, fact, Arc::new(row)));
+            }
+        }
+        for (user, fact) in &described {
+            wires.extend(wires_of(user, fact, &servers)?);
         }
     }
     Ok(wires)
 }
 
+/// The wires from a description of an operation to the code that serves it elsewhere.
+fn wires_of<R: GraphReader + ?Sized>(
+    user: &View<'_, R>,
+    fact: &InterfaceFact,
+    servers: &[(&View<'_, R>, &InterfaceFact, Arc<DeclarationRow>)],
+) -> Result<Vec<Wire>, EngineError> {
+    let servers = servers
+        .iter()
+        .filter(|(view, ..)| view.member != user.member);
+    let ends: Vec<_> = servers.collect();
+    if ends.is_empty() {
+        return Ok(Vec::new());
+    }
+    let code = user.handler_of(fact)?.map(Arc::new);
+    let open = match (fact.side, fact.protocol, &code) {
+        // Whoever sends an event does not receive it by that, and an operation without its code
+        // links nothing.
+        (Side::Provides, Protocol::Events, _) | (Side::Provides, Protocol::Http, None) => {
+            return Ok(Vec::new());
+        }
+        (Side::Provides, Protocol::Http, Some(_)) => Some((
+            GapReason::NotStated,
+            "the documents do not say which of the two serves it",
+        )),
+        (Side::Uses | Side::Unstated, Protocol::Http | Protocol::Events, None) => {
+            Some((GapReason::UnresolvedName, "which code uses it is not known"))
+        }
+        (Side::Uses | Side::Unstated, Protocol::Http | Protocol::Events, Some(_)) => None,
+    };
+    let mut gaps: Vec<_> = open
+        .map(|(reason, what)| unknown(user, fact, reason, what))
+        .into_iter()
+        .collect();
+    let places: BTreeSet<_> = ends
+        .iter()
+        .map(|(view, _, row)| (view.member, row.id()))
+        .collect();
+    if places.len() > 1 {
+        gaps.push(user.signed(Gap {
+            detail: Some(name_of(fact)),
+            ..at_the_document(fact, GapReason::SeveralTargets)
+        }));
+    }
+    let node = match &code {
+        Some(row) => user.node(row),
+        None => user.described(fact)?,
+    };
+    let wires = ends.into_iter().map(|(view, served, row)| Wire {
+        provider: (view.member, Arc::clone(row)),
+        user: user.member,
+        code: code.clone(),
+        node: node.clone(),
+        fact: fact.clone(),
+        evidence: Evidence::Interface {
+            provided: view.document_of(served),
+            used: user.document_of(fact),
+        },
+        gaps: gaps.clone(),
+    });
+    Ok(wires.collect())
+}
+
+fn at_the_document(fact: &InterfaceFact, reason: GapReason) -> Gap {
+    Gap {
+        path: Some(fact.document.clone()),
+        site: Some(fact.site),
+        ..Gap::new(reason)
+    }
+}
+
+/// What is not known of an operation, at the place where the document describes it.
+fn unknown<R: GraphReader + ?Sized>(
+    view: &View<'_, R>,
+    fact: &InterfaceFact,
+    reason: GapReason,
+    what: &str,
+) -> Gap {
+    view.signed(Gap {
+        detail: Some(format!("{}: {what}", name_of(fact))),
+        ..at_the_document(fact, reason)
+    })
+}
+
+/// The operations that have the name of a definition and of which it is not known whether it serves
+/// them: another definition may have the same name.
+pub(crate) fn unserved<R: GraphReader + ?Sized>(
+    view: &View<'_, R>,
+    row: &DeclarationRow,
+) -> Result<Vec<Gap>, EngineError> {
+    let all = view.engine.question().lookups.interfaces()?;
+    let open = all.iter().filter(|fact| {
+        fact.protocol == Protocol::Http
+            && fact.side != Side::Uses
+            && fact.handler.is_none()
+            && fact.operation == row.declaration.name
+    });
+    let what = "which code serves it is not known";
+    Ok(open
+        .map(|fact| unknown(view, fact, GapReason::UnresolvedName, what))
+        .collect())
+}
+
+/// Tells where the documents of other repositories describe an operation that changed. What was
+/// changed or removed is used as it was before, and what is new as it is now.
+pub(crate) fn tell<R: GraphReader + ?Sized>(
+    (before, after): (Sight<'_, R>, Sight<'_, R>),
+    delta: &Delta,
+    telling: &mut Telling<'_>,
+) -> Result<(), EngineError> {
+    if !delta.interfaces.is_empty() {
+        for view in after.views().all().filter(|view| view.member != HOME) {
+            // What uses the operation may be among what was not read there.
+            let unread = view.engine.question().lookups.unread_documents()?;
+            for gap in unread.values().flatten() {
+                telling.tell(Piece::gaps(vec![view.signed(gap.clone())]))?;
+            }
+        }
+        let known = (described_elsewhere(before)?, described_elsewhere(after)?);
+        for change in &delta.interfaces {
+            let (sight, known, fact) = match (&change.before, &change.after) {
+                (Some(fact), _) => (before, &known.0, fact),
+                (None, Some(fact)) => (after, &known.1, fact),
+                (None, None) => continue,
+            };
+            let operation = Operation::of(fact);
+            let described = operation.and_then(|operation| known.get(&operation));
+            for (user, used) in described.into_iter().flatten() {
+                go_on(sight.view.engine.budget())?;
+                let broken = change.after.is_none() && change.is_certain;
+                if let Some(piece) = piece_of((sight.view, fact), (user, used), broken)? {
+                    telling.tell(piece)?;
+                }
+            }
+        }
+    }
+    telling.finish();
+    Ok(())
+}
+
+/// The possible use of an operation of one document by another; none when the two sides exclude it.
+fn piece_of<R: GraphReader + ?Sized>(
+    (home, fact): (&View<'_, R>, &InterfaceFact),
+    (user, used): (&View<'_, R>, &InterfaceFact),
+    broken: bool,
+) -> Result<Option<Piece>, EngineError> {
+    let is_open = match (fact.protocol, fact.side, used.side) {
+        (Protocol::Http | Protocol::Events, Side::Provides, Side::Uses)
+        | (Protocol::Http, Side::Provides | Side::Unstated, Side::Unstated)
+        | (Protocol::Http, Side::Unstated, Side::Uses) => false,
+        (Protocol::Http, Side::Provides, Side::Provides) => true,
+        (Protocol::Http | Protocol::Events, Side::Uses, _)
+        | (Protocol::Http, Side::Unstated, Side::Provides)
+        | (Protocol::Events, Side::Unstated, _)
+        | (Protocol::Events, Side::Provides, Side::Provides | Side::Unstated) => return Ok(None),
+    };
+    let code = user.handler_of(used)?;
+    let from = match &code {
+        Some(row) => user.node(row),
+        None => user.described(used)?,
+    };
+    let to = home.described(fact)?;
+    let mut gaps = Vec::new();
+    if is_open || fact.side == Side::Unstated {
+        let what = "the documents do not say which of the two serves it";
+        gaps.push(unknown(user, used, GapReason::NotStated, what));
+    }
+    if code.is_none() {
+        let what = "which code uses it is not known";
+        gaps.push(unknown(user, used, GapReason::UnresolvedName, what));
+    }
+    let link = Link::new(LinkParts {
+        from: from.key.clone(),
+        to: to.key.clone(),
+        relation: Relation::References,
+        confidence: Confidence::Possible,
+        at: used.site,
+        path: used.document.clone(),
+        evidence: vec![Evidence::Interface {
+            provided: home.document_of(fact),
+            used: user.document_of(used),
+        }],
+        distance: 1,
+    });
+    Ok(Some(Piece {
+        what: Told::Link(Box::new(Consumer {
+            side: home.side,
+            broken,
+            link,
+        })),
+        nodes: vec![from, to],
+        gaps,
+    }))
+}
+
 impl Operation {
-    /// The operation that is described; none when the document leaves out what would tell it from
-    /// others.
+    /// The operation that is described, whichever side a document takes; none when the document
+    /// leaves out what would tell it from others.
     fn of(fact: &InterfaceFact) -> Option<Self> {
-        let route = fact.route.as_ref()?;
-        Some(match fact.protocol {
-            Protocol::Http => Self {
-                protocol: fact.protocol,
-                what: fact.method.as_ref()?.to_ascii_uppercase(),
-                route: without_names(route),
-            },
-            Protocol::Events => Self {
-                protocol: fact.protocol,
-                what: fact.operation.clone(),
-                route: route.clone(),
-            },
+        let is_told = match fact.protocol {
+            Protocol::Http => fact.method.is_some() && fact.route.is_some(),
+            Protocol::Events => fact.route.is_some(),
+        };
+        is_told.then(|| Self {
+            is_sent: None,
+            ..Self::in_document(fact)
         })
+    }
+
+    /// What tells an operation from the others of its document. One document may both send and
+    /// receive an event.
+    pub fn in_document(fact: &InterfaceFact) -> Self {
+        let route = fact.route.as_deref().unwrap_or_default();
+        let (what, route, is_sent) = match fact.protocol {
+            Protocol::Http => {
+                let what = fact.method.as_ref().unwrap_or(&fact.operation);
+                (what.to_ascii_uppercase(), without_names(route), None)
+            }
+            Protocol::Events => {
+                let is_sent = fact.side == Side::Provides;
+                (fact.operation.clone(), route.to_owned(), Some(is_sent))
+            }
+        };
+        Self {
+            protocol: fact.protocol,
+            what,
+            route,
+            is_sent,
+        }
     }
 }
 
@@ -182,7 +388,7 @@ fn without_names(route: &str) -> String {
 }
 
 /// An operation as a person reads it.
-fn name_of(fact: &InterfaceFact) -> String {
+pub(crate) fn name_of(fact: &InterfaceFact) -> String {
     let route = fact.route.as_deref().unwrap_or_default();
     let what = match fact.protocol {
         Protocol::Http => fact.method.as_deref().unwrap_or_default(),
@@ -192,36 +398,15 @@ fn name_of(fact: &InterfaceFact) -> String {
 }
 
 impl<R: GraphReader + ?Sized> View<'_, R> {
-    /// The only definition that has the name of a handler, tests left out.
-    fn handler_of(
-        &self,
-        fact: &InterfaceFact,
-        is_offered: bool,
-    ) -> Result<Option<Arc<DeclarationRow>>, EngineError> {
-        let Some(name) = &fact.handler else {
-            return Ok(None);
-        };
-        let named = self.engine.question().lookups.named(name, |row| {
-            let is_code = match row.declaration.kind {
-                DeclarationKind::Module | DeclarationKind::Implementation => false,
-                DeclarationKind::Function
-                | DeclarationKind::Method
-                | DeclarationKind::Field
-                | DeclarationKind::Constant
-                | DeclarationKind::Type
-                | DeclarationKind::Interface
-                | DeclarationKind::Trait
-                | DeclarationKind::Enum
-                | DeclarationKind::Variant
-                | DeclarationKind::Alias
-                | DeclarationKind::Other => true,
-            };
-            is_code && (!is_offered || row.declaration.visibility == Visibility::Public)
-        })?;
-        let mut rows = named.rows;
-        rows.retain(|row| !self.node(row).test);
-        let is_only = rows.len() == 1 && !named.cut;
-        Ok(rows.pop().filter(|_| is_only))
+    /// The definition that a document leads to by the name of a handler. What serves others is
+    /// public.
+    fn handler_of(&self, fact: &InterfaceFact) -> Result<Option<DeclarationRow>, EngineError> {
+        match &fact.handler {
+            Some(name) => self
+                .engine
+                .definition_named(name, fact.side == Side::Provides),
+            None => Ok(None),
+        }
     }
 
     fn document_of(&self, fact: &InterfaceFact) -> InterfaceDocument {

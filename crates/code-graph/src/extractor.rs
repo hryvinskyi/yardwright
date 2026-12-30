@@ -71,6 +71,7 @@ pub(crate) fn unread_part(facts: &FileFacts) -> Option<&'static str> {
             | GapReason::NoSnapshot
             | GapReason::TextUnavailable
             | GapReason::Restricted
+            | GapReason::OperationsUnread
             | GapReason::Other => {}
         }
     }

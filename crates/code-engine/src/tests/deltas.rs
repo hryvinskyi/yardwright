@@ -114,27 +114,43 @@ fn packages_and_documents_that_differ_are_changes_of_their_own() {
     let moved = told(base(), over(shop(&["1.0"], "^1", "lib")));
     assert_eq!(moved.0, ["configuration changed manifest"]);
 
-    let offers = |route: &str| {
+    let offers = |route: &str, version: &str, line| {
         let site = Site {
             span: Span::default(),
-            place: Place { line: 1, column: 1 },
+            place: Place { line, column: 1 },
         };
         let fact = InterfaceFact {
             side: Side::Provides,
             protocol: Protocol::Http,
             document: path("api.json"),
             title: "Shop".to_owned(),
-            version: None,
+            version: Some(version.to_owned()),
             operation: "order".to_owned(),
             method: Some("POST".to_owned()),
             route: Some(route.to_owned()),
             handler: None,
+            content: Digest::of(b"as it is"),
             site,
         };
         with_reader(base(), |reader| reader.with_interfaces(vec![fact]))
     };
-    let documents = told(offers("/orders"), offers("/order"));
-    assert_eq!(documents.0, ["configuration changed api.json"]);
+    let document = "configuration changed api.json;";
+    let moved = told(offers("/orders", "1", 1), offers("/order", "2", 1));
+    assert_eq!(
+        moved.0,
+        [
+            format!("{document} POST /order added, version 2"),
+            format!("{document} POST /orders removed, version 1"),
+        ]
+    );
+    // Neither the place of an operation nor the name of a parameter makes it another one.
+    let shifted = told(
+        offers("/orders/{id}", "1", 1),
+        offers("/orders/{one}", "1", 9),
+    );
+    assert_eq!(shifted.0, [""; 0]);
+    let newer = told(offers("/orders", "1", 1), offers("/orders", "2", 1));
+    assert_eq!(newer.0, [format!("{document} version 1 -> 2")]);
     assert_eq!(told(base(), base()).0, [""; 0]);
 
     // What only became known otherwise is told by whoever took it in.

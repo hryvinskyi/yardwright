@@ -71,7 +71,7 @@ mod wires;
 #[cfg(test)]
 mod tests;
 
-pub use delta::{Delta, FileChange};
+pub use delta::{Delta, DocumentChange, FileChange, OperationChange};
 pub use engine::{Engine, Hidden, Implementation, Unresolved, Use, Uses};
 pub use error::EngineError;
 pub use federation::Federation;

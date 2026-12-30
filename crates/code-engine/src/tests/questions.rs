@@ -2,8 +2,12 @@
 
 use yw_code_model::answer::{Found, FoundBy};
 use yw_code_model::gaps::{Gap, GapReason, StopReason};
+use yw_code_model::interfaces::Side;
 
-use super::programs::{explored, limits, place, program, repository, roots, wide, with_reader};
+use super::programs::{
+    an_operation, describing, explored, limits, place, program, repository, roots, wide,
+    with_reader,
+};
 use super::support::Graph;
 use crate::{EngineError, Question};
 
@@ -184,6 +188,7 @@ fn a_name_that_is_not_found_is_none_only_where_all_was_read() {
     };
     let answer = explored(&beside("other"), "Store::missing", wide()).unwrap();
     assert_eq!((answer.found(), answer.gaps().len()), (Found::No, 0));
+    let document = vec![an_operation(Side::Unstated, "conf/app.yaml", None)];
     for (word, question, found) in [
         ("missing", "Store::missing", Found::Incomplete),
         ("send", "send()", Found::Yes),
@@ -195,7 +200,17 @@ fn a_name_that_is_not_found_is_none_only_where_all_was_read() {
         };
         assert_eq!(gap.reason, GapReason::UnknownLanguage);
         assert_eq!(gap.path, Some(super::support::path("conf/app.yaml")));
-        assert!(gap.detail.as_ref().unwrap().starts_with(word));
+        let told = format!("{word} stands here, and nothing reads the file");
+        assert_eq!(gap.detail, Some(told));
+
+        let answer = explored(
+            &describing(beside(word), document.clone()),
+            question,
+            wide(),
+        )
+        .unwrap();
+        let told = format!("{word} stands here, and of this document only the operations are read");
+        assert_eq!(answer.gaps()[0].detail, Some(told));
     }
 
     // Beside a name that is found, one that is not is told.

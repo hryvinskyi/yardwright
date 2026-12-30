@@ -5,6 +5,7 @@ use std::fs::File;
 
 use yw_code_graph::{Exclusion, View};
 use yw_code_model::answer::Found;
+use yw_code_model::gaps::GapReason;
 use yw_code_model::names::Language;
 
 use crate::support::{Checkout, gaps, path, roots};
@@ -136,17 +137,21 @@ fn a_file_over_the_limit_of_its_kind_is_a_gap_in_every_view() {
 
     let lock = File::create(checkout.root.join("package-lock.json")).unwrap();
     lock.set_len(64 * 1024 * 1024 + 1).unwrap();
+    let document = File::create(checkout.root.join("openapi.json")).unwrap();
+    document.set_len(16 * 1024 * 1024 + 1).unwrap();
     let census = checkout.graph.census(&View::Working).unwrap();
-    let too_large: Vec<_> = census
-        .gaps
-        .iter()
-        .filter_map(|gap| gap.path.clone())
-        .collect();
+    let of_reason = |reason| -> Vec<_> {
+        let gaps = census.gaps.iter().filter(|gap| gap.reason == reason);
+        gaps.filter_map(|gap| gap.path.clone()).collect()
+    };
+    let unread = of_reason(GapReason::OperationsUnread);
+    assert_eq!(unread, [path("openapi.json")]);
     assert_eq!(
-        too_large,
+        of_reason(GapReason::FileTooLarge),
         [
             path("large.tmpl"),
             path("large.ts"),
+            path("openapi.json"),
             path("package-lock.json")
         ]
     );

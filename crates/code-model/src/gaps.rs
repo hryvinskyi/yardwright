@@ -62,6 +62,9 @@ pub enum GapReason {
     TextUnavailable,
     /// A part of the graph is closed to the reader.
     Restricted,
+    /// A document of an interface could not be read whole, so that it may describe operations which
+    /// are not known. What else is not known of a document hides none.
+    OperationsUnread,
     /// A reason this version does not know: something is not known, whatever it is.
     #[serde(other)]
     Other,
@@ -96,6 +99,7 @@ impl GapReason {
             | Self::NoSnapshot
             | Self::TextUnavailable
             | Self::Restricted
+            | Self::OperationsUnread
             | Self::Other => false,
         }
     }
@@ -129,6 +133,7 @@ impl GapReason {
             Self::NoSnapshot => "there is no snapshot of the revision",
             Self::TextUnavailable => "the text is not available here",
             Self::Restricted => "a part of the graph is closed to you",
+            Self::OperationsUnread => "the document may describe more operations than were read",
             Self::Other => "something is not known, for a reason this version has no words for",
         }
     }

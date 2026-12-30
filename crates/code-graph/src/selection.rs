@@ -8,7 +8,7 @@ mod tests;
 use std::collections::{BTreeMap, BTreeSet};
 
 use yw_code_languages::Languages;
-use yw_code_languages::parts::limits::MOST_FILE_BYTES;
+use yw_code_languages::parts::limits::{MOST_DOCUMENT_BYTES, MOST_FILE_BYTES};
 use yw_code_model::digest::{Digest, Digester};
 use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::names::{Language, RelativePath};
@@ -47,6 +47,8 @@ pub(crate) struct Chosen {
     pub(crate) language: Option<Language>,
     /// Whether it says something of the packages.
     pub(crate) is_manifest: bool,
+    /// Whether it describes an interface.
+    pub(crate) is_document: bool,
     pub(crate) text: Text,
 }
 
@@ -72,6 +74,15 @@ pub(crate) enum Left {
 pub(crate) enum Limit {
     Source,
     Manifest,
+    Document,
+}
+
+/// What the name of a file says of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Named {
+    kind: Kind,
+    /// Whether it describes an interface, whatever else it is.
+    is_document: bool,
 }
 
 /// What a file is by its name.
@@ -86,6 +97,20 @@ enum Kind {
     /// Nothing reads it.
     Text,
     WithoutCode,
+}
+
+impl Named {
+    fn of(path: &RelativePath, languages: &Languages) -> Self {
+        Self {
+            kind: Kind::of(path, languages),
+            is_document: languages.interfaces_of(path).is_some(),
+        }
+    }
+
+    /// Whether the file is opened at all.
+    fn is_read(&self) -> bool {
+        self.is_document || self.kind != Kind::WithoutCode
+    }
 }
 
 impl Kind {
@@ -136,17 +161,18 @@ impl Selection {
                 selection.nameless += 1;
                 continue;
             };
-            let kind = Kind::of(&path, languages);
-            if let Some(reason) = exclusion(&path, matches!(kind, Kind::Source { .. })) {
+            let named = Named::of(&path, languages);
+            let is_source = matches!(named.kind, Kind::Source { .. });
+            if let Some(reason) = exclusion(&path, is_source) {
                 selection.left.insert(path, Left::Excluded(reason));
                 continue;
             }
             match place.stands {
-                Stands::Object(object) => stored.push((path, kind, object)),
+                Stands::Object(object) => stored.push((path, named, object)),
                 Stands::Nowhere => selection.leave_link(path),
                 Stands::Disk => match texts.disk.look(&path)? {
                     Some(OnDisk::File { stamp, size }) => {
-                        selection.decide(path, kind, Text::Stamp(stamp), size, texts)?;
+                        selection.decide(path, named, Text::Stamp(stamp), size, texts)?;
                     }
                     Some(OnDisk::Other) => selection.leave_link(path),
                     // It was deleted, and the staging area does not know that yet.
@@ -154,18 +180,17 @@ impl Selection {
                 },
             }
         }
-        let read = |kind: &Kind| *kind != Kind::WithoutCode;
         let names: Vec<_> = stored
             .iter()
-            .filter(|(_, kind, _)| read(kind))
+            .filter(|(_, named, _)| named.is_read())
             .map(|(_, _, object)| object.as_str())
             .collect();
         let mut sizes = texts.objects.sizes(&names)?.into_iter();
-        for (path, kind, object) in stored {
+        for (path, named, object) in stored {
             // The size of a file that nobody reads was not asked for.
-            let size = if read(&kind) { sizes.next() } else { None };
+            let size = if named.is_read() { sizes.next() } else { None };
             let size = size.unwrap_or(0);
-            selection.decide(path, kind, Text::Object(object), size, texts)?;
+            selection.decide(path, named, Text::Object(object), size, texts)?;
         }
         Ok(selection)
     }
@@ -178,13 +203,14 @@ impl Selection {
     fn decide(
         &mut self,
         path: RelativePath,
-        kind: Kind,
+        named: Named,
         text: Text,
         size: u64,
         texts: &Texts<'_>,
     ) -> Result<()> {
         let is_small = usize::try_from(size).is_ok_and(|size| size <= MOST_FILE_BYTES);
-        let (language, mut is_manifest) = match kind {
+        let mut is_document = named.is_document;
+        let (language, mut is_manifest) = match named.kind {
             Kind::Source {
                 language,
                 is_manifest,
@@ -193,6 +219,7 @@ impl Selection {
             Kind::Text if is_small || !texts.is_data(&path, &text)? => {
                 (Some(Language::text()), false)
             }
+            Kind::Text | Kind::WithoutCode if is_document => (None, false),
             Kind::Text | Kind::WithoutCode => {
                 self.left.insert(path, Left::WithoutCode);
                 return Ok(());
@@ -211,11 +238,16 @@ impl Selection {
         if language.is_some() && !is_small {
             leave(Limit::Source);
         }
+        if is_document && usize::try_from(size).map_or(true, |size| size > MOST_DOCUMENT_BYTES) {
+            leave(Limit::Document);
+            is_document = false;
+        }
         let language = language.filter(|_| is_small);
-        if language.is_some() || is_manifest {
+        if language.is_some() || is_manifest || is_document {
             let chosen = Chosen {
                 language,
                 is_manifest,
+                is_document,
                 text,
             };
             self.files.insert(path, chosen);
@@ -268,6 +300,22 @@ impl Selection {
             .chain(texts.map(|(path, _)| path))
     }
 
+    /// The documents of interfaces that are there and are not opened: those over the limit, and the
+    /// links to them.
+    pub(crate) fn unread_documents<'s>(
+        &'s self,
+        languages: &'s Languages,
+    ) -> impl Iterator<Item = &'s RelativePath> {
+        let large = self.large.iter();
+        let large = large.filter(|(_, large)| large.limit == Limit::Document);
+        let links = self.left.iter().filter(|(path, left)| {
+            **left == Left::Excluded(Exclusion::NotAFile) && languages.interfaces_of(path).is_some()
+        });
+        large
+            .map(|(path, _)| path)
+            .chain(links.map(|(path, _)| path))
+    }
+
     /// How many files give no facts though they were not left out on purpose.
     pub(crate) fn unread_count(&self) -> u64 {
         let left = self.left.values().filter(|left| !left.is_excluded());
@@ -304,6 +352,10 @@ impl Left {
             Self::TooLarge(Limit::Manifest) => Some((
                 GapReason::FileTooLarge,
                 Some("a manifest is read up to a size of 64 MiB"),
+            )),
+            Self::TooLarge(Limit::Document) => Some((
+                GapReason::FileTooLarge,
+                Some("a document of an interface is read up to a size of 16 MiB"),
             )),
         }
     }

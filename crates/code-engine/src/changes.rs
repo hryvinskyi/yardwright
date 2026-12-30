@@ -8,10 +8,11 @@ use yw_code_model::facts::{
     ChildModule, Condition, DeclarationKind, FileFacts, ReferenceRole, Target,
 };
 use yw_code_model::gaps::Gap;
+use yw_code_model::interfaces::InterfaceFact;
 use yw_code_model::names::RelativePath;
 use yw_code_model::reader::{DeclarationRow, FileRow, GraphReader, SymbolId};
 
-use crate::delta::Delta;
+use crate::delta::{Delta, OperationChange};
 use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::evaluation::Evaluation;
@@ -19,6 +20,7 @@ use crate::hidden::{is_unread, unread_file};
 use crate::lookups::go_on;
 use crate::pairing::{Pairing, Partners, State};
 use crate::passages::{Closed, Offered, Pair};
+use crate::wires::name_of;
 
 /// Everything that changed between two states.
 pub(crate) struct Comparison {
@@ -72,6 +74,45 @@ impl Altered {
     }
 }
 
+/// An operation of a document that is new, gone or described otherwise.
+fn described_otherwise(changed: &OperationChange) -> Option<Altered> {
+    let (before, after) = (changed.before.as_ref(), changed.after.as_ref());
+    let fact = after.or(before)?;
+    let mut altered = Altered::of_file(ChangeKind::Configuration, fact.document.clone());
+    if !changed.is_certain {
+        let what = match before {
+            Some(_) => "still describes it",
+            None => "described it before",
+        };
+        let name = name_of(fact);
+        altered.change.detail = Some(format!(
+            "{name}: it is not known whether the document {what}"
+        ));
+        return Some(altered);
+    }
+    let what = match (before, after) {
+        (Some(_), Some(_)) => "changed",
+        (Some(_), None) => "removed",
+        (None, _) => "added",
+    };
+    let of = |fact: Option<&'_ InterfaceFact>| fact.and_then(|fact| fact.version.clone());
+    let (old, new) = (of(before.or(after)), of(after.or(before)));
+    let stated = versions(old.as_ref(), new.as_ref());
+    let stated = stated.map_or_else(String::new, |stated| format!(", {stated}"));
+    altered.change.detail = Some(format!("{} {what}{stated}", name_of(fact)));
+    Some(altered)
+}
+
+/// The versions of a document as an answer tells them; none when it states none.
+fn versions(before: Option<&String>, after: Option<&String>) -> Option<String> {
+    let stated = |version: Option<&String>| version.map_or("none", String::as_str).to_owned();
+    match (before, after) {
+        (None, None) => None,
+        (Some(before), Some(after)) if before == after => Some(format!("version {after}")),
+        _ => Some(format!("version {} -> {}", stated(before), stated(after))),
+    }
+}
+
 impl Comparison {
     /// Compares what the files of a delta say.
     pub fn of<R: GraphReader + ?Sized>(
@@ -88,6 +129,7 @@ impl Comparison {
             let new = row_of(after, file.after.as_ref(), &mut gaps)?;
             files.push((old, new));
         }
+        gaps.extend(gaps_of_documents(before, after, delta)?);
         let sources = |row: Option<&FileRow>| row.map(|row| Arc::clone(&row.file));
         let old: Vec<_> = files
             .iter()
@@ -148,8 +190,14 @@ impl Comparison {
             altered.change.dependency = Some(dependency.clone());
             all.push(altered);
         }
-        for path in delta.configuration.iter().chain(&delta.interfaces) {
+        for path in &delta.configuration {
             all.push(Altered::of_file(ChangeKind::Configuration, path.clone()));
+        }
+        all.extend(delta.interfaces.iter().filter_map(described_otherwise));
+        for changed in &delta.documents {
+            let mut altered = Altered::of_file(ChangeKind::Configuration, changed.document.clone());
+            altered.change.detail = versions(changed.before.as_ref(), changed.after.as_ref());
+            all.push(altered);
         }
         for path in &delta.evidence {
             all.push(Altered::of_file(ChangeKind::Evidence, path.clone()));
@@ -199,9 +247,37 @@ fn row_of<R: GraphReader + ?Sized>(
     gaps.extend(state.lookups.hiding_gaps(Some(path))?);
     let row = state.lookups.file(path)?;
     if row.as_ref().is_some_and(|row| is_unread(&row.file)) {
-        gaps.push(unread_file(path.clone()));
+        gaps.push(unread_file(&state.lookups, path.clone())?);
     }
     Ok(row)
+}
+
+/// What is not known of the documents that changed, and of those that only one of the states read
+/// whole.
+fn gaps_of_documents<R: GraphReader + ?Sized>(
+    before: &Evaluation<'_, R>,
+    after: &Evaluation<'_, R>,
+    delta: &Delta,
+) -> Result<BTreeSet<Gap>, EngineError> {
+    let operations = delta.interfaces.iter();
+    let operations = operations.flat_map(|change| change.before.iter().chain(&change.after));
+    let files = delta.files.iter();
+    let changed: BTreeSet<&RelativePath> = operations
+        .map(|fact| &fact.document)
+        .chain(delta.documents.iter().map(|change| &change.document))
+        .chain(files.flat_map(|file| file.before.iter().chain(&file.after)))
+        .collect();
+    let old = before.lookups.unread_documents()?;
+    let new = after.lookups.unread_documents()?;
+    let mut gaps = BTreeSet::new();
+    for (own, other) in [(&old, &new), (&new, &old)] {
+        for (document, unread) in own.iter() {
+            if changed.contains(document) || !other.contains_key(document) {
+                gaps.extend(unread.iter().cloned());
+            }
+        }
+    }
+    Ok(gaps)
 }
 
 /// Tells the definitions that fit equally well, and how many more of them there are.

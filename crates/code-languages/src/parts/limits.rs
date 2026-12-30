@@ -7,6 +7,10 @@ use yw_code_model::facts::{Condition, MOST_NAME_BYTES, MOST_TEXT_BYTES};
 /// would be of no use to a reader.
 pub const MOST_FILE_BYTES: usize = 2 * 1024 * 1024;
 
+/// The largest document of an interface that is read, in bytes. A program often writes these too, and
+/// what they describe is of use all the same.
+pub const MOST_DOCUMENT_BYTES: usize = 16 * 1024 * 1024;
+
 /// How many places a name may lead to. One that may lead to more says nothing.
 pub const MOST_CANDIDATES: usize = 64;
 

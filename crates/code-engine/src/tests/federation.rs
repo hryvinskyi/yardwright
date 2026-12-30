@@ -11,13 +11,13 @@ use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::interfaces::{InterfaceFact, Protocol, Side};
 use yw_code_model::names::{Ecosystem, RepositoryId};
 use yw_code_model::packages::{Dependency, Package};
-use yw_code_model::place::{Place, Site, Span};
 use yw_code_model::reader::GraphReader;
 use yw_code_model::snapshot::Version;
 use yw_code_model::terms::{Origin, Term, TermKind};
 
 use super::programs::{
-    consumers, limits, link, links, names, repository, tests, wide, with_reader,
+    an_operation, changes, consumers, describing, limits, link, links, names, repository, tests,
+    wide, with_reader,
 };
 use super::support::{
     Graph, Repository, a_dependency, a_package, a_root, absolute, build_outside, caller, candidate,
@@ -425,28 +425,6 @@ fn the_word_of_a_build_proves_a_use_only_together_with_the_module_that_the_text_
     }
 }
 
-fn an_operation(side: Side, document: &str, handler: Option<&str>) -> InterfaceFact {
-    InterfaceFact {
-        side,
-        protocol: Protocol::Http,
-        document: path(document),
-        title: "Widgets".to_owned(),
-        version: Some("3".to_owned()),
-        operation: "own".to_owned(),
-        method: Some("GET".to_owned()),
-        route: Some("/widgets/{id}".to_owned()),
-        handler: handler.map(str::to_owned),
-        site: Site {
-            span: Span::default(),
-            place: Place { line: 7, column: 3 },
-        },
-    }
-}
-
-fn describing(graph: Graph, facts: Vec<InterfaceFact>) -> Graph {
-    with_reader(graph, |reader| reader.with_interfaces(facts))
-}
-
 #[test]
 fn a_document_that_uses_an_operation_is_a_possible_use_of_what_serves_it() {
     let served = an_operation(Side::Provides, "api/served.json", Some("own"));
@@ -556,6 +534,284 @@ fn an_event_is_matched_by_its_channel_and_its_name() {
         let by_events = told.iter().filter(|one| one.contains("events.json"));
         assert_eq!(by_events.count(), many, "{channel} {name}");
     }
+    // Its documents say of both that they send it, and neither receives it.
+    let sent = event(Side::Provides, "orders", "OrderPlaced", Some("top"));
+    let shop = of("shop", repository(&[("app", "fn top")]).graph());
+    let answer = ask(&library, &[&describing(shop, vec![sent])], "`own`");
+    assert_eq!(links(&answer.result), ["1 lib#post calls lib#own"]);
+}
+
+#[test]
+fn of_two_repositories_with_code_of_an_operation_each_may_use_the_other() {
+    let library = describing(
+        library("library", None),
+        vec![an_operation(Side::Provides, "api/served.json", Some("own"))],
+    );
+    let shop = of(
+        "shop",
+        repository(&[("app", "fn fetch\nfn top { fetch }")]).graph(),
+    );
+    let shop = describing(
+        shop,
+        vec![an_operation(Side::Provides, "api/used.json", Some("fetch"))],
+    );
+    let answer = ask(&library, &[&shop], "`own`");
+    assert_eq!(
+        links(&answer.result),
+        [
+            "1 lib#post calls lib#own",
+            "1 lib#own perhaps references app#fetch",
+            "1 app#fetch perhaps references lib#own",
+            "2 app#top calls app#fetch",
+        ]
+    );
+    let open = |repository: &str| {
+        let detail = "GET /widgets/{id}: the documents do not say which of the two serves it";
+        let told = (
+            GapReason::NotStated,
+            repository.to_owned(),
+            detail.to_owned(),
+        );
+        doubts(&answer).contains(&told)
+    };
+    assert!(open("library") && open("shop"), "{:?}", doubts(&answer));
+}
+
+#[test]
+fn an_operation_that_leads_to_no_code_is_told() {
+    let unsettled = |side, handler| {
+        let library = library("library", None);
+        describing(
+            library,
+            vec![an_operation(side, "api/served.json", handler)],
+        )
+    };
+    let shop = |handler| {
+        let shop = of("shop", repository(&[("app", "fn fetch")]).graph());
+        describing(
+            shop,
+            vec![an_operation(Side::Uses, "api/used.json", handler)],
+        )
+    };
+    let told = |library: &Graph, shop: &Graph| {
+        let doubts = doubts(&ask(library, &[shop], "`own`"));
+        doubts
+            .into_iter()
+            .map(|(_, repository, detail)| format!("{repository} {detail}"))
+            .collect::<Vec<_>>()
+    };
+    let served = unsettled(Side::Provides, Some("own"));
+    assert_eq!(
+        told(&served, &shop(None)),
+        ["shop GET /widgets/{id}: which code uses it is not known"]
+    );
+    assert_eq!(told(&served, &shop(Some("fetch"))), [""; 0]);
+    // The operation has the name of the definition that is asked for.
+    assert_eq!(
+        told(&unsettled(Side::Unstated, None), &shop(None)),
+        ["library GET /widgets/{id}: which code serves it is not known"]
+    );
+}
+
+#[test]
+fn a_changed_operation_reaches_the_documents_that_use_it() {
+    // What is described, and what is not known of the document.
+    type State<'g> = (Vec<InterfaceFact>, &'g [GapReason]);
+    let state = |(facts, reasons): State<'_>| {
+        let gaps = reasons.iter().map(|reason| Gap {
+            path: Some(path("api/served.json")),
+            ..Gap::new(*reason)
+        });
+        with_reader(library("library", None), |reader| {
+            reader.with_interfaces(facts).with_gaps(gaps.collect())
+        })
+    };
+    let one = |version: &str, content: &str| InterfaceFact {
+        version: Some(version.to_owned()),
+        content: Digest::of(content.as_bytes()),
+        ..an_operation(Side::Provides, "api/served.json", Some("own"))
+    };
+    let other = |route: &str| InterfaceFact {
+        route: Some(route.to_owned()),
+        operation: "others".to_owned(),
+        ..an_operation(Side::Unstated, "api/used.json", None)
+    };
+    let mut posted = other("/widgets/{id}");
+    posted.method = Some("POST".to_owned());
+    let shop = of("shop", repository(&[("app", "fn fetch")]).graph());
+    let shop = describing(
+        shop,
+        vec![other("/widgets/{one}"), other("/gadgets"), posted],
+    );
+    let told = |before: &Graph, after: &Graph| {
+        let delta = Delta::between(&before.reader, &after.reader).unwrap();
+        let federation = across(after, &[&shop]);
+        let answer = federation.impact(&before.engine(), &delta, &wide(), None);
+        let answer = answer.unwrap();
+        assert!(
+            answer
+                .result
+                .consumers
+                .iter()
+                .all(|one| one.link.confidence() == Confidence::Possible)
+        );
+        let own = answer.gaps().iter();
+        let own = own.filter(|gap| gap.path == Some(path("api/served.json")));
+        let reasons: Vec<_> = own.map(|gap| gap.reason).collect();
+        (changes(&answer.result), consumers(&answer.result), reasons)
+    };
+    let unread = &[GapReason::GrammarError, GapReason::OperationsUnread];
+    let used = "api/used.json#GET /widgets/{one} perhaps references \
+                api/served.json#GET /widgets/{id}";
+    let cases: [(State<'_>, State<'_>, _, _, &[GapReason]); 6] = [
+        (
+            (vec![one("2", "a")], &[]),
+            (vec![one("3", "b")], &[]),
+            " changed, version 2 -> 3",
+            format!("before 1 {used}"),
+            &[],
+        ),
+        (
+            (vec![one("2", "a")], &[]),
+            (vec![], &[]),
+            " removed, version 2",
+            format!("broken before 1 {used}"),
+            &[],
+        ),
+        // This hides no operation.
+        (
+            (vec![one("2", "a")], &[]),
+            (vec![], &[GapReason::VersionUnknown]),
+            " removed, version 2",
+            format!("broken before 1 {used}"),
+            &[],
+        ),
+        (
+            (vec![one("2", "a")], &[]),
+            (vec![], unread),
+            ": it is not known whether the document still describes it",
+            format!("before 1 {used}"),
+            unread,
+        ),
+        (
+            (vec![], &[]),
+            (vec![one("3", "b")], &[]),
+            " added, version 3",
+            format!("after 1 {used}"),
+            &[],
+        ),
+        (
+            (vec![], unread),
+            (vec![one("3", "b")], &[]),
+            ": it is not known whether the document described it before",
+            format!("after 1 {used}"),
+            unread,
+        ),
+    ];
+    for (before, after, change, consumer, open) in cases {
+        assert_eq!(
+            told(&state(before), &state(after)),
+            (
+                vec![format!(
+                    "configuration changed api/served.json; GET /widgets/{{id}}{change}"
+                )],
+                vec![consumer],
+                open.to_vec()
+            )
+        );
+    }
+}
+
+#[test]
+fn a_change_of_an_operation_tells_which_documents_elsewhere_were_not_read_whole() {
+    let served = |content: &[u8]| {
+        let fact = InterfaceFact {
+            content: Digest::of(content),
+            ..an_operation(Side::Provides, "api/served.json", Some("own"))
+        };
+        describing(library("library", None), vec![fact])
+    };
+    let of_document = |document: &str, reason| Gap {
+        path: Some(path(document)),
+        ..Gap::new(reason)
+    };
+    let gaps = vec![
+        of_document("api/broken.json", GapReason::GrammarError),
+        of_document("api/broken.json", GapReason::OperationsUnread),
+        of_document("api/whole.json", GapReason::VersionUnknown),
+    ];
+    let shop = of("shop", repository(&[("app", "fn fetch")]).graph());
+    let shop = with_reader(shop, |reader| reader.with_gaps(gaps));
+    let told = |before: &Graph, after: &Graph| {
+        let delta = Delta::between(&before.reader, &after.reader).unwrap();
+        let federation = across(after, &[&shop]);
+        let answer = federation.impact(&before.engine(), &delta, &wide(), None);
+        let answer = answer.unwrap();
+        let gaps = answer.gaps().iter();
+        let elsewhere = gaps.filter(|gap| gap.repository == Some(id("shop")));
+        let told = elsewhere.map(|gap| (gap.reason, gap.path.clone()));
+        told.collect::<Vec<_>>()
+    };
+    let broken = Some(path("api/broken.json"));
+    assert_eq!(
+        told(&served(b"one"), &served(b"two")),
+        [
+            (GapReason::GrammarError, broken.clone()),
+            (GapReason::OperationsUnread, broken)
+        ]
+    );
+    assert_eq!(told(&served(b"one"), &served(b"one")), []);
+}
+
+#[test]
+fn a_changed_operation_reaches_only_a_side_that_may_use_it() {
+    let event = |side, document: &str| InterfaceFact {
+        protocol: Protocol::Events,
+        method: None,
+        route: Some("orders".to_owned()),
+        operation: "OrderPlaced".to_owned(),
+        ..an_operation(side, document, None)
+    };
+    let request = |side, document: &str| an_operation(side, document, None);
+    let removed = |fact: InterfaceFact, others: Vec<InterfaceFact>| {
+        let before = describing(library("library", None), vec![fact]);
+        let after = library("library", None);
+        let shop = of("shop", repository(&[("app", "fn fetch")]).graph());
+        let shop = describing(shop, others);
+        let delta = Delta::between(&before.reader, &after.reader).unwrap();
+        let federation = across(&after, &[&shop]);
+        let answer = federation.impact(&before.engine(), &delta, &wide(), None);
+        let answer = answer.unwrap();
+        let used = answer.result.consumers.iter();
+        let used: Vec<_> = used.map(|one| one.link.path().to_string()).collect();
+        let is_open = answer.gaps().iter().any(|gap| {
+            let detail = gap.detail.as_deref().unwrap_or_default();
+            detail.ends_with("the documents do not say which of the two serves it")
+        });
+        (used, is_open)
+    };
+    let (sends, receives) = (Side::Provides, Side::Uses);
+    let both = vec![
+        event(sends, "api/sent.json"),
+        event(receives, "api/got.json"),
+    ];
+    let got = vec!["api/got.json".to_owned()];
+    assert_eq!(
+        removed(event(sends, "api/own.json"), both.clone()),
+        (got, false)
+    );
+    assert_eq!(
+        removed(event(receives, "api/own.json"), both),
+        (vec![], false)
+    );
+
+    let own = || request(Side::Unstated, "api/own.json");
+    let others = vec![
+        request(Side::Provides, "api/served.json"),
+        request(Side::Unstated, "api/open.json"),
+    ];
+    let open = vec!["api/open.json".to_owned()];
+    assert_eq!(removed(own(), others), (open, true));
 }
 
 #[test]

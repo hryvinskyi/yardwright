@@ -559,10 +559,13 @@ impl GraphReader for MemoryGraph {
     fn gaps(&self, scope: GapScope, most: usize) -> Result<Vec<Gap>, ReadError> {
         let extent = match &scope {
             GapScope::Declaration(id) => self.declaration(*id)?,
-            GapScope::Everything | GapScope::Directory(_) | GapScope::File(_) => None,
+            GapScope::Everything
+            | GapScope::Listed
+            | GapScope::Directory(_)
+            | GapScope::File(_) => None,
         };
         let holds = |gap: &Gap| match &scope {
-            GapScope::Everything => true,
+            GapScope::Everything | GapScope::Listed => true,
             GapScope::Directory(directory) => {
                 gap.path.as_ref().is_some_and(|path| directory.holds(path))
             }
@@ -576,6 +579,7 @@ impl GraphReader for MemoryGraph {
         };
         let only = match &scope {
             GapScope::Everything | GapScope::Directory(_) => None,
+            GapScope::Listed => Some(None),
             GapScope::File(path) => Some(self.at(path)),
             GapScope::Declaration(id) => Some(self.by_id(id.file)),
         };

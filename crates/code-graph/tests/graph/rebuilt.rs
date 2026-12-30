@@ -17,8 +17,9 @@ use yw_code_store::{Purpose, Reader, Store, ViewKey, ViewName};
 
 use crate::support::Checkout;
 
-/// The files of four languages, each with a definition, a contract, what fulfils it and a caller.
-const FILES: [(&str, &str); 14] = [
+/// The files of four languages, each with a definition, a contract, what fulfils it and a caller, and a
+/// document whose operation has the name of what some of the steps declare.
+const FILES: [(&str, &str); 15] = [
     ("Cargo.toml", "[workspace]\nmembers = [\"app\", \"post\"]\n"),
     (
         "app/Cargo.toml",
@@ -71,6 +72,10 @@ const FILES: [(&str, &str); 14] = [
     (
         "tools/run.js",
         "import { send as deliver } from './post.js';\nexport function run(any) { deliver(); any[deliver.name](); }\n",
+    ),
+    (
+        "openapi.yaml",
+        "openapi: 3.0.0\ninfo: {title: Post, version: 1}\npaths:\n  /lost: {get: {operationId: lost}}\n",
     ),
 ];
 
@@ -291,6 +296,7 @@ fn whole(reader: &Reader) -> Whole {
     writeln!(told, "snapshot {}", reader.version().snapshot).unwrap();
     writeln!(told, "{:?}", reader.coverage().unwrap()).unwrap();
     writeln!(told, "{:?}", reader.packages().unwrap()).unwrap();
+    writeln!(told, "{:?}", reader.interfaces().unwrap()).unwrap();
     for gap in reader.gaps(GapScope::Everything, usize::MAX).unwrap() {
         writeln!(told, "gap {gap:?}").unwrap();
     }

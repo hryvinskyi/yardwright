@@ -118,6 +118,11 @@ impl<'s, R: GraphReader + ?Sized> Sight<'s, R> {
         }
     }
 
+    /// All repositories that the question goes through.
+    pub const fn views(self) -> &'s Views<'s, R> {
+        self.views
+    }
+
     pub const fn side(self) -> ViewSide {
         self.view.side
     }

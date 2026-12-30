@@ -179,6 +179,7 @@ pub fn both() -> Both {
         method: Some("POST".into()),
         route: Some("/send".into()),
         handler: Some("send".into()),
+        content: Digest::of(b"send"),
         site,
     }];
     let checkout = Checkout {
@@ -527,6 +528,7 @@ fn scopes(both: &Both) {
     let directory = |text| Directory::of(path(text));
     for (scope, all) in [
         (GapScope::Everything, 7),
+        (GapScope::Listed, 2),
         (GapScope::Directory(Directory::root()), 6),
         (GapScope::Directory(directory("src")), 5),
         (GapScope::Directory(directory("src/a")), 1),

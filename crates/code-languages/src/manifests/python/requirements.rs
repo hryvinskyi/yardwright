@@ -6,7 +6,7 @@ use yw_code_model::gaps::Gap;
 use yw_code_model::names::RelativePath;
 
 use super::pyproject::Declared;
-use crate::manifests::text::ManifestText;
+use crate::manifests::text;
 
 /// Whether a file of this name is one that lists requirements.
 pub(super) fn is_requirements(file_name: &str) -> bool {
@@ -68,7 +68,7 @@ fn lines(text: &str) -> Vec<(String, Range<usize>)> {
 /// What a file of requirements names. A line that is an option, a path or an address names no
 /// distribution.
 pub(super) fn read(path: &RelativePath, bytes: &[u8]) -> Result<Vec<Declared>, Gap> {
-    let text = ManifestText::read(path, bytes)?;
+    let text = text::read(path, bytes)?;
     let development = ["dev", "test"]
         .iter()
         .any(|word| path.file_name().contains(word));

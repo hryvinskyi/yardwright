@@ -245,6 +245,7 @@ fn long_lists() -> Machine {
             method: None,
             route: None,
             handler: None,
+            content: Digest::of(b"as it is"),
             site: Site {
                 span: Span { start: 0, end: 4 },
                 place: Place { line: 1, column: 1 },

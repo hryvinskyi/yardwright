@@ -256,7 +256,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 let file = self.lookups.file(&path)?;
                 let nothing_reads_it = file.is_some_and(|row| is_unread(&row.file));
                 gaps.push(if nothing_reads_it {
-                    unread(name, path)
+                    unread(&self.lookups, name, path)?
                 } else {
                     uncovered(name, path)
                 });

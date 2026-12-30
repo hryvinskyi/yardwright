@@ -19,6 +19,7 @@ mod cache;
 mod census;
 mod choosing;
 mod coverage;
+mod documents;
 mod error;
 mod extractor;
 mod fragments;

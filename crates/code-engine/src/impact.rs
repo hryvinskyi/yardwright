@@ -20,6 +20,7 @@ use crate::telling::{Ending, MOST_VISITED, Patience, Piece, Telling, Told};
 use crate::view::Joint;
 use crate::views::{Sight, Views};
 use crate::walk::{Walk, Way};
+use crate::wires;
 
 /// What changed between two states of a repository, and who depends on it. Who used what is gone or
 /// other now is found in the state before the change, and who uses what is new in the state after
@@ -162,6 +163,7 @@ fn tell_all<R: GraphReader + ?Sized>(
     }
     telling.finish();
     needs::tell((before.view, after.view), delta, telling)?;
+    wires::tell((before, after), delta, telling)?;
     let mut walk = Walk::new(telling, fate_of);
     for altered in &comparison.all {
         match (&altered.before, &altered.after) {

@@ -3,6 +3,7 @@
 use yw_code_model::answer::{Answer, Exploration, TypeAnswer};
 use yw_code_model::digest::Digest;
 use yw_code_model::evidence::{Confidence, Evidence, Relation};
+use yw_code_model::facts::{DeclarationKind, Visibility};
 use yw_code_model::gaps::{Gap, StopReason};
 use yw_code_model::names::RelativePath;
 use yw_code_model::reader::{
@@ -195,6 +196,49 @@ impl<'a, R: GraphReader + ?Sized> Engine<'a, R> {
     /// [`EngineError`] when there is no such definition, or the question could not be answered.
     pub fn implementations_of(&self, symbol: SymbolId) -> Result<Vec<Implementation>, EngineError> {
         self.replacements(symbol)
+    }
+
+    /// The definition of a name that a document leads to; none when there is not exactly one. What
+    /// is there for tests only does not count, and with `is_offered` neither does what is not public.
+    ///
+    /// # Errors
+    /// [`EngineError`] when the question could not be answered.
+    pub fn definition_named(
+        &self,
+        name: &str,
+        is_offered: bool,
+    ) -> Result<Option<DeclarationRow>, EngineError> {
+        let question = self.question();
+        let named = question.lookups.named(name, |row| {
+            let is_code = match row.declaration.kind {
+                DeclarationKind::Module | DeclarationKind::Implementation => false,
+                DeclarationKind::Function
+                | DeclarationKind::Method
+                | DeclarationKind::Field
+                | DeclarationKind::Constant
+                | DeclarationKind::Type
+                | DeclarationKind::Interface
+                | DeclarationKind::Trait
+                | DeclarationKind::Enum
+                | DeclarationKind::Variant
+                | DeclarationKind::Alias
+                | DeclarationKind::Other => true,
+            };
+            is_code && (!is_offered || row.declaration.visibility == Visibility::Public)
+        })?;
+        let mut only = None;
+        for row in named.rows {
+            if row.declaration.test || question.is_for_tests(&row.file.path)? {
+                continue;
+            }
+            if only.is_some() {
+                return Ok(None);
+            }
+            only = Some(row);
+        }
+        // Behind the most that are looked at there may be another one.
+        let only = only.filter(|_| !named.cut);
+        Ok(only.map(|row| (*row).clone()))
     }
 
     pub(crate) const fn reader(&self) -> &'a R {

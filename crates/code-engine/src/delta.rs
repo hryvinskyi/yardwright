@@ -12,7 +12,8 @@ use yw_code_model::reader::GraphReader;
 
 use crate::error::EngineError;
 use crate::explore::Unlimited;
-use crate::lookups::Lookups;
+use crate::lookups::{Lookups, UnreadDocuments};
+use crate::wires::Operation;
 
 /// What differs between two states of one repository.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -23,8 +24,10 @@ pub struct Delta {
     pub dependencies: Vec<(RelativePath, DependencyChange)>,
     /// The manifests that say otherwise which packages there are and how their code is named.
     pub configuration: Vec<RelativePath>,
-    /// The documents that describe an interface otherwise.
-    pub interfaces: Vec<RelativePath>,
+    /// The operations that a document describes otherwise.
+    pub interfaces: Vec<OperationChange>,
+    /// The documents that have another version and describe the same operations.
+    pub documents: Vec<DocumentChange>,
     /// The files of which something else is known although they did not change. Two states do not
     /// tell it: whoever took in the evidence adds them.
     pub evidence: Vec<RelativePath>,
@@ -37,6 +40,29 @@ pub struct FileChange {
     pub before: Option<RelativePath>,
     /// Its path after; none when it is gone.
     pub after: Option<RelativePath>,
+}
+
+/// An operation of a document that is not the same in both states.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OperationChange {
+    /// The operation before; none when it is new.
+    pub before: Option<InterfaceFact>,
+    /// The operation after; none when it is gone.
+    pub after: Option<InterfaceFact>,
+    /// Whether the document was read whole in the state that does not know the operation. Otherwise
+    /// the document may describe it there all the same.
+    pub is_certain: bool,
+}
+
+/// A document of which only the version is another one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DocumentChange {
+    /// The document.
+    pub document: RelativePath,
+    /// Its version before.
+    pub before: Option<String>,
+    /// Its version after.
+    pub after: Option<String>,
 }
 
 impl Delta {
@@ -55,11 +81,15 @@ impl Delta {
             Lookups::new(after, &Unlimited),
         );
         let packages = (before.packages()?, after.packages()?);
+        let documents = (before.interfaces()?, after.interfaces()?);
+        let unread = (before.unread_documents()?, after.unread_documents()?);
+        let interfaces = changed_operations((&documents.0, &unread.0), (&documents.1, &unread.1));
         Ok(Self {
             files: changed_files(&contents(&before)?, &contents(&after)?),
             dependencies: changed_dependencies(&packages.0, &packages.1),
             configuration: changed_manifests(&packages.0, &packages.1),
-            interfaces: changed_documents(&before.interfaces()?, &after.interfaces()?),
+            documents: changed_documents(&documents.0, &documents.1, &interfaces),
+            interfaces,
             evidence: Vec::new(),
         })
     }
@@ -248,12 +278,77 @@ fn changed_manifests(before: &[Package], after: &[Package]) -> Vec<RelativePath>
     changed.into_iter().collect()
 }
 
-fn changed_documents(before: &[InterfaceFact], after: &[InterfaceFact]) -> Vec<RelativePath> {
-    let before: BTreeSet<&InterfaceFact> = before.iter().collect();
-    let after: BTreeSet<&InterfaceFact> = after.iter().collect();
-    let changed: BTreeSet<RelativePath> = before
-        .symmetric_difference(&after)
-        .map(|fact| fact.document.clone())
+/// Everything that documents describe, by the operation. One document can describe an operation twice.
+type Descriptions<'f> = BTreeMap<(&'f RelativePath, Operation), BTreeSet<&'f InterfaceFact>>;
+
+fn descriptions(facts: &[InterfaceFact]) -> Descriptions<'_> {
+    let mut all = Descriptions::new();
+    for fact in facts {
+        let operation = (&fact.document, Operation::in_document(fact));
+        all.entry(operation).or_default().insert(fact);
+    }
+    all
+}
+
+/// The operations that are new, gone or described otherwise. Where a document describes one, by which
+/// version of it and which code belongs to it makes it no other operation.
+fn changed_operations(
+    (before, unread_before): (&[InterfaceFact], &UnreadDocuments),
+    (after, unread_after): (&[InterfaceFact], &UnreadDocuments),
+) -> Vec<OperationChange> {
+    let (before, after) = (descriptions(before), descriptions(after));
+    let said = |facts: Option<&BTreeSet<&InterfaceFact>>| -> BTreeSet<_> {
+        let facts = facts.into_iter().flatten();
+        facts
+            .map(|fact| (fact.operation.clone(), fact.content))
+            .collect()
+    };
+    let operations: BTreeSet<_> = before.keys().chain(after.keys()).collect();
+    operations
+        .into_iter()
+        .map(|operation| (operation.0, before.get(operation), after.get(operation)))
+        .filter(|(_, old, new)| said(*old) != said(*new))
+        .map(|(document, old, new)| {
+            let first = |facts: Option<&BTreeSet<&InterfaceFact>>| {
+                facts.and_then(|facts| facts.first().map(|fact| (*fact).clone()))
+            };
+            OperationChange {
+                before: first(old),
+                after: first(new),
+                is_certain: (old.is_some() || !unread_before.contains_key(document))
+                    && (new.is_some() || !unread_after.contains_key(document)),
+            }
+        })
+        .collect()
+}
+
+fn changed_documents(
+    before: &[InterfaceFact],
+    after: &[InterfaceFact],
+    operations: &[OperationChange],
+) -> Vec<DocumentChange> {
+    let versions = |facts: &[InterfaceFact]| -> BTreeMap<RelativePath, Option<String>> {
+        let facts = facts.iter();
+        facts
+            .map(|fact| (fact.document.clone(), fact.version.clone()))
+            .collect()
+    };
+    let told: BTreeSet<&RelativePath> = operations
+        .iter()
+        .flat_map(|change| change.before.iter().chain(&change.after))
+        .map(|fact| &fact.document)
         .collect();
-    changed.into_iter().collect()
+    let mut after = versions(after);
+    versions(before)
+        .into_iter()
+        .filter(|(document, _)| !told.contains(document))
+        .filter_map(|(document, before)| {
+            let after = after.remove(&document)?;
+            (before != after).then_some(DocumentChange {
+                document,
+                before,
+                after,
+            })
+        })
+        .collect()
 }

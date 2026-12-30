@@ -48,6 +48,9 @@ pub(crate) struct Lookups<'a, R: ?Sized> {
     used: RefCell<BTreeSet<Used>>,
     lines: RefCell<BTreeMap<RelativePath, LineStarts>>,
     packages: Known<(), Arc<[Package]>>,
+    /// The documents of which some operation is known.
+    documents: Known<(), Arc<BTreeSet<RelativePath>>>,
+    unread_documents: Known<(), Arc<UnreadDocuments>>,
     files_of: Known<ModuleDigest, Arc<[FileRow]>>,
     facts: Known<FileId, Option<Arc<FileFacts>>>,
     imports: Known<FileId, Arc<[Import]>>,
@@ -81,6 +84,10 @@ impl<K: Ord, V: Clone> Known<K, V> {
         Ok(answer)
     }
 }
+
+/// The documents that may describe operations which are not known, each with all that is not known of
+/// it.
+pub(crate) type UnreadDocuments = BTreeMap<RelativePath, Vec<Gap>>;
 
 /// Why a file may declare more than is known of it.
 struct Hiding {
@@ -116,6 +123,8 @@ impl<'a, R: GraphReader + ?Sized> Lookups<'a, R> {
             used: RefCell::new(BTreeSet::new()),
             lines: RefCell::new(BTreeMap::new()),
             packages: Known::new(),
+            documents: Known::new(),
+            unread_documents: Known::new(),
             files_of: Known::new(),
             facts: Known::new(),
             imports: Known::new(),
@@ -308,6 +317,30 @@ impl<'a, R: GraphReader + ?Sized> Lookups<'a, R> {
 
     pub fn interfaces(&self) -> Result<Arc<[InterfaceFact]>, EngineError> {
         Ok(self.ask([])?.interfaces()?)
+    }
+
+    /// Whether a file is a document of which some operation is known.
+    pub fn describes_operations(&self, path: &RelativePath) -> Result<bool, EngineError> {
+        let documents = self.documents.or_else((), || {
+            let all = self.interfaces()?;
+            let documents = all.iter().map(|fact| fact.document.clone());
+            Ok(Arc::new(documents.collect()))
+        })?;
+        Ok(documents.contains(path))
+    }
+
+    pub fn unread_documents(&self) -> Result<Arc<UnreadDocuments>, EngineError> {
+        self.unread_documents.or_else((), || {
+            let mut documents = UnreadDocuments::new();
+            for gap in self.ask([])?.gaps(GapScope::Listed, usize::MAX)? {
+                if let Some(path) = &gap.path {
+                    documents.entry(path.clone()).or_default().push(gap);
+                }
+            }
+            let hides = |gap: &Gap| gap.reason == GapReason::OperationsUnread;
+            documents.retain(|_, gaps| gaps.iter().any(hides));
+            Ok(Arc::new(documents))
+        })
     }
 
     pub fn declaration(&self, id: SymbolId) -> Result<Option<Arc<DeclarationRow>>, EngineError> {

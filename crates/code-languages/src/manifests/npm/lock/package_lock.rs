@@ -1,8 +1,8 @@
 //! `package-lock.json`.
 
 use super::{Unread, Versions};
+use crate::json_stream::{Part, Stream};
 use crate::manifests::npm::dependencies::package_in;
-use crate::manifests::stream::{Part, Stream};
 
 /// The formats that are known.
 const FORMATS: [&str; 3] = ["1", "2", "3"];
@@ -40,7 +40,7 @@ pub(super) fn read(text: &str) -> Result<Versions, Unread> {
                 key = Some(own);
                 continue;
             }
-            Part::Begin => {
+            Part::Begin { .. } => {
                 let own = place(above.last(), key.as_deref());
                 above.push(own);
             }

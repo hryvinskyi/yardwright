@@ -137,6 +137,7 @@ impl Graph {
             .store()?
             .rebuild(&self.key(&view), &files, &Adapters(&self.languages))
             .map_err(|error| self.cache.failed(error))?;
+        self.take_documents(&view, &files)?;
         self.told(&view, &files, did, &Requirements::default())
     }
 
@@ -213,9 +214,29 @@ impl Graph {
 
     /// Makes the kept view hold these files of it.
     pub(crate) fn take_in(&self, view: &Fixed, files: &Files<'_>) -> Result<SyncReport> {
-        self.cache
+        let did = self
+            .cache
             .store()?
             .synchronise(&self.key(view), None, files, &Adapters(&self.languages))
+            .map_err(|error| self.cache.failed(error))?;
+        self.take_documents(view, files)?;
+        Ok(did)
+    }
+
+    /// Writes what the documents say when it is not what the view has. The code decides on it too, so
+    /// that it is looked at again whichever file changed.
+    fn take_documents(&self, view: &Fixed, files: &Files<'_>) -> Result<()> {
+        let reader = self.reader(view)?;
+        let interfaces = files.documents()?.over(&reader)?;
+        let is_kept = *reader.interfaces().map_err(EngineError::from)? == *interfaces;
+        // A store in memory is not written to while somebody reads it.
+        drop(reader);
+        if is_kept {
+            return Ok(());
+        }
+        let store = self.cache.store()?;
+        store
+            .replace_interfaces(&self.key(view), &interfaces)
             .map_err(|error| self.cache.failed(error))
     }
 

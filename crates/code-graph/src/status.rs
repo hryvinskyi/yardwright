@@ -213,6 +213,10 @@ pub(crate) fn is_current(
     if !is_read_alike || !is_same_view || !knows_the_same(reader, &listing).map_err(engine)? {
         return Ok(false);
     }
+    let described = files.documents()?.over(reader)?;
+    if *reader.interfaces().map_err(engine)? != *described {
+        return Ok(false);
+    }
     let kept = reader.files(None, usize::MAX).map_err(engine)?.rows;
     for (kept, now) in kept.iter().zip(&listing.files) {
         if kept.file.path != now.path || kept.file.language != now.language {

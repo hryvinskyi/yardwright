@@ -538,6 +538,7 @@ fn a_document_of_an_open_file_does_not_tell_whether_closed_code_serves_it() {
         method: Some("POST".to_owned()),
         route: Some("/widgets".to_owned()),
         handler: handler.map(str::to_owned),
+        content: Digest::of(b"as it is"),
         site: site(),
     };
     use {Protocol::Events, Protocol::Http, Side::Provides, Side::Unstated, Side::Uses};

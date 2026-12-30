@@ -113,7 +113,7 @@ fn unheld(before: &Files<'_>, now: &Files<'_>) -> Result<Unheld> {
         if limits.contains(&Some(Limit::Manifest)) {
             unheld.manifests = true;
         }
-        if limits.contains(&Some(Limit::Source)) {
+        if limits.contains(&Some(Limit::Source)) || limits.contains(&Some(Limit::Document)) {
             unheld.files.push(path.clone());
         }
     }

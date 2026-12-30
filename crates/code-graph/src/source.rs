@@ -5,6 +5,7 @@
 mod tests;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::OnceLock;
 
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -18,6 +19,7 @@ use yw_code_model::snapshot::Layer;
 use yw_code_store::{ListedFile, Listing, SourceError, ViewSource};
 
 use crate::census::{Adapter, Census};
+use crate::documents::{Documents, MOST_BYTES};
 use crate::error::{Error, Result};
 use crate::git::Repo;
 use crate::local::WorkingTree;
@@ -32,6 +34,8 @@ pub(crate) struct Files<'g> {
     view: &'g Fixed,
     texts: Texts<'g>,
     selection: Selection,
+    /// What the documents say, once it was asked for.
+    documents: OnceLock<Documents>,
 }
 
 impl<'g> Files<'g> {
@@ -44,6 +48,7 @@ impl<'g> Files<'g> {
             view,
             texts,
             selection,
+            documents: OnceLock::new(),
         })
     }
 
@@ -113,8 +118,31 @@ impl<'g> Files<'g> {
         Ok((packages, gaps))
     }
 
+    /// The operations that the documents describe, and what could not be read of these.
+    pub(crate) fn documents(&self) -> Result<&Documents> {
+        if let Some(documents) = self.documents.get() {
+            return Ok(documents);
+        }
+        let mut documents = Documents::default();
+        for (path, chosen) in &self.selection.files {
+            if chosen.is_document
+                && let Some(reader) = self.languages.interfaces_of(path)
+            {
+                let report = reader.operations(path, &self.texts.read(path, &chosen.text)?);
+                documents.take(path, report, MOST_BYTES);
+            }
+        }
+        for path in self.selection.unread_documents(self.languages) {
+            documents.leave(path);
+        }
+        Ok(self.documents.get_or_init(|| documents))
+    }
+
     pub(crate) fn listing(&self) -> Result<Listing> {
         let (packages, more) = self.packages()?;
+        let more = more
+            .into_iter()
+            .chain(self.documents()?.gaps.iter().cloned());
         let mut gaps: Vec<_> = self.selection.gaps().chain(more).collect();
         gaps.sort();
         let files = self.selection.files.iter();

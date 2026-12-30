@@ -17,6 +17,7 @@ use crate::telling::{Piece, Telling, Told};
 use crate::view::{Joint, Met};
 use crate::views::Sight;
 use crate::wanted::is_type;
+use crate::wires::unserved;
 
 /// How many things that are not known are told one by one for each definition that is gone through.
 /// The others are told by their number.
@@ -149,6 +150,7 @@ impl<'w, 't, R: GraphReader + ?Sized> Walk<'w, 't, R> {
     ) -> Result<(), EngineError> {
         let view = sight.view;
         let mut gaps = view.all_signed(view.engine.question().lookups.gaps_in(row)?);
+        gaps.extend(unserved(view, row)?);
         gaps.sort();
         self.telling.tell(Piece::gaps(doubts.first(gaps)))?;
         let node = view.node(row);

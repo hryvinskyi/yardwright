@@ -2,7 +2,10 @@
 
 use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::names::{Language, RelativePath};
-use yw_code_model::reader::SourceFile;
+use yw_code_model::reader::{GraphReader, SourceFile};
+
+use crate::error::EngineError;
+use crate::lookups::Lookups;
 
 /// Whether nothing reads the language of a file, so that only the words in it are known.
 pub(crate) fn is_unread(file: &SourceFile) -> bool {
@@ -18,20 +21,41 @@ pub(crate) fn uncovered(name: &str, path: RelativePath) -> Gap {
     }
 }
 
-/// A name that stands in a file that nothing reads.
-pub(crate) fn unread(name: &str, path: RelativePath) -> Gap {
-    Gap {
+/// A name that stands in a file whose language nothing reads.
+pub(crate) fn unread<R: GraphReader + ?Sized>(
+    lookups: &Lookups<'_, R>,
+    name: &str,
+    path: RelativePath,
+) -> Result<Gap, EngineError> {
+    let read = what_is_read(lookups, &path)?;
+    Ok(Gap {
         path: Some(path),
-        detail: Some(format!("{name} stands here, and nothing reads the file")),
+        detail: Some(format!("{name} stands here, and {read}")),
         ..Gap::new(GapReason::UnknownLanguage)
-    }
+    })
 }
 
-/// A file that nothing reads, whatever stands in it.
-pub(crate) fn unread_file(path: RelativePath) -> Gap {
-    Gap {
+/// A file whose language nothing reads, whatever stands in it.
+pub(crate) fn unread_file<R: GraphReader + ?Sized>(
+    lookups: &Lookups<'_, R>,
+    path: RelativePath,
+) -> Result<Gap, EngineError> {
+    let read = what_is_read(lookups, &path)?;
+    Ok(Gap {
         path: Some(path),
-        detail: Some("nothing reads the file".to_owned()),
+        detail: Some(read.to_owned()),
         ..Gap::new(GapReason::UnknownLanguage)
-    }
+    })
+}
+
+/// What is known of a file whose language nothing reads. It may be a document of an interface.
+fn what_is_read<R: GraphReader + ?Sized>(
+    lookups: &Lookups<'_, R>,
+    path: &RelativePath,
+) -> Result<&'static str, EngineError> {
+    Ok(if lookups.describes_operations(path)? {
+        "of this document only the operations are read"
+    } else {
+        "nothing reads the file"
+    })
 }
