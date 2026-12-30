@@ -6,6 +6,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use yw_domain::run::RunState;
+use yw_domain::run::drift::ToldDrift;
 use yw_domain::run::sessions::WhyPutOff;
 use yw_domain::run::step::RunStepBody;
 use yw_domain::run::turns::{FilesWentBack, TurnNumber};
@@ -13,7 +14,7 @@ use yw_domain::run::turns::{FilesWentBack, TurnNumber};
 use super::super::run_reports::kept;
 use super::super::{Lab, before_git, git, text, tree};
 use super::told_again::{prompt, resume, sessions_of};
-use super::went_apart::by_hand;
+use super::went_apart::{branch_gets, by_hand, drift, release_begins};
 use super::{key_of_the_run, mended_on_the_base, published, tell_of_the_button, waiting, watched};
 
 fn told(lab: &Lab, key: &str, words: &[&str]) {
@@ -32,11 +33,34 @@ fn args(lab: &Lab, call: u32) -> String {
 }
 
 /// Has git write no commit while the file `full` is there, and that file gone after the first try.
-pub(in super::super) fn fails_to_commit_while(full: &Path) -> String {
+fn fails_to_commit_while(full: &Path) -> String {
     format!(
         "if [ \"$3\" = commit-tree ] && [ -f '{0}' ]; then rm '{0}'; echo 'no space left' >&2; exit 128; fi\n",
         full.display()
     )
+}
+
+/// The run of a new item `number`, whose pull request waits and which is still to go back to its first turn with
+/// the files, as git failed at that: its item and its key.
+fn whose_return_failed(lab: &Lab, number: u32) -> (String, String) {
+    let item = lab.item(number, "Skip refunds of zero");
+    let key = Lab::key(&lab.yw(&["run", &item]));
+    tell_of_the_button(lab, &key);
+    resume(lab, &key);
+    let second = published(lab, &item);
+    let full = lab.bin.join("full");
+    fs::write(&full, "").unwrap();
+    before_git(lab, &fails_to_commit_while(&full));
+    told(lab, &key, &["Only the label.", "--back-to", "1", "--files"]);
+    let failed = resume(lab, &key);
+    assert!(failed.contains("its work failed"), "{failed}");
+    assert_eq!(published(lab, &item), second);
+    (item, key)
+}
+
+/// What the status of the runs prints.
+fn status(lab: &Lab) -> String {
+    text(&lab.yw(&["run", "status"]).stdout)
 }
 
 /// What became of the files in each return of the run, and the turns that its steps name.
@@ -198,28 +222,13 @@ fn files_from_before_the_forge_brought_the_base_in_do_not_come_back_and_the_word
 #[test]
 fn a_return_that_failed_is_done_when_the_run_goes_on_and_nobody_says_anything_again() {
     let lab = watched("", "");
-    let item = lab.item(133, "Skip refunds of zero");
-    let key = Lab::key(&lab.yw(&["run", &item]));
-    tell_of_the_button(&lab, &key);
-    resume(&lab, &key);
-    let second = published(&lab, &item);
     fs::write(
         lab.bin.join("does-3"),
         "echo 'fn label() {}' >> refund.rs\n",
     )
     .unwrap();
-    let full = lab.bin.join("full");
-    fs::write(&full, "").unwrap();
-    before_git(&lab, &fails_to_commit_while(&full));
-    told(
-        &lab,
-        &key,
-        &["Only the label.", "--back-to", "1", "--files"],
-    );
-    let failed = resume(&lab, &key);
-    assert!(failed.contains("its work failed"), "{failed}");
+    let (item, key) = whose_return_failed(&lab, 133);
     assert_eq!(lab.calls("implement"), 2);
-    assert_eq!(published(&lab, &item), second);
 
     resume(&lab, &key);
     let label = "fn refund() { skip_zero() }\nfn label() {}\n";
@@ -228,31 +237,51 @@ fn a_return_that_failed_is_done_when_the_run_goes_on_and_nobody_says_anything_ag
     assert!(prompt(&lab, 3).contains("Only the label."));
 }
 
+/// It is the push that refuses what was made for the base before.
+#[test]
+fn a_run_whose_base_was_changed_on_the_forge_goes_back_first_and_then_keeps_to_that_base() {
+    let lab = watched("", "");
+    release_begins(&lab);
+    branch_gets(&lab, "release/2", "release.rs");
+    fs::write(
+        lab.bin.join("does-3"),
+        "echo 'fn label() {}' >> refund.rs\n",
+    )
+    .unwrap();
+    let (item, key) = whose_return_failed(&lab, 136);
+    fs::write(lab.bin.join("retargeted"), "release/2").unwrap();
+    let keep = format!("yw run retarget {key} --base 'release/2'");
+    let says = status(&lab);
+    assert!(says.contains("resume to go back"), "{says}");
+    assert!(!says.contains(&keep), "{says}");
+
+    resume(&lab, &key);
+    assert_eq!(steps_of(&lab, &key).0, [FilesWentBack::Brought]);
+    let says = status(&lab);
+    assert!(says.contains(&keep), "{says}");
+    // Its work ended before it was done with it, so an agent is at it once more.
+    fs::write(lab.bin.join("does-4"), "echo more > more.rs\n").unwrap();
+    let kept = lab.yw(&["run", "retarget", &key, "--base", "release/2"]);
+    assert!(kept.status.success(), "{}", text(&kept.stderr));
+    let label = "fn refund() { skip_zero() }\nfn label() {}\n";
+    assert_eq!(shows(&lab, &item, "refund.rs"), label);
+    assert_eq!(shows(&lab, &item, "release.rs"), "release.rs");
+}
+
 /// Neither can be had before the other: it takes no commit of others until it went back, and its return would
 /// leave theirs out.
 #[test]
 fn a_run_that_is_to_go_back_below_a_commit_of_others_is_left_to_its_person() {
     let lab = watched("", "");
-    let item = lab.item(135, "Skip refunds of zero");
-    let key = Lab::key(&lab.yw(&["run", &item]));
-    tell_of_the_button(&lab, &key);
-    resume(&lab, &key);
-    let full = lab.bin.join("full");
-    fs::write(&full, "").unwrap();
-    before_git(&lab, &fails_to_commit_while(&full));
-    told(
-        &lab,
-        &key,
-        &["Only the label.", "--back-to", "1", "--files"],
-    );
-    let failed = resume(&lab, &key);
-    assert!(failed.contains("its work failed"), "{failed}");
+    let (item, key) = whose_return_failed(&lab, 135);
     by_hand(&lab, &item, "one.rs");
     let resumed = lab.yw(&["run", "resume", &key]);
-    let why = text(&resumed.stderr);
-    assert!(!resumed.status.success(), "{why}");
-    assert!(why.contains("Go on there by hand"), "{why}");
-    assert!(!why.contains("go-on-from"), "{why}");
+    assert!(!resumed.status.success(), "{}", text(&resumed.stdout));
+    for says in [text(&resumed.stderr), status(&lab)] {
+        assert!(says.contains("o on there by hand"), "{says}");
+        assert!(!says.contains("go-on-from"), "{says}");
+    }
+    assert_eq!(drift(&lab, &item, &key), ToldDrift::default());
 }
 
 #[test]

@@ -2,7 +2,6 @@
 
 use std::process::Output;
 
-use super::super::ci::gone_back::fails_to_commit_while;
 use super::super::ci::watched;
 use super::super::ci::went_apart::by_hand;
 use super::super::diagnostics::settings;
@@ -420,15 +419,9 @@ fn a_run_goes_back_as_it_was_told_to_and_gets_another_base_than_one_with_the_cod
     tells(&["Keep the old button."]);
     let worked = said(&lab.yw(&["run", "resume", &key]));
     assert!(worked.contains("waits for you on acme/api#8"), "{worked}");
-    let full = lab.bin.join("full");
-    fs::write(&full, "").unwrap();
-    before_git(&lab, &fails_to_commit_while(&full));
-    tells(&["Only the label.", "--back-to", "1", "--files"]);
-    let failed = said(&lab.yw(&["run", "resume", &key]));
-    assert!(failed.contains("its work failed"), "{failed}");
-    assert!(!full.exists());
 
     let left_there = a_fork_gets_the_name(&lab, &with_it);
+    tells(&["Only the label.", "--back-to", "1", "--files"]);
     fs::write(
         lab.bin.join("does-4"),
         "echo 'fn label() {}' >> refund.rs\n",

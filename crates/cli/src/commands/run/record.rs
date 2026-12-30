@@ -51,7 +51,7 @@ pub struct Record {
     /// Where it was asked to begin; none for a run from its base.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub beginning: Option<Beginning>,
-    /// The code of a fork that its person agreed to where the place that the run begins from tells of none.
+    /// The code of a fork in its base that its person agreed to beside what the place it begins from tells of.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agreed_fork_code: Option<AgreedCode>,
     /// The name its person chose for its branch; none for the name yw gives.

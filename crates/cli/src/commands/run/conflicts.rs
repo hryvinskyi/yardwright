@@ -62,7 +62,7 @@ pub(in crate::commands::run) fn to_merge(record: &Record) -> Result<ToMerge, Fai
             format!("Run {key} was begun by an older yw, which did not write down its base."),
         )
     })?;
-    let drift = record.told_drift();
+    let drift = record.seen_drift();
     let ci = record.ci.as_ref().filter(|ci| ci.head == target.head);
     let with_base = ci.and_then(|ci| ci.with_base.clone());
     Ok(ToMerge {

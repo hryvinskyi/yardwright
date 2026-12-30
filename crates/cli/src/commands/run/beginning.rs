@@ -72,7 +72,8 @@ pub struct RunThen {
     pub fork_code: bool,
 }
 
-/// The code of a fork that the person of a run agreed to without the place it begins from telling of any.
+/// The code of a fork in the base of a run that its person agreed to beside what the place it begins from tells
+/// of.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgreedCode {
     /// The branch that was the base of the run then.

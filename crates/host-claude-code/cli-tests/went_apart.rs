@@ -11,7 +11,7 @@ use super::{Lab, git, kept, published, said, text, watched};
 pub(in super::super) const REVISE: &str = r#"{"verdict":"revise","findings":[{"file":"refund.rs","line":1,"problem":"The receipt has no date."}]}"#;
 
 /// What the last report says went apart.
-fn drift(lab: &Lab, item: &str, key: &str) -> ToldDrift {
+pub(super) fn drift(lab: &Lab, item: &str, key: &str) -> ToldDrift {
     kept(lab, item, key)
         .drift
         .map_or_else(ToldDrift::default, Into::into)

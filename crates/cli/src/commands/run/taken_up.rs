@@ -11,8 +11,7 @@ use yw_domain::run::sessions::RunSessions;
 use yw_domain::run::wishes::WordsWish;
 use yw_domain::run::words::SaidToRun;
 use yw_run::{
-    Bringing, PublicationTarget, ReviewRequest, Run, RunKey, StartCommit, State, Step, TakenUp,
-    Workplace,
+    Bringing, PublicationTarget, ReviewRequest, Run, StartCommit, State, Step, TakenUp, Workplace,
 };
 use yw_run_local::{Standing, Trees};
 
@@ -26,17 +25,16 @@ use super::gone_back::{InATree, apart, is_to_go_back_first};
 use super::looked_over::{Asked, give_back, take_a_look};
 use super::new_base::Chosen;
 use super::open_pull::{
-    OpenPull, Taking, left_here, not_brought_back, stands_at, within_its_limits,
+    OpenPull, Taking, keeps_its_base, left_here, not_brought_back, stands_at, within_its_limits,
 };
 use super::publication;
 use super::questions::{lift_question, said_beside};
 use super::rescue::rescue_work;
 use super::resume::Aim;
 use super::saved::checkpoint;
-use super::start::{ForkRuns, may_go_onto, may_take_its_base};
+use super::start::{ForkRuns, may_go_onto};
 use super::stepping::settle;
 use super::taken_words::{Judge, can_be_next, is_beside, judged};
-use super::told_apart::goes_elsewhere;
 use crate::context::{Connection, Context};
 use crate::failure::Failure;
 
@@ -152,23 +150,13 @@ async fn work_on(
     within_its_limits(record, aim)?;
     let team = with.team(record)?;
     let settings = &team.settings;
-    let to = match aim {
-        Aim::Retarget { base } => {
-            let trees = with.looking(record, &pull);
-            let mut chosen = Chosen::of(base, &key, &settings.base, &pull, &trees)?;
-            chosen.has_fork_code = may_go_onto(base, record, &ForkRuns::of(&journal.beside()))?;
-            Some(chosen)
-        }
-        // They agree to the commit first, whatever there is to say of the base.
-        Aim::GoOnFrom { .. } => None,
-        Aim::GoOn | Aim::BringInBase | Aim::Publish => {
-            goes_as_before(&key, &pull)?;
-            // A return takes nothing of the base, and the run gets no other one before it is made.
-            if record.progress.run.going_back().is_none() {
-                may_take_its_base(record, journal)?;
-            }
-            None
-        }
+    let to = if let Aim::Retarget { base } = aim {
+        let trees = with.looking(record, &pull);
+        let mut chosen = Chosen::of(base, &key, &settings.base, &pull, &trees)?;
+        chosen.has_fork_code = may_go_onto(base, record, &ForkRuns::of(&journal.beside()))?;
+        Some(chosen)
+    } else {
+        None
     };
     let takeovers = Takeovers::of(record, &team.proofs, ctx);
     let waits = match waits {
@@ -182,14 +170,24 @@ async fn work_on(
         },
         None => None,
     };
-    if let Aim::GoOnFrom { commit } = aim {
-        with.goes_on_from(record, settings, &mut pull, commit)
-            .await?;
-        goes_as_before(&key, &pull)?;
-        may_take_its_base(record, journal)?;
-    } else {
-        let so = "so its agent does not work on it any more.";
-        with.is_the_runs(record, settings, &pull, aim, so).await?;
+    let so = "so its agent does not work on it any more.";
+    match aim {
+        // They agree to the commit first, whatever there is to say of the base.
+        Aim::GoOnFrom { commit } => {
+            with.goes_on_from(record, settings, &mut pull, commit)
+                .await?;
+            keeps_its_base(record, &pull, journal)?;
+        }
+        Aim::Retarget { .. } => with.is_the_runs(record, settings, &pull, aim, so).await?,
+        Aim::GoOn | Aim::BringInBase | Aim::Publish => {
+            // A return takes nothing of the base, and no other base comes before it is made: with that in the
+            // branch, its files could not come back. The push asks about the base again.
+            let asks_for_a_return = waits.as_ref().and_then(request_in).is_some();
+            if !asks_for_a_return && record.progress.run.going_back().is_none() {
+                keeps_its_base(record, &pull, journal)?;
+            }
+            with.is_the_runs(record, settings, &pull, aim, so).await?;
+        }
     }
     let left = left_here(record, &pull);
     let is_beside = is_beside(left.as_ref(), &pull);
@@ -197,8 +195,9 @@ async fn work_on(
         return Err(apart(record));
     }
     let trees = with.trees(record, &pull, aim).await?;
+    let base = to.as_ref().map_or(&pull.target.base, |to| &to.branch);
     let target = PublicationTarget {
-        base: to.as_ref().map_or(&pull.base, |to| &to.branch).clone(),
+        base: base.clone(),
         ..pull.target.clone()
     };
     let standing = Standing {
@@ -329,14 +328,6 @@ fn puts_off(journal: &Journal, record: &mut Record, left: Option<&LeftWaiting>) 
     }
     record.progress.puts_off(put_off.cloned());
     true
-}
-
-/// Refuses what is not about the base of the `pull` request of run `key` while others have given it another.
-fn goes_as_before(key: &RunKey, pull: &OpenPull) -> Result<(), Failure> {
-    if pull.base == pull.target.base {
-        return Ok(());
-    }
-    Err(goes_elsewhere(key, pull))
 }
 
 /// Refuses to publish for a run that left nothing on its branch which its `pull` request lacks.

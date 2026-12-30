@@ -26,9 +26,20 @@ pub(super) fn to_go_on_from(key: &RunKey, commit: &CommitSha) -> String {
     format!("yw run go-on-from {key} {commit}")
 }
 
-/// What there is to do about each way in which the run and its pull request went apart.
+/// What there is to do about each way in which the run and its pull request went apart, and before all of them
+/// about a return that the run did not make yet.
 pub(super) fn advice(record: &Record) -> Option<String> {
-    let key = record.progress.run.key();
+    let run = &record.progress.run;
+    if run.going_back().is_some() {
+        let is_below_others = record.seen_drift().head.is_some();
+        let way = if is_below_others {
+            "; it is still to go back, and others put commits on its pull request: go on there by hand"
+        } else {
+            ", resume to go back as you asked"
+        };
+        return Some(way.to_owned());
+    }
+    let key = run.key();
     let ToldDrift {
         target,
         head,

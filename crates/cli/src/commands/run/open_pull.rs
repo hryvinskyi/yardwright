@@ -23,7 +23,8 @@ use super::policy::{is_reviewed, pin_policy, saved_settings};
 use super::resume::Aim;
 use super::reviewed::reconcile_review;
 use super::saved::checkpoint;
-use super::told_apart::{another_commit, others_pushed, to_go_on_from};
+use super::start::may_take_its_base;
+use super::told_apart::{another_commit, goes_elsewhere, others_pushed, to_go_on_from};
 use super::tree::{missing_lease, pooled, release_tree, standalone_tree, take_slot};
 use super::{passing, publication};
 use crate::context::{Connection, Context};
@@ -286,6 +287,19 @@ impl Taking<'_> {
             tracing::debug!(code = kept.code, "the tree of a run not taken up is kept");
         }
     }
+}
+
+/// Refuses work that is not about the base of the `pull` request while others have given it another one, or
+/// while that base holds the code of a fork to which the person of the run in `record` did not agree.
+pub(super) fn keeps_its_base(
+    record: &Record,
+    pull: &OpenPull,
+    journal: &Journal,
+) -> Result<(), Failure> {
+    if pull.base != pull.target.base {
+        return Err(goes_elsewhere(record.progress.run.key(), pull));
+    }
+    may_take_its_base(record, journal)
 }
 
 /// Refuses a run that has spent one of its limits and cannot go on for this `aim` any more.

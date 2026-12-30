@@ -2739,8 +2739,10 @@ container of its own.
 - **How long the consent holds.** For this run alone. With `--pull` it holds for the commit that the pull request shows
   when you start it, and in the browser for the commit you saw: when the fork gets another commit first, the run does
   not start. With `--base` and `--from` no commit is fixed. The run takes what the branch holds when its worktree is
-  made, and what the branch got since each time it brings its base in and before each push. When the pull request gets
-  another base later, your consent does not go with it. No setting in `run.toml` gives this consent.
+  made, and what the branch got since each time it brings its base in and before each push. With `--from` a run that
+  worked with such code, the consent is for the work of that run alone, and [not for such code that comes into the base
+  later](#work-that-has-the-code-of-a-fork-in-it). When the pull request gets another base later, your consent does not
+  go with it. No setting in `run.toml` gives this consent.
 - **What the run never does.** It does not push to the fork, and the pull request from the fork stays as it is.
 - **In a [pool](#repositories-requiring-a-pool).** The code finds what lies in the worktree already: files that git
   ignores and that the pool's `prepare`, an earlier run or you left there, private ones included. yw deletes only what
@@ -2973,8 +2975,16 @@ the files, let a command of `[[run.prepare]]` put them right.
 
 **The files cannot come back** once work of others came into the branch after that turn, since going back would undo it.
 That is the base, by `yw run bring-in-base`, by a rebase before the pull request or by a merge on GitHub. The run can
-still go back to that turn without the files. When somebody else pushed to the branch, the run does not go on until you
-[agree to their commits](#go-on-from-commits-that-others-pushed).
+still go back to that turn without the files. When somebody else pushed to the branch, the run does not go back until
+you [agree to their commits](#go-on-from-commits-that-others-pushed). When they pushed after a return that failed, the
+run refuses that too: go on in the pull request by hand, or begin a run beside it with the commands that the refusal
+prints.
+
+**A return comes before everything else at the pull request.** While it is not done yet, `yw run bring-in-base`,
+`yw run retarget`, `yw run go-on-from` and `yw run publish` refuse with `run_goes_back_first`, and `yw run status` names
+`yw run resume <run>` in place of them. The run goes back also when the pull request got another base on GitHub
+meanwhile, or when its base got [the code of a fork](#work-that-has-the-code-of-a-fork-in-it) that you did not agree to.
+It then does what you said, but pushes nothing: its work waits on this machine until you use `yw run retarget`.
 
 **When the run ends in the middle of it**, as when the machine goes down, use `yw run resume <run>`. The run wrote down
 where it goes back to before it changed a file, and does that before anything else. Two things can be left in the
