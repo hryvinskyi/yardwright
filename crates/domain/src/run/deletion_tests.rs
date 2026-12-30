@@ -1,0 +1,120 @@
+//! When the work a run left on its machine may be deleted.
+
+use time::OffsetDateTime;
+
+use super::deletion::WorkStays;
+use super::story::{PublishedStory, Story};
+use super::{KeptRun, KeptSteps, RunItem, RunItems, RunKey, RunReport, RunStanding, RunState};
+use crate::claim::Claim;
+use crate::ids::ItemId;
+use crate::review::{ClaimState, PrRef, Review};
+use crate::testing::{ALICE, at, claim};
+
+fn pull(number: u64) -> PrRef {
+    PrRef::parse(&format!("acme/widgets#{number}")).unwrap()
+}
+
+/// A run in `state` that published pull request 7, and was over at minute 60 if it is.
+fn run(state: RunState) -> KeptRun {
+    let story = Story::new("Round the bill", "Cents get lost.", &[], &[]).unwrap();
+    let items = vec![RunItem {
+        item: ItemId(42),
+        claimed_at: Some(at(3)),
+    }];
+    KeptRun {
+        run: RunKey::parse("r-0123456789ab").unwrap(),
+        member: ALICE,
+        report: RunReport {
+            seq: 1,
+            standing: RunStanding {
+                state,
+                held_up: false,
+                round: 1,
+                checks: None,
+            },
+            reason: None,
+            items: RunItems::new(items).unwrap(),
+            machine: None,
+            spending: None,
+            story: Some(PublishedStory {
+                story,
+                pull: pull(7),
+                shared: false,
+            }),
+            pipeline: None,
+            sessions: None,
+            began: None,
+        },
+        started_at: at(0),
+        reported_at: at(60),
+        ended_at: state.is_over().then(|| at(60)),
+        steps: KeptSteps::default(),
+        changed: None,
+        turned_seq: 0,
+    }
+}
+
+/// Alice's claim on the item of the run, in review with the pull request.
+fn in_review_with(number: u64) -> Claim {
+    let review = Review::new([pull(number)].into(), at(70), false).unwrap();
+    Claim {
+        state: ClaimState::InReview(review),
+        ..claim(42, ALICE, &[], 3)
+    }
+}
+
+#[test]
+fn the_work_of_a_run_is_deleted_once_it_is_over_and_no_pull_request_of_it_is_open() {
+    let open = || Err(WorkStays::PullOpen { pull: pull(7) });
+    for state in RunState::ALL {
+        let decided = run(state).may_lose_its_work(&[], None);
+        let expected = if state.is_over() {
+            Ok(())
+        } else {
+            Err(WorkStays::GoesOn)
+        };
+        assert_eq!(decided, expected, "{state}");
+    }
+    type Read = Option<OffsetDateTime>;
+    let of_the_claim = |number| vec![in_review_with(number)];
+    for (what, state, claims, read_open, decided) in [
+        (
+            "opened again, and recorded on the claim",
+            RunState::Rejected,
+            of_the_claim(7),
+            None as Read,
+            open(),
+        ),
+        (
+            "another one is on the claim",
+            RunState::Rejected,
+            of_the_claim(8),
+            None,
+            Ok(()),
+        ),
+        (
+            "opened again, as the forge says",
+            RunState::Rejected,
+            Vec::new(),
+            Some(at(61)),
+            open(),
+        ),
+        (
+            "last read before it was closed",
+            RunState::Rejected,
+            Vec::new(),
+            Some(at(60)),
+            Ok(()),
+        ),
+        (
+            "merged, and still on a claim that has more in review",
+            RunState::Merged,
+            of_the_claim(7),
+            Some(at(61)),
+            Ok(()),
+        ),
+    ] {
+        let answer = run(state).may_lose_its_work(&claims, read_open);
+        assert_eq!(answer, decided, "{what}");
+    }
+}

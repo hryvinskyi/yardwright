@@ -65,6 +65,8 @@ mod agents_tests;
 #[cfg(test)]
 mod copied_tests;
 #[cfg(test)]
+mod deletion_tests;
+#[cfg(test)]
 mod listener_tests;
 #[cfg(test)]
 mod listing_tests;

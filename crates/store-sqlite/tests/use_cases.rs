@@ -779,6 +779,9 @@ mod use_cases {
             base: None,
             profile: None,
             pipeline: None,
+            from: None,
+            branch: None,
+            opens: None,
         };
         let order = app.run_orders.place(admin, ask).await.unwrap().order.id;
         let mut tasks = Vec::new();

@@ -782,6 +782,8 @@ PUT /v1/runs/{run} spending.tokens.partial
 PUT /v1/runs/{run} spending.tokens.taken
 PUT /v1/runs/{run} state
 PUT /v1/runs/{run} story
+PUT /v1/runs/{run}/asks/{ask} conflicts
+PUT /v1/runs/{run}/asks/{ask} deletion
 PUT /v1/runs/{run}/asks/{ask} files
 PUT /v1/runs/{run}/asks/{ask} outputs
 PUT /v1/runs/{run}/asks/{ask} part
@@ -2548,6 +2550,7 @@ run_order_taken
 run_over
 run_pipeline_unknown
 run_profile_unknown
+run_pull_open
 run_review_changed
 run_session_mismatch
 run_session_unknown
@@ -2564,6 +2567,7 @@ similar_items_need_answers
 slot_not_held
 stage_mismatch
 stale
+starts_unsupported
 store_busy
 taken_over
 text_name_taken

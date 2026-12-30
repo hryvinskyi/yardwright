@@ -43,6 +43,7 @@ impl Desk {
         let mut listening = json!({
             "machine": {"id": "00000000000000000000000000000a11", "host": "alice-mac"},
             "repository": "web", "room": 2, "resting": [], "names_files": true,
+            "begins_from": true,
         });
         if shows_setup {
             listening["shows_setup"] = json!(true);
@@ -169,6 +170,11 @@ async fn a_field_that_breaks_a_rule_is_named_by_the_way_that_leads_to_it() {
         (json!({"want": "files", "sought": ""}), "sought"),
         (json!({"want": "files", "key": "c-1"}), "key"),
         (json!({"want": "files", "sealed": SEALED}), "sealed"),
+        (json!({"want": "starts", "search": "two\nlines"}), "search"),
+        (json!({"want": "starts", "sought": "ask"}), "sought"),
+        (json!({"want": "starts", "key": "c-1"}), "key"),
+        (json!({"want": "starts", "sealed": SEALED}), "sealed"),
+        (json!({"want": "files", "search": "round"}), "search"),
         (change(|body| body["sealed"] = json!(SEALED)), "sealed"),
         (json!({"want": "sealed"}), "sealed"),
         (
@@ -233,6 +239,25 @@ async fn the_files_of_a_checkout_are_named_by_its_machine() {
     let taken = desk.answers(ask, files.clone()).await;
     assert_eq!(taken.status, StatusCode::OK, "{}", taken.body);
     assert_eq!(desk.reads(ask).await.body, json!({ "answer": files }));
+}
+
+#[tokio::test]
+async fn what_a_run_can_begin_from_is_told_by_the_checkout_it_is_to_work_in() {
+    let desk = Desk::new().await;
+    let wanted = json!({"want": "starts", "search": "round the"});
+    let asked = desk.asks(wanted.clone()).await;
+    assert_eq!(asked.status, StatusCode::CREATED, "{}", asked.body);
+    let ask = &asked.body["ask"];
+    let mut given = wanted;
+    given["id"] = ask.clone();
+    assert_eq!(desk.listens(true).await, json!([given]));
+    let starts = json!({"starts": {
+        "pulls": {"unread": {"why": "the forge does not answer"}}, "branches": ["main"], "all_branches": true,
+        "runs": [], "all_runs": true,
+    }});
+    let taken = desk.answers(ask, starts.clone()).await;
+    assert_eq!(taken.status, StatusCode::OK, "{}", taken.body);
+    assert_eq!(desk.reads(ask).await.body, json!({ "answer": starts }));
 }
 
 #[tokio::test]

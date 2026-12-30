@@ -12,6 +12,7 @@ use yw_domain::run::marks::{RunName, RunNote, SessionNames};
 use yw_domain::run::pipeline::PipelinePlace;
 use yw_domain::run::sessions::RunSessions;
 use yw_domain::run::spending::RunSpending;
+use yw_domain::run::start_point::Began;
 use yw_domain::run::story::PublishedStory;
 use yw_domain::run::view::{After, Picture, ShownView};
 use yw_domain::run::{KeptSteps, RunKey, RunReason, RunStanding};
@@ -206,6 +207,9 @@ pub(super) struct RunView {
     spending: Option<RunSpending>,
     /// Its sessions, and which one it works in; only its own member is told.
     sessions: Option<RunSessions>,
+    /// What it was started with; only its own member is told. `None` for a run of a `yw` that does not
+    /// say it.
+    began: Option<Began>,
     /// The names its member gave to those sessions, by their numbers; only they are told.
     session_names: Option<SessionNames>,
     /// The story of the change it published; only its own member is told one that is not shared.
@@ -239,6 +243,7 @@ pub(super) fn shown(
             machine: named.run.report.machine.clone(),
             spending: named.run.report.spending,
             sessions: named.run.report.sessions.clone(),
+            began: named.run.report.began.clone(),
             session_names: (named.run.report.sessions.as_ref())
                 .map(|sessions| marks.session_names.shown_with(sessions)),
             story: (named.run.report.story.as_ref())

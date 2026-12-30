@@ -933,6 +933,9 @@ impl TestServer {
             base: None,
             profile: None,
             pipeline: None,
+            from: None,
+            branch: None,
+            opens: None,
         };
         self.runtime
             .block_on(self.app.run_orders.place(&who.actor, ask))

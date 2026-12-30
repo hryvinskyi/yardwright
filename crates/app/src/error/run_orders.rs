@@ -3,8 +3,10 @@
 use thiserror::Error;
 
 use yw_domain::handle::Handle;
+use yw_domain::review::PrRef;
 use yw_domain::run::RunKey;
 use yw_domain::run::agents::ProfileName;
+use yw_domain::run::deletion::WorkStays;
 use yw_domain::run::order::{OrderRefusal, RunOrder};
 use yw_domain::run::pipeline::PipelineName;
 use yw_domain::session::HostName;
@@ -31,6 +33,15 @@ pub enum RunOrderRefused {
         "the yw on {host} is too old to name the files there; update it and start yw run listen again"
     )]
     FilesUnsupported {
+        /// The machine.
+        host: HostName,
+    },
+    /// The machine listens and can neither begin a run from elsewhere than its base nor do what came
+    /// with that.
+    #[error(
+        "the yw on {host} is too old to do this there; update it and start yw run listen again"
+    )]
+    StartsUnsupported {
         /// The machine.
         host: HostName,
     },
@@ -64,6 +75,30 @@ pub enum RunOrderRefused {
         /// The run.
         run: RunKey,
     },
+    /// The pull request of the run does not wait for the member who runs it.
+    #[error(
+        "run {run} does not wait for you with its pull request now, so nothing was asked of it"
+    )]
+    NotWaiting {
+        /// The run.
+        run: RunKey,
+    },
+    /// The work of the run was to be deleted, and the run is not over.
+    #[error("run {run} is not over, so its work is not deleted; stop it first")]
+    NotOver {
+        /// The run.
+        run: RunKey,
+    },
+    /// The work of the run was to be deleted, and its pull request is open.
+    #[error(
+        "{pull} of run {run} is open, so the work of the run is not deleted; merge or close it first"
+    )]
+    PullOpen {
+        /// The run.
+        run: RunKey,
+        /// The pull request.
+        pull: PrRef,
+    },
     /// The machine is carrying it out.
     #[error("{host} is doing this already, so it cannot be taken back")]
     Taken {
@@ -85,6 +120,14 @@ pub enum RunOrderRefused {
     /// The caller holds the item.
     #[error("you hold this item yourself, so no run was started on it; release it first")]
     OwnClaim,
+    /// The caller holds the item with a pull request in review, and the run was to work beside that.
+    #[error(
+        "you hold this item yourself with {pull} in review, so no run was started beside it; have the run go on in that pull request, or release the item first"
+    )]
+    InReview {
+        /// The pull request.
+        pull: PrRef,
+    },
     /// A run of the caller is at work on the item.
     #[error("your run {run}{} is at work on this item, so no other was started", on_host(host.as_ref()))]
     AtWork {
@@ -107,14 +150,18 @@ impl RunOrderRefused {
             Self::NobodyListens { .. } => "nobody_listens",
             Self::SetupUnsupported { .. } => "run_setup_unsupported",
             Self::FilesUnsupported { .. } => "files_unsupported",
+            Self::StartsUnsupported { .. } => "starts_unsupported",
             Self::ProfileUnknown { .. } => "run_profile_unknown",
             Self::PipelineUnknown { .. } => "run_pipeline_unknown",
             Self::Open { .. } => "run_order_open",
             Self::RunOver { .. } => "run_over",
+            Self::NotWaiting { .. } => "run_not_waiting",
+            Self::NotOver { .. } => "run_not_over",
+            Self::PullOpen { .. } => "run_pull_open",
             Self::Taken { .. } => "run_order_taken",
             Self::Gone => "run_order_gone",
             Self::Key => "invalid_request",
-            Self::Held { .. } | Self::OwnClaim => "run_item_held",
+            Self::Held { .. } | Self::OwnClaim | Self::InReview { .. } => "run_item_held",
             Self::AtWork { .. } => "run_at_work",
             Self::Changed => "run_item_changed",
         }
@@ -128,6 +175,14 @@ impl RunOrderRefused {
             OrderRefusal::Key => Self::Key,
             OrderRefusal::Open => Self::Open { host: host() },
             OrderRefusal::Taken => Self::Taken { host: host() },
+        }
+    }
+
+    /// Why the work of `run` is not deleted.
+    pub(crate) fn of_work(stays: WorkStays, run: RunKey) -> Self {
+        match stays {
+            WorkStays::GoesOn => Self::NotOver { run },
+            WorkStays::PullOpen { pull } => Self::PullOpen { run, pull },
         }
     }
 }

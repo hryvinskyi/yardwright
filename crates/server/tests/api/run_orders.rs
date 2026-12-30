@@ -92,8 +92,13 @@ impl Desk {
 
     /// Alice's machine reports that her run works on the item.
     async fn works_on(&self, item: u64) {
+        self.reports(item, "implementing").await;
+    }
+
+    /// Alice's machine reports that her run of the item is in `state`.
+    async fn reports(&self, item: u64, state: &str) {
         let report = json!({
-            "seq": 1, "items": [{"item": item}], "state": "implementing", "round": 1,
+            "seq": 1, "items": [{"item": item}], "state": state, "round": 1,
             "machine": {"id": MACHINE, "host": "alice-mac"},
         });
         let path = format!("/v1/runs/{RUN}");
@@ -119,7 +124,7 @@ fn listening() -> Value {
             },
         },
         "pipelines": {"plan": {"fit": "A plan first"}, "broken": "unfit"},
-        "takes_commands": true, "names_files": true,
+        "takes_commands": true, "names_files": true, "begins_from": true,
     })
 }
 
@@ -168,7 +173,7 @@ async fn a_start_asked_in_the_browser_reaches_its_checkout_and_why_it_failed_com
     let listener = json!({
         "listener": CHECKOUT, "machine": MACHINE, "host": "alice-mac", "repository": "web",
         "room": 2, "resting": [RESTING], "lacks": ["forge_sign_in"], "shows_setup": false,
-        "takes_commands": true, "names_files": true,
+        "takes_commands": true, "names_files": true, "begins_from": true,
         "agents": [
             {
                 "profile": null, "implementer": agent("example-1"),
@@ -249,7 +254,7 @@ async fn a_machine_that_names_no_pipelines_is_shown_with_none_and_is_asked_for_n
     let item = desk.world.item(&desk.alice, None, "Round the bill").await;
     let path = format!("/v1/run-listeners/{CHECKOUT}");
     let mut says_nothing = listening();
-    for unsaid in ["pipelines", "takes_commands", "names_files"] {
+    for unsaid in ["pipelines", "takes_commands", "names_files", "begins_from"] {
         says_nothing.as_object_mut().unwrap().remove(unsaid);
     }
     let hears = async || {
@@ -266,6 +271,7 @@ async fn a_machine_that_names_no_pipelines_is_shown_with_none_and_is_asked_for_n
     assert_eq!(shown["pipelines"], json!([]));
     assert_eq!(shown["takes_commands"], false, "{shown}");
     assert_eq!(shown["names_files"], false, "{shown}");
+    assert_eq!(shown["begins_from"], false, "{shown}");
     let placed = desk.asks(desk.start(item).await).await;
     assert_eq!(placed.status, StatusCode::CREATED, "{}", placed.body);
     let given = hears().await["waiting"][0].clone();
@@ -295,6 +301,81 @@ async fn a_run_is_stopped_and_has_to_go_on_by_its_key_and_an_order_carried_out_i
         }
         assert_eq!(desk.control(&desk.browser).await["orders"], json!([]));
     }
+}
+
+#[tokio::test]
+async fn a_start_from_elsewhere_and_what_a_run_does_at_its_pull_request_reach_the_checkout_whole() {
+    let desk = Desk::new().await;
+    desk.listens().await;
+    let pull = json!({"pull": {
+        "number": 12, "head": "c".repeat(40), "way": "beside",
+        "agreed": {"their_branch": false, "fork_code": true},
+    }});
+    let item = desk.world.item(&desk.alice, None, "Round the bill").await;
+    let mut from_a_pull = desk.start(item).await;
+    from_a_pull["from"] = pull.clone();
+    from_a_pull["branch"] = json!("alice/42-round");
+    from_a_pull["opens"] = json!("ready");
+    let mut given = from_a_pull.clone();
+    given["kind"] = json!("start_from");
+    given.as_object_mut().unwrap().remove("listener");
+    let reported = desk.world.item(&desk.alice, None, "Search is slow").await;
+    desk.reports(reported, "waiting_for_person").await;
+    let at_its_pull = [
+        json!({"kind": "publish", "run": RUN}),
+        json!({"kind": "retarget", "run": RUN, "base": "release/2", "moved": true}),
+        json!({"kind": "go_on_from", "run": RUN, "head": "d".repeat(40)}),
+    ];
+    let asked = at_its_pull.map(|ask| (ask.clone(), ask));
+    for (ask, mut given) in std::iter::once((from_a_pull, given)).chain(asked) {
+        let placed = desk.asks(ask.clone()).await;
+        assert_eq!(placed.status, StatusCode::CREATED, "{}", placed.body);
+        let order = &placed.body["order"];
+        assert_eq!(order["kind"], ask["kind"]);
+        given["id"] = order["id"].clone();
+        assert_eq!(desk.listens().await["waiting"], json!([given]));
+        let withdraws = format!("{ORDERS}/{}", order["id"]);
+        let browser = &desk.browser;
+        done(
+            &browser
+                .script(&desk.world, Method::DELETE, &withdraws, None)
+                .await,
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_checkout_that_became_older_is_not_given_what_waits_and_the_page_says_why() {
+    let desk = Desk::new().await;
+    let item = desk.world.item(&desk.alice, None, "Round the bill").await;
+    let older = async || {
+        let mut said = listening();
+        said.as_object_mut().unwrap().remove("begins_from");
+        let path = format!("/v1/run-listeners/{CHECKOUT}");
+        desk.world.put(&desk.alice, &path, said).await.body
+    };
+    let mut ask = desk.start(item).await;
+    ask["branch"] = json!("alice/42-round");
+    older().await;
+    let refused = desk.asks(ask.clone()).await;
+    assert_error(&refused, StatusCode::CONFLICT, "starts_unsupported");
+    let why = refused.body["error"]["message"].clone();
+    assert!(why.as_str().unwrap().contains("alice-mac"), "{why}");
+
+    desk.listens().await;
+    let placed = desk.asks(ask).await;
+    assert_eq!(placed.status, StatusCode::CREATED, "{}", placed.body);
+    let id = &placed.body["order"]["id"];
+    assert_eq!(older().await["waiting"], json!([]));
+    let take = json!({"listener": CHECKOUT, "run": RUN});
+    let taken = desk.says(id, "take", take).await;
+    assert_error(&taken, StatusCode::CONFLICT, "starts_unsupported");
+    let shown = &desk.control(&desk.browser).await["orders"][0];
+    assert_eq!(
+        (&shown["standing"], &shown["why"]),
+        (&json!("waiting"), &why)
+    );
+    assert_eq!(desk.listens().await["waiting"][0]["id"], *id);
 }
 
 #[tokio::test]
@@ -476,6 +557,39 @@ async fn a_field_that_breaks_a_rule_is_refused_naming_it_and_an_order_carries_no
     let mut by_no_name = start(1, &"a".repeat(64));
     by_no_name["pipeline"] = json!("--plan");
     assert_field(&desk.asks(by_no_name).await, "pipeline");
+    let pull = |number: u64, way: &str| json!({"pull": {"number": number, "head": "c".repeat(40), "way": way}});
+    for (chosen, field) in [
+        (json!({"from": "a fork"}), "from"),
+        (json!({"from": pull(0, "beside")}), "from"),
+        (json!({"from": {"run": "r-question"}}), "from"),
+        (json!({"branch": "refs/heads/round"}), "branch"),
+        (json!({"opens": "closed"}), "opens"),
+        (json!({"from": pull(12, "beside"), "base": "main"}), "base"),
+        (
+            json!({"from": pull(12, "go_on"), "branch": "round"}),
+            "branch",
+        ),
+        (
+            json!({"from": pull(12, "go_on"), "opens": "draft"}),
+            "opens",
+        ),
+    ] {
+        let mut ask = start(1, &"a".repeat(64));
+        let chosen = chosen.as_object().unwrap().clone();
+        ask.as_object_mut().unwrap().extend(chosen);
+        let refused = desk.asks(ask).await;
+        assert_field(&refused, field);
+        let said = refused.body["error"]["message"].as_str().unwrap();
+        assert!(!said.contains("expected"), "{said}");
+    }
+    for (kind, chosen, value) in [
+        ("retarget", "base", "release..2"),
+        ("go_on_from", "head", "the last one"),
+    ] {
+        let mut ask = json!({"kind": kind, "run": RUN});
+        ask[chosen] = json!(value);
+        assert_field(&desk.asks(ask).await, chosen);
+    }
     let stop = json!({"kind": "stop", "run": "r-1"});
     assert_field(&desk.asks(stop).await, "run");
     let more = json!({"kind": "stop", "run": RUN, "command": "ls"});

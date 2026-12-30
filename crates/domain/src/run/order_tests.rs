@@ -4,10 +4,10 @@ use time::{Duration, OffsetDateTime};
 
 use super::listener::{RestingRuns, RunListener, RunMachine};
 use super::order::{
-    ItemDigest, OrderRefusal, OrderStanding, OrderState, RunOrder, StartRefused, Wanted,
-    decide_start,
+    AskedStart, ItemDigest, OrderRefusal, OrderStanding, OrderState, RunOrder, StartRefused,
+    Wanted, decide_start,
 };
-use super::start_point::{NewBranchName, OpensAs, StartsFrom};
+use super::start_point::{NewBranchName, OpensAs, PullWay, StartsFrom};
 use super::{
     KeptRun, KeptSteps, RunItem, RunItems, RunKey, RunReason, RunReport, RunStanding, RunState,
 };
@@ -17,6 +17,7 @@ use crate::ids::{ItemId, MemberId, RunOrderId};
 use crate::radar::BranchName;
 use crate::repo::RepoId;
 use crate::report::MachineId;
+use crate::review::{ClaimState, PrRef, Review};
 use crate::session::{CheckoutToken, HostName};
 use crate::testing::{ALICE, BOB, areas, at, claim};
 
@@ -246,6 +247,10 @@ fn what_is_asked_of_a_run_passes_to_another_checkout_of_its_machine_once_its_own
     let lapsed = PLACED + RunOrder::WAITS;
     let chosen = listener("a", 1);
     let (there, elsewhere) = (listener("b", 1), listener("b", 2));
+    let newer = RunListener {
+        begins_from: true,
+        ..there.clone()
+    };
     let waiting = || OrderState::Waiting;
     for (what, wanted, state, chosen, to, now, passes) in [
         ("a stop", stop(KEY), waiting(), None, &there, PLACED, true),
@@ -285,6 +290,24 @@ fn what_is_asked_of_a_run_passes_to_another_checkout_of_its_machine_once_its_own
             &elsewhere,
             PLACED,
             false,
+        ),
+        (
+            "to an older yw",
+            publish(KEY),
+            waiting(),
+            None,
+            &there,
+            PLACED,
+            false,
+        ),
+        (
+            "to a yw that knows it, while its own listens and does not",
+            publish(KEY),
+            waiting(),
+            Some(&chosen),
+            &newer,
+            PLACED,
+            true,
         ),
         ("taken", stop(KEY), taken(None), None, &there, PLACED, false),
         ("lapsed", stop(KEY), waiting(), None, &there, lapsed, false),
@@ -460,12 +483,22 @@ fn at_work() -> StartRefused {
     }
 }
 
+/// Alice asks for a run from the base, on an item that said `seen`.
+fn asked(seen: &ItemDigest) -> AskedStart<'_> {
+    AskedStart {
+        by: ALICE,
+        seen,
+        from: None,
+    }
+}
+
 #[test]
 fn a_run_begins_only_when_no_other_of_the_member_is_at_work_on_the_item() {
     let half_an_hour = PLACED + Duration::minutes(30);
     let held = claim(42, ALICE, &[], 3);
     let decide = |held: Option<&Claim>, runs: &[KeptRun], now| {
-        decide_start(held, runs, &digest("a"), &digest("a"), now)
+        let seen = digest("a");
+        decide_start(&asked(&seen), held, runs, &digest("a"), now)
     };
     assert_eq!(decide(None, &[], PLACED), Ok(()));
     for state in RunState::ALL {
@@ -497,7 +530,7 @@ fn a_run_begins_only_on_an_item_nobody_holds_and_that_is_as_the_person_saw_it() 
     let now = PLACED + Duration::days(30);
     let decide = |holder: Option<MemberId>, runs: &[KeptRun], is: &ItemDigest| {
         let held = holder.map(|holder| claim(42, holder, &[], 3));
-        decide_start(held.as_ref(), runs, &seen, is, now)
+        decide_start(&asked(&seen), held.as_ref(), runs, is, now)
     };
     let implementing = |claimed| [run(ALICE, RunState::Implementing, claimed)];
     for holder in [ALICE, BOB] {
@@ -515,4 +548,100 @@ fn a_run_begins_only_on_an_item_nobody_holds_and_that_is_as_the_person_saw_it() 
         "the claim was taken over from the run"
     );
     assert_eq!(decide(None, &[], &other), Err(StartRefused::Changed));
+}
+
+#[test]
+fn the_members_own_claim_lets_a_run_go_on_in_the_pull_request_it_has_in_review_and_in_no_other_way()
+{
+    let pull = |number: u64| PrRef::parse(&format!("acme/widgets#{number}")).unwrap();
+    let in_review = |holder| {
+        let review = Review::new([pull(12)].into(), at(5), false).unwrap();
+        Claim {
+            state: ClaimState::InReview(review),
+            ..claim(42, holder, &[], 3)
+        }
+    };
+    let owned = Claim {
+        run: Some(OTHER_KEY.to_owned()),
+        ..in_review(ALICE)
+    };
+    let held = |by| Err(StartRefused::Held { by });
+    let beside = Err(StartRefused::InReview { pull: pull(12) });
+    let (go_on, seen) = (PullWay::GoOn, "a");
+    let works = [run(ALICE, RunState::Implementing, None)];
+    for (what, claim, runs, from, is, decided) in [
+        (
+            "in it",
+            in_review(ALICE),
+            &[][..],
+            Some((12, go_on)),
+            seen,
+            Ok(()),
+        ),
+        (
+            "the item changed",
+            in_review(ALICE),
+            &[],
+            Some((12, go_on)),
+            "b",
+            Err(StartRefused::Changed),
+        ),
+        (
+            "beside it",
+            in_review(ALICE),
+            &[],
+            Some((12, PullWay::Beside)),
+            seen,
+            beside,
+        ),
+        (
+            "from the base",
+            in_review(ALICE),
+            &[],
+            None,
+            seen,
+            held(ALICE),
+        ),
+        (
+            "in another pull request",
+            in_review(ALICE),
+            &[],
+            Some((13, go_on)),
+            seen,
+            held(ALICE),
+        ),
+        (
+            "the claim is a run's",
+            owned,
+            &[],
+            Some((12, go_on)),
+            seen,
+            held(ALICE),
+        ),
+        (
+            "a run is at work",
+            in_review(ALICE),
+            &works,
+            Some((12, go_on)),
+            seen,
+            Err(at_work()),
+        ),
+        (
+            "another member's",
+            in_review(BOB),
+            &[],
+            Some((12, go_on)),
+            seen,
+            held(BOB),
+        ),
+    ] {
+        let from = from.map(|(number, way)| (pull(number), way));
+        let seen = digest("a");
+        let asked = AskedStart {
+            from: from.as_ref().map(|(pull, way)| (pull, *way)),
+            ..asked(&seen)
+        };
+        let answer = decide_start(&asked, Some(&claim), runs, &digest(is), at(9));
+        assert_eq!(answer, decided, "{what}");
+    }
 }
