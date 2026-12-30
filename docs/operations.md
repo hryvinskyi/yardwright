@@ -2982,9 +2982,10 @@ What git does not hold stays as it is: files that git ignores, a database, a ser
 the files, let a command of `[[run.prepare]]` put them right.
 
 **The files cannot come back** once work of others came into the branch after that turn, since going back would undo it.
-That is the base, by `yw run bring-in-base`, by a rebase before the pull request or by a merge on GitHub. The run can
-still go back to that turn without the files. When somebody else pushed to the branch, the run does not go back until
-you [agree to their commits](#go-on-from-commits-that-others-pushed). When the pull request goes into another base on
+That is the base, by `yw run bring-in-base`, by a rebase before the pull request or by a merge on GitHub. They cannot
+come back either once somebody wrote the base anew. The run can still go back to that turn without the files. When
+somebody else pushed to the branch, the run does not go back until you
+[agree to their commits](#go-on-from-commits-that-others-pushed). When the pull request goes into another base on
 GitHub, the run does not go back until you [settle that](#give-the-pull-request-another-base).
 
 **A return comes before everything else at the pull request.** While one that the run took up is not done yet,
@@ -3050,7 +3051,7 @@ and in the terminal once the process of the run ends:
 | *a submodule was at another commit then or holds changes of its own, and git does not take its files back* | For a return with files. It can also be a repository that is new in the worktree. | Go back without the files. |
 | *a git works in its worktree, or one that was killed there left its index.lock, and what is in the worktree cannot be saved before it goes back* | For a return, with files or without. A return saves the work that is not committed first, and git makes no commit while that file is there. | When no git works in the worktree, remove the file. |
 | *the commit that held the files you want back is gone* | For a return with files. The repository on this machine does not have the commit any more. | Go back without the files. |
-| *work of others came into its branch since, and taking the files back would undo it* | For a return with files. See [Have a run go back to an earlier turn](#have-a-run-go-back-to-an-earlier-turn). | Go back without the files. |
+| *work of others came into its branch since, or its base was written anew, and taking the files back would undo that* | For a return with files. See [Have a run go back to an earlier turn](#have-a-run-go-back-to-an-earlier-turn). | Go back without the files. |
 
 To go back without the files, say it anew: `yw run tell <run> "<words>" --instead --back-to <turn>`.
 

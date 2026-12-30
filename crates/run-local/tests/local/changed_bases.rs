@@ -90,12 +90,13 @@ fn a_branch_got_more_when_what_is_new_in_it_was_not_put_on_the_work_one_after_th
     on("shown", &began);
     let work = grows(&bench, "work.rs");
 
-    grows(&bench, "by-hand.rs");
+    let first_by_hand = grows(&bench, "by-hand.rs");
     let by_hand = grows(&bench, "once-more.rs");
     on("topic", &work);
     let topic = grows(&bench, "topic.rs");
     on("shown", &by_hand);
     let with_a_topic = merges(&topic);
+    on("release", &first_by_hand);
     on("with-base", &work);
     let with_base = merges(&since);
     let above_it = grows(&bench, "above.rs");
@@ -140,11 +141,17 @@ fn a_branch_got_more_when_what_is_new_in_it_was_not_put_on_the_work_one_after_th
         ..nothing_known
     };
     assert!(!has_got_more(&above_it, from_the_newer), "it is known");
+    assert!(!has_got_more(&into_the_base, from_the_newer));
     let into_main = Known {
         goes_to: Some("origin/main"),
         ..nothing_known
     };
     assert!(!has_got_more(&with_main, into_main));
+    let into_release = Known {
+        goes_to: Some("origin/release"),
+        ..nothing_known
+    };
+    assert!(!has_got_more(&by_hand, into_release), "it has the first");
     let of_a_fork = Known {
         with_fork_code: std::slice::from_ref(&topic),
         ..nothing_known

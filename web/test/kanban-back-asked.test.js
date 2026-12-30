@@ -80,7 +80,7 @@ test('a form about another place, opened before the run is told to go on, stays 
 /** @type {[string, string, RegExp][]} */
 const REFUSED = [
   ['a place that is not named any more', 'run_turn_unknown', /^The run does not name this place any more/],
-  ['files that work of others came into', 'run_files_moved', /^Work of others came into the branch since\..*without the files/],
+  ['files that work of others came into', 'run_files_moved', /^Work of others came into the branch since, or its base was written anew\..*without the files/],
 ];
 
 for (const [what, code, says] of REFUSED) {

@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use yw_domain::commit::CommitSha;
 use yw_run::PublicationTarget;
 
-use super::git::git;
+use super::git::{git, is_within};
 use super::{TreeError, Trees};
 
 /// What a run knows of its branch and of what can come there.
@@ -58,27 +58,41 @@ impl Trees {
             Some((commits.next()?, commits.collect()))
         });
         let new: HashMap<&str, Vec<&str>> = new.collect();
-        Ok(!new.is_empty() && !are_on_top(&new, shown, known))
+        if new.is_empty() {
+            return Ok(false);
+        }
+        let Some(lowest) = below_the_line(&new, shown, known) else {
+            return Ok(true);
+        };
+        Ok(!is_within(
+            &self.checkout,
+            known.work,
+            &CommitSha::parse(lowest)?,
+        )?)
     }
 }
 
-/// Whether the `new` commits, each with its parents, are one line from `shown` down to the known work, without a
-/// commit that brings the code of a fork.
-fn are_on_top(new: &HashMap<&str, Vec<&str>>, shown: &CommitSha, known: Known<'_>) -> bool {
+/// Where the line ends that the `new` commits, each with its parents, are from `shown` down: at the known work, or
+/// at a commit all of whose parents are known. None where they are more than one line, or one of them brings the
+/// code of a fork.
+fn below_the_line<'a>(
+    new: &HashMap<&'a str, Vec<&'a str>>,
+    shown: &'a CommitSha,
+    known: Known<'a>,
+) -> Option<&'a str> {
     let work = known.work.as_str();
     let mut at = shown.as_str();
     while at != work {
         let has_fork_code = known.with_fork_code.iter().any(|its| its.as_str() == at);
-        let Some(parents) = new.get(at).filter(|_| !has_fork_code) else {
-            return false;
-        };
+        let parents = new.get(at).filter(|_| !has_fork_code)?;
         let mut below = parents
             .iter()
             .filter(|parent| **parent == work || new.contains_key(**parent));
-        let (Some(next), None) = (below.next(), below.next()) else {
-            return false;
+        at = match (below.next(), below.next()) {
+            (Some(next), None) => next,
+            (None, _) => break,
+            (Some(_), Some(_)) => return None,
         };
-        at = next;
     }
-    true
+    Some(at)
 }

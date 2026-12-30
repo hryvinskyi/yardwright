@@ -130,7 +130,7 @@ export function placesAt(ask, steps) {
  * @property {string | null} stops why it cannot be sent
  */
 
-const OTHERS_CAME_IN = 'Work of others came into the branch since. It would be lost if the files came back.';
+const OTHERS_CAME_IN = 'Work of others came into the branch since, or its base was written anew. That would be lost if the files came back.';
 
 const WITH_FILES = Object.freeze([
   'The files become again what they were there. That is a new commit when it changes anything, and the work of now stays in the history of the branch.',

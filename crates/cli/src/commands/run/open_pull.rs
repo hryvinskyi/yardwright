@@ -78,11 +78,11 @@ impl Taking<'_> {
         let is_moved = goes.base != target.base;
         // The files are looked at again once it goes into its base.
         let before = Some(&record.apart).filter(|before| !(is_moved && before.without_files));
-        let head = before.and_then(|before| before.head.clone());
+        let head = before.and_then(|_| record.head_apart());
         let now = SeenApart {
             base: is_moved.then(|| goes.base.clone()),
             without_files: before.is_some_and(|before| before.without_files),
-            head: head.filter(|head| *head == observed.head && *head != target.head),
+            head: head.filter(|head| **head == observed.head).cloned(),
         };
         self.sees(record, now)?;
         Ok(Some(OpenPull {

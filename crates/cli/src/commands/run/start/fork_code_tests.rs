@@ -69,21 +69,29 @@ fn a_run_works_with_fork_code_when_it_begins_from_a_fork_or_from_a_run_that_work
             .commits()
             .contains(commit)
     };
-    for (beginning, does) in [
-        (from_a_pull(|_| {}), false),
-        (from_a_pull(|then| then.from_fork = true), true),
-        (
-            from_a_pull(|then| then.fork_run = Some(run.parse().unwrap())),
-            true,
-        ),
-        (from_a_run(false), false),
-        (from_a_run(true), true),
+    let by = |then: &mut PullThen| then.fork_run = Some(run.parse().unwrap());
+    let below = |then: &mut PullThen| {
+        by(then);
+        then.in_its_base = true;
+    };
+    for (beginning, does, has_it) in [
+        (from_a_pull(|_| {}), false, false),
+        (from_a_pull(|then| then.from_fork = true), true, true),
+        (from_a_pull(by), true, true),
+        (from_a_pull(below), true, false),
+        (from_a_run(false), false, false),
+        (from_a_run(true), true, true),
     ] {
         let case = format!("{beginning:?}");
         let record = of(&begun_in_a_pull(), run, 7, Some(beginning));
         assert_eq!(record.works_with_fork_code(), does, "{case}");
-        let began = record.beginning.as_ref().unwrap().commit().unwrap();
-        assert_eq!(brought_by(&record, began), does, "{case}");
+        let began = match record.beginning.as_ref().unwrap() {
+            Beginning::Pull(then) => &then.asked.head,
+            Beginning::Run(then) => then.from.as_ref().unwrap().commit(),
+        };
+        assert_eq!(brought_by(&record, began), has_it, "{case}");
+        let base = &record.place().unwrap().base;
+        assert_eq!(brought_by(&record, base), does, "{case}");
     }
     let from_its_base = of(&begun_in_a_pull(), run, 7, None);
     assert!(!from_its_base.works_with_fork_code());

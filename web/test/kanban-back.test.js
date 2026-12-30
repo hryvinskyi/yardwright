@@ -170,7 +170,7 @@ test('the files are not to be had once work of others came in, which is said, an
   const moved = { run: waiting({ turns: [turn(1, { canBring: false }), turn(2)], returns: [goneBack(1, afterTurn(1), 2, false)] }), withFiles: true };
   for (const place of [afterTurn(1), beforeReturn(1)]) {
     const form = says({ ...moved, place });
-    assert.equal(form.whyNoFiles, 'Work of others came into the branch since. It would be lost if the files came back.');
+    assert.equal(form.whyNoFiles, 'Work of others came into the branch since, or its base was written anew. That would be lost if the files came back.');
     assert.equal(form.stops, null);
     assert.ok(form.says.includes(NO_FILES), 'a tick from before is not told of');
   }

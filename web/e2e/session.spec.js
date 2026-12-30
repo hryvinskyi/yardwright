@@ -271,7 +271,7 @@ test('the agent is told something, which is changed until it hears it, and is th
   await expect(tell).toContainText('The agent hears it once you have the run go on.');
   await tell.getByRole('button', { name: 'Have it go on…' }).click();
   const form = page.getByRole('dialog', { name: /go on$/ });
-  await expect(form).toContainText('what you told it, or with the review you asked for, in the same pull request');
+  await expect(form).toContainText('what you told it, or with the review or the return you asked for, in the same pull request');
 
   await releaseItem(yw.url, yw.adminToken, seeded.queued);
   await claimFrom(yw.url, yw.adminToken, seeded.queued, 'alice-laptop');
@@ -753,7 +753,7 @@ test('after a run went back its later answers are marked as set aside, and it go
   const form = page.getByRole('dialog', { name: 'Go back in the run of widgets#3' });
   const files = form.getByRole('checkbox', { name: 'Bring the files back too' });
   await expect(files).toBeDisabled();
-  await expect(form).toContainText('Work of others came into the branch since.');
+  await expect(form).toContainText('Work of others came into the branch since, or its base was written anew.');
   await expect(form).toContainText('The run goes back once it is done with what it does now.');
   await form.getByRole('textbox', { name: 'What to do instead' }).fill('Round up after all.');
   await form.getByRole('button', { name: 'Go back' }).click();

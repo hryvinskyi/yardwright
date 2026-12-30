@@ -230,13 +230,15 @@ fn judged(
         (Asks::Here(_) | Asks::Elsewhere(_), PullWay::Beside | PullWay::GoOn) => None,
     };
     let (branch, base) = facts.branch.zip(facts.base).ok_or_else(unfit)?;
+    let fork_run = fork_runs.behind(&pull).cloned();
     Ok(There {
         beside,
         then: PullThen {
             asked,
             branch,
             from_fork,
-            fork_run: fork_runs.behind(&pull).cloned(),
+            in_its_base: fork_run.is_some() && fork_runs.shown_in(&pull).is_none(),
+            fork_run,
             title: pull.title.as_str().to_owned(),
             text: named.text,
         },

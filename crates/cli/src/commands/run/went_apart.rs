@@ -57,22 +57,25 @@ impl Record {
         let Some((target, _)) = self.in_a_pull().filter(|_| waits) else {
             return ToldDrift::default();
         };
-        let SeenApart {
-            base,
-            head,
-            without_files,
-        } = self.apart.clone();
         let goes_back = self.progress.run.going_back().is_some();
-        // What it agreed to go on from can keep it from a return all the same.
-        let ends_the_return = goes_back && !without_files;
-        let head = head.filter(|head| ends_the_return || *head != target.head);
+        let base = self.apart.base.as_ref();
         ToldDrift {
-            target: base.filter(|base| *base != target.base),
+            target: base.filter(|base| **base != target.base).cloned(),
+            head: self.head_apart().cloned(),
             unpublished: self.kept.as_ref().is_some_and(|kept| kept.stays_off()),
-            without_files: without_files && goes_back,
             goes_back,
-            head,
+            without_files: self.apart.without_files && goes_back,
         }
+    }
+
+    /// The commit that the pull request was seen at, where that is not what the run goes on from, or keeps it from
+    /// the return that it is still to make. What its person agreed to can do that all the same.
+    pub fn head_apart(&self) -> Option<&CommitSha> {
+        let (target, _) = self.in_a_pull()?;
+        let goes_back = self.progress.run.going_back().is_some();
+        let ends_the_return = goes_back && !self.apart.without_files;
+        let head = self.apart.head.as_ref();
+        head.filter(|head| ends_the_return || **head != target.head)
     }
 
     /// The same; none when the two did not go apart.

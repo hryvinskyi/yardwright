@@ -563,9 +563,14 @@ fn a_run_whose_base_got_the_code_of_a_fork_before_it_went_back_is_left_to_its_pe
         assert!(!says.contains("yw run resume"), "{says}");
     }
     assert!(stays(&lab, &key).contains(&left_there));
+    let shown = || drift(&lab, &item, &key).head.map(|head| head.to_string());
+    assert_eq!(shown().as_ref(), Some(&merge));
+    // A command that ends before it looks for that takes nothing back.
+    append(&lab, "[[run.checks]]\nname = 'more'\ncommand = 'true'\n");
+    let refused = stays(&lab, &key);
+    assert!(refused.contains("settings"), "{refused}");
+    assert_eq!(shown(), Some(merge));
     assert_eq!(lab.calls("implement"), calls);
-    let shown = drift(&lab, &item, &key).head;
-    assert_eq!(shown.map(|head| head.to_string()), Some(merge));
 }
 
 /// The run left work, so there is something to do whatever becomes of the words.

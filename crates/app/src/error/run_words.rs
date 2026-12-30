@@ -73,9 +73,9 @@ pub enum RunWordsRefused {
         /// The run.
         run: RunKey,
     },
-    /// The files are to go back too, and work of others came into the branch since.
+    /// The files are to go back too, and they are from another state of the base than the branch is on.
     #[error(
-        "work of others came into the branch of run {run} since then, and taking the files back would undo it; go back without the files"
+        "work of others came into the branch of run {run} since then, or its base was written anew, and taking the files back would undo that; go back without the files"
     )]
     FilesMoved {
         /// The run.

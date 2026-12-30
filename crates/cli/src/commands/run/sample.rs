@@ -165,6 +165,7 @@ pub(super) fn asked_for_in_a_pull() -> Beginning {
         branch: BranchName::parse("alice/1-work").unwrap(),
         from_fork: false,
         fork_run: None,
+        in_its_base: false,
         title: "Round the rates".to_owned(),
         text: "Half a cent is lost.".to_owned(),
     })

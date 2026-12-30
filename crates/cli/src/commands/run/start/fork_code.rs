@@ -101,17 +101,27 @@ impl ForkRuns {
         its_own.map(|fork| &fork.run)
     }
 
-    /// The one whose work a run would get that begins from `pull`: it published that, or its work is on one of
-    /// the two branches.
+    /// The one whose work a run would get that begins from `pull`: it is shown there, or it is on the branch that
+    /// this goes into.
     pub(super) fn behind(&self, pull: &PullRequest) -> Option<&RunKey> {
+        self.shown_in(pull)
+            .or_else(|| self.on_branch(pull, &pull.base))
+    }
+
+    /// The one whose work `pull` shows: it published that, or its work is on the branch of it.
+    pub(super) fn shown_in(&self, pull: &PullRequest) -> Option<&RunKey> {
         let published = |fork: &&ForkRun| fork.pull.as_ref() == Some(&pull.reference);
-        let on = |branch: &ForgeBranch| match branch {
+        let by = self.0.iter().rfind(published).map(|fork| &fork.run);
+        let on_its_own = || self.on_branch(pull, &pull.head);
+        by.or_else(|| on_its_own().filter(|_| !pull.is_from_a_fork()))
+    }
+
+    /// The one whose work is on this `branch` of the repository of `pull`.
+    fn on_branch(&self, pull: &PullRequest, branch: &ForgeBranch) -> Option<&RunKey> {
+        match branch {
             ForgeBranch::Named(name) => self.on(pull.reference.repo_path(), name.as_str()),
             ForgeBranch::Unfit(_) => None,
-        };
-        let by = self.0.iter().rfind(published).map(|fork| &fork.run);
-        let shown = || on(&pull.head).filter(|_| !pull.is_from_a_fork());
-        by.or_else(shown).or_else(|| on(&pull.base))
+        }
     }
 
     /// Whether what a run got from the work of another one, `from`, is that of `run` or came of it.

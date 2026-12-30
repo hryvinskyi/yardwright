@@ -209,7 +209,7 @@ pub(super) fn left_waiting(key: &RunKey, put_off: &PutOff) -> String {
         }
         WhyPutOff::CommitGone => "the commit that held the files you want back is gone",
         WhyPutOff::OthersCameIn => {
-            "work of others came into its branch since, and taking the files back would undo it"
+            "work of others came into its branch since, or its base was written anew, and taking the files back would undo that"
         }
         WhyPutOff::Other => "this machine cannot do what you ask for",
     };

@@ -226,15 +226,16 @@ fn a_pull_request_that_a_run_may_not_begin_from_is_refused_by_its_name_and_the_r
 fn a_pull_request_with_the_work_of_a_run_with_fork_code_is_known_by_it_and_not_offered_in_the_browser()
  {
     let run = "r-00000000000a";
-    for (fork_runs, is_known) in [
-        (that_left("alice/1-work", Some(PULL), run), true),
+    for (fork_runs, is_known, in_its_base) in [
+        (that_left("alice/1-work", Some(PULL), run), true, false),
         (
             that_left("alice/1-work", Some("acme/widgets#13"), run),
             false,
+            false,
         ),
         // Somebody opened it by hand from the branch of that run, or into it.
-        (that_left("alice/rates", None, run), true),
-        (that_left("release/2", None, run), true),
+        (that_left("alice/rates", None, run), true, false),
+        (that_left("release/2", None, run), true, true),
     ] {
         let named = named("alice", false);
         let (pull, state) = (named.pull_request.clone(), named.state);
@@ -242,6 +243,7 @@ fn a_pull_request_with_the_work_of_a_run_with_fork_code_is_known_by_it_and_not_o
         let there = judged(named, &Asks::Here(&choice), &fork_runs, free).unwrap();
         let by = there.then.fork_run.as_ref().map(RunKey::as_str);
         assert_eq!(by, is_known.then_some(run));
+        assert_eq!(there.then.in_its_base, in_its_base);
         assert!(!there.then.from_fork);
 
         let offered = offered(pull, state, &"alice".parse().unwrap(), &fork_runs, free);
