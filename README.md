@@ -455,6 +455,22 @@ they may be signed out. Go on only with a link you made yourself: with another p
 - A server on this computer whose address begins with `http://` needs a browser that keeps cookies marked `Secure`
   there, as Chrome and newer versions of Safari do. Where the browser keeps none, the page says so.
 
+**What yw remembers.** So as not to ask the server each time, yw keeps the project's settings, claims and messages in
+the state directory, and which messages each agent's session was shown. When a command or a hook goes on telling you
+something that the server's pages do not show, clear all that, in a checkout of the project:
+
+```sh
+yw doctor --reset-state
+```
+
+- It clears the project's state for every checkout of it on this computer, and asks first; `--yes` agrees beforehand.
+  yw asks the server again when it needs something. An agent may be shown a message a second time.
+- Your sign-in, your runs, the worktrees of the pools and your settings files stay.
+- What yw counted here for the [project's reports](docs/operations.md#a-pilots-figures) goes to the server first. When
+  the server does not answer, the question says that these counts are lost.
+- While `yw run listen`, a run or a step of a pool's worktree is at work on this computer, it clears nothing and says
+  who is in the way (`state_in_use`, exit status 1).
+
 Every variable the command line reads is also read under its older name, `DIBS_` in place of `YW_`
 (`DIBS_CONFIG_DIR` for `YW_CONFIG_DIR`), when the `YW_` name is unset, empty or only spaces. A command then says so
 once on standard error, as a `warning:` line naming both. A hook and `yw mcp`, whose output an agent host reads, say
@@ -1649,6 +1665,7 @@ yw run listen --commands-from-browser           # the same, with a code for the 
 yw mcp [--host <host>]                          # the same operations as MCP tools on stdin and stdout
 yw hook <host> <event>                          # answer an agent host's hook
 yw doctor                                       # the agent hosts this build supports
+yw doctor --reset-state                         # clear what yw remembers of the project here; sign-in, runs and trees stay
 yw tracker token set [--from-gh]                # store your GitHub token (read from standard input), or the one gh holds
 yw tracker token status [--all]                 # whether it works; --all is the admins' view of every member
 yw tracker token clear                          # delete it

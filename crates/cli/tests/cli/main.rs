@@ -57,6 +57,9 @@ mod ratchet;
 mod report;
 #[cfg(test)]
 #[cfg(unix)]
+mod reset_state;
+#[cfg(test)]
+#[cfg(unix)]
 mod run_tell;
 #[cfg(test)]
 mod shell;

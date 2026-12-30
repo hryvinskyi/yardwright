@@ -4,6 +4,7 @@
 pub mod admin;
 pub mod check;
 pub mod code;
+mod consent;
 pub mod doctor;
 pub mod feedback;
 pub mod files;

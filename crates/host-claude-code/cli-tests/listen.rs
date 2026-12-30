@@ -1205,6 +1205,12 @@ fn one_checkout_has_one_listener() {
     let why = text(&second.stderr);
     let first = format!("process {}", listener.child.id());
     assert!(why.contains(&first), "{why}");
+
+    let cleared = lab.yw(&["doctor", "--reset-state", "--yes"]);
+    assert_eq!(cleared.status.code(), Some(1));
+    let why = text(&cleared.stderr);
+    let in_the_way = format!("yw run listen works in a checkout of this project ({first})");
+    assert!(why.contains(&in_the_way), "{why}");
 }
 
 #[test]

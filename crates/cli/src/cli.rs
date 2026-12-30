@@ -78,7 +78,7 @@ pub enum Invocation {
     Hook(HookArgs),
     /// Show the agent hosts this yw supports, what each can carry, and what this machine has
     /// for them.
-    Doctor,
+    Doctor(DoctorArgs),
     /// Run a program with a secret that nobody but the program gets: a person at this Mac sets the
     /// values and approves the runs, in windows of the host process of yw secret.
     #[command(subcommand)]
@@ -94,6 +94,18 @@ pub struct RatchetArgs {
     /// Measure the change from the commit where it left this revision.
     #[arg(long, default_value = "origin/HEAD", value_name = "REVISION")]
     pub base: String,
+}
+
+/// `yw doctor`.
+#[derive(Debug, Args)]
+pub struct DoctorArgs {
+    /// Clear what yw remembers of this project on this computer and can ask the server for again. The
+    /// sign-in, the runs and the worktrees stay.
+    #[arg(long)]
+    pub reset_state: bool,
+    /// Go ahead without asking.
+    #[arg(long, requires = "reset_state")]
+    pub yes: bool,
 }
 
 /// `yw hook`.

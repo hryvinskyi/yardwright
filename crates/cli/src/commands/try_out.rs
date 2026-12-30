@@ -17,8 +17,8 @@ use yw_client::server_url::ServerUrl;
 use yw_domain::handle::Handle;
 use yw_domain::project::ProjectSlug;
 
+use super::consent::agreed;
 use super::open;
-use super::secret_input::{StandardInput, TokenInput as _};
 use crate::cli::{OpenArgs, TryArgs};
 use crate::context::Context;
 use crate::failure::{Failure, sentence};
@@ -182,7 +182,8 @@ impl Here<'_> {
         };
         let shown = names::shown(Git::new(root).person().as_deref(), &admin);
         let mut record = Record::new(root, &engine, project, admin)?;
-        self.agree(&plan(&record, &engine, &self.place, ctx)?)?;
+        let plan = plan(&record, &engine, &self.place, ctx)?;
+        agreed(&plan, self.is_agreed, ctx)?;
         let made = self.steps(&engine).make(&mut record, &shown).await;
         if let Err(failure) = made {
             let cleared = self.clear(&record, Some(&engine)).await;
@@ -224,11 +225,12 @@ impl Here<'_> {
 
     async fn remove(&self) -> Result<(), Failure> {
         let record = self.known()?;
-        self.agree(&format!(
+        let question = format!(
             "This removes the yw server of {} and everything in it for good: the project {}, its items and its messages. There is no way back.",
             self.place.root().display(),
             record.key.project
-        ))?;
+        );
+        agreed(&question, self.is_agreed, self.ctx)?;
         let engine = engine_of(&record).await?;
         let cleared = self.clear(&record, engine.as_ref()).await;
         if !cleared.left.is_empty() {
@@ -262,26 +264,6 @@ impl Here<'_> {
         });
         self.record(key.as_ref())?
             .ok_or_else(|| Failure::refused("no_try", "No try of yw was made in this repository."))
-    }
-
-    /// Shows what will be done, and goes on only when the person agrees.
-    fn agree(&self, what: &str) -> Result<(), Failure> {
-        eprintln!("{what}");
-        if self.is_agreed {
-            return Ok(());
-        }
-        let mut input = StandardInput::new(&|name| self.ctx.var(name));
-        if !input.is_terminal() {
-            return Err(Failure::config(
-                "not_a_terminal",
-                "Nothing was done: nobody can be asked here. Run the command at a terminal, or with --yes to agree.",
-            ));
-        }
-        let line = input.visible_line("Go ahead? [y/N] ").unwrap_or_default();
-        match line.trim().to_ascii_lowercase().as_str() {
-            "y" | "yes" => Ok(()),
-            _ => Err(Failure::refused("not_agreed", "Nothing was done.")),
-        }
     }
 
     fn steps<'a>(&'a self, engine: &'a Engine) -> Steps<'a> {

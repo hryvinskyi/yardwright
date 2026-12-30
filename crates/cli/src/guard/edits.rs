@@ -151,6 +151,14 @@ pub fn recorded(state: &StateDir) -> Recorded {
     Recorded { edits, files }
 }
 
+/// Whether an edit is recorded that no heartbeat carried yet.
+pub fn is_unsent(state: &StateDir) -> bool {
+    let dir = spool_dir(state);
+    [dir.join(SENDING), dir]
+        .iter()
+        .any(|dir| !file_names(dir).is_empty())
+}
+
 /// Removes what `recorded` was read from, as a heartbeat the server accepted carried it. An edit
 /// recorded since it was read is in a file of its own, which stays for the next heartbeat.
 pub fn sent(recorded: &Recorded) {

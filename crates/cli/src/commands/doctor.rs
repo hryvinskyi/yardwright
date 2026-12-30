@@ -2,6 +2,8 @@
 //! this binary supports and what each can carry, what is installed for them, the checkout and
 //! sign-in of the current directory, the switch, and how long hooks took today.
 
+mod reset;
+
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -21,6 +23,7 @@ use crate::failure::{Failure, sentence};
 use crate::guard::{OFF_VAR, switched_off, timing};
 use crate::hosts;
 use crate::output::Printer;
+pub use reset::reset_state;
 
 #[derive(Serialize)]
 struct Report {
