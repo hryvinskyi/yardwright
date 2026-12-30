@@ -28,6 +28,7 @@ mod run_orders;
 mod run_words;
 mod runs;
 mod sessions;
+mod sign_in_tickets;
 mod slots;
 mod status;
 mod threads;
@@ -97,6 +98,7 @@ pub use runs::{
     RunReviewIdentity, RunReviewRequest, RunSettled, RunSettlementRequest, RunStepsTaken,
 };
 pub use sessions::{Heartbeat, RegisterSession, Session};
+pub use sign_in_tickets::SignInTicket;
 pub use slots::{
     ForceReleaseSlotRequest, HoldMode, PendingOffer, ReleaseSlotRequest, Slot, SlotAnswer,
     SlotForced, SlotHold, SlotOffer, SlotReleased, SlotTakenOver, SlotWaiter, Slots, TakeOutcome,

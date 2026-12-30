@@ -18,6 +18,7 @@ const next = required(page.dataset, 'next');
 const tab = () => window.sessionStorage;
 const desk = enterDesk({
   ticket: takeSecret(window),
+  isPlain: window.location.protocol === 'http:',
   send: changesDoor({ base: '/ui/api', token: required(page.dataset, 'formToken') }).send,
   forget: (member) => forgetPerson(tab, member),
   // Nobody comes back to a link that is used up.

@@ -65,6 +65,11 @@ impl Printer {
         self.json
     }
 
+    /// Whether a person reads what it prints: standard output is a terminal.
+    pub fn is_at_terminal(self) -> bool {
+        self.terminal
+    }
+
     /// Prints `value` as JSON, or the text `human` writes for it.
     pub fn show<T: Serialize>(self, value: &T, human: impl FnOnce() -> String) {
         if self.json {

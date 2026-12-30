@@ -17,6 +17,7 @@ pub mod messages;
 pub mod news;
 pub mod notes;
 pub mod notify;
+pub mod open;
 mod paging;
 pub mod ratchet;
 pub mod run;
@@ -41,6 +42,7 @@ pub async fn run(command: Command, ctx: &Context) -> Result<(), Failure> {
     match command {
         Command::Login(args) => login::login(args, ctx).await,
         Command::Whoami => login::whoami(ctx).await,
+        Command::Open(args) => open::open(args, ctx).await,
         Command::Status => work::status(ctx).await,
         Command::Items(args) => work::items(args, ctx).await,
         Command::Ready(args) => graph::ready(args, ctx).await,

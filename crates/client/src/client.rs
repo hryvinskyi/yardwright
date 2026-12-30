@@ -37,6 +37,7 @@ mod run_words;
 mod runs;
 mod sessions;
 mod settings;
+mod sign_in_tickets;
 mod slots;
 mod threads;
 mod tracker;

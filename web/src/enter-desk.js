@@ -55,6 +55,17 @@ const ENDS = Object.freeze({
   form_expired: OPEN_AGAIN,
 });
 
+/**
+ * What it means that the page, just opened, is not known to the server. Over plain http some browsers keep
+ * no cookie marked for https alone, as the page's is.
+ * @type {End}
+ */
+const COOKIE_LOST = Object.freeze({
+  why: 'This browser kept no cookie of this page, so nobody can sign in here. Older versions of Safari keep none from an address that begins with http://.',
+  warning: 'Open it in another browser: yw open --print shows a link at a terminal.',
+  mayBeIn: false,
+});
+
 /** What a ticket that is used up means to somebody who may have used it themself. @type {End} */
 const GONE_AFTER_LOST = Object.freeze({
   why: 'This link is used up, so you may be signed in already. Open the page to see.', warning: null, mayBeIn: true,
@@ -83,12 +94,13 @@ const isInAlready = ({ member, slug, signedIn: held }) => held?.member === membe
 /**
  * @param {object} deps
  * @param {string | null} deps.ticket of the link; `null` where the address had none
+ * @param {boolean} deps.isPlain whether the page came over plain http, as from a server on this computer
  * @param {(change: import('./server-door.js').Change) => Promise<import('./server-door.js').ChangeOutcome>} deps.send
  * @param {(member: string) => void} deps.forget has the tab forget what a member typed in it, who is signed out
  * @param {() => void} deps.leave goes to the page that the link leads to
  * @param {() => void} deps.onChange
  */
-export function enterDesk({ ticket, send, forget, leave, onChange }) {
+export function enterDesk({ ticket, isPlain, send, forget, leave, onChange }) {
   /** @type {EnterState} */
   let state = { at: 'reading' };
   /** Whether any request to sign in got no answer, so the browser may be signed in. */
@@ -124,10 +136,12 @@ export function enterDesk({ ticket, send, forget, leave, onChange }) {
         }
         return;
       }
-      const end = outcome.kind === 'refused' ? ENDS[outcome.code] : undefined;
-      stand(end === undefined
-        ? { at: 'unread', why: outcome.kind === 'refused' ? refusalText(outcome) : 'No answer came.' }
-        : { at: 'over', ...end });
+      if (outcome.kind !== 'refused') {
+        stand({ at: 'unread', why: 'No answer came.' });
+        return;
+      }
+      const end = isPlain && outcome.code === 'form_expired' ? COOKIE_LOST : ENDS[outcome.code];
+      stand(end === undefined ? { at: 'unread', why: refusalText(outcome) } : { at: 'over', ...end });
     },
 
     /** Signs in, where the form is shown. @param {boolean} agrees that whoever the form names is signed out here */

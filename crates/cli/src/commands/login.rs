@@ -85,6 +85,8 @@ pub async fn login(args: LoginArgs, ctx: &Context) -> Result<(), Failure> {
             answer.project, answer.server, answer.member.handle, answer.stored_in
         )
     });
+    ctx.printer
+        .tell("Run yw open to see the board in your browser, signed in.");
     Ok(())
 }
 

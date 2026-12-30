@@ -30,8 +30,9 @@ const LOST = { kind: 'unknown' };
  * A desk whose server gives these answers in turn, with what it was asked and what it did in the browser.
  * @param {readonly ChangeOutcome[]} answers
  * @param {string | null} [ticket]
+ * @param {boolean} [isPlain]
  */
-function deskWith(answers, ticket = 'yw_ticket') {
+function deskWith(answers, ticket = 'yw_ticket', isPlain = false) {
   const left = [...answers];
   /** @type {{ path: string, body: Readonly<Record<string, unknown>> | undefined }[]} */
   const asked = [];
@@ -39,6 +40,7 @@ function deskWith(answers, ticket = 'yw_ticket') {
   const did = [];
   const desk = enterDesk({
     ticket,
+    isPlain,
     send: async ({ path, body }) => {
       asked.push({ path, body });
       return left.shift() ?? assert.fail('the server was asked once more');
@@ -117,6 +119,13 @@ test('a page without a ticket, or too old to use one, asks for another link', as
     assert.match(endOf(desk).why, /This page alone/);
     assert.equal(endOf(desk).warning, null);
   }
+});
+
+test('a page over plain http that the server does not know at once names the browser as the reason', async () => {
+  const { desk } = deskWith([refused('form_expired')], 'yw_ticket', true);
+  await desk.look();
+  assert.match(endOf(desk).why, /kept no cookie/);
+  assert.match(String(endOf(desk).warning), /another browser/);
 });
 
 test('whoever got no answer signs in again, and a ticket that is gone then is no alarm', async () => {

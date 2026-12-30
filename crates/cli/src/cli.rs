@@ -17,6 +17,8 @@ mod worktrees;
 
 use clap::{Args, Parser, Subcommand};
 
+use yw_domain::item::ItemKey;
+
 pub use admin::{
     AdminCommand, AdminSlotCommand, AdminThreadCommand, InviteAction, InviteArgs, MemberCommand,
     ProjectCommand, ProjectNewArgs, ProjectSetArgs, SettingsCommand, TokenCommand,
@@ -110,6 +112,8 @@ pub enum Command {
     Login(LoginArgs),
     /// Show who the stored token signs in as, and where.
     Whoami,
+    /// Open the board in your browser, signed in as you, or the window of one work item.
+    Open(OpenArgs),
     /// Show the live and stale claims and the areas they hold.
     Status,
     /// List work items in queue order, a page at a time.
@@ -281,6 +285,19 @@ pub struct SelfUpdateArgs {
     /// The release to install (1.2.3 or v1.2.3); the newest when absent. Never an older one.
     #[arg(long)]
     pub version: Option<String>,
+}
+
+/// `yw open`.
+#[derive(Debug, Args)]
+pub struct OpenArgs {
+    /// The item whose window to open: its local id (`12`) or its reference (`gh:acme/api#42`); the
+    /// board alone when absent.
+    #[arg(value_parser = ItemKey::parse)]
+    pub key: Option<ItemKey>,
+    /// Print the link instead of opening it. It works once, for one minute, for whoever opens it
+    /// first, so it is printed at a terminal only.
+    #[arg(long)]
+    pub print: bool,
 }
 
 /// `yw login`.

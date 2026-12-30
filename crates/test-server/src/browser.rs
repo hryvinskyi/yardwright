@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use yw_server::ui::{FORM_TOKEN_HEADER, JOIN_COOKIE, LOGIN_COOKIE, SESSION_COOKIE};
+use yw_server::ui::{ENTER_COOKIE, FORM_TOKEN_HEADER, JOIN_COOKIE, LOGIN_COOKIE, SESSION_COOKIE};
 
 use crate::{Person, Setup, SetupError, TestServer, failed};
 
@@ -19,6 +19,15 @@ pub struct Browser {
     address: SocketAddr,
     cookie: String,
     form_token: String,
+}
+
+/// What the link of a sign-in ticket came to.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Entered {
+    /// Whom it signed in.
+    pub handle: String,
+    /// The path of the page it led to.
+    pub page: String,
 }
 
 /// What the server answered.
@@ -72,20 +81,7 @@ impl TestServer {
     /// # Errors
     /// When the link leads to no such page, or the server lets nobody join by it.
     pub fn join(&self, link: &str, handle: &str) -> Setup<Person> {
-        let (page, secret) = link
-            .split_once('#')
-            .ok_or_else(|| SetupError(format!("{link} carries no secret")))?;
-        let path = page
-            .strip_prefix(&self.url())
-            .ok_or_else(|| SetupError(format!("{page} is not on this server")))?;
-        let shown = request(self.address, "GET", path, &Sent::default())?;
-        accepted(&shown)?;
-        let form_token = shown.set_cookie(JOIN_COOKIE)?;
-        let page = Browser {
-            address: self.address,
-            cookie: format!("{JOIN_COOKIE}={form_token}"),
-            form_token,
-        };
+        let (page, _, secret) = self.opened(link, JOIN_COOKIE)?;
         // The same key again would be the same person joining once more.
         let key = format!("yw_{handle:k<43}");
         let joined = page.change(
@@ -94,6 +90,53 @@ impl TestServer {
         )?;
         let token = joined["token"].as_str().unwrap_or_default();
         self.sign_in(handle, token)
+    }
+
+    /// Opens the link of a sign-in ticket, says yes to it and goes where it leads, as its page does.
+    ///
+    /// # Errors
+    /// When the link leads to no such page, signs nobody in, or leads to no page of whom it signs in.
+    pub fn enter(&self, link: &str) -> Setup<Entered> {
+        let (page, shown, ticket) = self.opened(link, ENTER_COOKIE)?;
+        let named = page.change("/ui/api/enter/look", &json!({"ticket": ticket}))?;
+        let body = json!({"ticket": ticket, "signs_out": null}).to_string();
+        let body = ("application/json", body.into_bytes());
+        let answer = page.send("POST", "/ui/api/enter", Some(body))?;
+        accepted(&answer)?;
+        let session = answer.set_cookie(SESSION_COOKIE)?;
+        let next = shown.between("data-next=\"", "where the page leads")?;
+        let sent = Sent {
+            cookie: Some(&format!("{SESSION_COOKIE}={session}")),
+            ..Sent::default()
+        };
+        let landed = request(self.address, "GET", &next, &sent)?;
+        if landed.status != 200 {
+            return Err(SetupError(format!("{next} answers {}", landed.status)));
+        }
+        Ok(Entered {
+            handle: named["handle"].as_str().unwrap_or_default().to_owned(),
+            page: next,
+        })
+    }
+
+    /// The page that `link` leads to, opened by a browser that keeps its cookie of this name, what the
+    /// server answered, and the secret of the link.
+    fn opened<'a>(&self, link: &'a str, cookie: &str) -> Setup<(Browser, Answer, &'a str)> {
+        let (page, secret) = link
+            .split_once('#')
+            .ok_or_else(|| SetupError(format!("{link} carries no secret")))?;
+        let path = page
+            .strip_prefix(&self.url())
+            .ok_or_else(|| SetupError(format!("{page} is not on this server")))?;
+        let shown = request(self.address, "GET", path, &Sent::default())?;
+        accepted(&shown)?;
+        let form_token = shown.set_cookie(cookie)?;
+        let browser = Browser {
+            address: self.address,
+            cookie: format!("{cookie}={form_token}"),
+            form_token,
+        };
+        Ok((browser, shown, secret))
     }
 }
 
@@ -183,11 +226,16 @@ impl Answer {
     }
 
     fn form_token(&self) -> Setup<String> {
+        self.between(r#"name="csrf" value=""#, "the form token")
+    }
+
+    /// The value of the attribute that follows `before`, which is `what`.
+    fn between(&self, before: &str, what: &str) -> Setup<String> {
         self.body
-            .split_once(r#"name="csrf" value=""#)
+            .split_once(before)
             .and_then(|(_, rest)| rest.split_once('"'))
-            .map(|(token, _)| token.to_owned())
-            .ok_or_else(|| self.lacks("the form token"))
+            .map(|(value, _)| value.to_owned())
+            .ok_or_else(|| self.lacks(what))
     }
 
     fn lacks(&self, what: &str) -> SetupError {

@@ -423,6 +423,19 @@ asks the person to allow access, or answers late, counts as no token — the hoo
 after each `yw self-update` macOS may ask once to allow the new binary access: run `yw whoami` in a terminal and
 allow it there, never from inside an agent's session. `YW_OFF=1` switches the guard off on a machine.
 
+**The browser.** `yw open` opens the board in your browser and signs you in there without pasting the token;
+`yw open 12` opens the window of an item. The browser gets a link that works once and for one minute. Its page names the
+member it signs in and waits for you to say yes, and when somebody else is signed in in that browser, it asks whether
+they may be signed out. Go on only with a link you made yourself: with another person's you would work as them.
+
+- Over SSH, or on Linux without a display, yw prints the link instead, at a terminal only. `yw open --print` does that
+  everywhere, for instance to use another browser. Into a pipe or an agent's log it prints no link, and exits with 2.
+- The system's own program opens the link (`open`, `xdg-open`, or `wslview` first under WSL, and on Windows
+  `url.dll`), and gets it as an argument: for as long as that program runs, another user of the same computer can read it
+  in the list of processes.
+- A server on this computer whose address begins with `http://` needs a browser that keeps cookies marked `Secure`
+  there, as Chrome and newer versions of Safari do. Where the browser keeps none, the page says so.
+
 Every variable the command line reads is also read under its older name, `DIBS_` in place of `YW_`
 (`DIBS_CONFIG_DIR` for `YW_CONFIG_DIR`), when the `YW_` name is unset, empty or only spaces. A command then says so
 once on standard error, as a `warning:` line naming both. A hook and `yw mcp`, whose output an agent host reads, say
@@ -1512,6 +1525,7 @@ their limits (a hook's calls 2 seconds; the others 2 seconds to connect and 5 in
 ```sh
 yw login [--server <url>] [--keychain]          # sign in; the token comes from standard input
 yw whoami                                       # who the stored token signs in as, and where
+yw open [12] [--print]                          # the board, or an item's window, in your browser, signed in as you
 yw status                                       # live and stale claims, the areas held, the wide claims
 yw items [--mine] [--holder bob] [--status open|claimed|done|dropped] [--stage open,claimed] [--published|--unpublished] [--parent 40] [--label bug,none] [--limit 20] [--cursor C]
 yw items --all --csv > items.csv                # every item of the project, done and dropped ones too, as a table

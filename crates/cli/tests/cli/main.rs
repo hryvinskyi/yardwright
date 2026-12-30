@@ -43,6 +43,9 @@ mod notify;
 mod older_name;
 #[cfg(test)]
 #[cfg(unix)]
+mod open;
+#[cfg(test)]
+#[cfg(unix)]
 mod pipelines;
 #[cfg(test)]
 mod project;
