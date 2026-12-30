@@ -11,6 +11,9 @@ mod checks;
 mod cleaning;
 #[cfg(test)]
 #[cfg(unix)]
+mod conflicting_trees;
+#[cfg(test)]
+#[cfg(unix)]
 mod copied_commits;
 #[cfg(test)]
 #[cfg(unix)]
@@ -24,6 +27,9 @@ mod gone_back_trees;
 #[cfg(test)]
 #[cfg(unix)]
 mod launch;
+#[cfg(test)]
+#[cfg(unix)]
+mod let_go_branches;
 #[cfg(test)]
 #[cfg(unix)]
 mod opened_trees;

@@ -22,6 +22,7 @@ mod brought_back;
 mod brought_in;
 mod cleared;
 mod compared;
+mod conflicting;
 mod copied;
 #[cfg(test)]
 mod copied_tests;
@@ -30,12 +31,15 @@ mod found_before;
 mod gone_back;
 mod kept_out;
 mod known_to_git;
+mod let_go;
 mod names;
 mod obstacles;
 mod opened;
 mod placed;
 mod published;
 mod remade_merges;
+#[cfg(test)]
+mod remade_merges_tests;
 mod remotes;
 #[cfg(test)]
 mod remotes_tests;
@@ -43,9 +47,11 @@ mod started;
 mod taken_back;
 
 pub use brought_back::{Standing, branch_at};
+pub use conflicting::Conflicts;
 use copied::the_first;
 pub use copied::{CopyError, NotCopied, Unfit};
 pub use gone_back::GoneBack;
+pub use let_go::{LetGo, OnlyHere};
 pub use names::named_files;
 pub use obstacles::Obstacle;
 pub use opened::Closed;
@@ -107,7 +113,8 @@ pub enum TreeError {
         /// Where that one is.
         at: BranchPlace,
     },
-    /// The branch to go on in is checked out in another worktree, and git gives it to one at a time.
+    /// The branch to go on in, or to delete, is checked out in another worktree, and git gives it to one
+    /// at a time.
     #[error("the branch {branch} is open in {}", tree.display())]
     OpenElsewhere {
         /// The branch.

@@ -345,7 +345,7 @@ impl Trees {
     }
 
     /// The worktree that has `branch` checked out, if one has.
-    fn open_in(&self, branch: &BranchName) -> Result<Option<PathBuf>, TreeError> {
+    pub(super) fn open_in(&self, branch: &BranchName) -> Result<Option<PathBuf>, TreeError> {
         let listed = git(&self.checkout, ["worktree", "list", "--porcelain", "-z"])?;
         let its_branch = format!("branch refs/heads/{branch}");
         let mut tree = None;
