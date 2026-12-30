@@ -374,15 +374,7 @@ fn files_of_a_turn_can_be_had_until_work_of_others_comes_in_after_it() {
 
     let rebased = walk(shown(), [rebased()]);
     one_is_gone(&rebased);
-    let going = GoingBack {
-        request: BackRequest::try_from(asks_to_go_back("w-9", after(1), true)).unwrap(),
-        from: stood(1),
-        put_back: Some(PutBack {
-            to: commit(1),
-            message: "Go back".to_owned(),
-        }),
-    };
-    let step = Step::GoesBack(Box::new(going));
+    let step = goes_back(&shown(), "w-9", after(1), true);
     assert!(rebased.after(step, Spent::default()).is_err());
 
     let went = worked(
@@ -409,6 +401,32 @@ fn files_of_a_turn_can_be_had_until_work_of_others_comes_in_after_it() {
     let settled = worked(waiting(), 1, settling);
     one_is_gone(&settled);
     assert_eq!(settled.files_of(after(4)), Some(FilesOf::Can(commit(4))));
+
+    // Somebody had the forge merge the base into the pull request.
+    let merged_there = |step: Step| match step {
+        Step::TakenUp(up) => {
+            let place = Workplace {
+                base: sha("dddd4444"),
+                ..up.place.clone()
+            };
+            Step::TakenUp(Box::new(TakenUp { place, ..*up }))
+        }
+        other => panic!("{other:?}"),
+    };
+    one_is_gone(&walk(waiting(), [merged_there(taken_up())]));
+    for (files, is_taken) in [(false, true), (true, false)] {
+        let goes_back = Some(going(&waiting(), "w-9", after(1), files, stood(1)));
+        let Step::TakenUp(up) = taken_up_for(None, None) else {
+            unreachable!()
+        };
+        let up = merged_there(Step::TakenUp(Box::new(TakenUp { goes_back, ..*up })));
+        let taken = waiting().after(up, Spent::default());
+        assert_eq!(taken.is_ok(), is_taken, "{files}");
+    }
+    let step = goes_back(&on_the_forge(), "w-9", after(1), true);
+    let asked = walk(on_the_forge(), [step, Step::Stopped]);
+    let goes_on = asked.after(merged_there(taken_up_for(None, None)), Spent::default());
+    assert!(goes_on.is_err(), "the files asked for before are gone too");
 }
 
 #[test]

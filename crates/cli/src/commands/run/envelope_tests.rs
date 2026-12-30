@@ -8,6 +8,7 @@ use tempfile::TempDir;
 use yw_domain::item::SendingKey;
 use yw_domain::run::agents::{AgentProgramName, RunAgent};
 use yw_domain::run::sessions::RunSessions;
+use yw_domain::run::turns::{FilesWentBack, GoBack, GoBackTo, TurnNumber};
 use yw_domain::run::wishes::{ChosenAgents, WordsWish};
 use yw_domain::run::words::{RunWords, SaidToRun, WordPictures};
 use yw_run::{Spent, Step};
@@ -16,7 +17,9 @@ use yw_run_local::RunFile;
 use super::*;
 use crate::commands::run::journal::record::CiOutcome;
 use crate::commands::run::journal::record::Policy;
-use crate::commands::run::sample::{asked_to_look, followed, in_session, published, record};
+use crate::commands::run::sample::{
+    after_turns, asked_to_look, followed, in_session, published, record, to_go_back, went_back,
+};
 
 /// A journal in `dir` whose run is written as `text`; as nothing yet when that is none.
 fn journal(dir: &TempDir, text: Option<&str>) -> Journal {
@@ -141,6 +144,26 @@ fn a_run_of_several_sessions_or_agents_or_that_is_to_have_them_is_left_alone_by_
         assert_eq!(written["contract"].as_u64(), contract, "{text}");
         let is_alone = serde_json::from_str::<Record>(&text).is_ok();
         assert_eq!(is_alone, contract.is_none(), "{text}");
+        assert_eq!(journal.read().unwrap(), record);
+    }
+}
+
+/// A yw that knows no returns would go on with the talk and the files that the run left, and hear the words
+/// that asked for the return as any others. One that only passes over the turns goes on where the run is.
+#[test]
+fn a_run_that_is_to_go_back_or_did_is_left_alone_by_a_yw_that_knows_no_returns_and_one_with_turns_is_not()
+ {
+    let turns = || after_turns(in_its_first(record(vec![], true)), &[(1, "Did one.")]);
+    let to = GoBackTo::After(TurnNumber::new(1).unwrap());
+    let going = || to_go_back(turns(), GoBack { to, files: false });
+    let went = went_back(going(), FilesWentBack::Kept);
+    for (record, contract) in [(turns(), None), (going(), Some(2)), (went, Some(2))] {
+        let dir = TempDir::new().unwrap();
+        let journal = journal(&dir, None);
+        journal.write(&record).unwrap();
+        let text = fs::read_to_string(journal.dir.join(RUN)).unwrap();
+        let written: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(written["contract"].as_u64(), contract, "{text}");
         assert_eq!(journal.read().unwrap(), record);
     }
 }

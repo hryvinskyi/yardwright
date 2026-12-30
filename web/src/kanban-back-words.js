@@ -119,13 +119,19 @@ export const BACK_BECOMES = Object.freeze({
 const WITHOUT = 'go back without the files';
 
 /**
+ * Where a person reads which file is in the way: no name of a file goes to the server.
+ * @param {string} run
+ */
+const namedThere = (run) => `yw names it on that machine: in what the run prints while it works, and in the answer to yw run resume ${run} once it waits for you.`;
+
+/**
  * Why a machine did not have a run go back, and what to do. A return is not chosen anew in words that wait:
  * they are taken back, and another one is asked for.
  * @type {Readonly<Record<import('./kanban-wishes.js').WhyPutOff, (run: string) => string>>}
  */
 export const BACK_PUT_OFF = Object.freeze({
-  file_in_the_way: (run) => `A file that git does not keep lies where one of the files goes, so nothing was changed. yw run resume ${run} on that machine names it. Move it away, or take this back and ${WITHOUT}.`,
-  submodule_moved: (run) => `A submodule was at another commit there, and its files do not move with the rest, so nothing was changed. yw run resume ${run} on that machine names it. Take this back, and ${WITHOUT}.`,
+  file_in_the_way: (run) => `A file that git does not keep lies where one of the files goes, so nothing was changed. ${namedThere(run)} Move it away, or take this back and ${WITHOUT}.`,
+  submodule_moved: (run) => `A submodule was at another commit there, and its files do not move with the rest, so nothing was changed. ${namedThere(run)} Take this back, and ${WITHOUT}.`,
   commit_gone: () => `The commit that held those files is not on this machine any more. Take this back, and ${WITHOUT}.`,
   others_came_in: () => `Work of others came into the branch, and it would be lost if the files came back. Take this back, and ${WITHOUT}.`,
   no_agents: () => 'The agents that would go on from there are not on this machine any more. Take this back, and choose another answer.',

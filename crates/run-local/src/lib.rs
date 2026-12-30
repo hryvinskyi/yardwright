@@ -49,6 +49,7 @@ mod tools_file;
 mod trees;
 mod verification;
 mod views;
+mod way_back;
 mod word_pictures;
 mod words;
 
@@ -68,8 +69,8 @@ pub use pipelines::{PipelineFileError, read_pipeline};
 pub use programs::{ProgramError, Programs, choose, choose_explicit, program_in};
 pub use publish::{Publication, PublishError, Publisher, PushEvidence};
 pub use rounds::{
-    CaptionedView, HOOKS_SEEN, Progress, Rounds, Worker, before_publication, cleaning_records,
-    goes_on_in, opening_records, wishes_done,
+    CaptionedView, HOOKS_SEEN, Landed, Progress, Rounds, Worker, before_publication,
+    cleaning_records, goes_on_in, led_by_another, opening_records, wishes_done,
 };
 pub use run_text::ChangeRefused;
 pub use settings::{
@@ -85,5 +86,6 @@ pub use trees::{
 };
 pub use verification::{LabelFacts, VerificationError, run_label_verifier, verify_label_proof};
 pub use views::{Pictures, Side, ViewFiles};
+pub use way_back::{NoWayBack, going_back, going_on_back, way_back, way_back_at};
 pub use word_pictures::WordPictureFiles;
 pub use words::{Heard, Words};

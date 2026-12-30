@@ -233,8 +233,8 @@ for (const [what, entries, back] of SENT) {
 
 /** @type {[string, RegExp][]} */
 const PUT_OFF = [
-  ['file_in_the_way', new RegExp(`^A file that git does not keep lies where one of the files goes, so nothing was changed\\. yw run resume ${RUN} on that machine names it\\. Move it away`)],
-  ['submodule_moved', new RegExp(`^A submodule was at another commit there, .*so nothing was changed\\. yw run resume ${RUN} on that machine names it\\. .*without the files\\.$`)],
+  ['file_in_the_way', new RegExp(`^A file that git does not keep lies where one of the files goes, so nothing was changed\\. yw names it on that machine: in what the run prints while it works, and in the answer to yw run resume ${RUN} once it waits for you\\. Move it away`)],
+  ['submodule_moved', new RegExp(`^A submodule was at another commit there, .*so nothing was changed\\. yw names it on that machine: in what the run prints while it works, and in the answer to yw run resume ${RUN} once it waits for you\\. .*without the files\\.$`)],
   ['commit_gone', /^The commit that held those files is not on this machine any more\. .*without the files\.$/],
   ['others_came_in', /^Work of others came into the branch.*without the files\.$/],
   ['no_agents', /^The agents that would go on from there are not on this machine any more\./],

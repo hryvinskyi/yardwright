@@ -47,6 +47,8 @@ mod steps;
 mod takeover;
 pub(crate) mod unfinished_copies;
 #[cfg(unix)]
+mod way_back;
+#[cfg(unix)]
 mod word_pictures;
 #[cfg(unix)]
 mod wording;

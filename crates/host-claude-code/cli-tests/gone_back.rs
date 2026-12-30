@@ -1,0 +1,216 @@
+//! A run that its person has go back to an earlier turn of its agent, or to before such a return.
+
+use std::fs;
+use std::time::{Duration, Instant};
+
+use yw_domain::run::RunState;
+use yw_domain::run::sessions::WhyPutOff;
+use yw_domain::run::step::RunStepBody;
+use yw_domain::run::turns::{FilesWentBack, TurnNumber};
+
+use super::super::run_reports::kept;
+use super::super::{Lab, before_git, git, text, tree};
+use super::told_again::{prompt, resume, sessions_of};
+use super::{key_of_the_run, mended_on_the_base, published, tell_of_the_button, waiting, watched};
+
+fn told(lab: &Lab, key: &str, words: &[&str]) {
+    let told = lab.yw(&[&["run", "tell", key], words].concat());
+    assert!(told.status.success(), "{}", text(&told.stderr));
+}
+
+/// What `file` holds on the pull request of `item`.
+fn shows(lab: &Lab, item: &str, file: &str) -> String {
+    let head = published(lab, item);
+    git(&lab.remote(), &["show", &format!("{head}:{file}")])
+}
+
+fn args(lab: &Lab, call: u32) -> String {
+    fs::read_to_string(lab.bin.join(format!("implement-args-{call}"))).unwrap()
+}
+
+/// What became of the files in each return of the run, and the turns that its steps name.
+fn steps_of(lab: &Lab, key: &str) -> (Vec<FilesWentBack>, Vec<u32>) {
+    let steps = lab.server.run_steps(&lab.alice, key).unwrap();
+    let turns = steps.iter().filter_map(|step| step.turn);
+    let turns = turns.map(TurnNumber::get).collect();
+    let went = steps.iter().filter_map(|step| match &step.body {
+        RunStepBody::WentBack { files, .. } => Some(*files),
+        _ => None,
+    });
+    (went.collect(), turns)
+}
+
+#[test]
+fn a_pull_request_that_waits_gets_the_work_from_an_earlier_turn_on_and_the_way_back_leads_to_the_rest()
+ {
+    let lab = watched("", "");
+    let item = lab.item(130, "Skip refunds of zero");
+    let key = Lab::key(&lab.yw(&["run", &item]));
+    tell_of_the_button(&lab, &key);
+    resume(&lab, &key);
+    let second = published(&lab, &item);
+
+    fs::write(
+        lab.bin.join("does-3"),
+        "echo 'fn label() {}' >> refund.rs\n",
+    )
+    .unwrap();
+    told(
+        &lab,
+        &key,
+        &["Only the label.", "--back-to", "1", "--files"],
+    );
+    resume(&lab, &key);
+    let label = "fn refund() { skip_zero() }\nfn label() {}\n";
+    assert_eq!(shows(&lab, &item, "refund.rs"), label);
+    let third = published(&lab, &item);
+    git(
+        &lab.remote(),
+        &["merge-base", "--is-ancestor", &second, &third],
+    );
+    let heard = prompt(&lab, 3);
+    assert!(heard.contains("Only the label."), "{heard}");
+    assert!(!heard.contains("Keep the old button."), "{heard}");
+    assert!(
+        !args(&lab, 3).contains("--resume"),
+        "what came after is in it"
+    );
+    assert_eq!(sessions_of(&lab, &item, &key), (2, 2, None));
+
+    let log = text(&lab.yw(&["run", "log", &key]).stdout);
+    assert!(
+        log.contains("to the end of turn 1, with the files"),
+        "{log}"
+    );
+    fs::write(lab.bin.join("does-4"), "echo 'fn more() {}' >> refund.rs\n").unwrap();
+    told(
+        &lab,
+        &key,
+        &["The button after all.", "--back-before", "1", "--files"],
+    );
+    resume(&lab, &key);
+    let button = "fn refund() { skip_zero(); keep_button() }\nfn more() {}\n";
+    assert_eq!(shows(&lab, &item, "refund.rs"), button);
+    assert!(args(&lab, 4).contains("--resume s-1"), "its talk goes on");
+    assert_eq!(sessions_of(&lab, &item, &key), (1, 2, None));
+    let brought = vec![FilesWentBack::Brought; 2];
+    assert_eq!(steps_of(&lab, &key), (brought, vec![1, 2, 3, 4]));
+    assert_eq!(lab.creates(), 1);
+}
+
+#[test]
+fn a_run_between_two_pieces_of_its_work_goes_back_once_the_file_in_the_way_that_it_names_is_gone() {
+    let lab = watched("", "");
+    let first = "echo 'fn refund() { skip_zero() }' > refund.rs; echo one > note.rs\n";
+    fs::write(lab.bin.join("does-1"), first).unwrap();
+    fs::write(lab.bin.join("does-2"), "rm note.rs\n").unwrap();
+    fs::write(lab.bin.join("does-3"), "echo three > other.rs\n").unwrap();
+    let item = lab.item(131, "Skip refunds of zero");
+    let run = waiting(&lab, &item);
+    let key = key_of_the_run(&lab);
+    let until = |what: &str, is_so: &dyn Fn() -> bool| {
+        let started = Instant::now();
+        while !is_so() {
+            assert!(started.elapsed() < Duration::from_secs(60), "never {what}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let first = published(&lab, &item);
+    told(&lab, &key, &["Drop the note."]);
+    until("published", &|| published(&lab, &item) != first);
+    until("waiting for the checks again", &|| {
+        kept(&lab, &item, &key).standing.state == RunState::WaitingForCi
+    });
+    let mine = tree(&lab, &key).join("note.rs");
+    fs::write(&mine, "mine\n").unwrap();
+    told(&lab, &key, &["Keep the note.", "--back-to", "1", "--files"]);
+    let why = || sessions_of(&lab, &item, &key).2.map(|put_off| put_off.why);
+    until("put off", &|| why() == Some(WhyPutOff::FileInTheWay));
+    assert_eq!(fs::read_to_string(&mine).unwrap(), "mine\n");
+    assert_eq!(lab.calls("implement"), 2);
+
+    fs::remove_file(&mine).unwrap();
+    until("gone back", &|| lab.calls("implement") == 3);
+    fs::remove_file(lab.bin.join("ci-slow")).unwrap();
+    let ran = run.wait_with_output().unwrap();
+    assert!(ran.status.success(), "{}", text(&ran.stderr));
+    let out = text(&ran.stdout);
+    assert_eq!(out.matches("note.rs").count(), 1, "it is named once: {out}");
+    assert_eq!(shows(&lab, &item, "note.rs"), "one\n");
+    assert_eq!(shows(&lab, &item, "other.rs"), "three\n");
+    assert_eq!(why(), None);
+}
+
+#[test]
+fn files_from_before_the_forge_brought_the_base_in_do_not_come_back_and_the_words_wait() {
+    let (lab, item, key) = mended_on_the_base(132);
+    resume(&lab, &key);
+    let merge = published(&lab, &item);
+    told(
+        &lab,
+        &key,
+        &["Try it by hand.", "--back-to", "1", "--files"],
+    );
+    let resumed = lab.yw(&["run", "resume", &key]);
+    let why = text(&resumed.stderr);
+    assert!(!resumed.status.success(), "{why}");
+    assert!(why.contains("work of others came into the branch"), "{why}");
+    let (_, _, put_off) = sessions_of(&lab, &item, &key);
+    let why = put_off.map(|put_off| put_off.why);
+    assert_eq!(why, Some(WhyPutOff::OthersCameIn));
+    assert_eq!(published(&lab, &item), merge);
+    assert_eq!(lab.calls("implement"), 1);
+    assert!(!tree(&lab, &key).exists());
+
+    let without = ["Try it by hand.", "--instead", "--back-to", "1"];
+    told(&lab, &key, &without);
+    resume(&lab, &key);
+    assert!(prompt(&lab, 2).contains("Try it by hand."));
+    assert_eq!(steps_of(&lab, &key).0, [FilesWentBack::Kept]);
+    git(
+        &lab.remote(),
+        &[
+            "merge-base",
+            "--is-ancestor",
+            &merge,
+            &published(&lab, &item),
+        ],
+    );
+}
+
+#[test]
+fn a_return_that_failed_is_done_when_the_run_goes_on_and_nobody_says_anything_again() {
+    let lab = watched("", "");
+    let item = lab.item(133, "Skip refunds of zero");
+    let key = Lab::key(&lab.yw(&["run", &item]));
+    tell_of_the_button(&lab, &key);
+    resume(&lab, &key);
+    let second = published(&lab, &item);
+    fs::write(
+        lab.bin.join("does-3"),
+        "echo 'fn label() {}' >> refund.rs\n",
+    )
+    .unwrap();
+    let full = lab.bin.join("full");
+    fs::write(&full, "").unwrap();
+    let fails = format!(
+        "if [ \"$3\" = commit-tree ] && [ -f '{0}' ]; then rm '{0}'; echo 'no space left' >&2; exit 128; fi\n",
+        full.display()
+    );
+    before_git(&lab, &fails);
+    told(
+        &lab,
+        &key,
+        &["Only the label.", "--back-to", "1", "--files"],
+    );
+    let failed = resume(&lab, &key);
+    assert!(failed.contains("its work failed"), "{failed}");
+    assert_eq!(lab.calls("implement"), 2);
+    assert_eq!(published(&lab, &item), second);
+
+    resume(&lab, &key);
+    let label = "fn refund() { skip_zero() }\nfn label() {}\n";
+    assert_eq!(shows(&lab, &item, "refund.rs"), label);
+    assert_eq!(steps_of(&lab, &key).0, [FilesWentBack::Brought]);
+    assert!(prompt(&lab, 3).contains("Only the label."));
+}

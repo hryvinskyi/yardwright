@@ -7,7 +7,7 @@ use std::{fs, io};
 
 use yw_domain::commit::CommitSha;
 use yw_domain::item::SendingKey;
-use yw_run::{ItemBrief, Run, Spent, State, Step, Workplace};
+use yw_run::{BackRequest, ItemBrief, Run, Spent, State, Step, Workplace};
 
 use crate::checks::Checker;
 use crate::item_files::ItemFiles;
@@ -23,6 +23,7 @@ use crate::words::Words;
 
 mod checking;
 mod ends;
+mod going_back;
 mod implementing;
 mod named;
 mod picturing;
@@ -34,8 +35,11 @@ mod records;
 mod required;
 mod reviewing;
 mod sessions;
+mod turning;
 
 use ends::{agent_commit, apply, limit, tree_failure};
+use going_back::WentOn;
+pub use going_back::{Landed, led_by_another};
 pub use named::CaptionedView;
 pub use progress::Progress;
 pub use records::{cleaning_records, opening_records};
@@ -144,6 +148,14 @@ impl Rounds<'_> {
         checkpoint: &mut dyn FnMut(&Progress, Option<StageEvent>) -> io::Result<()>,
     ) -> io::Result<Progress> {
         while progress.run.goes_on() && progress.run.workplace().is_some() {
+            // A tree that is half on its way back is no work: nothing else is done with it, not even a stop.
+            if progress.run.going_back().is_some() {
+                let mut save = |progress: &Progress| checkpoint(progress, None);
+                match self.goes_back(&mut progress, &mut save)? {
+                    WentOn::Here => continue,
+                    WentOn::WithAnother => break,
+                }
+            }
             progress = if self.stop.load(Ordering::Relaxed) {
                 Progress {
                     run: apply(&progress.run, Step::Stopped, Spent::default()),
@@ -154,7 +166,9 @@ impl Rounds<'_> {
                     run: apply(&progress.run, limit(reached), Spent::default()),
                     ..progress
                 }
-            } else if self.hears_words(&mut progress, &mut |progress| checkpoint(progress, None))? {
+            } else if self.hears_words(&mut progress, issues, &mut |progress| {
+                checkpoint(progress, None)
+            })? {
                 continue;
             } else if let Some(step) = self.refresh_evidence(&progress.run) {
                 Progress {
@@ -263,6 +277,7 @@ impl Rounds<'_> {
     fn hears_words(
         &self,
         progress: &mut Progress,
+        issues: Option<&[u64]>,
         save: &mut dyn FnMut(&Progress) -> io::Result<()>,
     ) -> io::Result<bool> {
         let before = progress.sessions.clone();
@@ -273,12 +288,23 @@ impl Rounds<'_> {
             return Ok(false);
         };
         // Asking takes a while. Stopped meanwhile, the run leaves the words where they wait.
-        if !self.stop.load(Ordering::Relaxed) {
-            let key = said.key.clone();
+        if self.stop.load(Ordering::Relaxed) {
+            return Ok(true);
+        }
+        let key = said.key.clone();
+        if let Ok(request) = BackRequest::try_from(said.clone()) {
+            let issues = issues.unwrap_or_default();
+            if !self.is_to_go_back(progress, request, issues, save)? {
+                if progress.sessions != before {
+                    save(progress)?;
+                }
+                return Ok(false);
+            }
+        } else {
             progress.run = apply(&progress.run, Step::Told(said), Spent::default());
             save(progress)?;
-            self.words.written_down(&key);
         }
+        self.words.written_down(&key);
         Ok(true)
     }
 
@@ -321,7 +347,7 @@ impl Rounds<'_> {
         };
         let mut checked_head = None;
         let (step, spent) = match progress.run.state().clone() {
-            State::Preparing => self.prepare(&place, &progress.run, issues.unwrap_or_default()),
+            State::Preparing => self.prepare(&place, &progress, issues.unwrap_or_default()),
             State::Implementing(assignment) if progress.run.answers_in_words() => {
                 self.answer(item, assignment, &place, &mut progress, metric)
             }
@@ -377,9 +403,26 @@ impl Rounds<'_> {
             | Step::Failed(_)
             | Step::Stopped => None,
         };
+        let from = progress.run.agent_head().cloned();
         progress.run.mark_agent_returned();
-        let before = progress.run;
-        progress.run = apply(&before, step, spent);
+        let next = match progress.run.state() {
+            State::Implementing(_) => self.after_its_agent(&place, &progress, from, step, spent),
+            State::Preparing
+            | State::Checking
+            | State::Reviewing
+            | State::Publishing
+            | State::Rechecking
+            | State::LookingOver
+            | State::WaitingForAnswer(_)
+            | State::WaitingForCi(_)
+            | State::WaitingForPerson(_)
+            | State::Merged(_)
+            | State::Rejected(_)
+            | State::Answered
+            | State::Failed(_)
+            | State::Stopped => apply(&progress.run, step, spent),
+        };
+        let before = std::mem::replace(&mut progress.run, next);
         if let Some(head) = checked_head {
             progress.run.record_checked_head(head);
         }

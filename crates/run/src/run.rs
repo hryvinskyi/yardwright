@@ -508,6 +508,10 @@ impl Run {
                 State::Implementing(Assignment::Words)
             }
             (State::WaitingForPerson(_), Step::TakenUp(up)) if self.is_worth_taking_up(&up) => {
+                if self.gets_work_of_others(&up) {
+                    next.turns.others_came_in();
+                    next.turns.files_changed();
+                }
                 next.workplace = Some(up.place);
                 next.bringing = up.brings;
                 next.agent_head = None;

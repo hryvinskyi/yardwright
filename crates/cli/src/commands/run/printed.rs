@@ -17,9 +17,12 @@ use crate::failure::Failure;
 mod kept;
 #[path = "printed/story.rs"]
 mod story;
+#[path = "printed/turns.rs"]
+mod turns;
 
 pub(in crate::commands::run) use kept::delete_old;
 use story::{views_here, write_story};
+use turns::write_turns;
 
 /// Prints the story of what the run `key` published, its log, and which outputs it has.
 ///
@@ -43,6 +46,10 @@ pub fn log(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
     if !views.is_empty() {
         answer["views"] = serde_json::json!(views);
     }
+    let turns = serde_json::json!(run.record.progress.run.turns());
+    if let (Some(answer), serde_json::Value::Object(turns)) = (answer.as_object_mut(), turns) {
+        answer.extend(turns);
+    }
     ctx.printer.show(&answer, || {
         let mut text = String::new();
         if let Some(story) = &story {
@@ -52,6 +59,7 @@ pub fn log(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
         write_stages(&mut text, &run.record);
         let _ = writeln!(text, "{}", run.line());
         write_outputs(&mut text, key, &outputs);
+        write_turns(&mut text, &run.record.progress.run);
         text
     });
     Ok(())

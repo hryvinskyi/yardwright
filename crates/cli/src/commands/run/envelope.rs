@@ -22,9 +22,12 @@ use crate::failure::Failure;
 const OWN_PIPELINE: u64 = 1;
 
 /// The contract of a run that went on to a second session or to another agent, or is to, or whose person
-/// asked for a review of its open pull request, whatever its pipeline. A yw that knows no sessions would
-/// go on in the conversation before, with the agent before, or without what was asked for; one that
-/// knows no such reviews cannot read a run under one, and would take the same words again after it.
+/// asked for a review of its open pull request, or had it go back to an earlier turn, whatever its pipeline.
+/// A yw that knows no sessions would go on in the conversation before, with the agent before, or without
+/// what was asked for; one that knows no such reviews cannot read a run under one, and would take the same
+/// words again after it; one that knows no returns would work on from the place that the run left. A run
+/// that only wrote down its turns is of a lower one: without them it goes on where it is, and has fewer
+/// places to go back to.
 const SESSIONS: u64 = 2;
 
 /// The highest contract this yw knows. It reads the records of all up to it.
@@ -59,6 +62,8 @@ impl<'a> Written<'a> {
         let policy = record.policy.as_ref();
         let is_more_than_its_pipeline = run.wish().is_some()
             || run.reviews_requested() > 0
+            || run.going_back().is_some()
+            || !run.turns().returns().is_empty()
             || sessions.is_some_and(|sessions| sessions.all().len() > 1)
             || policy.is_some_and(|policy| policy.settings.chosen.is_some());
         let contract = if is_more_than_its_pipeline {

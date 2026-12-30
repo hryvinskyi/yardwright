@@ -3,17 +3,14 @@
 use serde_json::{Value, json as fields};
 use time::OffsetDateTime;
 
-use yw_client::api::NewRunWords;
 use yw_client::server_url::ServerUrl;
 use yw_client::token::Token;
 use yw_client::{Client, ClientOptions};
 use yw_domain::ids::ItemId;
-use yw_domain::item::SendingKey;
 use yw_domain::run::agents::{AgentProgramName, RunAgent};
 use yw_domain::run::sessions::{RunSessions, SessionNumber};
-use yw_domain::run::turns::{GoBack, GoBackTo, RunTurn, RunTurns, TurnFiles, TurnNumber};
-use yw_domain::run::wishes::{WishKind, WordsWish};
-use yw_domain::run::words::RunWords;
+use yw_domain::run::turns::{RunTurn, RunTurns, TurnFiles, TurnNumber};
+use yw_domain::run::wishes::WishKind;
 use yw_domain::run::{RunItem, RunItems, RunKey, RunReport, RunStanding, RunState};
 
 use crate::support::{API_REMOTE, Setup, json, status, text};
@@ -60,19 +57,6 @@ fn report(setup: &Setup, item: u64) {
     };
     let (client, run) = bobs_client(setup);
     done(client.report_run(&run, &report)).unwrap();
-}
-
-/// What Bob's page says of his run, which waits in place of the words under `instead_of`.
-fn asks_on_the_page(setup: &Setup, instead_of: &str, back: GoBack) {
-    let words = NewRunWords {
-        key: SendingKey::parse("w-page").unwrap(),
-        text: RunWords::parse("Try it by hand.").unwrap(),
-        instead_of: SendingKey::parse(instead_of).ok(),
-        pictures: None,
-        wish: Some(Some(WordsWish::to_go_back(back))),
-    };
-    let (client, run) = bobs_client(setup);
-    done(client.say_to_run(&run, &words)).unwrap();
 }
 
 fn bobs_client(setup: &Setup) -> (Client, RunKey) {
@@ -128,13 +112,13 @@ fn a_member_tells_a_run_what_it_does_with_their_words_and_hears_what_will_happen
     let hears = "its work, with the usual agent of its machine. ";
     assert!(told.contains(hears), "{told}");
 
-    let last = waits()["key"].as_str().unwrap().to_owned();
-    let to = GoBackTo::After(TurnNumber::new(1).unwrap());
-    asks_on_the_page(&setup, &last, GoBack { to, files: true });
-    let told = text(&tell(&["Try it by hand, please.", "--instead"]).stdout);
+    let back = ["Try it by hand.", "--instead", "--back-to", "1", "--files"];
+    let told = text(&tell(&back).stdout);
     let hears =
         "its work, once it went back to the end of turn 1, with the files as they were then. ";
     assert!(told.contains(hears), "{told}");
+    let wish = fields!({"back": {"turn": 1, "files": true}});
+    assert_eq!(waits()["wish"], wish);
 
     let without = json(&tell(&["Go on.", "--instead", "--as-now", "--json"]));
     assert_eq!(without.get("wish"), None, "{without}");

@@ -107,14 +107,23 @@ impl Run {
     }
 
     /// Whether a pull request that waits for its person has something to be taken up for. Nothing goes with
-    /// a return, whether it is asked for now or was not done before.
+    /// a return, whether it is asked for now or was not done before. One that brings files back would undo
+    /// the work of others that the branch got meanwhile.
     pub(super) fn is_worth_taking_up(&self, up: &TakenUp) -> bool {
         let is_alone = up.said.is_none() && up.brings.is_none();
+        let can_go = |going: &GoingBack| going.put_back.is_none() || !self.gets_work_of_others(up);
         match (&up.goes_back, self.going_back()) {
-            (Some(going), _) => is_alone && self.turns.lead(going),
-            (None, Some(_)) => is_alone,
+            (Some(going), _) => is_alone && can_go(going) && self.turns.lead(going),
+            (None, Some(going)) => is_alone && can_go(going),
             (None, None) => !is_alone || !self.told.is_empty(),
         }
+    }
+
+    /// Whether the branch stands on another base than the run left it on, as it does once the forge brought
+    /// the base in.
+    pub(super) fn gets_work_of_others(&self, up: &TakenUp) -> bool {
+        let place = self.workplace.as_ref();
+        place.is_some_and(|place| place.base != up.place.base)
     }
 
     /// Has the run go back as `going` says once its tree allows it.

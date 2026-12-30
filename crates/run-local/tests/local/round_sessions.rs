@@ -15,7 +15,7 @@ use super::*;
 const BEFORE: &str = "Another agent worked on this item before you";
 
 /// `text`, with the wish that a new session begins with it.
-fn anew(text: &str) -> SaidToRun {
+pub(super) fn anew(text: &str) -> SaidToRun {
     SaidToRun {
         wish: Some(WordsWish::new(true, None).unwrap()),
         ..words(text)
@@ -28,7 +28,11 @@ fn taken_up_for(progress: Progress, said: SaidToRun) -> Progress {
 }
 
 /// The same, with what the run `brings` into its branch before.
-fn taken_up_with(mut progress: Progress, said: SaidToRun, brings: Option<Bringing>) -> Progress {
+pub(super) fn taken_up_with(
+    mut progress: Progress,
+    said: SaidToRun,
+    brings: Option<Bringing>,
+) -> Progress {
     let up = TakenUp {
         place: progress.run.workplace().unwrap().clone(),
         said: Some(said),
@@ -41,7 +45,7 @@ fn taken_up_with(mut progress: Progress, said: SaidToRun, brings: Option<Bringin
 }
 
 /// The number of the session the run works in, and how many it has; zeros before the first.
-fn sessions(progress: &Progress) -> (u32, usize) {
+pub(super) fn sessions(progress: &Progress) -> (u32, usize) {
     progress.sessions.as_ref().map_or((0, 0), |sessions| {
         (sessions.current().get(), sessions.all().len())
     })

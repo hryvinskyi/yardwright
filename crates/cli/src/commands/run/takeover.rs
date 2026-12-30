@@ -7,13 +7,15 @@ use std::path::PathBuf;
 use yw_client::git_dirs::GitDirs;
 use yw_domain::item::SendingKey;
 use yw_domain::run::RunKey;
-use yw_domain::run::agents::ProfileName;
-use yw_domain::run::sessions::{PutOff, RunSessions, WhyPutOff};
+use yw_domain::run::agents::{AgentWord, ProfileName, RunAgent};
+use yw_domain::run::sessions::{PutOff, RunSession, RunSessions, WhyPutOff};
+use yw_domain::run::turns::GoBackTo;
 use yw_domain::run::wishes::{ChosenAgents, WordsWish};
 use yw_domain::run::words::SaidToRun;
-use yw_run::{AgentIsolation, AgentProfile, AgentProgram, GoesOnIn, ReviewRequest};
+use yw_run::{AgentIsolation, AgentProfile, AgentProgram, GoesOnIn, ReviewRequest, Run};
 use yw_run_local::{
-    AgentEnvironment, AgentEnvironments, Programs, RunFile, RunSettings, goes_on_in,
+    AgentEnvironment, AgentEnvironments, NoWayBack, Programs, RunFile, RunSettings, Worker,
+    goes_on_in, led_by_another,
 };
 
 use super::agents::{Proofs, environments, reviewer_environment};
@@ -53,6 +55,15 @@ pub(super) struct Looker {
     pub environment: AgentEnvironment,
 }
 
+/// Who is to go on with a run in place of the agent at its work.
+#[derive(Clone, Copy)]
+pub(super) enum Heir<'a> {
+    /// The agents its person chose.
+    Chosen(&'a ChosenAgents),
+    /// The agent that led this session of the run, with the options it had then.
+    Of(&'a RunSession),
+}
+
 /// The agents that go on with a run.
 pub(super) struct Next {
     pub settings: RunSettings,
@@ -79,19 +90,18 @@ impl Refused {
         }
     }
 
-    /// That this yw has no run go back. The words wait: heard without that, they would be worked on where
-    /// the run stands.
-    fn cannot_go_back() -> Self {
-        let cannot = "This yw cannot have a run go back to an earlier turn. Update it, or say it without going back.";
+    /// That the run does not go back, for the reason `error` gives.
+    pub(super) fn no_way_back(why: WhyPutOff, error: &NoWayBack) -> Self {
+        let cannot = format!("The run cannot go back as you ask: {error}.");
         Self {
-            why: WhyPutOff::Other,
-            failure: Failure::refused("run_cannot_go_back", cannot),
+            why,
+            failure: Failure::refused("run_not_gone_back", cannot),
         }
     }
 
     /// That the work here and what the pull request shows went apart.
     pub(super) fn branches_apart() -> Self {
-        let apart = "The work the run left here and what its pull request shows went apart, so there is no one state of it to review. Tell the run something to work on first: that brings them together.";
+        let apart = "The work the run left here and what its pull request shows went apart, so there is no one state of it to review or to go back from. Tell the run something to work on first: that brings them together.";
         Self {
             why: WhyPutOff::BranchesApart,
             failure: Failure::refused("run_branches_apart", apart),
@@ -145,7 +155,7 @@ pub(super) fn left_waiting(key: &RunKey, put_off: &PutOff) -> String {
         }
         WhyPutOff::TooManySessions => "the run has as many sessions as a run can have",
         WhyPutOff::BranchesApart => {
-            "its work here and what its pull request shows went apart, and the run has to go on before a review"
+            "its work here and what its pull request shows went apart, and the run has to work on before a review or a return"
         }
         WhyPutOff::FileInTheWay => {
             "a file that git does not keep lies where one of the files goes that you want back"
@@ -177,44 +187,46 @@ impl<'a> Takeovers<'a> {
         }
     }
 
-    /// Whether the agent of the run, which had these `sessions`, takes what was `said`. It does not take
-    /// what asks for a review: that waits for a reviewer, whatever the agent can do.
+    /// Whether the agent of the `run`, which had these `sessions`, takes what was `said`. It does not take
+    /// what asks for a review: that waits for a reviewer, whatever the agent can do. Whether the files of an
+    /// earlier turn can come back is for whoever has the tree of the run to say.
     ///
     /// # Errors
     /// [`LeftWaiting`] when it cannot do what is asked for with it.
     pub(super) fn takes(
         &self,
         said: &SaidToRun,
+        run: &Run,
         sessions: Option<&RunSessions>,
     ) -> Result<bool, LeftWaiting> {
         if said.wish.as_ref().and_then(WordsWish::review).is_some() {
             return Ok(false);
         }
-        let judged = self.judge(said, sessions);
+        let judged = self.judge(said, run, sessions);
         judged
             .map(|()| true)
             .map_err(|refused| refused.leaves(&said.key))
     }
 
-    /// Whether the run, which had these `sessions`, can do what is asked for with what was `said`.
+    /// Whether the `run`, which had these `sessions`, can do what is asked for with what was `said`.
     ///
     /// # Errors
     /// [`Refused`] when it cannot.
-    fn judge(&self, said: &SaidToRun, sessions: Option<&RunSessions>) -> Result<(), Refused> {
+    fn judge(
+        &self,
+        said: &SaidToRun,
+        run: &Run,
+        sessions: Option<&RunSessions>,
+    ) -> Result<(), Refused> {
         let Some(wish) = &said.wish else {
             return Ok(());
         };
-        if wish.back().is_some() {
-            return Err(Refused::cannot_go_back());
+        if let Some(back) = wish.back() {
+            return self.goes_on_from(back.to, run, sessions);
         }
         let (_, now) = self.now()?;
         let next = match wish.agents() {
-            Some(chosen) => {
-                let (file, settings) = self.settings_of(chosen)?;
-                let mut proofs = self.proofs.borrow_mut();
-                let usable = proofs.usable(&file, &settings, self.reviewed, self.ctx);
-                usable.map_err(Refused::not_ready)?.implementer
-            }
+            Some(chosen) => self.can_go_on(Heir::Chosen(chosen))?,
             None => now,
         };
         match goes_on_in(now, next, wish.new_session()) {
@@ -223,6 +235,42 @@ impl<'a> Takeovers<'a> {
             }
             GoesOnIn::NewSession | GoesOnIn::SameSession => Ok(()),
         }
+    }
+
+    /// Whether somebody here can go on with the `run`, which had these `sessions`, from the place `to`: the
+    /// agent of the turn that its talk ended with there.
+    ///
+    /// # Errors
+    /// [`Refused`] when nobody can.
+    fn goes_on_from(
+        &self,
+        to: GoBackTo,
+        run: &Run,
+        sessions: Option<&RunSessions>,
+    ) -> Result<(), Refused> {
+        let (policy, program) = self.now()?;
+        let Some(sessions) = sessions else {
+            return Ok(());
+        };
+        if run.session_after(to).is_none() && sessions.are_full() {
+            return Err(Refused::too_many_sessions());
+        }
+        let worker = Worker {
+            program,
+            settings: &policy.settings,
+        };
+        match led_by_another(run, sessions, to, worker) {
+            Some(session) => self.can_go_on(Heir::Of(session)).map(|_| ()),
+            None => Ok(()),
+        }
+    }
+
+    /// The program of the `heir`, once it is known to work here.
+    fn can_go_on(&self, heir: Heir<'_>) -> Result<&'static dyn AgentProgram, Refused> {
+        let (file, settings) = self.settings_of(heir)?;
+        let mut proofs = self.proofs.borrow_mut();
+        let usable = proofs.usable(&file, &settings, self.reviewed, self.ctx);
+        Ok(usable.map_err(Refused::not_ready)?.implementer)
     }
 
     /// Whether this machine has the reviewer that the `request` asks for.
@@ -290,12 +338,12 @@ impl<'a> Takeovers<'a> {
         Ok((file, settings))
     }
 
-    /// The `chosen` agents as they can go on with the run now, beside the reviewer it has.
+    /// The `heir` as it can go on with the run now, beside the reviewer the run has.
     ///
     /// # Errors
-    /// [`Refused`] when they cannot.
-    pub(super) fn next(&self, chosen: &ChosenAgents) -> Result<Next, Refused> {
-        let (file, settings) = self.settings_of(chosen)?;
+    /// [`Refused`] when it cannot.
+    pub(super) fn next(&self, heir: Heir<'_>) -> Result<Next, Refused> {
+        let (file, settings) = self.settings_of(heir)?;
         let mut proofs = self.proofs.borrow_mut();
         let programs = proofs
             .ready(&file, &settings, self.reviewed, self.ctx)
@@ -333,13 +381,19 @@ impl<'a> Takeovers<'a> {
         run_file(&dirs).map_err(Refused::not_ready)
     }
 
-    /// The run file as it is now, and how the run works by it with the `chosen` agents. A reviewer that no
-    /// setting names was found for the agent before: it is named from here on, or another could be found for
-    /// the next one.
-    fn settings_of(&self, chosen: &ChosenAgents) -> Result<(RunFile, RunSettings), Refused> {
+    /// The run file as it is now, and how the run works by it with the `heir`. A reviewer that no setting
+    /// names was found for the agent before: it is named from here on, or another could be found for the next
+    /// one.
+    fn settings_of(&self, heir: Heir<'_>) -> Result<(RunFile, RunSettings), Refused> {
         let (policy, _) = self.now()?;
         let file = self.file()?;
-        let Some(mut settings) = file.handed_over(&policy.settings, chosen) else {
+        let chosen = match heir {
+            Heir::Chosen(chosen) => chosen.clone(),
+            Heir::Of(session) => ChosenAgents {
+                profile: session.agents.clone(),
+            },
+        };
+        let Some(mut settings) = file.handed_over(&policy.settings, &chosen) else {
             let missing = |name: &ProfileName| unknown_profile(&file, name);
             let failure = chosen.profile.as_ref().map_or_else(no_checkout, missing);
             return Err(Refused {
@@ -347,12 +401,37 @@ impl<'a> Takeovers<'a> {
                 failure,
             });
         };
+        match heir {
+            Heir::Chosen(_) => {}
+            Heir::Of(session) => goes_on_as(&session.agent, &mut settings)?,
+        }
         if self.reviewed && settings.reviewer.is_none() && settings != policy.settings {
             let reviewer = hosts::agent_program(&policy.reviewer);
             settings.reviewer = reviewer.map(|(name, _)| name.to_owned());
         }
         Ok((file, settings))
     }
+}
+
+/// Has the work of a run by `settings` done with the options that this `agent` had, whatever its profile
+/// says now: its program goes on with its own session.
+fn goes_on_as(agent: &RunAgent, settings: &mut RunSettings) -> Result<(), Refused> {
+    let RunAgent {
+        program,
+        model,
+        effort,
+    } = agent;
+    let Some((name, _)) = hosts::agent_program(program.as_str()) else {
+        return Err(Refused::not_ready(Failure::refused(
+            "agent_unknown",
+            format!("This yw does not start {program}, which worked on that turn."),
+        )));
+    };
+    let word = |word: &AgentWord| word.as_str().to_owned();
+    settings.implementer = Some(name.to_owned());
+    settings.implementer_profile.model = model.as_ref().map(word);
+    settings.implementer_profile.reasoning_effort = effort.as_ref().map(word);
+    Ok(())
 }
 
 fn no_checkout() -> Failure {

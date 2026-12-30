@@ -8,6 +8,7 @@ use yw_domain::item::ItemKey;
 use yw_domain::radar::BranchName;
 use yw_domain::run::agents::ProfileName;
 use yw_domain::run::pipeline::PipelineName;
+use yw_domain::run::turns::{GoBack, GoBackTo, ReturnNumber, TurnNumber};
 use yw_domain::run::wishes::{ChosenAgents, WordsWish};
 use yw_run::RunKey;
 use yw_run::output::OutputNumber;
@@ -17,6 +18,20 @@ fn output_number(text: &str) -> Result<OutputNumber, String> {
     number
         .and_then(|number| OutputNumber::try_from(number).ok())
         .ok_or_else(|| "an output is named by its number, from 1".to_owned())
+}
+
+fn turn_number(text: &str) -> Result<TurnNumber, String> {
+    let number = text.parse::<u32>().ok();
+    number
+        .and_then(|number| TurnNumber::new(number).ok())
+        .ok_or_else(|| "a turn is named by its number, from 1".to_owned())
+}
+
+fn return_number(text: &str) -> Result<ReturnNumber, String> {
+    let number = text.parse::<u32>().ok();
+    number
+        .and_then(|number| ReturnNumber::new(number).ok())
+        .ok_or_else(|| "a return is named by its number, from 1".to_owned())
 }
 
 /// `yw run`.
@@ -184,6 +199,7 @@ pub enum RunAction {
         /// Take back what you said before and the run has not heard.
         #[arg(long, conflicts_with_all = [
             "words", "instead", "pictures", "review", "new_session", "profile", "usual_agent", "as_now",
+            "back_to", "back_before",
         ])]
         take_back: bool,
     },
@@ -209,8 +225,23 @@ pub struct WishArgs {
     /// Have the usual agent of the run's machine go on with the work.
     #[arg(long)]
     usual_agent: bool,
-    /// With `--instead`: have the run go on as it does now, without the new session, the other agent or the
-    /// review that you asked for before.
+    /// Have the run go back to where it was when this turn of its agent had ended, and do what you say from
+    /// there: the agent of that turn goes on, and knows nothing of what came after it. The files stay as
+    /// they are unless you add `--files`. `yw run log` lists the turns.
+    #[arg(long, value_name = "TURN", value_parser = turn_number, group = "back",
+        conflicts_with_all = ["review", "new_session", "profile", "usual_agent", "as_now"])]
+    back_to: Option<TurnNumber>,
+    /// Have the run go back to where it was before this return, which undoes it. `yw run log` lists the
+    /// returns.
+    #[arg(long, value_name = "RETURN", value_parser = return_number, group = "back",
+        conflicts_with_all = ["review", "new_session", "profile", "usual_agent", "as_now"])]
+    back_before: Option<ReturnNumber>,
+    /// With `--back-to` or `--back-before`: bring the files back as they were then, by a new commit. No
+    /// commit is lost, and what git does not hold stays as it is.
+    #[arg(long, requires = "back")]
+    files: bool,
+    /// With `--instead`: have the run go on as it does now, without the new session, the other agent, the
+    /// review or the return that you asked for before.
     #[arg(long, requires = "instead", conflicts_with_all = ["new_session", "profile", "usual_agent"])]
     as_now: bool,
 }
@@ -218,6 +249,11 @@ pub struct WishArgs {
 impl WishArgs {
     /// What is asked for, or nothing in place of what was; `None` when the command says nothing of it.
     pub fn asked(self) -> Option<Option<WordsWish>> {
+        let after = self.back_to.map(GoBackTo::After);
+        let files = self.files;
+        if let Some(to) = after.or(self.back_before.map(GoBackTo::Before)) {
+            return Some(Some(WordsWish::to_go_back(GoBack { to, files })));
+        }
         let chosen = |profile| ChosenAgents { profile };
         let agents = if self.usual_agent {
             Some(chosen(None))

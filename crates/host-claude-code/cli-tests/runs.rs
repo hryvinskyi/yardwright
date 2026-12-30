@@ -60,7 +60,7 @@ mod work_recovery;
 /// `ask-implement` has the implementer ask a question instead, once, or what the file holds; a file
 /// `hang-implement` has the implementer write the fix and then work on until it is ended, and a file
 /// `hang-review` the reviewer. The implementer writes the text of a file `writes-<n>` on its n-th call where there is
-/// one, and answers its reviewer with that of a file `replies-<n>`. On its n-th call the reviewer decides
+/// one, or runs a file `does-<n>` in its tree in place of that, and answers its reviewer with that of a file `replies-<n>`. On its n-th call the reviewer decides
 /// what a file `finds-<n>` holds, where there is one. What a file `prints-implement`
 /// or `prints-review` holds is printed first, as the events of the agent's work. The files its
 /// prompt names it reads, each into `<implement|review>-read-<name>`. So it does with the pictures of
@@ -94,7 +94,7 @@ if [ $what = implement ]; then
     echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s-1","total_cost_usd":0.01,"result":"","structured_output":{"summary":"","assumptions":[],"questions":'"$asks"'},"terminal_reason":"completed"}'
     exit 0
   fi
-  if [ -f "$here/writes-$n" ]; then cat "$here/writes-$n" > refund.rs; else echo 'fn refund() { skip_zero() }' > refund.rs; fi
+  if [ -f "$here/does-$n" ]; then . "$here/does-$n"; elif [ -f "$here/writes-$n" ]; then cat "$here/writes-$n" > refund.rs; else echo 'fn refund() { skip_zero() }' > refund.rs; fi
   reply=$(cat "$here/replies-$n" 2>/dev/null || echo 'The browser tests were not run here.')
   hang
   echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s-1","total_cost_usd":0.01,"result":"","structured_output":{"summary":"Skipped refunds of zero.","assumptions":["A refund of exactly zero only."],"questions":[],"reply":"'"$reply"'"},"terminal_reason":"completed"}'

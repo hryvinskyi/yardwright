@@ -106,10 +106,11 @@ pub(super) fn report(record: &Record, seq: u64, machine: Option<&RunMachine>) ->
     })
 }
 
-/// The sessions of the run, with what its person may ask of this yw together with their words, and which
-/// words it left waiting: neither once the run is over.
+/// The sessions of the run with its turns and its returns, with what its person may ask of this yw together
+/// with their words, and which words it left waiting: neither of the last two once the run is over.
 fn sessions(record: &Record) -> Option<RunSessions> {
     let sessions = record.progress.sessions.clone()?;
+    let sessions = sessions.with_turns(record.progress.run.turns());
     Some(if record.known_state().is_over() {
         sessions.putting_off(None)
     } else {
@@ -154,17 +155,22 @@ mod pipeline_tests;
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use yw_client::private_file::Principal;
     use yw_domain::ids::ItemId;
     use yw_domain::item::SendingKey;
     use yw_domain::report::MachineId;
     use yw_domain::run::RunState;
     use yw_domain::run::sessions::{PutOff, WhyPutOff};
+    use yw_domain::run::turns::{FilesWentBack, GoBack, GoBackTo, TurnNumber};
     use yw_domain::run::wishes::{WishKind, WishKinds};
     use yw_run::{Failure, Money, RunKey, Spent, Step};
 
     use crate::commands::run::journal::record::tests::{attempt, found};
-    use crate::commands::run::sample::{checked, in_session, record};
+    use crate::commands::run::sample::{
+        after_turns, checked, in_session, record, to_go_back, went_back,
+    };
 
     use super::super::pictures::tests::{journal_in, showing, taken};
     use super::*;
@@ -297,8 +303,7 @@ mod tests {
             key: SendingKey::parse("w-1").unwrap(),
             why: WhyPutOff::NotReady,
         };
-        let done = [WishKind::NewSession, WishKind::Agents, WishKind::Review];
-        let done = done.into_iter().collect::<WishKinds>();
+        let done = WishKind::all().collect::<WishKinds>();
         for (steps, does, waits) in [
             (vec![], done, Some(&put_off)),
             (vec![broken], WishKinds::default(), None),
@@ -309,6 +314,36 @@ mod tests {
             let sessions = report(&record, 1, None).unwrap().sessions.unwrap();
             assert_eq!((sessions.takes(), sessions.put_off()), (&does, waits));
         }
+    }
+
+    #[test]
+    fn the_turns_and_the_returns_of_a_run_are_told_with_its_sessions_and_a_new_one_is_news() {
+        let turns = |accounts: &[(u32, &str)]| {
+            after_turns(in_session(record(vec![], true), 1, 40), accounts)
+        };
+        let told = news(None, &turns(&[(1, "Did one.")]), None).unwrap();
+        let two = turns(&[(1, "Did one."), (1, "Did two.")]);
+        assert!(news(Some(&told), &two, None).is_some());
+        let to = GoBackTo::After(TurnNumber::new(1).unwrap());
+        let went = went_back(
+            to_go_back(two, GoBack { to, files: true }),
+            FilesWentBack::Brought,
+        );
+        let sessions = report(&went, 1, None).unwrap().sessions;
+        let told = json!(sessions);
+        let left: Vec<_> = told["turns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|turn| {
+                (
+                    &turn["number"],
+                    turn["left_talk"].as_bool().unwrap_or_default(),
+                )
+            })
+            .collect();
+        assert_eq!(left, [(&json!(1), false), (&json!(2), true)]);
+        assert_eq!(told["returns"][0]["to"]["turn"], 1);
     }
 
     #[test]

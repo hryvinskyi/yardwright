@@ -6,12 +6,15 @@ use yw_domain::ids::ItemId;
 use yw_domain::item::SendingKey;
 use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
+use yw_domain::run::sessions::SessionNumber;
+use yw_domain::run::turns::{FilesWentBack, GoBack};
 use yw_domain::run::wishes::{ChosenAgents, WordsWish};
 use yw_domain::run::words::{RunWords, SaidToRun, WordPictures};
 use yw_run::{
-    Check, Checks, Decision, Expect, Limits, LookOver, Pipeline, Review, ReviewRequest, Run,
-    RunKey, Spent, Step, Workplace,
+    BackRequest, Check, Checks, Decision, Expect, FilesOf, GoingBack, Limits, LookOver, Pipeline,
+    PutBack, Review, ReviewRequest, Run, RunKey, Spent, Step, Worked, Workplace,
 };
+use yw_run_local::Landed;
 
 use super::journal::record::{CiOutcome, CiRecord, Record};
 
@@ -124,6 +127,76 @@ pub(super) fn asked_to_look(mut record: Record, steps: Vec<Step>) -> Record {
         let next = record.progress.run.after(step, Spent::default());
         record.progress.run = next.unwrap();
     }
+    record
+}
+
+/// The words `text` sent under `key`, with the wish to go `back` or with none.
+pub(super) fn said(key: &str, text: &str, back: Option<GoBack>) -> SaidToRun {
+    SaidToRun {
+        key: SendingKey::parse(key).unwrap(),
+        text: RunWords::parse(text).unwrap(),
+        pictures: WordPictures::default(),
+        wish: back.map(WordsWish::to_go_back),
+    }
+}
+
+/// What the agent of a run did that ended its turn `number`, in the session `session`, with this `account`.
+pub(super) fn worked(number: usize, session: u32, account: &str) -> Worked {
+    let commit = |number: usize| CommitSha::parse(&format!("{number:040x}")).unwrap();
+    Worked {
+        session: SessionNumber::new(session).unwrap(),
+        from: commit(number - 1),
+        to: commit(number),
+        account: account.to_owned(),
+        at: time::OffsetDateTime::UNIX_EPOCH,
+    }
+}
+
+/// The `record` of a run at work, once its agent ended a turn in each of these sessions, with this account.
+/// Its person said something between two of them.
+pub(super) fn after_turns(mut record: Record, turns: &[(u32, &str)]) -> Record {
+    for (index, (session, account)) in turns.iter().enumerate() {
+        if index > 0 {
+            let more = Step::Told(said(&format!("w-{index}"), "Do more.", None));
+            let run = &record.progress.run;
+            record.progress.run = run.after(more, Spent::default()).unwrap();
+        }
+        let (worked, spent) = (worked(index + 1, *session, account), Spent::default());
+        let run = &record.progress.run;
+        record.progress.run = run.after_agent(Step::Implemented, spent, worked).unwrap();
+    }
+    record
+}
+
+/// The same record once the run is to go `back`, and nothing of that is done.
+pub(super) fn to_go_back(mut record: Record, back: GoBack) -> Record {
+    let run = &record.progress.run;
+    let there = match run.files_of(back.to) {
+        Some(FilesOf::Can(commit)) => commit,
+        other => panic!("{other:?}"),
+    };
+    let going = GoingBack {
+        request: BackRequest::try_from(said("w-back", "Try it by hand.", Some(back))).unwrap(),
+        from: CommitSha::parse(&"f".repeat(40)).unwrap(),
+        put_back: back.files.then(|| PutBack {
+            to: there,
+            message: "Bring the files back".to_owned(),
+        }),
+    };
+    let goes = Step::GoesBack(Box::new(going));
+    record.progress.run = run.after(goes, Spent::default()).unwrap();
+    record
+}
+
+/// The same record once the run went back, which did that to its `files`.
+pub(super) fn went_back(mut record: Record, files: FilesWentBack) -> Record {
+    let at = time::OffsetDateTime::UNIX_EPOCH;
+    let went = Step::WentBack { at };
+    record.progress.run = record.progress.run.after(went, Spent::default()).unwrap();
+    record.progress.landed = Some(Landed {
+        files,
+        commit: CommitSha::parse(&"f".repeat(40)).unwrap(),
+    });
     record
 }
 

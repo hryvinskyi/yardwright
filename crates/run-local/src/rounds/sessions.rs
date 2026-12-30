@@ -6,7 +6,7 @@ use time::OffsetDateTime;
 use yw_domain::run::agents::{ProfileName, RunAgent};
 use yw_domain::run::setup::RunRole;
 use yw_domain::run::wishes::{WishKind, WishKinds};
-use yw_run::sessions::{RunSessions, SessionNumberError};
+use yw_run::sessions::{RunSessions, SessionNumber, SessionNumberError};
 use yw_run::{AgentKind, GoesOnIn, HandingOver, LastAccount, Run, State, Workplace};
 
 use super::{Progress, Rounds};
@@ -16,8 +16,7 @@ use crate::settings::RunSettings;
 pub fn wishes_done() -> WishKinds {
     WishKind::all()
         .filter(|kind| match kind {
-            WishKind::NewSession | WishKind::Agents | WishKind::Review => true,
-            WishKind::Back => false,
+            WishKind::NewSession | WishKind::Agents | WishKind::Review | WishKind::Back => true,
         })
         .collect()
 }
@@ -33,7 +32,7 @@ pub struct Worker<'a> {
 
 impl Worker<'_> {
     /// It as others are told of it, with its profile; `None` when its names cannot be told.
-    fn named(&self) -> Option<(Option<ProfileName>, RunAgent)> {
+    pub(super) fn named(&self) -> Option<(Option<ProfileName>, RunAgent)> {
         let agent = self.settings.implementer_profile.agent_in(self.program)?;
         let agents = self.settings.profile_of(RunRole::Implementer);
         Some((agents.cloned(), agent))
@@ -58,6 +57,14 @@ pub fn goes_on_in(before: &dyn AgentKind, next: &dyn AgentKind, new_session: boo
 }
 
 impl Rounds<'_> {
+    /// The agent that does the work of its runs.
+    pub(super) fn worker(&self) -> Worker<'_> {
+        Worker {
+            program: self.implementer.program,
+            settings: self.settings,
+        }
+    }
+
     /// Notes the session that the agent which is about to work or to answer does it in: the first one,
     /// also of a run whose agents an older yw started, and the next one where its person asked for
     /// that. Nothing begins at any other work, or in a run that can have no more sessions, and what they
@@ -66,10 +73,7 @@ impl Rounds<'_> {
         if !matches!(progress.run.state(), State::Implementing(_)) {
             return;
         }
-        let worker = Worker {
-            program: self.implementer.program,
-            settings: self.settings,
-        };
+        let worker = self.worker();
         if progress.hand_over(worker, worker).is_err() {
             tracing::debug!(
                 "the run has as many sessions as it can have, and goes on in the last one"
@@ -132,13 +136,23 @@ impl Progress {
                 }
             }
         }
-        self.sessions = sessions;
         match goes_on {
             GoesOnIn::SameSession => {}
-            GoesOnIn::NewSession => self.session = None,
+            GoesOnIn::NewSession => self.leave_the_session(),
         }
+        self.sessions = sessions;
         self.run.wish_is_done(goes_on);
         Ok(())
+    }
+
+    /// Puts what the agent's program told of the session by that one's number, for a run that may come back
+    /// to it. The run is in none from here on.
+    pub(super) fn leave_the_session(&mut self) {
+        if let Some(session) = self.session.take() {
+            let sessions = self.sessions.as_ref();
+            let number = sessions.map_or(SessionNumber::FIRST, RunSessions::current);
+            self.left.insert(number, session);
+        }
     }
 
     /// The work before a session that was told nothing of it yet, with the files it `changed` and what

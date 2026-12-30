@@ -144,7 +144,7 @@ async fn drive_once(
         ready::take_a_slot(&stretch, &mut record).await?;
     }
     let takeovers = Takeovers::of(&record, &team.proofs, ctx);
-    let words = SaidOnServer::to(connection, journal, &record.progress.run, &takeovers);
+    let words = SaidOnServer::to(connection, journal, &record.progress.run, &takeovers, trees);
     let watch = ready::watch_the_slot(&stretch, &record).await?;
     if let (Some(crew), Some(forge)) = (crew, working_forge) {
         let agents = AtWork {

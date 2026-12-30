@@ -6,14 +6,24 @@ use yw_domain::run::RunState;
 use yw_domain::run::step::{
     NoReview, OnRequest, ReviewDecision, ReviewSaid, RunStepBody, StepLine, StepText,
 };
-use yw_run::{Decision, Expect, Failure, LookedOver, Review, ReviewRequest, Run, State, ToldStep};
+use yw_domain::run::turns::{FilesWentBack, TurnNumber};
+use yw_run::{Decision, Expect, Failure, LookedOver, Review, ReviewRequest, Run, State};
 
 use super::super::journal::record::Record;
 
+/// A step that a run took itself.
+#[derive(Debug, PartialEq)]
+pub(super) struct OwnStep {
+    pub body: RunStepBody,
+    /// The turn of its agent that ended with it.
+    pub turn: Option<TurnNumber>,
+}
+
 /// The steps the run itself took from `before` to `now`: what its checks said, what the person who
-/// runs it said, what its reviewer decided and found, where it stands, what its agent asked that
-/// person, and that the agent ended before its answer.
-pub(super) fn own_steps(before: Option<&Record>, now: &Record) -> Vec<ToldStep> {
+/// runs it said, where it went back to, what its reviewer decided and found, where it stands, what its
+/// agent asked that person, and that the agent ended before its answer. When a turn of the agent ended, one
+/// of them has its number: what the agent said, or where the run stands since.
+pub(super) fn own_steps(before: Option<&Record>, now: &Record) -> Vec<OwnStep> {
     let (was, is) = (before.map(|record| &record.progress.run), &now.progress.run);
     let mut steps = Vec::new();
     if let Some(checks) = is
@@ -31,7 +41,9 @@ pub(super) fn own_steps(before: Option<&Record>, now: &Record) -> Vec<ToldStep> 
         }));
     }
     let request = is.review_request().map(ReviewRequest::said);
-    let said = is.heard().iter().chain(is.told()).chain(request);
+    let back = is.going_back().map(|going| going.request.said());
+    let said = is.heard().iter().chain(is.told());
+    let said = said.chain(request).chain(back);
     steps.extend(
         said.filter(|said| !was.is_some_and(|was| was.knows(&said.key)))
             .map(|said| RunStepBody::Told {
@@ -40,20 +52,26 @@ pub(super) fn own_steps(before: Option<&Record>, now: &Record) -> Vec<ToldStep> 
                 wish: said.wish.clone(),
             }),
     );
+    steps.extend(was.and_then(|was| went_back(was, now)));
+    let mut ended = was.and_then(|was| ended_turn(was, is));
+    let mut steps: Vec<_> = steps.into_iter().map(OwnStep::of).collect();
     if before.is_some_and(|before| before.progress.replies != now.progress.replies) {
         let reply = StepText::said(&now.progress.reply);
-        steps.extend(reply.map(|text| RunStepBody::Said { text, review: None }));
+        steps.extend(reply.map(|text| OwnStep {
+            body: RunStepBody::Said { text, review: None },
+            turn: ended.take(),
+        }));
     }
     if before.is_some_and(|before| before.progress.reviews != now.progress.reviews) {
         steps.extend(last_review(was, is).map(|review| {
             let on_request = before.and_then(on_request);
-            reviewed(review, on_request)
+            OwnStep::of(reviewed(review, on_request))
         }));
     }
     if was.and_then(Run::review_request).is_some()
         && let Some(why) = is.looked_over().and_then(not_reviewed)
     {
-        steps.push(RunStepBody::NotReviewed { why });
+        steps.push(OwnStep::of(RunStepBody::NotReviewed { why }));
     }
     let stands = |record: &Record| {
         let round = record.progress.run.fixes().saturating_add(1);
@@ -66,23 +84,57 @@ pub(super) fn own_steps(before: Option<&Record>, now: &Record) -> Vec<ToldStep> 
     // anything.
     if !now.hands_over()
         && !awaits(is)
-        && (is_taken_over || before.map(stands) != Some((state, round)))
+        && (is_taken_over || ended.is_some() || before.map(stands) != Some((state, round)))
     {
-        steps.push(RunStepBody::Entered {
-            state,
-            round,
-            program: program(state, now),
+        steps.push(OwnStep {
+            body: RunStepBody::Entered {
+                state,
+                round,
+                program: program(state, now),
+            },
+            turn: ended,
         });
         if let State::WaitingForAnswer(questions) = is.state() {
-            steps.extend(questions.all().iter().map(|question| RunStepBody::Asked {
+            let asked = questions.all().iter().map(|question| RunStepBody::Asked {
                 text: StepText::of(&question.to_string()),
-            }));
+            });
+            steps.extend(asked.map(OwnStep::of));
         }
     } else if was.is_some_and(|was| is.cuts() > was.cuts()) {
-        steps.push(RunStepBody::CutOff);
+        steps.push(OwnStep::of(RunStepBody::CutOff));
     }
-    let told = |body| ToldStep { agent: None, body };
-    steps.into_iter().map(told).collect()
+    steps
+}
+
+impl OwnStep {
+    /// One that no turn ended with.
+    pub(super) const fn of(body: RunStepBody) -> Self {
+        Self { body, turn: None }
+    }
+}
+
+/// The turn that ended since the run `was` what it `is` now.
+fn ended_turn(was: &Run, is: &Run) -> Option<TurnNumber> {
+    let last = |run: &Run| run.turns().all().last().map(|turn| turn.number);
+    let ended = last(is);
+    ended.filter(|_| ended > last(was))
+}
+
+/// The return that the run made since it `was` that, with what its agent had said last there.
+fn went_back(was: &Run, now: &Record) -> Option<RunStepBody> {
+    let is = &now.progress.run;
+    let turns = is.turns();
+    let last = turns.returns().last()?;
+    if was.turns().returns().last().map(|before| before.number) == Some(last.number) {
+        return None;
+    }
+    let landed = now.progress.landed.as_ref();
+    Some(RunStepBody::WentBack {
+        number: last.number,
+        to: last.to,
+        files: landed.map_or(FilesWentBack::Kept, |landed| landed.files),
+        reply: is.account_at(last.to).and_then(StepText::said),
+    })
 }
 
 /// The review that a reviewer just made of the run, which was `was` before it: the one its person asked
@@ -188,6 +240,7 @@ mod tests {
     use yw_domain::run::pipeline::PipelineName;
     use yw_domain::run::questions::Questions;
     use yw_domain::run::step::{HelperEnd, NoReview, RunStepBody, StepId, StepLine, StepText};
+    use yw_domain::run::turns::{FilesWentBack, GoBack, GoBackTo, ReturnNumber, TurnNumber};
     use yw_domain::run::wishes::{ChosenAgents, WordsWish};
     use yw_domain::run::words::{RunWords, SaidToRun, WordPictures};
     use yw_run::{
@@ -196,11 +249,12 @@ mod tests {
     };
     use yw_run_local::RunFile;
 
-    use super::{Record, own_steps};
+    use super::{OwnStep, Record, own_steps};
     use crate::commands::run::journal::Journal;
     use crate::commands::run::journal::record::{CiOutcome, Policy};
     use crate::commands::run::sample::{
-        answered, asked_to_look, checked, place, published, record, request,
+        after_turns, answered, asked_to_look, checked, place, published, record, request,
+        to_go_back, went_back, worked,
     };
 
     #[test]
@@ -356,6 +410,77 @@ mod tests {
         };
         let steps = own_steps(Some(&before), &now);
         assert!(steps.iter().any(|step| step.body == told), "{steps:?}");
+    }
+
+    /// The kind of each step that a run took from `before` to `now`, with the turn that ended with it.
+    fn told_turns(before: &Record, now: &Record) -> Vec<(String, Option<u32>)> {
+        let steps = own_steps(Some(before), now).into_iter();
+        let told = steps.map(|step| {
+            let kind = json!(step.body)["kind"].as_str().unwrap().to_owned();
+            (kind, step.turn.map(TurnNumber::get))
+        });
+        told.collect()
+    }
+
+    #[test]
+    fn one_step_carries_the_number_of_the_turn_that_ended_what_its_agent_said_or_where_the_run_is_next()
+     {
+        let named = |kind: &str, turn| (kind.to_owned(), turn);
+        let at_work = record(vec![], true);
+        let mut ended = after_turns(at_work.clone(), &[(1, "Did one.")]);
+        assert_eq!(told_turns(&at_work, &ended), [named("entered", Some(1))]);
+        ended.progress.replies = 1;
+        ended.progress.reply = REPLY.to_owned();
+        assert_eq!(
+            told_turns(&at_work, &ended),
+            [named("said", Some(1)), named("entered", None)]
+        );
+        let mut checked_now = ended.clone();
+        let passed = checked(&[true]);
+        let run = &ended.progress.run;
+        checked_now.progress.run = run.after(passed, Spent::default()).unwrap();
+        let later = told_turns(&ended, &checked_now);
+        assert!(later.iter().all(|(_, turn)| turn.is_none()), "{later:?}");
+
+        // Another step of the same pipeline is no other state, and a person can go back to it.
+        let looks = answering(false);
+        let answer = Step::Explained {
+            text: "Each line is rounded by itself.".to_owned(),
+            said: None,
+        };
+        let mut plans = looks.clone();
+        let run = &looks.progress.run;
+        let answered = run.after_agent(answer, Spent::default(), worked(1, 1, "Done."));
+        plans.progress.run = answered.unwrap();
+        assert_eq!(told_turns(&looks, &plans), [named("entered", Some(1))]);
+    }
+
+    #[test]
+    fn a_return_is_told_with_its_words_when_it_is_asked_for_and_with_what_came_of_it_once_it_is_done()
+     {
+        let two = after_turns(record(vec![], true), &[(1, "Did one."), (1, "Did two.")]);
+        let to = GoBackTo::After(TurnNumber::new(1).unwrap());
+        let back = GoBack { to, files: true };
+        let asked = to_go_back(two.clone(), back);
+        let told = |before: &Record, now: &Record| -> Vec<_> {
+            let steps = own_steps(Some(before), now).into_iter();
+            steps.map(|step| step.body).collect()
+        };
+        let words = RunStepBody::Told {
+            text: StepText::of("Try it by hand."),
+            pictures: WordPictures::default(),
+            wish: Some(WordsWish::to_go_back(back)),
+        };
+        assert_eq!(told(&two, &asked).first(), Some(&words));
+        let went = RunStepBody::WentBack {
+            number: ReturnNumber::new(1).unwrap(),
+            to,
+            files: FilesWentBack::Same,
+            reply: StepText::said("Did one."),
+        };
+        let done = went_back(asked.clone(), FilesWentBack::Same);
+        assert_eq!(told(&asked, &done), [went]);
+        assert_eq!(told(&done, &done), []);
     }
 
     fn policy(implementer: &str) -> Policy {
@@ -572,7 +697,7 @@ mod tests {
             (&second, &second, 0),
         ] {
             let steps = own_steps(Some(before), now);
-            let is_review = |step: &&ToldStep| matches!(&step.body, RunStepBody::Said { review, .. } if review.is_some());
+            let is_review = |step: &&OwnStep| matches!(&step.body, RunStepBody::Said { review, .. } if review.is_some());
             assert_eq!(steps.iter().filter(is_review).count(), told, "{steps:?}");
         }
     }

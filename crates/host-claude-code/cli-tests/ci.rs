@@ -14,6 +14,8 @@ use super::publication::{STORY, says_instead, tells_a_story};
 use super::run_reports::kept;
 use super::{Lab, git, lab, report_merge, text, tree};
 
+#[path = "gone_back.rs"]
+mod gone_back;
 #[path = "looked_over.rs"]
 mod looked_over;
 #[path = "told_again.rs"]

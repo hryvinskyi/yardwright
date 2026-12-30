@@ -662,6 +662,12 @@ impl Trees {
         Ok(CommitSha::parse(&git(&place.tree, ["rev-parse", "HEAD"])?)?)
     }
 
+    /// Whether the repository of the tree at `place` still has `commit`.
+    pub(crate) fn has(&self, place: &Workplace, commit: &CommitSha) -> Result<bool, TreeError> {
+        let look = ["cat-file", "-e", &format!("{commit}^{{commit}}")];
+        Ok(run(&place.tree, look)?.status.success())
+    }
+
     pub(crate) fn clean_head(&self, place: &Workplace) -> Result<CommitSha, TreeError> {
         self.require_branch(place)?;
         if !self.clean(&place.tree)? {

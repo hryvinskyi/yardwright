@@ -1,13 +1,14 @@
 //! A run's rounds with scripts in place of the agents and of `gh`, and real git and checks.
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use time::OffsetDateTime;
@@ -25,7 +26,7 @@ use yw_run::{
 };
 use yw_run_local::{
     Agent, AgentEnvironments, Agents, CheckCommand, Checker, Environment, HOOKS_SEEN, Heard,
-    Pictures, Progress, Publisher, Rounds, RunFile, RunSettings, WordPictureFiles, Words,
+    Progress, Publisher, Rounds, RunFile, RunSettings, WordPictureFiles, Words,
 };
 
 use crate::publish::{GH, fixture_forge};
@@ -45,6 +46,15 @@ mod round_merges;
 
 #[path = "round_requests.rs"]
 mod round_requests;
+
+#[path = "round_returns.rs"]
+mod round_returns;
+
+#[path = "round_returns_to_others.rs"]
+mod round_returns_to_others;
+
+#[path = "round_returns_gone_on.rs"]
+mod round_returns_gone_on;
 
 #[path = "round_sessions.rs"]
 mod round_sessions;
@@ -68,6 +78,9 @@ struct Scripted {
     sizes: Vec<(Option<u64>, u32)>,
     /// Whether it is kept apart from the person's own setup.
     kept_apart: bool,
+    /// What each of its sessions cost so far, by its id, where it counts that. It tells no other cost then,
+    /// so what a call cost is what it adds to the cost that the run knew of.
+    sessions: Option<Mutex<BTreeMap<String, u64>>>,
 }
 
 impl Scripted {
@@ -93,6 +106,7 @@ impl Scripted {
             script,
             sizes: Vec::new(),
             kept_apart: false,
+            sessions: None,
         }
     }
 
@@ -130,6 +144,24 @@ impl Scripted {
             .unwrap()
             .trim()
             .to_owned()
+    }
+
+    /// The session that the call for `order` was in, and what the call cost.
+    fn billed(&self, order: &Order<'_>) -> (AgentSession, Money) {
+        const A_CALL: u64 = 1000;
+        let Some(sessions) = &self.sessions else {
+            let (id, cost) = ("s-1".to_owned(), None);
+            return (AgentSession { id, cost }, Money::from_micros(A_CALL));
+        };
+        let known = order.work.session();
+        let id = known.map_or_else(|| format!("s-{}", self.calls()), |known| known.id.clone());
+        let mut sessions = sessions.lock().unwrap();
+        let all = sessions.entry(id.clone()).or_default();
+        *all += A_CALL;
+        let before = known.and_then(|known| known.cost).map_or(0, Money::micros);
+        let cost = Some(Money::from_micros(*all));
+        let session = AgentSession { id, cost };
+        (session, Money::from_micros(*all - before))
     }
 }
 
@@ -208,12 +240,10 @@ impl AgentProgram for Scripted {
         };
         let told = usize::try_from(self.calls() - 1).unwrap();
         let (used, shortened) = self.sizes.get(told).copied().unwrap_or_default();
+        let (session, cost) = self.billed(order);
         Answer {
-            session: Some(AgentSession {
-                id: "s-1".to_owned(),
-                cost: None,
-            }),
-            cost: Some(Money::from_micros(1000)),
+            session: Some(session),
+            cost: Some(cost),
             tokens: None,
             context: used.map(|used| SessionContext::new(used.into(), 200.into()).unwrap()),
             shortened,
@@ -377,7 +407,7 @@ impl Factory {
             .following(pipeline.clone())
             .after(Step::Prepared(place), Spent::default())
             .unwrap();
-        not_begun(run)
+        Progress::of(run)
     }
 
     /// The run's work from where `progress` stands to where it stops.
@@ -484,27 +514,6 @@ impl Factory {
 fn make_executable(file: &Path) {
     let made = Command::new("chmod").arg("+x").arg(file).status();
     assert!(made.unwrap().success());
-}
-
-/// `run` before any agent worked on it.
-fn not_begun(run: Run) -> Progress {
-    Progress {
-        run,
-        session: None,
-        sessions: None,
-        title: String::new(),
-        why: String::new(),
-        changes: Vec::new(),
-        summary: String::new(),
-        assumptions: Vec::new(),
-        reply: String::new(),
-        replies: 0,
-        reviews: 0,
-        by_template: None,
-        pictures: Pictures::default(),
-        views: Vec::new(),
-        no_views: String::new(),
-    }
 }
 
 fn published() -> State {
@@ -894,14 +903,14 @@ fn a_journal_from_before_the_why_was_told_is_read_as_one_that_does_not_know() {
         why: "They cost a fee.".to_owned(),
         changes: vec!["Refunds of zero are free.".to_owned()],
         by_template: Some(true),
-        ..not_begun(run.clone())
+        ..Progress::of(run.clone())
     };
     let mut written = serde_json::to_value(told).unwrap();
     for field in ["why", "changes", "by_template"] {
         assert!(written.as_object_mut().unwrap().remove(field).is_some());
     }
     let read: Progress = serde_json::from_value(written).unwrap();
-    assert_eq!(read, not_begun(run));
+    assert_eq!(read, Progress::of(run));
 }
 
 #[test]

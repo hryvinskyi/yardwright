@@ -22,12 +22,13 @@ use yw_domain::run::wishes::{ChosenAgents, ReviewWish, TakesWithWords, WishKind,
 use yw_domain::run::words::{PictureKeys, RunWords, SaidToRun, WordPicture};
 use yw_run::Run;
 use yw_run::sessions::RunSessions;
-use yw_run_local::{Heard, WordPictureFiles, Words, wishes_done};
+use yw_run_local::{Heard, Trees, WordPictureFiles, Words, wishes_done};
 
 use self::pictures::ReadPictures;
 use super::binding::Binding;
 use super::journal::Journal;
 use super::takeover::{LeftWaiting, Takeovers};
+use super::way_back::request_in;
 use super::word_pictures::{asked_to, bring};
 use crate::context::{Connection, Context};
 use crate::failure::Failure;
@@ -213,7 +214,7 @@ async fn require_sessions(connection: &Connection) -> Result<(), Failure> {
     }
     Err(Failure::refused(
         "run_sessions_unsupported",
-        "Upgrade the yw server to one that can have a run begin a new session, change its agent or be reviewed when you ask. Nothing was said.",
+        "Upgrade the yw server to one that can have a run begin a new session, change its agent, be reviewed or go back to an earlier turn when you ask. Nothing was said.",
     ))
 }
 
@@ -398,6 +399,8 @@ pub(super) struct SaidOnServer<'a> {
     leaves: watch::Sender<bool>,
     /// Tells whether this machine can do what is asked for together with words.
     takeovers: &'a Takeovers<'a>,
+    /// Those the run works in one of.
+    trees: &'a Trees,
 }
 
 enum Question {
@@ -430,13 +433,14 @@ enum Seen {
 
 impl<'a> SaidOnServer<'a> {
     /// What is said to `run`, whose agents find the pictures beside its `journal`, as far as the
-    /// `takeovers` can give what is asked for with it. When it cannot be asked for at all, the run goes on
-    /// without it.
+    /// `takeovers` can give what is asked for with it, and as nothing in the run's tree of the `trees` is in
+    /// its way. When it cannot be asked for at all, the run goes on without it.
     pub(super) fn to(
         connection: &Connection,
         journal: &Journal,
         run: &Run,
         takeovers: &'a Takeovers<'a>,
+        trees: &'a Trees,
     ) -> Self {
         let (questions, asked) = channel();
         let (leaves, leaving) = watch::channel(false);
@@ -471,6 +475,7 @@ impl<'a> SaidOnServer<'a> {
             thread,
             leaves,
             takeovers,
+            trees,
         }
     }
 
@@ -492,11 +497,23 @@ impl Words for SaidOnServer<'_> {
             // The run has them, and only the server did not hear so.
             Some(Seen::Waits(said)) if run.knows(&said.key) => return Heard::Said(*said),
             Some(Seen::Waits(said)) => {
-                match self.takeovers.takes(&said, sessions) {
+                let judged = self
+                    .takeovers
+                    .takes_at_work(self.trees, &said, run, sessions);
+                match judged {
                     Ok(true) => self.ask(|asked| Question::Take(said.key, asked)),
-                    // It waits for a reviewer, who comes once the pull request waits for its member.
+                    // It waits for a reviewer, who comes once the pull request waits for its member, or for
+                    // the run to be at work that it goes back from.
                     Ok(false) => return Heard::Nothing,
-                    Err(left) => return Heard::PutOff(left.put_off),
+                    Err(left) => {
+                        let put_off = left.put_off.clone();
+                        let is_news = sessions.is_some_and(|told| told.put_off() != Some(&put_off));
+                        // Others are told the reason alone; the names of files are for whoever sits here.
+                        if is_news && request_in(&said).is_some() {
+                            println!("{}", left.into_failure(run.key()).message);
+                        }
+                        return Heard::PutOff(put_off);
+                    }
                 }
             }
             seen => seen,

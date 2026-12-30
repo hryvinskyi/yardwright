@@ -65,7 +65,7 @@ fn begun(factory: &Factory, pipeline: &Pipeline) -> Progress {
         .following(pipeline.clone())
         .after(Step::Assigned(place.unwrap()), Spent::default())
         .unwrap();
-    not_begun(run)
+    Progress::of(run)
 }
 
 /// The run's work, after which its pictures can go with the directory of the test.

@@ -4,9 +4,10 @@
 use std::sync::atomic::Ordering;
 
 use yw_domain::commit::CommitSha;
+use yw_domain::run::words::SaidToRun;
 use yw_run::{
-    Assignment, Given, ItemBrief, Order, Spent, Step, Work, Workplace, after_a_cut_in_words,
-    answer_of, implementer_prompt,
+    Assignment, BackRequest, Given, ItemBrief, Order, Spent, Step, Work, Workplace,
+    after_a_cut_in_words, answer_of, implementer_prompt,
 };
 
 use super::ends::{agent_outcome, broken, time_left, tree_failure};
@@ -95,11 +96,19 @@ impl Rounds<'_> {
         let mut accounted = progress.run.clone();
         accounted.mark_agent_returned();
         accounted.record_stage_spent(spent);
-        let said = if accounted.limit_before_agent().is_none() {
-            progress.next_words(self.words).map(Box::new)
-        } else {
-            None
+        let left = Step::Explained {
+            text: text.clone(),
+            said: None,
         };
+        let said = match progress.run.after(left, spent) {
+            Ok(left) if accounted.limit_before_agent().is_none() => {
+                progress.next_words_at(&left, self.words)
+            }
+            Ok(_) | Err(_) => None,
+        };
+        // Words that ask to go back are for no agent that works from here on. They wait for the next look.
+        let is_heard = |said: &SaidToRun| BackRequest::try_from(said.clone()).is_err();
+        let said = said.filter(is_heard).map(Box::new);
         if self.stop.load(Ordering::Relaxed) {
             return Step::Stopped;
         }

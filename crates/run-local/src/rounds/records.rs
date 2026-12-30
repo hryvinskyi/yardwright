@@ -20,6 +20,10 @@ pub(super) fn records_of(root: &Path, run: &Run) -> Result<StageRecords, String>
     if words > 0 {
         let _ = write!(name, "-after-{words}-words");
     }
+    // A run that went back knows fewer words again, and has other work for its agents.
+    if let Some(last) = run.turns().returns().last() {
+        let _ = write!(name, "-after-return-{}", last.number.get());
+    }
     let reviews = run.reviews_requested();
     if reviews > 0 {
         let _ = write!(name, "-after-{reviews}-requests");

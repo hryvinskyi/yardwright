@@ -30,6 +30,8 @@ mod destination;
 mod drive;
 #[path = "found.rs"]
 mod found;
+#[path = "gone_back.rs"]
+mod gone_back;
 #[path = "handoff.rs"]
 mod handoff;
 #[path = "handover.rs"]
@@ -78,6 +80,8 @@ mod stepping;
 mod stop;
 #[path = "taken_up.rs"]
 mod taken_up;
+#[path = "taken_words.rs"]
+mod taken_words;
 #[path = "telling.rs"]
 mod telling;
 #[path = "tree.rs"]

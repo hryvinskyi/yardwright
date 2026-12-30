@@ -70,7 +70,7 @@ fn an_answer_is_read_from_an_agent_that_only_reads_and_tells_nothing_of_a_change
         replies: 1,
         session: progress.session.clone(),
         sessions: progress.sessions.clone(),
-        ..not_begun(progress.run.clone())
+        ..Progress::of(progress.run.clone())
     };
     assert_eq!(progress, told_of_it);
     assert!(progress.session.is_some());

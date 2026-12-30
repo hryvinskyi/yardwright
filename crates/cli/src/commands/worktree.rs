@@ -45,6 +45,7 @@ use crate::failure::{Failure, Kind, sentence};
 use crate::guard::SystemClock;
 use crate::guard::machine::machine_id;
 use crate::hosts::{self, HostSession};
+use crate::output::moment;
 
 /// The purpose of a take that names none.
 pub const DEFAULT_PURPOSE: &str = "work in a worktree";
@@ -486,7 +487,7 @@ fn listing_text(listing: &Listing) -> String {
                     text,
                     "; held by {who} for {} since {}",
                     hold.purpose,
-                    clock(hold.taken_at)
+                    moment(hold.taken_at)
                 );
             }
             (None, Some(record)) if !listing.server => {
@@ -497,7 +498,7 @@ fn listing_text(listing: &Listing) -> String {
                 let _ = write!(
                     text,
                     "; taken on this machine for {who} since {}",
-                    clock(record.taken_at)
+                    moment(record.taken_at)
                 );
             }
             (None, _) => match listed.in_use_until {
@@ -505,7 +506,7 @@ fn listing_text(listing: &Listing) -> String {
                     let _ = write!(
                         text,
                         "; held by nobody, but somebody was at work in it: it can be taken from {}",
-                        clock(until)
+                        moment(until)
                     );
                 }
                 None => text.push_str("; free"),
@@ -520,19 +521,6 @@ fn listing_text(listing: &Listing) -> String {
         text.push('\n');
     }
     text
-}
-
-/// A time as the list shows it: `2026-03-02 09:05 UTC`.
-fn clock(at: time::OffsetDateTime) -> String {
-    let at = at.to_offset(time::UtcOffset::UTC);
-    format!(
-        "{:04}-{:02}-{:02} {:02}:{:02} UTC",
-        at.year(),
-        u8::from(at.month()),
-        at.day(),
-        at.hour(),
-        at.minute()
-    )
 }
 
 #[cfg(test)]

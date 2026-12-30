@@ -138,3 +138,53 @@ fn a_review_that_was_asked_of_another_reviewer_is_by_that_one_also_after_the_pro
     let (own, asked_for) = ("Claude Code", "Codex");
     assert_eq!(at_work.collect::<Vec<_>>(), [own, own, asked_for]);
 }
+
+#[test]
+fn a_run_that_goes_back_to_a_turn_of_another_program_is_that_ones_again_in_the_session_it_had() {
+    let lab = Lab::new(&[FIRST, PROGRAM], true);
+    let root = profile(&lab);
+    let settings = lab.api.join(".git/yw/run.toml");
+    let begins = fs::read_to_string(&settings).unwrap();
+    let careful = "[run.profiles.careful]\nimplementer = 'codex'\n[[run.checks]]";
+    fs::write(&settings, begins.replacen("[[run.checks]]", careful, 1)).unwrap();
+    let yw = |args: &[&str]| {
+        let mut command = lab.process(args);
+        let done = command.env("YW_CODEX_ROOT", &root).output().unwrap();
+        assert!(done.status.success(), "{args:?}: {}", text(&done.stderr));
+        done
+    };
+    let item = lab.item(10, "Skip refunds of zero");
+    let key = Lab::key(&yw(&["run", &item]));
+    yw(&[
+        "run",
+        "tell",
+        &key,
+        "Keep the old button.",
+        "--profile",
+        "careful",
+    ]);
+    yw(&["run", "resume", &key]);
+    assert_eq!(lab.calls_of("codex"), "implement\n");
+    yw(&[
+        "run",
+        "tell",
+        &key,
+        "Drop it again.",
+        "--back-to",
+        "1",
+        "--files",
+    ]);
+    let went = text(&yw(&["run", "resume", &key]).stdout);
+
+    assert_eq!(lab.calls_of("codex"), "implement\n", "{went}");
+    let implemented = lab.calls_of("claude").matches("implement").count();
+    assert_eq!(implemented, 2, "{went}");
+    let shown = format!("{}:refund.rs", lab.branch(&item));
+    let shown = git(&lab.remote(), &["show", &shown]);
+    assert_eq!(shown, "fn refund() { skip_zero(); drop_button() }\n");
+    let id: ItemId = serde_json::from_value(lab.item_json(&item)["item"]["id"].clone()).unwrap();
+    let report = lab.server.reported_run(&lab.alice, id.0, &key).unwrap();
+    assert_eq!(report.standing.state, RunState::WaitingForPerson);
+    let sessions = report.sessions.unwrap();
+    assert_eq!((sessions.current().get(), sessions.all().len()), (1, 2));
+}

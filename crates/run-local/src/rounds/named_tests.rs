@@ -6,7 +6,6 @@ use yw_run::{NamedView, Report, Run, RunKey};
 use super::super::Progress;
 use super::*;
 use crate::settings::{RunFile, ViewCommand};
-use crate::views::Pictures;
 
 /// A run before any agent worked on it.
 fn begun() -> Progress {
@@ -16,23 +15,7 @@ fn begun() -> Progress {
         ItemId(42),
         file.settings.limits,
     );
-    Progress {
-        run,
-        session: None,
-        sessions: None,
-        title: String::new(),
-        why: String::new(),
-        changes: Vec::new(),
-        summary: String::new(),
-        assumptions: Vec::new(),
-        reply: String::new(),
-        replies: 0,
-        reviews: 0,
-        by_template: None,
-        pictures: Pictures::default(),
-        views: Vec::new(),
-        no_views: String::new(),
-    }
+    Progress::of(run)
 }
 
 fn known(names: &[&str]) -> Vec<ViewCommand> {

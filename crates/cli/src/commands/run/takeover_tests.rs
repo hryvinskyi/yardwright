@@ -4,20 +4,23 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 
+use serde_json::json;
 use tempfile::TempDir;
 use time::OffsetDateTime;
 
 use yw_client::ClientOptions;
 use yw_domain::item::SendingKey;
 use yw_domain::run::agents::{AgentProgramName, RunAgent};
+use yw_domain::run::setup::RunRole;
 use yw_domain::run::tools::VariableValue;
 use yw_domain::run::turns::{GoBack, GoBackTo, TurnNumber};
 use yw_domain::run::wishes::WordsWish;
 use yw_domain::run::words::{RunWords, WordPictures};
+use yw_run::Run;
 use yw_run_local::RunFile;
 
 use super::*;
-use crate::commands::run::sample::request;
+use crate::commands::run::sample::{after_turns, record, request, said};
 use crate::output::Printer;
 
 /// Every table of it is one an agent can be chosen by. None of the last two can work.
@@ -86,10 +89,14 @@ fn agents(profile: Option<&str>) -> ChosenAgents {
     }
 }
 
+fn at_work() -> Run {
+    record(vec![], true).progress.run
+}
+
 /// The sessions of a run that had `count` of them.
 fn sessions(count: u32) -> RunSessions {
     let agent = RunAgent {
-        program: AgentProgramName::parse("Some Agent").unwrap(),
+        program: AgentProgramName::parse(hosts::AGENT_PROGRAMS[0].1.name()).unwrap(),
         model: None,
         effort: None,
     };
@@ -111,7 +118,9 @@ fn words_are_put_off_with_the_reason_that_this_machine_cannot_do_what_is_asked_f
             pictures: WordPictures::default(),
             wish: WordsWish::new(new_session, chosen).ok(),
         };
-        let judged = machine.takeovers(true).judge(&said, Some(&sessions(had)));
+        let judged = machine
+            .takeovers(true)
+            .judge(&said, &at_work(), Some(&sessions(had)));
         judged.err().map(|refused| refused.why)
     };
     let of = |name: &str| Some(agents(Some(name)));
@@ -139,27 +148,85 @@ fn words_are_put_off_with_the_reason_that_this_machine_cannot_do_what_is_asked_f
 fn words_for_a_reviewer_are_neither_taken_nor_put_off_by_the_agent_at_work() {
     let machine = Machine::new();
     let gone = SaidToRun::from(request(Some(agents(Some("gone")))));
-    let taken = machine.takeovers(true).takes(&gone, Some(&sessions(1)));
+    let taken = machine
+        .takeovers(true)
+        .takes(&gone, &at_work(), Some(&sessions(1)));
     assert_eq!(taken.map_err(|left| left.put_off), Ok(false));
 }
 
-/// Heard as any other words, they would have the agent work on from where it stands.
+/// A run that ended a turn in each of these sessions, and the sessions with who led them. It goes on with
+/// the usual agent.
+fn led_by(led: &[(Option<&str>, &str, Option<&str>)]) -> (Run, RunSessions) {
+    let numbers = 1..=u32::try_from(led.len()).unwrap();
+    let list = numbers
+        .clone()
+        .zip(led)
+        .map(|(number, (profile, program, model))| {
+            json!({
+                "number": number, "agents": profile, "program": program, "model": model,
+                "began_at": "2026-01-02T03:04:05Z",
+            })
+        });
+    let sessions = json!({"current": led.len(), "list": list.collect::<Vec<_>>()});
+    let turns: Vec<_> = numbers.map(|number| (number, "Done.")).collect();
+    let ended = after_turns(record(vec![], true), &turns);
+    (
+        ended.progress.run,
+        serde_json::from_value(sessions).unwrap(),
+    )
+}
+
+fn back_to(turn: u32) -> SaidToRun {
+    let to = GoBackTo::After(TurnNumber::new(turn).unwrap());
+    said("w-1", "Try it by hand.", Some(GoBack { to, files: false }))
+}
+
 #[test]
-fn words_that_ask_to_go_back_wait_on_with_the_reason_that_this_machine_cannot_do_it() {
+fn words_that_ask_to_go_back_wait_with_the_reason_that_nobody_here_can_go_on_from_there() {
     let machine = Machine::new();
-    let to = GoBackTo::After(TurnNumber::new(1).unwrap());
-    let said = SaidToRun {
-        key: SendingKey::parse("w-1").unwrap(),
-        text: RunWords::parse("Try it by hand.").unwrap(),
-        pictures: WordPictures::default(),
-        wish: Some(WordsWish::to_go_back(GoBack { to, files: false })),
+    let own = hosts::AGENT_PROGRAMS[0].1.name();
+    let (run, sessions) = led_by(&[
+        (None, own, None),
+        (Some("fast"), own, Some("example-fast")),
+        (Some("gone"), own, None),
+        (Some("strange"), "Nobody", None),
+        (None, own, None),
+    ]);
+    let why = |run: &Run, sessions: &RunSessions, turn| {
+        let taken = machine
+            .takeovers(true)
+            .takes(&back_to(turn), run, Some(sessions));
+        taken.map_err(|left| left.put_off.why)
     };
-    let taken = machine.takeovers(true).takes(&said, Some(&sessions(1)));
-    let put_off = PutOff {
-        key: said.key,
-        why: WhyPutOff::Other,
-    };
-    assert_eq!(taken.map_err(|left| left.put_off), Err(put_off));
+    for (turn, expected) in [
+        (1, Ok(true)),
+        (2, Ok(true)),
+        (3, Err(WhyPutOff::NoAgents)),
+        (4, Err(WhyPutOff::NotReady)),
+    ] {
+        assert_eq!(why(&run, &sessions, turn), expected, "{turn}");
+    }
+    // What came after the first turn is in its session, so it goes on in a new one.
+    let two = after_turns(record(vec![], true), &[(1, "Done."), (1, "Done.")]);
+    let full = self::sessions(100);
+    let new = why(&two.progress.run, &full, 1);
+    assert_eq!(new, Err(WhyPutOff::TooManySessions));
+    assert_eq!(why(&two.progress.run, &full, 2), Ok(true));
+}
+
+#[test]
+fn the_agent_of_an_earlier_session_goes_on_with_the_options_it_had_whatever_its_profile_says_now() {
+    let machine = Machine::new();
+    let own = hosts::AGENT_PROGRAMS[0].1.name();
+    let (_, sessions) = led_by(&[(Some("fast"), own, Some("example-before"))]);
+    let next = machine.takeovers(true).next(Heir::Of(&sessions.all()[0]));
+    let next = next.map_err(|refused| refused.failure).unwrap();
+    assert_eq!(next.programs.implementer.name(), own);
+    let settings = next.settings;
+    let model = settings.implementer_profile.model.as_deref();
+    assert_eq!(model, Some("example-before"));
+    let profile = settings.profile_of(RunRole::Implementer);
+    assert_eq!(profile.map(ProfileName::as_str), Some("fast"));
 }
 
 /// Every reviewer has a model of its own, and that of `fast` a variable. Only the implementer of `alone`
@@ -227,7 +294,9 @@ fn a_reviewer_that_was_found_and_not_named_is_named_once_another_agent_does_the_
         (true, None, None),
         (false, Some("fast"), None),
     ] {
-        let next = machine.takeovers(reviewed).next(&agents(chosen));
+        let next = machine
+            .takeovers(reviewed)
+            .next(Heir::Chosen(&agents(chosen)));
         let next = next.map_err(|refused| refused.failure).unwrap();
         let named = next.settings.reviewer.as_deref();
         assert_eq!(named, reviewer, "{reviewed} {chosen:?}");

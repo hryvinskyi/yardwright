@@ -39,10 +39,16 @@ impl Progress {
     /// What the run knows already was written down by a process that ended before it could say so, and
     /// is let go of.
     pub fn next_words(&mut self, words: &dyn Words) -> Option<SaidToRun> {
-        if !self.run.hears_words() || self.run.limit_before_agent().is_some() {
+        let run = self.run.clone();
+        self.next_words_at(&run, words)
+    }
+
+    /// The same for the run as it is where it stands as `run`.
+    pub(crate) fn next_words_at(&mut self, run: &Run, words: &dyn Words) -> Option<SaidToRun> {
+        if !run.hears_words() || run.limit_before_agent().is_some() {
             return None;
         }
-        match words.waiting(&self.run, self.sessions.as_ref()) {
+        match words.waiting(run, self.sessions.as_ref()) {
             Heard::Unknown => None,
             Heard::Nothing => {
                 self.puts_off(None);

@@ -8,13 +8,15 @@ use yw_domain::run::wishes::WordsWish;
 use yw_domain::run::words::SaidToRun;
 use yw_run::sessions::PutOff;
 use yw_run::{Bringing, ReviewRequest, State, Step, TakenUp};
-use yw_run_local::{Progress, Standing, Trees};
+use yw_run_local::{Standing, Trees};
 
 use super::super::journal::Journal;
 use super::super::journal::record::{KeptWork, Record};
 use super::super::takeover::{LeftWaiting, Takeovers};
+use super::super::way_back::request_in;
 use super::super::words::{let_go, look, take};
 use super::crew::Team;
+use super::gone_back::{InATree, apart, is_to_go_back_first};
 use super::looked_over::{Asked, give_back, take_a_look};
 use super::open_pull::{Taking, left_here, not_brought_back, stands_at, within_its_limits};
 use super::questions::{lift_question, said_beside};
@@ -22,6 +24,7 @@ use super::rescue::rescue_work;
 use super::resume::Aim;
 use super::saved::checkpoint;
 use super::stepping::settle;
+use super::taken_words::{Judge, can_be_next, is_beside, judged};
 use super::{ci, publication};
 use crate::context::{Connection, Context};
 use crate::failure::Failure;
@@ -58,7 +61,11 @@ pub(super) async fn take_up(
     if waits.is_none() {
         leave(journal, record, None)?;
     }
-    let has_more = aim == Aim::BringInBase || !record.progress.run.told().is_empty();
+    if aim == Aim::BringInBase {
+        is_to_go_back_first(&record.progress.run)?;
+    }
+    let waits = waits.filter(|said| can_be_next(said, &record.progress.run, aim));
+    let has_more = has_more(record, aim);
     if !(has_more || waits.is_some()) || stop.load(Ordering::Relaxed) {
         return Ok(None);
     }
@@ -90,6 +97,12 @@ pub(super) async fn take_up(
     work_on(with, record, words, aim).await
 }
 
+/// Whether the run in `record` has work for this `aim` whatever its person says now.
+fn has_more(record: &Record, aim: Aim) -> bool {
+    let run = &record.progress.run;
+    aim == Aim::BringInBase || !run.told().is_empty() || run.going_back().is_some()
+}
+
 /// Whether the run in `record` has published its work and does nothing until its person says so.
 fn waits_for_its_person(record: &Record) -> bool {
     ci::published(record).is_some()
@@ -110,7 +123,7 @@ async fn work_on(
         stop,
         ctx,
     } = with;
-    let has_more = aim == Aim::BringInBase || !record.progress.run.told().is_empty();
+    let has_more = has_more(record, aim);
     let key = record.progress.run.key().clone();
     let Some(pull) = with.open_pull(record).await? else {
         return Ok(None);
@@ -124,7 +137,7 @@ async fn work_on(
     let settings = &team.settings;
     let takeovers = Takeovers::of(record, &team.proofs, ctx);
     let waits = match waits {
-        Some(said) => match takeovers.takes(&said, record.progress.sessions.as_ref()) {
+        Some(said) => match judged(&said, record, &pull, &takeovers) {
             Ok(is_for_the_agent) => is_for_the_agent.then_some(said),
             Err(_) if has_more => None,
             Err(left) => {
@@ -137,7 +150,10 @@ async fn work_on(
     let so = "so its agent does not work on it any more. Go on there by hand, or start a new run.";
     with.is_the_runs(record, settings, &pull, so).await?;
     let left = left_here(record, &pull);
-    let is_beside = left.as_ref().is_some_and(|kept| kept.on != pull.head);
+    let is_beside = is_beside(left.as_ref(), &pull);
+    if is_beside && record.progress.run.going_back().is_some() {
+        return Err(apart(&key));
+    }
     let trees = with.trees(record, &pull).await?;
     let standing = Standing {
         base: &settings.base,
@@ -160,7 +176,15 @@ async fn work_on(
                     brings,
                     goes_back: None,
                 };
-                work_for(with, &record.progress, up, &takeovers).await
+                let judge = Judge {
+                    takeovers: &takeovers,
+                    trees: &trees,
+                    progress: &record.progress,
+                    issues: settings.referred(&pull.target.issues),
+                    is_beside,
+                    aim,
+                };
+                work_for(with, up, &judge).await
             }
             Err(error) => Err(not_brought_back(error)),
         },
@@ -179,7 +203,8 @@ async fn work_on(
             };
         }
     };
-    let sending = up.said.as_ref().map(|said| said.key.clone());
+    let asked = up.goes_back.as_ref().map(|going| going.request.said());
+    let sending = up.said.as_ref().or(asked).map(|said| said.key.clone());
     let begins_at = stands_at(&record.checkout, &up.place.branch);
     // A base that comes in for its person to have on the pull request takes all the branch holds along.
     record.kept = record
@@ -250,12 +275,11 @@ fn coming(
 
 /// `up`, whose words are those its person was seen to have said, with what they say now in their
 /// place; none when there is nothing to do. Beside it, the words that wait on as this machine cannot do what
-/// they ask for.
+/// they ask for. Words that ask to go back become the return that the run is to make.
 async fn work_for(
     with: Taking<'_>,
-    progress: &Progress,
     up: TakenUp,
-    takeovers: &Takeovers<'_>,
+    judge: &Judge<'_>,
 ) -> Result<(Option<TakenUp>, Option<LeftWaiting>), Failure> {
     let Taking {
         connection,
@@ -263,8 +287,9 @@ async fn work_for(
         stop,
         ..
     } = with;
-    let judge = |said: &SaidToRun| takeovers.takes(said, progress.sessions.as_ref());
-    let taking = take(connection, journal, &progress.run, up.said, stop, &judge).await?;
+    let run = &judge.progress.run;
+    let takes = |said: &SaidToRun| judge.takes(said, &up.place);
+    let taking = take(connection, journal, run, up.said.clone(), stop, &takes).await?;
     // Stopped, it may lack a picture of what was said, which waits on.
     if stop.load(Ordering::Relaxed) {
         return Ok((None, None));
@@ -273,8 +298,25 @@ async fn work_for(
         Ok(said) => (said, None),
         Err(left) => (None, Some(left)),
     };
-    let is_work = said.is_some() || !progress.run.told().is_empty() || has_base(up.brings.as_ref());
-    Ok((is_work.then_some(TakenUp { said, ..up }), left))
+    let in_a_tree = InATree {
+        trees: judge.trees,
+        place: &up.place,
+        progress: judge.progress,
+        issues: judge.issues,
+    };
+    let (said, goes_back) = match said.as_ref().and_then(request_in) {
+        Some(request) => (None, Some(in_a_tree.asked(request)?)),
+        None => (said, in_a_tree.left_undone()?),
+    };
+    let is_return = goes_back.is_some() || run.going_back().is_some();
+    let is_work =
+        is_return || said.is_some() || !run.told().is_empty() || has_base(up.brings.as_ref());
+    let up = TakenUp {
+        said,
+        goes_back,
+        ..up
+    };
+    Ok((is_work.then_some(up), left))
 }
 
 /// Gives the pull request back to its person as it was last published when work on it ended there.
