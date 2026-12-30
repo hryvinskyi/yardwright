@@ -56,7 +56,7 @@ pub enum OfferedPulls {
         /// What is open beside them.
         rest: PullsRest,
     },
-    /// The forge did not answer.
+    /// They were not read, or there is none by the name that was sought.
     Unread {
         /// Why.
         why: RunReason,

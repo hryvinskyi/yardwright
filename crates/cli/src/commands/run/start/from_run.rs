@@ -2,13 +2,18 @@
 //! read from the journal of that run, and from GitHub once its pull request is there, before anything is
 //! written down of the new one.
 
+use std::path::Path;
+
+use yw_domain::commit::CommitSha;
 use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
-use yw_run::{ForgeBranch, HeadRepository, NamedPullRequest, PrState, RunKey};
+use yw_run::{ForgeBranch, HeadRepository, PrState, PullRequest, RunKey};
+use yw_run_local::{RunSettings, Trees};
 
 use super::super::super::journal::Journal;
 use super::super::super::journal::record::{Beginning, Record, RunThen};
-use super::super::means::Means;
+use super::super::layout::runs_root;
+use super::super::means::{Means, beside, beside_as_published};
 use super::super::open_pull::stands_at;
 use super::super::saved;
 use super::from_pull;
@@ -27,7 +32,7 @@ const OVER: &str = "run_from_over";
 
 /// Where the work of another run is.
 #[derive(Debug, PartialEq, Eq)]
-enum Left<'a> {
+pub(super) enum Left<'a> {
     /// In its pull request.
     Shown(&'a PrRef),
     /// On this branch of its checkout, for this base.
@@ -35,6 +40,64 @@ enum Left<'a> {
         branch: &'a BranchName,
         base: &'a str,
     },
+}
+
+/// Where a run is to begin.
+#[derive(Clone, Copy)]
+pub(super) struct Place<'a> {
+    /// The checkout.
+    pub(super) checkout: &'a Path,
+    /// Its run settings.
+    pub(super) settings: &'a RunSettings,
+    /// The repository that work by those goes to.
+    pub(super) repository: &'a str,
+}
+
+impl Place<'_> {
+    pub(super) fn trees(&self) -> Trees {
+        Trees::new(self.checkout, &runs_root(self.checkout))
+    }
+
+    /// The branch that a run is based on which begins from the pull request of `run`, as that stands on
+    /// GitHub, and how the settings would name it.
+    ///
+    /// # Errors
+    /// The refusal that says why nothing goes into that branch.
+    pub(super) fn shown(
+        &self,
+        run: &RunKey,
+        pull: &PullRequest,
+        state: PrState,
+    ) -> Result<(BranchName, String), Failure> {
+        let branch = branch_of(run, pull, state)?;
+        let base = beside_as_published(&self.trees(), self.settings, &branch)?;
+        Ok((branch, base))
+    }
+
+    /// The last commit on the `branch` that `run` left, and how the settings would name its `base`.
+    ///
+    /// # Errors
+    /// The refusal that says which of the two is not there any more.
+    pub(super) fn here(
+        &self,
+        run: &RunKey,
+        branch: &BranchName,
+        base: &str,
+    ) -> Result<(CommitSha, String), Failure> {
+        let at = stands_at(self.checkout, branch).ok_or_else(|| {
+            gone(
+                run,
+                &format!("its branch {branch} is not in this checkout any more"),
+            )
+        })?;
+        let base = BranchName::parse(base).map_err(|_| {
+            gone(
+                run,
+                "git does not take the name of its base for one of a branch",
+            )
+        })?;
+        Ok((at, beside(&self.trees(), self.settings, &base)?))
+    }
 }
 
 /// What a run works with that begins from the one in `journal`, by its own `means`: towards the branch of
@@ -46,33 +109,31 @@ enum Left<'a> {
 pub(super) async fn read(journal: &Journal, means: Means) -> Result<(RunThen, Means), Failure> {
     let run = journal.key();
     let record = saved::read(journal, run)?;
-    let (from, means) = match left(&record, &means.destination.repository)? {
+    let place = Place {
+        checkout: &means.checkout,
+        settings: &means.settings,
+        repository: &means.destination.repository,
+    };
+    let (from, base) = match left(&record, place.repository)? {
         Left::Shown(pull) => {
             let named = from_pull::named(pull.to_string(), &means).await?;
-            (None, means.onto_published(&branch_of(run, named)?)?)
+            let (_, base) = place.shown(run, &named.pull_request, named.state)?;
+            (None, base)
         }
         Left::Here { branch, base } => {
-            let at = stands_at(&means.checkout, branch).ok_or_else(|| {
-                gone(
-                    run,
-                    &format!("its branch {branch} is not in this checkout any more"),
-                )
-            })?;
-            let base = BranchName::parse(base).map_err(|_| {
-                gone(
-                    run,
-                    "git does not take the name of its base for one of a branch",
-                )
-            })?;
-            (Some(at), means.onto(&base)?)
+            let (at, base) = place.here(run, branch, base)?;
+            (Some(at), base)
         }
     };
     let run = run.clone();
-    Ok((RunThen { run, from }, means))
+    Ok((RunThen { run, from }, means.towards(base)?))
 }
 
 /// Where the work of the run in `record` is, for a run that works for `repository`.
-fn left<'a>(record: &'a Record, repository: &str) -> Result<Left<'a>, Failure> {
+///
+/// # Errors
+/// The refusal that says why no other run begins from it.
+pub(super) fn left<'a>(record: &'a Record, repository: &str) -> Result<Left<'a>, Failure> {
     let run = &record.progress.run;
     let key = run.key();
     let to = record.destination.as_ref();
@@ -114,15 +175,14 @@ fn gone(run: &RunKey, why: &str) -> Failure {
     Failure::refused(GONE, format!("No run was started from run {run}: {why}."))
 }
 
-/// The branch of the pull request that `run` opened, or went on in, as GitHub `named` it.
-fn branch_of(run: &RunKey, named: NamedPullRequest) -> Result<BranchName, Failure> {
-    let pull = named.pull_request;
+/// The branch of the pull request that `run` opened, or went on in, as that stands on GitHub.
+fn branch_of(run: &RunKey, pull: &PullRequest, state: PrState) -> Result<BranchName, Failure> {
     let refused = |why: &str| {
         let pull = &pull.reference;
         let why = format!("No run was started from run {run}: its pull request {pull} {why}.");
         Failure::refused(OVER, why)
     };
-    match named.state {
+    match state {
         PrState::Open => {}
         PrState::Merged => return Err(refused("was merged")),
         PrState::Closed => return Err(refused("was closed")),

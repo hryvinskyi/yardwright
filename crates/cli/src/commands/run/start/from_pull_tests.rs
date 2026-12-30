@@ -32,9 +32,9 @@ pub(in super::super) fn named(who: &str, is_of_default: bool) -> NamedPullReques
             commit: commit("b"),
             base: branch("release/2"),
             draft: false,
+            is_of_default,
         },
         text: "Half a cent is lost.".to_owned(),
-        is_of_default,
         state: yw_run::PrState::Open,
         signed_in: who.parse().unwrap(),
     }
@@ -353,4 +353,45 @@ fn a_branch_of_somebody_here_is_not_that_of_a_fork_which_is_called_the_same() {
     let beside = |claim| told(PullWay::Beside, true, &[held(2, "bob", claim)]);
     assert_eq!(beside(on_branch), "free");
     assert!(beside(in_review(PULL)).starts_with("run_pull_held bob"));
+}
+
+#[test]
+fn a_pull_request_is_offered_with_what_it_is_to_the_person_and_why_no_run_can_begin_from_it() {
+    let offered = |named: NamedPullRequest, protects: fn(&BranchName) -> bool| {
+        offered(named.pull_request, named.state, &named.signed_in, protects)
+    };
+    let usual = offered(named("alice", false), free);
+    let shown = (usual.branch.as_str(), usual.base.as_str(), usual.head);
+    assert_eq!(shown, ("alice/rates", "release/2", commit("b")));
+    assert_eq!(
+        (usual.is_own, usual.is_fork, usual.why_not),
+        (true, false, None)
+    );
+    let from_bobs_side = offered(from_a_fork("bob"), free);
+    assert_eq!(
+        (from_bobs_side.is_own, from_bobs_side.is_fork),
+        (false, true)
+    );
+    let mut into_a_ref = named("alice", false);
+    into_a_ref.pull_request.base = ForgeBranch::Unfit("refs/release".parse().unwrap());
+    for (named, protects, why) in [
+        (
+            named("alice", true),
+            free as fn(&BranchName) -> bool,
+            "Its branch alice/rates is the default branch of the repository.",
+        ),
+        (
+            named("alice", false),
+            |branch| branch.as_str() == "alice/rates",
+            "Its branch alice/rates is protected.",
+        ),
+        (
+            into_a_ref,
+            free,
+            "Git does not take the name of its branches for branches.",
+        ),
+    ] {
+        let why_not = offered(named, protects).why_not.unwrap();
+        assert_eq!(why_not.as_str(), why);
+    }
 }

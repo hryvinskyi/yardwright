@@ -1,0 +1,377 @@
+//! What a machine offers of its runs and of what the forge tells.
+
+use std::cell::Cell;
+use std::fs;
+use std::io;
+use std::path::PathBuf;
+use std::process::Command;
+
+use yw_client::private_file::Principal;
+use yw_domain::run::foreign_line::ForeignLine;
+use yw_domain::run::starts::PullsRest;
+use yw_run::{NamedPullRequest, PrState, RetargetError, RunKey, Step};
+use yw_run_local::RunFile;
+
+use super::super::super::super::journal::record::{Beginning, CiOutcome, Destination, Record};
+use super::super::super::super::sample::{asked_for_in_a_pull, published, record};
+use super::super::from_pull::tests::named;
+use super::*;
+
+const REPOSITORY: &str = "acme/widgets";
+
+/// A forge that tells of one pull request, 7, and says of the others that it knows none.
+struct Forge {
+    stands: Result<PrState, ()>,
+    asked: Cell<usize>,
+}
+
+/// Pull request 7, which stands so.
+fn seventh(state: PrState) -> NamedPullRequest {
+    let mut named = named("alice", false);
+    named.pull_request.reference = "acme/widgets#7".parse().unwrap();
+    NamedPullRequest { state, ..named }
+}
+
+fn silent() -> ForgeError {
+    ForgeError::NotRun {
+        program: "gh".to_owned(),
+        source: io::Error::other("/srv/alice/bin/gh is busy"),
+    }
+}
+
+impl PullRequests for Forge {
+    fn open_pull_requests(&self, sought: &str) -> Result<OpenPullRequests, ForgeError> {
+        self.stands.map_err(|()| silent())?;
+        let mut found = seventh(PrState::Open).pull_request;
+        found.title = ForeignLine::of(sought);
+        Ok(open(vec![found], PullsRest::Nothing))
+    }
+
+    fn named_pull_request(&self, sought: &str) -> Result<NamedPullRequest, NamedPullError> {
+        self.asked.set(self.asked.get() + 1);
+        let state = self.stands.map_err(|()| silent())?;
+        match sought {
+            "acme/widgets#7" | "7" => Ok(seventh(state)),
+            "acme/gadgets#7" => Err(NamedPullError::Elsewhere {
+                named: sought.parse().unwrap(),
+                repository: REPOSITORY.to_owned(),
+            }),
+            "99" => Err(NamedPullError::Unknown("acme/widgets#99".parse().unwrap())),
+            _ => Err(NamedPullError::Unnamed),
+        }
+    }
+
+    fn retarget(&self, _: &PrRef, _: &BranchName) -> Result<(), RetargetError> {
+        panic!("nothing is changed for an offer")
+    }
+}
+
+const fn forge(stands: Result<PrState, ()>) -> Forge {
+    Forge {
+        stands,
+        asked: Cell::new(0),
+    }
+}
+
+fn open(listed: Vec<PullRequest>, rest: PullsRest) -> OpenPullRequests {
+    OpenPullRequests {
+        listed,
+        rest,
+        signed_in: "alice".parse().unwrap(),
+    }
+}
+
+/// A checkout of `acme/widgets` with the branch `alice/1-work`, and the runs written down on its machine.
+struct Machine {
+    dir: tempfile::TempDir,
+    checkout: PathBuf,
+    settings: RunSettings,
+}
+
+impl Machine {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let checkout = dir.path().join("widgets");
+        fs::create_dir(&checkout).unwrap();
+        let first = [
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "First",
+        ];
+        for arguments in [
+            &["init", "-q", "-b", "alice/1-work"][..],
+            &["config", "user.name", "Alice"],
+            &["config", "user.email", "alice@example.com"],
+            &first,
+            &[
+                "remote",
+                "add",
+                "origin",
+                "https://github.com/acme/widgets.git",
+            ],
+        ] {
+            let mut git = Command::new("git");
+            let done = git.arg("-C").arg(&checkout).args(arguments).status();
+            assert!(done.unwrap().success(), "{arguments:?}");
+        }
+        let file =
+            "[run]\nbase = 'origin/main'\n[[run.checks]]\nname = 'tests'\ncommand = 'true'\n";
+        Self {
+            dir,
+            checkout,
+            settings: RunFile::parse(file).unwrap().settings,
+        }
+    }
+
+    /// Writes down the run `number`, begun in that minute.
+    fn has(&self, number: u32, record: Record) {
+        let record = Record {
+            destination: record
+                .destination
+                .or_else(|| Some(Destination::new(REPOSITORY, "main"))),
+            ..record
+        };
+        let key: RunKey = format!("r-{number:012x}").parse().unwrap();
+        let of_the_sample = record.progress.run.key().to_string();
+        let written = serde_json::to_string(&record).unwrap();
+        let record = written.replace(&of_the_sample, key.as_str());
+        let record: Record = serde_json::from_str(&record).unwrap();
+        let runs = self.dir.path().join("runs");
+        let journal = Journal::of(&runs, &key, Principal::from_env(&|_| None));
+        journal.write(&record).unwrap();
+        let begun =
+            format!("2026-01-02T03:{number:02}:05Z started for #1\n2026-01-03T03:00:05Z more\n");
+        fs::write(runs.join(key.as_str()).join("activity"), begun).unwrap();
+    }
+
+    /// The runs that are offered where the forge told this of the open pull requests: each by its number,
+    /// its branch and its pull request, and whether these are all.
+    fn offers(
+        &self,
+        forge: &Forge,
+        open: Option<&OpenPullRequests>,
+    ) -> (Vec<(u64, String, Option<u64>)>, bool) {
+        let place = Place {
+            checkout: &self.checkout,
+            settings: &self.settings,
+            repository: REPOSITORY,
+        };
+        let journals = Journal::all(
+            &self.dir.path().join("runs"),
+            &Principal::from_env(&|_| None),
+        );
+        let (runs, are_all) = offered_runs(
+            journals,
+            &place,
+            open.map(|open| (open, forge as &dyn PullRequests)),
+        );
+        let told = |one: OfferedRun| {
+            let number = one.run.as_str().strip_prefix("r-").unwrap().to_owned();
+            let number = u64::from_str_radix(&number, 16).unwrap();
+            (
+                number,
+                one.branch.to_string(),
+                one.pull.map(|pull| pull.number()),
+            )
+        };
+        (runs.into_iter().map(told).collect(), are_all)
+    }
+}
+
+/// A run stopped before it published anything.
+fn stopped() -> Record {
+    record(vec![Step::Stopped], true)
+}
+
+fn waits() -> Record {
+    published(CiOutcome::Accepted, false)
+}
+
+fn merged() -> Record {
+    let mut record = waits();
+    let merged = Step::Merged;
+    record.progress.run = record
+        .progress
+        .run
+        .after(merged, Default::default())
+        .unwrap();
+    record
+}
+
+/// The other reasons are those of a start from the run, which the same judgement refuses.
+#[test]
+fn only_runs_with_work_that_another_can_begin_from_are_offered() {
+    let from_a_fork = || {
+        let Beginning::Pull(mut then) = asked_for_in_a_pull() else {
+            panic!("it begins from a pull request");
+        };
+        then.from_fork = true;
+        Record {
+            beginning: Some(Beginning::Pull(then)),
+            ..stopped()
+        }
+    };
+    let elsewhere = Record {
+        destination: Some(Destination::new("acme/gadgets", "main")),
+        ..stopped()
+    };
+    for (case, run, is_offered) in [
+        ("it ended and its branch is here", stopped(), true),
+        ("it works still", record(Vec::new(), true), false),
+        ("its work goes to another repository", elsewhere, false),
+        ("it has the code of a fork", from_a_fork(), false),
+    ] {
+        let machine = Machine::new();
+        machine.has(1, run);
+        let offered = is_offered.then(|| (1, "alice/1-work".to_owned(), None));
+        let offers = machine.offers(&forge(Err(())), None);
+        assert_eq!(offers, (offered.into_iter().collect(), true), "{case}");
+    }
+    let machine = Machine::new();
+    machine.has(1, stopped());
+    let renamed = Command::new("git")
+        .arg("-C")
+        .arg(&machine.checkout)
+        .args(["branch", "-m", "main"])
+        .status();
+    assert!(renamed.unwrap().success());
+    assert_eq!(
+        machine.offers(&forge(Err(())), None),
+        (Vec::new(), true),
+        "its branch is gone"
+    );
+}
+
+/// The forge is asked only about a pull request that is not in the list and may be open all the same.
+#[test]
+fn a_run_with_a_pull_request_is_offered_while_that_is_open_as_far_as_the_forge_told() {
+    let listed = || vec![seventh(PrState::Open).pull_request];
+    let shown = || vec![(1, "alice/rates".to_owned(), Some(7))];
+    let by_the_journal = vec![(1, "alice/1-work".to_owned(), Some(7))];
+    let whole = PullsRest::Nothing;
+    let cut = PullsRest::More;
+    for (case, run, stands, told, offered, asked) in [
+        (
+            "it is listed",
+            waits(),
+            Err(()),
+            Some((listed(), cut)),
+            (shown(), true),
+            0,
+        ),
+        (
+            "none but others are open",
+            waits(),
+            Err(()),
+            Some((Vec::new(), whole)),
+            (Vec::new(), true),
+            0,
+        ),
+        (
+            "it is open and not listed",
+            waits(),
+            Ok(PrState::Open),
+            Some((Vec::new(), cut)),
+            (shown(), true),
+            1,
+        ),
+        (
+            "it was merged since",
+            waits(),
+            Ok(PrState::Merged),
+            Some((Vec::new(), cut)),
+            (Vec::new(), true),
+            1,
+        ),
+        (
+            "nobody says how it stands",
+            waits(),
+            Err(()),
+            Some((Vec::new(), cut)),
+            (Vec::new(), false),
+            1,
+        ),
+        (
+            "the forge told nothing",
+            waits(),
+            Err(()),
+            None,
+            (by_the_journal, true),
+            0,
+        ),
+        (
+            "it was merged as is written here",
+            merged(),
+            Err(()),
+            None,
+            (Vec::new(), true),
+            0,
+        ),
+    ] {
+        let machine = Machine::new();
+        machine.has(1, run);
+        let forge = forge(stands);
+        let open = told.map(|(listed, rest)| open(listed, rest));
+        assert_eq!(machine.offers(&forge, open.as_ref()), offered, "{case}");
+        assert_eq!(forge.asked.get(), asked, "{case}");
+    }
+}
+
+#[test]
+fn the_fifty_runs_that_were_started_last_are_offered_with_a_word_that_there_are_more() {
+    let machine = Machine::new();
+    for number in 1..=50 {
+        machine.has(number, stopped());
+    }
+    let offers = || {
+        let (runs, are_all) = machine.offers(&forge(Err(())), None);
+        let numbers: Vec<u64> = runs.into_iter().map(|(number, ..)| number).collect();
+        (numbers, are_all)
+    };
+    assert_eq!(offers(), ((1..=50).rev().collect(), true));
+    machine.has(51, stopped());
+    assert_eq!(offers(), ((2..=51).rev().collect(), false));
+}
+
+#[test]
+fn what_a_person_types_is_the_name_of_a_pull_request_or_a_part_of_what_is_written_of_some() {
+    let pulls = |forge: &Forge, sought: &str| {
+        let sought = SoughtPull::parse(sought).unwrap();
+        let open = forge.open_pull_requests("");
+        offered_pulls(forge, Some(&sought), &open, |_| false, &[])
+    };
+    let titles = |pulls: OfferedPulls| match pulls {
+        OfferedPulls::Listed {
+            pulls,
+            rest: PullsRest::Nothing,
+        } => pulls
+            .into_iter()
+            .map(|pull| pull.title.to_string())
+            .collect::<Vec<_>>(),
+        other => panic!("{other:?}"),
+    };
+    let there = forge(Ok(PrState::Closed));
+    assert_eq!(titles(pulls(&there, "7")), ["Round the rates"]);
+    assert_eq!(titles(pulls(&there, "half a cent")), ["half a cent"]);
+
+    let gone = forge(Err(()));
+    for (forge, sought, says) in [
+        (
+            &there,
+            "acme/gadgets#7",
+            "is not a pull request of acme/widgets.",
+        ),
+        (&there, "99", "There is no pull request acme/widgets#99"),
+        (&gone, "7", "The pull requests could not be read"),
+    ] {
+        let OfferedPulls::Unread { why } = pulls(forge, sought) else {
+            panic!("{sought} is told");
+        };
+        assert!(why.as_str().contains(says), "{why}");
+        assert!(!why.as_str().contains("/srv/"), "{why}");
+    }
+}

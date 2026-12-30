@@ -2138,7 +2138,7 @@ name or the address of one. Without it all open pull requests are wanted. The an
 
 | Field | Holds |
 |---|---|
-| `pulls` | `{ "listed": … }`, or `{ "unread": { "why": "…" } }` with the reason why GitHub did not tell them, one line of 1 to 500 characters. |
+| `pulls` | `{ "listed": … }`, or `{ "unread": { "why": "…" } }` with the reason why there are none to choose from, one line of 1 to 500 characters: GitHub was not asked or did not answer, or it knows none by the name in `search`. `branches` and `runs` are told all the same. |
 | `pulls.listed.pulls` | 50 at most, the last changed first. For a number, a full name or an address in `search` it is that one alone, also when it is no longer open. |
 | `pulls.listed.rest` | What is open beside them: `nothing` that was sought, `more` of what was sought, or `not_looked_at` when there are some that the machine did not look at. |
 | `branches` | The branches a run can go into, 1,000 at most, whatever was sought. `all_branches` says whether these are all. |

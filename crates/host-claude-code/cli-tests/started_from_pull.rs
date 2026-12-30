@@ -4,11 +4,11 @@ use super::super::diagnostics::{prepared_slot, settings};
 use super::super::run_reports;
 use super::*;
 
-const PULL: &str = "acme/api#12";
+pub(super) const PULL: &str = "acme/api#12";
 const BRANCH: &str = "refs/heads/alice/rates";
 
 /// Has alice's open pull request 12 show this text of `rates.rs`, on top of what it showed: the commit.
-fn shows(lab: &Lab, text: &str) -> String {
+pub(super) fn shows(lab: &Lab, text: &str) -> String {
     let remote = lab.remote();
     let own = lab.root.path().join("by-hand");
     if !own.exists() {
@@ -41,7 +41,7 @@ fn shown(lab: &Lab) -> String {
 }
 
 /// Whether the pull request shows the fix the agent makes, on top of the commit it showed `before`.
-fn has_the_fix(lab: &Lab, before: &str) -> bool {
+pub(super) fn has_the_fix(lab: &Lab, before: &str) -> bool {
     let remote = lab.remote();
     git(&remote, &["merge-base", "--is-ancestor", before, BRANCH]);
     git(&remote, &["show", &format!("{BRANCH}:refund.rs")]).contains("skip_zero")
@@ -139,6 +139,30 @@ fn a_run_begun_in_a_pull_request_adds_its_work_there_and_leaves_what_its_author_
     let began = serde_json::to_value(report.began).unwrap();
     let from = json!({"pull": {"pr": PULL, "way": "go_on"}});
     assert_eq!(began, json!({"from": from}));
+}
+
+/// Both would push to its branch, and the work of one would not reach the other.
+#[test]
+fn a_run_that_waits_with_a_pull_request_keeps_every_other_one_from_going_on_there() {
+    let lab = lab(true);
+    let before = shows(&lab, "fn rates() { round() }\n");
+    let (first, theirs) = new_item(&lab, 238);
+    let (second, item) = new_item(&lab, 239);
+    let ran = lab.yw(&["run", &first, "--pull", "12"]);
+    assert!(has_the_fix(&lab, &before), "{}", text(&ran.stderr));
+    let key = Lab::key(&ran);
+    let kept = runs(&lab);
+
+    let ran = lab.yw(&["run", &second, "--pull", "12"]);
+    let (_, word) = ordered(&lab, item, shown(&lab).as_str(), 1);
+    for why in [&text(&ran.stderr), word["why"].as_str().unwrap()] {
+        for part in [&key, PULL, &format!("#{theirs}"), "waits for you"] {
+            assert!(why.contains(part), "{part}: {why}");
+        }
+    }
+    assert_eq!(runs(&lab), kept);
+    assert_eq!(lab.item_json(&second)["claim"], Value::Null);
+    assert_eq!(lab.calls("implement"), 1);
 }
 
 #[test]

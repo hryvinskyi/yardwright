@@ -195,7 +195,7 @@ impl Record {
 
     /// The latest publication of the run that reached a pull request, and which one. Where the run goes on
     /// there from a commit of others since, that is the one below this commit.
-    fn published(&self) -> Option<(&PublicationTarget, &PrRef)> {
+    pub fn published(&self) -> Option<(&PublicationTarget, &PrRef)> {
         let attempts = || [&self.publication, &self.standing].into_iter().flatten();
         let latest =
             attempts().find_map(|attempt| Some((&attempt.target, attempt.published_in()?)));

@@ -57,7 +57,7 @@ pub use names::named_files;
 pub use obstacles::Obstacle;
 pub use opened::Closed;
 pub use remade_merges::remakes_merges;
-pub use remotes::{BranchPlace, NotBeside, Remotes};
+pub use remotes::{Bases, BranchPlace, NotBeside, Remotes};
 pub use started::{StartBranch, TreeStart};
 pub use taken_along::Leaves;
 pub use taken_back::Saved;

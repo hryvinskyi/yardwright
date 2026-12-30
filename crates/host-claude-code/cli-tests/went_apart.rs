@@ -8,7 +8,7 @@ use yw_domain::run::drift::ToldDrift;
 use super::told_again::{resume, tell};
 use super::{Lab, git, kept, published, said, text, watched};
 
-const REVISE: &str = r#"{"verdict":"revise","findings":[{"file":"refund.rs","line":1,"problem":"The receipt has no date."}]}"#;
+pub(in super::super) const REVISE: &str = r#"{"verdict":"revise","findings":[{"file":"refund.rs","line":1,"problem":"The receipt has no date."}]}"#;
 
 /// What the last report says went apart.
 fn drift(lab: &Lab, item: &str, key: &str) -> ToldDrift {
@@ -39,7 +39,7 @@ fn changes(lab: &Lab) -> usize {
     calls.matches("PATCH repos/acme/api/pulls/7").count()
 }
 
-fn goes_into(lab: &Lab) -> String {
+pub(in super::super) fn goes_into(lab: &Lab) -> String {
     fs::read_to_string(lab.bin.join("retargeted")).unwrap_or_else(|_| "main".to_owned())
 }
 
@@ -58,7 +58,7 @@ fn branch_gets(lab: &Lab, branch: &str, file: &str) {
 }
 
 /// Has `release/2` begin here, on the forge too.
-fn release_begins(lab: &Lab) {
+pub(in super::super) fn release_begins(lab: &Lab) {
     git(&lab.api, &["branch", "release/2"]);
     git(&lab.api, &["push", "-q", "origin", "release/2"]);
 }
@@ -69,7 +69,7 @@ fn holds(lab: &Lab, commit: &str, file: &str) -> bool {
 }
 
 /// Bob pushes a commit with `file` to the branch of the pull request.
-fn by_hand(lab: &Lab, item: &str, file: &str) -> String {
+pub(in super::super) fn by_hand(lab: &Lab, item: &str, file: &str) -> String {
     let desk = lab.root.path().join("desk");
     if !desk.exists() {
         let (remote, branch) = (lab.remote(), lab.branch(item));

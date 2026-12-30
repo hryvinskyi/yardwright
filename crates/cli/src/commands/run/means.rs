@@ -116,22 +116,14 @@ impl Means {
     pub(super) fn onto(self, base: &BranchName) -> Result<Self, Failure> {
         let trees = Trees::new(&self.checkout, &runs_root(&self.checkout));
         let base = beside(&trees, &self.settings, base)?;
-        self.towards(&trees, base)
+        self.towards(base)
     }
 
-    /// The same with the branch `base` as the remote has it, also where the settings name a branch of the
-    /// checkout: that of an open pull request can hold more here than it shows.
-    pub(super) fn onto_published(mut self, base: &BranchName) -> Result<Self, Failure> {
-        let trees = Trees::new(&self.checkout, &runs_root(&self.checkout));
-        let remote = trees.remote_of(&self.settings.base).map_err(not_beside)?;
-        self.settings.base = format!("{remote}/{base}");
-        let base = beside(&trees, &self.settings, base)?;
-        self.towards(&trees, base)
-    }
-
-    fn towards(mut self, trees: &Trees, base: String) -> Result<Self, Failure> {
+    /// The same with `base`, as the settings would name it.
+    pub(super) fn towards(mut self, base: String) -> Result<Self, Failure> {
         self.settings.base = base;
-        self.destination = destination(trees, &self.settings)?;
+        let trees = Trees::new(&self.checkout, &runs_root(&self.checkout));
+        self.destination = destination(&trees, &self.settings)?;
         Ok(self)
     }
 
@@ -154,8 +146,24 @@ impl Means {
 }
 
 /// How the settings would name the branch `base` of the remote that they name.
-fn beside(trees: &Trees, settings: &RunSettings, base: &BranchName) -> Result<String, Failure> {
+pub(super) fn beside(
+    trees: &Trees,
+    settings: &RunSettings,
+    base: &BranchName,
+) -> Result<String, Failure> {
     trees.beside(&settings.base, base).map_err(not_beside)
+}
+
+/// How the settings would name the branch `base` as the remote has it, also where they name a branch of
+/// the checkout: that of an open pull request can hold more here than it shows.
+pub(super) fn beside_as_published(
+    trees: &Trees,
+    settings: &RunSettings,
+    base: &BranchName,
+) -> Result<String, Failure> {
+    let remote = trees.remote_of(&settings.base).map_err(not_beside)?;
+    let published = format!("{remote}/{base}");
+    trees.beside(&published, base).map_err(not_beside)
 }
 
 /// Why no branch can stand in place of the base of the settings.

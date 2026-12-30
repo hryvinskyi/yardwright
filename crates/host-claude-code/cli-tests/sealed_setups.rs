@@ -236,7 +236,7 @@ fn a_program_with_the_token_of_a_member_and_no_code_gets_neither_the_code_nor_a_
     // The machine answers nothing while the other program asks what there is to do for it.
     listener.signal("-STOP");
     let asked = browser.change(&path, &ask).unwrap();
-    let given = said_to_listen(&lab, &browser, elsewhere, false).setup_asks;
+    let given = said_to_listen(&lab, &browser, elsewhere).setup_asks;
     listener.signal("-CONT");
     let given: Vec<_> = given.into_iter().map(|ask| ask.want).collect();
     let [SetupWant::Sealed { sealed }] = given.as_slice() else {

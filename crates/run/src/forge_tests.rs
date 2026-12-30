@@ -12,6 +12,7 @@ fn pull() -> PullRequest {
         commit: CommitSha::parse(&"a".repeat(40)).unwrap(),
         base: ForgeBranch::Named("main".parse().unwrap()),
         draft: false,
+        is_of_default: false,
     }
 }
 

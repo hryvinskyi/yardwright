@@ -10,15 +10,17 @@ use yw_domain::item::ItemKey;
 use yw_domain::radar::BranchName;
 use yw_domain::run::agents::ProfileName;
 use yw_domain::run::pipeline::PipelineName;
-use yw_domain::run::start_point::{Agreed, NewBranchName, OpensAs, StartsFrom};
+use yw_domain::run::start_point::{Agreed, NewBranchName, OpensAs, PullWay, StartsFrom};
 use yw_run::{Run, RunKey, State};
 use yw_run_local::AgentEnvironments;
 
 use super::super::item_files;
 use super::super::journal::Journal;
 use super::super::journal::envelope::Unread;
-use super::super::journal::record::{Beginning, LinkedClaim};
-use super::super::order::{Carrying, Refusal, fit_together, may_begin, may_begin_beside, places};
+use super::super::journal::record::{Beginning, LinkedClaim, PullThen};
+use super::super::order::{
+    Carrying, Refusal, fit_together, may_begin, may_begin_beside, may_go_on_in, places,
+};
 use super::super::settings::path_of_settings;
 use super::super::setup::SettingsTurn;
 use super::super::wording::why;
@@ -43,11 +45,14 @@ pub(super) mod from_pull;
 mod from_run;
 #[path = "start/initial.rs"]
 mod initial;
+#[path = "start/offered.rs"]
+mod offered;
 
 use from_pull::{Asks, There};
 use initial::InitialRun;
 #[cfg(test)]
 pub(super) use initial::initial_journal;
+pub(in crate::commands::run) use offered::offered_here;
 
 /// A run to start.
 pub struct Start {
@@ -143,6 +148,7 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
             let governed = Governed::of(&connection, &connection.me)?;
             let protects = |branch: &BranchName| governed.protects(branch);
             let There { then, base, beside } = from_pull::read(&asks, &means, protects).await?;
+            alone_in(&then, &connection, ctx)?;
             works_beside = beside;
             // A terminal names the pull request alone, so what it is comes with what was read.
             let from = StartsFrom::Pull(then.asked.clone());
@@ -252,11 +258,12 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
     };
     let journal = Journal::of(connection.state.runs(), &key, principal(ctx));
     let (turn, environments) = turn_to_begin(&initial, ctx).await?;
-    let begins_from_a_pull = initial
-        .beginning
-        .as_ref()
-        .and_then(Beginning::pull)
-        .is_some();
+    let begins_from_a_pull = initial.beginning.as_ref().and_then(Beginning::pull);
+    if let Some(then) = begins_from_a_pull {
+        // Another start that had the turn before this one is written down by now.
+        alone_in(then, &connection, ctx)?;
+    }
+    let begins_from_a_pull = begins_from_a_pull.is_some();
     let driving = lock_run(&connection, &journal, &key).await?;
     let record = initial
         .persist(|record| journal.write(record))
@@ -308,6 +315,22 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
         watch::wait(&key, &connection, &journal, ctx, stop, true).await?;
     }
     Ok(())
+}
+
+/// Proves that no run of this machine that is not over is in the pull request `then`, where the new one is
+/// to go on in it.
+///
+/// # Errors
+/// The refusal that names that run.
+fn alone_in(then: &PullThen, connection: &Connection, ctx: &Context) -> Result<(), Failure> {
+    match then.asked.way {
+        PullWay::Beside => Ok(()),
+        PullWay::GoOn => {
+            let journals = Journal::all(connection.state.runs(), &principal(ctx));
+            let records = journals.iter().filter_map(|journal| journal.read().ok());
+            may_go_on_in(&then.asked.pr, records)
+        }
+    }
 }
 
 /// The turn at the run settings of the checkout of the `initial` run, which still say what it is held to,

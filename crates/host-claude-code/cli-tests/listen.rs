@@ -42,6 +42,8 @@ mod started_beside_others;
 mod started_from_pull;
 #[path = "started_from_run.rs"]
 mod started_from_run;
+#[path = "starts.rs"]
+mod starts;
 
 /// How long anything a test waits for may take.
 const PATIENCE: Duration = Duration::from_secs(90);
@@ -301,12 +303,7 @@ fn asked_of(browser: &Browser, key: &str, ask: &Value) -> Value {
 
 /// Says to the server that the one checkout that listens does so on `machine`, as every program can that has
 /// the token of its member. What there is to do for it.
-fn said_to_listen(
-    lab: &Lab,
-    browser: &Browser,
-    machine: RunMachine,
-    begins_from: bool,
-) -> RunOrdersGiven {
+fn said_to_listen(lab: &Lab, browser: &Browser, machine: RunMachine) -> RunOrdersGiven {
     let client = Client::new(
         ServerUrl::parse(&lab.server.url()).unwrap(),
         Token::parse(&lab.alice.token).unwrap(),
@@ -324,7 +321,7 @@ fn said_to_listen(
         shows_setup: true,
         takes_commands: true,
         names_files: true,
-        begins_from,
+        begins_from: true,
     };
     let checkout = control(browser)["listeners"][0]["listener"].clone();
     let checkout = CheckoutToken::parse(checkout.as_str().unwrap()).unwrap();
@@ -336,51 +333,14 @@ fn said_to_listen(
     given.unwrap()
 }
 
-/// A run asked about what the server asks only of a machine that begins runs from elsewhere than their
-/// base. A listener does not say that of itself, so it is said for its checkout while the listener is still.
-struct AskedAsAble<'a> {
-    lab: &'a Lab,
-    listener: &'a Listener,
-    browser: &'a Browser,
-    item: u64,
-    key: &'a str,
-}
-
-impl AskedAsAble<'_> {
-    /// What the listener answers.
-    fn answer(&self, ask: &Value) -> Value {
-        let run = self
-            .lab
-            .server
-            .reported_run(&self.lab.alice, self.item, self.key);
-        let machine = run.unwrap().machine.unwrap();
-        let path = format!("/ui/api/runs/{}/asks", self.key);
-        let mut asked = Value::Null;
-        until("the ask is taken", || {
-            self.listener.signal("-STOP");
-            said_to_listen(self.lab, self.browser, machine.clone(), true);
-            let placed = self.browser.change(&path, ask);
-            self.listener.signal("-CONT");
-            placed.map(|placed| asked = placed).is_ok()
-        });
-        let path = format!("{path}/{}", asked["ask"]);
-        let mut answer = Value::Null;
-        until("the machine answers", || {
-            answer = self.browser.read(&path).unwrap()["answer"].clone();
-            !answer.is_null()
-        });
-        answer
-    }
-
-    /// The first answer about `of` that is not that it is `under_way`.
-    fn comes_to(&self, ask: &Value, of: &str, under_way: &str) -> Value {
-        let mut answer = Value::Null;
-        until("the machine is done", || {
-            answer = self.answer(ask)[of].clone();
-            answer["standing"] != under_way
-        });
-        answer
-    }
+/// The first answer about `of` that is not that it is `under_way`.
+fn comes_to(browser: &Browser, key: &str, ask: &Value, of: &str, under_way: &str) -> Value {
+    let mut answer = Value::Null;
+    until("the machine is done", || {
+        answer = asked_of(browser, key, ask)[of].clone();
+        answer["standing"] != under_way
+    });
+    answer
 }
 
 fn control(browser: &Browser) -> Value {
@@ -1313,7 +1273,7 @@ fn the_files_in_which_a_run_conflicts_with_where_it_goes_are_told_and_nothing_ch
     let refund = "fn refund() { skip_zero() }\n";
     let work = format!("printf '{refund}' > refund.rs; echo ours > 'облік сум.rs'\n");
     fs::write(lab.bin.join("does-1"), work).unwrap();
-    let (item, id) = new_item(&lab, 251);
+    let (item, _) = new_item(&lab, 251);
     let ran = lab.yw(&["run", &item]);
     let key = Lab::key(&ran);
     git(&lab.api, &["checkout", "-q", "-b", "release/2"]);
@@ -1335,19 +1295,13 @@ fn the_files_in_which_a_run_conflicts_with_where_it_goes_are_told_and_nothing_ch
         look.map(|look| git(&lab.api, look))
     };
     let before = standing();
-    let listener = Listener::start(&lab, &[]);
-    let asked = AskedAsAble {
-        lab: &lab,
-        listener: &listener,
-        browser: &browser(&lab),
-        item: id,
-        key: &key,
-    };
+    let _listener = Listener::start(&lab, &[]);
+    let browser = browser(&lab);
     let ask = json!({"want": "conflicts"});
-    let first = asked.answer(&ask);
+    let first = asked_of(&browser, &key, &ask);
     assert_eq!(first, json!({"conflicts": {"standing": "reckoning"}}));
     let files = json!({"names": ["refund.rs", "облік сум.rs"], "whole": true});
-    let told = asked.comes_to(&ask, "conflicts", "reckoning");
+    let told = comes_to(&browser, &key, &ask, "conflicts", "reckoning");
     assert_eq!(told, json!({"standing": "in_files", "files": files}));
 
     let printed = lab.yw(&["run", "conflicts", &key, "--json"]);

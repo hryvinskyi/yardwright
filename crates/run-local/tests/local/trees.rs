@@ -133,6 +133,32 @@ fn a_tree_starts_from_the_base_as_its_remote_has_it_now() {
     );
 }
 
+/// A run that is to go into one of them is refused a branch that only the remote has where the settings
+/// name one of the checkout, and one whose name git takes for a tag there.
+#[test]
+fn the_bases_to_choose_from_are_what_the_remote_has_now_as_far_as_the_checkout_can_name_them() {
+    let bench = Bench::new();
+    for branch in ["release/1", "release/2", "v1"] {
+        git(&bench.remote, &["branch", branch]);
+    }
+    for branch in ["release/1", "v1", "alice/42-refund"] {
+        git(&bench.checkout, &["branch", branch]);
+    }
+    git(&bench.checkout, &["tag", "-m", "First", "v1"]);
+    let told = |base: &str| {
+        let bases = bench.trees.bases_beside(base).unwrap();
+        let names = bases.names.iter().map(ToString::to_string);
+        (names.collect::<Vec<_>>(), bases.are_all)
+    };
+    let every = ["main", "release/1", "release/2", "v1"].map(str::to_owned);
+    assert_eq!(told("origin/main"), (every.to_vec(), true));
+    let both = ["main", "release/1"].map(str::to_owned);
+    assert_eq!(told("main"), (both.to_vec(), true));
+
+    fs::rename(&bench.remote, bench.dir.path().join("moved")).unwrap();
+    assert_eq!(told("origin/main"), (vec!["main".to_owned()], false));
+}
+
 /// A base is on the remote the settings name, or in the checkout alone, whatever a branch is called.
 #[test]
 fn another_base_is_a_branch_of_where_the_first_one_is() {

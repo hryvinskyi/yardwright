@@ -1,6 +1,6 @@
 //! Where the work of another run is found, and when no run begins from it.
 
-use yw_run::{HeadRepository, PrState, Run, Spent, Step};
+use yw_run::{HeadRepository, NamedPullRequest, PrState, Run, Spent, Step};
 
 use super::super::super::super::journal::record::{Beginning, CiOutcome, Destination};
 use super::super::super::super::sample::{asked_for_in_a_pull, published, record};
@@ -81,10 +81,8 @@ fn work_with_the_code_of_a_fork_is_begun_from_only_where_its_pull_request_shows_
 fn a_run_is_based_on_the_branch_of_another_ones_pull_request_only_while_that_is_open() {
     let run = "r-0123456789ab".parse().unwrap();
     let open = named("alice", false);
-    assert_eq!(
-        branch_of(&run, open.clone()).unwrap().as_str(),
-        "alice/rates"
-    );
+    let branch = |named: &NamedPullRequest| branch_of(&run, &named.pull_request, named.state);
+    assert_eq!(branch(&open).unwrap().as_str(), "alice/rates");
 
     let in_state = |state| NamedPullRequest {
         state,
@@ -97,7 +95,7 @@ fn a_run_is_based_on_the_branch_of_another_ones_pull_request_only_while_that_is_
         (in_state(PrState::Closed), "was closed"),
         (elsewhere, "not in this repository"),
     ] {
-        let refused = branch_of(&run, named).unwrap_err();
+        let refused = branch(&named).unwrap_err();
         assert_eq!(refused.code, OVER);
         assert!(refused.message.contains(says), "{}", refused.message);
     }

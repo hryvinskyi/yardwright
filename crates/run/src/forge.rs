@@ -77,6 +77,8 @@ pub struct PullRequest {
     pub base: ForgeBranch,
     /// Whether it is a draft.
     pub draft: bool,
+    /// Whether its branch is named as the default one of the repository it goes into.
+    pub is_of_default: bool,
 }
 
 impl PullRequest {
@@ -156,8 +158,6 @@ pub struct NamedPullRequest {
     pub pull_request: PullRequest,
     /// Its text; empty when it has none.
     pub text: String,
-    /// Whether its branch is named as the default one of the repository it goes into.
-    pub is_of_default: bool,
     /// Where it stands.
     pub state: PrState,
     /// The account that asked.

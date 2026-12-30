@@ -3,7 +3,7 @@
 //! agents and checks read and printed.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, BufRead as _, BufReader, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -287,6 +287,15 @@ impl Journal {
     /// An [`io::Error`] when it cannot be read.
     pub fn log(&self) -> io::Result<String> {
         fs::read_to_string(self.dir.join(LOG))
+    }
+
+    /// When the run was started, as the first line of its log says; `None` when that cannot be read.
+    pub fn started_at(&self) -> Option<OffsetDateTime> {
+        let log = File::open(self.dir.join(LOG)).ok()?;
+        let mut first = String::new();
+        BufReader::new(log).read_line(&mut first).ok()?;
+        let (at, _) = first.split_once(' ')?;
+        OffsetDateTime::parse(at, &Rfc3339).ok()
     }
 
     /// Where its agents and checks keep what they read and printed.

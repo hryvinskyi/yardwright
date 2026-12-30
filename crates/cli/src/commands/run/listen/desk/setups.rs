@@ -51,8 +51,9 @@ impl Desk {
             SetupWant::Files { sought } => {
                 Some(SetupAnswer::Files(self.files_here(sought).await).into())
             }
-            // Asked only of a machine that says it begins runs from elsewhere than their base.
-            SetupWant::Starts { .. } => None,
+            SetupWant::Starts { search } => self
+                .starts(search.as_ref(), ctx)
+                .map(|starts| SetupAnswer::Starts(Box::new(starts)).into()),
         };
         told.map_or_else(|| None.into(), |told| told.map(Some))
     }

@@ -829,7 +829,7 @@ fn the_own_tree_of_a_run_that_was_stopped_goes_once_its_work_may_be_lost() {
 fn commits_that_are_nowhere_else_go_only_with_the_word_of_who_was_told_of_them() {
     let lab = lab(true);
     let _ends = Ends(&lab);
-    let (item, id) = new_item(&lab, 248);
+    let (item, _) = new_item(&lab, 248);
     let key = at_work(&lab, &item);
     let stopped = lab.yw(&["run", "stop", &key]);
     assert!(stopped.status.success(), "{}", text(&stopped.stderr));
@@ -841,20 +841,11 @@ fn commits_that_are_nowhere_else_go_only_with_the_word_of_who_was_told_of_them()
 
     let mut listener = Listener::start(&lab, &[]);
     let browser = browser(&lab);
-    let asked = |listener: &Listener, ask: &Value| {
-        let asked = AskedAsAble {
-            lab: &lab,
-            listener,
-            browser: &browser,
-            item: id,
-            key: &key,
-        };
-        asked.comes_to(ask, "deletion", "deleting")
-    };
+    let asked = |ask: &Value| comes_to(&browser, &key, ask, "deletion", "deleting");
     let before = left_here(&lab, &key);
     assert!(before.2, "the agent's program printed something");
     let without = json!({"want": "delete_work"});
-    let told = asked(&listener, &without);
+    let told = asked(&without);
     assert_eq!(told["standing"], "only_here", "{told}");
     let commits = told["commits"].as_array().unwrap().iter();
     let titles: Vec<_> = commits.map(|commit| commit["title"].clone()).collect();
@@ -864,8 +855,8 @@ fn commits_that_are_nowhere_else_go_only_with_the_word_of_who_was_told_of_them()
 
     let agreed = json!({"want": "delete_work", "loses": tip});
     let deleted = json!({"standing": "deleted"});
-    assert_eq!(asked(&listener, &agreed), deleted);
+    assert_eq!(asked(&agreed), deleted);
     is_all_gone(&lab, &key);
-    assert_eq!(asked(&listener, &without), deleted);
+    assert_eq!(asked(&without), deleted);
     listener.says("has its work deleted");
 }

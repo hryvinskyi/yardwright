@@ -20,12 +20,21 @@ fn asks(browser: &Browser) -> String {
 
 /// What the machine answers to `ask`.
 pub(super) fn answer(browser: &Browser, ask: &Value) -> Value {
+    answer_to(browser, &placed(browser, ask))
+}
+
+/// Has the machine asked: where its answer will be.
+pub(super) fn placed(browser: &Browser, ask: &Value) -> String {
     let path = asks(browser);
     let asked = browser.change(&path, ask).unwrap();
-    let path = format!("{path}/{}", asked["ask"]);
+    format!("{path}/{}", asked["ask"])
+}
+
+/// What the machine answers to the ask that was `placed`.
+pub(super) fn answer_to(browser: &Browser, placed: &str) -> Value {
     let mut answer = Value::Null;
     until("the machine answers", || {
-        answer = browser.read(&path).unwrap()["answer"].clone();
+        answer = browser.read(placed).unwrap()["answer"].clone();
         !answer.is_null()
     });
     answer

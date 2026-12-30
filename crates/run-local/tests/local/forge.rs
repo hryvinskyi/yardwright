@@ -386,7 +386,7 @@ fn a_named_pull_request_is_of_the_default_branch_when_github_says_that_its_branc
         fake.keep("user", "200 OK", &serde_json::json!({"login": "alice"}));
         let named = fake.of_widgets().named_pull_request("7").unwrap();
         assert_eq!(
-            (named.is_of_default, named.text.as_str()),
+            (named.pull_request.is_of_default, named.text.as_str()),
             (is_of_default, "")
         );
     }

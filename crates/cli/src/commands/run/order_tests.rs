@@ -6,6 +6,8 @@ use std::time::{Duration, SystemTime};
 
 use yw_domain::ids::RunOrderId;
 
+use super::super::journal::record::{Beginning, CiOutcome, Record};
+use super::super::sample::{asked_for_in_a_pull, published, record};
 use super::*;
 use crate::commands::run::journal::envelope::NewerRun;
 
@@ -178,5 +180,41 @@ fn a_run_begins_beside_no_run_of_its_item_or_key_that_a_newer_yw_wrote_down() {
         let begins = may_begin_beside(&[run], &new, item);
         let code = begins.err().map(|failure| failure.code);
         assert_eq!(code.as_deref(), (!may).then_some("newer_yw_needed"));
+    }
+}
+
+#[test]
+fn a_run_goes_on_in_no_pull_request_that_one_which_is_not_over_is_in_whatever_its_item_is() {
+    use yw_domain::run::start_point::PullWay;
+    use yw_run::{Spent, Step};
+    let there = "acme/widgets#7".parse().unwrap();
+    let begins = |way| {
+        let Beginning::Pull(mut then) = asked_for_in_a_pull() else {
+            panic!("it begins from a pull request");
+        };
+        then.asked.way = way;
+        Record {
+            beginning: Some(Beginning::Pull(then)),
+            ..record(Vec::new(), true)
+        }
+    };
+    let waits = || published(CiOutcome::Accepted, false);
+    let mut merged = waits();
+    let ended = merged.progress.run.after(Step::Merged, Spent::default());
+    merged.progress.run = ended.unwrap();
+    for (run, pull, code) in [
+        (waits(), &there, Some("run_waits_there")),
+        (waits(), &"acme/widgets#8".parse().unwrap(), None),
+        (begins(PullWay::GoOn), &there, Some("run_at_work")),
+        (begins(PullWay::Beside), &there, None),
+        (merged, &there, None),
+    ] {
+        let refused = may_go_on_in(pull, [run]).err();
+        let refused = refused.map(|failure| (failure.code, failure.message));
+        assert_eq!(refused.as_ref().map(|(code, _)| code.as_str()), code);
+        for part in ["r-0123456789ab", "#1 ", "acme/widgets#7"] {
+            let is_said = |(_, why): &(String, String)| why.contains(part);
+            assert!(refused.as_ref().is_none_or(is_said), "{part}: {refused:?}");
+        }
     }
 }

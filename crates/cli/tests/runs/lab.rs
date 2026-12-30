@@ -35,7 +35,8 @@ pub const API_REMOTE: &str = "https://github.com/acme/api.git";
 /// its own. With a file `base-moves` the base gets one more commit once its merge is made, and
 /// `advisories` refuses every commit that is not of the base while `ci-advisories-of-work` is there.
 /// What a pull request was opened against, and whether as a draft, is left in `opened`. `gh` is not
-/// signed in while a file `signed-out` is there.
+/// signed in while a file `signed-out` is there, and asks GitHub for nothing then. While a file
+/// `pause-pr-read` is there, nobody is told of one pull request; `reading-pr` says that somebody asked.
 /// Alice opened every pull request, or whoever the file `author-<number>` names. The branch of one is in the
 /// repository that a file `fork-<number>` names, where there is one.
 /// A file `crash-base` ends the run's process once the forge has taken its request, once. The merge
@@ -44,6 +45,7 @@ pub const API_REMOTE: &str = "https://github.com/acme/api.git";
 const GH: &str = r#"#!/bin/sh
 here=$(cd "$(dirname "$0")" && pwd)
 if [ "$1 $2" = 'auth token' ]; then [ ! -f "$here/signed-out" ]; exit; fi
+if [ -f "$here/signed-out" ]; then echo 'To get started with GitHub CLI, please run:  gh auth login' >&2; exit 4; fi
 [ "$1 $2" = 'api --method' ] || exit 2
 method=$3
 shift 3
@@ -79,6 +81,21 @@ load_state() {
 }
 mkdir -p "$here/prs"
 case "$method $endpoint" in
+"GET repos/acme/api/pulls?state=open&sort=updated&"*)
+  load_state
+  base=$(cat "$here/retargeted" 2>/dev/null || cut -d' ' -f1 "$here/opened" 2>/dev/null)
+  printf 'HTTP/2 200 OK\r\n\r\n['
+  before=
+  for file in "$here"/prs/*; do
+    [ -f "$file" ] && [ -z "$state" ] || continue
+    n=$(cut -d' ' -f1 "$file")
+    head=$(basename "$file" | sed 's|_|/|g')
+    sha=$(at_remote rev-parse --verify --quiet "refs/heads/$head" || cut -d' ' -f2 "$file")
+    printf '%s' "$before"
+    reply
+    before=,
+  done
+  printf ']' ;;
 "GET repos/acme/api/pulls?"*)
   if [ -f "$here/crash-before-push" ]; then
     rm "$here/crash-before-push"; kill -9 $PPID; exit 1
@@ -251,6 +268,9 @@ if [ "$1" = -C ] && [ "$3 $4 $5 $6" = 'remote get-url --push --all' ]; then
   else
     printf '%s\n' "$target"
   fi
+elif [ "$1" = -C ] && [ "$3 $4" = 'ls-remote --heads' ]; then
+  here=$(cd "$(dirname "$0")" && pwd)
+  exec /usr/bin/git -C "$2" ls-remote --heads --refs "$(dirname "$here")/remote.git"
 elif [ "$1" = -C ] && [ "$3" = ls-remote ] && [ "$4" != --get-url ]; then
   here=$(cd "$(dirname "$0")" && pwd)
   if [ -f "$here/pause-remote-git" ]; then

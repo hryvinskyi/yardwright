@@ -4,9 +4,12 @@
 use tokio::task::spawn_blocking;
 use yw_domain::member::ExternalLogin;
 use yw_domain::radar::BranchName;
+use yw_domain::run::RunReason;
+use yw_domain::run::foreign_line::ForeignLine;
 use yw_domain::run::start_point::{FromPull, PullFacts, PullHome, PullRefused, PullState, PullWay};
+use yw_domain::run::starts::OfferedPull;
 use yw_run::{
-    ForgeBranch, HeadRepository, NamedPullError, NamedPullRequest, PrState, PullRequests as _,
+    ForgeBranch, NamedPullError, NamedPullRequest, PrState, PullRequest, PullRequests as _,
 };
 use yw_run_local::Trees;
 
@@ -21,6 +24,8 @@ use crate::failure::{Failure, sentence};
 const REFUSED: &str = "run_pull_refused";
 /// It shows another commit than the one that was seen.
 pub(in crate::commands::run::work) const MOVED: &str = "run_pull_moved";
+/// Why no run works between branches that only the forge can name.
+const UNFIT: &str = "git does not take the name of its branches for branches";
 /// Another person opened it.
 const OF_ANOTHER: &str = "run_pull_of_another";
 
@@ -87,6 +92,67 @@ fn unread(error: NamedPullError) -> Failure {
     }
 }
 
+/// What decides whether a run can begin from `pull`, which stands so and `is_another` one than the person
+/// saw.
+fn facts(
+    pull: &PullRequest,
+    state: PrState,
+    signed_in: &ExternalLogin,
+    is_another: bool,
+    protects: impl Fn(&BranchName) -> bool,
+) -> PullFacts {
+    let branch = |branch: &ForgeBranch| match branch {
+        ForgeBranch::Named(name) => Some(name.clone()),
+        ForgeBranch::Unfit(_) => None,
+    };
+    let head = branch(&pull.head);
+    PullFacts {
+        state: match state {
+            PrState::Open => PullState::Open,
+            PrState::Merged => PullState::Merged,
+            PrState::Closed => PullState::Closed,
+        },
+        home: if is_another {
+            PullHome::Elsewhere
+        } else if pull.is_from_a_fork() {
+            PullHome::Fork
+        } else {
+            PullHome::Own
+        },
+        head: pull.commit.clone(),
+        is_default: pull.is_of_default,
+        is_protected: head.as_ref().is_some_and(protects),
+        branch: head,
+        base: branch(&pull.base),
+        author: pull.author.clone(),
+        signed_in: signed_in.clone(),
+    }
+}
+
+/// `pull`, which stands so, as it is offered to the person who is `signed_in` to GitHub.
+pub(super) fn offered(
+    pull: PullRequest,
+    state: PrState,
+    signed_in: &ExternalLogin,
+    protects: impl Fn(&BranchName) -> bool,
+) -> OfferedPull {
+    let facts = facts(&pull, state, signed_in, false, protects);
+    let refused = facts.can_be_begun_from().err().map(|why| why.to_string());
+    let refused = refused.or_else(|| facts.base.is_none().then(|| UNFIT.to_owned()));
+    OfferedPull {
+        branch: ForeignLine::of(pull.head.as_str()),
+        base: ForeignLine::of(pull.base.as_str()),
+        is_own: facts.is_own(),
+        is_draft: pull.draft,
+        is_fork: pull.is_from_a_fork(),
+        why_not: refused.and_then(|why| RunReason::of(&sentence(&why))),
+        pr: pull.reference,
+        title: pull.title,
+        author: pull.author,
+        head: pull.commit,
+    }
+}
+
 /// Whether a run may begin from the pull request `named`, as [`read`] says it.
 fn judged(
     named: NamedPullRequest,
@@ -94,41 +160,12 @@ fn judged(
     protects: impl Fn(&BranchName) -> bool,
 ) -> Result<There, Failure> {
     let pull = named.pull_request;
-    let branch = |branch| match branch {
-        ForgeBranch::Named(name) => Some(name),
-        ForgeBranch::Unfit(_) => None,
-    };
-    let (head, base) = (branch(pull.head), branch(pull.base));
     let is_another = match asks {
         Asks::Elsewhere(seen) => seen.pr != pull.reference,
         Asks::Here(_) => false,
     };
-    let from_fork = match pull.head_repository {
-        HeadRepository::Own => false,
-        HeadRepository::Fork(_) | HeadRepository::Gone => true,
-    };
-    let home = if is_another {
-        PullHome::Elsewhere
-    } else if from_fork {
-        PullHome::Fork
-    } else {
-        PullHome::Own
-    };
-    let facts = PullFacts {
-        state: match named.state {
-            PrState::Open => PullState::Open,
-            PrState::Merged => PullState::Merged,
-            PrState::Closed => PullState::Closed,
-        },
-        home,
-        head: pull.commit,
-        is_default: named.is_of_default,
-        is_protected: head.as_ref().is_some_and(protects),
-        branch: head.clone(),
-        base: base.clone(),
-        author: pull.author,
-        signed_in: named.signed_in,
-    };
+    let from_fork = pull.is_from_a_fork();
+    let facts = facts(&pull, named.state, &named.signed_in, is_another, protects);
     let asked = match asks {
         Asks::Elsewhere(seen) => (*seen).clone(),
         Asks::Here(choice) => FromPull {
@@ -171,19 +208,14 @@ fn judged(
             | PullRefused::ForkTakesNoPush => refused(&said, REFUSED),
         }
     })?;
-    let unfit = || {
-        refused(
-            "git does not take the name of its branches for branches",
-            REFUSED,
-        )
-    };
+    let unfit = || refused(UNFIT, REFUSED);
     let beside = match (asks, asked.way) {
         (Asks::Here(choice), PullWay::Beside) if !choice.beside => {
             Some(works_beside(&asked, from_fork, facts.author.as_ref()))
         }
         (Asks::Here(_) | Asks::Elsewhere(_), PullWay::Beside | PullWay::GoOn) => None,
     };
-    let (branch, base) = head.zip(base).ok_or_else(unfit)?;
+    let (branch, base) = facts.branch.zip(facts.base).ok_or_else(unfit)?;
     Ok(There {
         beside,
         then: PullThen {

@@ -48,10 +48,8 @@ impl PullRequests for GhForge {
         }
         let state = self.standing(&shown.pull)?;
         let text = shown.body.clone().unwrap_or_default();
-        let is_of_default = shown.is_of_default();
         Ok(NamedPullRequest {
             text,
-            is_of_default,
             pull_request: self.told(shown, repo)?,
             state,
             signed_in: self.signed_in(budget)?,
@@ -175,6 +173,7 @@ impl ShownPull {
 
     /// It as one of `repo`; none when GitHub left out its commit or names it as nothing is named.
     pub(super) fn read(self, repo: &str) -> Option<PullRequest> {
+        let is_of_default = self.is_of_default();
         let head = self.pull.head;
         let head_repository = match &head.repo {
             None => HeadRepository::Gone,
@@ -190,6 +189,7 @@ impl ShownPull {
             head: head.named(),
             base: self.pull.base.named(),
             draft: self.pull.draft,
+            is_of_default,
         })
     }
 }

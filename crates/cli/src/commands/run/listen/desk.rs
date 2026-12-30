@@ -33,6 +33,7 @@ mod project_runs;
 mod reports;
 mod said_once;
 mod setups;
+mod starts;
 mod tidying;
 
 use begin::begins;
@@ -40,6 +41,7 @@ use conflicts::Reckonings;
 use orders::Orders;
 use reports::{Due, Reports};
 use said_once::SaidOnce;
+use starts::StartsLooks;
 use tidying::Tidying;
 
 /// Where a listener works.
@@ -67,6 +69,7 @@ pub(super) struct Desk {
     openers: Openers,
     deletions: Deletions,
     reckonings: Reckonings,
+    starts: StartsLooks,
     preparing: Preparing,
     /// Why the pool cannot be shown, as the terminal said it.
     pool_closed: SaidOnce,
@@ -105,6 +108,7 @@ impl Desk {
             openers: Openers::new(place.orders.clone()),
             deletions: Deletions::new(place.orders.clone()),
             reckonings: Reckonings::default(),
+            starts: StartsLooks::default(),
             preparing: Preparing::new(lender, prepared),
             pool_closed: SaidOnce::default(),
             tools_closed: SaidOnce::default(),

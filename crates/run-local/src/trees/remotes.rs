@@ -55,6 +55,15 @@ impl fmt::Display for BranchPlace {
     }
 }
 
+/// The branches that can be the base in place of another.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Bases {
+    /// By their names, without the remote.
+    pub names: Vec<BranchName>,
+    /// Whether these are all there are: the remote was asked, and not only what was last fetched of it.
+    pub are_all: bool,
+}
+
 /// A name that branches are to be made by.
 #[derive(Clone, Copy)]
 pub(super) enum Wanted<'a> {
@@ -179,6 +188,50 @@ impl Trees {
             return Ok(named);
         }
         Err(NotBeside::NoBranch(branch.clone()).into())
+    }
+
+    /// The branches of the remote that [`Self::beside`] takes in place of `base`, as the remote has them
+    /// now, or as they were last fetched where it does not answer.
+    ///
+    /// # Errors
+    /// [`TreeError`] when git cannot list the remotes or the branches of the checkout.
+    pub fn bases_beside(&self, base: &str) -> Result<Bases, TreeError> {
+        let remotes = self.remotes()?;
+        let there = self
+            .push_destination(base)
+            .and_then(|destination| self.remote_branches(&destination));
+        let (mut named, are_all) = match there {
+            Ok(named) => (named, true),
+            Err(error) => {
+                tracing::debug!(%error, "the branches of the remote could not be read");
+                let fetched = format!("refs/remotes/{}/", self.remote_of(base)?);
+                (self.kept_under(&fetched)?, false)
+            }
+        };
+        if remotes.split(base).0.is_none() {
+            let here = self.named_here()?;
+            named.retain(|name| here.contains(name));
+        }
+        let names = named
+            .iter()
+            .filter_map(|name| BranchName::parse_base(name).ok())
+            .filter(|name| remotes.beside(base, name).is_ok())
+            .collect();
+        Ok(Bases { names, are_all })
+    }
+
+    /// The branches of the checkout that Git finds by their names alone. It tells one with more in front
+    /// where a tag has the name too.
+    fn named_here(&self) -> Result<BTreeSet<String>, TreeError> {
+        let list = [
+            "-c",
+            "core.warnAmbiguousRefs=false",
+            "for-each-ref",
+            "--format=%(refname:short)",
+            "refs/heads/",
+        ];
+        let listed = git(&self.checkout, list)?;
+        Ok(listed.lines().map(str::to_owned).collect())
     }
 
     /// Whether Git takes `name` for a branch of the checkout. By a name alone it finds tags, branches of
