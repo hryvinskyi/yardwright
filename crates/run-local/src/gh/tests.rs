@@ -183,9 +183,9 @@ fn the_repository_of_a_head_is_its_own_a_fork_or_gone() {
 fn a_branch_that_git_would_not_take_for_one_keeps_its_name_and_is_marked() {
     for (name, expected) in [
         ("work", ForgeBranch::Named("work".parse().unwrap())),
-        ("-work", ForgeBranch::Unfit("-work".to_owned())),
-        ("HEAD", ForgeBranch::Unfit("HEAD".to_owned())),
-        ("wo\u{1b}rk", ForgeBranch::Unfit("wo rk".to_owned())),
+        ("-work", ForgeBranch::Unfit("-work".parse().unwrap())),
+        ("HEAD", ForgeBranch::Unfit("HEAD".parse().unwrap())),
+        ("wo\u{1b}rk", ForgeBranch::Unfit("wo rk".parse().unwrap())),
     ] {
         assert_eq!(read(&[("/head/ref", name.into())]).head, expected);
     }
@@ -195,7 +195,7 @@ fn a_branch_that_git_would_not_take_for_one_keeps_its_name_and_is_marked() {
 fn a_title_loses_its_control_characters_and_keeps_the_hidden_ones_for_the_page_to_show() {
     let title = "\u{1b}[31mRound\r\n the\t\u{202e}refunds\u{7}";
     let pull = read(&[("/title", title.into())]);
-    assert_eq!(pull.title, "[31mRound the \u{202e}refunds");
+    assert_eq!(pull.title.as_str(), "[31mRound the \u{202e}refunds");
 }
 
 #[test]

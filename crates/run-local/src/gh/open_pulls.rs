@@ -5,10 +5,12 @@ use serde::Deserialize;
 use yw_domain::member::ExternalLogin;
 use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
+use yw_domain::run::foreign_line::ForeignLine;
+use yw_domain::run::starts::{PullsRest, Starts};
 use yw_domain::tracker::TrackerRepo;
 use yw_run::{
     ForgeBranch, ForgeError, HeadRepository, NamedPullError, NamedPullRequest, OpenPullRequests,
-    PrState, PullRequest, PullRequests, Rest, RetargetError,
+    PrState, PullRequest, PullRequests, RetargetError,
 };
 
 use super::pulls::{Pull, PullBranch};
@@ -89,8 +91,8 @@ impl GhForge {
         &self,
         budget: Budget<'_>,
         sought: &str,
-    ) -> Result<(Vec<PullRequest>, Rest), ForgeError> {
-        const MOST: usize = OpenPullRequests::MOST;
+    ) -> Result<(Vec<PullRequest>, PullsRest), ForgeError> {
+        const MOST: usize = Starts::MAX_PULLS;
         let (repo, _) = self.target()?;
         let mut listed: Vec<PullRequest> = Vec::new();
         for page in 1..=MAX_PAGES {
@@ -106,21 +108,21 @@ impl GhForge {
                     continue;
                 }
                 if listed.len() == MOST {
-                    return Ok((listed, Rest::More));
+                    return Ok((listed, PullsRest::More));
                 }
                 listed.push(pull);
             }
             if !more {
-                return Ok((listed, Rest::Nothing));
+                return Ok((listed, PullsRest::Nothing));
             }
             if listed.len() == MOST {
                 break;
             }
         }
         let rest = if sought.trim().is_empty() {
-            Rest::More
+            PullsRest::More
         } else {
-            Rest::NotLookedAt
+            PullsRest::NotLookedAt
         };
         Ok((listed, rest))
     }
@@ -169,7 +171,7 @@ impl ShownPull {
         };
         Some(PullRequest {
             reference: PrRef::parse(&format!("{repo}#{}", self.pull.number)).ok()?,
-            title: without_controls(&self.title),
+            title: ForeignLine::of(&self.title),
             author: self.user.map(|user| user.login),
             head_repository,
             commit: head.sha.clone()?,
@@ -184,16 +186,9 @@ impl PullBranch {
     fn named(self) -> ForgeBranch {
         match BranchName::parse(&self.branch) {
             Ok(name) if !is_no_branch(name.as_str()) => ForgeBranch::Named(name),
-            Ok(_) | Err(_) => ForgeBranch::Unfit(without_controls(&self.branch)),
+            Ok(_) | Err(_) => ForgeBranch::Unfit(ForeignLine::of(&self.branch)),
         }
     }
-}
-
-/// The words of `text` on one line. Characters that are not shown stay, for a page can point them out.
-fn without_controls(text: &str) -> String {
-    let words = text.split(|c: char| c.is_whitespace() || c.is_control());
-    let words: Vec<&str> = words.filter(|word| !word.is_empty()).collect();
-    words.join(" ")
 }
 
 /// The pull request that a person names: by its number alone, as one of `repo`, or with its

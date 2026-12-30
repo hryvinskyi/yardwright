@@ -46,7 +46,7 @@ pub use answer::{REVIEW_SCHEMA, ReviewUnreadable, read_review};
 pub use ci::{CiCheck, CiStanding, judge_ci, mended_on_the_base, refused_for_a_person};
 pub use forge::{
     Forge, ForgeBranch, ForgeError, HeadRepository, NamedPullError, NamedPullRequest,
-    NewPullRequest, OpenPullRequests, PrState, PullRequest, PullRequests, Rest, RetargetError,
+    NewPullRequest, OpenPullRequests, PrState, PullRequest, PullRequests, RetargetError,
 };
 pub use limits::{Limit, Limits, LimitsError, Money, Spent};
 pub use outcome::{Check, Checks, ChecksError, Decision, Finding, Review, ReviewError};

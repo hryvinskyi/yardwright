@@ -10,10 +10,11 @@ use std::time::{Duration, Instant};
 use yw_domain::radar::BranchName;
 use yw_domain::repo::RemoteUrl;
 use yw_domain::review::PrRef;
+use yw_domain::run::starts::PullsRest;
 use yw_domain::tracker::{IssueNumber, TrackerRepo};
 use yw_run::{
     Forge, ForgeBranch, ForgeError, HeadRepository, NamedPullError, NewPullRequest, PrState,
-    PullRequests, Rest, RetargetError,
+    PullRequests, RetargetError,
 };
 use yw_run_local::GhForge;
 
@@ -273,13 +274,13 @@ fn the_open_pull_requests_are_the_fifty_changed_last_and_a_word_that_there_are_m
         .map(|pull| pull.reference.number())
         .collect();
     assert_eq!(numbers, (11..=60).rev().collect::<Vec<_>>());
-    assert_eq!(open.rest, Rest::More);
+    assert_eq!(open.rest, PullsRest::More);
     let marks = |at: usize| (open.listed[at].draft, open.listed[at].is_from_a_fork());
     assert_eq!(
         [marks(0), marks(1), marks(2)],
         [(true, false), (false, true), (false, false)]
     );
-    assert_eq!(open.listed[0].title, "Round [31m the refunds");
+    assert_eq!(open.listed[0].title.as_str(), "Round [31m the refunds");
     assert_eq!(open.signed_in.as_str(), "alice");
     let [call, _] = fake.calls().try_into().unwrap();
     assert!(
@@ -309,28 +310,28 @@ fn a_search_reads_on_and_says_whether_it_missed_any() {
             "the last of page one is told again on page two, where it moved",
             vec![page(1..51, 50..51), page(50..60, 50..53)],
             3,
-            Rest::Nothing,
+            PullsRest::Nothing,
             2,
         ),
         (
             "the fifty-first is on page two",
             vec![page(1..51, 1..31), page(51..101, 51..81)],
             50,
-            Rest::More,
+            PullsRest::More,
             2,
         ),
         (
             "page one fills the list",
             vec![page(1..51, 1..51), page(51..53, 0..0)],
             50,
-            Rest::NotLookedAt,
+            PullsRest::NotLookedAt,
             1,
         ),
         (
             "there are too many to look through",
             endless,
             1,
-            Rest::NotLookedAt,
+            PullsRest::NotLookedAt,
             10,
         ),
     ] {

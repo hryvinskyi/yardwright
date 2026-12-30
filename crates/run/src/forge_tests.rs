@@ -5,7 +5,7 @@ use crate::{ForgeBranch, HeadRepository, PullRequest};
 fn pull() -> PullRequest {
     PullRequest {
         reference: "acme/widgets#42".parse().unwrap(),
-        title: "Round the re\u{200b}funds".to_owned(),
+        title: "Round the re\u{200b}funds".parse().unwrap(),
         author: Some("alice".parse().unwrap()),
         head: ForgeBranch::Named("rates/half-up".parse().unwrap()),
         head_repository: HeadRepository::Own,

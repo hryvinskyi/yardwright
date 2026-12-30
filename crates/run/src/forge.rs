@@ -7,6 +7,8 @@ use yw_domain::label::as_it_reads;
 use yw_domain::member::ExternalLogin;
 use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
+use yw_domain::run::foreign_line::ForeignLine;
+use yw_domain::run::starts::PullsRest;
 use yw_domain::run::story::plain_line;
 use yw_domain::tracker::TrackerRepo;
 
@@ -35,7 +37,7 @@ pub trait Forge {
 /// forge finds and changes them.
 pub trait PullRequests {
     /// The open ones that `sought` finds, or all of them where it is empty: at most
-    /// [`OpenPullRequests::MOST`], the last changed first.
+    /// [`Starts::MAX_PULLS`](yw_domain::run::starts::Starts::MAX_PULLS), the last changed first.
     ///
     /// # Errors
     /// [`ForgeError`] when the forge cannot say.
@@ -61,9 +63,8 @@ pub trait PullRequests {
 pub struct PullRequest {
     /// Where it is.
     pub reference: PrRef,
-    /// Its title, on one line and without control characters. Characters that a reader would not see
-    /// are left in it.
-    pub title: String,
+    /// Its title.
+    pub title: ForeignLine,
     /// Who opened it; nobody once their account is deleted.
     pub author: Option<ExternalLogin>,
     /// The branch it brings in.
@@ -101,7 +102,7 @@ impl PullRequest {
         let number = sought.strip_prefix('#').unwrap_or(&sought);
         let author = self.author.as_ref().map_or("", ExternalLogin::as_str);
         number == self.reference.number().to_string()
-            || [&self.title, author, self.head.as_str()]
+            || [self.title.as_str(), author, self.head.as_str()]
                 .iter()
                 .any(|text| as_it_reads(&plain_line(text)).contains(&sought))
     }
@@ -112,9 +113,8 @@ impl PullRequest {
 pub enum ForgeBranch {
     /// Git takes the name for a branch.
     Named(BranchName),
-    /// Git would not, or would take it for something else, so no work can start from it. The name is on
-    /// one line and without control characters, to be shown and nothing else.
-    Unfit(String),
+    /// Git would not, or would take it for something else, so no work can start from it.
+    Unfit(ForeignLine),
 }
 
 impl ForgeBranch {
@@ -122,7 +122,7 @@ impl ForgeBranch {
     pub fn as_str(&self) -> &str {
         match self {
             Self::Named(name) => name.as_str(),
-            Self::Unfit(name) => name,
+            Self::Unfit(name) => name.as_str(),
         }
     }
 }
@@ -144,25 +144,9 @@ pub struct OpenPullRequests {
     /// The last changed first.
     pub listed: Vec<PullRequest>,
     /// What is open beside them.
-    pub rest: Rest,
+    pub rest: PullsRest,
     /// The account that asked.
     pub signed_in: ExternalLogin,
-}
-
-impl OpenPullRequests {
-    /// The most that are listed at once.
-    pub const MOST: usize = 50;
-}
-
-/// What is open beside the pull requests of a list.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Rest {
-    /// None that was sought.
-    Nothing,
-    /// At least one more that was sought.
-    More,
-    /// Some that nobody looked at, so whether any of them was sought is not known.
-    NotLookedAt,
 }
 
 /// A pull request a person named.
