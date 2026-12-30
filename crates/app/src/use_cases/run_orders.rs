@@ -22,7 +22,7 @@ use crate::dependencies::Dependencies;
 use crate::error::{AppError, Missing, RunOrderRefused};
 use crate::ports::{Clock, IdGen, Store, StoreError};
 use crate::use_cases::common::resolve_areas;
-use crate::use_cases::run_start::{BeginsIn, StartScene};
+use crate::use_cases::run_start::StartScene;
 use crate::use_cases::run_steps::own_run;
 use crate::work::Work;
 
@@ -143,7 +143,8 @@ impl RunOrders {
     ///
     /// # Errors
     /// [`AppError::Forbidden`] for an integration; [`AppError::NotFound`] for an unknown item, and
-    /// for another member's run in the words of one that does not exist; [`AppError::ItemClosed`]
+    /// for another member's run, the one a start is to begin from included, in the words of one that
+    /// does not exist; [`AppError::ItemClosed`]
     /// for a start on a closed item; [`AppError::Area`] for an area that does not resolve;
     /// [`AppError::RunOrder`] when the machine does not listen or its `yw` is too old for this, the same
     /// was asked already, the run is over, its pull request does not wait for the caller and the order
@@ -173,8 +174,10 @@ impl RunOrders {
             } => {
                 let scene =
                     StartScene::read(&mut work, &self.hot_rules, actor.member, item).await?;
-                let begins = BeginsIn::of(from.as_ref(), &listener, &heard);
-                if let Some(refused) = scene.refusal(&seen, begins, now) {
+                if let Some(StartsFrom::Run(run)) = &from {
+                    own_run(&mut work, actor, run.clone()).await?;
+                }
+                if let Some(refused) = scene.refusal(&seen, from.as_ref(), now) {
                     return Err(refused);
                 }
                 let areas = resolve_areas(&scene.settings, &areas)?;

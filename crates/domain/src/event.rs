@@ -195,9 +195,10 @@ pub enum EventKind {
     WorktreeTaken(WorktreeTaken),
     /// A worktree hold ended. Seen by every member, as every member's board shows the hold.
     WorktreeReleased(WorktreeReleased),
-    /// A managed run got further, was held up, works on other items than before, or changed another
-    /// number of files or lines. Seen by every member, as every member's board shows where the run
-    /// stands and how much it changed.
+    /// A managed run got further, was held up, works on other items than before, changed another number
+    /// of files or lines, or told its member something new of its sessions, of its turns or of how its
+    /// pull request went apart from it. Seen by every member, as every member's board shows where the
+    /// run stands and how much it changed.
     RunMoved(RunMoved),
     /// An item's fields changed, each with its value before and after.
     ItemChanged(ItemChanged),
@@ -1820,9 +1821,10 @@ pub struct WorktreeReleased {
 
 /// A managed run stands elsewhere than it was last reported, tells every member another story of
 /// its change, got the pictures of its story, changed another number of files or lines, waits for
-/// the member who runs it for another reason, or tells them of another session of its agent.
-/// Carries where it stands, and never why it stopped. It is no part of the history of the items it
-/// names: a run moves many times, and what it does to an item is told by the item's own events.
+/// the member who runs it for another reason, or tells them something new of its sessions, of its
+/// turns or of how its pull request went apart from it. Carries where it stands, and never why it
+/// stopped. It is no part of the history of the items it names: a run moves many times, and what it
+/// does to an item is told by the item's own events.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunMoved {
     /// The run.

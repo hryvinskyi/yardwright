@@ -5,6 +5,7 @@
  * that stands, and what a machine says of a run. Pure: nothing here reads or draws.
  */
 
+import { askedWith } from './kanban-began.js';
 import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
@@ -79,6 +80,8 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  * @property {OrderStanding} standing
  * @property {string | null} why why the machine refused it, in its own words; of one that waits, why its
  *   machine cannot carry it out yet
+ * @property {import('./kanban-began.js').Asked | null} asked what a start was asked for with; `null` for any other
+ *   request, and when the server does not tell
  */
 
 /** @typedef {{ machines: readonly Machine[], orders: readonly Order[] }} Control */
@@ -172,6 +175,7 @@ const order = (value, path) => {
     host: text(raw.host, `${path}.host`),
     standing: oneOf(STANDINGS)(raw.standing, `${path}.standing`),
     why: nullable(text)(raw.why, `${path}.why`),
+    asked: nullable(askedWith)(raw.asked, `${path}.asked`),
   };
 };
 
@@ -209,6 +213,9 @@ export function tending({ machines }, { run, machine: works }) {
   }
   return there.some(({ resting }) => resting.includes(run)) ? 'resting' : 'carried';
 }
+
+/** What is said of a machine whose yw cannot do what is asked for. @param {Pick<Machine, 'host'>} machine */
+export const tooOld = ({ host }) => `The yw on ${host} is too old for this. Update it there and start ${LISTEN} again.`;
 
 /**
  * Whether the machine of a run listens and is known to have a yw that can neither begin a run from a pull

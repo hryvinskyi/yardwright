@@ -25,3 +25,9 @@ fn a_pull_request_went_apart_from_its_run_when_one_difference_is_told_and_only_w
         assert_eq!(drift(nothing.clone()), None, "{nothing}");
     }
 }
+
+#[test]
+fn the_commit_that_others_pushed_is_told_by_its_full_name() {
+    let short = json!({"head": "0123456789ab"});
+    assert!(serde_json::from_value::<ToldDrift>(short).is_err());
+}

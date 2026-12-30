@@ -136,6 +136,19 @@ pub enum RunOrderRefused {
         /// The machine it works on, when its reports name one.
         host: Option<HostName>,
     },
+    /// The run was to go on in a pull request with which another run of the caller waits for them.
+    #[error(
+        "your run {run}{} waits for you with {pull}, so no other run goes on in that pull request; have that run go on there",
+        on_host(host.as_ref())
+    )]
+    WaitsThere {
+        /// The run that waits.
+        run: RunKey,
+        /// The machine it is on, when its reports name one.
+        host: Option<HostName>,
+        /// The pull request.
+        pull: PrRef,
+    },
     /// The item no longer says what it said when the run was asked for.
     #[error(
         "the item changed after you read it for this run, so the run was not started; look at the item and ask again"
@@ -163,6 +176,7 @@ impl RunOrderRefused {
             Self::Key => "invalid_request",
             Self::Held { .. } | Self::OwnClaim | Self::InReview { .. } => "run_item_held",
             Self::AtWork { .. } => "run_at_work",
+            Self::WaitsThere { .. } => "run_waits_there",
             Self::Changed => "run_item_changed",
         }
     }

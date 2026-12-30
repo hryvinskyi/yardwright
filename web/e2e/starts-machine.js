@@ -12,7 +12,7 @@ export const HEAD = 'c0ffee00'.repeat(5);
 
 /** An open pull request of bob's. @param {number} number @param {string} title @param {Record<string, unknown>} [over] */
 export const pullOf = (number, title, over = {}) => ({
-  number, title, author: 'bob', branch: `bob/${number}`, base: 'main', head: HEAD, is_own: false, is_draft: false, is_fork: false, ...over,
+  pr: `acme/widgets#${number}`, title, author: 'bob', branch: `bob/${number}`, base: 'main', head: HEAD, is_own: false, is_draft: false, is_fork: false, ...over,
 });
 
 /** @typedef {ReturnType<typeof pullOf>} Pull */
@@ -29,9 +29,15 @@ export const pullOf = (number, title, over = {}) => ({
  * @property {() => Promise<void>} stop
  */
 
-/** What a search for a word finds; one that is a number finds that one. @param {readonly Pull[]} pulls @param {string} word */
-const found = (pulls, word) => pulls.filter(({ number, title }) =>
-  (/^#?\d+$/.test(word) ? `#${number}` === `#${word.replace('#', '')}` : title.toLowerCase().includes(word.toLowerCase())));
+/**
+ * What a search for a word finds; one that names a pull request, by its number or in full, finds that one.
+ * @param {readonly Pull[]} pulls
+ * @param {string} word
+ */
+function found(pulls, word) {
+  const named = /^(?:#|acme\/widgets#)?(\d+)$/.exec(word)?.[1];
+  return pulls.filter(({ pr, title }) => (named === undefined ? title.toLowerCase().includes(word.toLowerCase()) : pr === `acme/widgets#${named}`));
+}
 
 /**
  * Has a machine listen until it is stopped.

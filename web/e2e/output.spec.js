@@ -6,7 +6,8 @@
  * before is read when it is asked for, and words are found in it; one that is gone from the machine is
  * said to be. A check in the steps leads to all it
  * printed. The work is opened in a tree for the member, who goes from there and from a changed file into
- * the editor they chose. A machine that does not listen is said to, with the command that tells the same.
+ * the editor they chose. A machine that does not listen is said to, with the command that tells the same, and
+ * what the server refuses to ask says why.
  */
 
 import { expect, test } from './fixtures.js';
@@ -245,4 +246,15 @@ test('a machine that does not listen is named with the command that tells the sa
   await expect(page.getByRole('dialog')).toContainText(`yw run log ${RUN}`);
   await page.getByRole('button', { name: 'Files on alice-laptop' }).click();
   await expect(page.getByRole('region', { name: 'Files on alice-laptop' })).toContainText(`yw run tree ${RUN}`);
+});
+
+test('a page that is too old to ask says so over the outputs and over the files', async ({ page, yw }) => {
+  const { machine, address } = await running({ page, yw }, { state: 'checking' });
+  await page.route(`**/ui/api/runs/${RUN}/asks`, (route) => route.fulfill({ status: 403, json: { error: { code: 'form_expired', message: 'this page was opened under another session' } } }));
+  await page.goto(`${address}/output`);
+  const old = 'This page is too old to change anything. Reload it and try again.';
+  await expect(page.getByRole('dialog')).toContainText(old);
+  await page.getByRole('button', { name: 'Files on alice-laptop' }).click();
+  await expect(page.getByRole('region', { name: 'Files on alice-laptop' })).toContainText(old);
+  await machine.stop();
 });

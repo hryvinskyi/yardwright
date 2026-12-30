@@ -46,7 +46,7 @@ pub(super) fn wanted(work: &RunOrderWork) -> Result<Wanted, Failure> {
                 base: base.clone(),
                 profile: profile.clone(),
                 pipeline: pipeline.clone(),
-                from: from.clone(),
+                from: from.clone().map(Box::new),
                 branch: branch.clone(),
                 opens: *opens,
                 run: new_key()?,
@@ -83,8 +83,8 @@ pub(super) fn arguments(wanted: &Wanted) -> Vec<String> {
             .chain(base.iter().map(|base| format!("--base={base}")))
             .chain(profile.iter().map(|name| format!("--profile={name}")))
             .chain(pipeline.iter().map(|name| format!("--pipeline={name}")))
-            .chain(from.iter().map(|from| match from {
-                StartsFrom::Pull(pull) => format!("--pull={}", pull.number),
+            .chain(from.as_deref().map(|from| match from {
+                StartsFrom::Pull(pull) => format!("--pull={}", pull.pr),
                 StartsFrom::Run(run) => format!("--from={run}"),
             }))
             .chain(branch.iter().map(|name| format!("--branch={name}")))

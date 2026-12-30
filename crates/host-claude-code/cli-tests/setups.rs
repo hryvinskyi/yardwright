@@ -337,7 +337,7 @@ fn a_profile_whose_variable_an_unfinished_run_holds_stays_and_the_run_is_named()
     let agent = &changed["stands"]["setup"]["profiles"]["careful"]["implementer"];
     assert_eq!(agent["has_variables"], true, "{changed}");
     let told = lab.server.request_log();
-    for part in ["LOG_LEVEL", "5417"] {
+    for part in ["LOG_LEVEL", "debug-5417"] {
         assert!(!told.iter().any(|request| request.contains(part)), "{part}");
     }
 }

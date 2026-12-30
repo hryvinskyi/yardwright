@@ -76,7 +76,7 @@ fn is_the_claim(claim: &Value, seen: &Value) -> bool {
 fn ordered(lab: &Lab, item: u64, head: &str, number: u32) -> (String, Value) {
     let read = browser(lab).read(&format!("/ui/api/kanban/items/{item}"));
     let key = format!("r-{number:012}");
-    let from = json!({"pull": {"number": 12, "head": head, "way": "go_on"}});
+    let from = json!({"pull": {"pr": PULL, "head": head, "way": "go_on"}});
     let order = json!({
         "listener": "a".repeat(32), "kind": "start", "item": item, "areas": [],
         "seen": read.unwrap()["digest"], "from": from, "run": key,
@@ -126,7 +126,7 @@ fn a_run_begun_in_a_pull_request_adds_its_work_there_and_leaves_what_its_author_
     }
     let report = run_reports::kept(&lab, &reference, &Lab::key(&ran));
     let began = serde_json::to_value(report.began).unwrap();
-    let from = json!({"pull": {"number": 12, "way": "go_on"}});
+    let from = json!({"pull": {"pr": PULL, "way": "go_on"}});
     assert_eq!(began, json!({"from": from}));
 }
 

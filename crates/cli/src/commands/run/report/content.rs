@@ -266,7 +266,7 @@ mod tests {
         assert_eq!(began(&record), chosen);
 
         record.beginning = Some(asked_for_in_a_pull());
-        let from = json!({"pull": {"number": 7, "way": "go_on"}});
+        let from = json!({"pull": {"pr": "acme/widgets#7", "way": "go_on"}});
         assert_eq!(began(&record), json!({"profile": "quick", "from": from}));
 
         record.beginning = Some(Beginning::Run(RunThen {

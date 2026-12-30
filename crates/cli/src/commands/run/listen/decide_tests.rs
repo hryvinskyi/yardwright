@@ -60,7 +60,7 @@ fn given(id: u64, wanted: &Wanted) -> GivenRunOrder {
             base,
             profile,
             pipeline,
-            from,
+            from: from.map(|from| *from),
             branch,
             opens,
             run: None,

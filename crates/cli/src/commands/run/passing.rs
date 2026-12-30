@@ -47,7 +47,7 @@ pub(super) fn whose(
 ) -> Result<ItsClaim, Failure> {
     let records = |claim: &Claim| {
         let review = claim.review.as_ref();
-        claim.in_review() && review.is_some_and(|review| review.prs.contains(&then.pull))
+        claim.in_review() && review.is_some_and(|review| review.prs.contains(&then.asked.pr))
     };
     let is_there = |claim: &Claim| records(claim) || claim.branches.get(repo) == Some(&then.branch);
     let mut others = status.live.iter().filter(|held| held.claim.holder != *me);
@@ -56,7 +56,7 @@ pub(super) fn whose(
             "run_pull_held",
             format!(
                 "{} is at {} for #{}, so no run was started in it.",
-                held.claim.holder, then.pull, held.item.id
+                held.claim.holder, then.asked.pr, held.item.id
             ),
         ));
     }
@@ -79,7 +79,7 @@ pub(super) fn whose(
     Ok(ItsClaim::Own(TakenOn {
         claimed_at: claim.claimed_at,
         renewed_at: claim.renewed_at,
-        pull: then.pull.clone(),
+        pull: then.asked.pr.clone(),
         stands: ClaimStands::Asked,
     }))
 }
@@ -138,7 +138,7 @@ pub(super) async fn have_in_pull(
     for link in record.primary.iter().chain(&record.related) {
         if knows_it != Some(link.item) {
             let run = managed_owner(record, link.item);
-            review_claim(connection, link, &then.pull, &then.branch, run).await?;
+            review_claim(connection, link, &then.asked.pr, &then.branch, run).await?;
         }
         record.acknowledged.insert(link.item);
     }
@@ -178,7 +178,7 @@ fn began_in(
             story: None,
         },
         phase: PublicationPhase::BeganIn {
-            pull: then.pull.clone(),
+            pull: then.asked.pr.clone(),
         },
     })
 }

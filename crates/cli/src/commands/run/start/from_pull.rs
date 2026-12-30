@@ -1,8 +1,6 @@
 //! A start in an open pull request of the person who asks for it: the pull request is read, and refused
 //! where the run cannot go on in it, before anything is written down of the run.
 
-use std::num::NonZeroU64;
-
 use tokio::task::spawn_blocking;
 use yw_domain::member::ExternalLogin;
 use yw_domain::radar::BranchName;
@@ -92,12 +90,20 @@ fn judged(
     let asked = match seen {
         Some(seen) => seen.clone(),
         None => FromPull {
-            number: NonZeroU64::try_from(pull.reference.number())
-                .map_err(|_| unread(NamedPullError::Unnamed))?,
+            pr: pull.reference.clone(),
             head: pull.commit.clone(),
             way: PullWay::GoOn,
             agreed: Agreed::default(),
         },
+    };
+    let home = match pull.head_repository {
+        HeadRepository::Own => PullHome::Own,
+        HeadRepository::Fork(_) | HeadRepository::Gone => PullHome::Fork,
+    };
+    let home = if asked.pr == pull.reference {
+        home
+    } else {
+        PullHome::Elsewhere
     };
     let facts = PullFacts {
         state: match named.state {
@@ -105,10 +111,7 @@ fn judged(
             PrState::Merged => PullState::Merged,
             PrState::Closed => PullState::Closed,
         },
-        home: match pull.head_repository {
-            HeadRepository::Own => PullHome::Own,
-            HeadRepository::Fork(_) | HeadRepository::Gone => PullHome::Fork,
-        },
+        home,
         head: pull.commit,
         is_default: named.is_of_default,
         is_protected: head.as_ref().is_some_and(protects),
@@ -156,7 +159,6 @@ fn judged(
     Ok(There {
         then: PullThen {
             asked,
-            pull: pull.reference,
             branch,
             title: pull.title.as_str().to_owned(),
             text: named.text,

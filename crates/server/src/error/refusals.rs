@@ -23,9 +23,10 @@ use yw_domain::edit::EditCheckRefused;
 use yw_domain::escalation::EscalationRefused;
 use yw_domain::grant::{AskRefused, GrantRefused, RevokeRefused};
 use yw_domain::handle::Handle;
+use yw_domain::ids::ItemId;
 use yw_domain::import::BatchRefused;
 use yw_domain::item::{
-    AttachedFile, CreateRefused, FileRefused, ItemError, NoteRefused, ParentRefused,
+    AttachedFile, CreateRefused, ExternalRef, FileRefused, ItemError, NoteRefused, ParentRefused,
 };
 use yw_domain::label::{LabellingRefused, MOST_LABELS};
 use yw_domain::message::{AckRefused, RecipientsError};
@@ -141,6 +142,7 @@ pub(super) fn status_of(error: &AppError) -> StatusCode {
             | RunOrderRefused::OwnClaim
             | RunOrderRefused::InReview { .. }
             | RunOrderRefused::AtWork { .. }
+            | RunOrderRefused::WaitsThere { .. }
             | RunOrderRefused::Changed,
         )
         | AppError::RunWords(_)
@@ -312,10 +314,7 @@ pub(super) fn details_of(error: &AppError) -> Map<String, Value> {
         }) => {
             details.put("area", area);
             details.holder(member.as_ref());
-            details.put("item", item);
-            if let Some(reference) = item_ref {
-                details.put("item_ref", reference);
-            }
+            details.item(*item, item_ref.as_deref());
         }
         AppError::Claim(Refusal {
             reason: ClaimRefused::AreaWaited {
@@ -333,10 +332,7 @@ pub(super) fn details_of(error: &AppError) -> Map<String, Value> {
         }) => {
             details.put("area", area);
             details.holder(member.as_ref());
-            details.put("item", item);
-            if let Some(reference) = item_ref {
-                details.put("item_ref", reference);
-            }
+            details.item(*item, item_ref.as_deref());
             details.put("waiting", true);
             details.put("own", own);
         }
@@ -446,11 +442,8 @@ pub(super) fn details_of(error: &AppError) -> Map<String, Value> {
             member,
             item_ref,
         }) => {
-            details.put("item", item);
+            details.item(*item, item_ref.as_deref());
             details.holder(member.as_ref());
-            if let Some(reference) = item_ref {
-                details.put("item_ref", reference);
-            }
         }
         AppError::Review(Refusal {
             reason: ReviewRefused::HolderOnly(HolderOnly::NotHolder { .. }),
@@ -580,6 +573,13 @@ impl Details {
         }
     }
 
+    fn item(&mut self, item: ItemId, reference: Option<&ExternalRef>) {
+        self.put("item", item);
+        if let Some(reference) = reference {
+            self.put("item_ref", reference);
+        }
+    }
+
     fn time(&mut self, key: &str, at: OffsetDateTime) {
         if let Ok(text) = at.format(&Rfc3339) {
             self.put(key, text);
@@ -595,7 +595,7 @@ mod tests {
 
     use yw_app::error::Missing;
     use yw_domain::area::QualifiedArea;
-    use yw_domain::ids::{FileId, ItemId, MemberId, SessionId};
+    use yw_domain::ids::{FileId, MemberId, SessionId};
     use yw_domain::item::SendingKey;
     use yw_domain::saved_text::TextName;
 

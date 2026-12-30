@@ -12,14 +12,19 @@ import { askInTurns } from './kanban-machine.js';
  * @typedef {object} TreesState
  * @property {'unasked' | 'reading' | 'shown' | import('./kanban-machine.js').Problem} status how the last
  *   ask went; what was told before a problem stays
+ * @property {string | null} says why the server refused it
  * @property {Trees | null} trees
  */
 
 /** @type {Readonly<TreesState>} */
-export const NOT_ASKED = Object.freeze({ status: 'unasked', trees: null });
+export const NOT_ASKED = Object.freeze({ status: 'unasked', says: null, trees: null });
 
-/** The problems of which it is known that the machine was asked nothing. @type {ReadonlySet<import('./kanban-machine.js').Problem>} */
-const REFUSES = new Set(/** @type {const} */ (['nobody', 'missing', 'refused']));
+/**
+ * The problems after which the same is not wanted still: the machine was asked nothing, or, where the session
+ * was `cut-off`, hears of the ask although nobody reads its answer. A server that is busy takes the same ask later.
+ * @type {ReadonlySet<import('./kanban-machine.js').Problem>}
+ */
+const SETTLED = new Set(/** @type {const} */ (['nobody', 'missing', 'refused', 'signed-out', 'cut-off']));
 
 /** How long after an answer a tree that is made or removed is asked about again, in milliseconds. */
 const SOON_MS = 1000;
@@ -114,24 +119,24 @@ export function openTrees({ onChange, ...deps }, run) {
     },
     take: (answer) => {
       if (answer.kind !== 'trees') {
-        set({ status: 'failed' });
+        set({ status: 'failed', says: null });
         return null;
       }
-      set({ status: 'shown', trees: answer.trees });
+      set({ status: 'shown', says: null, trees: answer.trees });
       return waitAfter(answer.trees);
     },
-    fail: (status) => {
-      if (!REFUSES.has(status)) {
+    fail: (status, says) => {
+      if (!SETTLED.has(status)) {
         wantStill();
       }
-      set({ status });
+      set({ status, says });
     },
   });
 
   /** @param {Wanted} [wanted] without one what is wanted still, or how it stands */
   const ask = (wanted = want) => {
     want = wanted;
-    set({ status: 'reading' });
+    set({ status: 'reading', says: null });
     turns.now();
   };
 

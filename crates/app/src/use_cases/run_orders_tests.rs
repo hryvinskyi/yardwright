@@ -71,12 +71,7 @@ struct Scene {
 impl Scene {
     /// Alice listens in the checkout `a` on alice-mac.
     async fn new() -> Self {
-        Self::under(SETTINGS).await
-    }
-
-    /// As [`Self::new`], in a project of these settings.
-    async fn under(settings: &str) -> Self {
-        let env = Env::with_settings(settings).await;
+        let env = Env::with_settings(SETTINGS).await;
         let asks = Arc::new(RunAsks::default());
         let setup_asks = Arc::new(SetupAsks::default());
         let scene = Self {
@@ -790,7 +785,20 @@ async fn what_was_asked_with_a_token_taken_out_of_use_is_given_to_nobody() {
         let asked = scene.start_in(item, 'b').await;
         scene.place(bob, asked).await.unwrap();
         scene.asked_to_start(item).await;
-        for (who, digit) in [(bob, 'b'), (alice, 'a')] {
+        for (who, digit, host, run) in [
+            (bob, 'b', "bob-mac", OTHER_KEY),
+            (alice, 'a', "alice-mac", KEY),
+        ] {
+            let able = ListenInput {
+                begins_from: true,
+                ..says(digit, host)
+            };
+            scene.listeners.listen(&who.actor, able).await.unwrap();
+            let over = RunState::Stopped;
+            scene.reported(who, run, item, over, Some(host)).await;
+            let deleted = RunWant::DeleteWork { loses: None };
+            let asked = scene.asking.ask(&who.actor, key(run), deleted);
+            asked.await.unwrap();
             let read = scene
                 .setups
                 .ask(&who.actor, checkout(digit), SetupWant::Read);
@@ -813,7 +821,8 @@ async fn what_was_asked_with_a_token_taken_out_of_use_is_given_to_nobody() {
         // The machine signs in anew, and the ask is not gone yet.
         for (who, digit, host, given) in [(bob, 'b', "bob-mac", 0), (alice, 'a', "alice-mac", 1)] {
             let told = scene.hears(who, digit, host).await;
-            assert_eq!(told.setup_asks.len(), given, "rotated: {rotated}, {host}");
+            let asks = (told.asks.len(), told.setup_asks.len());
+            assert_eq!(asks, (given, given), "rotated: {rotated}, {host}");
         }
     }
 }

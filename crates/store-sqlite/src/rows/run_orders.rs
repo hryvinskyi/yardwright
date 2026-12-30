@@ -101,7 +101,7 @@ fn wanted(f: &Fields<'_>) -> StoreResult<Wanted> {
         }),
         GO_ON_FROM => Ok(Wanted::GoOnFrom {
             run: f.parse("run", RunKey::parse)?,
-            head: f.parse("head", CommitSha::parse)?,
+            head: f.parse("head", CommitSha::parse_full)?,
         }),
         other => Err(f.bad("kind", format!("'{other}' is nothing a machine is asked"))),
     }

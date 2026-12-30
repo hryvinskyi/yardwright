@@ -132,7 +132,7 @@ pub(super) async fn prepare(
         return Ok(match had {
             Ok(()) => Step::AssignedIn {
                 place,
-                pull: then.pull.clone(),
+                pull: then.asked.pr.clone(),
             },
             Err(failure) => {
                 tracing::debug!(code = failure.code, "the item is not the run's");

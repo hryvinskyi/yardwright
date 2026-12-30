@@ -129,12 +129,11 @@ pub(super) fn begun_in_a_pull() -> Record {
 pub(super) fn asked_for_in_a_pull() -> Beginning {
     Beginning::Pull(PullThen {
         asked: FromPull {
-            number: 7.try_into().unwrap(),
+            pr: PrRef::parse("acme/widgets#7").unwrap(),
             head: CommitSha::parse(&"b".repeat(40)).unwrap(),
             way: PullWay::GoOn,
             agreed: Agreed::default(),
         },
-        pull: PrRef::parse("acme/widgets#7").unwrap(),
         branch: BranchName::parse("alice/1-work").unwrap(),
         title: "Round the rates".to_owned(),
         text: "Half a cent is lost.".to_owned(),

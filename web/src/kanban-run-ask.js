@@ -5,9 +5,8 @@
  */
 
 import { runToAsk } from './kanban-card-work.js';
-import { LISTEN, hasOldYw, isOpen, tending } from './kanban-control.js';
+import { LISTEN, hasOldYw, isOpen, tending, tooOld } from './kanban-control.js';
 import { canGoOn, canStop, isAtWork, isHeldUp, isWithPeople } from './kanban-runs.js';
-import { tooOld } from './kanban-start-point.js';
 import { quoted } from './shell-words.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
@@ -121,8 +120,14 @@ const COMMANDS = Object.freeze({
   go_on_from: (run, { head }) => `yw run go-on-from ${run} ${worded(head, '<commit>')}`,
 });
 
+/** What is said beside a command that came to yw later than the others. */
+export const OLDER_YW = 'An older yw has to be updated first';
+
 /** What a machine with an old yw cannot be asked for. @type {ReadonlySet<RunAsking>} */
 const NEEDS_NEW = new Set(/** @type {const} */ (['publish', 'retarget', 'go_on_from']));
+
+/** What is said before the command of a request. @param {RunAsking} kind @param {string} words */
+const before = (kind, words) => `${words}${NEEDS_NEW.has(kind) ? `. ${OLDER_YW}` : ''}:`;
 
 /**
  * Why a machine that listens cannot be asked for this now, for what it was asked before.
@@ -184,7 +189,7 @@ export function runAsk(kind, card, key, known, given = {}) {
       host,
       says,
       stops: 'The run did not say which machine it works on, so none can be asked.',
-      ways: [{ words: 'Run this on the machine it works on:', command }],
+      ways: [{ words: before(kind, 'Run this on the machine it works on'), command }],
     };
   }
   if (known.status !== 'shown' || tending(known, run) === 'unknown') {
@@ -194,7 +199,7 @@ export function runAsk(kind, card, key, known, given = {}) {
       stops: UNHEARD_OF[known.status](run.machine.host),
       ways: [
         ...(known.status === 'shown' ? [{ words: 'To ask it from here, run there:', command: LISTEN }] : []),
-        { words: 'Or do it there yourself:', command },
+        { words: before(kind, 'Or do it there yourself'), command },
       ],
     };
   }

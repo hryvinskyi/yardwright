@@ -3,8 +3,8 @@ import { test } from 'node:test';
 
 import { backAskOf, formOfBack } from '../src/kanban-back.js';
 import { filledWith } from '../src/kanban-filled.js';
+import { putOffWords } from '../src/kanban-put-off.js';
 import { changeOf } from '../src/kanban-requests.js';
-import { putOffWords } from '../src/kanban-tell-wish.js';
 import { NO_WISH, runWishes } from '../src/kanban-wishes.js';
 import { oldYwText } from '../src/kanban-words.js';
 import { RUN, goneBack, itemRun, standing, stepsOf, text, turn } from './kanban-sample.js';

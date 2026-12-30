@@ -5,7 +5,8 @@
  * with the two ways to settle them. A pull request goes into another branch, or the run takes on what others did to
  * it on GitHub, and what the person agrees to is what they saw. The work of a run that is over is deleted, and
  * commits that are nowhere else go only with a second word. A pull request the person has in review themselves is
- * given to agents, and another run like one is started from the list of the runs.
+ * given to agents, and another run like one is started from the list of the runs. A machine is asked no more about
+ * a run that another one took the place of, and a dialog that asks one says when the session ended.
  */
 
 import { expect, test } from './fixtures.js';
@@ -91,6 +92,33 @@ test('the files that conflict are named once the machine reckoned them, with com
   await branches.getByRole('region', { name: 'Conflicts' }).getByRole('button', { name: 'Bring the base in…' }).click();
   await dialog(page, 'Bring the base into the branch of widgets#42').getByRole('button', { name: 'Bring it in' }).click();
   await expect.poll(() => machine.orders).toMatchObject([{ kind: 'bring_in_base', run: RUN }]);
+  await machine.stop();
+});
+
+test('the machine is asked no more which files conflict once another run took the place of the one that was asked about', async ({ page, yw }) => {
+  const item = await readyItem(yw);
+  const claimedAt = await inReview(yw, item);
+  const { url, adminToken: token } = yw;
+  await runOn(url, token, item, RUN, claimedAt)({ state: 'waiting_for_person', machine: MACHINE });
+  const machine = await listening(url, token, RUN, NEW);
+  machine.conflicts = { standing: 'reckoning' };
+  const opens = part(await openWindow(page, yw, item), 'Branches').getByRole('button', { name: 'Which files conflict…' });
+  /** @type {string[]} */
+  const asked = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith(`/runs/${RUN}/asks`)) {
+      asked.push(request.url());
+    }
+  });
+  await opens.click();
+  await expect.poll(() => asked.length, 'a machine that reckons is asked on').toBeGreaterThan(1);
+
+  await runOn(url, token, item, 'r-ba9876543210', claimedAt)({ state: 'waiting_for_person', machine: MACHINE });
+  await expect(opens, 'nothing was asked about this one').toHaveAttribute('aria-expanded', 'false');
+  const before = asked.length;
+  // Longer than it takes to ask, to be answered and to ask again.
+  await page.waitForTimeout(4000);
+  expect(asked.length).toBe(before);
   await machine.stop();
 });
 
@@ -191,6 +219,23 @@ test('commits that are nowhere else are deleted with the work of a run only with
   await machine.stop();
 });
 
+test('a deletion that is asked for after the session ended says that nothing was asked, and leads to signing in', async ({ page, yw }) => {
+  const item = await readyItem(yw);
+  const { url, adminToken: token } = yw;
+  await (await startRun(url, token, item, MACHINE.host, RUN))({ state: 'stopped', machine: MACHINE });
+  await releaseItem(url, token, item);
+  await signIn(page, url, token);
+  await page.goto(`${url}/ui/agents?view=runs`);
+  await page.getByRole('button', { name: `Actions for ${TITLE}` }).click();
+  await page.getByRole('menuitem', { name: 'Delete its work…' }).click();
+  const form = dialog(page, 'Delete the work of a run');
+  await page.context().clearCookies();
+  await form.getByRole('button', { name: 'Delete its work' }).click();
+  await expect(form).toContainText('Your session ended, so nothing was asked.');
+  await form.getByRole('link', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(new RegExp(`^${url}/ui/login`));
+});
+
 test('from the list of the runs another like one is started, and the work of one that is over is deleted', async ({ page, yw }) => {
   const item = await readyItem(yw);
   const { url, adminToken: token } = yw;
@@ -228,6 +273,6 @@ test('agents go on in the pull request that the person has in review themselves'
   await expect(form).toContainText('Export the orders');
   await form.getByRole('button', { name: 'Claim', exact: true }).click();
   await expect(form).toHaveCount(0);
-  await expect.poll(() => machine.orders).toMatchObject([{ kind: 'start_from', item, from: { pull: { number: 12, head: HEAD, way: 'go_on' } } }]);
+  await expect.poll(() => machine.orders).toMatchObject([{ kind: 'start_from', item, from: { pull: { pr: 'acme/widgets#12', head: HEAD, way: 'go_on' } } }]);
   await machine.stop();
 });

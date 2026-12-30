@@ -3,9 +3,9 @@ import { test } from 'node:test';
 
 import { planMove } from '../src/kanban-moves.js';
 import { cardActions } from '../src/kanban-menu.js';
-import { mayAsk, mayBeginIn, needsViewer, nextSteps } from '../src/kanban-next-steps.js';
+import { mayAsk, mayAskAgain, mayBeginIn, needsViewer, nextSteps } from '../src/kanban-next-steps.js';
 import { RUN_STATES, runLabel } from '../src/kanban-runs.js';
-import { alice, bob, card, checked, claim, held, named, run, standing } from './kanban-sample.js';
+import { alice, bob, card, checked, claim, held, order, pullOf, run, standing } from './kanban-sample.js';
 
 /** @typedef {import('../src/kanban-cards.js').Card} Card */
 
@@ -191,7 +191,8 @@ test('the menu of an item that waits with an answer offers lifting its hold, and
   assert.deepEqual(labels.filter((label) => ['Lift the hold…', 'Drop it…'].includes(label)), ['Lift the hold…', 'Drop it…']);
 });
 
-const pulls = [{ pr: named('#12', 'acme/widgets#12'), state: /** @type {const} */ ('open') }];
+const pulls = [pullOf('acme/widgets#12')];
+const twelve = { number: 12, path: 'acme/widgets' };
 const inReview = card({ column: 'review', claim: claim(), pulls });
 
 /** @type {[string, Card, boolean][]} */
@@ -206,10 +207,21 @@ const AT_A_PULL = [
 
 for (const [what, on, may] of AT_A_PULL) {
   test(`agents ${may ? 'may' : 'may not'} be given a pull request ${what}`, () => {
-    assert.equal(mayBeginIn(on, 12), may);
+    assert.equal(mayBeginIn(on, twelve), may);
   });
 }
 
 test('a claim lets agents into the pull request it has in review, and into no other', () => {
-  assert.equal(mayBeginIn(inReview, 13), false);
+  assert.equal(mayBeginIn(inReview, { ...twelve, number: 13 }), false);
+});
+
+test('a start that came to nothing is asked for again under a claim the viewer made by hand only in the pull request which that has in review', () => {
+  const start = (/** @type {import('../src/kanban-began.js').Began['from']} */ from) => order({
+    standing: 'refused', asked: { base: null, profile: null, from, pipeline: null, branch: null, opens: null },
+  });
+  const inTwelve = start({ kind: 'pull', pr: 'acme/widgets#12', way: 'go_on' });
+  assert.equal(mayAskAgain(inReview, inTwelve), true);
+  assert.equal(mayAskAgain(inReview, start(null)), false);
+  assert.equal(mayAskAgain(card({ pulls }), start(null)), true, 'nobody holds the item');
+  assert.equal(mayAskAgain(card({ ...inReview, run: run({ state: 'stopped' }) }), inTwelve), true, 'an earlier run is over');
 });

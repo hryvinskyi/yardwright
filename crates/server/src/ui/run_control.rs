@@ -25,7 +25,9 @@ use yw_domain::run::agents::{
 use yw_domain::run::listener::{MachineLack, RestingRuns, RunListener};
 use yw_domain::run::order::{ItemDigest, OrderState, Wanted};
 use yw_domain::run::pipeline::{MachinePipelines, PipelineChoice, PipelineName, PipelineTitle};
-use yw_domain::run::start_point::{NewBranchName, OpensAs, StartMisfit, StartsFrom, go_together};
+use yw_domain::run::start_point::{
+    Began, NewBranchName, OpensAs, StartMisfit, StartsFrom, go_together,
+};
 use yw_domain::run::{RunKey, RunReason};
 use yw_domain::session::{CheckoutToken, HostName};
 
@@ -39,7 +41,7 @@ use crate::views::{Done, reply};
 const UNFIT: &str = "Its description does not fit. yw run pipelines says why on that machine.";
 
 /// Where a run can begin that does not begin from its base.
-const FROM: &str = "it is a 'pull' with its 'number', from 1, the 'head' it showed, the 'way', 'go_on' or 'beside', and what was 'agreed', or the key of a 'run'";
+const FROM: &str = "it is a 'pull' with its 'pr', written '<owner>/<name>#<number>', the 'head' it showed, the 'way', 'go_on' or 'beside', and what was 'agreed', or the key of a 'run'";
 
 /// How a run opens its pull request.
 const OPENS: &str = "it is 'draft' or 'ready'";
@@ -131,9 +133,25 @@ struct OrderView {
     /// A sentence: for a refused one why it was not carried out, and for one that waits what holds it up
     /// though its checkout listens; `None` when there is nothing to say.
     why: Option<String>,
+    /// What a start was asked for with; `None` for any other order.
+    asked: Option<AskedView>,
     /// When it was asked.
     #[serde(serialize_with = "time::serde::rfc3339::serialize")]
     placed_at: OffsetDateTime,
+}
+
+/// What a start was asked for with, for the member to ask for another like it. What they did not choose is
+/// left out: the machine decides it. Nothing of what they agreed to is in it, as that was for the one start.
+#[derive(Serialize)]
+struct AskedView {
+    #[serde(flatten)]
+    began: Began,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pipeline: Option<PipelineName>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    branch: Option<NewBranchName>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    opens: Option<OpensAs>,
 }
 
 /// The answer of `POST /ui/api/run-orders`.
@@ -212,17 +230,40 @@ impl ListenerView {
 impl OrderView {
     fn of(shown: ShownOrder) -> Self {
         let order = shown.order;
+        let (kind, asked) = match order.wanted {
+            Wanted::Start {
+                base,
+                profile,
+                pipeline,
+                from,
+                branch,
+                opens,
+                ..
+            } => {
+                let from = from.as_ref().map(Into::into);
+                let began = Began {
+                    base,
+                    profile,
+                    from,
+                };
+                let asked = AskedView {
+                    began,
+                    pipeline,
+                    branch,
+                    opens,
+                };
+                ("start", Some(asked))
+            }
+            Wanted::Stop { .. } => ("stop", None),
+            Wanted::Resume { .. } => ("resume", None),
+            Wanted::BringInBase { .. } => ("bring_in_base", None),
+            Wanted::Publish { .. } => ("publish", None),
+            Wanted::Retarget { .. } => ("retarget", None),
+            Wanted::GoOnFrom { .. } => ("go_on_from", None),
+        };
         Self {
             id: order.id,
-            kind: match order.wanted {
-                Wanted::Start { .. } => "start",
-                Wanted::Stop { .. } => "stop",
-                Wanted::Resume { .. } => "resume",
-                Wanted::BringInBase { .. } => "bring_in_base",
-                Wanted::Publish { .. } => "publish",
-                Wanted::Retarget { .. } => "retarget",
-                Wanted::GoOnFrom { .. } => "go_on_from",
-            },
+            kind,
             item: shown.item,
             run: shown.run,
             listener: order.listener,
@@ -234,6 +275,7 @@ impl OrderView {
                     shown.held_up.map(|refused| sentence(&refused.to_string()))
                 }
             },
+            asked,
             placed_at: order.placed_at,
         }
     }
@@ -336,7 +378,7 @@ impl OrderBody {
                 branch,
                 opens,
             } => {
-                let base = base.map(|base| parse("base", &base, BranchName::parse));
+                let base = base.map(|base| parse("base", &base, BranchName::parse_base));
                 let base = base.transpose()?;
                 let from = from.map(|from| shaped::<StartsFrom>("from", from, FROM));
                 let from = from.transpose()?;
@@ -377,12 +419,12 @@ impl OrderBody {
             },
             Self::Retarget { run, base, moved } => RunOrderAsk::Retarget {
                 run: parse("run", &run, made_run)?,
-                base: parse("base", &base, BranchName::parse)?,
+                base: parse("base", &base, BranchName::parse_base)?,
                 moved,
             },
             Self::GoOnFrom { run, head } => RunOrderAsk::GoOnFrom {
                 run: parse("run", &run, made_run)?,
-                head: parse("head", &head, CommitSha::parse)?,
+                head: parse("head", &head, CommitSha::parse_full)?,
             },
         })
     }

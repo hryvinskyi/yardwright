@@ -12,7 +12,7 @@ use yw_domain::commit::CommitSha;
 use yw_domain::item::SendingKey;
 use yw_domain::run::sessions::SessionNumber;
 use yw_domain::run::turns::{
-    GoBack, GoBackTo, ReturnNumber, RunReturn, RunTurn, RunTurns, TurnFiles, TurnNumber,
+    AgentTurn, GoBack, GoBackTo, ReturnNumber, RunReturn, RunTurns, TurnFiles, TurnNumber,
 };
 use yw_domain::run::words::SaidToRun;
 
@@ -616,7 +616,7 @@ impl Run {
         let turns = self.turns.all.iter().enumerate();
         let turns = turns.filter_map(|(index, turn)| {
             let number = TurnNumber::new(number_at(index)?).ok()?;
-            Some(RunTurn {
+            Some(AgentTurn {
                 number,
                 session: turn.session,
                 at: turn.at,

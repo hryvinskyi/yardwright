@@ -10,7 +10,7 @@ use yw_domain::run::ask::{MachineAnswer, RunAsk, RunWant};
 use yw_domain::run::{KeptRun, RunKey};
 
 use crate::actor::Actor;
-use crate::asks::{Asker, RunAsks};
+use crate::asks::{Asker, RunAsked, RunAsks};
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, Missing, RunOrderRefused};
 use crate::ports::{Clock, IdGen, Store};
@@ -88,12 +88,15 @@ impl RunAsking {
         };
         let listener = listener.checkout.clone();
         let id = RunAskId(self.ids.next());
-        let ask = RunAsk {
-            id,
-            run: kept.run,
-            want,
+        let asked = RunAsked {
+            ask: RunAsk {
+                id,
+                run: kept.run,
+                want,
+            },
+            token: actor.token.clone(),
         };
-        self.asks.place(asker(actor), listener, ask, now);
+        self.asks.place(asker(actor), listener, asked, now);
         Ok(id)
     }
 

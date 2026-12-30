@@ -1,7 +1,8 @@
 //! A commit, by its hexadecimal name, wherever yw names one: the commit a hold waits on, the merge
 //! base a footprint is measured from, a deployment's commit, a pull request's head.
 
-use serde::{Deserialize, Serialize};
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer, Serialize};
 use thiserror::Error;
 
 use crate::text::string_value;
@@ -19,6 +20,9 @@ pub enum CommitShaError {
     /// The text is not 4 to 64 hexadecimal digits.
     #[error("a commit is named by 4 to 64 hexadecimal digits")]
     Malformed,
+    /// The text is not the whole name of a commit where that is asked for.
+    #[error("the commit is to be named in full: give all of its 40 or 64 hexadecimal digits")]
+    NotFull,
 }
 
 impl CommitSha {
@@ -35,6 +39,18 @@ impl CommitSha {
         }
     }
 
+    /// Parses the full name of a commit, as [`Self::parse`] does: what a person agreed to is one commit,
+    /// and a short name can come to stand for another one.
+    ///
+    /// # Errors
+    /// [`CommitShaError::NotFull`] when the text is not 40 or 64 hexadecimal digits.
+    pub fn parse_full(value: &str) -> Result<Self, CommitShaError> {
+        match Self::parse(value) {
+            Ok(commit) if matches!(commit.0.len(), 40 | 64) => Ok(commit),
+            Ok(_) | Err(_) => Err(CommitShaError::NotFull),
+        }
+    }
+
     /// Whether both can be names of one commit: one of them begins with the other, as a name does
     /// with its abbreviation.
     pub fn names_same(&self, other: &Self) -> bool {
@@ -43,3 +59,24 @@ impl CommitSha {
 }
 
 string_value!(CommitSha, CommitShaError);
+
+/// Reads a field that names a commit [in full](CommitSha::parse_full).
+///
+/// # Errors
+/// That of the reader for a text that does not, and for what is no text.
+pub fn read_full<'de, D: Deserializer<'de>>(deserializer: D) -> Result<CommitSha, D::Error> {
+    let text = String::deserialize(deserializer)?;
+    CommitSha::parse_full(&text).map_err(D::Error::custom)
+}
+
+/// Reads a field that names a commit [in full](CommitSha::parse_full) or is null.
+///
+/// # Errors
+/// Those of [`read_full`].
+pub fn read_full_if_any<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<CommitSha>, D::Error> {
+    let text = Option::<String>::deserialize(deserializer)?;
+    let commit = text.map(|text| CommitSha::parse_full(&text)).transpose();
+    commit.map_err(D::Error::custom)
+}

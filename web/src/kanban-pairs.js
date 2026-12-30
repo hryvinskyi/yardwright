@@ -115,8 +115,9 @@ export function firstReviewer(pairs) {
 }
 
 /**
- * Why no review can be asked of the reviewer chosen on a machine; `null` when one can. A machine that tells
- * nothing of its agents has its usual reviewer look.
+ * Why no review can be asked of the reviewer chosen on a machine; `null` when one can. Where a machine tells
+ * nothing of its agents nobody can be chosen, and a review is asked for all the same: the reviewer of the run
+ * looks, or the usual one of the machine when the run has none.
  * @param {Pick<import('./kanban-control.js').Machine, 'host' | 'agents'>} machine
  * @param {string | null | undefined} profile
  * @returns {string | null}

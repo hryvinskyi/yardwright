@@ -42,7 +42,7 @@ pub(in super::super) fn named(who: &str, is_of_default: bool) -> NamedPullReques
 
 fn seen(digit: &str) -> FromPull {
     FromPull {
-        number: 12.try_into().unwrap(),
+        pr: PULL.parse().unwrap(),
         head: commit(digit),
         way: PullWay::GoOn,
         agreed: Default::default(),
@@ -59,7 +59,6 @@ fn a_start_named_in_a_terminal_goes_on_from_the_commit_that_the_pull_request_sho
     assert_eq!(there.base.as_str(), "release/2");
     let then = there.then;
     assert_eq!(then.asked, seen("b"));
-    assert_eq!(then.pull.to_string(), PULL);
     assert_eq!(then.branch.as_str(), "alice/rates");
     assert_eq!(then.title, "Round the rates");
     assert_eq!(then.text, "Half a cent is lost.");
@@ -79,6 +78,16 @@ fn a_pull_request_that_a_run_may_not_go_on_in_is_refused_by_its_name_and_the_rea
             false,
             MOVED,
             "look at it again",
+        ),
+        (
+            named("alice", false),
+            Some(FromPull {
+                pr: "acme/api#12".parse().unwrap(),
+                ..seen("b")
+            }),
+            false,
+            REFUSED,
+            "of another repository",
         ),
         (
             named("bob", false),

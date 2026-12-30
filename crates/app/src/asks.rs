@@ -44,31 +44,37 @@ pub trait Ask: Clone {
     fn is_answered_by(&self, answer: &Self::Answer) -> bool;
 }
 
-impl Ask for RunAsk {
+/// What is asked of a machine, and by whose word.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Asked<A> {
+    /// What is asked.
+    pub ask: A,
+    /// The token that the member asked with. What it asked is given to no machine once it is out of use.
+    pub token: TokenHash,
+}
+
+/// What is asked of the machine of a run.
+pub type RunAsked = Asked<RunAsk>;
+
+/// What is asked of a checkout about its setup.
+pub type SetupAsked = Asked<SetupAsk>;
+
+impl Ask for RunAsked {
     type Id = RunAskId;
     type Subject = RunKey;
     type Answer = MachineAnswer;
 
     fn id(&self) -> RunAskId {
-        self.id
+        self.ask.id
     }
 
     fn subject(&self) -> &RunKey {
-        &self.run
+        &self.ask.run
     }
 
     fn is_answered_by(&self, answer: &MachineAnswer) -> bool {
-        self.want.is_answered_by(answer)
+        self.ask.want.is_answered_by(answer)
     }
-}
-
-/// What is asked of a checkout about its setup, and by whose word.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SetupAsked {
-    /// What is asked.
-    pub ask: SetupAsk,
-    /// The token that the member asked with. What it asked is given to no machine once it is replaced.
-    pub token: TokenHash,
 }
 
 impl Ask for SetupAsked {
@@ -90,7 +96,7 @@ impl Ask for SetupAsked {
 }
 
 /// The asks of every member about their runs.
-pub type RunAsks = Asks<RunAsk>;
+pub type RunAsks = Asks<RunAsked>;
 
 /// The asks of every member about the setup of their machines.
 pub type SetupAsks = Asks<SetupAsked>;

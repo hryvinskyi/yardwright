@@ -6,7 +6,7 @@
 
 import { isHeldUp, isLeftLying, isWithPeople } from './kanban-runs.js';
 import { turnAt } from './kanban-turns.js';
-import { APART, MOST_SESSIONS, UNKNOWN_WHY, filesWords, goingBackWords, whereWords } from './kanban-wishes.js';
+import { APART, FULL_OF_SESSIONS, UNKNOWN_WHY, filesWords, goingBackWords, whereWords } from './kanban-wishes.js';
 
 /** @typedef {import('./kanban-turns.js').Place} Place */
 /** @typedef {import('./kanban-steps.js').StepText} StepText */
@@ -136,7 +136,7 @@ export const BACK_PUT_OFF = Object.freeze({
   others_came_in: () => `Work of others came into the branch, and it would be lost if the files came back. Take this back, and ${WITHOUT}.`,
   no_agents: () => 'The agents that would go on from there are not on this machine any more. Take this back, and choose another answer.',
   not_ready: () => 'The agents that would go on from there cannot work on this machine now: their program is not ready there. Get it ready, or take this back.',
-  too_many_sessions: () => `This run has had ${MOST_SESSIONS} sessions, the most it can have, and from there a new one would begin. Take this back, and choose the last answer of a session.`,
+  too_many_sessions: () => `${FULL_OF_SESSIONS}, and from there a new one would begin. Take this back, and choose the last answer of a session.`,
   branches_apart: () => `${APART} Take this back, and tell the agent what to work on. Then go back.`,
   other: () => `${UNKNOWN_WHY} Take it back, and go back again.`,
 });

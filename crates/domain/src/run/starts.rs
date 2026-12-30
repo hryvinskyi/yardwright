@@ -1,8 +1,6 @@
 //! What a machine offers a person to begin a run from: the open pull requests of its repository, the
 //! branches there are to go into, and the runs whose work is there.
 
-use std::num::NonZeroU64;
-
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -51,8 +49,8 @@ impl Starts {
 pub enum OfferedPulls {
     /// The forge told them.
     Listed {
-        /// The last changed first, [`Starts::MAX_PULLS`] at most. When a number or the address of one
-        /// was sought, that one alone, also when it is no longer open.
+        /// The last changed first, [`Starts::MAX_PULLS`] at most. When the number, the name or
+        /// the address of one was sought, that one alone, also when it is no longer open.
         #[serde(deserialize_with = "at_most::<{ Starts::MAX_PULLS }, _, _>")]
         pulls: Vec<OfferedPull>,
         /// What is open beside them.
@@ -80,8 +78,8 @@ pub enum PullsRest {
 /// A pull request to begin from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OfferedPull {
-    /// Its number.
-    pub number: NonZeroU64,
+    /// The pull request.
+    pub pr: PrRef,
     /// Its title.
     pub title: ForeignLine,
     /// Who opened it; `None` once their account is deleted.

@@ -19,10 +19,15 @@ const DEAF = { kind: 'refused', code: 'nobody_listens', message: 'alice-mac does
 /**
  * A board with the form open, over a server that gives these answers in turn.
  * @param {boolean} goesOn whether the pull request waits, so that the run is to go on at once
- * @param {...ChangeOutcome} answers
+ * @param {...(ChangeOutcome | ((kanban: ReturnType<typeof import('../src/kanban-store.js').createKanban>) => ChangeOutcome))} answers
  */
 async function goingBack(goesOn, ...answers) {
-  const all = await showing([HELD], { change: () => answers.shift() ?? DONE });
+  const all = await showing([HELD], {
+    change: () => {
+      const answer = answers.shift() ?? DONE;
+      return typeof answer === 'function' ? answer(all.kanban) : answer;
+    },
+  });
   all.kanban.ask('go-back', 1, PICK);
   await settle();
   const filled = filledWith([['run', RUN], ['to', 'turn 4'], ['text', 'Round once.'], ...(goesOn ? [/** @type {const} */ (['goes_on', 'yes'])] : [])]);
@@ -60,6 +65,16 @@ test('when the words are there and the run did not go on, the form stays, and on
   await over(kanban.send('resume', SUBJECT, filledWith([['run', RUN]]), [], RUN));
   assert.deepEqual(paths(sent), [REQUEST, GO_ON, GO_ON]);
   assert.equal(kanban.state().asked, null);
+});
+
+test('a form about another place, opened before the run is told to go on, stays open once it is', async () => {
+  const elsewhere = `${RUN} turn 2`;
+  const { kanban, sent, answer } = await goingBack(true, (board) => {
+    board.ask('go-back', 1, elsewhere);
+    return DONE;
+  });
+  assert.deepEqual([answer.kind, paths(sent)], ['done', [REQUEST, GO_ON]]);
+  assert.equal(kanban.state().asked?.pick, elsewhere);
 });
 
 /** @type {[string, string, RegExp][]} */

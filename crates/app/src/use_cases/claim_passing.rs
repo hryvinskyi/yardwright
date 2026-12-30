@@ -10,6 +10,7 @@ use yw_domain::claim::{
     AskingRun, Claim, ClaimRefused, Passed, TakeOn, TakeOnRefused, decide_pass_back, decide_take_on,
 };
 use yw_domain::event::{ClaimOwner, ClaimPassed, EventKind, Renewed};
+use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::{ItemId, SessionId};
 use yw_domain::ref_scheme::RefSchemeRegistry;
 use yw_domain::review::DropRefused;
@@ -19,9 +20,10 @@ use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, RunOrderRefused};
 use crate::named::{ItemName, NamedClaim, Names, refuse};
-use crate::ports::{Clock, EventNotifier, Store};
+use crate::ports::{Clock, EventNotifier, IdGen, Store};
 use crate::records::ItemRecord;
 use crate::use_cases::common::{existing_item, own_session};
+use crate::use_cases::radar::Radar;
 use crate::use_cases::run_claim::{is_session_of, owns_another, works_in_pool};
 use crate::work::Work;
 
@@ -64,7 +66,9 @@ pub struct PassedClaim {
 pub struct ClaimPassing {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
+    ids: Arc<dyn IdGen>,
     notifier: Arc<dyn EventNotifier>,
+    hot_rules: Arc<HotRuleRegistry>,
     ref_schemes: Arc<RefSchemeRegistry>,
 }
 
@@ -74,7 +78,9 @@ impl ClaimPassing {
         Self {
             store: deps.store.clone(),
             clock: deps.clock.clone(),
+            ids: deps.ids.clone(),
             notifier: deps.notifier.clone(),
+            hot_rules: deps.hot_rules.clone(),
             ref_schemes: deps.ref_schemes.clone(),
         }
     }
@@ -90,8 +96,8 @@ impl ClaimPassing {
     /// the item; [`AppError::Claim`] when a run owns the claim or this run owns another one;
     /// [`AppError::DropPr`] when the claim did not record the pull request;
     /// [`AppError::RunClaimChanged`] when the claim is not as the member saw it;
-    /// [`AppError::RunOrder`] when another run of theirs is at work on the item; [`AppError::Store`]
-    /// when the store fails.
+    /// [`AppError::RunOrder`] when another run of theirs is at work on the item or waits with that pull
+    /// request; [`AppError::StoredSettings`] and [`AppError::Store`] when what is stored cannot be read.
     pub async fn take_on(
         &self,
         actor: &Actor,
@@ -147,7 +153,7 @@ impl ClaimPassing {
     /// # Errors
     /// [`AppError::Forbidden`] for an integration; [`AppError::NotFound`] for an unknown item;
     /// [`AppError::HolderOnly`] when another member holds the item, or nobody under that claim any
-    /// more; [`AppError::Store`] when the store fails.
+    /// more; [`AppError::StoredSettings`] and [`AppError::Store`] when what is stored cannot be read.
     pub async fn pass_back(
         &self,
         actor: &Actor,
@@ -173,7 +179,9 @@ impl ClaimPassing {
         }
     }
 
-    /// Stores the claim and logs `event` when it passed now, and answers it as it stands.
+    /// Stores the claim and logs `event` when it passed now, and answers it as it stands. What it
+    /// overlaps with is derived again: whether two claims of one member can overlap depends on whether
+    /// a run owns one of them.
     async fn keep(
         &self,
         mut work: Work,
@@ -186,6 +194,14 @@ impl ClaimPassing {
             let project = work.project_id();
             work.save_claim(project, &passed.claim).await?;
             work.record(now, event).await?;
+            let settings = work.project_settings(&self.hot_rules).await?;
+            let radar = Radar {
+                ids: &*self.ids,
+                schemes: &self.ref_schemes,
+                settings: &settings,
+                now,
+            };
+            radar.refresh_item(&mut work, item.id).await?;
         }
         let answer = PassedClaim {
             claim: Names::load(&mut work).await?.claim(passed.claim)?,
@@ -218,6 +234,12 @@ async fn refused(work: &mut Work, reason: TakeOnRefused) -> AppError {
             refuse(work, DropRefused::NotRecorded { pr: pull }).await
         }
         TakeOnRefused::Changed => AppError::RunClaimChanged,
+        TakeOnRefused::WaitsThere { pull, run, machine } => RunOrderRefused::WaitsThere {
+            run,
+            host: machine.map(|machine| machine.host),
+            pull,
+        }
+        .into(),
         TakeOnRefused::AtWork { run, machine } => RunOrderRefused::AtWork {
             run,
             host: machine.map(|machine| machine.host),

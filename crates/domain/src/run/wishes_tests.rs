@@ -4,7 +4,7 @@ use super::RunState;
 use super::agents::{AgentProgramName, ProfileName, RunAgent};
 use super::sessions::{RunSession, RunSessions, SessionNumber};
 use super::turns::{
-    GoBack, GoBackTo, ReturnNumber, RunReturn, RunTurn, RunTurns, TurnFiles, TurnNumber,
+    AgentTurn, GoBack, GoBackTo, ReturnNumber, RunReturn, RunTurns, TurnFiles, TurnNumber,
 };
 use super::wishes::{ChosenAgents, WishKind, WishKinds, WishRefused, WordsWish, decide_wish};
 use crate::testing::at;
@@ -219,7 +219,7 @@ fn a_review_is_asked_for_while_the_pull_request_waits_for_its_person_and_only_of
 #[test]
 fn a_run_goes_back_to_what_its_machine_told_last_and_brings_files_back_where_nobody_elses_work_came_in()
  {
-    let turn = |number, files| RunTurn {
+    let turn = |number, files| AgentTurn {
         number: TurnNumber::new(number).unwrap(),
         session: SessionNumber::FIRST,
         at: at(0),

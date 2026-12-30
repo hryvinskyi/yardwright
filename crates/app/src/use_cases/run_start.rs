@@ -10,13 +10,9 @@ use yw_domain::handle::Handle;
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::{ItemId, MemberId};
 use yw_domain::item::ItemStatus;
-use yw_domain::repo::RepoId;
-use yw_domain::review::PrRef;
 use yw_domain::run::KeptRun;
-use yw_domain::run::listener::RunListener;
 use yw_domain::run::order::{AskedStart, ItemDigest, StartRefused, decide_start};
-use yw_domain::run::start_point::{FromPull, PullWay, StartsFrom};
-use yw_domain::session::CheckoutToken;
+use yw_domain::run::start_point::StartsFrom;
 use yw_domain::settings::ProjectSettings;
 
 use crate::error::{AppError, RunOrderRefused};
@@ -75,12 +71,12 @@ impl StartScene {
         })
     }
 
-    /// Why no run of an item that said `seen` begins now where `begins` says; `None` when nothing is in
-    /// its way. A closed item is refused in the words a claim of it is.
+    /// Why no run of an item that said `seen` begins now, `from` there or from its base; `None` when
+    /// nothing is in its way. A closed item is refused in the words a claim of it is.
     pub(super) fn refusal(
         &self,
         seen: &ItemDigest,
-        begins: Option<BeginsIn<'_>>,
+        from: Option<&StartsFrom>,
         now: OffsetDateTime,
     ) -> Option<AppError> {
         if let Some(status) = self.shut {
@@ -90,7 +86,10 @@ impl StartScene {
         let asked = AskedStart {
             by: self.member,
             seen,
-            from: begins.and_then(|begins| self.recorded(begins)),
+            from: match from {
+                Some(StartsFrom::Pull(pull)) => Some((&pull.pr, pull.way)),
+                Some(StartsFrom::Run(_)) | None => None,
+            },
         };
         let decided = decide_start(
             &asked,
@@ -111,44 +110,13 @@ impl StartScene {
                 run,
                 host: machine.map(|machine| machine.host),
             },
+            (StartRefused::WaitsThere { pull, run, machine }, _) => RunOrderRefused::WaitsThere {
+                run,
+                host: machine.map(|machine| machine.host),
+                pull,
+            },
             (StartRefused::Changed, _) => RunOrderRefused::Changed,
         };
         Some(refused.into())
-    }
-
-    /// The pull request a run begins from, when the claim on the item has it in review.
-    fn recorded(&self, begins: BeginsIn<'_>) -> Option<(&PrRef, PullWay)> {
-        let (claim, _) = self.claim.as_ref()?;
-        let pull = claim.state.review()?.prs().iter().find(|pull| {
-            let repo = self.settings.repo_of_pr(pull);
-            pull.number() == begins.pull.number.get()
-                && repo.is_some_and(|repo| repo.id == *begins.repository)
-        })?;
-        Some((pull, begins.pull.way))
-    }
-}
-
-/// The pull request a run is to begin from, in the repository of the checkout it is to work in.
-#[derive(Clone, Copy)]
-pub(super) struct BeginsIn<'a> {
-    pull: &'a FromPull,
-    repository: &'a RepoId,
-}
-
-impl<'a> BeginsIn<'a> {
-    /// The pull request of `from`, whose number is one of the repository that the `checkout` among the
-    /// `heard` has. `None` when the run begins elsewhere, and for a checkout nobody heard of.
-    pub(super) fn of(
-        from: Option<&'a StartsFrom>,
-        checkout: &CheckoutToken,
-        heard: &'a [RunListener],
-    ) -> Option<Self> {
-        let pull = match from? {
-            StartsFrom::Pull(pull) => pull,
-            StartsFrom::Run(_) => return None,
-        };
-        let listener = heard.iter().find(|one| one.checkout == *checkout)?;
-        let repository = &listener.repository;
-        Some(Self { pull, repository })
     }
 }

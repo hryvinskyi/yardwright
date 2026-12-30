@@ -7,13 +7,15 @@
 import { withSignsShown } from './hidden-signs.js';
 import { ChoiceRows } from './kanban-choice-rows.js';
 import { Field } from './kanban-form-parts.js';
+import { pullNamed, shortNameOf } from './kanban-pull-names.js';
 import { AskAgain, FieldError, Standing, Theirs, typedInto } from './kanban-start-parts.js';
-import { NO_PULL_NAMED, listNote, markOf, namesPull, pullAt, secondOf } from './kanban-start-point.js';
+import { NO_PULL_NAMED, markOf, pullAt, secondOf } from './kanban-start-point.js';
+import { listNote } from './kanban-starts.js';
 import { h, useState } from './preact.js';
 
 /** @typedef {import('./kanban-parts.js').Children} Children */
 /** @typedef {import('./kanban-start-parts.js').PlaceProps} PlaceProps */
-/** @typedef {import('./kanban-start-point.js').OfferedPull} OfferedPull */
+/** @typedef {import('./kanban-starts.js').OfferedPull} OfferedPull */
 
 /** What is told of a pull request beside its title. @param {{ pull: OfferedPull }} props */
 const PullFacts = ({ pull: { author, base, branch, isDraft, isFork, whyNot } }) => [
@@ -25,7 +27,7 @@ const PullFacts = ({ pull: { author, base, branch, isDraft, isFork, whyNot } }) 
 ];
 
 /** @param {{ pull: OfferedPull }} props */
-const PullTitle = ({ pull: { number, title } }) => h('b', {}, `#${number} `, h(Theirs, { text: title }));
+const PullTitle = ({ pull: { pr, title } }) => h('b', {}, `${shortNameOf(pr)} `, h(Theirs, { text: title }));
 
 /**
  * One pull request by its number, for one that is not listed or while the list cannot be read.
@@ -34,7 +36,7 @@ const PullTitle = ({ pull: { number, title } }) => h('b', {}, `#${number} `, h(T
 function TypedPull({ kanban, known: { one }, on, point, setPoint }) {
   const [isLeft, setLeft] = useState(false);
   const typed = point.typed.trim();
-  const isNamed = namesPull(typed);
+  const isNamed = pullNamed(typed) !== null;
   const standing = isNamed && one.sought === typed ? one.standing : 'unasked';
   const found = standing === 'told' ? one.pulls[0] : undefined;
   const isWrong = typed !== '' && !isNamed && isLeft;
@@ -82,7 +84,7 @@ export function WhichPull({ search, setSearch, ...place }) {
   const { kanban, known, on, point, setPoint } = place;
   const { list } = known;
   const picked = point.typed.trim() === '' ? pullAt(point, known) : null;
-  const isListed = list.pulls.some(({ number }) => number === picked?.number);
+  const isListed = list.pulls.some(({ pr }) => pr === picked?.pr);
   const rows = picked === null || isListed ? list.pulls : [picked, ...list.pulls];
   return h(
     'fieldset',
@@ -109,12 +111,12 @@ export function WhichPull({ search, setSearch, ...place }) {
     }),
     rows.length === 0 ? null : h('div', { class: 'choices choices--long' }, rows.map((pull) => h(
       'label',
-      { class: 'choice', key: pull.number },
+      { class: 'choice', key: pull.pr },
       h('input', {
         type: 'radio',
         name: 'pull_choice',
-        value: String(pull.number),
-        checked: picked?.number === pull.number,
+        value: pull.pr,
+        checked: picked?.pr === pull.pr,
         disabled: pull.whyNot !== null,
         onInput: () => setPoint({ ...point, pull, typed: '', agreed: null, isCopied: false }),
       }),
@@ -127,10 +129,10 @@ export function WhichPull({ search, setSearch, ...place }) {
 /** @typedef {{ pull: OfferedPull, host: string, agrees: boolean, agree: (agrees: boolean) => void }} SecondProps */
 
 /** The word of the person that the code of a fork may run, after what it can do. @param {SecondProps} props */
-const ForkConsent = ({ pull: { number, base }, host, agrees, agree }) => h(
+const ForkConsent = ({ pull: { pr, base }, host, agrees, agree }) => h(
   'fieldset',
   { class: 'choices', 'aria-describedby': 'kb-fork-says' },
-  h('legend', {}, `The code of #${number} comes from a fork`),
+  h('legend', {}, `The code of ${shortNameOf(pr)} comes from a fork`),
   h(
     'ul',
     { class: 'consent', id: 'kb-fork-says' },
@@ -154,19 +156,19 @@ const ForkConsent = ({ pull: { number, base }, host, agrees, agree }) => h(
         }
       },
     }),
-    `I agree that the code of #${number} runs on ${host}`,
+    `I agree that the code of ${shortNameOf(pr)} runs on ${host}`,
   ),
 );
 
 /** Whether the run pushes to the branch of somebody else, which it does only when told to. @param {SecondProps} props */
-const WhoseBranch = ({ pull: { number, author, branch, base }, agrees, agree }) => h(ChoiceRows, {
+const WhoseBranch = ({ pull: { pr, author, branch, base }, agrees, agree }) => h(ChoiceRows, {
   legend: 'Where its work goes',
   name: 'whose_branch',
   rows: [
     {
       value: 'own',
       title: 'Open a pull request of its own',
-      says: [`It begins from the commit that #${number} shows, and its pull request goes into ${withSignsShown(base)} too. #${number} stays as it is.`],
+      says: [`It begins from the commit that ${shortNameOf(pr)} shows, and its pull request goes into ${withSignsShown(base)} too. ${shortNameOf(pr)} stays as it is.`],
       out: false,
       on: !agrees,
       choose: () => agree(false),
@@ -175,7 +177,7 @@ const WhoseBranch = ({ pull: { number, author, branch, base }, agrees, agree }) 
       value: 'theirs',
       title: author === null ? 'Push to its branch' : `Push to ${withSignsShown(author)}’s branch`,
       says: [
-        `Its commits go to ${withSignsShown(branch)} and appear in #${number}. It opens no other pull request.`,
+        `Its commits go to ${withSignsShown(branch)} and appear in ${shortNameOf(pr)}. It opens no other pull request.`,
         'The machine refuses this while another member’s claim names that pull request or that branch.',
       ],
       out: false,
@@ -196,7 +198,7 @@ export function AboutPull({ known, on, point, setPoint }) {
   }
   const second = secondOf(pull);
   return second === null
-    ? h('p', { class: 'hint' }, `The run goes on in #${pull.number}: it pushes to `, h(Theirs, { text: pull.branch }), ' and opens no other pull request.')
+    ? h('p', { class: 'hint' }, `The run goes on in ${shortNameOf(pull.pr)}: it pushes to `, h(Theirs, { text: pull.branch }), ' and opens no other pull request.')
     : h(SECOND[second], {
       key: `${second} ${markOf(pull)}`,
       pull,

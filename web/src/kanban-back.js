@@ -9,7 +9,7 @@ import { WHEN, answerAt, whenBack } from './kanban-back-words.js';
 import { isWithPeople } from './kanban-runs.js';
 import { sessionTitle } from './kanban-run-sessions.js';
 import { isSamePlace, placeIn, turnAt } from './kanban-turns.js';
-import { MOST_SESSIONS } from './kanban-wishes.js';
+import { FULL_OF_SESSIONS } from './kanban-wishes.js';
 import { roomOfWords, roomToSay } from './kanban-words.js';
 
 /** @typedef {import('./kanban-item.js').Run} Run */
@@ -237,7 +237,7 @@ function stopsOf(run, { claim, words, place }, { isNamed, memory }) {
     return 'The run does not name this place any more, so it cannot go back there. Choose a later one.';
   }
   return run.wishes.isFull && memory === 'new'
-    ? `This run has had ${MOST_SESSIONS} sessions, the most it can have, and from here a new one would begin. Choose the last answer of a session.`
+    ? `${FULL_OF_SESSIONS}, and from here a new one would begin. Choose the last answer of a session.`
     : null;
 }
 

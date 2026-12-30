@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::commit::CommitSha;
+use crate::commit::{CommitSha, read_full_if_any};
 use crate::radar::BranchName;
 
 /// How the open pull request of a run differs from what the run knows of it, in one way at least.
@@ -17,8 +17,12 @@ pub struct ToldDrift {
     /// The branch the pull request goes into on the forge, when that is not the one the run keeps to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<BranchName>,
-    /// The commit its branch shows, when others pushed to it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// The commit its branch shows, by its full name, when others pushed to it.
+    #[serde(
+        default,
+        deserialize_with = "read_full_if_any",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub head: Option<CommitSha>,
     /// Whether the run keeps work on its machine that the pull request does not show.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

@@ -210,16 +210,16 @@ fn sessions(told: Value) -> Result<RunSessions, ApiError> {
 /// What the run was started with, under `began` of the body.
 fn began(told: Value) -> Result<Began, ApiError> {
     let rule = "it may have the 'base' and the 'profile' that were chosen, and 'from', where the run \
-                began: a 'pull' with its 'number', from 1, and its 'way', 'go_on' or 'beside', or the \
-                key of a 'run'";
+                began: a 'pull' with its 'pr', written '<owner>/<name>#<number>', and its 'way', \
+                'go_on' or 'beside', or the key of a 'run'";
     shaped("began", told, rule)
 }
 
 /// How the pull request of the run differs from what the run knows of it, under `drift` of the body.
 fn drift(told: Value) -> Result<Option<PullDrift>, ApiError> {
     let rule = "it may have the 'target', the branch the pull request goes into, the 'head', the commit \
-                its branch shows, in 4 to 64 hexadecimal digits, and 'unpublished', whether the run keeps \
-                work that it does not show";
+                its branch shows, in all of its 40 or 64 hexadecimal digits, and 'unpublished', whether \
+                the run keeps work that it does not show";
     shaped("drift", told, rule).map(ToldDrift::drift)
 }
 

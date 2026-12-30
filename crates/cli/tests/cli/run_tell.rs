@@ -9,7 +9,7 @@ use yw_client::{Client, ClientOptions};
 use yw_domain::ids::ItemId;
 use yw_domain::run::agents::{AgentProgramName, RunAgent};
 use yw_domain::run::sessions::{RunSessions, SessionNumber};
-use yw_domain::run::turns::{RunTurn, RunTurns, TurnFiles, TurnNumber};
+use yw_domain::run::turns::{AgentTurn, RunTurns, TurnFiles, TurnNumber};
 use yw_domain::run::wishes::WishKind;
 use yw_domain::run::{RunItem, RunItems, RunKey, RunReport, RunStanding, RunState};
 
@@ -26,7 +26,7 @@ fn report(setup: &Setup, item: u64) {
         effort: None,
     };
     let sessions = RunSessions::begun(None, agent, OffsetDateTime::UNIX_EPOCH);
-    let turn = RunTurn {
+    let turn = AgentTurn {
         number: TurnNumber::new(1).unwrap(),
         session: SessionNumber::FIRST,
         at: OffsetDateTime::UNIX_EPOCH,

@@ -7,6 +7,7 @@ use super::changes::ChangedSoFar;
 use super::{KeptSteps, RunKey, RunReport, RunState};
 use crate::claim::{Claim, ClaimInstance};
 use crate::ids::MemberId;
+use crate::review::PrRef;
 
 /// A run as the server keeps it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -139,6 +140,17 @@ impl KeptRun {
             | RunState::Failed
             | RunState::Stopped => false,
         }
+    }
+
+    /// Whether the run waits for its member with `pull`. No other run goes on in that pull request then:
+    /// both would push to its branch, and the work of one would not reach it.
+    pub fn waits_with(&self, pull: &PrRef) -> bool {
+        self.report.standing.state == RunState::WaitingForPerson
+            && self
+                .report
+                .story
+                .as_ref()
+                .is_some_and(|story| story.pull == *pull)
     }
 }
 

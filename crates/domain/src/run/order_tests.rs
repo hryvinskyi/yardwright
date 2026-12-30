@@ -1,35 +1,28 @@
-//! Who is given an order, how long, what a later one does to it, and when a run may begin.
+//! Who is given an order, how long, and what a later one does to it.
 
 use time::{Duration, OffsetDateTime};
 
 use super::listener::{RestingRuns, RunListener, RunMachine};
-use super::order::{
-    AskedStart, ItemDigest, OrderRefusal, OrderStanding, OrderState, RunOrder, StartRefused,
-    Wanted, decide_start,
-};
-use super::start_point::{NewBranchName, OpensAs, PullWay, StartsFrom};
-use super::{
-    KeptRun, KeptSteps, RunItem, RunItems, RunKey, RunReason, RunReport, RunStanding, RunState,
-};
-use crate::claim::Claim;
+use super::order::{ItemDigest, OrderRefusal, OrderStanding, OrderState, RunOrder, Wanted};
+use super::start_point::{NewBranchName, OpensAs, StartsFrom};
+use super::{RunKey, RunReason};
 use crate::commit::CommitSha;
-use crate::ids::{ItemId, MemberId, RunOrderId};
+use crate::ids::{ItemId, RunOrderId};
 use crate::radar::BranchName;
 use crate::repo::RepoId;
 use crate::report::MachineId;
-use crate::review::{ClaimState, PrRef, Review};
 use crate::session::{CheckoutToken, HostName};
-use crate::testing::{ALICE, BOB, areas, at, claim};
+use crate::testing::{ALICE, areas};
 
-const KEY: &str = "r-0123456789ab";
-const OTHER_KEY: &str = "r-ba9876543210";
+pub(super) const KEY: &str = "r-0123456789ab";
+pub(super) const OTHER_KEY: &str = "r-ba9876543210";
 
 /// When every order of these tests was placed.
 const PLACED: OffsetDateTime = OffsetDateTime::UNIX_EPOCH;
 
 const SECOND: Duration = Duration::SECOND;
 
-fn key(text: &str) -> RunKey {
+pub(super) fn key(text: &str) -> RunKey {
     RunKey::parse(text).unwrap()
 }
 
@@ -37,7 +30,7 @@ fn checkout(digit: &str) -> CheckoutToken {
     CheckoutToken::parse(&digit.repeat(32)).unwrap()
 }
 
-fn digest(digit: &str) -> ItemDigest {
+pub(super) fn digest(digit: &str) -> ItemDigest {
     ItemDigest::parse(&digit.repeat(64)).unwrap()
 }
 
@@ -216,6 +209,13 @@ fn its_listener_alone_says_why_it_was_not_done_and_the_first_reason_stays() {
     let order = order(stop(KEY), taken(None));
     assert_eq!(order.finish(&checkout("a")), Ok(()));
     assert_eq!(order.finish(&checkout("b")), Err(OrderRefusal::Gone));
+}
+
+pub(super) fn machine() -> RunMachine {
+    RunMachine {
+        id: MachineId::from_bits(1),
+        host: HostName::parse("alice-mac").unwrap(),
+    }
 }
 
 /// The checkout of these digits on the machine `id`, last heard at the start of these tests.
@@ -430,219 +430,5 @@ fn only_a_newer_yw_carries_out_a_start_from_elsewhere_and_the_changes_of_a_pull_
         (go_on_from(KEY), true),
     ] {
         assert_eq!(wanted.needs_begins_from(), is_newer, "{wanted:?}");
-    }
-}
-
-/// A run of `member` in `state`, last reported at the start of these tests, that claimed item 42
-/// `claimed` minutes after it.
-fn run(member: MemberId, state: RunState, claimed: Option<i64>) -> KeptRun {
-    KeptRun {
-        run: key(KEY),
-        member,
-        report: RunReport {
-            seq: 1,
-            standing: RunStanding {
-                state,
-                held_up: false,
-                round: 1,
-                checks: None,
-            },
-            reason: None,
-            items: RunItems::new(vec![RunItem {
-                item: ItemId(42),
-                claimed_at: claimed.map(at),
-            }])
-            .unwrap(),
-            machine: Some(machine()),
-            spending: None,
-            story: None,
-            pipeline: None,
-            sessions: None,
-            began: None,
-            drift: None,
-        },
-        started_at: PLACED,
-        reported_at: PLACED,
-        ended_at: state.is_over().then_some(PLACED),
-        steps: KeptSteps::default(),
-        changed: None,
-        turned_seq: 0,
-    }
-}
-
-fn machine() -> RunMachine {
-    RunMachine {
-        id: MachineId::from_bits(1),
-        host: HostName::parse("alice-mac").unwrap(),
-    }
-}
-
-fn at_work() -> StartRefused {
-    StartRefused::AtWork {
-        run: key(KEY),
-        machine: Some(machine()),
-    }
-}
-
-/// Alice asks for a run from the base, on an item that said `seen`.
-fn asked(seen: &ItemDigest) -> AskedStart<'_> {
-    AskedStart {
-        by: ALICE,
-        seen,
-        from: None,
-    }
-}
-
-#[test]
-fn a_run_begins_only_when_no_other_of_the_member_is_at_work_on_the_item() {
-    let half_an_hour = PLACED + Duration::minutes(30);
-    let held = claim(42, ALICE, &[], 3);
-    let decide = |held: Option<&Claim>, runs: &[KeptRun], now| {
-        let seen = digest("a");
-        decide_start(&asked(&seen), held, runs, &digest("a"), now)
-    };
-    assert_eq!(decide(None, &[], PLACED), Ok(()));
-    for state in RunState::ALL {
-        let goes_on = !matches!(
-            state,
-            RunState::WaitingForPerson
-                | RunState::Merged
-                | RunState::Rejected
-                | RunState::Answered
-                | RunState::Failed
-                | RunState::Stopped
-        );
-        let runs = [run(ALICE, state, None)];
-        let heard = if goes_on { Err(at_work()) } else { Ok(()) };
-        assert_eq!(decide(None, &runs, half_an_hour), heard, "{state}");
-        let silent = decide(None, &runs, half_an_hour + SECOND);
-        assert_eq!(silent, Ok(()), "{state}, silent, and the item is free");
-        let works = goes_on && state != RunState::Preparing;
-        let held_by = StartRefused::Held { by: ALICE };
-        let in_the_way = if works { at_work() } else { held_by };
-        let long_after = decide(Some(&held), &runs, PLACED + Duration::days(2));
-        assert_eq!(long_after, Err(in_the_way), "{state}, and the item is held");
-    }
-}
-
-#[test]
-fn a_run_begins_only_on_an_item_nobody_holds_and_that_is_as_the_person_saw_it() {
-    let (seen, other) = (digest("a"), digest("b"));
-    let now = PLACED + Duration::days(30);
-    let decide = |holder: Option<MemberId>, runs: &[KeptRun], is: &ItemDigest| {
-        let held = holder.map(|holder| claim(42, holder, &[], 3));
-        decide_start(&asked(&seen), held.as_ref(), runs, is, now)
-    };
-    let implementing = |claimed| [run(ALICE, RunState::Implementing, claimed)];
-    for holder in [ALICE, BOB] {
-        let held = Err(StartRefused::Held { by: holder });
-        assert_eq!(decide(Some(holder), &[], &seen), held);
-    }
-    assert_eq!(
-        decide(Some(ALICE), &implementing(Some(3)), &seen),
-        Err(at_work()),
-        "the claim is the run's own"
-    );
-    assert_eq!(
-        decide(Some(BOB), &implementing(Some(3)), &seen),
-        Err(StartRefused::Held { by: BOB }),
-        "the claim was taken over from the run"
-    );
-    assert_eq!(decide(None, &[], &other), Err(StartRefused::Changed));
-}
-
-#[test]
-fn the_members_own_claim_lets_a_run_go_on_in_the_pull_request_it_has_in_review_and_in_no_other_way()
-{
-    let pull = |number: u64| PrRef::parse(&format!("acme/widgets#{number}")).unwrap();
-    let in_review = |holder| {
-        let review = Review::new([pull(12)].into(), at(5), false).unwrap();
-        Claim {
-            state: ClaimState::InReview(review),
-            ..claim(42, holder, &[], 3)
-        }
-    };
-    let owned = Claim {
-        run: Some(OTHER_KEY.to_owned()),
-        ..in_review(ALICE)
-    };
-    let held = |by| Err(StartRefused::Held { by });
-    let beside = Err(StartRefused::InReview { pull: pull(12) });
-    let (go_on, seen) = (PullWay::GoOn, "a");
-    let works = [run(ALICE, RunState::Implementing, None)];
-    for (what, claim, runs, from, is, decided) in [
-        (
-            "in it",
-            in_review(ALICE),
-            &[][..],
-            Some((12, go_on)),
-            seen,
-            Ok(()),
-        ),
-        (
-            "the item changed",
-            in_review(ALICE),
-            &[],
-            Some((12, go_on)),
-            "b",
-            Err(StartRefused::Changed),
-        ),
-        (
-            "beside it",
-            in_review(ALICE),
-            &[],
-            Some((12, PullWay::Beside)),
-            seen,
-            beside,
-        ),
-        (
-            "from the base",
-            in_review(ALICE),
-            &[],
-            None,
-            seen,
-            held(ALICE),
-        ),
-        (
-            "in another pull request",
-            in_review(ALICE),
-            &[],
-            Some((13, go_on)),
-            seen,
-            held(ALICE),
-        ),
-        (
-            "the claim is a run's",
-            owned,
-            &[],
-            Some((12, go_on)),
-            seen,
-            held(ALICE),
-        ),
-        (
-            "a run is at work",
-            in_review(ALICE),
-            &works,
-            Some((12, go_on)),
-            seen,
-            Err(at_work()),
-        ),
-        (
-            "another member's",
-            in_review(BOB),
-            &[],
-            Some((12, go_on)),
-            seen,
-            held(BOB),
-        ),
-    ] {
-        let from = from.map(|(number, way)| (pull(number), way));
-        let seen = digest("a");
-        let asked = AskedStart {
-            from: from.as_ref().map(|(pull, way)| (pull, *way)),
-            ..asked(&seen)
-        };
-        let answer = decide_start(&asked, Some(&claim), runs, &digest(is), at(9));
-        assert_eq!(answer, decided, "{what}");
     }
 }

@@ -566,7 +566,8 @@ pub struct TakeOnBody {
 /// `forbidden` for an integration; `not_holder` (`403`, naming the holder); `not_found`; and with
 /// `409`: `no_claim`, `run_session_mismatch`, `run_worktree_required`, `run_claim_conflict` when a
 /// run owns the claim, `pr_not_recorded`, `run_claim_changed` when it was renewed or made anew
-/// since, `run_at_work` when another run of the caller works on the item.
+/// since, `run_at_work` when another run of the caller works on the item, `run_waits_there` when one
+/// waits with that pull request.
 pub async fn take_on(
     State(state): State<AppState>,
     Authed(actor): Authed,

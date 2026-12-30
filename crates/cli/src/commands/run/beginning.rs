@@ -28,8 +28,6 @@ pub enum Beginning {
 pub struct PullThen {
     /// What was asked, with the commit that the run begins from.
     pub asked: FromPull,
-    /// It.
-    pub pull: PrRef,
     /// Its branch.
     pub branch: BranchName,
     /// Its title.
@@ -50,7 +48,7 @@ impl PullThen {
 
     /// What the forge calls the commit that the pull request shows.
     pub fn reference(&self) -> String {
-        format!("refs/pull/{}/head", self.asked.number)
+        format!("refs/pull/{}/head", self.asked.pr.number())
     }
 }
 

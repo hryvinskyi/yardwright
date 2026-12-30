@@ -96,7 +96,7 @@ pub enum TurnFiles {
 
 /// One turn.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RunTurn {
+pub struct AgentTurn {
     /// Its number.
     pub number: TurnNumber,
     /// The session it was in.
@@ -134,7 +134,7 @@ pub struct RunReturn {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "TurnsFields", into = "TurnsFields")]
 pub struct RunTurns {
-    turns: Vec<RunTurn>,
+    turns: Vec<AgentTurn>,
     returns: Vec<RunReturn>,
 }
 
@@ -161,7 +161,7 @@ impl RunTurns {
     /// # Errors
     /// [`RunTurnsError::OutOfOrder`] when numbers do not go up, and when a return leads to a turn after all
     /// of these or to a return that is not before it.
-    pub fn new(turns: Vec<RunTurn>, returns: Vec<RunReturn>) -> Result<Self, RunTurnsError> {
+    pub fn new(turns: Vec<AgentTurn>, returns: Vec<RunReturn>) -> Result<Self, RunTurnsError> {
         let last = turns.last().map(|turn| turn.number);
         let leads_back = |one: &RunReturn| match one.to {
             GoBackTo::After(turn) => last.is_some_and(|last| turn <= last),
@@ -180,7 +180,7 @@ impl RunTurns {
     }
 
     /// The turns, the first one first.
-    pub fn all(&self) -> &[RunTurn] {
+    pub fn all(&self) -> &[AgentTurn] {
         &self.turns
     }
 
@@ -289,7 +289,7 @@ impl From<GoBack> for GoBackFields {
 #[derive(Serialize, Deserialize)]
 struct TurnsFields {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    turns: Vec<RunTurn>,
+    turns: Vec<AgentTurn>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     returns: Vec<ReturnFields>,
 }

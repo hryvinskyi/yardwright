@@ -12,16 +12,20 @@ use time::{Duration, OffsetDateTime};
 use super::agents::ProfileName;
 use super::listener::{RunListener, RunMachine};
 use super::pipeline::PipelineName;
-use super::start_point::{NewBranchName, OpensAs, PullWay, StartsFrom};
-use super::{KeptRun, RunKey, RunReason};
+use super::start_point::{NewBranchName, OpensAs, StartsFrom};
+use super::{RunKey, RunReason};
 use crate::area::QualifiedArea;
-use crate::claim::Claim;
 use crate::commit::CommitSha;
 use crate::ids::{ItemId, MemberId, RunOrderId};
 use crate::radar::BranchName;
-use crate::review::PrRef;
 use crate::session::{CheckoutToken, HostName};
 use crate::text::{is_sha256, string_value};
+
+mod start;
+#[cfg(test)]
+mod start_tests;
+
+pub use start::{AskedStart, StartRefused, decide_start};
 
 /// What an item says to do: the SHA-256 of its title, its summary, the areas it will probably touch
 /// and which files it has of its own, in 64 lowercase hexadecimal digits. An agent acts on them, so
@@ -427,91 +431,5 @@ impl RunOrder {
         } else {
             Err(OrderRefusal::Gone)
         }
-    }
-}
-
-/// A start as its member asks for it, as far as the item has a say in it.
-#[derive(Debug, Clone, Copy)]
-pub struct AskedStart<'a> {
-    /// The member who asks.
-    pub by: MemberId,
-    /// What the item said to them.
-    pub seen: &'a ItemDigest,
-    /// The pull request the run is to begin from, and whose branch it is to work on; `None` for a run
-    /// that begins elsewhere, and when the claim on the item records no such pull request.
-    pub from: Option<(&'a PrRef, PullWay)>,
-}
-
-impl AskedStart<'_> {
-    /// Whether `claim`, which is on the item, is one the run may take over.
-    fn gets_past(&self, claim: &Claim) -> Result<(), StartRefused> {
-        let in_review = self.from.filter(|(pull, _)| {
-            claim.member == self.by && claim.run.is_none() && claim.state.records(pull)
-        });
-        match in_review {
-            Some((_, PullWay::GoOn)) => Ok(()),
-            Some((pull, PullWay::Beside)) => Err(StartRefused::InReview { pull: pull.clone() }),
-            None => Err(StartRefused::Held { by: claim.member }),
-        }
-    }
-}
-
-/// Why no run begins on an item.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum StartRefused {
-    /// The item is claimed.
-    Held {
-        /// By whom: the member who asks, or another.
-        by: MemberId,
-    },
-    /// The member who asks holds it, and the run could go on in the pull request their claim has in
-    /// review, but was to work beside that.
-    InReview {
-        /// The pull request.
-        pull: PrRef,
-    },
-    /// A run of the member who asks is at work on it.
-    AtWork {
-        /// The run.
-        run: RunKey,
-        /// The machine it works on, when its reports name one.
-        machine: Option<RunMachine>,
-    },
-    /// It no longer says what it said when the run was asked for.
-    Changed,
-}
-
-/// Whether a run may begin on an item, given the claim on it, the runs of the member who asks that
-/// work on it, and what it says now. A claim stands in the way however silent its holder is, their own
-/// included, but for a run that goes on in the pull request which their own claim has in review and no
-/// run owns: that run takes the claim over. When the claim is the member's own and a run of theirs is
-/// at work on the item, that run is what they are told of. The areas are not looked at: the run claims
-/// them when it begins, and is refused there.
-///
-/// # Errors
-/// [`StartRefused`] with what is in the way.
-pub fn decide_start(
-    asked: &AskedStart<'_>,
-    claim: Option<&Claim>,
-    own_runs: &[KeptRun],
-    is: &ItemDigest,
-    now: OffsetDateTime,
-) -> Result<(), StartRefused> {
-    let at_work = own_runs.iter().find(|run| run.is_at_work(claim, now));
-    if let Some(run) = at_work
-        && claim.is_none_or(|claim| claim.member == run.member)
-    {
-        return Err(StartRefused::AtWork {
-            run: run.run.clone(),
-            machine: run.report.machine.clone(),
-        });
-    }
-    if let Some(claim) = claim {
-        asked.gets_past(claim)?;
-    }
-    if asked.seen == is {
-        Ok(())
-    } else {
-        Err(StartRefused::Changed)
     }
 }

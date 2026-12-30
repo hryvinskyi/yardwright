@@ -5,7 +5,7 @@ use time::OffsetDateTime;
 
 use yw_domain::item::{FileKind, FileName};
 use yw_domain::run::sessions::SessionNumber;
-use yw_domain::run::turns::{ReturnNumber, RunTurn, RunTurns};
+use yw_domain::run::turns::{AgentTurn, ReturnNumber, RunTurns};
 use yw_domain::run::words::WordPicture;
 
 use super::*;
@@ -117,7 +117,7 @@ fn told_anew(run: &Run) -> Vec<String> {
 /// Which turns the talk goes on without, and which are not in the files.
 fn left(run: &Run) -> (Vec<u32>, Vec<u32>) {
     let turns = run.turns();
-    let left = |is_left: fn(&RunTurn) -> bool| {
+    let left = |is_left: fn(&AgentTurn) -> bool| {
         let turns = turns.all().iter().filter(|turn| is_left(turn));
         turns.map(|turn| turn.number.get()).collect()
     };

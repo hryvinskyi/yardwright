@@ -165,6 +165,7 @@ async fn a_start_asked_in_the_browser_reaches_its_checkout_and_why_it_failed_com
         json!({
             "id": id, "kind": "start", "item": item, "run": run, "listener": CHECKOUT,
             "host": "alice-mac", "standing": standing, "why": why,
+            "asked": {"base": "release/2", "profile": "quick", "pipeline": "plan"},
             "placed_at": "2026-03-02T09:00:00Z",
         })
     };
@@ -308,7 +309,7 @@ async fn a_start_from_elsewhere_and_what_a_run_does_at_its_pull_request_reach_th
     let desk = Desk::new().await;
     desk.listens().await;
     let pull = json!({"pull": {
-        "number": 12, "head": "c".repeat(40), "way": "beside",
+        "pr": "acme/widgets#12", "head": "c".repeat(40), "way": "beside",
         "agreed": {"their_branch": false, "fork_code": true},
     }});
     let item = desk.world.item(&desk.alice, None, "Round the bill").await;
@@ -319,6 +320,9 @@ async fn a_start_from_elsewhere_and_what_a_run_does_at_its_pull_request_reach_th
     let mut given = from_a_pull.clone();
     given["kind"] = json!("start_from");
     given.as_object_mut().unwrap().remove("listener");
+    let asked_with = json!({
+        "from": {"pull": {"pr": "acme/widgets#12", "way": "beside"}}, "branch": "alice/42-round", "opens": "ready",
+    });
     let reported = desk.world.item(&desk.alice, None, "Search is slow").await;
     desk.reports(reported, "waiting_for_person").await;
     let at_its_pull = [
@@ -326,12 +330,12 @@ async fn a_start_from_elsewhere_and_what_a_run_does_at_its_pull_request_reach_th
         json!({"kind": "retarget", "run": RUN, "base": "release/2", "moved": true}),
         json!({"kind": "go_on_from", "run": RUN, "head": "d".repeat(40)}),
     ];
-    let asked = at_its_pull.map(|ask| (ask.clone(), ask));
-    for (ask, mut given) in std::iter::once((from_a_pull, given)).chain(asked) {
+    let asked = at_its_pull.map(|ask| (ask.clone(), ask, Value::Null));
+    for (ask, mut given, with) in std::iter::once((from_a_pull, given, asked_with)).chain(asked) {
         let placed = desk.asks(ask.clone()).await;
         assert_eq!(placed.status, StatusCode::CREATED, "{}", placed.body);
         let order = &placed.body["order"];
-        assert_eq!(order["kind"], ask["kind"]);
+        assert_eq!((&order["kind"], &order["asked"]), (&ask["kind"], &with));
         given["id"] = order["id"].clone();
         assert_eq!(desk.listens().await["waiting"], json!([given]));
         let withdraws = format!("{ORDERS}/{}", order["id"]);
@@ -548,29 +552,30 @@ async fn a_field_that_breaks_a_rule_is_refused_naming_it_and_an_order_carries_no
     nowhere["listener"] = json!("alice-mac");
     assert_field(&desk.asks(nowhere).await, "listener");
     assert_field(&desk.asks(start(1, "a title")).await, "seen");
-    let mut from_nowhere = start(1, &"a".repeat(64));
-    from_nowhere["base"] = json!("release..2");
-    assert_field(&desk.asks(from_nowhere).await, "base");
     let mut by_nobody = start(1, &"a".repeat(64));
     by_nobody["profile"] = json!("--quick");
     assert_field(&desk.asks(by_nobody).await, "profile");
     let mut by_no_name = start(1, &"a".repeat(64));
     by_no_name["pipeline"] = json!("--plan");
     assert_field(&desk.asks(by_no_name).await, "pipeline");
-    let pull = |number: u64, way: &str| json!({"pull": {"number": number, "head": "c".repeat(40), "way": way}});
+    let pull =
+        |pr: &str, way: &str| json!({"pull": {"pr": pr, "head": "c".repeat(40), "way": way}});
     for (chosen, field) in [
         (json!({"from": "a fork"}), "from"),
-        (json!({"from": pull(0, "beside")}), "from"),
+        (json!({"from": pull("#12", "beside")}), "from"),
         (json!({"from": {"run": "r-question"}}), "from"),
         (json!({"branch": "refs/heads/round"}), "branch"),
         (json!({"opens": "closed"}), "opens"),
-        (json!({"from": pull(12, "beside"), "base": "main"}), "base"),
         (
-            json!({"from": pull(12, "go_on"), "branch": "round"}),
+            json!({"from": pull("acme/widgets#12", "beside"), "base": "main"}),
+            "base",
+        ),
+        (
+            json!({"from": pull("acme/widgets#12", "go_on"), "branch": "round"}),
             "branch",
         ),
         (
-            json!({"from": pull(12, "go_on"), "opens": "draft"}),
+            json!({"from": pull("acme/widgets#12", "go_on"), "opens": "draft"}),
             "opens",
         ),
     ] {
@@ -582,14 +587,20 @@ async fn a_field_that_breaks_a_rule_is_refused_naming_it_and_an_order_carries_no
         let said = refused.body["error"]["message"].as_str().unwrap();
         assert!(!said.contains("expected"), "{said}");
     }
-    for (kind, chosen, value) in [
-        ("retarget", "base", "release..2"),
-        ("go_on_from", "head", "the last one"),
+    let mut from_no_branch = start(1, &"a".repeat(64));
+    from_no_branch["base"] = json!("HEAD");
+    let mut named = Vec::new();
+    for ask in [
+        from_no_branch,
+        json!({"kind": "retarget", "run": RUN, "base": "HEAD"}),
+        json!({"kind": "go_on_from", "run": RUN, "head": "9f2c1e7a40b3"}),
     ] {
-        let mut ask = json!({"kind": kind, "run": RUN});
-        ask[chosen] = json!(value);
-        assert_field(&desk.asks(ask).await, chosen);
+        let refused = desk.asks(ask).await.body;
+        let error = &refused["error"];
+        named.push(json!([error["code"], error["details"]["field"]]));
     }
+    let of_field = |field| json!(["invalid_request", field]);
+    assert_eq!(named, ["base", "base", "head"].map(of_field));
     let stop = json!({"kind": "stop", "run": "r-1"});
     assert_field(&desk.asks(stop).await, "run");
     let more = json!({"kind": "stop", "run": RUN, "command": "ls"});

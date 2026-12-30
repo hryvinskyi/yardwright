@@ -4,6 +4,7 @@
  * two ways to settle it, by an agent or by hand.
  */
 
+import { withSignsShown } from './hidden-signs.js';
 import { byHand, conflictWords, lookingFor } from './kanban-conflicts.js';
 import { Unanswered } from './kanban-machine-view.js';
 import { Theirs } from './kanban-start-parts.js';
@@ -23,7 +24,7 @@ const ByHand = ({ names, copy }) => [
     'div',
     { key: words },
     h('p', { class: 'dim' }, words),
-    h('p', { class: 'steps-by-hand__one' }, h('code', { class: 'mono' }, command), h('button', { type: 'button', class: 'mini', onClick: () => copy(command, 'Command copied.') }, 'Copy')),
+    h('p', { class: 'steps-by-hand__one' }, h('code', { class: 'mono' }, withSignsShown(command)), h('button', { type: 'button', class: 'mini', onClick: () => copy(command, 'Command copied.') }, 'Copy')),
   ))),
   h('p', { key: 'then', class: 'dim' }, 'If your remote is not called origin, write its name there. Once the machine sees your commit on GitHub, “Go on from your commits…” appears here.'),
 ];
@@ -51,7 +52,7 @@ export function ConflictsView({ run, host, told: { status, says, answer }, names
     { class: 'files-on', 'aria-label': 'Conflicts' },
     isKnown
       ? h('p', { role: 'status' }, h(Theirs, { text: words === null || (isLooking && !words.isClash) ? lookingFor(base) : words.says }))
-      : h(Unanswered, { why: status, host, command: `yw run conflicts ${run}`, says }),
+      : h(Unanswered, { why: status, host, command: `yw run conflicts ${run}`, needsNew: true, says }),
     words === null || !isKnown ? null : [
       words.names.length === 0 ? null : h('ul', { key: 'files', class: 'conflicting' }, words.names.map((name) => h('li', { key: name, class: 'mono' }, h(Theirs, { text: name })))),
       words.more === null ? null : h('p', { key: 'more', class: 'dim' }, words.more),

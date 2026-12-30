@@ -102,7 +102,7 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
     let from = ordered.or(from.map(StartsFrom::Run));
     fit_together(base.as_ref(), from.as_ref(), branch.as_ref(), opens)?;
     let seen = from.as_ref().map(goes_on_in).transpose()?.flatten();
-    let pull = seen.map(|seen| seen.number.to_string()).or(pull);
+    let pull = seen.map(|seen| seen.pr.to_string()).or(pull);
     let means = Means::here(ctx, base.as_ref(), profile.as_ref(), pipeline.as_ref())?;
     let mut means = means.opening(opens);
     let connection = ctx.connect().await?;

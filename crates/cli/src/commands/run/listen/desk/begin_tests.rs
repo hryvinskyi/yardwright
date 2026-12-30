@@ -16,23 +16,24 @@ fn start(more: &Value) -> RunOrderWork {
 }
 
 fn from_pull(way: &str, agreed: &Value) -> Value {
-    let pull = json!({"number": 12, "head": "b".repeat(40), "way": way, "agreed": agreed});
+    let pull =
+        json!({"pr": "acme/widgets#12", "head": "b".repeat(40), "way": way, "agreed": agreed});
     json!({"from": {"pull": pull}})
 }
 
 /// The commit that was seen stays in the order: a command names the pull request alone.
 #[test]
-fn a_start_in_a_pull_request_is_asked_of_the_command_by_its_number_and_keeps_what_was_seen() {
+fn a_start_in_a_pull_request_is_asked_of_the_command_by_its_name_and_keeps_what_was_seen() {
     let order = start(&from_pull("go_on", &json!({})));
     let RunOrderWork::Start { from: asked, .. } = &order else {
         panic!("{order:?}");
     };
     let wanted = wanted(&order).unwrap();
     assert!(
-        matches!(&wanted, Wanted::Start { from, .. } if from == asked && from.is_some()),
+        matches!(&wanted, Wanted::Start { from, .. } if from.is_some() && from.as_deref() == asked.as_ref()),
         "{wanted:?}"
     );
-    assert_eq!(arguments(&wanted), ["1", "--pull=12"]);
+    assert_eq!(arguments(&wanted), ["1", "--pull=acme/widgets#12"]);
 }
 
 /// The settings of the machine stay as they are, so the command has to say what is chosen for the run.

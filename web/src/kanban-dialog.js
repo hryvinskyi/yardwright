@@ -47,7 +47,7 @@ import { h, useLayoutEffect, useRef, useState } from './preact.js';
  * @property {import('./kanban-control.js').Known} control what the viewer's machines do for the board
  * @property {boolean} looked whether the machines were read since the form asked for them
  * @property {import('./kanban-brief.js').Brief} brief what the item of a claim says to do
- * @property {import('./kanban-start-point.js').StartsKnown} starts what a machine says a run can begin from
+ * @property {import('./kanban-starts.js').StartsKnown} starts what a machine says a run can begin from
  * @property {{ field: string, why: string } | null} refused the field the server did not take, by its name in the request, and why
  * @property {Entries} draft what was typed before the form was closed unsent
  * @property {readonly import('./kanban-requests.js').Similar[]} similar the items to answer about
@@ -199,7 +199,7 @@ function useWhatIsLeft(kanban, ask, id, pick) {
  *   control: import('./kanban-control.js').Known,
  *   looked: boolean,
  *   brief: import('./kanban-brief.js').Brief,
- *   starts: import('./kanban-start-point.js').StartsKnown,
+ *   starts: import('./kanban-starts.js').StartsKnown,
  *   ask: Asking,
  *   id: number | null,
  *   pick: string,

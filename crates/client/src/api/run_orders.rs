@@ -8,7 +8,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 use yw_domain::area::QualifiedArea;
-use yw_domain::commit::CommitSha;
+use yw_domain::commit::{CommitSha, read_full};
 use yw_domain::ids::{ItemId, RunAskId, RunOrderId, SetupAskId};
 use yw_domain::radar::BranchName;
 use yw_domain::repo::RepoId;
@@ -185,7 +185,8 @@ pub enum RunOrderWork {
         /// The run.
         #[serde(deserialize_with = "made")]
         run: RunKey,
-        /// The last of them, which the member agreed to go on from.
+        /// The last of them, by its full name: the member agreed to go on from that one.
+        #[serde(deserialize_with = "read_full")]
         head: CommitSha,
     },
 }

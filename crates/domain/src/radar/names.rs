@@ -20,6 +20,11 @@ pub enum BranchNameError {
     /// The text breaks the rules above.
     #[error("'{0}' is not a branch name git accepts")]
     Malformed(String),
+    /// Git reads it as something else than a branch.
+    #[error(
+        "'{0}' is not the name of a branch: git reads HEAD, the full name of a commit and what begins with 'refs/' as something else"
+    )]
+    ReadOtherwise(BranchName),
 }
 
 impl BranchName {
@@ -60,6 +65,19 @@ impl BranchName {
     pub fn parse_ref(value: &str) -> Result<Self, BranchNameError> {
         Self::parse(value.strip_prefix("refs/heads/").unwrap_or(value))
     }
+
+    /// Parses the branch that a run is to work from or its pull request is to go into, as a person names it.
+    ///
+    /// # Errors
+    /// [`BranchNameError::Malformed`] when the text breaks the rules of [`BranchName`], and
+    /// [`BranchNameError::ReadOtherwise`] when [`is_no_branch`] holds for it.
+    pub fn parse_base(value: &str) -> Result<Self, BranchNameError> {
+        let name = Self::parse(value)?;
+        if is_no_branch(value) {
+            return Err(BranchNameError::ReadOtherwise(name));
+        }
+        Ok(name)
+    }
 }
 
 string_value!(BranchName, BranchNameError);
@@ -68,7 +86,7 @@ string_value!(BranchName, BranchNameError);
 /// letters are, as some disks do not tell that apart. The whole name of a commit is always that commit;
 /// what can be the short one of a commit can name a branch as well.
 pub fn is_no_branch(name: &str) -> bool {
-    let is_commit = matches!(name.len(), 40 | 64) && CommitSha::parse(name).is_ok();
+    let is_commit = CommitSha::parse_full(name).is_ok();
     let is_ref = name
         .split_once('/')
         .is_some_and(|(first, _)| first.eq_ignore_ascii_case("refs"));
@@ -97,6 +115,17 @@ mod tests {
             ("refs", false),
         ] {
             assert_eq!(is_no_branch(name), is_none, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_base_is_a_branch_that_git_takes_for_nothing_else() {
+        assert_eq!(
+            BranchName::parse_base("release/2").unwrap().as_str(),
+            "release/2"
+        );
+        for bad in ["HEAD", "release..2"] {
+            assert!(BranchName::parse_base(bad).is_err(), "{bad:?}");
         }
     }
 

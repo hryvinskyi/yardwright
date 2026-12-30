@@ -1,7 +1,8 @@
 // @ts-check
 /**
  * What a person can do by `/` while they write to the agent of a run: they narrow the actions, take one and
- * go on by the keyboard alone, and the words they wrote stay. A path at the beginning is sent as words.
+ * go on by the keyboard alone, and the words they wrote stay. A path at the beginning is sent as words. A new
+ * session that was chosen before the run is sent back does not go with that, and the page says so.
  */
 
 import { expect, test } from './fixtures.js';
@@ -141,5 +142,31 @@ test('a path at the beginning goes to the agent as words, and a comment has no a
   await page.keyboard.type('/n');
   await expect(comment).toHaveValue('/n');
   await expect(page.getByRole('listbox')).toHaveCount(0);
+  await silence();
+});
+
+test('a new session that was chosen and not sent is said to stay out of going back, and the words beside it go', async ({ page, yw }) => {
+  const { silence, tell, field } = await openRun(page, yw);
+  await field.fill('And the label.');
+  await typeFirst(page, field, '/n');
+  await page.keyboard.press('Enter');
+  await expect(tell.getByRole('checkbox', { name: 'In a new session' })).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(tell.getByRole('button', { name: 'Same agent, new session' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Go on from here…' }).first().click();
+  const form = page.getByRole('dialog', { name: 'Go back in the run of widgets#3' });
+  await form.getByRole('textbox', { name: 'What to do instead' }).fill('Round down.');
+  await form.getByRole('button', { name: 'Go back' }).click();
+  await expect(tell).toContainText('A new session or other agents cannot be asked for together with going back.');
+
+  await tell.getByRole('button', { name: 'Change it' }).click();
+  await expect(tell).toContainText('A new session or other agents do not go with going back, so that is left out.');
+  await expect(field).toHaveValue('Round down.\n\nAnd the label.');
+  await tell.getByRole('button', { name: 'Save' }).click();
+  await expect(tell).toContainText('You asked to go back');
+  await expect(tell).toContainText('And the label.');
+  const { text, wish } = await seeWords(yw.url, yw.adminToken, RUN);
+  expect({ text, wish }).toEqual({ text: 'Round down.\n\nAnd the label.', wish: { back: { turn: 1, files: false } } });
   await silence();
 });

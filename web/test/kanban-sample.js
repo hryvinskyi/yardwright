@@ -19,6 +19,9 @@ export const ticket = (id) => ({ label: `#${id}`, title: `#${id}`, main: inside(
 /** A pull request by its short name and its full one. @param {string} label @param {string} title @returns {import('../src/kanban-references.js').Named} */
 export const named = (label, title) => ({ label, title, main: { href: 'https://github.com/acme/widgets/pull/7', outside: true }, out: null });
 
+/** An open pull request of a card. @param {string} title its full name @param {Partial<import('../src/kanban-pulls.js').Pull>} [over] @returns {import('../src/kanban-pulls.js').Pull} */
+export const pullOf = (title, over = {}) => ({ pr: named(title.slice(title.lastIndexOf('/') + 1), title), state: 'open', ...over });
+
 /** @param {Partial<import('../src/kanban-cards.js').Card>} [over] @returns {import('../src/kanban-cards.js').Card} */
 export const card = (over = {}) => ({
   id: 7,
@@ -85,7 +88,7 @@ export const machine = (over = {}) => ({
 
 /** What the viewer asked the machine above to do with item 7. @param {Partial<import('../src/kanban-control.js').Order>} [over] @returns {import('../src/kanban-control.js').Order} */
 export const order = (over = {}) => ({
-  id: 6, kind: 'start', item: 7, run: null, listener: machine().listener, host: MAC.host, standing: 'waiting', why: null, ...over,
+  id: 6, kind: 'start', item: 7, run: null, listener: machine().listener, host: MAC.host, standing: 'waiting', why: null, asked: null, ...over,
 });
 
 /**

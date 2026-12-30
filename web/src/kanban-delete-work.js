@@ -8,6 +8,9 @@
 import { createAskDesk } from './kanban-ask-desk.js';
 import { LISTEN } from './kanban-control.js';
 import { named } from './kanban-machine-view.js';
+import { SESSION_OVER } from './kanban-machine.js';
+import { SESSION_ENDED } from './kanban-outcomes.js';
+import { OLDER_YW } from './kanban-run-ask.js';
 
 /** @typedef {import('./kanban-machine-answer.js').Deletion} Deletion */
 /** @typedef {import('./kanban-machine.js').Problem} Problem */
@@ -25,7 +28,7 @@ const SOON_MS = 1000;
 /**
  * Whether the local branch of a run goes with its work, by what the run was started with, `null` where that is
  * not told.
- * @param {import('./kanban-start-like.js').Began | null} began
+ * @param {import('./kanban-began.js').Began | null} began
  * @returns {Doomed['branch']}
  */
 export function branchOf(began) {
@@ -50,16 +53,33 @@ const PROBLEMS = Object.freeze({
   nobody: (host) => `Nothing listens in the run’s checkout on ${host}, so it cannot be asked from here.`,
   silent: (host) => `Nothing came from ${host} in time, and it may have begun. ${GOES_ON}`,
   missing: () => 'The server has no such run of yours.',
+  busy: () => 'The server was busy with another change. Ask again.',
   refused: (host, says) => says ?? `The server does not ask ${host} for this now.`,
   failed: () => `The server did not answer, and the machine may have begun. ${GOES_ON}`,
+  'signed-out': () => 'Your session ended, so nothing was asked.',
+  'cut-off': (host) => `Your session ended before ${host} answered, and it may have begun. ${GOES_ON}`,
+  'given-up': (host) => `This page was hidden before ${host} answered, and it may have begun. ${GOES_ON}`,
 });
 
 /**
- * What the dialog says: what goes, what came of the last ask, why nothing can be asked now, the words of its
- * button, the commits that would be lost, and what to run on the machine instead.
+ * What is said in place of that once the machine said that it is at it, which a problem of the server or of the
+ * session does not end.
+ * @type {Readonly<Partial<Record<Problem, (host: string) => string>>>}
+ */
+const WHILE_AT_IT = Object.freeze({
+  busy: (host) => `The server was busy with another change. What ${host} began goes on there. Ask again to see how far it is.`,
+  'signed-out': (host) => `${SESSION_ENDED} What ${host} began goes on there.`,
+  'cut-off': (host) => `${SESSION_ENDED} What ${host} began goes on there.`,
+});
+
+/**
+ * What the dialog says: what goes, what came of the last ask, whether the person has to sign in before the
+ * next, why nothing can be asked now, the words of its button, the commits that would be lost, and what to run
+ * on the machine instead.
  * @typedef {object} DeletionWords
  * @property {string} goes
  * @property {string | null} note
+ * @property {boolean} signsIn
  * @property {string | null} stops
  * @property {string} send
  * @property {readonly import('./kanban-machine-answer.js').LostCommit[]} commits
@@ -91,7 +111,8 @@ function noteOf(host, { run, status, says, answer }) {
     return null;
   }
   if (status !== 'shown') {
-    return PROBLEMS[status](host, says);
+    const goesOn = answer?.standing === 'deleting' ? WHILE_AT_IT[status] : undefined;
+    return goesOn?.(host) ?? PROBLEMS[status](host, says);
   }
   return answer?.standing === 'kept' ? `Its work was not deleted. ${answer.why}` : null;
 }
@@ -103,21 +124,23 @@ function noteOf(host, { run, status, says, answer }) {
  */
 export function deletionWords({ run, host, branch }, told) {
   const on = named(host);
+  const { status } = told;
   const lost = lostIn(told);
   const count = lost === null ? 0 : lost.commits.length + lost.more;
   const agreed = lost === null ? '' : ` --with-commits ${lost.tip}`;
   return {
     goes: `This deletes on ${on} ${GOES[branch]}`,
     note: noteOf(on, told),
+    signsIn: status !== 'reading' && status !== 'shown' && SESSION_OVER.has(status),
     stops: stopsNow(on, told),
     send: { 0: 'Delete its work', 1: 'Delete this commit too' }[count] ?? `Delete these ${count} commits too`,
     commits: lost?.commits ?? [],
     more: lost === null || lost.more === 0 ? null : `and ${lost.more} more`,
-    ways: told.run === null || told.status !== 'nobody'
+    ways: told.run === null || status !== 'nobody'
       ? []
       : [
         { words: 'To ask it from here, run there:', command: LISTEN },
-        { words: 'Or do it there yourself:', command: `yw run delete ${run}${agreed}` },
+        { words: `Or do it there yourself. ${OLDER_YW}:`, command: `yw run delete ${run}${agreed}` },
       ],
   };
 }

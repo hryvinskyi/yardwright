@@ -75,7 +75,7 @@ impl Carrying {
     /// Where the run it begins is to begin; none for its base.
     pub(in crate::commands::run) fn begins_from(&self) -> Option<&StartsFrom> {
         match &self.wanted {
-            Wanted::Start { from, .. } => from.as_ref(),
+            Wanted::Start { from, .. } => from.as_deref(),
             Wanted::Stop { .. } | Wanted::Resume { .. } | Wanted::BringInBase { .. } => None,
         }
     }

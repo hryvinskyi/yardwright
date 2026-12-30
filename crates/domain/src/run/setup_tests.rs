@@ -2,11 +2,7 @@
 
 use serde_json::json;
 
-use super::RunReason;
 use super::setup::*;
-use super::starts::{OfferedPulls, Starts};
-use super::tree_files::TreeFiles;
-use crate::item::SendingKey;
 
 fn agent(program: &str, model: Option<&str>) -> AgentDraft {
     AgentDraft {
@@ -26,7 +22,7 @@ fn profile(name: &str) -> ProfileDraft {
 }
 
 /// One that holds together.
-fn draft() -> SetupDraft {
+pub(super) fn draft() -> SetupDraft {
     SetupDraft {
         implementer: Some(agent("some-agent", Some("opus"))),
         reviewer: None,
@@ -167,84 +163,6 @@ fn a_log_shows_how_long_a_sealed_text_is_and_none_of_it() {
     let sealed = SealedText::parse("Zm9vYmFy").unwrap();
     let shown = format!("{:?}", SetupWant::Sealed { sealed });
     assert!(shown.contains('8') && !shown.contains("Zm9v"), "{shown}");
-}
-
-/// A machine whose runs work in some way.
-fn standing() -> SetupAnswer {
-    let agent = json!({"program": "any"});
-    let standing = json!({"stands": {
-        "setup": {
-            "implementer": agent, "reviewer": agent, "profiles": {}, "pipeline": null,
-            "base": "in_file", "branch_prefix": null,
-            "pull_request": {
-                "describe": false, "draft": false, "template": "none", "own_template": "absent",
-            },
-        },
-        "digest": "a".repeat(64), "programs": [], "pipelines": {}, "described": [], "made": [],
-    }});
-    serde_json::from_value(standing).unwrap()
-}
-
-#[test]
-fn a_machine_answers_what_it_was_asked() {
-    let sealed = || SealedText::parse("Zm9v").unwrap();
-    let change = SetupWant::Change {
-        key: SendingKey::parse("c-1").unwrap(),
-        seen: SetupDigest::parse(&"a".repeat(64)).unwrap(),
-        wanted: Box::new(draft().parse().unwrap()),
-    };
-    let files = TreeFiles::new(Vec::new(), true).unwrap();
-    let starts = SetupAnswer::Starts(Box::new(Starts {
-        pulls: OfferedPulls::Unread {
-            why: RunReason::parse("the forge does not answer").unwrap(),
-        },
-        branches: Vec::new(),
-        all_branches: true,
-        runs: Vec::new(),
-        all_runs: true,
-    }));
-    let asked = [
-        SetupWant::Read,
-        change,
-        SetupWant::Sealed { sealed: sealed() },
-        SetupWant::Files { sought: None },
-        SetupWant::Starts { search: None },
-    ];
-    for (answer, answers) in [
-        (standing(), [true, true, false, false, false]),
-        (
-            SetupAnswer::Closed(SetupClosed::NoFile),
-            [true, true, false, false, false],
-        ),
-        (
-            SetupAnswer::Closed(SetupClosed::Unusable),
-            [true, true, false, false, false],
-        ),
-        (
-            SetupAnswer::Closed(SetupClosed::Commands),
-            [false, false, true, false, false],
-        ),
-        (
-            SetupAnswer::Refused(SetupRefusal::Linked),
-            [false, true, false, false, false],
-        ),
-        (
-            SetupAnswer::Sealed(sealed()),
-            [false, false, true, false, false],
-        ),
-        (SetupAnswer::NotOpened, [false, false, true, false, false]),
-        (
-            SetupAnswer::Files(files),
-            [false, false, false, true, false],
-        ),
-        (starts, [false, false, false, false, true]),
-    ] {
-        let taken = asked.each_ref().map(|want| want.is_answered_by(&answer));
-        assert_eq!(
-            taken, answers,
-            "{answer:?} to a read, a change, a sealed, files, starts"
-        );
-    }
 }
 
 /// An older yw says nothing of either.

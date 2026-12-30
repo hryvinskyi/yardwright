@@ -7,18 +7,20 @@ use std::collections::BTreeMap;
 use async_trait::async_trait;
 
 use yw_domain::claim::Claim;
-use yw_domain::ids::{ItemId, MemberId};
-use yw_domain::item::ExternalRef;
+use yw_domain::ids::{ItemId, MemberId, ProjectId};
+use yw_domain::item::{ExternalRef, ItemStatus};
 use yw_domain::radar::BranchName;
 use yw_domain::review::{
-    ClaimedIssue, NamingPull, PrRef, ReviewRequest, Says, claim_named_by, claims_proposed_by,
+    ClaimedIssue, NamingPull, NumberedItem, PrRef, ReviewRequest, Says, claim_named_by,
+    claims_proposed_by,
 };
 use yw_domain::settings::TrackedRepo;
 
 use super::Forge;
 use super::record::pr_of;
 use crate::error::AppError;
-use crate::ports::SeenPull;
+use crate::ports::{SeenPull, Tx};
+use crate::records::{ItemFilter, ItemRecord};
 use crate::use_cases::reader_pass::logins::Logins;
 use crate::use_cases::reader_pass::{PassRun, PassStep, StepResult};
 use crate::use_cases::what_follows::nobody_says;
@@ -44,6 +46,19 @@ struct Proposed {
     branch: BranchName,
     /// The items of their claims it is recorded on.
     items: Vec<ItemId>,
+}
+
+/// The items of the project that are not closed.
+async fn open_items(read: &mut dyn Tx, project: ProjectId) -> Result<Vec<ItemRecord>, AppError> {
+    let mut open = Vec::new();
+    for status in [ItemStatus::Open, ItemStatus::Claimed] {
+        let filter = ItemFilter {
+            status: Some(status),
+            ..ItemFilter::default()
+        };
+        open.extend(read.items(project, &filter).await?);
+    }
+    Ok(open)
 }
 
 impl<'a> ProposalsStep<'a> {
@@ -83,7 +98,9 @@ impl<'a> ProposalsStep<'a> {
                 reference: references.get(&claim.item),
             })
             .collect();
+        let default = read.forge_default_branch(run.project, repo).await?;
         let mut proposals = Vec::new();
+        let mut open: Option<Vec<ItemRecord>> = None;
         for seen in waiting {
             let pr = pr_of(&seen.pull)?;
             if live.iter().any(|claim| claim.state.records(&pr)) {
@@ -111,12 +128,23 @@ impl<'a> ProposalsStep<'a> {
                 repo,
                 branch: &branch,
                 title: seen.pull.title.as_ref(),
+                default: default.as_ref().map(|default| &default.name),
             };
-            let items: Vec<ItemId> = claims_proposed_by(&live, author, &spec.id, &branch)
+            let mut items: Vec<ItemId> = claims_proposed_by(&live, author, &spec.id, &branch)
                 .into_iter()
-                .chain(claim_named_by(&claimed, &named, run.settings))
                 .map(|claim| claim.item)
                 .collect();
+            if let Some(naming) = claim_named_by(&claimed, &named, run.settings) {
+                let open = match &mut open {
+                    Some(open) => open,
+                    unread => unread.insert(open_items(&mut *read, run.project).await?),
+                };
+                let numbered = open.iter().map(|item| NumberedItem {
+                    item: item.id,
+                    reference: item.external_ref.as_ref(),
+                });
+                items.extend(naming.is_meant_among(numbered).then_some(naming.claim.item));
+            }
             if !items.is_empty() {
                 let of = Some(Proposed {
                     author,
@@ -210,7 +238,6 @@ mod tests {
 
     use yw_domain::commit::CommitSha;
     use yw_domain::event::{EventKind, ReviewEnded};
-    use yw_domain::item::ItemStatus;
     use yw_domain::member::ExternalLogin;
     use yw_domain::run::foreign_line::ForeignLine;
     use yw_domain::tracker::{IssueNumber, PullEnd, TrackerRepo};
@@ -383,7 +410,8 @@ mod tests {
     async fn a_pull_request_that_names_a_claims_item_is_recorded_on_it_until_its_holder_drops_it() {
         for (branch, title) in [("bob/42-rates", None), ("bob/rates", Some("Rates (#42)"))] {
             let env = project().await;
-            let item = claimed_on(&env, 42, "bob/totals").await;
+            let item = env.item("gh:acme/widgets#42").await;
+            claim_in(&env, item, "bob/totals", &[]).await;
             read(&env, |pull| {
                 pull.head_ref = branch.to_owned();
                 pull.title = title.map(ForeignLine::of);
@@ -406,6 +434,35 @@ mod tests {
             .await;
             assert!(!is_recorded(&env, item).await, "{branch}, dropped");
         }
+    }
+
+    #[tokio::test]
+    async fn a_claim_made_on_the_default_branch_gets_the_pull_request_that_names_its_item() {
+        let env = project().await;
+        let item = claimed_on(&env, 42, "main").await;
+        read(&env, |pull| pull.head_ref = "bob/42-rates".to_owned()).await;
+        // The pass that meets the claim first asks which branch is the default one.
+        pass(&env).await;
+        assert!(is_recorded(&env, item).await);
+    }
+
+    #[tokio::test]
+    async fn a_number_that_another_open_item_goes_by_as_well_records_nothing_until_that_is_closed()
+    {
+        let env = project().await;
+        let item = env.item("gh:acme/widgets#42").await;
+        claim_in(&env, item, "bob/totals", &[]).await;
+        let other = env.item(&format!("gh:acme/widgets#{item}")).await;
+        read(&env, |pull| pull.head_ref = format!("bob/{item}-rates")).await;
+        assert!(!is_recorded(&env, item).await, "its issue may be meant");
+
+        let mut tx = env.deps.store.begin().await.unwrap();
+        tx.set_item_status(env.project, other, ItemStatus::Dropped)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        pass(&env).await;
+        assert!(is_recorded(&env, item).await);
     }
 
     #[tokio::test]

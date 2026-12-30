@@ -60,7 +60,7 @@ pub(super) enum Wanted {
         pipeline: Option<PipelineName>,
         /// Where it begins; `None` for its base.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        from: Option<StartsFrom>,
+        from: Option<Box<StartsFrom>>,
         /// The name of its branch; `None` for the name yw gives.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         branch: Option<NewBranchName>,

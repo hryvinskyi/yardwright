@@ -49,7 +49,7 @@ export const UNCHOSEN = Object.freeze({ who: null, machine: null, profile: null,
  * @property {import('./kanban-cards.js').Card | null} card the item as the board shows it
  * @property {Pick<import('./kanban-cards.js').Board, 'me' | 'taken'>} board
  * @property {readonly string[]} added the areas the person adds to those the item names, and has ticked
- * @property {number | null} goesOnIn the pull request the run is to go on in, by its number
+ * @property {import('./kanban-pull-names.js').PullName | null} goesOnIn the pull request the run is to go on in
  */
 
 /**
