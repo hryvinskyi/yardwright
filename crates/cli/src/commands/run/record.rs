@@ -237,6 +237,13 @@ impl Record {
         })
     }
 
+    /// The commit of its pull request that others put theirs on top of: what the run published last, or where
+    /// it began there.
+    pub fn its_last_work(&self) -> Option<&CommitSha> {
+        let published = self.published().map(|(target, _)| &target.head);
+        published.or_else(|| Some(&self.begins_in()?.asked.head))
+    }
+
     /// The pull request in which the run's branch waits for its person, and what that was last given or
     /// began with.
     pub fn in_a_pull(&self) -> Option<(&PublicationTarget, &PrRef)> {

@@ -1,10 +1,11 @@
-//! What a pull request takes along into another base, with real git.
+//! What a pull request takes along into another base, and what came into it from one, with real git.
 
 use std::fs;
 
 use yw_domain::commit::CommitSha;
-use yw_run_local::{Leaves, TreeError};
+use yw_run_local::{Known, Leaves, TreeError};
 
+use crate::publish::target_at;
 use crate::trees::{Bench, branch, git, key};
 
 /// Commits `name` on the branch that is checked out in the remote.
@@ -67,4 +68,70 @@ fn a_base_that_is_gone_is_counted_from_what_the_branch_holds_of_it_and_never_gue
         &["update-ref", "-d", "refs/remotes/origin/main"],
     );
     assert_eq!(bench.trees.taken_along(&own, gone, to).unwrap(), 7);
+}
+
+/// Each branch begins at the work of a run or at what came into its base. No branch has those commits of the base
+/// any more, as after somebody wrote it anew.
+#[test]
+fn a_branch_got_more_when_what_is_new_in_it_is_neither_known_nor_on_top_of_the_work() {
+    let bench = Bench::new();
+    let on = |branch: &str, at: &CommitSha| {
+        git(&bench.remote, &["switch", "-q", "-C", branch, at.as_str()]);
+    };
+    let merges = |commit: &CommitSha| {
+        let merge = ["merge", "-q", "--no-ff", "--no-edit", commit.as_str()];
+        git(&bench.remote, &merge);
+        CommitSha::parse(&git(&bench.remote, &["rev-parse", "HEAD"])).unwrap()
+    };
+    let began = grows(&bench, "began.rs");
+    let in_main = grows(&bench, "main.rs");
+    on("base", &began);
+    let since = grows(&bench, "since.rs");
+    on("shown", &began);
+    let work = grows(&bench, "work.rs");
+
+    let by_hand = grows(&bench, "by-hand.rs");
+    on("topic", &work);
+    let topic = grows(&bench, "topic.rs");
+    on("shown", &by_hand);
+    let with_a_topic = merges(&topic);
+    on("with-base", &work);
+    let with_base = merges(&since);
+    let above_it = grows(&bench, "above.rs");
+    on("other-way", &since);
+    let into_the_base = merges(&work);
+    on("put-anew", &since);
+    let put_anew = grows(&bench, "work.rs");
+    on("with-main", &work);
+    let with_main = merges(&in_main);
+    git(&bench.remote, &["branch", "-q", "-D", "base"]);
+    git(&bench.checkout, &["fetch", "-q", "origin"]);
+
+    let target = target_at(work.as_str());
+    let has_got_more = |shown: &CommitSha, base: &CommitSha, goes_to: Option<&str>| {
+        let known = Known {
+            work: &work,
+            base,
+            goes_to,
+        };
+        let got = bench
+            .trees
+            .has_got_more("origin/main", &target, shown, known);
+        got.unwrap()
+    };
+    for (what, shown, got) in [
+        ("the work", &work, false),
+        ("what the work is on", &began, false),
+        ("a commit on top", &by_hand, false),
+        ("a branch from the work", &with_a_topic, false),
+        ("the base, merged", &with_base, true),
+        ("a commit above that merge", &above_it, true),
+        ("the work, merged into the base", &into_the_base, true),
+        ("the work, put anew on the base", &put_anew, true),
+        ("another branch, merged", &with_main, true),
+    ] {
+        assert_eq!(has_got_more(shown, &began, None), got, "{what}");
+    }
+    assert!(!has_got_more(&with_base, &since, None), "it is known");
+    assert!(!has_got_more(&with_main, &began, Some("origin/main")));
 }

@@ -61,6 +61,7 @@ const STATES = [
   ['waits and is still to go back', { behind: 2, drift: { unpublished: true, goesBack: true } }, [GO_BACK, CONFLICTS]],
   ['is still to go back while its pull request goes elsewhere on GitHub', { drift: { target: 'release/2', goesBack: true } }, []],
   ['is still to go back while others pushed to its branch', { drift: { head: HEAD, goesBack: true } }, []],
+  ['can go back only without the files', { drift: { goesBack: true, withoutFiles: true } }, []],
   ['was asked for something already', { behind: 2, drift: { unpublished: true }, control: known([NEW], [order({ kind: 'retarget', run: RUN })]) }, [CONFLICTS]],
   ['is over', { on: over, behind: 2, conflicts: true, drift: { unpublished: true } }, []],
   ['works for somebody else', { on: card({ ...waiting, claim: claim({ byRun: true, mine: false, holder: bob }) }), behind: 2, conflicts: true }, []],

@@ -259,7 +259,7 @@ fn opened() -> Publication {
     Publication::Opened(PrRef::parse("acme/widgets#7").unwrap())
 }
 
-fn target_at(head: &str) -> yw_run::PublicationTarget {
+pub(crate) fn target_at(head: &str) -> yw_run::PublicationTarget {
     yw_run::PublicationTarget {
         run: key("r-1"),
         repository: "acme/widgets".to_owned(),

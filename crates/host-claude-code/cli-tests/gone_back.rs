@@ -13,7 +13,7 @@ use yw_domain::run::turns::{FilesWentBack, TurnNumber};
 
 use super::super::run_reports::kept;
 use super::super::{Lab, before_git, git, text, tree};
-use super::told_again::{cut_short, prompt, resume, sessions_of};
+use super::told_again::{cut_short, cut_short_at, prompt, resume, sessions_of};
 use super::went_apart::{branch_gets, by_hand, drift, merged_on_the_forge, release_begins};
 use super::{key_of_the_run, mended_on_the_base, published, tell_of_the_button, waiting, watched};
 
@@ -55,10 +55,15 @@ fn whose_return_failed(lab: &Lab, number: u32) -> (String, String) {
 
 /// Has the run asked to go back to its first turn with the files, and git fail at that.
 fn fails_to_go_back(lab: &Lab, key: &str) {
+    fails_to_go_back_to(lab, key, "1");
+}
+
+/// The same for its `turn`.
+fn fails_to_go_back_to(lab: &Lab, key: &str, turn: &str) {
     let full = lab.bin.join("full");
     fs::write(&full, "").unwrap();
     before_git(lab, &fails_to_commit_while(&full));
-    told(lab, key, &["Only the label.", "--back-to", "1", "--files"]);
+    told(lab, key, &["Only the label.", "--back-to", turn, "--files"]);
     let failed = resume(lab, key);
     assert!(failed.contains("its work failed"), "{failed}");
 }
@@ -349,7 +354,23 @@ fn a_run_whose_base_came_in_before_it_went_back_is_told_to_do_so_without_the_fil
         ..ToldDrift::default()
     };
     assert_eq!(drift(&lab, &item, &key), without_files);
+
+    // Its base comes first: without that it does not go back at all.
+    release_begins(&lab);
+    let retargeted = lab.bin.join("retargeted");
+    fs::write(&retargeted, "release/2").unwrap();
+    for says in [status(&lab), stays(&lab, &key), status(&lab)] {
+        assert!(says.contains("ive it main back"), "{says}");
+        assert!(!says.contains(&instead), "{says}");
+    }
+    let elsewhere = ToldDrift {
+        target: Some("release/2".parse().unwrap()),
+        goes_back: true,
+        ..ToldDrift::default()
+    };
+    assert_eq!(drift(&lab, &item, &key), elsewhere);
     assert_eq!(lab.calls("implement"), 2);
+    fs::remove_file(retargeted).unwrap();
 
     fs::write(lab.bin.join("does-3"), "echo label > label.rs\n").unwrap();
     told(&lab, &key, &["Only the label.", "--back-to", "1"]);
@@ -357,6 +378,30 @@ fn a_run_whose_base_came_in_before_it_went_back_is_told_to_do_so_without_the_fil
     assert_eq!(steps_of(&lab, &key).0, [FilesWentBack::Kept]);
     assert_eq!(shows(&lab, &item, "label.rs"), "label\n");
     assert_eq!(shows(&lab, &item, "other.rs"), "other.rs");
+}
+
+/// Its pull request shows what the run published, on a commit that the base does not have any more.
+#[test]
+fn a_run_whose_base_was_written_anew_is_told_to_go_back_without_the_files() {
+    let lab = watched("", "");
+    branch_gets(&lab, "main", "other.rs");
+    let (item, key) = whose_return_failed(&lab, 142);
+    git(&lab.api, &["reset", "-q", "--hard", "HEAD~1"]);
+    let instead = format!("yw run tell {key} \"<words>\" --back-to <turn>");
+    for says in [status(&lab), stays(&lab, &key), status(&lab)] {
+        assert!(says.contains(&instead), "{says}");
+        assert!(!says.contains("yw run resume"), "{says}");
+    }
+    let without_files = ToldDrift {
+        goes_back: true,
+        without_files: true,
+        ..ToldDrift::default()
+    };
+    assert_eq!(drift(&lab, &item, &key), without_files);
+
+    told(&lab, &key, &["Only the label.", "--back-to", "1"]);
+    resume(&lab, &key);
+    assert_eq!(steps_of(&lab, &key).0, [FilesWentBack::Kept]);
 }
 
 /// Such work is a commit before the return begins, so nothing of it is lost with the tree.
@@ -377,6 +422,38 @@ fn a_return_that_failed_is_done_as_well_from_work_that_was_not_published() {
     assert_eq!(steps_of(&lab, &key).0, [FilesWentBack::Brought]);
 }
 
+/// The pull request holds an older commit of the base than the work here, which others put nothing on.
+#[test]
+fn a_return_that_failed_is_done_where_only_the_work_here_has_the_newer_base() {
+    let lab = watched("", "");
+    for (call, file) in [(2, "button"), (3, "more"), (4, "label")] {
+        let does = format!("echo {file} > {file}.rs\n");
+        fs::write(lab.bin.join(format!("does-{call}")), does).unwrap();
+    }
+    let item = lab.item(141, "Skip refunds of zero");
+    let key = Lab::key(&lab.yw(&["run", &item]));
+    branch_gets(&lab, "main", "other.rs");
+    merged_on_the_forge(&lab, &item, "main");
+    branch_gets(&lab, "main", "newer.rs");
+    cut_short_at(&lab, &["run", "bring-in-base", &key], "review");
+    tell_of_the_button(&lab, &key);
+    cut_short(&lab, &key, "review");
+    told(&lab, &key, &["And more."]);
+    cut_short(&lab, &key, "review");
+    fails_to_go_back_to(&lab, &key, "2");
+    let says = status(&lab);
+    assert!(says.contains(&format!("yw run resume {key}")), "{says}");
+
+    resume(&lab, &key);
+    assert_eq!(steps_of(&lab, &key).0, [FilesWentBack::Brought]);
+    let head = published(&lab, &item);
+    let files = git(&lab.remote(), &["ls-tree", "--name-only", &head]);
+    for file in ["newer.rs", "button.rs", "label.rs"] {
+        assert!(files.lines().any(|held| held == file), "{file}: {files}");
+    }
+    assert!(!files.contains("more.rs"), "{files}");
+}
+
 /// What it left here is on what the pull request showed before, and a return brings no two branches together.
 #[test]
 fn a_run_that_left_work_beside_the_forges_merge_is_not_told_to_go_back() {
@@ -388,7 +465,9 @@ fn a_run_that_left_work_beside_the_forges_merge_is_not_told_to_go_back() {
     fails_to_go_back(&lab, &key);
     branch_gets(&lab, "main", "other.rs");
     merged_on_the_forge(&lab, &item, "main");
-    for says in [status(&lab), stays(&lab, &key), status(&lab)] {
+    let refusal = stays(&lab, &key);
+    assert!(refusal.contains("--pull 7 --beside."), "{refusal}");
+    for says in [refusal, status(&lab)] {
         assert!(says.contains("o on there by hand"), "{says}");
         assert!(!says.contains("to go back as you asked"), "{says}");
     }

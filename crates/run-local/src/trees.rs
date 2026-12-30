@@ -17,6 +17,7 @@ use yw_run::{Bringing, PublicationTarget, Workplace};
 
 mod brought_back;
 mod brought_in;
+mod came_in;
 mod cleared;
 mod compared;
 mod conflicting;
@@ -46,6 +47,7 @@ mod taken_along;
 mod taken_back;
 
 pub use brought_back::{Standing, branch_at};
+pub use came_in::Known;
 pub use conflicting::Conflicts;
 use copied::the_first;
 pub use copied::{CopyError, NotCopied, Unfit};

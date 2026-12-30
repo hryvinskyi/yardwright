@@ -2772,9 +2772,10 @@ that you let work with the code of another fork:
 
 - `yw run retarget` refuses a branch that holds it.
 - When its base got such code since, the run does not go on. A run whose pull request waits for you stays as it is, and
-  `yw run retarget` gives it another base. That command refuses when somebody merged the base into the pull request
-  since the run worked there, on GitHub or by hand: the code may be in there already, and another base does not take it
-  out. `yw run go-on-from` is no consent to it either. Go on by hand then, or with the commands that the refusal prints.
+  `yw run retarget` gives it another base. That command refuses when the pull request got something since the run worked
+  there that is not on top of the run's work. This is so after somebody merged a branch into it, on GitHub or by hand,
+  or rebased it. The code may be in there already, and another base does not take it out. `yw run go-on-from` is no
+  consent to it either. Go on by hand then, or with the commands that the refusal prints.
 - A run that was at work ends before its push and keeps its branch. The refusal prints the command that begins another
   run from there with your consent.
 - With `bring_in_base` the run does not have GitHub merge such a base. It leaves the pull request to you, and
@@ -2993,7 +2994,8 @@ GitHub, the run does not go back until you [settle that](#give-the-pull-request-
 - **The pull request goes into another base on GitHub now:** give it its old base there, then use
   `yw run resume <run>`. Until then that command refuses with `run_pull_retargeted`.
 - **The base was merged into the pull request on GitHub,** and you asked for the files: they lack what the base
-  brought. `yw run resume <run>` refuses with `run_not_gone_back`. Have the run go back without the files:
+  brought. It is the same when somebody rewrote the base since and the run's commits are no longer on it.
+  `yw run resume <run>` refuses with `run_not_gone_back`. Have the run go back without the files:
   `yw run tell <run> "<words>" --back-to <turn>`, then `yw run resume <run>`.
 - **The pull request got what the return would leave out:** the run cannot go back any more, and `yw run resume <run>`
   refuses with `run_branches_apart` or `run_from_fork`. Go on in the pull request by hand, or begin a run beside it with

@@ -181,7 +181,9 @@ case "$method $endpoint" in
   range=${endpoint#*/compare/}; range=${range%%\?*}
   if at_remote merge-base --is-ancestor "${range%%...*}" "${range##*...}"; then answer '200 OK' '{"status":"ahead"}'
   else answer '200 OK' '{"status":"diverged"}'; fi ;;
-"GET repos/acme/api/git/ref/heads/"*) answer '200 OK' "{\"object\":{\"sha\":\"$(at_remote rev-parse "refs/heads/${endpoint#*/heads/}")\"}}" ;;
+"GET repos/acme/api/git/ref/heads/"*)
+  sha=$(at_remote rev-parse --verify --quiet "refs/heads/${endpoint#*/heads/}") || { answer '404 Not Found' '{}'; exit 1; }
+  answer '200 OK' "{\"object\":{\"sha\":\"$sha\"}}" ;;
 "GET repos/acme/api/git/commits/"*)
   parents=$(at_remote log -1 --format=%P "${endpoint##*/}" | tr ' ' '\n' | sed 's/.*/{"sha":"&"}/' | paste -sd, -)
   committer=$(at_remote log -1 --format=%ce "${endpoint##*/}")

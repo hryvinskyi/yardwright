@@ -12,7 +12,7 @@ import { flag, nullable, record, text } from './shape.js';
  * @property {boolean} unpublished whether the run keeps work on its machine that the pull request does not show
  * @property {boolean} goesBack whether the run is still to go back to an earlier turn, which it does before anything
  *   else there
- * @property {boolean} withoutFiles whether the run, which cannot bring the files back below `head`, can go back there
+ * @property {boolean} withoutFiles whether the run, which cannot bring the files of that turn back, can go back to it
  *   without them
  */
 

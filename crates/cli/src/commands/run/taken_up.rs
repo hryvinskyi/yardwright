@@ -151,7 +151,7 @@ async fn work_on(
         let trees = with.looking(record, &pull);
         let mut chosen = Chosen::of(base, &key, &settings.base, &pull, &trees)?;
         // What was merged in of the base before stays in it under another one.
-        has_only_what_is_agreed(record, &pull, journal, &trees)?;
+        has_only_what_is_agreed(record, &pull, Some(&chosen.base), journal, &trees)?;
         chosen.has_fork_code = may_go_onto(base, record, &ForkRuns::of(&journal.beside()))?;
         Some(chosen)
     } else {
@@ -185,11 +185,14 @@ async fn work_on(
         }
         None
     };
-    let so = "so its agent does not work on it any more.";
-    with.is_the_runs(record, settings, &pull, aim, so).await?;
-    let kept = KeptBack::of(record, &pull.head, journal, &looks)?;
+    let kept = KeptBack::of(record, &pull.base, &pull.head, journal, &looks)?;
     // Another return in its place can leave the files as they are.
-    if let Some(kept) = kept.filter(|kept| waits.is_none() || !kept.is_of_files()) {
+    let kept = kept.filter(|kept| waits.is_none() || !kept.is_of_files());
+    if kept.as_ref().is_none_or(KeptBack::is_of_files) {
+        let so = "so its agent does not work on it any more.";
+        with.is_the_runs(record, settings, &pull, aim, so).await?;
+    }
+    if let Some(kept) = kept {
         with.sees_kept(record, &pull, &kept)?;
         return Err(kept.refuses(record, journal));
     }

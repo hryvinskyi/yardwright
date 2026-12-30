@@ -8,7 +8,7 @@ use yw_domain::commit::CommitSha;
 use yw_domain::radar::BranchName;
 use yw_run::{PublicationTarget, Workplace};
 
-use super::git::{git, is_within, run};
+use super::git::{git, has_commit, is_within, run};
 use super::{TreeError, Trees};
 
 /// Where `branch` stands in the repository of `checkout`; none when there is no such branch.
@@ -128,22 +128,35 @@ impl Trees {
         Ok(CommitSha::parse(&shared)?)
     }
 
-    /// The newest commit of `base` that the commit `shown` holds, which the branch of the publication got at the
-    /// forge. The checkout may have neither of the two yet.
+    /// The newest commit of `base` as it is now that `start` holds: the commit that the forge has the branch of
+    /// `target` at, or one that the run put on top of it here. [`Self::bring_back`] counts the work from there.
     ///
     /// # Errors
-    /// [`TreeError`] when one of them could not be fetched, or as for [`Self::base_in`].
-    pub fn base_shown(
+    /// [`TreeError`] when one of the two could not be fetched, or as for [`Self::base_in`].
+    pub fn base_from(
+        &self,
+        base: &str,
+        target: &PublicationTarget,
+        start: &CommitSha,
+    ) -> Result<CommitSha, TreeError> {
+        self.refresh(base)?;
+        self.fetch_shown(base, target, start)?;
+        self.base_in(start, base)
+    }
+
+    /// Fetches the branch of `target`, which the forge has at the commit `shown`, unless that commit is here.
+    pub(super) fn fetch_shown(
         &self,
         base: &str,
         target: &PublicationTarget,
         shown: &CommitSha,
-    ) -> Result<CommitSha, TreeError> {
-        self.refresh(base)?;
+    ) -> Result<(), TreeError> {
+        if has_commit(&self.checkout, shown)? {
+            return Ok(());
+        }
         let destination = self.checked_destination(base, target)?;
         let branch = format!("refs/heads/{}", target.branch);
-        self.fetch(&self.checkout, &destination, &branch)?;
-        self.base_in(shown, base)
+        self.fetch(&self.checkout, &destination, &branch)
     }
 
     /// Leaves the tree of `place` at its commit and on no branch: git gives a branch to one worktree

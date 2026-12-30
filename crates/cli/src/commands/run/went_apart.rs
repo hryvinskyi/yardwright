@@ -37,7 +37,7 @@ pub struct SeenApart {
     /// cannot go back below it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub head: Option<CommitSha>,
-    /// Whether it is only the files of an earlier turn that keep the run from going back below `head`.
+    /// Whether it is only the files of an earlier turn that keep the run from going back.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub without_files: bool,
 }
@@ -67,7 +67,7 @@ impl Record {
         ToldDrift {
             target: base.filter(|base| *base != target.base),
             unpublished: self.kept.as_ref().is_some_and(|kept| kept.stays_off()),
-            without_files: without_files && goes_back && head.is_some(),
+            without_files: without_files && goes_back,
             goes_back,
             head,
         }

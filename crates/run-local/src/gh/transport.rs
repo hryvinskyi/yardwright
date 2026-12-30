@@ -152,7 +152,7 @@ impl GhForge {
         Err(self.refused("temporary GitHub failure, please retry the read"))
     }
 
-    fn no_access(&self, status: u16) -> ForgeError {
+    pub(super) fn no_access(&self, status: u16) -> ForgeError {
         self.refused(format!(
             "GitHub returned HTTP {status}. Check gh authentication and repository access"
         ))

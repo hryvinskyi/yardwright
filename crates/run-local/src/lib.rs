@@ -81,7 +81,7 @@ pub use settings::{
 pub use setup::{Catalogue, MachineProgram, SetupFile};
 pub use tools_file::{ToolsFile, ToolsUnread};
 pub use trees::{
-    Bases, BranchPlace, Closed, Conflicts, CopyError, GoneBack, Leaves, LetGo, NotBeside,
+    Bases, BranchPlace, Closed, Conflicts, CopyError, GoneBack, Known, Leaves, LetGo, NotBeside,
     NotCopied, Obstacle, OnlyHere, Remotes, Saved, Standing, StartBranch, TreeError, TreeStart,
     Trees, Unfit, branch_at, named_files, remakes_merges,
 };

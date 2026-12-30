@@ -16,6 +16,7 @@ use super::super::journal::Journal;
 use super::super::journal::record::{KeptWork, Record, SeenApart};
 use super::crew::{Crew, Team};
 use super::destination::GH;
+use super::forges_merge::is_the_forges_merge;
 use super::gone_back::apart;
 use super::kept_back::KeptBack;
 use super::layout::{checkout_of, run_trees, runs_root};
@@ -74,14 +75,14 @@ impl Taking<'_> {
             reconcile_review(self.connection, self.journal, record, &pull).await?;
             return Ok(None);
         }
+        let is_moved = goes.base != target.base;
+        // The files are looked at again once it goes into its base.
+        let before = Some(&record.apart).filter(|before| !(is_moved && before.without_files));
+        let head = before.and_then(|before| before.head.clone());
         let now = SeenApart {
-            base: Some(goes.base.clone()).filter(|base| *base != target.base),
-            head: record
-                .apart
-                .head
-                .clone()
-                .filter(|head| *head == observed.head && *head != target.head),
-            without_files: record.apart.without_files,
+            base: is_moved.then(|| goes.base.clone()),
+            without_files: before.is_some_and(|before| before.without_files),
+            head: head.filter(|head| *head == observed.head && *head != target.head),
         };
         self.sees(record, now)?;
         Ok(Some(OpenPull {
@@ -122,7 +123,7 @@ impl Taking<'_> {
         self.sees(record, now)
     }
 
-    /// Writes down that what the `pull` request shows keeps the run from the return that it is still to make.
+    /// Writes down what of the `pull` request keeps the run from the return that it is still to make.
     pub fn sees_kept(
         &self,
         record: &mut Record,
@@ -130,7 +131,7 @@ impl Taking<'_> {
         kept: &KeptBack,
     ) -> Result<(), Failure> {
         let now = SeenApart {
-            head: Some(pull.head.clone()),
+            head: kept.is_of_the_commit().then(|| pull.head.clone()),
             without_files: kept.is_of_files(),
             base: record.apart.base.clone(),
         };
@@ -213,31 +214,18 @@ impl Taking<'_> {
         settings: &RunSettings,
         pull: &OpenPull,
     ) -> Result<bool, Failure> {
-        let OpenPull { target, head, .. } = pull;
+        let OpenPull {
+            target,
+            head,
+            base,
+            forge,
+            ..
+        } = pull;
         if *head == target.head {
             return Ok(true);
         }
         let trees = self.looking(record, pull);
-        let mut bases = vec![(settings.base.clone(), target.clone())];
-        if pull.base != target.base {
-            let base = trees.beside(&settings.base, &pull.base);
-            let target = PublicationTarget {
-                base: pull.base.clone(),
-                ..target.clone()
-            };
-            bases.push((base.map_err(not_brought_back)?, target));
-        }
-        for (base, target) in &bases {
-            let brought = pull.forge.base_merged_by(target, head);
-            let Some(brought) = brought.map_err(publication::forge_failure)? else {
-                continue;
-            };
-            let is_plain = trees.is_plain_merge(base, target, head, &brought);
-            if is_plain.map_err(not_brought_back)? {
-                return Ok(true);
-            }
-        }
-        Ok(false)
+        is_the_forges_merge(&trees, forge, &settings.base, target, base, head)
     }
 
     /// The trees of the run's checkout, for looks that make none.

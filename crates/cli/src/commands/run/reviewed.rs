@@ -6,23 +6,24 @@ use std::time::{Duration, Instant};
 
 use yw_client::api::{RunReviewEnd, RunSettlementRequest};
 use yw_domain::commit::CommitSha;
+use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
 use yw_run::{PublicationAttempt, PublicationTarget, State, Step};
 use yw_run_local::{CheckedPrStatus, GhForge, ObservedPull, Trees};
 
 use super::super::journal::Journal;
 use super::super::journal::record::{
-    PendingCode, PendingNotice, PublicationPending, Record, SeenApart,
+    PendingCode, PendingNotice, Policy, PublicationPending, Record, SeenApart,
 };
 use super::super::report::{LastWord, ReportedWork, is_due, settle_in_turn};
 use super::claims::review_identity;
 use super::destination::GH;
+use super::forges_merge::is_the_forges_merge;
 use super::handoff::{self, label_pending};
 use super::kept_back::KeptBack;
 use super::layout::run_trees;
 use super::legacy_review;
-use super::open_pull::not_brought_back;
-use super::publication::{by_its_base_now, forge_failure};
+use super::publication::by_its_base_now;
 use super::saved::{checkpoint, read};
 use super::stepping::settle;
 use crate::context::{Connection, Context};
@@ -99,7 +100,7 @@ impl Seen {
                 let look = |target: &PublicationTarget| forge.checked_pull(target, pull);
                 by_its_base_now(&attempt.target, look)
                     .map(|(observed, goes)| {
-                        let apart = apart(record, journal, &forge, &observed, goes);
+                        let apart = apart(record, journal, &forge, &observed, goes.base);
                         (attempt.clone(), observed, apart)
                     })
                     .map_err(|error| PendingNotice::forge(&error, PendingCode::StatusRead))
@@ -144,19 +145,27 @@ pub(super) async fn reconcile_review(
     }
 }
 
-/// How the `observed` pull request of the run in `record` went apart from it. `goes` is the publication with
-/// the base that it has on the forge.
+/// How the `observed` pull request of the run in `record`, which goes into `base` on the forge, went apart from
+/// it.
 fn apart(
     record: &Record,
     journal: &Journal,
     forge: &GhForge,
     observed: &ObservedPull,
-    goes: PublicationTarget,
+    base: BranchName,
 ) -> SeenApart {
+    let Some((target, _)) = record.in_a_pull() else {
+        return SeenApart::default();
+    };
     let with_base = record.ci.as_ref().and_then(|ci| ci.with_base.as_ref());
-    let is_known = observed.head == goes.head || with_base == Some(&observed.head);
+    let is_known = observed.head == target.head || with_base == Some(&observed.head);
+    let is_the_forges = |policy: &Policy| {
+        let before = &policy.settings.base;
+        let looks = to_look(record);
+        is_the_forges_merge(&looks, forge, before, target, &base, &observed.head)
+    };
     let is_of_others = !is_known
-        && match is_the_forges_merge(record, forge, observed, &goes) {
+        && match record.policy.as_ref().map_or(Ok(false), is_the_forges) {
             Ok(is_the_forges) => !is_the_forges,
             Err(error) => {
                 tracing::debug!(
@@ -166,9 +175,8 @@ fn apart(
                 false
             }
         };
-    let is_moved = record.publication.as_ref();
-    let is_moved = is_moved.is_some_and(|attempt| attempt.target.base != goes.base);
-    let kept = KeptBack::of(record, &observed.head, journal, &to_look(record));
+    let looks = to_look(record);
+    let kept = KeptBack::of(record, &base, &observed.head, journal, &looks);
     let kept = kept.unwrap_or_else(|error| {
         tracing::debug!(
             code = error.code,
@@ -176,40 +184,18 @@ fn apart(
         );
         None
     });
+    let is_of_files = kept.as_ref().is_some_and(KeptBack::is_of_files);
+    let is_at_the_commit = kept.map_or(is_of_others, |kept| kept.is_of_the_commit());
     SeenApart {
-        without_files: !is_of_others
-            && !is_moved
-            && kept.as_ref().is_some_and(KeptBack::is_of_files),
-        base: is_moved.then_some(goes.base),
-        head: (is_of_others || kept.is_some()).then(|| observed.head.clone()),
+        without_files: !is_of_others && is_of_files,
+        base: Some(base).filter(|base| *base != target.base),
+        head: is_at_the_commit.then(|| observed.head.clone()),
     }
 }
 
 /// The trees of the run in `record`, for a look that ends after a while.
 fn to_look(record: &Record) -> Trees {
     run_trees(record).with_budget(Instant::now() + LOOK, Arc::default())
-}
-
-/// Whether the commit that the pull request shows is what the forge made of the run's work and its base.
-fn is_the_forges_merge(
-    record: &Record,
-    forge: &GhForge,
-    observed: &ObservedPull,
-    goes: &PublicationTarget,
-) -> Result<bool, Failure> {
-    let brought = forge
-        .base_merged_by(goes, &observed.head)
-        .map_err(forge_failure)?;
-    let (Some(brought), Some(policy)) = (brought, &record.policy) else {
-        return Ok(false);
-    };
-    let trees = to_look(record);
-    let base = trees
-        .beside(&policy.settings.base, &goes.base)
-        .map_err(not_brought_back)?;
-    trees
-        .is_plain_merge(&base, goes, &observed.head, &brought)
-        .map_err(not_brought_back)
 }
 
 async fn settle_by(

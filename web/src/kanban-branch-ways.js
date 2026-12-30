@@ -78,7 +78,7 @@ export function branchWays(item, card, control) {
   const mayConflict = pulls.length > 0 && (pulls.some(({ conflicts }) => conflicts) || (isWaiting && mayBeBehind(item)));
   /** @type {readonly (readonly [boolean, BranchWay])[]} */
   const ways = [
-    [takes && goesBack && drift?.target === null && drift.head === null, { label: GO_ON.label, request: 'resume' }],
+    [takes && goesBack && drift?.target === null && drift.head === null && !drift.withoutFiles, { label: GO_ON.label, request: 'resume' }],
     [isFree && typeof drift?.target === 'string', { label: 'Go on with that target…', request: 'retarget' }],
     [isFree && typeof drift?.head === 'string', { label: 'Go on from your commits…', request: 'go-on-from' }],
     [isFree && drift?.unpublished === true, { label: 'Publish the work it left…', request: 'publish' }],

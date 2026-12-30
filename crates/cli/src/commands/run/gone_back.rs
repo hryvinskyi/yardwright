@@ -1,6 +1,7 @@
 //! The return of a run whose pull request waits for its person, once its branch is in a tree again: the one
 //! they ask for now, or the one that an earlier stretch of the run left undone.
 
+use yw_domain::radar::BranchName;
 use yw_domain::run::RunKey;
 use yw_domain::run::sessions::{RunSessions, WhyPutOff};
 use yw_run::{BackRequest, GoingBack, Run, Workplace};
@@ -10,7 +11,7 @@ use super::super::journal::Journal;
 use super::super::journal::record::Record;
 use super::super::takeover::Refused;
 use super::super::wording::released_for_a_run_beside;
-use super::open_pull::{OpenPull, not_brought_back};
+use super::open_pull::not_brought_back;
 use super::start::may_take_its_base;
 use super::told_apart::to_go_back_without_files;
 use crate::failure::Failure;
@@ -82,10 +83,12 @@ pub(super) fn is_to_go_back_first(run: &Run) -> Result<(), Failure> {
     ))
 }
 
-/// That the run in `record` makes its return only while its `pull` request goes into the base it had.
-pub(super) fn goes_back_only_to(record: &Record, pull: &OpenPull) -> Failure {
-    let (before, now) = (&pull.target.base, &pull.base);
+/// That the run in `record` makes its return only while its pull request goes into the base it had, and not into
+/// the branch where that goes `now`.
+pub(super) fn goes_back_only_to(record: &Record, now: &BranchName) -> Failure {
     let (key, anew) = (record.progress.run.key(), or_beside(record));
+    let before = record.in_a_pull().map(|(target, _)| target.base.as_str());
+    let before = before.unwrap_or("the base it had");
     Failure::refused(
         "run_pull_retargeted",
         format!(

@@ -4,7 +4,7 @@ use std::process::Output;
 
 use super::super::ci::told_again::cut_short;
 use super::super::ci::watched;
-use super::super::ci::went_apart::{by_hand, merged_on_the_forge};
+use super::super::ci::went_apart::{branch_gets, by_hand, merged_on_the_forge};
 use super::super::diagnostics::settings;
 use super::super::run_reports;
 use super::started_from_pull::carried_out;
@@ -369,6 +369,7 @@ fn a_run_with_the_consent_to_the_code_of_a_fork_gets_no_private_file_where_nobod
 #[test]
 fn a_run_gets_no_code_of_a_fork_that_came_into_its_base_after_it_began() {
     let lab = lab(true);
+    takes_bases_from_origin(&lab);
     release_begins_beside_a_fork(&lab);
     let [waiting, at_work, cut, with_it] =
         [289, 290, 291, 292].map(|number| new_item(&lab, number));
@@ -405,10 +406,15 @@ fn a_run_gets_no_code_of_a_fork_that_came_into_its_base_after_it_began() {
         assert_eq!(shown(), before, "{command:?}");
     }
 
-    // The word for a commit of others is kept, so the pull request can get another base after it.
+    // The word for a commit of others is kept, so the pull request can get another base after it. The forge
+    // gives it one itself where the old one is merged and deleted, and can have merged that one in as well.
     let commit = by_hand(&lab, &waiting.0, "one.rs");
     let agreed = said(&lab.yw(&["run", "go-on-from", &waits, &commit]));
     assert!(agreed.contains(&another), "{agreed}");
+    git(&lab.api, &["push", "-q", "origin", ":release/3"]);
+    write(&lab.bin, "opened", "main ready");
+    branch_gets(&lab, "main", "other.rs");
+    merged_on_the_forge(&lab, &waiting.0, "main");
     let retargeted = said(&lab.yw(&["run", "retarget", &waits, "--base", "main"]));
     assert!(
         retargeted.contains("waits for you on acme/api#8"),
@@ -456,7 +462,7 @@ fn a_run_goes_back_as_it_was_told_to_and_gets_another_base_than_one_with_the_cod
 }
 
 /// Such code would run on this machine with whatever is done on top of it, a return without files included. The
-/// word for a commit of others on top of it is no consent to it. This checkout has the base as it was before.
+/// word for a commit of others on top of it is no consent to it. It stays in there whatever becomes of the base.
 #[test]
 fn nothing_is_done_at_a_pull_request_that_the_code_of_a_fork_was_merged_into() {
     let lab = lab(true);
@@ -466,10 +472,6 @@ fn nothing_is_done_at_a_pull_request_that_the_code_of_a_fork_was_merged_into() {
     lab.yw(&["run", "resume", &key]);
     let left_there = a_fork_gets_the_name(&lab, &with_it);
     merged_on_the_forge(&lab, &item, "release/3");
-    git(
-        &lab.api,
-        &["update-ref", "refs/remotes/origin/release/3", "release/2"],
-    );
     tells(&lab, &key, &["Only the label.", "--back-to", "1"]);
     let refused = |args: &[&str]| {
         let ran = lab.yw(args);
@@ -489,9 +491,13 @@ fn nothing_is_done_at_a_pull_request_that_the_code_of_a_fork_was_merged_into() {
 
     moves("release/3 ready");
     let commit = by_hand(&lab, &item, "one.rs");
+    let base = |push: &str| git(&lab.api, &["push", "-q", "-f", "origin", push]);
+    base("main:release/3");
     refused(&["run", "go-on-from", &key, &commit]);
     refused(&["run", "resume", &key]);
     moves("main ready");
+    refused(&retarget);
+    base(":release/3");
     refused(&retarget);
 }
 

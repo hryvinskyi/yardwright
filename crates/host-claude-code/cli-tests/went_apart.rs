@@ -44,7 +44,7 @@ pub(in super::super) fn goes_into(lab: &Lab) -> String {
 }
 
 /// Commits `file` to `branch` of the checkout and of the forge.
-pub(super) fn branch_gets(lab: &Lab, branch: &str, file: &str) {
+pub(in super::super) fn branch_gets(lab: &Lab, branch: &str, file: &str) {
     git(&lab.api, &["switch", "-q", branch]);
     fs::write(lab.api.join(file), file).unwrap();
     for args in [
@@ -314,15 +314,21 @@ fn a_base_that_was_changed_on_the_forge_is_told_and_kept_to_once_that_is_agreed_
     }
     let item = lab.item(205, "Skip refunds of zero");
     let key = Lab::key(&lab.yw(&["run", &item]));
+    branch_gets(&lab, "main", "main-3.rs");
+    merged_on_the_forge(&lab, &item, "main");
     fs::write(lab.bin.join("retargeted"), "release/2").unwrap();
 
     let out = done(&lab, &["status"]);
     let command = format!("yw run retarget {key} --base 'release/2'");
     assert!(out.contains(&command), "{out}");
-    let target = drift(&lab, &item, &key).target;
+    let elsewhere = ToldDrift {
+        target: Some("release/2".parse().unwrap()),
+        ..ToldDrift::default()
+    };
     assert_eq!(
-        target.map(|base| base.to_string()).as_deref(),
-        Some("release/2")
+        drift(&lab, &item, &key),
+        elsewhere,
+        "the forge merged what it went into before, and nobody else did anything"
     );
     fs::write(
         lab.bin.join("writes-2"),
@@ -335,9 +341,9 @@ fn a_base_that_was_changed_on_the_forge_is_told_and_kept_to_once_that_is_agreed_
 
     let changed = changes(&lab);
     let out = done(&lab, &["retarget", &key, "--base", "release/2"]);
-    assert!(out.contains("2 commits of main"), "{out}");
+    assert!(out.contains("3 commits of main"), "{out}");
     let log = done(&lab, &["log", &key]);
-    assert!(log.contains("2 commits of main"), "{log}");
+    assert!(log.contains("3 commits of main"), "{log}");
     let now = published(&lab, &item);
     assert!(holds(&lab, &now, "release.rs"));
     assert_eq!(drift(&lab, &item, &key), ToldDrift::default());

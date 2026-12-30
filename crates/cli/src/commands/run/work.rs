@@ -34,6 +34,8 @@ pub(super) mod deleted;
 mod destination;
 #[path = "drive.rs"]
 mod drive;
+#[path = "forges_merge.rs"]
+mod forges_merge;
 #[path = "found.rs"]
 mod found;
 #[path = "gone_back.rs"]
