@@ -1,0 +1,87 @@
+# When something does not work
+
+Find what the page says. When nothing here helps, ask an admin of your project: **Project** names them. To open it,
+press the name of the project at the top of the left panel.
+
+## None of your machines listens
+
+A run needs a machine that listens. See [Have a machine listen](machines.md#have-a-machine-listen). When the machine
+sleeps, wake it. When it was restarted, run the command there again.
+
+## gh is not installed, or gh is not signed in
+
+The machine could not open a pull request, so it is not offered. On that computer, install the GitHub CLI if it is
+missing, and run `gh auth login`. The page offers the machine within seconds.
+
+## The yw on a machine is too old for this
+
+1. On that computer, run `yw self-update`.
+2. End the listening with Ctrl-C.
+3. Run `yw run listen` again.
+
+## A run does not start
+
+The card says what your request waits for:
+
+- **does not listen**: start the listening on that machine.
+- **has no room**: the machine is at its limit. The run starts when another one there ends.
+- **cannot do it yet**: the card says what the machine lacks.
+- **did not take it**, or **Did not start**: open the card and read the reason. **Try again…** asks once more.
+- **said nothing**: the run may have begun. Look at that machine before you ask again.
+
+**Take it back** withdraws a request that still waits.
+
+## Nothing works on it now, or Held up by the machine
+
+The run stands still: its machine was restarted, or something there stopped it. See [Have a run go
+on](runs.md#have-a-run-go-on).
+
+## Run failed
+
+Open the card to read why, and press **What the agent did** to see the last steps. The work stays on its branch. Say
+more in the description of the item, or settle the cause on the machine, and start a new run.
+
+## An answer was saved, and the run still waits
+
+The machine of the run has not taken the answer. See that it is on. **Still waiting?** under your answer names the command
+to run there. Your answer stays.
+
+## You cannot take an item
+
+- **Another member holds it**, or a part of the code it needs. Open the card and press **Write to** and their name.
+- **Its work went silent**: nothing was heard of it for long. Press **See the claim**, where you can take it over.
+- **It waits** for another item or for a decision. The card says for which.
+
+## Somebody changed the item after this form was opened
+
+Read what the item says now in the form, and press its button again.
+
+## Not connected
+
+The page shows how things were when the connection was lost, and connects again by itself. What you typed stays. Send it
+when the message is gone.
+
+## Your session ended
+
+Press **Sign in**, and paste your token. If you lost the token, an admin makes a new one for you.
+
+## This browser cannot seal what it sends
+
+The commands of a machine open only on a page whose address begins with `https://`. Ask who runs your server for that
+address, or change the commands on the machine itself.
+
+## The pages look or work oddly in one browser
+
+The browser keeps your choices and what you typed and did not send. Have it start again:
+
+1. Copy what you typed and still need.
+2. Open **Settings**, and under **What this browser keeps** press **Forget it…**.
+3. Read what goes, and press **Forget it**.
+
+You stay signed in. What is on the server stays there.
+
+## yw itself does something wrong
+
+1. Open **Settings**, and press **Report a problem with Yardwright…**.
+2. Read the text. It names the release and your browser, and nothing of your project.
+3. Press **Go on to…**, and say what happened on the page that opens.

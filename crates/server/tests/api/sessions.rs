@@ -18,7 +18,10 @@ async fn me_answers_the_member_project_repositories_and_settings() {
         single.body["member"],
         json!({"handle": "alice", "display_name": "alice", "external_login": null, "role": "admin"})
     );
-    assert_eq!(single.body["project"], json!({"slug": "acme"}));
+    assert_eq!(
+        single.body["project"],
+        json!({"slug": "acme", "name": null, "colour": "gray"})
+    );
     assert_eq!(
         single.body["repos"],
         json!([{"id": "default", "remote": null}])

@@ -10,7 +10,7 @@ import { FileChange, TalkApart } from './kanban-changes-file.js';
 import { Amount } from './kanban-parts.js';
 import { RemarkBar } from './kanban-remark-bar.js';
 import { RemarkView, shownOf } from './kanban-remark-view.js';
-import { lineKey } from './kanban-remarks.js';
+import { isOnLine, isOnStory, placeCalled, placeKey } from './kanban-remarks.js';
 import { ReviewersLine, talkKey, unsettled } from './kanban-reviewers-view.js';
 import { isTooLate, roomToSay } from './kanban-words.js';
 import { h, useLayoutEffect, useMemo, useRef, useState } from './preact.js';
@@ -72,7 +72,7 @@ const Tree = ({ files, find, look, go, remarks, talks }) => h(
     { key: directory },
     directory === '' ? null : h('p', { class: 'tree__dir' }, directory),
     h('ul', {}, inside.map(({ name, file }) => {
-      const written = remarks.filter(({ path }) => path === file.path).length;
+      const written = remarks.filter(isOnLine).filter(({ path }) => path === file.path).length;
       const said = unsettled(talks.get(file.path) ?? NONE).length;
       return h('li', { key: name }, h(
         'button',
@@ -166,7 +166,7 @@ function Read({ kanban, item, run, feed, changes, reviewers, status, claim, writ
   const paths = useMemo(() => changes.files.map(({ path }) => path), [changes]);
   const talks = useMemo(() => byFile(reviewers.value?.talks ?? []), [reviewers.value]);
   const talksElsewhere = [...talks].flatMap(([path, some]) => (paths.includes(path) ? [] : some));
-  /** @type {import('./kanban-remark-view.js').Writing} */
+  /** @type {import('./kanban-changes-file.js').LineWriting} */
   const writing = {
     commit: changes.head,
     may: writable && !isTooLate(roomToSay(run, claim)),
@@ -177,7 +177,9 @@ function Read({ kanban, item, run, feed, changes, reviewers, status, claim, writ
     machine: run.machine?.id ?? null,
   };
   const seen = filesLike(changes.files, find);
-  const elsewhere = shownOf(writing, ({ path }) => !paths.includes(path));
+  const written = shownOf(writing);
+  const elsewhere = written.filter(isOnLine).filter(({ path }) => !paths.includes(path));
+  const onStory = written.filter(isOnStory);
   const unnamed = changes.tally.files - changes.files.length;
   /** @param {string} path */
   const isFolded = (path) => folds.get(path) === true;
@@ -253,7 +255,13 @@ function Read({ kanban, item, run, feed, changes, reviewers, status, claim, writ
         'section',
         { class: 'dfile', 'aria-label': 'Remarks on other files' },
         h('p', { class: 'dfile__none' }, 'These remarks are on files that the run does not change any more.'),
-        elsewhere.map((remark) => h(RemarkView, { key: lineKey(remark), remark, writing, where: `${remark.path}, line ${remark.line}` })),
+        elsewhere.map((remark) => h(RemarkView, { key: placeKey(remark), remark, writing, where: `${remark.path}, line ${remark.line}` })),
+      ),
+      onStory.length === 0 ? null : h(
+        'section',
+        { class: 'dfile', 'aria-label': 'Remarks on the story' },
+        h('p', { class: 'dfile__none' }, 'These remarks are on the story of the change. They go to the agent with the others.'),
+        onStory.map((remark) => h(RemarkView, { key: placeKey(remark), remark, writing, where: placeCalled(remark) })),
       ),
       seen.map((file) => h(FileChange, {
         key: file.path, id: idOf(file.path), file, folded: isFolded(file.path), fold: () => fold([file.path], !isFolded(file.path)), reading: view, writing, talks: talks.get(file.path) ?? NONE, desk, now,

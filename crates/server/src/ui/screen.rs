@@ -40,6 +40,9 @@ const OFFICE_CHANGES: &str = "run_moved pr_head_changed";
 /// The kinds of event an item's page reads itself again on, beyond those of every screen.
 const ITEM_PAGE_CHANGES: &str = "pr_head_changed note_reacted";
 
+/// The kinds of event the project's page reads itself again on, beyond those of every screen.
+const PROJECT_PAGE_CHANGES: &str = "invitation_made invitation_withdrawn";
+
 /// A screen of the pages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
@@ -63,8 +66,14 @@ pub enum Screen {
     Search,
     /// One item, read-only.
     Item,
+    /// The project: who is in it, how it looks and its end.
+    Project,
     /// What the viewer sets for their browser, and what their machines are set to.
     Settings,
+    /// What the releases of yw brought.
+    Releases,
+    /// How the pages are used.
+    Help,
 }
 
 impl Screen {
@@ -81,7 +90,10 @@ impl Screen {
             Self::Questions => "questions",
             Self::Search => "search",
             Self::Item => "item",
+            Self::Project => "project",
             Self::Settings => "settings",
+            Self::Releases => "releases",
+            Self::Help => "help",
         }
     }
 
@@ -98,7 +110,10 @@ impl Screen {
             Self::Questions => "/ui/questions",
             Self::Search => "/ui/search",
             Self::Item => "/ui/items",
+            Self::Project => "/ui/project",
             Self::Settings => "/ui/settings",
+            Self::Releases => "/ui/new",
+            Self::Help => "/ui/help",
         }
     }
 
@@ -115,7 +130,10 @@ impl Screen {
             Self::Questions => "Questions",
             Self::Search => "Search",
             Self::Item => "Item",
+            Self::Project => "Project",
             Self::Settings => "Settings",
+            Self::Releases => "What is new",
+            Self::Help => "Help",
         }
     }
 
@@ -130,8 +148,10 @@ impl Screen {
             Self::Areas => Some('r'),
             Self::Inbox => Some('i'),
             Self::Questions => Some('u'),
+            Self::Project => Some('p'),
             Self::Settings => Some('s'),
-            Self::Search | Self::Item => None,
+            Self::Help => Some('h'),
+            Self::Search | Self::Item | Self::Releases => None,
         }
     }
 
@@ -145,14 +165,26 @@ impl Screen {
                 | Self::Questions
                 | Self::Search
                 | Self::Item
+                | Self::Project
                 | Self::Settings
+                | Self::Releases
+                | Self::Help
         )
+    }
+
+    /// Whether nothing that happens in the project changes what the screen shows, so the refresh
+    /// leaves its region as it is.
+    pub const fn stands_still(self) -> bool {
+        matches!(self, Self::Releases | Self::Help)
     }
 
     /// Whether a script of its own draws the screen and keeps it current, so the refresh that
     /// swaps the other screens' regions leaves its region as it is.
     pub const fn draws_itself(self) -> bool {
-        matches!(self, Self::Kanban | Self::Agents | Self::Settings)
+        matches!(
+            self,
+            Self::Kanban | Self::Agents | Self::Project | Self::Settings
+        )
     }
 
     /// The kinds of event that change this screen alone, and nothing the rail shows.
@@ -161,6 +193,7 @@ impl Screen {
             Self::Kanban => BOARD_CHANGES,
             Self::Agents => OFFICE_CHANGES,
             Self::Item => ITEM_PAGE_CHANGES,
+            Self::Project => PROJECT_PAGE_CHANGES,
             Self::Now
             | Self::Claims
             | Self::Queue
@@ -168,7 +201,9 @@ impl Screen {
             | Self::Inbox
             | Self::Questions
             | Self::Search
-            | Self::Settings => "",
+            | Self::Settings
+            | Self::Releases
+            | Self::Help => "",
         }
     }
 }
@@ -215,7 +250,7 @@ mod tests {
             .collect()
     }
 
-    const ALL: [Screen; 11] = [
+    const ALL: [Screen; 14] = [
         Screen::Now,
         Screen::Kanban,
         Screen::Agents,
@@ -226,11 +261,14 @@ mod tests {
         Screen::Questions,
         Screen::Search,
         Screen::Item,
+        Screen::Project,
         Screen::Settings,
+        Screen::Releases,
+        Screen::Help,
     ];
 
     /// The kinds that change nothing a screen or the rail shows.
-    const UNSHOWN: [&str; 6] = [
+    const UNSHOWN: [&str; 4] = [
         // A pending area's escalation time, which no screen shows.
         "yield_unescalated",
         // A machine's day counts, kept for admins and that member, shown on no screen.
@@ -239,10 +277,10 @@ mod tests {
         "feedback_given",
         // Whether a pull request merges cleanly, shown on no screen.
         "pr_state_reported",
-        // The invitations into the project, which no screen lists.
-        "invitation_made",
-        "invitation_withdrawn",
     ];
+
+    /// The kinds that change the project's own page alone.
+    const INVITED: [&str; 2] = ["invitation_made", "invitation_withdrawn"];
 
     #[test]
     fn every_screen_refreshes_on_every_kind_of_event_that_changes_what_it_or_the_rail_shows() {
@@ -258,7 +296,7 @@ mod tests {
         }
         for &kind in &every {
             assert!(
-                refreshing.contains(kind) != UNSHOWN.contains(&kind),
+                refreshing.contains(kind) != (UNSHOWN.contains(&kind) || INVITED.contains(&kind)),
                 "{kind} is refreshed on or explicitly not shown, and not both"
             );
         }
@@ -284,6 +322,14 @@ mod tests {
                 _ => &["run_moved", "pr_head_changed", "note_reacted"],
             };
             assert_eq!(missing, expected, "{}", screen.name());
+            let alone: Vec<&str> = (others.split(' '))
+                .filter(|kind| !refreshing.contains(kind))
+                .collect();
+            let expected: &[&str] = match screen {
+                Screen::Project => &INVITED,
+                _ => &[],
+            };
+            assert_eq!(alone, expected, "{}", screen.name());
         }
     }
 

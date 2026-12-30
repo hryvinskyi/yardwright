@@ -185,7 +185,7 @@ impl Source {
             })
     }
 
-    /// The free function `name` of the module that ends in `module`.
+    /// The free function `name` of the module `module`, or of one within it that it is told on from.
     ///
     /// # Errors
     /// [`SurfaceError::Twice`] when there are two.
@@ -196,7 +196,7 @@ impl Source {
     ) -> Result<Option<(Place, &ItemFn)>, SurfaceError> {
         let files = self.files.iter().enumerate();
         let found = files
-            .filter(|(_, file)| file.module.last().is_some_and(|last| last == module))
+            .filter(|(_, file)| file.module.iter().any(|part| part == module))
             .flat_map(|(at, file)| file.items.iter().map(move |item| (Place(at), item)))
             .filter_map(|(place, item)| {
                 if let Item::Fn(found) = item

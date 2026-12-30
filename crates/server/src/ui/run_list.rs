@@ -11,6 +11,7 @@ use time::OffsetDateTime;
 use yw_app::use_cases::ListedRun;
 use yw_domain::handle::Handle;
 use yw_domain::ids::ItemId;
+use yw_domain::run::listener::RunMachine;
 use yw_domain::run::listing::{RunQuery, RunShow, RunSort, RunWords};
 use yw_domain::run::marks::RunName;
 use yw_domain::run::pipeline::PipelinePlace;
@@ -36,6 +37,7 @@ const MOST: usize = 500;
 #[derive(Deserialize)]
 pub struct Asked {
     whose: Option<String>,
+    machine: Option<String>,
     show: Option<String>,
     sort: Option<String>,
     q: Option<String>,
@@ -43,10 +45,11 @@ pub struct Asked {
 }
 
 impl Asked {
-    fn query(&self) -> Result<RunQuery, ApiError> {
+    fn query(self) -> Result<RunQuery, ApiError> {
         let words = self.q.as_deref().filter(|q| !q.trim().is_empty());
         Ok(RunQuery {
             everyone: one_of("whose", self.whose.as_deref(), whose)?,
+            machine: self.machine.filter(|machine| !machine.is_empty()),
             show: one_of("show", self.show.as_deref(), show)?,
             sort: one_of("sort", self.sort.as_deref(), sort)?,
             words: words
@@ -106,7 +109,8 @@ fn limited(named: &str) -> Result<usize, &'static str> {
 /// The answer of `GET /ui/api/runs`.
 #[derive(Serialize)]
 struct RunsView {
-    /// Whether anything can be changed: not in a project that moved to another server.
+    /// Whether anything can be changed: not in a project that moved to another server or is to be
+    /// deleted.
     writable: bool,
     /// The runs, in their order.
     runs: Vec<RunRow>,
@@ -114,6 +118,8 @@ struct RunsView {
     more: bool,
     /// How many of the viewer's own runs are new to them, whatever was asked for.
     new: usize,
+    /// The machine asked for, while the viewer has a run there.
+    machine: Option<RunMachine>,
 }
 
 /// The item a run was started for.
@@ -206,12 +212,13 @@ pub async fn list(
     let now = state.clock.now();
     let viewer = &me.member.handle;
     let view = RunsView {
-        writable: me.project.moved.is_none(),
+        writable: me.closed.is_none(),
         runs: (listed.runs.into_iter())
             .map(|run| RunRow::of(run, viewer, &links, now))
             .collect(),
         more: listed.more,
         new: listed.new,
+        machine: listed.machine,
     };
     Ok(reply(StatusCode::OK, &view))
 }

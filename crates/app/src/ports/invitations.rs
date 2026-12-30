@@ -60,8 +60,8 @@ pub trait InvitationRows: Send {
         project: ProjectId,
         since: OffsetDateTime,
     ) -> StoreResult<usize>;
-    /// Erases the address of each invitation whose time ran out, and removes the ones that are old
-    /// ([`Invitation::is_old`]); answers how many it removed.
+    /// Erases the address of each invitation whose time ran out, and removes those that have been closed
+    /// ([`Invitation::closed_at`]) for [`Invitation::KEPT`]; answers how many it removed.
     async fn clear_old_invitations(
         &mut self,
         project: ProjectId,

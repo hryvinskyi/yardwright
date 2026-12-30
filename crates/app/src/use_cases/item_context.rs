@@ -8,7 +8,7 @@ use time::OffsetDateTime;
 
 use yw_domain::dependency::DependencySource;
 use yw_domain::handle::Handle;
-use yw_domain::ids::{ItemId, NoteId};
+use yw_domain::ids::{ItemId, MemberId, NoteId};
 use yw_domain::item::{
     ExternalRef, FilePlace, ItemState, Link, Note, NoteOrigin, Reaction, Subtask, SubtaskCount,
 };
@@ -20,11 +20,11 @@ use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, Missing};
 use crate::evidence::digest_of_item;
+use crate::item_facts::tracked_pull;
 use crate::item_facts::{ComputedLinks, PrState};
 use crate::named::{NamedFile, Names};
 use crate::ports::Store;
 use crate::records::{GivenReaction, ItemRecord, StoredNote};
-use crate::use_cases::common::tracked_pull;
 use crate::use_cases::qa_outcomes::{NamedQaOutcome, outcomes_on};
 use crate::work::Work;
 
@@ -154,31 +154,87 @@ impl GetItemContext {
         actor: &Actor,
         input: ItemContextInput,
     ) -> Result<ItemContext, AppError> {
-        let project = actor.project;
-        let id = input.item;
         let mut work = Work::begin_reading_for(&*self.store, actor).await?;
+        let contexts = Contexts::load(&mut work, &self.ref_schemes).await?;
+        contexts.of(&mut work, actor.member, input).await
+    }
+}
+
+/// The contexts of a project's items, with what each of them needs of the whole project read once.
+pub(super) struct Contexts<'a> {
+    ref_schemes: &'a RefSchemeRegistry,
+    /// The subtasks of each item that has any, in queue order.
+    subtasks: BTreeMap<ItemId, Vec<Subtask>>,
+    /// What each item is blocked by, and who recorded it.
+    waits_for: BTreeMap<ItemId, Vec<(ItemId, DependencySource)>>,
+    /// What each item blocks.
+    holds_back: BTreeMap<ItemId, Vec<ItemId>>,
+    tracker: Option<TrackerSettings>,
+    names: Names,
+}
+
+impl<'a> Contexts<'a> {
+    /// Reads what the contexts share, of the project the transaction acts in.
+    ///
+    /// # Errors
+    /// [`AppError::Store`] when the store fails; [`AppError::StoredSettings`] when the stored settings
+    /// no longer parse.
+    pub(super) async fn load(
+        work: &mut Work,
+        ref_schemes: &'a RefSchemeRegistry,
+    ) -> Result<Self, AppError> {
+        let project = work.project_id();
+        let mut subtasks: BTreeMap<ItemId, Vec<Subtask>> = BTreeMap::new();
+        for part in work.subtasks(project).await? {
+            subtasks.entry(part.parent).or_default().push(part);
+        }
+        let mut waits_for: BTreeMap<ItemId, Vec<(ItemId, DependencySource)>> = BTreeMap::new();
+        let mut holds_back: BTreeMap<ItemId, Vec<ItemId>> = BTreeMap::new();
+        for edge in work.dependencies(project).await? {
+            let blocker = (edge.blocked_by, edge.source);
+            waits_for.entry(edge.item).or_default().push(blocker);
+            let waiting = holds_back.entry(edge.blocked_by).or_default();
+            waiting.push(edge.item);
+        }
+        let document = work.settings(project).await?.unwrap_or_default();
+        let tracker =
+            TrackerSettings::from_document(&document).map_err(AppError::StoredSettings)?;
+        Ok(Self {
+            ref_schemes,
+            subtasks,
+            waits_for,
+            holds_back,
+            tracker,
+            names: Names::load(work).await?,
+        })
+    }
+
+    /// The handles of the project's members.
+    pub(super) fn names(&self) -> &Names {
+        &self.names
+    }
+
+    /// The context of one item, for `reader`, read in the transaction the shared part was read in.
+    ///
+    /// # Errors
+    /// [`AppError::NotFound`] when the project has no such item; [`AppError::Store`] when the store
+    /// fails.
+    pub(super) async fn of(
+        &self,
+        work: &mut Work,
+        reader: MemberId,
+        input: ItemContextInput,
+    ) -> Result<ItemContext, AppError> {
+        let project = work.project_id();
+        let id = input.item;
         let state = work
             .item_state(project, id)
             .await?
             .ok_or(AppError::NotFound(Missing::Item(id)))?;
-        let subtasks: Vec<Subtask> = work
-            .subtasks(project)
-            .await?
-            .into_iter()
-            .filter(|part| part.parent == id)
-            .collect();
-        let edges = work.dependencies(project).await?;
+        let subtasks = self.subtasks.get(&id).map_or(&[][..], Vec::as_slice);
         let parts: Vec<ItemId> = subtasks.iter().map(|part| part.item).collect();
-        let blockers: Vec<(ItemId, DependencySource)> = edges
-            .iter()
-            .filter(|edge| edge.item == id)
-            .map(|edge| (edge.blocked_by, edge.source))
-            .collect();
-        let waiting: Vec<ItemId> = edges
-            .iter()
-            .filter(|edge| edge.blocked_by == id)
-            .map(|edge| edge.item)
-            .collect();
+        let blockers = self.waits_for.get(&id).map_or(&[][..], Vec::as_slice);
+        let waiting = self.holds_back.get(&id).map_or(&[][..], Vec::as_slice);
         let links = work.links_of(project, id).await?;
         let mentioned: BTreeSet<ItemId> = links
             .iter()
@@ -187,7 +243,7 @@ impl GetItemContext {
             .collect();
         let related: BTreeSet<ItemId> = parts
             .iter()
-            .chain(&waiting)
+            .chain(waiting)
             .copied()
             .chain(blockers.iter().map(|(blocker, _)| *blocker))
             .chain(state.parent)
@@ -208,7 +264,7 @@ impl GetItemContext {
         let notes = work.notes_of(project, id).await?;
         let reactions = work.reactions_of(project, id).await?;
         let files = work.files_of(project, id).await?;
-        let following = work.follows(project, id, actor.member).await?;
+        let following = work.follows(project, id, reader).await?;
         let mut computed = work.computed_links(project, id).await?;
         for reported in &mut computed.pull_requests {
             if reported.state == PrState::Open {
@@ -228,19 +284,12 @@ impl GetItemContext {
             reported.deployed_to = work.tracker_reached(project, &repo, &commit).await?;
             reported.merge_commit = Some(commit);
         }
-        let qa = outcomes_on(&mut work, &BTreeSet::from([id]))
-            .await?
-            .remove(&id);
-        let document = work.settings(project).await?.unwrap_or_default();
-        let published = TrackerSettings::from_document(&document)
-            .map_err(AppError::StoredSettings)?
-            .and_then(|tracker| {
-                tracker
-                    .publication(state.external_ref.as_ref())
-                    .issue()
-                    .cloned()
-            });
-        let names = Names::load(&mut work).await?;
+        let qa = outcomes_on(work, &BTreeSet::from([id])).await?.remove(&id);
+        let published = self.tracker.as_ref().and_then(|tracker| {
+            let publication = tracker.publication(state.external_ref.as_ref());
+            publication.issue().cloned()
+        });
+        let names = &self.names;
         let files_at = |place: FilePlace| -> Result<Vec<NamedFile>, AppError> {
             let there = files.iter().filter(|file| file.place == place);
             there.map(|file| names.file(file.clone())).collect()
@@ -251,7 +300,7 @@ impl GetItemContext {
             .map(|stored| {
                 Ok(NamedNote {
                     author: names.handle(stored.note.by)?,
-                    reactions: reactions_to(stored.note.id, &reactions, &names)?,
+                    reactions: reactions_to(stored.note.id, &reactions, names)?,
                     files: files_at(FilePlace::Note(stored.note.id))?,
                     origin: stored.origin(),
                     note: stored.note,
@@ -279,7 +328,7 @@ impl GetItemContext {
             published,
             parent: state.parent.and_then(|id| related.get(&id).cloned()),
             subtasks: named(&parts),
-            subtask_count: SubtaskCount::of(&subtasks),
+            subtask_count: SubtaskCount::of(subtasks),
             waits_for: blockers
                 .iter()
                 .filter_map(|(id, source)| {
@@ -290,7 +339,7 @@ impl GetItemContext {
                     })
                 })
                 .collect(),
-            holds_back: named(&waiting),
+            holds_back: named(waiting),
             state,
             mentioned: mentioned
                 .iter()

@@ -1,0 +1,95 @@
+# What is new in yw
+
+What each release brings to the people who use it. The server shows this text at `/ui/new`, and the release on GitHub
+takes its description from here.
+
+## Unreleased
+
+### New
+
+- **Start without help.** `yw try` starts a server on your own computer with the repository as its project, and takes it
+  away again. `yw open` shows the board in the browser, signed in as you. The card *Get started* on Now leads a new
+  member to their first run.
+- **Help in the pages.** *Help* in the rail says how to do things in the browser, one short page for each. Pages that
+  have nothing to show yet lead to it.
+- **A page for the project.** An admin names it, looks after its people, invites them by a link or by mail, downloads
+  its items as one file, makes another project and has one deleted, with seven days to change their mind.
+- **The agent's sessions.** The window of a run lists the sessions its agent worked in. Your words can ask for a new
+  session or for another agent, and carry pictures. `/` in them offers what can be done with the run, and `@` names a
+  file of the repository.
+- **Back to an earlier answer.** A run goes back to an earlier turn of its agent, with the files or without them.
+- **A review when you ask for it.** An agent looks at the pull request of a run that waits, and you hand on what it
+  found.
+- **Begin from work that is there.** A run begins from an open pull request or from another run.
+- **A plan first.** Every machine has a pipeline in which a person approves the plan before the work begins.
+- **More of a machine from the browser.** With a code of its terminal you change its commands, its pool of worktrees,
+  and the variables and tool servers its agents are given. The models of an agent are offered from those it knows.
+- **What git does not keep.** A run copies private files into its worktree and cleans up after itself, as `copy` and
+  `[[run.clean_up]]` in `run.toml` say.
+- **Marks in what you write.** Bold, italic, code and lists have buttons and keys, and a description is looked at before
+  it is saved. It holds up to 8000 characters.
+- **Remarks on the story of a change.** You remark on a point of the story and on a picture, as you do on a line.
+- **The project's code.** `yw explore` finds where a name is defined, and `yw impact` what a change of it touches.
+- **`yw doctor --reset-state`** clears what yw remembers of a project on this computer, and *Forget it…* in the settings
+  of the pages what the browser keeps.
+- **Your editor, wherever the files are.** VS Code, Cursor and Zed open the files of a run on another computer over SSH,
+  once the settings name it at your machine. An editor that yw does not list is described by its address.
+- **Report a problem.** The settings lead to a new issue of yw on GitHub, with a text that names nothing of your project.
+  Whoever runs the server can take the reports on a page of their own: `YW_SUPPORT_URL`.
+
+### Changed
+
+- A page that lost its server says from when it is, sends nothing meanwhile, and goes on where you were.
+- A machine in the settings leads to your runs there.
+- What a person makes is made once, also when the answer was lost and it is sent again.
+- *Questions* names the item of each question by its number in the tracker and its title.
+- `yw` asks a server on the same computer directly, not through a proxy.
+- Texts in Cyrillic are drawn in the font of the pages.
+
+### Upgrading
+
+- Take a snapshot first: the database is migrated, and the older server does not start on it.
+- Upgrade the server, then run `yw self-update` on each machine and start `yw run listen` again there. An older `yw`
+  goes on working without the new actions.
+- A machine lets its commands be changed from the browser only when it listens with `--commands-from-browser`.
+- An older `yw` refuses a `run.toml` with `copy`, `[[run.clean_up]]`, `environment` or `tool_servers`.
+- A pull request whose branch names an item by its number is now recorded on your claim by itself.
+- `yw-server admin member remove` no longer removes the only admin of a project, and a new token for an admin withdraws
+  the invitations they made.
+
+## 0.9.1 (2026-12-29)
+
+### Fixed
+
+- A conversation in the Inbox is shown whole again. Since 0.8.0 its messages were cut at the edge of their panel.
+
+### Upgrading
+
+- Upgrading the server is enough.
+
+## 0.9.0 (2026-12-28)
+
+### New
+
+- **How runs work, from the browser.** Settings change who does the work of a machine's runs, what their pull requests
+  look like and where they begin.
+- **A list of runs.** It has names, notes, pins and an archive.
+- **Labels.** A project keeps labels of its own for its items.
+- **What a check came to.** `yw qa` records it, and the item and its card say it.
+- **The board, ordered and narrowed.** Cards are sorted, narrowed to several people, and marked and changed several at
+  once. Columns can be hidden.
+- **Saved texts.** `@` and a name put a text you saved into what you write.
+
+### Changed
+
+- Signing in leads back to the page you were on, and Settings say who you are for the project.
+- A pull request whose further work failed calls the member who runs it.
+
+### Upgrading
+
+- Take a snapshot first: the database is migrated, and 0.8.0 does not start on it.
+- Upgrade the server before any client. Then, on each machine, let its runs end, run `yw self-update` and start
+  `yw run listen` again.
+- An older `yw` refuses a `run.toml` with `branch_prefix` or `template = "own"`, which the form in Settings writes.
+- A row of `[[run.pipelines]]` follows the labels an item has in yw as well as those of its issue.
+- Send the words you typed and did not send before the upgrade: they are not found after it.

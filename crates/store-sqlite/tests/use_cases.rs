@@ -2393,9 +2393,12 @@ mod use_cases {
         let mut tasks = Vec::new();
         for n in 0..RACERS {
             let (world, secret) = (world.clone(), secret.clone());
+            let who = member(&format!("racer-{n}"));
             let input = JoinInput {
-                member: member(&format!("racer-{n}")),
+                handle: who.handle,
+                display_name: who.display_name,
                 key: page_key(n),
+                stays_signed_in: None,
             };
             tasks.push(tokio::spawn(async move {
                 world.app.join_project.join(secret.expose(), input).await

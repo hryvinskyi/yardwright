@@ -13,7 +13,7 @@ import { OrderView } from './kanban-order-view.js';
 import { Anchor, Block, RunLine, When } from './kanban-parts.js';
 import { pathOf } from './kanban-paths.js';
 import { hasAgentAtWork, isAtWork, isHeldUp, isLeftLying } from './kanban-runs.js';
-import { newestStory } from './kanban-story.js';
+import { newestTold } from './kanban-story.js';
 import { RunKept } from './kanban-run-kept.js';
 import { likePicked } from './kanban-start-like.js';
 import { FoldedStory } from './kanban-story-view.js';
@@ -120,7 +120,7 @@ const RunRow = ({ kanban, item, item: { id, runs, pullRequests }, card, run, con
     run.ended === null ? null : [' · ended ', h(When, { at: run.ended, now })],
   ),
   run.mine ? h(RunKept, { kanban, item, run, writable, more: h(OverMore, { kanban, card, run, control }) }) : null,
-  run.story === null || run.story === newestStory(runs)
+  run.story === null || run === newestTold(runs)
     ? null
     : h(FoldedStory, { story: run.story, pullRequests, open: kanban.open }),
 );

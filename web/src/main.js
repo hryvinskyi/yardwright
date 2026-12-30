@@ -7,30 +7,37 @@
  * inspector in place, opens the search palette, marks the news a person opens as read, has a form of
  * choices ask for the words it lacks, lists the person's saved texts, the files their machines name and
  * what they can do where they write, and keeps each conversation live on that same stream. The board, the
- * office of the agents and the settings, on the pages that have one, draw and refresh themselves, and the
- * board moves through its own addresses in place of the inspector. Each region swapped in is localized, its
- * copy buttons shown, the rail's menu state applied, and the conversation in it mounted, while the one of
- * the region it replaced is torn down. Whatever finds the session ended shows the page's session-ended
- * notice, whose link has the person come back once they signed in. The form to sign out notes who asked for
- * it, so that what they typed and did not send goes once they are signed out.
+ * office of the agents, the settings and the project, on the pages that have one, draw and refresh
+ * themselves, and the board moves through its own addresses in place of the inspector. Each region swapped
+ * in is localized, its copy buttons shown, the rail's menu state applied, and the conversation in it
+ * mounted, while the one of the region it replaced is torn down. The card that leads a new member to their
+ * first run, on a page that has one, keeps itself current beside the regions. Whatever finds the session ended shows
+ * the page's session-ended notice, whose link has the person come back once they signed in. While the server
+ * does not answer, or the page cannot follow the work, a strip above the work says so, and nothing is sent.
+ * The form to sign out notes who asked for it, so that what they typed and did not send goes once they are
+ * signed out.
  */
 
 import { browserAlerts } from './browser-alerts.js';
 import { fieldCommands } from './command-offer.js';
+import { mountConnectionStrip } from './connection-strip.js';
 import { mountCopy } from './copy.js';
 import { editorChoice } from './editors.js';
 import { mountFieldOffer } from './field-offer.js';
 import { formatInPlace } from './formatted-in-place.js';
+import { holdForms } from './held-forms.js';
 import { mountInspector } from './inspector.js';
 import { mountKeyLabels } from './key-labels.js';
 import { localizeTimes, rememberZone } from './local-times.js';
 import { pageLook } from './look.js';
+import { machinePlaces } from './machine-places.js';
 import { namedFiles } from './named-files.js';
 import { newsReadNotice } from './news-read-notice.js';
 import { mountNewsReading } from './news-reading.js';
 import { createOffers } from './offers.js';
 import { mountOwnWords } from './own-words.js';
 import { pageCommands } from './page-commands.js';
+import { pageConnection } from './page-connection.js';
 import { mountPageKeys } from './page-keys.js';
 import { pageNotices } from './page-notices.js';
 import { mountPalette } from './palette.js';
@@ -40,6 +47,7 @@ import { mountRailFold } from './rail-fold.js';
 import { mountRailMenu } from './rail-menu.js';
 import { pageAddress } from './readable-address.js';
 import { fetchRegions } from './region-answer.js';
+import { mountReleaseNews, releaseNews } from './release-news.js';
 import { savedTexts } from './saved-texts.js';
 import { doorOf } from './screen-config.js';
 import { mountScreen } from './screen-view.js';
@@ -54,7 +62,7 @@ import { isLocalPath, required } from './view-config.js';
 /**
  * Fetching the regions of a page of this service, telling an answer that lands on the sign-in page
  * at `loginPath`, or that was drawn for another than `member`, as an ended session.
- * @param {{ loginPath: string | undefined, member: string }} shown
+ * @param {{ loginPath: string | undefined, member: string, fetchImpl: typeof fetch }} shown
  * @returns {import('./region-answer.js').FetchRegions}
  */
 const regionsOfPages = (shown) => (url, names, options = {}) => fetchRegions(url, names, { ...options, ...shown });
@@ -87,14 +95,12 @@ function startBoard(board, app, deps) {
  * Draws the agents of the page that shows them. Its modules are loaded once a page needs them.
  * @param {HTMLElement} office
  * @param {HTMLElement} app
- * @param {import('./stream-catch-up.js').SubscribeAfter} subscribe
- * @param {import('./look.js').PageLook} look
- * @param {() => void} onSignedOut
+ * @param {Omit<import('./agents.js').AgentsPageDeps, 'clock' | 'window'>} deps
  * @returns {void}
  */
-function startOffice(office, app, subscribe, look, onSignedOut) {
+function startOffice(office, app, deps) {
   import('./agents.js')
-    .then(({ mountAgents }) => mountAgents(office, app, { clock, subscribe, window, look, onSignedOut }))
+    .then(({ mountAgents }) => mountAgents(office, app, { ...deps, clock, window }))
     .catch((error) => {
       console.error('yw: the agents could not be drawn', error);
     });
@@ -116,14 +122,43 @@ function startSettings(settings, app, deps) {
 }
 
 /**
- * Reads the person's saved texts. The door it goes through is loaded once somebody calls one.
+ * Draws the project of the page that shows it. Its modules are loaded once a page needs them.
+ * @param {HTMLElement} project
  * @param {HTMLElement} app
+ * @param {Omit<import('./project.js').ProjectPageDeps, 'window'>} deps
+ * @returns {void}
+ */
+function startProject(project, app, deps) {
+  import('./project.js')
+    .then(({ mountProject }) => mountProject(project, app, { ...deps, window }))
+    .catch((error) => {
+      console.error('yw: the project could not be drawn', error);
+    });
+}
+
+/**
+ * Draws the card that leads a new member to their first run. Its modules are loaded once a page needs them.
+ * @param {HTMLElement} card
+ * @param {Omit<import('./first-steps.js').FirstStepsDeps, 'window'>} deps
+ * @returns {void}
+ */
+function startFirstSteps(card, deps) {
+  import('./first-steps.js')
+    .then(({ mountFirstSteps }) => mountFirstSteps(card, { ...deps, window }))
+    .catch((error) => {
+      console.error('yw: the first steps could not be drawn', error);
+    });
+}
+
+/**
+ * Reads the person's saved texts. The door it goes through is loaded once somebody calls one.
+ * @param {import('./server-door.js').DoorOptions} door
  * @returns {ReturnType<import('./kanban-gateway.js').KanbanGateway['savedTexts']>}
  */
-async function readTexts(app) {
+async function readTexts(door) {
   try {
     const { kanbanGateway } = await import('./kanban-gateway.js');
-    return await kanbanGateway(doorOf(app.dataset)).savedTexts(new AbortController().signal);
+    return await kanbanGateway(door).savedTexts(new AbortController().signal);
   } catch (error) {
     console.error('yw: the saved texts could not be read', error);
     return { kind: 'failed' };
@@ -139,8 +174,17 @@ async function readTexts(app) {
 function startScreen(app, look) {
   const doc = app.ownerDocument;
   const login = loginPathOf(app.dataset.loginUrl);
-  const pages = regionsOfPages({ loginPath: login, member: required(app.dataset, 'member') });
-  const signedOut = pageNotices(doc).showEnded;
+  const connection = pageConnection(window, required(app.dataset, 'sessionUrl'));
+  const { fetch: fetchImpl, isLost } = connection;
+  const door = { ...doorOf(app.dataset), fetchImpl, isLost };
+  const strip = mountConnectionStrip(doc, connection, clock);
+  holdForms(doc, { isLost, onHeld: () => strip.missed('Nothing was sent.') });
+  const pages = regionsOfPages({ loginPath: login, member: door.member, fetchImpl });
+  const notices = pageNotices(doc);
+  const signedOut = () => {
+    connection.over();
+    notices.showEnded();
+  };
   const address = pageAddress(app, window.location);
   if (login !== undefined) {
     mountSignInLinks(doc, { login, address });
@@ -212,14 +256,17 @@ function startScreen(app, look) {
     mountConversations(region);
   };
 
-  const screen = mountScreen(app, { fetchRegions: pages, location: window.location, onSwap, backgroundAlerts: alerts.active });
+  const screen = mountScreen(app, { fetchRegions: pages, location: window.location, onSwap, backgroundAlerts: alerts.active, connection });
   subscribe = catchingUp(screen.subscribe, CATCH_UP_EVENTS);
   const newsRead = newsReadNotice(window, screen.refresh);
+  const ofPage = { connection, door, onSignedOut: signedOut };
+  const releases = releaseNews(window, required(app.dataset, 'release'));
   /** What draws and refreshes itself, by the element it is drawn in. @type {Readonly<Record<string, (element: HTMLElement) => void>>} */
   const ownScreens = {
-    '[data-kanban]': (board) => startBoard(board, app, { subscribe, alerts, editors: editorChoice(window), keyHelp, commands, offerActions: actions.offer, onSignedOut: signedOut }),
-    '[data-agents]': (office) => startOffice(office, app, subscribe, look, signedOut),
-    '[data-settings]': (settings) => startSettings(settings, app, { subscribe, look, sends, editors: editorChoice(window), alerts, showHelp, onSignedOut: signedOut }),
+    '[data-kanban]': (board) => startBoard(board, app, { ...ofPage, subscribe, alerts, editors: editorChoice(window), places: machinePlaces(window), keyHelp, commands, offerActions: actions.offer }),
+    '[data-agents]': (office) => startOffice(office, app, { ...ofPage, subscribe, look }),
+    '[data-settings]': (settings) => startSettings(settings, app, { ...ofPage, subscribe, look, releases, sends, editors: editorChoice(window), alerts, showHelp }),
+    '[data-project-page]': (project) => startProject(project, app, { ...ofPage, subscribe }),
   };
   /** Wires a page whose regions the server draws. */
   const startServed = () => {
@@ -230,7 +277,11 @@ function startScreen(app, look) {
       location: window.location,
       keyHelp,
       onSwap,
-      onNavigate: screen.onNavigate,
+      onNavigate: () => {
+        strip.settle();
+        screen.onNavigate();
+      },
+      onUnanswered: () => strip.missed('That could not be shown.'),
       showSignedOut: signedOut,
     });
     mountNewsReading(app, {
@@ -247,6 +298,11 @@ function startScreen(app, look) {
     return element instanceof HTMLElement ? [() => begin(element)] : [];
   });
   (own.length === 0 ? [startServed] : own).forEach((begin) => begin());
+  mountReleaseNews(app, releases);
+  const firstSteps = app.querySelector('[data-first-steps]');
+  if (firstSteps instanceof HTMLElement) {
+    startFirstSteps(firstSteps, { ...ofPage, editors: editorChoice(window), alerts });
+  }
   mountKeyLabels(doc, app);
   mountPalette(doc, app, {
     fetchRegions: pages,
@@ -259,8 +315,8 @@ function startScreen(app, look) {
     actions.source(desk),
     textSource(
       doc,
-      savedTexts({ read: () => readTexts(app), now: () => clock.now().getTime(), onSignedOut: signedOut }),
-      (onChange) => namedFiles(app, { clock, onChange, onSignedOut: signedOut }),
+      savedTexts({ read: () => readTexts(door), now: () => clock.now().getTime(), onSignedOut: signedOut }),
+      (onChange) => namedFiles(doc, door, { clock, onChange, onSignedOut: signedOut }),
       desk,
     ),
   ]);

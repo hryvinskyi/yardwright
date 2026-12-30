@@ -8,11 +8,17 @@ mod dependencies;
 mod erasing;
 mod escalations;
 mod events;
+mod evidence;
 mod files;
+mod first_steps;
 mod forge_rows;
 mod grants;
+mod holds;
 mod ingest_rows;
 mod invitations;
+mod item_keys;
+mod item_links;
+mod item_states;
 mod items;
 mod labels;
 mod mailer;
@@ -22,7 +28,9 @@ mod notes;
 mod notify;
 mod notify_rows;
 mod outbox;
+mod pacer;
 mod projects;
+mod queue;
 mod radar;
 mod reports;
 mod review_talks;
@@ -58,14 +66,20 @@ pub use dependencies::DependencyRows;
 pub use erasing::{Erased, ProjectErasing};
 pub use escalations::EscalationRows;
 pub use events::EventRows;
+pub use evidence::EvidenceRows;
 pub use files::FileRows;
+pub use first_steps::FirstStepRows;
 pub use forge_rows::{
     ComparedBranch, DefaultBranch, ForgeRows, ResolvedCommit, SeenPull, WrittenStatus,
 };
 pub use grants::{AskedGrantRows, GrantRows};
+pub use holds::HoldRows;
 pub use ingest_rows::{DeploymentProgress, MergedPull, SeenDeployment, TrackerIngestRows};
 pub use invitations::InvitationRows;
-pub use items::{ItemAggregateRows, ItemFacts, ItemRows};
+pub use item_keys::ItemKeyRows;
+pub use item_links::ItemLinkRows;
+pub use item_states::ItemStateRows;
+pub use items::{ItemFacts, ItemRows};
 pub use labels::LabelRows;
 pub use mailer::{Letter, Mailer};
 pub use members::{MemberRows, TokenRows, UiSessionRows};
@@ -77,7 +91,9 @@ pub use notify::{
 };
 pub use notify_rows::NotifyRows;
 pub use outbox::{PULLS_CURSOR, PassRecord, TrackerActionRows, TrackerStateRows};
+pub use pacer::Pacer;
 pub use projects::{ProjectRows, SettingsRows};
+pub use queue::QueueRows;
 pub use radar::RadarRows;
 pub use reports::ReportRows;
 pub use review_talks::{
@@ -116,7 +132,7 @@ pub use tracker_reads::{
     TrackedIssue, TrackerIngest,
 };
 pub use tracker_writes::{
-    BoardCatalog, BoardField, BoardShape, IssueAt, NewIssue, Pacer, Tracker, TrackerError,
+    BoardCatalog, BoardField, BoardShape, IssueAt, NewIssue, Tracker, TrackerError,
 };
 pub use wide_asks::WideAskRows;
 pub use word_pictures::{KeptWordPicture, WordPictureRows};

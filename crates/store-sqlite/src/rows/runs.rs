@@ -65,7 +65,7 @@ pub(super) fn standing(f: &Fields<'_>) -> StoreResult<RunStanding> {
     })
 }
 
-fn machine(f: &Fields<'_>) -> StoreResult<Option<RunMachine>> {
+pub(super) fn machine(f: &Fields<'_>) -> StoreResult<Option<RunMachine>> {
     match (
         f.opt_parse("machine", MachineId::parse)?,
         f.opt_parse("host", HostName::parse)?,

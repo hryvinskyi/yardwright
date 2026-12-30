@@ -30,6 +30,9 @@ pub use reads::{
     NOTE_CHANGES_SINCE, PAGES_SINCE, PROTECTED_TAGS_SINCE, RECIPES_SINCE, SUBTASKS_SINCE,
 };
 
+/// The release of yw this server is.
+pub const RELEASE: &str = env!("CARGO_PKG_VERSION");
+
 /// Where the latest release can be installed from by hand.
 pub const INSTALL_URL: &str = "https://github.com/hryvinskyi/yardwright#install";
 

@@ -1,5 +1,5 @@
-//! The passes the service runs on its own, over a project that moves to another server after a
-//! pass listed it and before its turn comes.
+//! The passes the service runs on its own, over a project that takes no changes: one that moves to
+//! another server or is to be deleted after a pass listed it and before its turn comes.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -12,12 +12,12 @@ use yw_domain::handover::ClaimKind;
 use yw_domain::ids::ProjectId;
 use yw_domain::message::{Body, Importance, SessionLabel, Subject};
 use yw_domain::notify::{ChannelAddress, ChannelKind};
-use yw_domain::project::ProjectSlug;
+use yw_domain::project::{Ends, ProjectSlug};
 use yw_domain::report::MachineId;
 use yw_domain::slot::{Purpose, SlotName};
 use yw_domain::worktree::{HoldItem, PoolId, WorktreeName};
 
-use super::testing::{Env, Person, move_away, new_member};
+use super::testing::{Env, Person, START, move_away, new_member, set_ends};
 use super::*;
 use crate::AppError;
 use crate::fakes::RecordingSender;
@@ -30,24 +30,38 @@ const SETTINGS: &str = r#"{
     "slots": [{"name": "deploy:prod", "max_hold": "30m"}]
 }"#;
 
-/// A store that marks `project` as moved just before its second transaction opens: a pass lists
-/// its projects in the first.
-struct MovesOnceListed {
+/// Why the project takes no changes.
+#[derive(Debug, Clone, Copy)]
+enum ClosedBy {
+    AMove,
+    ItsEnd,
+}
+
+/// A store that closes `project` just before its second transaction opens: a pass lists its projects
+/// in the first.
+struct ClosesOnceListed {
     store: Arc<dyn Store>,
     project: ProjectId,
+    by: ClosedBy,
     opened: AtomicUsize,
 }
 
-impl MovesOnceListed {
+impl ClosesOnceListed {
     async fn opening(&self) {
         if self.opened.fetch_add(1, Ordering::SeqCst) == 1 {
-            move_away(&*self.store, self.project, None).await;
+            match self.by {
+                ClosedBy::AMove => move_away(&*self.store, self.project, None).await,
+                ClosedBy::ItsEnd => {
+                    let ends = Ends::begun(START, None);
+                    set_ends(&*self.store, self.project, Some(ends)).await;
+                }
+            }
         }
     }
 }
 
 #[async_trait]
-impl Store for MovesOnceListed {
+impl Store for ClosesOnceListed {
     async fn begin(&self) -> StoreResult<Box<dyn Tx>> {
         self.opening().await;
         self.store.begin().await
@@ -73,10 +87,11 @@ enum Pass {
     Retention,
     TrackerWorker,
     TrackerIngest,
+    TrackerForge,
 }
 
 impl Pass {
-    const ALL: [Self; 11] = [
+    const ALL: [Self; 12] = [
         Self::Slots,
         Self::Worktrees,
         Self::Handovers,
@@ -88,6 +103,7 @@ impl Pass {
         Self::Retention,
         Self::TrackerWorker,
         Self::TrackerIngest,
+        Self::TrackerForge,
     ];
 
     /// Runs the pass once; the failures it reports.
@@ -108,6 +124,7 @@ impl Pass {
             Self::Retention => app.prune.execute().await.unwrap().failed,
             Self::TrackerWorker => app.tracker_worker.execute().await.unwrap().failed,
             Self::TrackerIngest => app.tracker_ingest.execute().await.unwrap().failed,
+            Self::TrackerForge => app.tracker_forge.execute().await.unwrap().failed,
         }
     }
 }
@@ -206,44 +223,60 @@ async fn busy() -> (Env, Dependencies) {
     (env, deps)
 }
 
-/// The use cases over a store in which the project moves once a pass listed it.
-async fn over_a_moving_project(env: &Env, deps: &Dependencies) -> UseCases {
+/// The use cases over a store in which the project is closed once a pass listed it.
+async fn over_a_closing_project(env: &Env, deps: &Dependencies, by: ClosedBy) -> UseCases {
     let mut tx = deps.store.begin().await.unwrap();
     tx.set_project_moved(env.project, None).await.unwrap();
+    tx.set_project_ends(env.project, None).await.unwrap();
     tx.commit().await.unwrap();
     UseCases::new(&Dependencies {
-        store: Arc::new(MovesOnceListed {
+        store: Arc::new(ClosesOnceListed {
             store: deps.store.clone(),
             project: env.project,
+            by,
             opened: AtomicUsize::new(0),
         }),
         ..deps.clone()
     })
 }
 
-#[tokio::test]
-async fn a_project_that_moves_once_a_pass_listed_it_is_no_failure_of_the_pass_and_keeps_its_log() {
-    let (env, deps) = busy().await;
-    let before = env.events().await;
-    let mut failures = Vec::new();
-    for pass in Pass::ALL {
-        let app = over_a_moving_project(&env, &deps).await;
-        failures.extend(
-            pass.failures(&app)
-                .await
-                .into_iter()
-                .map(|(_, error)| format!("{pass:?}: {error:?}")),
-        );
-        let mut tx = deps.store.read().await.unwrap();
-        let project = tx.project(env.project).await.unwrap().unwrap();
-        assert!(project.moved.is_some(), "{pass:?} reached the project");
-    }
-    assert!(failures.is_empty(), "{failures:#?}");
-    assert_eq!(env.events().await, before);
+/// The project's log, and what it has that a pass ends, releases or sends when its time is over.
+async fn kept(env: &Env, deps: &Dependencies) -> String {
+    let mut tx = deps.store.read().await.unwrap();
+    let claims = tx.claims(env.project).await.unwrap();
+    let slots = tx.slot_board(env.project).await.unwrap();
+    let worktrees = tx.worktree_pools(env.project).await.unwrap();
+    let notifications = tx.pending_notifications(env.project).await.unwrap();
+    assert!(!claims.is_empty() && !worktrees.is_empty() && !notifications.is_empty());
+    let events = env.events().await;
+    format!("{events:?}\n{claims:?}\n{slots:?}\n{worktrees:?}\n{notifications:?}")
 }
 
 #[tokio::test]
-async fn the_project_after_one_that_moved_mid_pass_is_still_swept() {
+async fn a_project_closed_once_a_pass_listed_it_is_no_failure_of_the_pass_and_stays_as_it_is() {
+    for by in [ClosedBy::AMove, ClosedBy::ItsEnd] {
+        let (env, deps) = busy().await;
+        env.advance(Duration::days(3));
+        let before = kept(&env, &deps).await;
+        let mut failures = Vec::new();
+        for pass in Pass::ALL {
+            let app = over_a_closing_project(&env, &deps, by).await;
+            failures.extend(
+                pass.failures(&app)
+                    .await
+                    .into_iter()
+                    .map(|(_, error)| format!("{pass:?}: {error:?}")),
+            );
+            let project = env.stored().await;
+            assert!(project.closed().is_some(), "{pass:?} reached the project");
+            assert_eq!(kept(&env, &deps).await, before, "{by:?}, {pass:?}");
+        }
+        assert!(failures.is_empty(), "{by:?}: {failures:#?}");
+    }
+}
+
+#[tokio::test]
+async fn the_project_after_one_closed_mid_pass_is_still_swept() {
     let (env, deps) = busy().await;
     InitProject::new(&deps)
         .execute(InitProjectInput {
@@ -252,7 +285,7 @@ async fn the_project_after_one_that_moved_mid_pass_is_still_swept() {
         })
         .await
         .unwrap();
-    let swept = over_a_moving_project(&env, &deps)
+    let swept = over_a_closing_project(&env, &deps, ClosedBy::AMove)
         .await
         .tick_claims
         .execute()

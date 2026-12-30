@@ -1,10 +1,10 @@
 // @ts-check
 /**
- * A remark on a line a run changed: as it is kept until it is sent, and the form it is written in.
+ * A remark on the work of a run: as it is kept until it is sent, and the form it is written in.
  */
 
 import { filesOfRun } from './files-place.js';
-import { isSameLine } from './kanban-remarks.js';
+import { isSamePlace, placeCalled } from './kanban-remarks.js';
 import { h, useLayoutEffect, useRef } from './preact.js';
 
 /** @typedef {import('./kanban-remarks.js').Remark} Remark */
@@ -12,7 +12,6 @@ import { h, useLayoutEffect, useRef } from './preact.js';
 /**
  * The remarks of a run, and what a person does with them.
  * @typedef {object} Writing
- * @property {string} commit the commit the lines are of
  * @property {boolean} may whether a remark can be written now
  * @property {readonly Remark[]} remarks
  * @property {Remark | null} open the one whose form is open
@@ -21,12 +20,20 @@ import { h, useLayoutEffect, useRef } from './preact.js';
  * @property {string | null} machine the one the run works on, where it is known
  */
 
+/** Where a remark is whose place is not in sight, with what stood there. @param {{ remark: Remark, where: string }} props */
+const Where = ({ remark, where }) => h(
+  'p',
+  { class: 'remark__where' },
+  remark.kind === 'picture' ? where : [`${where}: `, h(remark.kind === 'line' ? 'code' : 'q', {}, remark.quote.trim())],
+);
+
 /**
- * The form of a remark. It moves with its line when the run commits again, and the person who types in
+ * The form of a remark. It moves with its place when the run commits again, and the person who types in
  * it goes on where they were; one who is at something else stays there.
- * @param {{ remark: Remark, writing: Writing, back: () => void }} props `back` gives the focus to the line
+ * @param {{ remark: Remark, writing: Writing, back: () => void, where: string }} props `back` gives the
+ *   focus to its place
  */
-function Form({ remark, writing: { box, run, machine }, back }) {
+function Form({ remark, writing: { box, run, machine }, back, where }) {
   const field = useRef(/** @type {HTMLTextAreaElement | null} */ (null));
   useLayoutEffect(() => {
     const element = field.current;
@@ -74,6 +81,7 @@ function Form({ remark, writing: { box, run, machine }, back }) {
       },
       onKeyDown: byKey,
     },
+    where === '' ? null : h(Where, { remark, where }),
     h('textarea', {
       ref: field,
       class: 'textarea',
@@ -81,7 +89,7 @@ function Form({ remark, writing: { box, run, machine }, back }) {
       required: true,
       'data-sends': true,
       ...filesOfRun(run, machine),
-      'aria-label': `Remark on line ${remark.line}`,
+      'aria-label': `Remark on ${placeCalled(remark)}`,
       placeholder: 'What should be different here?',
       defaultValue: box.typed(run),
       onInput: () => box.type(run, field.current?.value ?? ''),
@@ -98,17 +106,17 @@ function Form({ remark, writing: { box, run, machine }, back }) {
 /**
  * A remark that is not sent yet, or its form while it is written.
  * @param {{ remark: Remark, writing: Writing, back?: () => void, where?: string }} props `where` names
- *   its line when that is not in sight
+ *   its place when that is not in sight
  */
-export const RemarkView = ({ remark, writing, back = () => {}, where = '' }) => (writing.open !== null && isSameLine(writing.open, remark)
-  ? h(Form, { remark: writing.open, writing, back })
+export const RemarkView = ({ remark, writing, back = () => {}, where = '' }) => (writing.open !== null && isSamePlace(writing.open, remark)
+  ? h(Form, { remark: writing.open, writing, back, where })
   : h(
     'div',
     { class: 'remark remark--kept' },
     h(
       'div',
       {},
-      where === '' ? null : h('p', { class: 'remark__where' }, `${where}: `, h('code', {}, remark.quote.trim())),
+      where === '' ? null : h(Where, { remark, where }),
       h('p', {}, remark.text),
     ),
     h(
@@ -119,12 +127,8 @@ export const RemarkView = ({ remark, writing, back = () => {}, where = '' }) => 
     ),
   ));
 
-/**
- * The remarks to show on some files: those that are kept, and the one being written when it is new.
- * @param {Writing} writing
- * @param {(remark: Remark) => boolean} isThere
- */
-export function shownOf({ remarks, open }, isThere) {
-  const isNew = open !== null && !remarks.some((one) => isSameLine(one, open));
-  return [...remarks, ...(isNew ? [open] : [])].filter(isThere);
+/** The remarks to show: those that are kept, and the one being written when it is new. @param {Writing} writing */
+export function shownOf({ remarks, open }) {
+  const isNew = open !== null && !remarks.some((one) => isSamePlace(one, open));
+  return [...remarks, ...(isNew ? [open] : [])];
 }

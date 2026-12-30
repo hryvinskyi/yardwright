@@ -6,10 +6,11 @@
 
 import { dayText } from './clock-text.js';
 import { ContractError, instant } from './shape.js';
+import { tr, trOf } from './translate.js';
 import { required } from './view-config.js';
 
 /** What a person may be in a project, by the server's word for it. */
-const ROLES = Object.freeze({ admin: 'Admin', member: 'Member' });
+const ROLES = Object.freeze({ admin: tr('Admin'), member: tr('Member') });
 
 /**
  * @typedef {object} Account
@@ -46,12 +47,12 @@ export const accountOf = (data) => ({
 
 /** @param {Account} account @returns {{ label: string, value: string }[]} */
 export const accountRows = ({ name, handle, role, project, github, since }) => [
-  { label: 'Name', value: name },
-  { label: 'Handle', value: handle },
-  { label: 'Role', value: ROLES[role] },
-  { label: 'Project', value: project },
-  ...(github === null ? [] : [{ label: 'GitHub login', value: github }]),
-  { label: 'Member since', value: dayText(since) },
+  { label: trOf('a person', 'Name'), value: name },
+  { label: tr('Handle'), value: handle },
+  { label: tr('Role'), value: ROLES[role] },
+  { label: tr('Project'), value: project },
+  ...(github === null ? [] : [{ label: tr('GitHub login'), value: github }]),
+  { label: tr('Member since'), value: dayText(since) },
 ];
 
 /**
@@ -60,5 +61,5 @@ export const accountRows = ({ name, handle, role, project, github, since }) => [
  * @returns {import('./kanban-start.js').Remedy}
  */
 export const newToken = ({ handle, role }) => (role === 'admin'
-  ? { words: 'To get a new token, run in a checkout of this project:', command: `yw admin token rotate ${handle} | yw login` }
-  : { words: 'To get a new token, ask an admin to run in a checkout of this project:', command: `yw admin token rotate ${handle}` });
+  ? { words: tr('To get a new token, run in a checkout of this project:'), command: `yw admin token rotate ${handle} | yw login` }
+  : { words: tr('To get a new token, ask an admin to run in a checkout of this project:'), command: `yw admin token rotate ${handle}` });

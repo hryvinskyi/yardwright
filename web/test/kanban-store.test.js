@@ -270,7 +270,7 @@ test('remarks go to the agent as one request, again as it was when no answer cam
       return asked === 1 ? { kind: 'unknown' } : { kind: 'ok', body: {} };
     },
   });
-  kanban.remarks.write('r-1', { path: 'src/fees.rs', side: 'now', line: 3, quote: 'total', text: 'Round it up.', commit: '4ead' });
+  kanban.remarks.write('r-1', { kind: 'line', path: 'src/fees.rs', side: 'now', line: 3, quote: 'total', text: 'Round it up.', commit: '4ead' });
   kanban.remarks.keep('r-1');
   const say = () => kanban.remarkSending.say({ id: 1, label: '#1' }, 'r-1', { text: 'Round it up.', insteadOf: '7' });
   await say();
@@ -675,11 +675,21 @@ test('the form of a move closes once the move is made, also when another place w
   assert.equal(kanban.state().asked, null);
 });
 
+test('a board that is shown tells whether it could be read again, and one never read says that itself', async () => {
+  const { kanban, boards, told } = harness();
+  for (const answer of [/** @type {const} */ ({ kind: 'failed' }), shown([card({ id: 1 })]), /** @type {const} */ ({ kind: 'failed' })]) {
+    const read = kanban.refresh();
+    boards.shift()?.(answer);
+    await read;
+  }
+  assert.deepEqual(told, [true, false]);
+});
+
 test('a session that the event stream finds ended stops the board for good, as one a read finds ended', async () => {
   const { kanban, signedOut } = await showing([card({ id: 1 })]);
-  kanban.follow('ended');
-  kanban.follow('live');
-  assert.deepEqual([kanban.state().stream, signedOut()], ['ended', 1]);
+  kanban.end();
+  kanban.end();
+  assert.deepEqual([kanban.state().isOver, signedOut()], [true, 1]);
 });
 
 test('an ended session stops the board and is told once to the page', async () => {
@@ -688,7 +698,7 @@ test('an ended session stops the board and is told once to the page', async () =
   kanban.refresh();
   boards.shift()?.({ kind: 'signed-out' });
   await settle();
-  assert.equal(kanban.state().stream, 'ended');
+  assert.equal(kanban.state().isOver, true);
   assert.equal(signedOut(), 1);
 });
 

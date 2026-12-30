@@ -23,6 +23,11 @@ pub enum MembershipRefused {
     /// No invitation is made.
     #[error(transparent)]
     Invitation(#[from] InvitationRefused),
+    /// The invitation was to go by mail, which this server does not send.
+    #[error(
+        "this server sends no mail: leave the address out, and give the link to the person yourself"
+    )]
+    MailOff,
     /// Nobody joins with the link. Every cause reads the same.
     #[error(
         "this link lets nobody join: it was used or withdrawn, its time ran out, or a part of it is missing; ask whoever sent it for a new one"
@@ -44,6 +49,7 @@ impl MembershipRefused {
                 InvitationRefused::Full => "invitations_full",
                 InvitationRefused::MailsLimited => "invitations_limited",
             },
+            Self::MailOff => "mail_off",
             Self::InvitationGone => "invitation_gone",
         }
     }

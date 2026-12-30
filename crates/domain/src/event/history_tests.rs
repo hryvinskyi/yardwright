@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 
 use super::samples::{ITEM, OTHER, one_of_each, parsed_names};
 use super::*;
+use crate::ids::ThreadId;
 
 #[test]
 fn the_samples_hold_one_event_of_every_kind_the_parser_knows() {

@@ -78,7 +78,7 @@ const placeOf = (named, added) => (named.length > 0
  * What a machine that cannot open pull requests lacks, and what changes it.
  * @type {Readonly<Record<import('./kanban-control.js').Lack, { says: string, remedy: Remedy }>>}
  */
-const LACKING = Object.freeze({
+export const LACKING = Object.freeze({
   forge_tool: { says: 'gh is not installed', remedy: { words: 'Install the GitHub CLI there, then run:', command: 'gh auth login' } },
   forge_sign_in: { says: 'gh is not signed in', remedy: { words: 'Sign it in there:', command: 'gh auth login' } },
 });

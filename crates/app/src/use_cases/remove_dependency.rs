@@ -10,7 +10,7 @@ use crate::error::AppError;
 use crate::named::Names;
 use crate::ports::{Clock, EventNotifier, Store};
 use crate::use_cases::add_dependency::{DependencyChange, DependencyInput};
-use crate::use_cases::common::existing_item;
+use crate::use_cases::lookups::existing_item;
 use crate::work::Work;
 
 /// Removes, for a person, the edge between two items, whoever recorded it. An edge an import

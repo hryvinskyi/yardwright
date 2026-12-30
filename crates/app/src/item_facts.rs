@@ -8,10 +8,18 @@ use yw_domain::event::{EventKind, PrMerged, PrReported, ReviewStarted};
 use yw_domain::item::Environment;
 use yw_domain::radar::Footprint;
 use yw_domain::review::{ClaimState, PrRef};
+use yw_domain::tracker::{IssueNumber, TrackerRepo};
 
 mod label_association;
 
 pub(crate) use label_association::{LabelAssociation, label_association};
+
+/// Where the tracker has the pull request; `None` for one that no repository it reads can hold.
+pub(crate) fn tracked_pull(pr: &PrRef) -> Option<(TrackerRepo, IssueNumber)> {
+    let repo = TrackerRepo::parse(pr.repo_path()).ok()?;
+    let number = IssueNumber::new(pr.number()).ok()?;
+    Some((repo, number))
+}
 
 /// What is computed about an item.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

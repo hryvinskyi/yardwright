@@ -11,7 +11,8 @@ use crate::authority::AdminAuthority;
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::ports::{Clock, Store};
-use crate::use_cases::common::{open_runs, present_member_by_handle};
+use crate::use_cases::lookups::present_member_by_handle;
+use crate::use_cases::run_claim::open_runs;
 use crate::work::Work;
 
 /// What the removal of a member releases, stops and deletes. What only the member themself reads is
@@ -69,7 +70,7 @@ impl MemberHoldings {
         let runs = open_runs(&mut work, member).await?;
         let at_work = |open: &&OpenRun| open.run.is_at_work(open.claim.as_ref(), now);
         let invitations = work.invitations(project).await?;
-        let open = |one: &&Invitation| one.by == Some(member) && one.is_open(now);
+        let open = |one: &&Invitation| one.by == member && one.is_open(now);
         Ok(Holdings {
             items: claims.iter().filter(|claim| claim.member == member).count(),
             slots: held.map(|hold| hold.slot).collect(),

@@ -50,9 +50,11 @@ scripts/check-clean.sh
 cargo xtask integrations --check
 cargo xtask layers
 cargo xtask surface --check
+cargo xtask release-notes          # what CHANGELOG.md says of the workspace's version
 cargo run -p yw -- ratchet --base origin/main
 npm --prefix web ci
 npm --prefix web run typecheck
+npm --prefix web run texts          # each text of the scripts is in each language
 npm --prefix web test
 npm --prefix web run vendor        # rebuilds web/src/preact.js; it must not change
 cargo build -p yw -p yw-server && cargo test -p yw-e2e
@@ -78,6 +80,8 @@ npm --prefix web run e2e
   `docs/run-settings.md`, the page of every key of `run.toml`, from the doc comments of the types the file is read into.
   Say there what a person has to know to write the key, its bounds and what holds without it: a key without a doc
   comment is refused.
+- `cargo xtask release-notes` prints what [the changelog](#the-changelog) says of the workspace's version, and fails
+  when it says nothing.
 - `yw ratchet` refuses a change that raises a count of `.yw-ratchet.toml`, by the rules of the commit the change starts
   from. See [Keep a count from growing](docs/ratchet.md).
 - `tests/e2e/` runs the built `yw-server` and `yw` as separate processes on an ephemeral port with a temporary database
@@ -118,6 +122,33 @@ npm --prefix web run e2e
   `npm --prefix web run vendor` and committed, because the server's image is built without Node. CI fails when the file
   is not what the package builds.
 
+### The help of the pages
+
+`docs/guide/*.md` is the help at `/ui/help`, built into the server. Its reader uses the pages in a browser: name each
+button as the page does, and change the text with the page it describes. When a picture shows a screen you changed, draw
+the pictures again and look at them:
+
+```sh
+cargo build -p yw-server
+npm --prefix web run guide:pictures   # writes docs/guide/images
+```
+
+### The language of the pages
+
+The code and the templates hold the English text, and each other language a table by it: `web/src/texts-uk*.js` for the
+scripts and `crates/server/src/ui/language/ukrainian.rs` for what the server draws. A text whose English changed is a
+text without a translation, so change the table with it.
+
+- In a script, `tr('Runs on {host}', { host })` from `translate.js` gives the text in the language of the page.
+  `trCount` takes an amount, `trWith` a value that is drawn rather than written, and `trOf` tells two uses of one
+  English word apart. Write the text out in the call: `npm --prefix web run texts` finds it there, and names those that
+  a table lacks and those that no script holds. `node web/texts/check.js <script>` lists what in a script is not
+  translated.
+- In a template or in the server's code, `tr!(look, "Runs on {host}", host = host)` does the same, and does not compile
+  when a table lacks the text.
+- Say a whole sentence in one call. A sentence put together from pieces cannot be said in another language.
+- Commands, codes, what people and agents write, the help and the change log are not translated.
+
 ### Environment variables
 
 Edition 2024 makes `std::env::set_var` an `unsafe fn`, so no code or test sets environment variables in-process. Every
@@ -129,6 +160,18 @@ configuration parser is a pure function over an injected lookup (`impl Fn(&str) 
 
 Add a dependency with `cargo add <crate>`, which takes the latest stable version, not a version written from memory.
 `cargo deny check` must pass: licences from the allowed list, no advisory, no yanked crate.
+
+## The changelog
+
+`CHANGELOG.md` tells the people who use yw what a release brings them. The server shows it at `/ui/new`, and the
+release on GitHub takes its description from it.
+
+- A change that a user notices adds a line under `## Unreleased`, in *New*, *Changed* or *Fixed*. What somebody has to
+  do or know when they upgrade goes under *Upgrading*. The server does not show this part.
+- The commit that raises the workspace's version renames that heading to the version and the day, as in
+  `## 1.2.3 (2026-03-02)`. Without such a heading CI and the release workflow fail.
+- The page draws headings, paragraphs, lists of one level, blocks of code, `code`, **bold** and links to `https`
+  addresses. Everything else stays the text it is.
 
 ## Release signing
 

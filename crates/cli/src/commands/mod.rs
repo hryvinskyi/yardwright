@@ -4,18 +4,21 @@
 pub mod admin;
 pub mod check;
 pub mod code;
+mod consent;
 pub mod doctor;
 pub mod feedback;
 pub mod files;
 pub mod graph;
 pub mod hook;
 pub mod item;
+mod items_table;
 pub mod labels;
 pub mod login;
 pub mod messages;
 pub mod news;
 pub mod notes;
 pub mod notify;
+pub mod open;
 mod paging;
 pub mod ratchet;
 pub mod run;
@@ -25,6 +28,7 @@ pub mod self_update;
 pub mod slot;
 pub mod sync;
 pub mod tracker;
+pub mod try_out;
 pub mod work;
 pub mod worktree;
 
@@ -40,6 +44,8 @@ pub async fn run(command: Command, ctx: &Context) -> Result<(), Failure> {
     match command {
         Command::Login(args) => login::login(args, ctx).await,
         Command::Whoami => login::whoami(ctx).await,
+        Command::Open(args) => open::open(args, ctx).await,
+        Command::Try(args) => try_out::try_out(args, ctx).await,
         Command::Status => work::status(ctx).await,
         Command::Items(args) => work::items(args, ctx).await,
         Command::Ready(args) => graph::ready(args, ctx).await,

@@ -7,20 +7,22 @@ use std::sync::Arc;
 use time::Duration;
 
 use yw_domain::event::{EventKind, InvitationMade, InvitationWithdrawn};
+use yw_domain::handle::Handle;
 use yw_domain::ids::InvitationId;
 use yw_domain::invitation::{Invitation, InvitationEnd, may_invite};
-use yw_domain::member::PersonRole;
+use yw_domain::member::{DisplayName, PersonRole};
 use yw_domain::notify::MailAddress;
 
-use crate::authority::AdminAuthority;
+use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, MembershipRefused, Missing};
 use crate::named::{NamedInvitation, Names};
-use crate::ports::{Clock, EventNotifier, IdGen, Store, TokenGenerator, TokenHasher};
+use crate::ports::{Clock, EventNotifier, IdGen, Store, StoreError, TokenGenerator, TokenHasher};
 use crate::token::SecretToken;
 use crate::work::Work;
 
 use letter::Post;
+pub use letter::UnsentMail;
 
 /// How far back the mails of a project are counted.
 const HOUR: Duration = Duration::hours(1);
@@ -41,8 +43,36 @@ pub struct MadeInvitation {
     pub invitation: NamedInvitation,
     /// The secret of its link. It is shown once; only its hash is kept.
     pub secret: SecretToken,
-    /// What became of its mail; `None` when it was to go to no address.
-    pub mail: Option<Mailing>,
+    /// Its mail, which nobody sent yet; `None` when it was to go to no address.
+    pub mail: Option<UnsentMail>,
+}
+
+/// The admin who invites, as whoever is invited is told of them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Inviter {
+    /// Their handle.
+    pub handle: Handle,
+    /// Their name.
+    pub name: DisplayName,
+}
+
+impl Inviter {
+    /// Who made this invitation into the transaction's project.
+    pub(crate) async fn of(work: &mut Work, invitation: &Invitation) -> Result<Self, AppError> {
+        let project = work.project_id();
+        let admin = work.member(project, invitation.by).await?.ok_or_else(|| {
+            AppError::Store(StoreError::Corrupt {
+                what: format!(
+                    "invitation {} is of member {}, who does not exist",
+                    invitation.id, invitation.by
+                ),
+            })
+        })?;
+        Ok(Self {
+            handle: admin.handle,
+            name: admin.display_name,
+        })
+    }
 }
 
 /// What became of the mail that carries an invitation.
@@ -57,8 +87,6 @@ pub enum Mailing {
 /// Why a mail was not sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NotMailed {
-    /// This server sends no mail.
-    NoMail,
     /// The mail server knows no such address.
     UnknownAddress,
     /// The mail server refused the mail, or refused to send for this server.
@@ -67,8 +95,7 @@ pub enum NotMailed {
     Unavailable,
 }
 
-/// The invitations of a project, for its admins and the operator of the service (`invitation_made`,
-/// `invitation_withdrawn`).
+/// The invitations of a project, for its admins (`invitation_made`, `invitation_withdrawn`).
 pub struct Invitations {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
@@ -93,23 +120,28 @@ impl Invitations {
         }
     }
 
-    /// Makes an invitation into the project `by` administers and, when it names an address, sends it
-    /// there once it is stored. A mail that is not sent leaves the invitation as it is.
+    /// Whether an invitation can go out by mail from this server.
+    pub fn sends_mail(&self) -> bool {
+        self.post.is_some()
+    }
+
+    /// Makes an invitation into the project of the admin `by` and, when it names an address, writes its
+    /// mail. Whoever asked sends that ([`UnsentMail::send`]): the invitation stands whatever becomes of
+    /// it, and so does the secret, which is in this answer only.
     ///
     /// # Errors
-    /// [`AppError::Forbidden`] unless `by` may administer the project; [`AppError::Membership`] when it
-    /// has as many open invitations as it may, or sent as many by mail; [`AppError::Store`] when the
-    /// store fails.
-    pub async fn make(
-        &self,
-        by: &impl AdminAuthority,
-        input: InviteInput,
-    ) -> Result<MadeInvitation, AppError> {
+    /// [`AppError::Forbidden`] unless `by` is an admin; [`AppError::Membership`] when the project has as
+    /// many open invitations as it may, or sent as many by mail, and for an address on a server that
+    /// sends no mail; [`AppError::Store`] when the store fails.
+    pub async fn make(&self, by: &Actor, input: InviteInput) -> Result<MadeInvitation, AppError> {
         let now = self.clock.now();
         let mut work = Work::begin_administering(&*self.store, by).await?;
         let project = work.project_id();
-        let addressed = input.mail_to.is_some();
-        let post = self.post.as_ref().zip(input.mail_to);
+        let post = match (&self.post, input.mail_to) {
+            (Some(post), Some(to)) => Some((post, to)),
+            (None, Some(_)) => return Err(MembershipRefused::MailOff.into()),
+            (Some(_) | None, None) => None,
+        };
         let open = work.open_invitations(project, now).await?;
         let mailed = work.mailed_invitations_since(project, now - HOUR).await?;
         may_invite(open, mailed, post.is_some()).map_err(MembershipRefused::from)?;
@@ -117,7 +149,7 @@ impl Invitations {
         let invitation = Invitation::new(
             InvitationId(self.ids.next()),
             input.role,
-            by.acting_member(),
+            by.member,
             post.as_ref().map(|(_, to)| to.clone()),
             now,
         );
@@ -129,20 +161,12 @@ impl Invitations {
             by: invitation.by,
         };
         work.record(now, EventKind::InvitationMade(made)).await?;
-        let letter = match post {
-            Some((post, to)) => Some((
-                post,
-                post.letter(&mut work, &invitation, to, &secret).await?,
-            )),
+        let mail = match post {
+            Some((post, to)) => Some(post.mail(&mut work, &invitation, to, &secret).await?),
             None => None,
         };
         let invitation = Names::load(&mut work).await?.invitation(invitation)?;
         work.commit(&*self.notifier).await?;
-
-        let mail = match letter {
-            Some((post, letter)) => Some(post.send(&letter).await),
-            None => addressed.then_some(Mailing::NotSent(NotMailed::NoMail)),
-        };
         Ok(MadeInvitation {
             invitation,
             secret,
@@ -153,9 +177,8 @@ impl Invitations {
     /// Every invitation on record, those no longer open included, newest first.
     ///
     /// # Errors
-    /// [`AppError::Forbidden`] unless `by` may administer the project; [`AppError::Store`] when the
-    /// store fails.
-    pub async fn list(&self, by: &impl AdminAuthority) -> Result<Vec<NamedInvitation>, AppError> {
+    /// [`AppError::Forbidden`] unless `by` is an admin; [`AppError::Store`] when the store fails.
+    pub async fn list(&self, by: &Actor) -> Result<Vec<NamedInvitation>, AppError> {
         let mut work = Work::begin_reading_administered(&*self.store, by).await?;
         let project = work.project_id();
         let names = Names::load(&mut work).await?;
@@ -170,11 +193,11 @@ impl Invitations {
     /// ended.
     ///
     /// # Errors
-    /// [`AppError::Forbidden`] unless `by` may administer the project; [`AppError::NotFound`] when it
-    /// has no such invitation; [`AppError::Store`] when the store fails.
+    /// [`AppError::Forbidden`] unless `by` is an admin; [`AppError::NotFound`] when the project has no
+    /// such invitation; [`AppError::Store`] when the store fails.
     pub async fn withdraw(
         &self,
-        by: &impl AdminAuthority,
+        by: &Actor,
         id: InvitationId,
     ) -> Result<NamedInvitation, AppError> {
         let now = self.clock.now();
@@ -190,9 +213,7 @@ impl Invitations {
         }
         let end = InvitationEnd::Withdrawn { at: now };
         work.end_invitation(project, id, &end).await?;
-        let withdrawn = InvitationWithdrawn {
-            by: by.acting_member(),
-        };
+        let withdrawn = InvitationWithdrawn { by: by.member };
         work.record(now, EventKind::InvitationWithdrawn(withdrawn))
             .await?;
         let invitation = work.invitation(project, id).await?.unwrap_or(invitation);

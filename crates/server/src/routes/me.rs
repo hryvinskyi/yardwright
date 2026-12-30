@@ -6,6 +6,7 @@ use axum::response::Response;
 use serde::Serialize;
 use time::OffsetDateTime;
 
+use yw_app::records::{Moved, ToldClosed};
 use yw_domain::project::ProjectSlug;
 use yw_domain::repo::{RemoteUrl, RepoId};
 use yw_domain::settings::SettingsDocument;
@@ -13,6 +14,7 @@ use yw_domain::settings::SettingsDocument;
 use crate::auth::Authed;
 use crate::error::ApiError;
 use crate::http::AppState;
+use crate::routes::project::{EndsView, LookView};
 use crate::versions::ClientReads;
 use crate::views::{MemberView, reply};
 
@@ -27,8 +29,13 @@ struct MeAnswer {
 #[derive(Serialize)]
 struct ProjectView {
     slug: ProjectSlug,
+    #[serde(flatten)]
+    look: LookView,
     #[serde(skip_serializing_if = "Option::is_none")]
     moved: Option<MovedView>,
+    /// That it is to be deleted. A project that moved is told as moved alone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ends: Option<EndsView>,
 }
 
 /// That the project moved to another server, and where when the operator said so.
@@ -48,9 +55,10 @@ struct RepoView {
     remote: Option<RemoteUrl>,
 }
 
-/// Answers who the caller is: their member record, their project's slug, the repositories a
-/// checkout may name, and the settings in their normal form, which parse back to the same settings,
-/// as far as the caller's client can read them.
+/// Answers who the caller is: their member record, their project's slug, how it looks and whether it
+/// takes changes, the repositories a checkout may name, and the settings in their normal form, which
+/// parse back to the same settings, as far as the caller's client can read them. A client asks this to
+/// sign in, so it is noted that one of the caller did.
 ///
 /// # Errors
 /// The answer for the use case's failure.
@@ -60,14 +68,22 @@ pub async fn me(
     reads: ClientReads,
 ) -> Result<Response, ApiError> {
     let view = state.app.me.execute(&actor).await?;
+    state.app.first_steps.client_signed_in(&actor).await?;
+    let (moved, ends) = match view.closed {
+        None => (None, None),
+        Some(ToldClosed::Moved(Moved { at, to })) => {
+            let to = to.map(|address| address.as_str().to_owned());
+            (Some(MovedView { at, to }), None)
+        }
+        Some(ToldClosed::Ends { at, by }) => (None, Some(EndsView::new(at, by))),
+    };
     let answer = MeAnswer {
         member: MemberView::of(&view.member),
         project: ProjectView {
             slug: view.project.slug,
-            moved: view.project.moved.map(|moved| MovedView {
-                at: moved.at,
-                to: moved.to.map(|address| address.as_str().to_owned()),
-            }),
+            look: LookView::of(view.project.look),
+            moved,
+            ends,
         },
         repos: view
             .settings

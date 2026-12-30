@@ -34,6 +34,7 @@ async fn a_write_wakes_the_indexer_long_before_its_schedule_and_it_stops_when_to
     let deps = Dependencies {
         similarity: Arc::new(StoredSimilarity::new(store.clone(), Meaning::Off)),
         store: store.clone(),
+        erasing: store.clone(),
         clock: Arc::new(FixedClock::new(datetime!(2026-03-02 09:00 UTC))),
         ids: Arc::new(TimeIds::default()),
         tokens: Arc::new(OsTokens),

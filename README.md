@@ -104,8 +104,27 @@ The server is a container image, `ghcr.io/hryvinskyi/yw`, from the same releases
 
 ## Quick start
 
-**A server, to try it out** (plain HTTP on the loopback address only; [docs/operations.md](docs/operations.md) has
-the real deployment):
+**To try yw alone**, install [the command line](#the-command-line) and Docker or Podman, and run this in a git
+repository:
+
+```sh
+yw try
+```
+
+It shows what it will make and asks before it makes anything. Then it starts a server on this computer in a container,
+makes a project for the repository, signs you in as its admin and opens the board in your browser. Git lists no new file
+in the repository.
+
+```sh
+yw new "Refund rounding"       # a first work item
+yw try --stop                  # stop the server; its data stays, and yw try starts it again
+yw try --remove                # remove the server, its data, the sign-in and the settings file
+```
+
+[A trial on your own computer](docs/operations.md#a-trial-on-your-own-computer) says what it makes and where. To work
+with others, set up a server and a client as below.
+
+**A server** (plain HTTP on the loopback address only; [docs/operations.md](docs/operations.md) has the real deployment):
 
 ```sh
 docker run -d --name yw -p 127.0.0.1:8080:8080 -v yw-data:/data ghcr.io/hryvinskyi/yw:latest
@@ -137,17 +156,20 @@ yw claim gh:acme/widgets#42 --area billing
 yw check packages/billing/rounding.rs
 ```
 
-Add a teammate with `yw admin member add bob --name "Bob Example" --github bob-gh`, which prints their token once;
-hand it over through a password manager, never chat or email. When someone leaves, `yw admin member remove bob`
-revokes their tokens and releases everything they held at once. With the Claude Code plugin, step 5 happens by itself before every edit (see
-[Agent hosts](#agent-hosts)).
+Add a teammate with `yw admin invite`, which prints a link that works once, for 7 days. They open it, choose their
+handle and see their token, which nobody else does (see [Members joining and
+leaving](docs/operations.md#members-joining-and-leaving)). When someone leaves, `yw admin member remove bob` revokes
+their tokens and releases everything they held at once. With the Claude Code plugin, step 5 happens by itself before
+every edit (see [Agent hosts](#agent-hosts)).
 
 ## Concepts
 
-- **Project.** One team's workspace on a server. It has members, settings, work items and a log of events. A token
-  belongs to one member of one project and sees nothing outside it.
-- **Member.** A person with a handle (`alice`) and a role: `admin` (also manages members, tokens and settings),
-  `member`, or `importer`, a bot that feeds items in from an outside tracker and takes part in nothing else.
+- **Project.** One team's workspace on a server. It has members, settings, work items and a log of events, and a slug
+  (`widgets`) that never changes. An admin can give it a name and a colour. A token belongs to one member of one
+  project and sees nothing outside it. A server holds as many projects as you make on it.
+- **Member.** A person with a handle (`alice`) and a role: `admin` (also manages members, tokens, settings and
+  the project itself), `member`, or `importer`, a bot that feeds items in from an outside tracker and takes part in
+  nothing else.
 - **Work item.** A unit of work: a title, a summary, a priority (0 is soonest, 4 latest), a severity (`S1` to `S4`),
   and a module, an environment and a work type from the lists the project's settings name. The summary describes the
   work in up to 8,000 characters. The web pages call it *Description* and draw the [marks](#web-ui) in it. An item is
@@ -306,6 +328,8 @@ older name, `DIBS_` in place of `YW_` ([Configuration](docs/operations.md#config
 | `YW_LOG` | `info` | Log level. |
 | `YW_SNAPSHOT_DIR`, `YW_SNAPSHOT_EVERY`, `YW_SNAPSHOT_KEEP` | off; `6h`; `28` | Where snapshots go, how often, how many are kept. |
 | `YW_PUBLIC_URL` | none; required with a channel | The address members open yw at; notifications link below it. |
+| `YW_NEW_PROJECTS` | `operator` | Who makes projects: the operator alone, or with `admins` the admins of any project here too. |
+| `YW_SUPPORT_URL` | GitHub's page for a new issue of yw | Where members report a problem with yw: an `https://` page of yours. |
 | `YW_SLACK_BOT_TOKEN` | off | The Slack bot members are told through. |
 | `YW_TELEGRAM_BOT_TOKEN`, `YW_TELEGRAM_BOT_NAME` | off | The Telegram bot members are told through; it must have no webhook. |
 | `YW_EMBED_MODEL_DIR`, `YW_EMBED_THREADS` | none (the image sets the first); half the cores | The embedding model's files, and the threads its work takes, for matching items by meaning. |
@@ -314,8 +338,9 @@ older name, `DIBS_` in place of `YW_` ([Configuration](docs/operations.md#config
 | `YW_SMTP_HOST`, `YW_SMTP_PORT`, `YW_SMTP_SECURITY`, `YW_SMTP_USERNAME`, `YW_SMTP_PASSWORD`, `YW_SMTP_FROM` | off; `587`; `starttls` | The mail account members are told through. |
 
 The commands: `yw-server serve` (the default), `admin init | member add | token rotate | snapshot`,
-`admin project export | import | reopen`, `restore <snapshot> --to <database>` and `migrate`. A project moves from one
-server to another with its history and its members' tokens: [Moving a project to another
+`admin project set | delete | keep | export | import | reopen`, `restore <snapshot> --to <database>` and `migrate`.
+[Projects](docs/operations.md#projects) covers making, naming and deleting one. A project moves from one server to
+another with its history and its members' tokens: [Moving a project to another
 server](docs/operations.md#moving-a-project-to-another-server). Probe `GET /health` for liveness.
 
 ## Configuring a client
@@ -417,6 +442,35 @@ asks the person to allow access, or answers late, counts as no token — the hoo
 `yw login`. The release binaries are not code-signed, and macOS ties a Keychain item to the binary that wrote it, so
 after each `yw self-update` macOS may ask once to allow the new binary access: run `yw whoami` in a terminal and
 allow it there, never from inside an agent's session. `YW_OFF=1` switches the guard off on a machine.
+
+**The browser.** `yw open` opens the board in your browser and signs you in there without pasting the token;
+`yw open 12` opens the window of an item. The browser gets a link that works once and for one minute. Its page names the
+member it signs in and waits for you to say yes, and when somebody else is signed in in that browser, it asks whether
+they may be signed out. Go on only with a link you made yourself: with another person's you would work as them.
+
+- Over SSH, or on Linux without a display, yw prints the link instead, at a terminal only. `yw open --print` does that
+  everywhere, for instance to use another browser. Into a pipe or an agent's log it prints no link, and exits with 2.
+- The system's own program opens the link (`open`, `xdg-open`, or `wslview` first under WSL, and on Windows
+  `url.dll`), and gets it as an argument: for as long as that program runs, another user of the same computer can read it
+  in the list of processes.
+- A server on this computer whose address begins with `http://` needs a browser that keeps cookies marked `Secure`
+  there, as Chrome and newer versions of Safari do. Where the browser keeps none, the page says so.
+
+**What yw remembers.** So as not to ask the server each time, yw keeps the project's settings, claims and messages in
+the state directory, and which messages each agent's session was shown. When a command or a hook goes on telling you
+something that the server's pages do not show, clear all that, in a checkout of the project:
+
+```sh
+yw doctor --reset-state
+```
+
+- It clears the project's state for every checkout of it on this computer, and asks first; `--yes` agrees beforehand.
+  yw asks the server again when it needs something. An agent may be shown a message a second time.
+- Your sign-in, your runs, the worktrees of the pools and your settings files stay.
+- What yw counted here for the [project's reports](docs/operations.md#a-pilots-figures) goes to the server first. When
+  the server does not answer, the question says that these counts are lost.
+- While `yw run listen`, a run or a step of a pool's worktree is at work on this computer, it clears nothing and says
+  who is in the way (`state_in_use`, exit status 1).
 
 Every variable the command line reads is also read under its older name, `DIBS_` in place of `YW_`
 (`DIBS_CONFIG_DIR` for `YW_CONFIG_DIR`), when the `YW_` name is unset, empty or only spaces. A command then says so
@@ -1238,6 +1292,11 @@ start here with the agents of `[run]` or of any profile, and otherwise says why 
   remarks as one message, each with its file, line and words; when something waits for the agent already, they are added
   to it, and the pictures that go with it stay. Remarks you did not send stay in that browser tab until you sign out
   there, through a reload too, and stay with their line when the run commits again.
+- **Remark on the story of the change**, which stands above the runs in the window of the item. Press the button beside
+  *Why*, beside a point of *What changed* or beside a picture; a picture shown large has *Remark…*. These remarks go to
+  the agent in one message with those on lines. Each one names the point with its words, or the picture, and the commit
+  it is about. When the agent tells a point in other words before you send your remark, the remark stays under the story
+  with the words it was written on.
 - **What reviewers say on GitHub** at the lines of the pull request stands at the same lines under *Changes*, for a
   repository the project's `tracker` table names. It is read from GitHub each time you open *Changes*, and when you press
   *Read again*. *Add to the remarks* adds a conversation to your remark on that line, where you can change it. When the
@@ -1252,11 +1311,16 @@ start here with the agents of `[run]` or of any profile, and otherwise says why 
   `yw run log <run>`, which tells them all, when the run's machine does not listen.
 - **Open the work in your editor** with *Files on* and the name of the machine. It shows the path of the worktree the
   run works in, or opens one for you as `yw run tree` does (*Open the work here*). Choose your editor once in
-  *Settings*: VS Code, Cursor, Windsurf, Zed, PhpStorm or IntelliJ IDEA. *Open in* and its name then opens the worktree,
+  *Settings*: VS Code, Cursor, Windsurf, Zed, PhpStorm, IntelliJ IDEA, or another one that you describe by the address
+  it opens a file with, like `myeditor://open?file={path}&line={line}`. *Open in* and its name then opens the worktree,
   and under *Changes* a single file at its first changed line, unless the worktree opened for you is at another commit
-  than the changes on the page. The link opens the path on the computer your browser is on, so it works only where the
-  run's machine is that computer; *Copy path* works everywhere. *Remove it* removes the worktree, once its commands have
-  ended when they still run. When it holds changes, the page says so and does not offer that.
+  than the changes on the page. *Remove it* removes the worktree, once its commands have ended when they still run. When
+  it holds changes, the page says so and does not offer that.
+- **Open the work on another computer.** The link opens the path on the computer your browser is on. When the run's
+  machine is another one, press *Where it is…* at that machine in *Settings*, and give the name you reach it by over
+  SSH, like `alice@build.example.com`. VS Code, Cursor and Zed then open the worktree and the files there; with a port
+  in the name only Zed does, so give the computer a name in `~/.ssh/config` for the others. For any other editor the
+  page shows the `ssh` command beside the path. Your browser keeps that name, once for all checkouts of the machine.
 - **Questions.** Answers you give on **Questions** are picked up without `--wait-for-answers`. A question a run could not
   put on its item, as when the server was away, is put there by the listener. The listener also tells the server how a run
   ended when the server could not be told at that moment.
@@ -1521,10 +1585,15 @@ sent again. The hooks, `yw sync`, `yw mcp` and the checks git's hooks run (`yw c
 their limits (a hook's calls 2 seconds; the others 2 seconds to connect and 5 in all) and send nothing again.
 
 ```sh
+yw try [--yes]                                  # a server for you alone on this computer, with this repository as its project
+yw try --stop                                   # stop that server; its data stays
+yw try --remove [--yes]                         # remove it with its data, the sign-in and the settings file
 yw login [--server <url>] [--keychain]          # sign in; the token comes from standard input
 yw whoami                                       # who the stored token signs in as, and where
+yw open [12] [--print]                          # the board, or an item's window, in your browser, signed in as you
 yw status                                       # live and stale claims, the areas held, the wide claims
 yw items [--mine] [--holder bob] [--status open|claimed|done|dropped] [--stage open,claimed] [--published|--unpublished] [--parent 40] [--label bug,none] [--limit 20] [--cursor C]
+yw items --all --csv > items.csv                # every item of the project, done and dropped ones too, as a table
 yw item 12                                      # one item as an agent reads it: fields, summary, claim, holds, parent and subtasks, links, files, evidence, newest notes
 yw edit 12 --reason "triage" --severity S2 --module billing [--title … --priority 1 --environment production --work-type code --summary …]   # `none` takes a severity, module, environment or work type away
 yw edit 12 --reason "one piece of the refund work" --parent 40   # 12 is part of 40; --parent none takes it out again
@@ -1623,15 +1692,21 @@ yw run listen --commands-from-browser           # the same, with a code for the 
 yw mcp [--host <host>]                          # the same operations as MCP tools on stdin and stdout
 yw hook <host> <event>                          # answer an agent host's hook
 yw doctor                                       # the agent hosts this build supports
+yw doctor --reset-state                         # clear what yw remembers of the project here; sign-in, runs and trees stay
 yw tracker token set [--from-gh]                # store your GitHub token (read from standard input), or the one gh holds
 yw tracker token status [--all]                 # whether it works; --all is the admins' view of every member
 yw tracker token clear                          # delete it
 yw tracker status                               # the writes to GitHub by state, the passes, your token's writes this hour
 yw tracker retry 17                             # queue a blocked or failed write of yours again (admins: anyone's); `cancel 17` drops it
+yw admin invite [--role admin] [--email bob@example.com]   # a link one person joins by; `invite list`, `invite withdraw 31`
 yw admin member add bob --name "Bob Example" [--github bob-gh] [--role admin|member|importer]
+yw admin member role bob admin                  # make bob an admin; `member` makes him a member again
 yw admin member remove bob                      # revoke bob's tokens, release his claims and slots; his messages stay
 yw admin token rotate bob                       # revoke bob's tokens and print a new one (alone, into a pipe)
 yw admin thread delete 31                       # delete a conversation at once (a secret pasted by mistake)
+yw admin project set --name "Widgets shop" --colour green   # how the project is shown to its members
+yw admin project new globex --name "Globex"     # another project on the server, when it lets admins make them
+yw admin project keep                           # keep the project after all, when somebody had it deleted
 yw admin settings apply settings.toml
 yw admin force-release 12                       # end anyone's claim on item 12
 yw admin slot force-release deploy:prod --reason "the release is cancelled"
@@ -1696,19 +1771,24 @@ The server also serves pages for people at `/ui`, where you sign in with your to
 a link a teammate sent, or the page you were on when your session ended, 12 hours after you last used it. Every page is
 drawn in one frame:
 
-- **The rail**: the project, one search (`⌘K`, `Ctrl+K` or `/`), the screens with their counts and *Settings*, the
-  people with their claims and how many of them are silent, the slots and the worktrees held. Each slot is marked free,
-  held, queued, stalled (its run stopped sending heartbeats) or offered, with its holder, and opens to show the hold's
-  purpose, when its holder was last seen and until when it lasts, who it is offered to, who waits for it, its note and
-  how long a hold may last. Each worktree held shows its holder, the host it is held on, its purpose and its ticket. On
-  a wide screen the button beside the project's name folds the rail, on every page and until you unfold it.
+- **The rail**: the project, whose name leads to its own page, one search (`⌘K`, `Ctrl+K` or `/`), the screens with
+  their counts and *Settings*, the people with their claims and how many of them are silent, the slots and the worktrees
+  held. Each slot is marked free, held, queued, stalled (its run stopped sending heartbeats) or offered, with its
+  holder, and opens to show the hold's purpose, when its holder was last seen and until when it lasts, who it is offered
+  to, who waits for it, its note and how long a hold may last. Each worktree held shows its holder, the host it is held
+  on, its purpose and its ticket. On a wide screen the button beside the project's name folds the rail, on every page
+  and until you unfold it.
 - **The list and the inspector**: the screen's list, and beside it, on four screens, an inspector for the object you
   select, with *Copy link*. A click on a row opens it in place; `Escape` closes it.
 - **Now** (`/ui/`): what waits for a person's look, as cards that show only while they have something: unread
   conversations from people, grant requests yw leaves to you because a revoke of yours stands, disagreements waiting
   for an arbiter, claims that touch the same code, claims whose ticket is already finished, claims gone silent, claims
   held for more than a week, claims on a branch named after another ticket, and a silent integration. Below them,
-  every claim by who holds it and for how long, and what happened today.
+  every claim by who holds it and for how long, and what happened today. Until a run of yours has reached a pull
+  request, the card *Get started* stands above it all: sign in with `yw`, have a computer listen, have an agent ready
+  there, take a run to a pull request. Each step says what to run or where to go, and ticks itself off while the page is
+  open. *Hide* takes the card away in this browser; *Settings*, under *Appearance*, shows it again. After the server
+  was upgraded, a line leads to what the release brought, until you read it or press *Hide*.
 - **Kanban** (`/ui/kanban`): every open item as a card, in the column of how far its work got: *Ready*, *Working*,
   *Checks* (the checks of a managed run are at work), *Review* (a pull request in review, or a run whose work another
   agent reviews), *Needs you* (work that waits for a person: a decision, an answer to an agent, the review of a run's
@@ -1783,10 +1863,12 @@ drawn in one frame:
 
   *Runs* beside *Office* lists the managed runs instead, those that are over too: yours, or with *Everyone* those of all
   members. *Waiting for a person*, *At work*, *Over* and *Archived* narrow the list, the search finds a run by its name,
-  its number, and the title and number of an item it works on, and the address of the page keeps all of it. A run of
-  yours is *New* from when it began to wait for you or was over until you opened it, and *Runs* says how many are. `…`
-  on a run of yours gives it a name, which every member sees in place of the item's title, keeps it at the top of your
-  list, and puts one that is over into your archive. A run in your archive that goes on comes back into the list by itself.
+  its number, and the title and number of an item it works on, and the address of the page keeps all of it. *Runs on
+  alice-mac*, at a machine of yours in *Settings*, shows your runs on that machine alone, whichever of its checkouts
+  they are of; *On alice-mac* above the list shows those of every machine again. A run of yours is *New* from when it
+  began to wait for you or was over until you opened it, and *Runs* says how many are. `…` on a run of yours gives it a
+  name, which every member sees in place of the item's title, keeps it at the top of your list, and puts one that is
+  over into your archive. A run in your archive that goes on comes back into the list by itself.
 - **Claims** (`/ui/claims`): the live and silent claims by holder, yours first, filtered by how they stand (working,
   in review, silent, held over a week, ticket finished, other ticket's branch), by holder and by words. The inspector
   shows the ticket, the holder, the pull request and the branch, the areas held and the tickets that will touch them,
@@ -1860,19 +1942,31 @@ drawn in one frame:
     listen for one repository, and an item with areas in several only while they listen for one of those.
 
   [What a machine tells of its files](docs/operations.md#runs-asked-for-in-the-browser) are their names alone.
+- **Project** (`/ui/project`): the project's name and colour, its people with their roles, its integrations, and all of
+  its items to download as a table (CSV) or a document (JSON). An admin [invites people and changes their
+  roles](docs/operations.md#members-joining-and-leaving) here, gives them new tokens and removes them, names the
+  project, [has it deleted](docs/operations.md#delete-a-project) and, where the server allows it, makes another one. A
+  notice on every page says when a project is to be deleted, and an admin keeps it from there.
 - **Settings** (`/ui/settings`): who you are for the project (your name, handle, role and GitHub login, and since when
   you are a member) and how you get a new token; light or dark colours or those of the system, whether the rail is
-  folded, whether `Enter` or `⌘Enter` (`Ctrl+Enter` elsewhere) sends a comment, an answer or a message, the editor
-  that opens the files of a run, the browser alerts, your saved texts, the project's labels, and what your machines that
-  [listen](#start-stop-and-resume-runs-from-the-browser) say of themselves: how many more runs each takes, and with
-  which agents. A choice acts at once; a text and a label are kept on the server once you press *Save*,
-  and a label changes for the whole project. Your browser keeps the
-  colours, the rail, the key and the editor for all its tabs, and the alerts for one tab. *Change…* at a machine
+  folded, whether Now shows your first steps, whether `Enter` or `⌘Enter` (`Ctrl+Enter` elsewhere) sends a comment, an
+  answer or a message, the editor that opens the files of a run, the browser alerts, your saved texts, the project's
+  labels, and what your machines that [listen](#start-stop-and-resume-runs-from-the-browser) say of themselves: how many
+  more runs each takes, and with which agents. A choice acts at once; a text and a label are kept on the server once you
+  press *Save*, and a label changes for the whole project. Your browser keeps the colours, the rail, the key, the editor
+  and where your machines are for all its tabs, and the alerts for one tab; *Forget it…* names all that it keeps and has
+  it forgotten, while you stay signed in. *Report a problem with Yardwright…* shows a text with the release and your
+  browser, and leads to a new issue on GitHub or to the page that `YW_SUPPORT_URL` names. *Change…* at a machine
   [changes how runs work there](docs/operations.md#change-how-runs-work-from-the-browser), in its `.git/yw/run.toml`,
   and with a code from the machine's terminal *Commands…*
   [what they execute](docs/operations.md#change-the-commands-of-runs-from-the-browser), *Worktrees…*
   [the pool they work in](docs/operations.md#change-the-worktree-pool-from-the-browser) and *Agent tools…*
   [what their agents are given](docs/operations.md#change-what-agents-are-given-from-the-browser).
+- **What is new** (`/ui/new`): what each release of yw brought, from 0.9.0 on, and what to do when you upgrade. The
+  same text is in [`CHANGELOG.md`](CHANGELOG.md). *Settings*, under *Release*, says which one your server runs.
+- **Help** (`/ui/help`): six short pages on how to do things here, with pictures in the colours you see the pages in. They
+  read as well in [`docs/guide`](docs/guide/README.md).
+  It stands above *Settings* in the rail, and pages that have nothing to show yet lead to it.
 - **Keys**: `?` shows the keys of the page you are on. `g` and then a letter goes to a screen: `g` `k` to Kanban, `g` `i`
   to Inbox. No such key acts while you write in a field. A keyboard set to another alphabet works too: a letter counts by
   its place then.
@@ -1885,17 +1979,20 @@ drawn in one frame:
   in the browser, asks you to sign in even while your session lasts: the browser does not send the session along.
   Signing in with the same token keeps that session, so the pages you have open go on working.
 - **What can be changed**: work items on the Kanban screen, your own runs through a machine of yours that listens, and
-  your saved texts and the project's labels in Settings. The other screens are for watching and finding, and keep the take-over of a silent
+  your saved texts and the project's labels in Settings, and by an admin the project itself on its page. The other
+  screens are for watching and finding, and keep the take-over of a silent
   claim, replying in a conversation, acknowledging a message, marking news and the conversations of a list as read,
   answering a run's question, turning question alerts on or off, and signing out.
 - **Live**: the screens follow the event stream and read themselves again, rail included, on every event that changes
-  something they show: claims, their branches, pull requests and grants, tickets, slots, worktrees, where runs stand
+  something they show: the project and its people, claims, their branches, pull requests and grants, tickets, slots,
+  worktrees, where runs stand
   (on Kanban and Agents), and conversations
   started, answered, acknowledged or deleted; a form you are writing in is kept, and a banner offers a reload
   instead. An open conversation shows new messages as they arrive, those posted while it was opening included.
 
-The pages are rendered on the server and enhanced by a few scripts of its own, so every page but Kanban, Agents and
-Settings also works without them; those three are drawn by their scripts, and say so when they are off. Light and dark
+The pages are rendered on the server and enhanced by a few scripts of its own, so every page but Kanban, Agents,
+Project, Settings and the one an invitation opens also works without them; those are drawn by their scripts, and say so
+when they are off. Light and dark
 follow the system until you choose one in *Settings*. The fonts, IBM Plex Sans and Mono, are served by the server itself
 under the SIL Open Font License 1.1 (`web/fonts/LICENSE.txt`). The session cookie is `Secure`, so use the pages over
 HTTPS (or on `localhost`). [`docs/design/prototype.html`](docs/design/prototype.html) is a static copy of their design
@@ -1903,10 +2000,17 @@ over made-up data, to open from a checkout; the server's pages are the source of
 
 ## Security
 
-- **Tokens.** Every member has their own token, shown once when it is issued; the server stores only a hash. Hand a
-  token over through a password manager, never chat or email. Rotate on events (a token leaks, a laptop is lost) with
-  `yw admin token rotate`; when someone leaves, `yw admin member remove` revokes every token of theirs and releases
-  what they held. A token has no expiry.
+- **Tokens.** Every member has their own token, shown once when it is issued; the server stores only a hash. A person
+  who joins with an invitation sees theirs alone. Hand any other token over through a password manager, never chat or
+  email. Rotate on events (a token leaks, a laptop is lost) with `yw admin token rotate`; when someone leaves,
+  `yw admin member remove` revokes every token of theirs and releases what they held. A token has no expiry.
+- **Invitations.** Whoever opens the link of an invitation first can join, as an admin if it says so: once, within 7
+  days. The secret stands behind the `#` of the link, so the browser sends it to no server with the address, and the
+  server keeps its hash alone. When an admin loses that role, or their token is rotated or
+  revoked, their open invitations are withdrawn.
+- **A deleted project** can only be read for 7 days and is then erased. Snapshots taken before still hold it: see
+  [Delete a project](docs/operations.md#delete-a-project). No `yw` command and no route of the API begins this, as
+  agents can read the token of the admin they work for.
 - **Members' GitHub tokens.** A member who lets yw act on GitHub in their name stores their own GitHub token. The server
   encrypts it under a key file only its operator holds (`YW_TOKEN_KEY_FILE`) and never prints it; a snapshot holds only
   the ciphertext. A GitHub App is not supported. See [operations](docs/operations.md#github-tokens-of-members).
@@ -1923,7 +2027,7 @@ over made-up data, to open from a checkout; the server's pages are the source of
 - **TLS** is the proxy's job. The server speaks plain HTTP, and the client refuses a plain `http` server address that
   is not a loopback address, so a token never crosses a network unencrypted. The pages' cookie is `HttpOnly`, `Secure`
   and `SameSite=Strict`, and their content security policy allows only the server's own scripts, styles, images, fonts and connections.
-- **Logs** name the method and the path of a request and never a header.
+- **Logs** say of a request how it was answered and how long that took, and name neither its path nor a header.
 - **What the edit hook can and cannot see.** The hook of an agent host sees the file edits the host's own tools make,
   before they are written. It does not see edits made through a shell command (`sed -i`, a redirect, a formatter), a
   rename or a move, a file a code generator writes, or the changes a merge, rebase or checkout brings in. It is a

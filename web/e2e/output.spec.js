@@ -6,8 +6,8 @@
  * before is read when it is asked for, and words are found in it; one that is gone from the machine is
  * said to be. A check in the steps leads to all it
  * printed. The work is opened in a tree for the member, who goes from there and from a changed file into
- * the editor they chose. A machine that does not listen is said to, with the command that tells the same, and
- * what the server refuses to ask says why.
+ * the editor they chose or described, on this computer or on the one they say the machine is on. A machine that
+ * does not listen is said to, with the command that tells the same, and what the server refuses to ask says why.
  */
 
 import { expect, test } from './fixtures.js';
@@ -233,6 +233,89 @@ test('the work is opened in a tree for the member, who goes from it and from a c
   await files.click();
   await files.click();
   await expect(strip).toContainText(why);
+  await machine.stop();
+});
+
+test('the files on another computer open there in an editor that an address leads to it, and any other gets the command', async ({ page, context, yw }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const { machine, address } = await running({ page, yw }, { state: 'waiting_for_person' });
+  const path = '/home/alice/widgets runs/one';
+  const head = 'c0de'.repeat(10);
+  await sendSteps(yw.url, yw.adminToken, RUN, 1, [{ kind: 'entered', state: 'waiting_for_person', round: 1, program: null }]);
+  await tellChanges(yw.url, yw.adminToken, RUN, head, [{
+    path: 'src/round.rs', kind: 'changed', added: 1, removed: 1, patch: { text: '@@ -6,2 +6,2 @@\n kept\n-was\n+is\n' },
+  }]);
+  machine.trees = { own: null, opened: { standing: 'open', path, at: head, is_ready: true, holds_changes: false, why: null } };
+  const files = page.getByRole('button', { name: 'Files on alice-laptop' });
+  const strip = page.getByRole('region', { name: 'Files on alice-laptop' });
+  const ofFile = page.getByRole('link', { name: /^Open src\/round\.rs in/ });
+
+  await page.goto(`${yw.url}/ui/settings`);
+  await page.getByRole('radio', { name: 'VS Code' }).check();
+  await page.goto(`${address}/changes`);
+  await expect(ofFile).toHaveAttribute('href', 'vscode://file/home/alice/widgets%20runs/one/src/round.rs:7');
+  await files.click();
+  await strip.getByRole('link', { name: 'Not on this computer?' }).click();
+  await page.getByRole('button', { name: /^Where it is… alice-laptop/ }).click();
+  const form = page.getByRole('form', { name: 'Where alice-laptop is' });
+  await form.getByRole('radio', { name: /On another computer/ }).check();
+  const name = form.getByRole('textbox', { name: 'Its name for SSH' });
+  await name.fill('alice@build.example.com -v');
+  await name.press('Enter');
+  await expect(form.getByRole('alert')).toContainText('Write a host');
+  await expect(name).toBeFocused();
+  await name.fill('alice@build.example.com');
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Its files are on another computer: alice@build.example.com.')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Where it is… alice-laptop/ })).toBeFocused();
+
+  await page.goto(`${address}/changes`);
+  const there = 'vscode://vscode-remote/ssh-remote+alice@build.example.com/home/alice/widgets%20runs/one';
+  await expect(ofFile).toHaveAttribute('href', `${there}/src/round.rs:7`);
+  await files.click();
+  await expect(strip.getByRole('link', { name: 'Open in VS Code' })).toHaveAttribute('href', there);
+
+  await page.goto(`${yw.url}/ui/settings`);
+  await page.getByRole('radio', { name: 'PhpStorm' }).check();
+  await page.goto(`${address}/changes`);
+  await files.click();
+  await expect(strip).toContainText('no link leads PhpStorm there. In a terminal: ssh alice@build.example.com');
+  await expect(strip).toContainText(path);
+  await expect(strip.getByRole('link')).toHaveCount(0);
+  await expect(ofFile).toHaveCount(0);
+  await strip.getByRole('button', { name: 'Copy command' }).click();
+  await expect(page.getByText('Command copied.')).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('ssh alice@build.example.com');
+  await machine.stop();
+});
+
+test('an editor the person describes opens the files, once its address is one that the browser does not open itself', async ({ page, yw }) => {
+  const { machine, address } = await running({ page, yw }, { state: 'waiting_for_person' });
+  machine.trees = { own: '/home/alice/widgets', opened: { standing: 'none', why: null } };
+  await page.goto(`${yw.url}/ui/settings`);
+  await page.getByRole('radio', { name: 'Zed' }).check();
+  await page.getByRole('radio', { name: 'Another one' }).check();
+  const form = page.getByRole('form', { name: 'Another editor' });
+  const pattern = form.getByRole('textbox', { name: 'Address' });
+  await form.getByRole('textbox', { name: 'Name' }).fill('Mine');
+  await pattern.fill('javascript:alert({path})');
+  await pattern.press('Enter');
+  await expect(form.getByRole('alert')).toContainText('Your browser opens such an address itself');
+  await expect(pattern).toBeFocused();
+  await page.reload();
+  await expect(page.getByRole('radio', { name: 'Zed' })).toBeChecked();
+  await page.getByRole('radio', { name: 'Another one' }).check();
+  await form.getByRole('textbox', { name: 'Name' }).fill('Mine');
+  await pattern.fill('mine://open?f={path}&l={line}');
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(form.getByRole('status')).toHaveText('Saved. The files of a run open in it.');
+
+  await page.goto(address);
+  await page.getByRole('button', { name: 'Files on alice-laptop' }).click();
+  await expect(page.getByRole('link', { name: 'Open in Mine' })).toHaveAttribute('href', 'mine://open?f=%2Fhome%2Falice%2Fwidgets&l=1');
+  await page.goto(`${yw.url}/ui/settings`);
+  await expect(page.getByRole('radio', { name: 'Another one' })).toBeChecked();
+  await expect(pattern).toHaveValue('mine://open?f={path}&l={line}');
   await machine.stop();
 });
 

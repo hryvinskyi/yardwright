@@ -13,15 +13,15 @@ ALTER TABLE projects ADD COLUMN erasing_since INTEGER
 -- made. NULL for a token no such request made.
 ALTER TABLE tokens ADD COLUMN again_key TEXT;
 
--- An invitation into a project, its secret kept as a hash. made_by is NULL when the operator made it.
--- mailed_at stays when the address goes: how many were sent is counted by it. ended_at is when somebody
--- joined with it, who is used_by then, or when it was withdrawn.
+-- An invitation into a project, its secret kept as a hash. mailed_at stays when the address goes: how
+-- many were sent is counted by it. ended_at is when somebody joined with it, who is used_by then, or when
+-- it was withdrawn.
 CREATE TABLE invitations (
     project_id INTEGER NOT NULL REFERENCES projects (id) DEFERRABLE INITIALLY DEFERRED,
     id INTEGER NOT NULL,
     secret_hash TEXT NOT NULL UNIQUE,
     role TEXT NOT NULL,
-    made_by INTEGER,
+    made_by INTEGER NOT NULL,
     made_at INTEGER NOT NULL,
     expires_at INTEGER NOT NULL,
     mailed_at INTEGER,

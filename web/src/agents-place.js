@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * What the page of the agents shows, and the address that says so: the office, or the list of the runs,
- * whose, which of them, in what order and with what words. A list can so be reloaded, sent to somebody
+ * whose, on which machine, which of them, in what order and with what words. A list can so be reloaded, sent to somebody
  * and gone back to. What an address says in no way known here reads as if it said nothing.
  */
 
@@ -14,13 +14,14 @@
  * @typedef {object} Place
  * @property {View} view
  * @property {Whose} whose the viewer's runs, or everybody's
+ * @property {string} machine the id of the viewer's machine whose runs alone are shown; `''` for every machine
  * @property {Show} show
  * @property {Sort} sort
  * @property {string} q the words that each run shown has; `''` for all of them
  */
 
 /** What stands there at first, which an address does not say. @type {Readonly<Place>} */
-export const FIRST = Object.freeze({ view: 'office', whose: 'mine', show: 'all', sort: 'changed', q: '' });
+export const FIRST = Object.freeze({ view: 'office', whose: 'mine', machine: '', show: 'all', sort: 'changed', q: '' });
 
 /** @type {readonly View[]} */
 const VIEWS = ['office', 'runs'];
@@ -55,6 +56,7 @@ export function placeOf(href) {
   return {
     view: known(VIEWS, said.get('view'), FIRST.view),
     whose: known(WHOSE, said.get('whose'), FIRST.whose),
+    machine: said.get('machine') ?? FIRST.machine,
     show: known(SHOWS, said.get('show'), FIRST.show),
     sort: known(SORTS, said.get('sort'), FIRST.sort),
     q: said.get('q') ?? FIRST.q,
@@ -62,7 +64,7 @@ export function placeOf(href) {
 }
 
 /** What a place asks for beside the view, for an address of the page and of the list alike. @param {Place} place @returns {[string, string][]} */
-export const askedOf = ({ whose, show, sort, q }) => Object.entries({ whose, show, sort, q: q.trim() })
+export const askedOf = ({ whose, machine, show, sort, q }) => Object.entries({ whose, machine, show, sort, q: q.trim() })
   .filter(([name, value]) => value !== Object.entries(FIRST).find(([field]) => field === name)?.[1]);
 
 /**
@@ -75,8 +77,11 @@ export const addressOf = (place) => (place.view === 'office'
   ? PATH
   : `${PATH}?${new URLSearchParams([['view', place.view], ...askedOf(place)])}`);
 
-/** What of a place leaves runs out, without which the list shows all there are. @type {Readonly<Pick<Place, 'show' | 'q'>>} */
-export const ALL_RUNS = Object.freeze({ show: FIRST.show, q: FIRST.q });
+/** What of a place leaves runs out, without which the list shows all there are. @type {Readonly<Pick<Place, 'machine' | 'show' | 'q'>>} */
+export const ALL_RUNS = Object.freeze({ machine: FIRST.machine, show: FIRST.show, q: FIRST.q });
 
 /** Whether a place leaves runs out. @param {Place} place */
-export const narrows = ({ show, q }) => show !== ALL_RUNS.show || q.trim() !== ALL_RUNS.q;
+export const narrows = ({ machine, show, q }) => machine !== ALL_RUNS.machine || show !== ALL_RUNS.show || q.trim() !== ALL_RUNS.q;
+
+/** The address of the viewer's runs on a machine of theirs. @param {string} machine its id */
+export const runsOn = (machine) => addressOf({ ...FIRST, view: 'runs', machine });

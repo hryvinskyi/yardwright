@@ -22,10 +22,11 @@ import { askMachine } from './machine-ask.js';
 
 /**
  * Why there is no answer: no checkout listens on the machine; it did not answer in time; the server has
- * no such run of the viewer's; it is busy with another change, so nothing was asked; it refuses to ask this; it
- * could not be reached, or failed in the middle, so the machine may have heard of it or not; the session ended before anything was asked, or was `cut-off`
- * between the ask and its answer; or the page was hidden before the answer came.
- * @typedef {'nobody' | 'silent' | 'missing' | 'busy' | 'refused' | 'failed' | 'signed-out' | 'cut-off' | 'given-up'} Problem
+ * no such run of the viewer's; it is busy with another change, or there was no connection, so nothing was
+ * asked; it refuses to ask this; it could not be reached, or failed in the middle, so the machine may have
+ * heard of it or not; the session ended before anything was asked, or was `cut-off` between the ask and its
+ * answer; or the page was hidden before the answer came.
+ * @typedef {'nobody' | 'silent' | 'missing' | 'busy' | 'unsent' | 'refused' | 'failed' | 'signed-out' | 'cut-off' | 'given-up'} Problem
  */
 
 /**
@@ -44,9 +45,9 @@ const SEEN_MS = 1000;
 
 /**
  * The refusals with a kind of their own, by their code; any other says why in its words.
- * @type {ReadonlyMap<string, 'nobody' | 'missing' | 'busy'>}
+ * @type {ReadonlyMap<string, 'nobody' | 'missing' | 'busy' | 'unsent'>}
  */
-const REFUSALS = new Map(/** @type {const} */ ([['nobody_listens', 'nobody'], ['not_found', 'missing'], ['store_busy', 'busy']]));
+const REFUSALS = new Map(/** @type {const} */ ([['nobody_listens', 'nobody'], ['not_found', 'missing'], ['store_busy', 'busy'], ['not_sent', 'unsent']]));
 
 /** The problems of a session that is over. @type {ReadonlySet<Problem>} */
 export const SESSION_OVER = new Set(/** @type {const} */ (['signed-out', 'cut-off']));

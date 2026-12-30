@@ -329,6 +329,30 @@ impl ItemRows for SqliteTx {
         self.all(statement).await?.iter().map(item).collect()
     }
 
+    async fn item_ids_after(
+        &mut self,
+        project: ProjectId,
+        after: Option<ItemId>,
+        limit: usize,
+    ) -> StoreResult<Vec<ItemId>> {
+        let statement = sqlx::query(
+            "SELECT id FROM items WHERE project_id = ?1 AND id > coalesce(?2, -1) \
+             ORDER BY id LIMIT ?3",
+        )
+        .bind(int(project.get())?)
+        .bind(after.map(|id| int(id.get())).transpose()?)
+        .bind(i64::try_from(limit).unwrap_or(i64::MAX));
+        let rows = self.all(statement).await?;
+        let ids = rows.iter().map(|row| Fields::of(row, "items").number("id"));
+        ids.map(|id| id.map(ItemId)).collect()
+    }
+
+    async fn count_items(&mut self, project: ProjectId) -> StoreResult<u64> {
+        let statement = sqlx::query("SELECT COUNT(*) AS items FROM items WHERE project_id = ?1")
+            .bind(int(project.get())?);
+        Fields::of(&self.one(statement).await?, "items").number("items")
+    }
+
     async fn set_item_status(
         &mut self,
         project: ProjectId,

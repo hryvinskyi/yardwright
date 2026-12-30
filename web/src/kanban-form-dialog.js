@@ -6,6 +6,7 @@
  * one that is sent item by item does, takes no press beside it, which could be a slip.
  */
 
+import { SendButton } from './connection-view.js';
 import { useCloseBeside } from './kanban-beside.js';
 import { STOPS_ID } from './kanban-form-parts.js';
 import { h, useLayoutEffect, useRef } from './preact.js';
@@ -100,7 +101,7 @@ export function FormDialog({ title, wide = false, send, ends = false, ofMarked =
         'div',
         { class: 'dlg__foot' },
         h('button', { type: 'button', class: 'btn', onClick: putAway.run }, putAway.words),
-        h('button', {
+        h(SendButton, {
           type: 'submit',
           class: `btn ${ends ? 'btn--bad' : 'btn--pri'}`,
           disabled: busy,

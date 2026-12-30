@@ -244,6 +244,7 @@ impl ToldChanges {
             }
             Deaf::ToThisReport => "changes_refused",
             Deaf::ToThisMachine => "changes_unsupported",
+            Deaf::Closed(closed) => return Told::Closed(closed),
         };
         journal.note(&format!("{why} {}", error.code()));
         journal.note_changes(None);

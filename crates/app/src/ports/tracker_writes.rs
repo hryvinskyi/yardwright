@@ -171,14 +171,6 @@ pub trait Tracker: Send + Sync {
     }
 }
 
-/// Waits between two writes under one token, so the tracker is not sent them faster than it
-/// takes them.
-#[async_trait]
-pub trait Pacer: Send + Sync {
-    /// Returns once `wait` has passed.
-    async fn wait(&self, wait: Duration);
-}
-
 /// A field of a board and the options it offers, as the tracker names them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BoardField {

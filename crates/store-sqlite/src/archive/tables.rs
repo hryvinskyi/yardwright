@@ -63,6 +63,7 @@ pub(crate) const TABLES: &[(&str, Handling)] = &[
         Carried(&[("through", CountedOn("events"))]),
     ),
     ("file_contents", AS_IT_IS),
+    ("first_steps", AS_IT_IS),
     ("footprint_paths", AS_IT_IS),
     ("footprints", AS_IT_IS),
     ("grant_asks", AS_IT_IS),

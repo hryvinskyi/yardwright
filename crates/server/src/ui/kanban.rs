@@ -170,7 +170,8 @@ async fn draw(
 struct Board {
     /// The handle of the member looking.
     me: Handle,
-    /// Whether anything can be changed: not in a project that moved to another server.
+    /// Whether anything can be changed: not in a project that moved to another server or is to be
+    /// deleted.
     writable: bool,
     /// How many days back the completed items go.
     history_days: i64,
@@ -247,7 +248,7 @@ pub async fn board(
         now,
     });
     let board = Board {
-        writable: me.project.moved.is_none(),
+        writable: me.closed.is_none(),
         history_days: HISTORY.whole_days(),
         history_cut,
         forms: Forms::of(&me.settings, labels),

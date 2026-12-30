@@ -13,9 +13,13 @@ import { createRunReads } from './kanban-run-reads.js';
  * @property {import('./kanban-run-reads.js').RunReadsDeps<H>['read'] & Pick<import('./kanban-gateway.js').KanbanGateway, 'board' | 'item'>} read
  * @property {import('./coalesce.js').Timer<H>} timer
  * @property {() => boolean} hidden whether nobody can see the page
- * @property {() => boolean} opensFiles whether the person opens files in an editor from here
- * @property {() => Pick<Shown, 'opened'>} state
+ * @property {(machine: string | null) => boolean} opensFiles whether the person opens the files on a machine of
+ *   that id in an editor from here
+ * @property {() => string | null} remarkedOn the run whose story the person remarks on in the window
+ * @property {(run: string, commit: string) => void} onCommit told the last commit that a run told of
+ * @property {() => Pick<Shown, 'board' | 'opened'>} state
  * @property {(change: Partial<Shown>) => void} set
+ * @property {(isRead: boolean) => void} onRead told whether the board shown could be read
  * @property {() => void} onSignedOut
  */
 
@@ -23,16 +27,24 @@ import { createRunReads } from './kanban-run-reads.js';
  * @template H
  * @param {ReadsDeps<H>} deps
  */
-export function createReads({ read, timer, hidden, opensFiles, state, set, onSignedOut }) {
+export function createReads({ read, timer, hidden, opensFiles, remarkedOn, onCommit, state, set, onRead, onSignedOut }) {
   const stopped = new AbortController();
   const order = inOrder();
   const board = openBoardRead({
     read: read.board,
-    onRead: (now) => set({ board: now, failed: false }),
-    onFailed: () => set({ failed: true }),
+    onRead: (now) => {
+      set({ board: now, failed: false });
+      onRead(true);
+    },
+    onFailed: () => {
+      set({ failed: true });
+      if (state().board !== null) {
+        onRead(false);
+      }
+    },
     onSignedOut,
   });
-  const run = createRunReads({ read, timer, hidden, opensFiles, opened: () => state().opened, set, onSignedOut });
+  const run = createRunReads({ read, timer, hidden, opensFiles, remarkedOn, onCommit, opened: () => state().opened, set, onSignedOut });
 
   /** @param {number} id */
   const readItem = async (id) => {

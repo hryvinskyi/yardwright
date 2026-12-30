@@ -19,7 +19,7 @@ use crate::authority::AdminAuthority;
 use crate::error::{AppError, Missing};
 use crate::outbox;
 use crate::ports::{EventNotifier, Store, StoreError, Tx};
-use crate::records::MemberRecord;
+use crate::records::{Closed, MemberRecord, Moved, ProjectRecord, ToldClosed};
 
 /// A transaction scoped to one project that remembers the events it appended and the person, if
 /// any, whose change they record.
@@ -154,6 +154,12 @@ impl Work {
         Self::over(tx, project, None)
     }
 
+    /// The same transaction acting in `project` from now on, for a change that begins in one project
+    /// and is made in another. It has recorded nothing yet, and what it records is nobody's.
+    pub(crate) fn turned_to(self, project: ProjectId) -> Self {
+        Self::adopt(self.tx, project)
+    }
+
     /// The unit over `tx`, recording `author`'s changes.
     fn over(tx: Box<dyn Tx>, project: ProjectId, author: Option<MemberId>) -> Self {
         Self {
@@ -270,25 +276,65 @@ impl Work {
         ProjectSettings::parse(&document, hot_rules).map_err(AppError::StoredSettings)
     }
 
-    /// Refuses a change of a project that moved to another server, for whoever asks before they make
-    /// it. Every commit of a change asks this again.
+    /// The project the transaction acts in, as it is stored.
     ///
     /// # Errors
-    /// [`AppError::ProjectMoved`] when it moved; [`AppError::Store`] when the store fails.
-    pub(crate) async fn require_here(&mut self) -> Result<(), AppError> {
+    /// [`AppError::Store`] when the store fails or has no such project.
+    pub(crate) async fn its_project(&mut self) -> Result<ProjectRecord, AppError> {
         let project = self.tx.project(self.project).await?;
-        match project.and_then(|project| project.moved) {
-            Some(moved) => Err(AppError::ProjectMoved { to: moved.to }),
+        project.ok_or_else(|| {
+            AppError::Store(StoreError::Corrupt {
+                what: format!("the project {} of a transaction", self.project),
+            })
+        })
+    }
+
+    /// Refuses a change of a project that takes none, for whoever asks before they make it: one that
+    /// moved to another server, or is to be deleted. Every commit of a change asks this again.
+    ///
+    /// # Errors
+    /// [`AppError::ProjectMoved`] or [`AppError::ProjectEnds`] when it takes none; [`AppError::Store`]
+    /// when the store fails.
+    pub(crate) async fn require_here(&mut self) -> Result<(), AppError> {
+        let Some(project) = self.tx.project(self.project).await? else {
+            return Ok(());
+        };
+        match self.closed(&project).await? {
             None => Ok(()),
+            Some(ToldClosed::Moved(Moved { to, .. })) => Err(AppError::ProjectMoved { to }),
+            Some(ToldClosed::Ends { at, by }) => Err(AppError::ProjectEnds { at, by }),
         }
+    }
+
+    /// Why `project`, the one the transaction acts in, takes no changes; `None` while it takes them.
+    ///
+    /// # Errors
+    /// [`AppError::Store`] when the store fails.
+    pub(crate) async fn closed(
+        &mut self,
+        project: &ProjectRecord,
+    ) -> Result<Option<ToldClosed>, AppError> {
+        let ends = match project.closed() {
+            None => return Ok(None),
+            Some(Closed::Moved(moved)) => return Ok(Some(ToldClosed::Moved(moved.clone()))),
+            Some(Closed::Ends(ends)) => *ends,
+        };
+        let asked = match ends.by {
+            Some(admin) => self.tx.member(self.project, admin).await?,
+            None => None,
+        };
+        Ok(Some(ToldClosed::Ends {
+            at: ends.at,
+            by: asked.map(|admin| admin.handle),
+        }))
     }
 
     /// Commits a transaction that changes nothing the event log records (tokens, sessions,
     /// read marks, heartbeats), so there is nobody to wake.
     ///
     /// # Errors
-    /// [`AppError::ProjectMoved`], with nothing stored, when the project moved to another server;
-    /// [`AppError::Store`] when the store fails.
+    /// [`AppError::ProjectMoved`] or [`AppError::ProjectEnds`], with nothing stored, when the project
+    /// takes no changes; [`AppError::Store`] when the store fails.
     pub(crate) async fn commit_quietly(self) -> Result<(), AppError> {
         self.store_change().await
     }
@@ -296,25 +342,23 @@ impl Work {
     /// Commits, then wakes the project's followers when events were appended.
     ///
     /// # Errors
-    /// [`AppError::ProjectMoved`], with nothing stored and nobody woken, when the project moved to
-    /// another server; [`AppError::Store`] when the store fails.
+    /// [`AppError::ProjectMoved`] or [`AppError::ProjectEnds`], with nothing stored and nobody woken,
+    /// when the project takes no changes; [`AppError::Store`] when the store fails.
     pub(crate) async fn commit(self, notifier: &dyn EventNotifier) -> Result<(), AppError> {
-        let (project, last_event) = (self.project, self.last_event);
+        let followers = self.followers();
         self.store_change().await?;
-        if let Some(last) = last_event {
-            notifier.notify(project, last);
-        }
+        followers.wake(notifier);
         Ok(())
     }
 
     /// Commits what was found changed on the way to an answer (a hold whose time is over, a
-    /// message now read) as [`Work::commit`] does. A project that moved to another server keeps
-    /// what it has, and the question is answered all the same.
+    /// message now read) as [`Work::commit`] does. A project that takes no changes keeps what it has,
+    /// and the question is answered all the same.
     ///
     /// # Errors
     /// [`AppError::Store`] when the store fails.
     pub(crate) async fn commit_reading(self, notifier: &dyn EventNotifier) -> Result<(), AppError> {
-        unless_moved(self.commit(notifier).await)
+        unless_closed(self.commit(notifier).await)
     }
 
     /// Commits what was found changed on the way to an answer as [`Work::commit_reading`] does,
@@ -323,16 +367,18 @@ impl Work {
     /// # Errors
     /// [`AppError::Store`] when the store fails.
     pub(crate) async fn commit_reading_quietly(self) -> Result<(), AppError> {
-        unless_moved(self.commit_quietly().await)
+        unless_closed(self.commit_quietly().await)
     }
 
-    /// Commits a change that a project which moved to another server takes all the same. Two kinds
-    /// of change may use it, and everything else goes through the commits that refuse:
+    /// Commits a change that a project which moved to another server, or is to be deleted, takes all
+    /// the same. Two kinds of change may use it, and everything else goes through the commits that
+    /// refuse:
     ///
     /// - a change of what belongs to this server and never moves: browser sessions, so members go
     ///   on signing in to the pages and out of them, what became of a notice that was sent, the
-    ///   steps of managed runs and the pictures added to what is said to them, which go at their
-    ///   date, and the end of what was asked of a member's machine or of its listening;
+    ///   steps of managed runs, the pictures added to what is said to them, the address an invitation
+    ///   was mailed to and the record of one long closed, which go at their date, and the end of what
+    ///   was asked of a member's machine or of its listening;
     /// - a member taking back what they gave this server: the token or the address they stored.
     ///
     /// The change records no event, so nobody is woken and nothing is written to the tracker.
@@ -343,20 +389,56 @@ impl Work {
         self.tx.commit().await?;
         Ok(())
     }
+
+    /// Commits that the project is to be deleted, or is kept after all, and wakes its followers. No
+    /// other change may use it: a project that is to be deleted takes this one alone, and so does one
+    /// that moved to another server. Nothing is written to the tracker for it.
+    ///
+    /// # Errors
+    /// [`AppError::Store`] when the store fails.
+    pub(crate) async fn commit_ending(self, notifier: &dyn EventNotifier) -> Result<(), AppError> {
+        let followers = self.followers();
+        self.tx.commit().await?;
+        followers.wake(notifier);
+        Ok(())
+    }
+
+    /// Whoever follows the project, to be woken once the transaction is committed.
+    fn followers(&self) -> Followers {
+        Followers {
+            project: self.project,
+            last_event: self.last_event,
+        }
+    }
 }
 
-/// What a commit came to for a question: that the project moved is no failure of it.
-fn unless_moved(committed: Result<(), AppError>) -> Result<(), AppError> {
+/// The followers of a project a transaction acts in.
+struct Followers {
+    project: ProjectId,
+    last_event: Option<EventId>,
+}
+
+impl Followers {
+    /// Tells them of the last event the transaction appended, when it appended any.
+    fn wake(self, notifier: &dyn EventNotifier) {
+        if let Some(last) = self.last_event {
+            notifier.notify(self.project, last);
+        }
+    }
+}
+
+/// What a commit came to for a question: that the project takes no changes is no failure of it.
+fn unless_closed(committed: Result<(), AppError>) -> Result<(), AppError> {
     match committed {
-        Err(error) if error.is_project_moved() => Ok(()),
+        Err(error) if error.takes_no_changes() => Ok(()),
         other => other,
     }
 }
 
 impl Work {
-    /// Commits the change with the writes to the outside tracker it asks for, unless the project
-    /// moved to another server. The mark is read in the transaction itself, so a change is decided
-    /// before the move or refused.
+    /// Commits the change with the writes to the outside tracker it asks for, unless the project takes
+    /// no changes. That is read in the transaction itself, so a change is decided before the project
+    /// moves or is to be deleted, or refused.
     async fn store_change(mut self) -> Result<(), AppError> {
         self.require_here().await?;
         self.file_tracker_writes().await?;

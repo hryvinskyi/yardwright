@@ -23,6 +23,8 @@ mod files;
 #[cfg(test)]
 mod hook;
 #[cfg(test)]
+mod invitations;
+#[cfg(test)]
 mod labels;
 #[cfg(test)]
 mod login;
@@ -41,13 +43,21 @@ mod notify;
 mod older_name;
 #[cfg(test)]
 #[cfg(unix)]
+mod open;
+#[cfg(test)]
+#[cfg(unix)]
 mod pipelines;
+#[cfg(test)]
+mod project;
 #[cfg(test)]
 mod push;
 #[cfg(test)]
 mod ratchet;
 #[cfg(test)]
 mod report;
+#[cfg(test)]
+#[cfg(unix)]
+mod reset_state;
 #[cfg(test)]
 #[cfg(unix)]
 mod run_tell;
@@ -57,6 +67,9 @@ mod shell;
 mod slots;
 #[cfg(test)]
 mod tracker;
+#[cfg(test)]
+#[cfg(unix)]
+mod try_out;
 #[cfg(test)]
 mod versions;
 #[cfg(test)]

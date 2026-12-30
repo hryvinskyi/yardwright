@@ -251,6 +251,7 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
         println!("{told}");
     }
     let (stop, _signals) = stop_on_signals(&journal);
+    driving.stops_by(&stop);
     let caller = Caller {
         stop: Arc::clone(&stop),
         order,

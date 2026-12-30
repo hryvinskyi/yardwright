@@ -30,6 +30,7 @@ import { createSaid } from './kanban-said.js';
 import { createSending } from './kanban-sending.js';
 import { NOT_ASKED as NO_STARTS } from './kanban-starts.js';
 import { createStartsDesk } from './kanban-starts-desk.js';
+import { newestTold } from './kanban-story.js';
 import { createTogether } from './kanban-together-sending.js';
 import { NOT_ASKED } from './kanban-tree-feed.js';
 import { createUploads } from './kanban-uploads.js';
@@ -61,7 +62,7 @@ import { createSeen } from './run-seen.js';
  * @typedef {object} KanbanState
  * @property {import('./kanban-cards.js').Board | null} board `null` until it is read
  * @property {boolean} failed whether the last read of the board failed
- * @property {import('./live-stream.js').StreamState} stream
+ * @property {boolean} isOver whether the session has ended
  * @property {import('./kanban-filter.js').Filter} filter
  * @property {import('./kanban-list.js').Layout} layout
  * @property {import('./kanban-hidden-columns.js').Hidden} hidden the columns the person keeps off the board
@@ -95,12 +96,14 @@ import { createSeen } from './run-seen.js';
  * @property {import('./kanban-place.js').Address} address
  * @property {import('./coalesce.js').Timer<H>} timer
  * @property {() => boolean} hidden whether nobody can see the page
- * @property {() => boolean} opensFiles whether the person opens files in an editor from here
+ * @property {(machine: string | null) => boolean} opensFiles whether the person opens the files on a machine of
+ *   that id in an editor from here
  * @property {() => import('./kanban-hidden-columns.js').Hidden} hiddenColumns the columns the person keeps off the board
  * @property {() => import('./kanban-hidden-parts.js').Hidden} hiddenParts what of the cards the person does without
  * @property {() => string} newKey a name nobody else gives to a sending
  * @property {() => import('./tab-keep.js').Texts} storage where the tab keeps things
  * @property {() => Date} now
+ * @property {(isRead: boolean) => void} onRead told whether the board shown could be read
  * @property {() => void} onSignedOut
  */
 
@@ -110,7 +113,7 @@ import { createSeen } from './run-seen.js';
  * @template H
  * @param {StoreDeps<H>} deps
  */
-export function createKanban({ gateway, address, timer, hidden, opensFiles, hiddenColumns, hiddenParts, newKey, storage, now, onSignedOut }) {
+export function createKanban({ gateway, address, timer, hidden, opensFiles, hiddenColumns, hiddenParts, newKey, storage, now, onRead, onSignedOut }) {
   const control = openControlFeed({
     read: gateway.control,
     timer,
@@ -125,7 +128,7 @@ export function createKanban({ gateway, address, timer, hidden, opensFiles, hidd
   let state = {
     board: null,
     failed: false,
-    stream: 'live',
+    isOver: false,
     ...shownFirst(address.href()),
     hidden: hiddenColumns(),
     hiddenParts: hiddenParts(),
@@ -173,12 +176,12 @@ export function createKanban({ gateway, address, timer, hidden, opensFiles, hidd
 
   /** The page is told once, whichever of the reads under way finds it first. */
   const signedOut = () => {
-    if (state.stream === 'ended') {
+    if (state.isOver) {
       return;
     }
     reads.run.stop();
     control.stop();
-    set({ stream: 'ended' });
+    set({ isOver: true });
     onSignedOut();
   };
 
@@ -197,8 +200,14 @@ export function createKanban({ gateway, address, timer, hidden, opensFiles, hidd
     timer,
     hidden,
     opensFiles,
+    remarkedOn: () => {
+      const run = newestTold(state.opened?.item?.runs ?? []);
+      return run?.mine === true && remarks.isOnStory(run.run) ? run.run : null;
+    },
+    onCommit: (run, commit) => remarks.date(run, commit),
     state: () => state,
     set,
+    onRead,
     onSignedOut: signedOut,
   });
 
@@ -256,7 +265,13 @@ export function createKanban({ gateway, address, timer, hidden, opensFiles, hidd
     return answer;
   };
 
-  const remarks = createRemarkBox({ storage, redraw: () => set({}) });
+  const remarks = createRemarkBox({
+    storage,
+    redraw: () => {
+      set({});
+      reads.run.watch();
+    },
+  });
 
   const uploads = createUploads({
     upload: gateway.upload,
@@ -325,14 +340,8 @@ export function createKanban({ gateway, address, timer, hidden, opensFiles, hidd
     ...marking,
     ...together,
 
-    /** @param {import('./live-stream.js').StreamState} stream */
-    follow(stream) {
-      if (stream === 'ended') {
-        signedOut();
-      } else if (state.stream !== 'ended') {
-        set({ stream });
-      }
-    },
+    /** Ends with a session that the page found ended. */
+    end: signedOut,
 
     /** Reads the steps that come before the first one shown. */
     readOlderSteps() {

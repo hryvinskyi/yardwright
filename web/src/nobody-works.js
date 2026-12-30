@@ -11,5 +11,6 @@ export const Nobody = ({ title = 'Nobody works here yet', children = null }) => 
   h('p', { class: 'dim' }, 'Claim a ready item on the board and choose “My agents”. An agent named after the item takes a desk and starts.'),
   h('a', { class: 'btn', href: '/ui/kanban' }, 'To the board'),
   h('p', { class: 'faint' }, 'In a terminal: ', h('span', { class: 'mono' }, 'yw run start')),
+  h('p', {}, h('a', { class: 'lnk lnk--help', href: '/ui/help/runs' }, 'How a run starts')),
   children,
 );

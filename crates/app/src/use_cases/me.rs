@@ -8,8 +8,8 @@ use yw_domain::settings::ProjectSettings;
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
-use crate::ports::{Store, StoreError};
-use crate::records::{MemberRecord, ProjectRecord};
+use crate::ports::Store;
+use crate::records::{MemberRecord, ProjectRecord, ToldClosed};
 use crate::work::Work;
 
 /// The caller as the service knows them.
@@ -19,6 +19,8 @@ pub struct MeView {
     pub member: MemberRecord,
     /// Their project.
     pub project: ProjectRecord,
+    /// Why it takes no changes; `None` while it takes them.
+    pub closed: Option<ToldClosed>,
     /// The project's settings.
     pub settings: ProjectSettings,
 }
@@ -48,16 +50,13 @@ impl Me {
             .member(actor.project, actor.member)
             .await?
             .ok_or(AppError::Unauthorized)?;
-        let project = work
-            .project(actor.project)
-            .await?
-            .ok_or_else(|| StoreError::Corrupt {
-                what: format!("project {} of member {}", actor.project, actor.member),
-            })?;
+        let project = work.its_project().await?;
+        let closed = work.closed(&project).await?;
         let settings = work.project_settings(&self.hot_rules).await?;
         Ok(MeView {
             member,
             project,
+            closed,
             settings,
         })
     }

@@ -4,6 +4,7 @@
  * window is closed, until it is saved or cancelled.
  */
 
+import { SendButton } from './connection-view.js';
 import { filledWith, formValues, touched } from './kanban-filled.js';
 import { Field, Sorting, Why } from './kanban-form-parts.js';
 import { Left, Lock, Refusal, entriesOf, useSending } from './kanban-form-sending.js';
@@ -159,7 +160,7 @@ export function EditForm({ kanban, board, item, close }) {
     h(
       'div',
       { class: 'acts' },
-      h('button', { type: 'submit', class: 'btn btn--pri', disabled: busy }, 'Save'),
+      h(SendButton, { type: 'submit', class: 'btn btn--pri', disabled: busy }, 'Save'),
       h('button', {
         type: 'button',
         class: 'btn',

@@ -4,8 +4,13 @@ import { test } from 'node:test';
 import { createRemarkBox } from '../src/kanban-remark-box.js';
 import { tab } from './kanban-harness.js';
 
-/** @param {number} line @param {string} [text] @returns {import('../src/kanban-remarks.js').Remark} */
-const on = (line, text = '') => ({ path: 'src/fees.rs', side: 'now', line, quote: `line ${line}`, text, commit: '4ead' });
+/** @typedef {import('../src/kanban-remarks.js').Remark} Remark */
+
+/** @param {number} line @param {string} [text] */
+const on = (line, text = '') => (/** @type {const} */ ({ kind: 'line', path: 'src/fees.rs', side: 'now', line, quote: `line ${line}`, text, commit: '4ead' }));
+
+/** @param {string} quote @param {string} [text] @param {string | null} [commit] @returns {Remark} */
+const told = (quote, text = '', commit = null) => ({ kind: 'point', part: 'changes', nth: 2, quote, text, commit });
 
 /** @param {ReturnType<typeof tab>} storage */
 const boxOver = (storage) => createRemarkBox({ storage: () => storage, redraw: () => {} });
@@ -94,7 +99,7 @@ test('what somebody else said on a line is added after what the person writes th
   assert.equal(box.typed('r-1'), 'carol wrote: Down?');
   box.add('r-1', third, 'dave wrote: Both?');
   assert.equal(box.typed('r-1'), 'Always up.\n\nbob wrote: Up?\n\ndave wrote: Both?');
-  assert.deepEqual(box.of('r-1').map(({ line }) => line), [3, 9]);
+  assert.deepEqual(box.of('r-1').map((one) => one.kind === 'line' && one.line), [3, 9]);
 });
 
 test('a form drawn anew goes on where its person writes, and leaves them alone when they are at something else', () => {
@@ -109,6 +114,28 @@ test('a form drawn anew goes on where its person writes, and leaves them alone w
   assert.deepEqual(box.caret('r-1'), { start: 2, end: 5 }, 'the form of another line is gone already');
   box.hold('r-1', remark, null);
   assert.equal(box.caret('r-1'), null);
+});
+
+test('a remark on the story is about the commit that was the last one when it was begun', () => {
+  const box = boxOver(tab());
+  box.write('r-1', told('Fees are rounded.'));
+  box.date('r-1', '4ead');
+  box.date('r-1', 'c0de');
+  box.type('r-1', 'Up?');
+  box.keep('r-1');
+  assert.deepEqual(box.of('r-1'), [told('Fees are rounded.', 'Up?', '4ead')]);
+});
+
+test('a remark kept before the commit was known gets it, and not while the message with it is on its way', () => {
+  const box = boxOver(tab());
+  box.write('r-1', told('Fees are rounded.', 'Up?'));
+  box.keep('r-1');
+  box.setGoing('r-1', { key: '7', text: 'Up?', insteadOf: '' });
+  box.date('r-1', '4ead');
+  assert.deepEqual(box.of('r-1'), [told('Fees are rounded.', 'Up?')]);
+  box.setGoing('r-1', null);
+  box.date('r-1', '4ead');
+  assert.deepEqual(box.of('r-1'), [told('Fees are rounded.', 'Up?', '4ead')]);
 });
 
 test('the message that said the remarks is known after a reload, until they are others', () => {

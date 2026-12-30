@@ -3,7 +3,7 @@
 //! acknowledges it, a removal releases everything at once, and a cursor behind what the retention
 //! removed is refused.
 
-use axum::http::StatusCode;
+use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use time::Duration;
 
@@ -268,6 +268,17 @@ async fn removing_a_member_releases_what_they_held_at_once_and_tells_the_project
         .await;
     assert_eq!(claimed.status, StatusCode::OK, "{}", claimed.body);
 
+    let to_admin = json!({"role": "admin", "was": "member"});
+    let path = "/v1/admin/members/bob";
+    let promoted = world.call(Method::PATCH, path, Some(&team.alice.token), Some(to_admin));
+    assert_eq!(promoted.await.status, StatusCode::OK);
+    let invited = world.post(
+        &team.bob,
+        "/v1/admin/invitations",
+        json!({"role": "member"}),
+    );
+    assert_eq!(invited.await.status, StatusCode::CREATED);
+
     assert_error(
         &world.delete(&team.carol, "/v1/admin/members/bob").await,
         StatusCode::FORBIDDEN,
@@ -281,6 +292,7 @@ async fn removing_a_member_releases_what_they_held_at_once_and_tells_the_project
     let removed = world.delete(&team.alice, "/v1/admin/members/bob").await;
     assert_eq!(removed.status, StatusCode::OK, "{}", removed.body);
     assert_eq!(removed.body["member"]["handle"], "bob");
+    assert_eq!(removed.body["invitations_withdrawn"], 1);
     assert_eq!(removed.body["removed_at"], "2026-03-02T09:00:00Z");
     assert_eq!(removed.body["released"][0]["id"], bobs);
     assert_eq!(removed.body["slots"]["held"], json!(["deploy:prod"]));

@@ -6,6 +6,9 @@ import { goLinks } from './page-keys.js';
 
 /** @typedef {import('./palette-commands.js').Command} Command */
 
+/** Where it is told what the releases brought. */
+const RELEASES = '/ui/new';
+
 /** The colours to choose. @type {readonly { theme: import('./look.js').Theme, label: string }[]} */
 const THEMES = Object.freeze([
   { theme: 'light', label: 'Use light colours' },
@@ -28,6 +31,7 @@ export function pageCommands(app, { look, showHelp, open }) {
     ...(newItem === undefined ? [] : [{ label: 'New item', run: () => open(newItem) }]),
     ...goLinks(app).map(({ href, letter, name }) => ({ label: `Go to ${name}`, key: `${LEAD} ${letter}`, run: () => open(href) })),
     { label: 'Show the keys', also: 'shortcuts help', key: '?', run: showHelp },
+    { label: 'See what is new in yw', also: 'release version changelog', run: () => open(RELEASES) },
     ...THEMES.filter((one) => one.theme !== theme).map((one) => ({
       label: one.label,
       also: 'theme appearance',

@@ -679,6 +679,13 @@ names: the checkout needs the commit that sets `server` in `.yw.toml` to it, and
 the worktree alone changes nothing. Until then your edits go through, but nobody on the new server sees what you work
 on, so agree with your person before you go on.
 
+## When the project is to be deleted
+
+A refusal that begins with "This project is to be deleted" means that an admin or the operator asked for that: until the
+time it names, the project can only be read, and nothing you claim, release or send is stored. Trying again does not
+help. Tell your person, with that time. An admin can keep the project until then with `yw admin project keep`; run it
+only when your person asks you to.
+
 ## When yw is down
 
 If the server cannot be reached, yw says so in one line and lets your edits through; it is a coordination aid,

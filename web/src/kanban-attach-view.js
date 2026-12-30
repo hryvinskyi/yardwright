@@ -4,6 +4,7 @@
  * list of those that are not attached yet.
  */
 
+import { SendButton } from './connection-view.js';
 import { sizeText } from './kanban-attaching.js';
 import { Icon } from './kanban-parts.js';
 import { h, useRef, useState } from './preact.js';
@@ -195,7 +196,7 @@ export const ChosenFiles = ({ attaching: { choice: { files, leftOut }, going, lo
     },
   }))),
   repeats && !going && files.length > 0
-    ? h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn', onClick: again }, 'Send again'))
+    ? h('div', { class: 'acts' }, h(SendButton, { type: 'button', class: 'btn', onClick: again }, 'Send again'))
     : null,
   h('p', { class: 'form-stops', role: 'status' }, leftOut),
 ];

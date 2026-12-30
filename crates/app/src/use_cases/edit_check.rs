@@ -20,7 +20,7 @@ use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::named::{NamedVerdict, Names, item_ref};
 use crate::ports::{Clock, EventNotifier, IdGen, Store};
-use crate::use_cases::common::own_session;
+use crate::use_cases::lookups::own_session;
 use crate::use_cases::radar::{FromCheckout, Radar, fed_by_checkout, report_checkout};
 use crate::use_cases::run_claim::edit_claims;
 use crate::use_cases::wide_asks::Announcer;

@@ -9,7 +9,9 @@
 //! [`PAGE_MEMBER_HEADER`]: once somebody else signed in with the same browser, it is answered `401`,
 //! so nothing of theirs comes to a page that is not their own.
 //!
-//! Two things have no route under `/v1`, because a bearer token lies in files and environments that
+//! A browser goes on as the member of another token through `/ui/api/session`.
+//!
+//! Three things have no route under `/v1`, because a bearer token lies in files and environments that
 //! agents read, so only somebody signed in to the browser may ask for them:
 //!
 //! - What a member asks of their own machine (`/ui/api/run-orders`, `/ui/api/runs/{run}/asks`,
@@ -18,14 +20,18 @@
 //!   agents its runs work with. What that machine says comes back under `/v1`.
 //! - What a member keeps of their runs (`/ui/api/runs`, `/ui/api/runs/{run}`,
 //!   `/ui/api/runs/{run}/seen`). An agent could rename its run, put it away or say it was seen.
+//! - Deleting the project (`/ui/api/project/end`, and `/ui/api/project/ending` with what goes with it).
+//!   Taking the deletion back is behind both doors.
 //!
-//! The door opens only what a person does with a work item and its runs, with the project's labels,
-//! with the news of the items they follow and with the texts they save for themself. The routes of an
-//! admin, of the tokens and of the integrations are not behind it.
+//! The door opens what a person does with a work item and its runs, with the project's labels, with
+//! the news of the items they follow, with the texts they save for themself and with the project's items
+//! as one file, and under `/ui/api/project` what an admin does with the project itself, its people and
+//! its invitations. The project's settings, its tracker and what only an integration calls are not behind
+//! it.
 
 use axum::Router;
 use axum::extract::{DefaultBodyLimit, Request};
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post, put};
@@ -36,10 +42,12 @@ use crate::http::AppState;
 use crate::incoming::let_go_by;
 use crate::routes::files;
 use crate::routes::{
-    claims, dependencies, item_work, items, labels, news, notes, review, run_asks, run_changes,
-    run_reviewers, run_setups, run_words, texts,
+    admin, claims, dependencies, invitations, item_work, items, labels, news, notes, project,
+    review, run_asks, run_changes, run_reviewers, run_setups, run_words, texts,
 };
+use crate::ui::first_steps;
 use crate::ui::kanban;
+use crate::ui::project as project_page;
 use crate::ui::run_control;
 use crate::ui::run_feed;
 use crate::ui::run_list;
@@ -48,6 +56,7 @@ use crate::ui::session::{ScriptSession, UiSession};
 
 mod claim;
 mod message;
+mod session;
 
 use claim::claim;
 use message::write_to;
@@ -61,6 +70,7 @@ pub const PAGE_MEMBER_HEADER: &str = "x-page-member";
 /// The routes behind the door.
 pub fn routes(state: AppState) -> Router<AppState> {
     Router::new()
+        .route("/ui/api/first-steps", get(first_steps::read))
         .route("/ui/api/kanban", get(kanban::board))
         .route("/ui/api/kanban/items/{id}", get(kanban::item))
         .route("/ui/api/runs", get(run_list::list))
@@ -124,12 +134,42 @@ pub fn routes(state: AppState) -> Router<AppState> {
             "/ui/api/labels",
             get(labels::list).put(labels::save).delete(labels::delete),
         )
+        .route("/ui/api/projects", post(project::make))
+        .route(
+            "/ui/api/project",
+            get(project_page::read).patch(project::change),
+        )
+        .route("/ui/api/project/ending", get(project_page::ending))
+        .route("/ui/api/project/end", post(project_page::end))
+        .route("/ui/api/project/keep", post(project::keep))
+        .route("/ui/api/project/members", post(admin::add_member))
+        .route(
+            "/ui/api/project/members/{handle}",
+            patch(admin::change_role).delete(admin::remove_member),
+        )
+        .route(
+            "/ui/api/project/members/{handle}/holdings",
+            get(admin::holdings),
+        )
+        .route(
+            "/ui/api/project/members/{handle}/tokens",
+            post(admin::rotate_token),
+        )
+        .route(
+            "/ui/api/project/invitations",
+            get(invitations::list).post(invitations::make),
+        )
+        .route(
+            "/ui/api/project/invitations/{id}",
+            delete(invitations::withdraw),
+        )
         .route("/ui/api/texts", get(texts::list))
         .route(
             "/ui/api/texts/{name}",
             put(texts::save).delete(texts::forget),
         )
         .route_layer(middleware::from_fn_with_state(state, admit))
+        .route("/ui/api/session", post(session::change))
 }
 
 /// Lets a request of a signed-in browser through as its member, and keeps the browser's cookie as
@@ -169,12 +209,17 @@ fn may_ask(session: UiSession, request: &Request) -> Result<UiSession, ApiError>
             .then_some(session)
             .ok_or_else(ApiError::unauthorized);
     }
-    let token = request
-        .headers()
+    carries_form_token(&session, request.headers())?;
+    Ok(session)
+}
+
+/// Whether a request carries the form token of the session it was sent with.
+fn carries_form_token(session: &UiSession, headers: &HeaderMap) -> Result<(), ApiError> {
+    let token = headers
         .get(FORM_TOKEN_HEADER)
         .and_then(|value| value.to_str().ok());
     if session.accepts(token) {
-        return Ok(session);
+        return Ok(());
     }
     Err(ApiError::new(
         StatusCode::FORBIDDEN,

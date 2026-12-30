@@ -16,6 +16,7 @@ use yw_domain::notify::ChannelKind;
 use crate::error::ApiError;
 use crate::fields::item_in_path;
 use crate::http::AppState;
+use crate::ui::links::{TicketView, shown};
 use crate::ui::notice::{Problem, notice, refused};
 use crate::ui::render::{html, see_other};
 use crate::ui::screen::Screen;
@@ -27,8 +28,16 @@ use crate::ui::signed_page;
 #[template(path = "screens/questions.html")]
 struct QuestionsPage {
     shell: ShellView,
-    questions: Vec<RunQuestion>,
+    questions: Vec<AskedOf>,
     channels: Vec<QuestionChannel>,
+}
+
+/// A question, and the item it is about as the other pages name it.
+struct AskedOf {
+    question: RunQuestion,
+    ticket: TicketView,
+    /// The title of the item; `None` for one that neither a claim nor the queue shows.
+    title: Option<String>,
 }
 
 /// Reads the questions and the badge from a single snapshot.
@@ -41,10 +50,21 @@ pub async fn page(
     here: Here,
 ) -> Result<Response, ApiError> {
     session.actor().require_person()?;
-    let (shell, loaded, _) = shell::load(&state, &session, Screen::Questions, &here).await?;
+    let (shell, loaded, links) = shell::load(&state, &session, Screen::Questions, &here).await?;
+    let title_of = |id| {
+        let mut items = shown(&loaded.status).map(|(item, _)| item);
+        items
+            .find(|item| item.id == id)
+            .map(|item| item.title.to_string())
+    };
+    let questions = loaded.questions.into_iter().map(|question| AskedOf {
+        ticket: TicketView::of_item(question.item, &links),
+        title: title_of(question.item),
+        question,
+    });
     let page = QuestionsPage {
         shell,
-        questions: loaded.questions,
+        questions: questions.collect(),
         channels: state.app.run_questions.preferences(session.actor()).await?,
     };
     Ok(signed_page(&session, html(StatusCode::OK, &page)))

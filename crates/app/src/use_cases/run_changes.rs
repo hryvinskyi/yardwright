@@ -37,8 +37,9 @@ impl RunChangesKept {
     ///
     /// # Errors
     /// [`AppError::Forbidden`] for an integration; [`AppError::NotFound`] for a run nobody reported
-    /// and for another member's, in the same words; [`AppError::ProjectMoved`] when the project moved
-    /// to another server; [`AppError::Store`] when the store fails.
+    /// and for another member's, in the same words; [`AppError::ProjectMoved`] or
+    /// [`AppError::ProjectEnds`] when the project takes no changes; [`AppError::Store`] when the
+    /// store fails.
     pub async fn tell(
         &self,
         actor: &Actor,

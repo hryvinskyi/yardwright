@@ -21,7 +21,7 @@ use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, Missing, RunOrderRefused};
 use crate::ports::{Clock, IdGen, Store, StoreError};
-use crate::use_cases::common::resolve_areas;
+use crate::use_cases::lookups::resolve_areas;
 use crate::use_cases::run_start::StartScene;
 use crate::use_cases::run_steps::own_run;
 use crate::work::Work;
@@ -143,16 +143,15 @@ impl RunOrders {
     ///
     /// # Errors
     /// [`AppError::Forbidden`] for an integration; [`AppError::NotFound`] for an unknown item, and
-    /// for another member's run, the one a start is to begin from included, in the words of one that
-    /// does not exist; [`AppError::ItemClosed`]
-    /// for a start on a closed item; [`AppError::Area`] for an area that does not resolve;
-    /// [`AppError::RunOrder`] when the machine does not listen or its `yw` is too old for this, the same
-    /// was asked already, the run is over, its pull request does not wait for the caller and the order
-    /// is about that, or for a start when a claim or a run of the caller is in its way, the item says
-    /// something else than its member read, the machine names no such profile or it offers no such
-    /// pipeline;
-    /// [`AppError::ProjectMoved`] when the project moved to another server; [`AppError::Store`] when
-    /// the store fails.
+    /// for another member's run, the one a start is to begin from included, in the words of one
+    /// that does not exist; [`AppError::ItemClosed`] for a start on a closed item;
+    /// [`AppError::Area`] for an area that does not resolve; [`AppError::RunOrder`] when the
+    /// machine does not listen or its `yw` is too old for this, the same was asked already, the run
+    /// is over, its pull request does not wait for the caller and the order is about that, or for a
+    /// start when a claim or a run of the caller is in its way, the item says something else than
+    /// its member read, the machine names no such profile or it offers no such pipeline;
+    /// [`AppError::ProjectMoved`] or [`AppError::ProjectEnds`] when the project takes no changes;
+    /// [`AppError::Store`] when the store fails.
     pub async fn place(&self, actor: &Actor, ask: RunOrderAsk) -> Result<ShownOrder, AppError> {
         actor.require_person()?;
         let now = self.clock.now();

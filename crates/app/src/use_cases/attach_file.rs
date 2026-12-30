@@ -13,7 +13,7 @@ use crate::error::AppError;
 use crate::named::{NamedFile, Names};
 use crate::ports::{Clock, EventNotifier, IdGen, Store};
 use crate::records::FollowedBy;
-use crate::use_cases::common::existing_item;
+use crate::use_cases::lookups::existing_item;
 use crate::work::Work;
 
 /// The file a member sends, without what it holds.

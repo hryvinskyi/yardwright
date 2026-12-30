@@ -4,7 +4,7 @@
 
 use serde::Serialize;
 
-pub use crate::client::Followed;
+pub use crate::client::{Followed, ItemsTable};
 
 mod claims;
 mod edit_check;
@@ -14,6 +14,7 @@ mod feedback;
 mod files;
 mod grants;
 mod history;
+mod invitations;
 mod item_changes;
 mod item_context;
 mod items;
@@ -27,6 +28,7 @@ mod run_orders;
 mod run_words;
 mod runs;
 mod sessions;
+mod sign_in_tickets;
 mod slots;
 mod status;
 mod threads;
@@ -53,6 +55,10 @@ pub use grants::{
     decided_by,
 };
 pub use history::{HistoryEvent, NewerEvent};
+pub use invitations::{
+    Invitation, InvitationMail, InvitationState, InvitationWithdrawn, Invitations, Invited,
+    NewInvitation, NotMailed,
+};
 pub use item_changes::{
     Dropped, EditRequest, Edited, EditedFields, History, HoldRecorded, HoldRequest, HoldUntil,
     Lifted, LinkRequest, Linked, MadeNote, MoveRequest, Moved, NoteRequest, Noted, QaRecorded,
@@ -69,13 +75,19 @@ pub use items::{
     SimilarAnswerRequest, SimilarClosed,
 };
 pub use labels::{LabelDeleted, Labels, ProjectLabel, SaveLabelRequest};
-pub use members::{Enrolled, LeftSlots, Member, MemberRemoved, NewMember, TokenInfo, TokenRevoked};
+pub use members::{
+    ChangeRole, Enrolled, LeftSlots, Member, MemberRemoved, NewMember, RoleChanged, TokenInfo,
+    TokenRevoked,
+};
 pub use news::{Following, News, NewsEntry};
 pub use notes::{ChangeNoteRequest, ChangedNote, ItemReaction, NoteRemoved, Reacted};
 pub use notify::{
     ConfirmAnswer, ConfirmChannel, NotifyChannel, NotifyChannels, SetChannel, SetChannelAnswer,
 };
-pub use project::{Me, ProjectRef, RepoRef, SettingsApplied, Versions};
+pub use project::{
+    ChangeLook, KeptProject, Look, MadeProject, Me, NewProject, ProjectClosed, ProjectRef, RepoRef,
+    SettingsApplied, Versions,
+};
 pub use run_orders::{
     EndRunOrder, GivenRunAsk, GivenRunOrder, GivenSetupAsk, ListenRequest, RunOrderWork,
     RunOrdersGiven, TakeRunOrder,
@@ -86,6 +98,7 @@ pub use runs::{
     RunReviewIdentity, RunReviewRequest, RunSettled, RunSettlementRequest, RunStepsTaken,
 };
 pub use sessions::{Heartbeat, RegisterSession, Session};
+pub use sign_in_tickets::SignInTicket;
 pub use slots::{
     ForceReleaseSlotRequest, HoldMode, PendingOffer, ReleaseSlotRequest, Slot, SlotAnswer,
     SlotForced, SlotHold, SlotOffer, SlotReleased, SlotTakenOver, SlotWaiter, Slots, TakeOutcome,

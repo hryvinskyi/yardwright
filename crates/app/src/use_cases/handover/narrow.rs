@@ -17,9 +17,9 @@ use crate::dependencies::Dependencies;
 use crate::error::{AppError, Missing};
 use crate::named::{ItemName, NamedClaim, Names, refuse};
 use crate::ports::{Clock, EventNotifier, IdGen, Store};
-use crate::use_cases::common::{existing_item, resolve_areas};
 use crate::use_cases::grant_endings::end_orphaned_grants;
 use crate::use_cases::handover::{Handovers, Settled};
+use crate::use_cases::lookups::{existing_item, resolve_areas};
 use crate::work::Work;
 
 /// The narrowing to make.

@@ -258,6 +258,18 @@ pub enum ItemStatus {
     Dropped,
 }
 
+impl ItemStatus {
+    /// The stable name (`open`, `claimed`, `done`, `dropped`).
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::Claimed => "claimed",
+            Self::Done => "done",
+            Self::Dropped => "dropped",
+        }
+    }
+}
+
 /// How a claim may be made on an item in its present state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClaimOpening {
@@ -628,6 +640,19 @@ mod values_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_status_has_one_name_wherever_it_is_written() {
+        for (status, name) in [
+            (ItemStatus::Open, "open"),
+            (ItemStatus::Claimed, "claimed"),
+            (ItemStatus::Done, "done"),
+            (ItemStatus::Dropped, "dropped"),
+        ] {
+            assert_eq!(status.as_str(), name);
+            assert_eq!(serde_json::to_value(status).unwrap(), name);
+        }
+    }
 
     #[test]
     fn external_ref_table() {

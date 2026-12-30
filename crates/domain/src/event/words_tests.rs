@@ -5,9 +5,12 @@ use std::collections::BTreeMap;
 use super::*;
 use crate::colour::Colour;
 use crate::handle::Handle;
-use crate::ids::NoteId;
+use crate::ids::{FileId, NoteId};
+use crate::item::{ChangeReason, FileName, QaResult, QaSummary, Stage};
+use crate::label::{LabelChange, LabelName};
 use crate::member::{PersonRole, Role};
 use crate::project::ProjectName;
+use crate::run::RunKey;
 
 #[test]
 fn what_was_done_to_a_claim_names_whose_it_was_and_what_yw_did_is_not_told_as_a_members_act() {
@@ -146,7 +149,7 @@ fn what_was_done_to_a_project_and_its_people_is_told_in_words() {
             member,
             from,
             to,
-            by: Some(alice),
+            by: alice,
         })
     };
     let joined = |role| {
@@ -156,12 +159,7 @@ fn what_was_done_to_a_project_and_its_people_is_told_in_words() {
             invited_by: None,
         })
     };
-    let invited = |role| {
-        EventKind::InvitationMade(InvitationMade {
-            role,
-            by: Some(alice),
-        })
-    };
+    let invited = |role| EventKind::InvitationMade(InvitationMade { role, by: alice });
     let (admin, member) = (PersonRole::Admin, PersonRole::Member);
     for (event, words) in [
         (
@@ -190,7 +188,7 @@ fn what_was_done_to_a_project_and_its_people_is_told_in_words() {
             "invited somebody into the project as an admin",
         ),
         (
-            EventKind::InvitationWithdrawn(InvitationWithdrawn { by: Some(alice) }),
+            EventKind::InvitationWithdrawn(InvitationWithdrawn { by: alice }),
             "took an invitation back",
         ),
         (

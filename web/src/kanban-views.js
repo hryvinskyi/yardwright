@@ -1,15 +1,19 @@
 // @ts-check
 /**
  * How a change looks, in the story of its run: each view under its caption, before the change and after
- * it side by side, and each picture shown large when it is pressed.
+ * it side by side, and each picture shown large when it is pressed. Its owner can remark on a picture, also
+ * while it is large.
  */
 
 import { picturesOf, sidesOf } from './kanban-story.js';
+import { pictureOf } from './kanban-story-remarks.js';
+import { useRemarksOn } from './kanban-story-remarks-view.js';
 import { LargePicture, Viewer } from './kanban-viewer.js';
-import { h, useState } from './preact.js';
+import { h, useLayoutEffect, useRef, useState } from './preact.js';
 
 /** @typedef {import('./kanban-story.js').Picture} Picture */
 /** @typedef {import('./kanban-story.js').Side<Picture>} Shot */
+/** @typedef {import('./kanban-story-remarks-view.js').Remarking} Remarking */
 
 /** How much of the name of a commit is shown. */
 const SHORT = 7;
@@ -45,9 +49,10 @@ function Frame({ shot, open }) {
     : h('img', { loading: 'lazy', width, height, src: address, alt: '', draggable: false, onError: () => setBroken(true) }));
 }
 
-/** @param {{ side: import('./kanban-story.js').Side, isNew: boolean, open: (key: string) => void }} props */
-function SideView({ side, isNew, open }) {
+/** @param {{ side: import('./kanban-story.js').Side, isNew: boolean, open: (key: string) => void, remarking: Remarking | null }} props */
+function SideView({ side, isNew, open, remarking }) {
   const { shows } = side;
+  const { button, remarks } = useRemarksOn('instead' in shows ? null : pictureOf({ ...side, shows }), remarking);
   return h(
     'div',
     { class: 'change__side' },
@@ -57,15 +62,21 @@ function SideView({ side, isNew, open }) {
       h('b', {}, side.title),
       'commit' in shows ? [' ', h(Commit, { commit: shows.commit })] : null,
       isNew ? h('span', { class: 'faint' }, ' New, or not shown before') : null,
+      button,
     ),
     'instead' in shows
       ? h('p', { class: 'change__frame change__frame--words' }, shows.instead)
       : h(Frame, { key: shows.address, shot: { ...side, shows }, open }),
+    remarks,
   );
 }
 
-/** @param {Shot} shot @returns {import('./kanban-viewer.js').Shown} */
-const large = (shot) => {
+/**
+ * @param {Shot} shot
+ * @param {((shot: Shot) => void) | null} remark begins a remark on the picture
+ * @returns {import('./kanban-viewer.js').Shown}
+ */
+const large = (shot, remark) => {
   const { address, width, height, commit } = shot.shows;
   return {
     key: shot.key,
@@ -74,6 +85,7 @@ const large = (shot) => {
     about: [`${width} × ${height} · `, h(Commit, { commit })],
     href: address,
     saveAs: `${shot.key}.png`,
+    actions: remark === null ? null : h('button', { type: 'button', class: 'btn', onClick: () => remark(shot) }, 'Remark…'),
     // What has the focus stays there while the picture in it changes, so the keys go on working.
     content: h(
       'div',
@@ -83,10 +95,23 @@ const large = (shot) => {
   };
 };
 
-/** @param {{ views: readonly import('./kanban-story.js').View[] }} props */
-export function Views({ views }) {
+/** @param {{ views: readonly import('./kanban-story.js').View[], remarking: Remarking | null }} props */
+export function Views({ views, remarking }) {
   const [first, setFirst] = useState(/** @type {import('./kanban-viewer.js').Shown | null} */ (null));
-  const all = picturesOf(views).map(large);
+  const wanted = useRef(/** @type {Shot | null} */ (null));
+  const write = remarking === null || !remarking.writing.may ? null : remarking.write;
+  const all = picturesOf(views).map((shot) => large(shot, write === null ? null : () => {
+    wanted.current = shot;
+    setFirst(null);
+  }));
+  // What closes gives the focus back to its picture, and nothing under it takes the focus before that.
+  useLayoutEffect(() => {
+    const shot = wanted.current;
+    if (first === null && shot !== null) {
+      wanted.current = null;
+      write?.(pictureOf(shot));
+    }
+  }, [first]);
   /** @param {string} key */
   const open = (key) => setFirst(all.find((one) => one.key === key) ?? null);
   return [
@@ -94,7 +119,7 @@ export function Views({ views }) {
       'figure',
       { key: view.name },
       h('figcaption', {}, view.caption),
-      h('div', { class: 'change__pair' }, sidesOf(view).map((side) => h(SideView, { key: side.key, side, isNew: view.before === null, open }))),
+      h('div', { class: 'change__pair' }, sidesOf(view).map((side) => h(SideView, { key: side.key, side, isNew: view.before === null, open, remarking }))),
     )),
     first === null
       ? null

@@ -9,6 +9,7 @@ use yw_run_local::{RunSettings, Trees, in_the_way};
 
 use super::super::agent_copies;
 use super::super::agents::programs;
+use super::super::closed::with_what_stays;
 use super::super::journal::Journal;
 use super::super::journal::record::Record;
 use super::super::takeover::{Takeovers, left_waiting};
@@ -64,7 +65,8 @@ pub(super) async fn drive(
     }
     // One signal for every round: a stop between two of them ends the run too.
     loop {
-        match drive_once(connection, journal, record, &team, caller, ctx).await? {
+        let driven = drive_once(connection, journal, record, &team, caller, ctx).await;
+        match driven.map_err(|failure| with_what_stays(failure, journal))? {
             Driven::Over => return Ok(()),
             Driven::SentBack(sent_back) => {
                 record = *sent_back;

@@ -7,12 +7,14 @@
 //! the files that stand, writing none.
 
 mod archives;
+mod erasing;
 mod sealer;
 mod store;
 mod tracker;
 mod tracker_reads;
 
 pub use archives::{ArchiveCall, ArchiveStep, FakeArchives};
+pub use erasing::ScriptedErasing;
 pub use sealer::FakeSealer;
 pub use store::MemoryStore;
 pub use tracker::{FakeBoardCatalog, FakeIssue, FakeTracker, Gate, Scripted, TrackerCall};
@@ -30,15 +32,15 @@ use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::{EventId, ProjectId};
 use yw_domain::item::AttachedFile;
 use yw_domain::member::ExternalLogin;
-use yw_domain::notify::{ChannelAddress, ChannelKind, ConfirmCode, SendFailureKind};
+use yw_domain::notify::{ChannelAddress, ChannelKind, ConfirmCode};
 use yw_domain::ref_scheme::RefSchemeRegistry;
 
 use crate::dependencies::Dependencies;
 use crate::ports::{
-    ChannelRegistry, ChannelSender, Clock, EmbedError, Embedder, EventNotifier, FailureReason,
-    IdGen, ItemScope, ItemSimilarity, Letter, LinkInbox, LinkUpdate, Mailer, ModelId, Outgoing,
-    Pacer, SendFailure, SimilarItem, SimilarTo, SimilarityError, TextRole, TokenGenerator,
-    TokenHasher, TokenVerifier, TrackerOff, TrackerTokens, Vector, Verified, VerifyError,
+    ChannelRegistry, ChannelSender, Clock, EmbedError, Embedder, EventNotifier, IdGen, ItemScope,
+    ItemSimilarity, Letter, LinkInbox, LinkUpdate, Mailer, ModelId, Outgoing, Pacer, SendFailure,
+    SimilarItem, SimilarTo, SimilarityError, TextRole, TokenGenerator, TokenHasher, TokenVerifier,
+    TrackerOff, TrackerTokens, Vector, Verified, VerifyError,
 };
 use crate::token::{SecretToken, TokenHash};
 use crate::tracker_token::TrackerToken;
@@ -485,13 +487,13 @@ impl ItemSimilarity for ScriptedSimilarity {
 #[derive(Debug, Default)]
 pub struct FakeMailer {
     sent: Mutex<Vec<Letter>>,
-    refuses: Mutex<Option<FailureReason>>,
+    refuses: Mutex<Option<SendFailure>>,
 }
 
 impl FakeMailer {
-    /// Refuses every letter from now on, for this reason; takes them again on `None`.
-    pub fn refuse(&self, reason: Option<FailureReason>) {
-        *self.refuses.lock().unwrap_or_else(PoisonError::into_inner) = reason;
+    /// Refuses every letter from now on, with this failure; takes them again on `None`.
+    pub fn refuse(&self, failure: Option<SendFailure>) {
+        *self.refuses.lock().unwrap_or_else(PoisonError::into_inner) = failure;
     }
 
     /// Every letter it took, oldest first.
@@ -507,11 +509,8 @@ impl FakeMailer {
 impl Mailer for FakeMailer {
     async fn send(&self, letter: &Letter) -> Result<(), SendFailure> {
         let refuses = *self.refuses.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(reason) = refuses {
-            return Err(SendFailure {
-                kind: SendFailureKind::Permanent,
-                reason,
-            });
+        if let Some(failure) = refuses {
+            return Err(failure);
         }
         self.sent
             .lock()
@@ -547,7 +546,9 @@ pub struct Fakes {
     pub ingest: Arc<FakeIngest>,
     /// The stand-in for what the forge reads from the tracker.
     pub forge: Arc<FakeForge>,
-    /// The waits between writes under one token, which move the clock.
+    /// The erasing of projects, as the test scripts it.
+    pub erasing: Arc<ScriptedErasing>,
+    /// The waits between writes under one token, and between parts of an erasing, which move the clock.
     pub pacer: Arc<FakePacer>,
 }
 
@@ -557,6 +558,7 @@ impl Fakes {
         let clock = Arc::new(FixedClock::new(at));
         Self {
             store: Arc::new(MemoryStore::default()),
+            erasing: Arc::new(ScriptedErasing::default()),
             pacer: Arc::new(FakePacer::new(clock.clone())),
             clock,
             ids: Arc::new(SequentialIds::default()),
@@ -576,6 +578,7 @@ impl Fakes {
     pub fn dependencies(&self) -> Dependencies {
         Dependencies {
             store: self.store.clone(),
+            erasing: self.erasing.clone(),
             similarity: self.similarity.clone(),
             clock: self.clock.clone(),
             ids: self.ids.clone(),

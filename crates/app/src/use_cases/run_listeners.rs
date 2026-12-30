@@ -4,6 +4,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use yw_domain::first_steps::FirstStep;
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::RunOrderId;
 use yw_domain::repo::RepoId;
@@ -102,8 +103,9 @@ impl RunListeners {
     ///
     /// # Errors
     /// [`AppError::Forbidden`] for an integration; [`AppError::Unauthorized`] when the caller is no
-    /// longer a member; [`AppError::ProjectMoved`] when there is news of a project that moved to
-    /// another server; [`AppError::Store`] when the store fails.
+    /// longer a member; [`AppError::ProjectMoved`] or [`AppError::ProjectEnds`] while the project takes no
+    /// changes, whether there is news or not, so that an answer always means that it takes them;
+    /// [`AppError::Store`] when the store fails.
     pub async fn listen(
         &self,
         actor: &Actor,
@@ -129,6 +131,7 @@ impl RunListeners {
             seen_at: now,
         };
         let mut work = Work::begin_reading_for(&*self.store, actor).await?;
+        work.require_here().await?;
         let kept = work.run_listeners_of(project, member).await?;
         let setup_asks = self
             .setup_asks
@@ -171,6 +174,8 @@ impl RunListeners {
             }
             if is_news {
                 work.save_run_listener(project, &said).await?;
+                let taken = FirstStep::shown_by_listener(&said);
+                work.save_first_steps(project, member, &taken).await?;
             }
             work.commit_quietly().await?;
             told.waiting.extend(passed);
@@ -201,11 +206,11 @@ impl RunListeners {
     ///
     /// # Errors
     /// [`AppError::Forbidden`] for an integration; [`AppError::NotFound`] for an order there is not
-    /// and for another member's; [`AppError::RunOrder`] when it is not this checkout's to take or no
-    /// longer, when its `yw` is too old for the order, when `run` does not go with it, and for what
-    /// stands in the way of a start;
-    /// [`AppError::ItemClosed`] when its item closed; [`AppError::ProjectMoved`] when the project
-    /// moved to another server; [`AppError::Store`] when the store fails.
+    /// and for another member's; [`AppError::RunOrder`] when it is not this checkout's to take or
+    /// no longer, when its `yw` is too old for the order, when `run` does not go with it, and for
+    /// what stands in the way of a start; [`AppError::ItemClosed`] when its item closed;
+    /// [`AppError::ProjectMoved`] or [`AppError::ProjectEnds`] when the project takes no changes;
+    /// [`AppError::Store`] when the store fails.
     pub async fn take(
         &self,
         actor: &Actor,

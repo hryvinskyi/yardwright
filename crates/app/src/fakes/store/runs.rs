@@ -306,6 +306,7 @@ impl RunListRows for MemoryTx {
             turn: run.turn(),
             started_at: run.started_at,
             reported_at: run.reported_at,
+            machine: run.report.machine.clone(),
             marks: RunMarks {
                 note: None,
                 ..(runs.marks.get(&(project, run.run.clone())).cloned()).unwrap_or_default()

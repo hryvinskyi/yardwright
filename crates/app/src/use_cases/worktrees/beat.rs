@@ -20,7 +20,7 @@ use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::ports::{Clock, EventNotifier, IdGen, Store};
-use crate::use_cases::common::own_session;
+use crate::use_cases::lookups::own_session;
 use crate::use_cases::radar::Radar;
 use crate::use_cases::worktrees::scene::{PoolScene, holder};
 use crate::work::Work;

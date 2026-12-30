@@ -8,7 +8,8 @@ use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use time::Duration;
 
-use yw_server::ui::{RAIL_COOKIE, SESSION_COOKIE, THEME_COOKIE};
+use yw_server::http::HttpOptions;
+use yw_server::ui::{LANGUAGE_COOKIE, RAIL_COOKIE, SESSION_COOKIE, THEME_COOKIE};
 
 use crate::support::{Person, World, two_repositories};
 use crate::ui_support::{Page, claim, fetch, sign_in, team};
@@ -34,6 +35,8 @@ async fn every_screen_answers_in_the_frame_with_its_own_entry_current() {
         ("/ui/areas", "areas", true),
         ("/ui/inbox", "inbox", true),
         ("/ui/search", "search", false),
+        ("/ui/new", "releases", false),
+        ("/ui/help", "help", false),
     ];
     for (path, name, split) in screens {
         let page = browser.get(&world, path).await;
@@ -48,10 +51,13 @@ async fn every_screen_answers_in_the_frame_with_its_own_entry_current() {
                 r#"<aside id="rail" class="rail" data-region="rail" aria-label="Project">"#
             )
         );
-        assert!(
-            page.text
-                .contains(r#"<div class="pane" data-region="list">"#)
-        );
+        let stands_still = ["releases", "help"].contains(&name);
+        let list = if stands_still {
+            r#"data-region="list" data-live="own">"#
+        } else {
+            r#"data-region="list">"#
+        };
+        assert!(page.text.contains(list), "{path}");
         let main = if split {
             r#"<main id="main" class="main split">"#
         } else {
@@ -65,11 +71,17 @@ async fn every_screen_answers_in_the_frame_with_its_own_entry_current() {
             "{path}"
         );
         let current = page.text.matches(r#"aria-current="page""#).count();
-        if name == "search" {
-            assert_eq!(current, 0, "Search is no entry of the navigation");
+        if ["search", "releases"].contains(&name) {
+            assert_eq!(current, 0, "{path} is no entry of the navigation");
         } else {
             assert_eq!(current, 1, "{path}");
-            assert!(page.is_at(path), "{path}: {}", page.text);
+            let is_named = if name == "help" {
+                page.text
+                    .contains(r#"data-go-name="Help" aria-current="page">Help</a>"#)
+            } else {
+                page.is_at(path)
+            };
+            assert!(is_named, "{path}: {}", page.text);
         }
         assert!(
             page.text.contains(r#"<div data-palette-failed hidden><p class="pal__hint" role="status">The search did not answer.</p>"#),
@@ -90,6 +102,35 @@ async fn every_screen_answers_in_the_frame_with_its_own_entry_current() {
             r#"<div class="banner banner--danger" role="alert" data-session-ended hidden>"#
         ));
         assert!(page.text.contains(r#"<div class="toast-region" data-toast role="status" aria-live="polite" data-copied="Copied" data-copy-failed="Copy failed"></div>"#));
+    }
+}
+
+#[tokio::test]
+async fn an_address_of_no_help_page_answers_404_with_what_the_help_tells_of() {
+    let (world, alice, _) = team().await;
+    let browser = sign_in(&world, &alice).await;
+    let page = browser.get(&world, "/ui/help/runs").await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.text);
+    assert!(
+        page.text
+            .contains(r#"<a href="/ui/help/runs" aria-current="page">Start and stop a run</a>"#),
+        "{}",
+        page.text
+    );
+    for path in ["/ui/help/runs.md", "/ui/help/%FF"] {
+        let missing = browser.get(&world, path).await;
+        assert_eq!(missing.status, StatusCode::NOT_FOUND, "{path}");
+        assert!(
+            missing
+                .text
+                .contains("The help has no page at this address."),
+            "{path}: {}",
+            missing.text
+        );
+        assert!(
+            missing.text.contains(r#"<a href="/ui/help/runs">"#),
+            "{path}"
+        );
     }
 }
 
@@ -300,6 +341,31 @@ async fn a_page_comes_in_the_colours_and_with_the_rail_its_browser_chose_also_to
             assert_eq!(page.status, status, "{path}: {}", page.text);
             assert_eq!(drawn(&page), look, "{path} with {chosen}");
         }
+    }
+}
+
+#[tokio::test]
+async fn a_page_and_its_scripts_come_in_the_language_its_browser_chose_and_in_english_for_any_other()
+ {
+    let (world, _, _) = team().await;
+    for (chosen, tag, words) in [
+        ("uk", "uk", "Вставте свій токен"),
+        ("de", "en", "Paste your token"),
+    ] {
+        let cookie = format!("{LANGUAGE_COOKIE}={chosen}");
+        let page = fetch(&world, Method::GET, "/ui/login", Some(&cookie), None).await;
+        assert!(
+            page.text.contains(&format!(r#"<html lang="{tag}">"#)),
+            "{}",
+            page.text
+        );
+        assert!(page.text.contains(words), "{}", page.text);
+        assert_eq!(
+            page.text.contains("/texts-uk.js"),
+            tag == "uk",
+            "{}",
+            page.text
+        );
     }
 }
 
@@ -603,6 +669,24 @@ async fn now_without_a_session_sends_the_browser_to_the_sign_in_page() {
     let page = fetch(&world, Method::GET, "/ui/", None, None).await;
     assert_eq!(page.status, StatusCode::SEE_OTHER);
     assert_eq!(page.location(), "/ui/login");
+}
+
+#[tokio::test]
+async fn the_settings_lead_to_where_the_operator_takes_reports_when_they_do() {
+    let address = "https://support.example.com/new?about=yw&in=web";
+    let shown = async |support_url: Option<&str>| {
+        let world = World::with_options(HttpOptions {
+            support_url: support_url.map(str::to_owned),
+            ..HttpOptions::default()
+        })
+        .await;
+        let alice = world.project("acme", "alice").await;
+        let browser = sign_in(&world, &alice).await;
+        browser.get(&world, "/ui/settings").await.text
+    };
+    let named = r#" data-support="https://support.example.com/new?about=yw&#38;in=web""#;
+    assert!(shown(Some(address)).await.contains(named));
+    assert!(!shown(None).await.contains("data-support"));
 }
 
 #[tokio::test]

@@ -1,6 +1,7 @@
 // @ts-check
 /** The part of the settings that shows the person's machines and has their runs work, and execute, something else. */
 
+import { runsOn } from './agents-place.js';
 import { isFocusLost } from './focus-lost.js';
 import { ToRun } from './kanban-claim-agents.js';
 import { LISTEN } from './kanban-control.js';
@@ -13,6 +14,7 @@ import { IN_FILES } from './machine-sealed-view.js';
 import { MachineSetup } from './machine-setup-view.js';
 import { MachineTools } from './machine-tools-view.js';
 import { h, useLayoutEffect, useRef } from './preact.js';
+import { MachinePlace } from './settings-machine-place.js';
 import { Part } from './settings-part.js';
 
 /** @typedef {import('./kanban-control.js').Known} Known */
@@ -156,11 +158,11 @@ const savedWords = (desks, listener) => {
 
 /**
  * A machine: what it is set to, or, while somebody changes that, the form.
- * @param {{ machine: Machine, listens: boolean, desks: Desks }} props `listens` is whether it still does:
+ * @param {{ machine: Machine, listens: boolean, desks: Desks, places: import('./settings-machine-place.js').Places }} props `listens` is whether it still does:
  *   what was typed for one that stopped stays
  */
-function MachineCard({ machine, listens, desks }) {
-  const { listener, host, repository, room, agents } = machine;
+function MachineCard({ machine, listens, desks, places }) {
+  const { listener, id, host, repository, room, agents } = machine;
   const lack = lackOf(machine);
   const stands = desks.pools.pool(listener);
   const openers = useRef(/** @type {Openers['current']} */ ({}));
@@ -176,7 +178,8 @@ function MachineCard({ machine, listens, desks }) {
     'li',
     { class: 'settings__machine' },
     h('h3', {}, `${host} · ${repository}`),
-    h('p', { class: 'dim' }, listens ? roomWords(room) : 'Does not listen now'),
+    h('p', { class: 'dim' }, listens ? roomWords(room) : 'Does not listen now', ' · ', h('a', { class: 'mini', href: runsOn(id) }, `Runs on ${host}`)),
+    h(MachinePlace, { machine, places }),
     lack === null ? null : h('p', { class: 'field-error' }, `There ${lack.says}, so a run could not open its pull request.`, h(ToRun, { remedy: lack.remedy })),
     open !== null || agents.length === 0 ? null : h('dl', {}, agents.map((pair) => h(
       'div',
@@ -194,8 +197,8 @@ function MachineCard({ machine, listens, desks }) {
 /** @type {Readonly<Record<Known['status'], string | null>>} */
 const READ = Object.freeze({ reading: 'Looking which of your machines listen…', failed: 'Which of your machines listen is not known now.', shown: null });
 
-/** @param {{ known: Known, desks: Desks }} props */
-export function Machines({ known: { status, machines }, desks }) {
+/** @param {{ known: Known, desks: Desks, places: import('./settings-machine-place.js').Places }} props */
+export function Machines({ known: { status, machines }, desks, places }) {
   const read = READ[status];
   const isGone = (/** @type {Machine} */ { listener }) => !machines.some((one) => one.listener === listener);
   const shown = [...machines, ...NAMES.flatMap((name) => FORMS[name].machines(desks)).filter(isGone)];
@@ -208,13 +211,17 @@ export function Machines({ known: { status, machines }, desks }) {
     },
     read === null ? null : h('p', { role: 'status' }, read),
     status === 'shown' && shown.length === 0
-      ? h('p', {}, 'None of your machines listens.', h(ToRun, { remedy: { words: 'To have one listen, run in its checkout:', command: LISTEN } }))
+      ? [
+        h('p', {}, 'None of your machines listens.', h(ToRun, { remedy: { words: 'To have one listen, run in its checkout:', command: LISTEN } })),
+        h('p', {}, h('a', { class: 'lnk lnk--help', href: '/ui/help/machines' }, 'How a machine listens')),
+      ]
       : null,
     h('ul', { class: 'settings__machines' }, shown.map((machine) => h(MachineCard, {
       key: machine.listener,
       machine,
       listens: !isGone(machine),
       desks,
+      places,
     }))),
   );
 }

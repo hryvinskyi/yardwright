@@ -1,5 +1,5 @@
-//! The browser bundle: the scripts and the stylesheet of `web/src` and the fonts of `web/fonts`,
-//! embedded at build time and served under one directory named by the hash of the whole set, so a
+//! The browser bundle: the scripts and the stylesheet of `web/src`, the fonts of `web/fonts` and the
+//! pictures of the help, embedded at build time and served under one directory named by the hash of the whole set, so a
 //! module's relative imports and the stylesheet's font addresses resolve beside it. A file is cached
 //! for a year: a change to any file moves the whole set to a new directory.
 
@@ -21,6 +21,7 @@ pub fn content_type(name: &str) -> Option<&'static str> {
         "js" => Some("text/javascript; charset=utf-8"),
         "css" => Some("text/css; charset=utf-8"),
         "woff2" => Some("font/woff2"),
+        "webp" => Some("image/webp"),
         _ => None,
     }
 }
@@ -55,13 +56,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn scripts_stylesheets_and_fonts_have_their_types_and_nothing_else_is_served() {
+    fn each_kind_of_file_has_its_type_and_nothing_else_is_served() {
         assert_eq!(
             content_type("main.js"),
             Some("text/javascript; charset=utf-8")
         );
         assert_eq!(content_type("yw.css"), Some("text/css; charset=utf-8"));
         assert_eq!(content_type("x.woff2"), Some("font/woff2"));
+        assert_eq!(content_type("x.webp"), Some("image/webp"));
         assert_eq!(content_type("notes.txt"), None);
         assert_eq!(content_type("js"), None);
     }

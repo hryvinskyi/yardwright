@@ -47,9 +47,9 @@ impl Labels {
     ///
     /// # Errors
     /// [`AppError::Forbidden`] for an integration; [`AppError::Label`] when another label has the
-    /// name or the project has as many as it may; [`AppError::NotFound`] when the label to replace is
-    /// not there; [`AppError::ProjectMoved`] when the project moved to another server;
-    /// [`AppError::Store`] when the store fails.
+    /// name or the project has as many as it may; [`AppError::NotFound`] when the label to replace
+    /// is not there; [`AppError::ProjectMoved`] or [`AppError::ProjectEnds`] when the project takes
+    /// no changes; [`AppError::Store`] when the store fails.
     pub async fn save(
         &self,
         actor: &Actor,
@@ -74,8 +74,9 @@ impl Labels {
     /// again, it changes nothing.
     ///
     /// # Errors
-    /// [`AppError::Forbidden`] for an integration; [`AppError::ProjectMoved`] when the project moved
-    /// to another server; [`AppError::Store`] when the store fails.
+    /// [`AppError::Forbidden`] for an integration; [`AppError::ProjectMoved`] or
+    /// [`AppError::ProjectEnds`] when the project takes no changes; [`AppError::Store`] when the
+    /// store fails.
     pub async fn delete(&self, actor: &Actor, name: &LabelName) -> Result<u64, AppError> {
         actor.require_person()?;
         let mut work = Work::begin_for(&*self.store, actor).await?;

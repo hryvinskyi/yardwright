@@ -5,8 +5,6 @@ import { ContractError } from '../src/shape.js';
 import { countLabel, isLocalPath, parseThreadConfig } from '../src/view-config.js';
 
 const thread = {
-  streamUrl: '/ui/events/stream',
-  sessionUrl: '/ui/session',
   after: '17',
   threadId: '4',
   me: 'alice',
@@ -19,8 +17,6 @@ const thread = {
 
 test('a thread page configuration parses from its attributes', () => {
   assert.deepEqual(parseThreadConfig(thread), {
-    streamUrl: '/ui/events/stream',
-    sessionUrl: '/ui/session',
     after: 17,
     thread: 4,
     me: 'alice',
@@ -43,7 +39,6 @@ test('a missing or malformed attribute is a contract error naming it', () => {
     { data: { ...thread, after: '-1' }, path: 'dataset.after' },
     { data: { ...thread, after: '1e3' }, path: 'dataset.after' },
     { data: { ...thread, me: ' ' }, path: 'dataset.me' },
-    { data: { ...thread, streamUrl: '' }, path: 'dataset.streamUrl' },
     { data: { ...thread, ackAction: undefined }, path: 'dataset.ackAction' },
     { data: { ...thread, ackAction: '/ui/threads/4/messages/ack' }, path: 'dataset.ackAction' },
     { data: { ...thread, systemAuthor: undefined }, path: 'dataset.systemAuthor' },

@@ -9,13 +9,15 @@ use time::{Duration, OffsetDateTime};
 use yw_domain::event::{Event, EventKind};
 use yw_domain::grant::GrantDecision;
 use yw_domain::handle::Handle;
-use yw_domain::ids::{ItemId, MessageId, ProjectId, SessionId, ThreadId};
+use yw_domain::ids::{ActionId, ItemId, MemberId, MessageId, ProjectId, SessionId, ThreadId};
 use yw_domain::item::{ExternalRef, Title};
 use yw_domain::member::Role;
 use yw_domain::message::SessionLabel;
 use yw_domain::notify::{ChannelAddress, ChannelKind};
+use yw_domain::run::{RunItem, RunItems, RunKey, RunReport, RunStanding, RunState};
 use yw_domain::session::HostName;
 use yw_domain::settings::SettingsDocument;
+use yw_domain::tracker::{Action, ActionOn, ActionPayload, ActionState, NewAction};
 use yw_domain::wide::WideReason;
 
 use crate::actor::Actor;
@@ -23,17 +25,17 @@ use crate::authority::Operator;
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::fakes::Fakes;
-use crate::ports::Store;
+use crate::ports::{Store, Tx};
 use crate::public_url::PublicUrl;
-use crate::records::{ChannelRecord, ChannelState, Moved};
+use crate::records::{ChannelRecord, ChannelState, Moved, ProjectRecord};
 use crate::token::SecretToken;
 use crate::use_cases::{
     ApplySettings, Authenticate, ClaimItem, ClaimItemInput, CreateItem, CreateItemInput,
     CreateMember, CreateMemberInput, CreatedMember, InitProject, InitProjectInput, JoinInput,
-    JoinProject, NewMember, RegisterSession, RegisterSessionInput, WideInput,
+    JoinProject, NewMember, RegisterSession, RegisterSessionInput, ReportedRuns, WideInput,
 };
 use yw_domain::member::DisplayName;
-use yw_domain::project::ProjectSlug;
+use yw_domain::project::{Ends, ProjectSlug};
 use yw_domain::session::AgentLabel;
 
 /// The instant every test starts at.
@@ -73,6 +75,17 @@ pub(crate) fn new_member(handle: &str) -> NewMember {
 
 pub(crate) fn document(json: &str) -> SettingsDocument {
     serde_json::from_str(json).unwrap()
+}
+
+/// Whoever joins as `handle` from the page this digit names, in a browser nobody is signed in in.
+pub(crate) fn joining(handle: &str, page: char) -> JoinInput {
+    let who = new_member(handle);
+    JoinInput {
+        handle: who.handle,
+        display_name: who.display_name,
+        key: page_key(page),
+        stays_signed_in: None,
+    }
 }
 
 /// The key of the page this digit names.
@@ -194,11 +207,8 @@ impl Env {
         handle: &str,
         page: char,
     ) -> Result<CreatedMember, AppError> {
-        let input = JoinInput {
-            member: new_member(handle),
-            key: page_key(page),
-        };
-        JoinProject::new(&self.deps).join(secret, input).await
+        let join = JoinProject::new(&self.deps);
+        join.join(secret, joining(handle, page)).await
     }
 
     /// The operator of the service, acting on the project.
@@ -247,6 +257,19 @@ impl Env {
     /// Marks the project as moved to another server, at this address when one is given.
     pub(crate) async fn move_away(&self, to: Option<&str>) {
         move_away(&*self.deps.store, self.project, to).await;
+    }
+
+    /// Marks the project as one that `by` asked to delete just now.
+    pub(crate) async fn ends(&self, by: Option<MemberId>) -> Ends {
+        let ends = Ends::begun(self.now(), by);
+        set_ends(&*self.deps.store, self.project, Some(ends)).await;
+        ends
+    }
+
+    /// The project as it is stored.
+    pub(crate) async fn stored(&self) -> ProjectRecord {
+        let mut tx = self.deps.store.read().await.unwrap();
+        tx.project(self.project).await.unwrap().unwrap()
     }
 
     /// The project's mark that it moved to another server, if it has one.
@@ -359,6 +382,13 @@ impl Env {
     }
 }
 
+/// Marks `project` as one to be deleted, or as kept with `None`.
+pub(crate) async fn set_ends(store: &dyn Store, project: ProjectId, ends: Option<Ends>) {
+    let mut tx = store.begin().await.unwrap();
+    tx.set_project_ends(project, ends.as_ref()).await.unwrap();
+    tx.commit().await.unwrap();
+}
+
 /// Marks `project` as moved to another server, at this address when one is given.
 pub(crate) async fn move_away(store: &dyn Store, project: ProjectId, to: Option<&str>) {
     let moved = Moved {
@@ -367,6 +397,66 @@ pub(crate) async fn move_away(store: &dyn Store, project: ProjectId, to: Option<
     };
     let mut tx = store.begin().await.unwrap();
     tx.set_project_moved(project, Some(&moved)).await.unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// A run of `who` on the item is in this state.
+pub(crate) async fn runs(env: &Env, who: &Person, key: &str, item: ItemId, state: RunState) {
+    let report = RunReport {
+        seq: 1,
+        standing: RunStanding {
+            state,
+            held_up: false,
+            round: 1,
+            checks: None,
+        },
+        reason: None,
+        items: RunItems::new(vec![RunItem {
+            item,
+            claimed_at: None,
+        }])
+        .unwrap(),
+        machine: None,
+        spending: None,
+        story: None,
+        pipeline: None,
+        sessions: None,
+        began: None,
+        drift: None,
+    };
+    let reported = ReportedRuns::new(&env.deps);
+    let key = RunKey::parse(key).unwrap();
+    reported.report(&who.actor, key, report).await.unwrap();
+}
+
+/// Files a write of the item's board row, as a change of the board does in its transaction.
+pub(crate) async fn file_write(tx: &mut dyn Tx, project: ProjectId, item: ItemId) -> ActionId {
+    let row = NewAction {
+        on: ActionOn::Item(item),
+        key: None,
+        author: None,
+        payload: ActionPayload::SetFields,
+        login: None,
+        held: false,
+        at: START,
+    };
+    tx.insert_tracker_action(project, &row).await.unwrap()
+}
+
+/// Leaves one write of the project in each of these states.
+pub(crate) async fn writes_in(env: &Env, states: &[ActionState]) {
+    let item = env.item("gh:acme/widgets#42").await;
+    let mut tx = env.deps.store.begin().await.unwrap();
+    for state in states {
+        let id = file_write(&mut *tx, env.project, item).await;
+        let filed = tx.tracker_action(env.project, id).await.unwrap().unwrap();
+        let moved = Action {
+            state: *state,
+            ..filed
+        };
+        let stored = tx.update_tracker_action(env.project, &moved, moved.version);
+        assert!(stored.await.unwrap());
+    }
     tx.commit().await.unwrap();
 }
 

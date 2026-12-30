@@ -20,7 +20,7 @@ use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::named::{Names, refuse};
 use crate::ports::{Clock, EventNotifier, IdGen, Store};
-use crate::use_cases::common::own_session;
+use crate::use_cases::lookups::own_session;
 use crate::use_cases::slots::scene::{Notice, Scene};
 use crate::use_cases::slots::take::line_of;
 use crate::use_cases::slots::view::{NamedHold, SlotLine};

@@ -4,6 +4,7 @@
  * everybody sees, and the names of its sessions and a note, which nobody else does.
  */
 
+import { SendButton } from './connection-view.js';
 import { filledWith, sessionPicked } from './kanban-filled.js';
 import { Lock, Left, Refusal, entriesOf, useSending } from './kanban-form-sending.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
@@ -91,7 +92,7 @@ function NoteForm({ kanban, item, run: { run, note }, close }) {
     h(
       'div',
       { class: 'acts' },
-      h('button', { type: 'submit', class: 'btn btn--pri', disabled: busy }, 'Save'),
+      h(SendButton, { type: 'submit', class: 'btn btn--pri', disabled: busy }, 'Save'),
       h('button', {
         type: 'button',
         class: 'btn',

@@ -48,6 +48,8 @@ use std::time::Instant;
 
 use clap::error::ErrorKind;
 use clap::{CommandFactory, FromArgMatches};
+use tokio::runtime::{self, Runtime};
+use yw_client::ClientOptions;
 use yw_client::checkout::Checkout;
 use yw_client::update::UpdateError;
 use yw_client::update::install;
@@ -129,11 +131,16 @@ fn main() -> ExitCode {
             old_names.to_log();
             return commands::hook::hook(&hook.host, &hook.event, &env, started, by_older_name);
         }
-        Invocation::Doctor => {
+        Invocation::Doctor(args) => {
             old_names.add_ignored_files();
             old_names.add_renamed(started_as, terminal);
             old_names.to_person(printer);
-            return finish(commands::doctor::doctor(&env, printer), printer);
+            let done = if args.reset_state {
+                reset_state(args.yes, env, printer)
+            } else {
+                commands::doctor::doctor(&env, printer)
+            };
+            return finish(done, printer);
         }
         Invocation::Secret(command) => {
             old_names.add_renamed(started_as, terminal);
@@ -265,21 +272,39 @@ fn remove_replaced_binary(running: Option<&Path>) {
 fn remove_replaced_binary(_running: Option<&Path>) {}
 
 fn run(command: Command, env: HashMap<String, String>, printer: Printer) -> Result<(), Failure> {
-    let cwd = std::env::current_dir()
-        .map_err(|_| Failure::config("no_directory", "The current directory cannot be read."))?;
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|_| Failure::config("no_runtime", "The command could not start its runtime."))?;
     let off = guard::switched_off(env.get(guard::OFF_VAR).map(String::as_str));
     let reports_after = command.reports_after(off);
     let options = command.client_options();
-    let ctx = Context::new(env, cwd, printer, options);
+    let (runtime, ctx) = started(env, printer, options)?;
     let result = runtime.block_on(commands::run(command, &ctx));
     if reports_after {
         commands::sync::report_later(&ctx);
     }
     result
+}
+
+fn reset_state(
+    is_agreed: bool,
+    env: HashMap<String, String>,
+    printer: Printer,
+) -> Result<(), Failure> {
+    let (runtime, ctx) = started(env, printer, ClientOptions::default())?;
+    runtime.block_on(commands::doctor::reset_state(is_agreed, &ctx))
+}
+
+/// The runtime of a command that waits for others, and what the command works with.
+fn started(
+    env: HashMap<String, String>,
+    printer: Printer,
+    options: ClientOptions,
+) -> Result<(Runtime, Context), Failure> {
+    let cwd = std::env::current_dir()
+        .map_err(|_| Failure::config("no_directory", "The current directory cannot be read."))?;
+    let runtime = runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|_| Failure::config("no_runtime", "The command could not start its runtime."))?;
+    Ok((runtime, Context::new(env, cwd, printer, options)))
 }
 
 #[cfg(test)]

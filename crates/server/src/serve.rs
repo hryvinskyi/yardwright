@@ -144,6 +144,7 @@ pub fn use_cases_with(
     } = outside;
     let deps = Dependencies {
         similarity: Arc::new(StoredSimilarity::new(store.clone(), meaning)),
+        erasing: store.clone(),
         store,
         clock: Arc::new(SystemClock),
         ids: Arc::new(TimeIds::default()),
@@ -154,7 +155,7 @@ pub fn use_cases_with(
         ref_schemes,
         channels: notify.channels,
         link_inbox: notify.link_inbox,
-        mailer: None,
+        mailer: notify.mailer,
         public_url: notify.public_url,
         tracker_tokens: tracker,
         tracker: github
@@ -304,6 +305,8 @@ pub async fn serve(
     let options = HttpOptions {
         client_ip: ClientIpPolicy::new(config.proxy),
         versions: config.versions,
+        new_projects: config.new_projects,
+        support_url: config.support_url,
         ref_schemes,
         ..HttpOptions::default()
     };

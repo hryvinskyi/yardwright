@@ -1,7 +1,9 @@
 // @ts-check
 /**
  * Reading what the window of an item shows of a run of the viewer: its steps, and, while they look at
- * that, what the run changed with what its reviewers said, and what its machine tells of it.
+ * that, what the run changed with what its reviewers said, and what its machine tells of it. Of a run whose
+ * story they remark on beside the item, what the remarks need: the words that wait for its agent, and the
+ * commit it is at.
  */
 
 import { NOTHING_READ, openLatest } from './kanban-changes-feed.js';
@@ -20,8 +22,12 @@ import { NOT_ASKED, openTrees } from './kanban-tree-feed.js';
  * @property {Pick<import('./kanban-gateway.js').KanbanGateway, 'steps' | 'changes' | 'reviewers' | 'send' | 'answer'>} read
  * @property {import('./coalesce.js').Timer<H>} timer
  * @property {() => boolean} hidden whether nobody can see the page
- * @property {() => boolean} opensFiles whether the person opens files in an editor from here
+ * @property {(machine: string | null) => boolean} opensFiles whether the person opens the files on a machine of
+ *   that id in an editor from here
  * @property {() => import('./kanban-store.js').KanbanState['opened']} opened what the window shows
+ * @property {() => string | null} remarkedOn the run whose story the person remarks on in the window
+ * @property {(run: string, commit: string) => void} onCommit told the last commit that a run told of, as long
+ *   as what it changed is read
  * @property {(change: Partial<Shown>) => void} set
  * @property {() => void} onSignedOut
  */
@@ -30,19 +36,37 @@ import { NOT_ASKED, openTrees } from './kanban-tree-feed.js';
  * @template H
  * @param {RunReadsDeps<H>} deps
  */
-export function createRunReads({ read, timer, hidden, opensFiles, opened, set, onSignedOut }) {
+export function createRunReads({ read, timer, hidden, opensFiles, opened, remarkedOn, onCommit, set, onSignedOut }) {
   /** @type {import('./kanban-feed.js').Feed | null} */
   let feed = null;
-  /** What the run changed and what its reviewers said. @type {{ changes: import('./kanban-changes-feed.js').LatestFeed, reviewers: import('./kanban-changes-feed.js').LatestFeed } | null} */
+  /** What the run changed and what its reviewers said. @type {{ changes: import('./kanban-changes-feed.js').LatestFeed<import('./kanban-changes.js').Changes>, reviewers: import('./kanban-changes-feed.js').LatestFeed } | null} */
   let looked = null;
   let looking = false;
   /** What the machine of the run tells: what its programs printed, and where its work is. @type {{ outputs: ReturnType<typeof openOutputs>, trees: ReturnType<typeof openTrees>, state: string, opensFiles: boolean, looksAtFiles: boolean } | null} */
   let machine = null;
   const ask = machineAsker({ gateway: read, timer, hidden });
+  /** The run whose story is remarked on, with its item: it is read for as long as its person stays with that. @type {{ item: number, run: string } | null} */
+  let remarked = null;
+
+  /** The run to read, as a part of the window. @returns {Pick<import('./kanban-paths.js').RunPart, 'run' | 'session' | 'helper'> | null} */
+  const partToRead = () => {
+    const window = opened();
+    if (window === null || window.part !== null) {
+      remarked = null;
+      return window?.part ?? null;
+    }
+    const run = remarkedOn();
+    if (run !== null) {
+      remarked = { item: window.id, run };
+    } else if (remarked?.item !== window.id) {
+      remarked = null;
+    }
+    return remarked === null ? null : { run: remarked.run, helper: null };
+  };
 
   const watchSteps = () => {
     const window = opened();
-    const part = window?.part ?? null;
+    const part = partToRead();
     const own = window?.item?.runs.find(({ run, mine }) => mine && run === part?.run);
     const whose = own === undefined || part === null ? null : whoseSteps(own, part);
     if (feed?.whose.run === whose?.run && feed?.whose.session === whose?.session && feed?.whose.helper === whose?.helper) {
@@ -66,14 +90,22 @@ export function createRunReads({ read, timer, hidden, opensFiles, opened, set, o
     set({ feed: feed?.state() ?? null });
   };
 
+  const tellCommit = () => {
+    const head = looked?.changes.state().value?.head ?? null;
+    if (looked !== null && head !== null) {
+      onCommit(looked.changes.run, head);
+    }
+  };
+
   const leaveChanges = () => {
     looked?.changes.stop();
     looked?.reviewers.stop();
   };
 
   /**
-   * Reads what the run in the window changed while it is looked at, as often as its steps say it was told.
-   * What reviewers say is read at each look as well: they write while the run waits and tells nothing.
+   * Reads what the run in the window changed while it is looked at or its story is remarked on, as often as
+   * its steps say it was told. What reviewers say is read at each look as well: they write while the run
+   * waits and tells nothing.
    */
   const watchChanges = () => {
     const run = feed?.whose.run ?? null;
@@ -83,17 +115,27 @@ export function createRunReads({ read, timer, hidden, opensFiles, opened, set, o
       set({ changes: NOTHING_READ, reviewers: NOTHING_READ });
     }
     const told = feed?.state().changed ?? null;
-    const isEntered = !looking;
+    const wasLooking = looking;
     looking = run !== null && told !== null && opened()?.part?.shows === 'changes';
-    if (!looking || run === null || told === null) {
+    if (run === null || told === null || !(looking || remarked !== null)) {
       return;
     }
     looked ??= {
-      changes: openLatest({ read: read.changes, onChange: (now) => set({ changes: now }), onSignedOut }, run),
+      changes: openLatest({
+        read: read.changes,
+        onChange: (now) => {
+          set({ changes: now });
+          tellCommit();
+        },
+        onSignedOut,
+      }, run),
       reviewers: openLatest({ read: read.reviewers, onChange: (now) => set({ reviewers: now }), onSignedOut }, run),
     };
     looked.changes.follow(told);
-    looked.reviewers.follow(told, isEntered);
+    if (looking) {
+      looked.reviewers.follow(told, !wasLooking);
+    }
+    tellCommit();
   };
 
   const leaveMachine = () => {
@@ -128,7 +170,7 @@ export function createRunReads({ read, timer, hidden, opensFiles, opened, set, o
     };
     const hasMoved = machine.state !== run.standing.state;
     machine.state = run.standing.state;
-    const opens = part?.shows === 'changes' && opensFiles();
+    const opens = part?.shows === 'changes' && opensFiles(run.machine?.id ?? null);
     const comes = opens && !machine.opensFiles;
     machine.opensFiles = opens;
     if (comes) {

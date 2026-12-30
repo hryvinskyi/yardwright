@@ -7,15 +7,17 @@ use time::OffsetDateTime;
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
-use crate::ports::{Clock, Store, TokenHasher};
-use crate::records::{MemberRecord, UiSessionRecord};
+use crate::ports::{Clock, Store, TokenHasher, Tx};
+use crate::records::{InProject, MemberRecord, UiSessionRecord};
 use crate::token::{SecretToken, TokenHash};
+use crate::use_cases::authenticate::is_there;
 use crate::use_cases::open_ui_session::UI_SESSION_LIFETIME;
 use crate::work::Work;
 
 /// Finds the person a browser session belongs to and moves its end to [`UI_SESSION_LIFETIME`] from
 /// now. A session that expired, whose token was revoked, or whose member is gone or was removed is
-/// refused and removed.
+/// refused and removed. One of a project whose time ran out is refused and stays: the project may
+/// still be kept.
 pub struct ResolveUiSession {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
@@ -41,7 +43,7 @@ impl ResolveUiSession {
         let hash = self.hash(secret)?;
         let now = self.clock.now();
         let mut tx = self.store.begin().await?;
-        let found = tx.ui_session(&hash).await?.ok_or(AppError::Unauthorized)?;
+        let found = session_of(&mut *tx, &hash, now).await?;
         let project = found.project;
         let mut work = Work::adopt(tx, project);
         let Some(actor) = signed_in(&mut work, &found.record, now).await? else {
@@ -62,10 +64,11 @@ impl ResolveUiSession {
     /// As [`ResolveUiSession::execute`].
     pub async fn look(&self, secret: &str) -> Result<Actor, AppError> {
         let hash = self.hash(secret)?;
+        let now = self.clock.now();
         let mut tx = self.store.read().await?;
-        let found = tx.ui_session(&hash).await?.ok_or(AppError::Unauthorized)?;
+        let found = session_of(&mut *tx, &hash, now).await?;
         let mut work = Work::adopt(tx, found.project);
-        signed_in(&mut work, &found.record, self.clock.now())
+        signed_in(&mut work, &found.record, now)
             .await?
             .ok_or(AppError::Unauthorized)
     }
@@ -73,6 +76,20 @@ impl ResolveUiSession {
     fn hash(&self, secret: &str) -> Result<TokenHash, AppError> {
         let secret = SecretToken::parse(secret).map_err(|_| AppError::Unauthorized)?;
         Ok(self.hasher.hash(&secret))
+    }
+}
+
+/// The session of this id, expired or not, of a project that is there at `now`.
+async fn session_of(
+    tx: &mut dyn Tx,
+    hash: &TokenHash,
+    now: OffsetDateTime,
+) -> Result<InProject<UiSessionRecord>, AppError> {
+    let found = tx.ui_session(hash).await?.ok_or(AppError::Unauthorized)?;
+    if is_there(tx, found.project, now).await? {
+        Ok(found)
+    } else {
+        Err(AppError::Unauthorized)
     }
 }
 

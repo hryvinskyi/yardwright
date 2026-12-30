@@ -6,13 +6,15 @@
 //! the configured timeout or refused with `timeout` — for the event stream, the time until its
 //! answer starts, not the stream that follows. The routes that carry a file's content stand apart:
 //! they read as much as one file holds and have a longer time of their own ([`FileTrafficOptions`]).
-//! The request log names the method and the path only, never a header.
+//! The log line of a request says how it was answered and how long that took. The method and the path are
+//! on its span, which the log does not print; no header is in either.
 
 use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
+use axum::body::Body;
 use axum::error_handling::HandleErrorLayer;
 use axum::extract::DefaultBodyLimit;
 use axum::http::{HeaderValue, Request, header};
@@ -28,13 +30,14 @@ use tower_http::trace::{DefaultOnResponse, TraceLayer};
 use tracing::Level;
 
 use yw_app::ports::{Clock, TokenGenerator};
-use yw_app::use_cases::UseCases;
+use yw_app::use_cases::{NewProjects, UseCases};
 use yw_domain::forge::ForgeRegistry;
 use yw_domain::ref_scheme::RefSchemeRegistry;
 use yw_search::SearchItems;
 
 use crate::adapters::{OsTokens, SystemClock};
 use crate::client_ip::ClientIpPolicy;
+use crate::deadline::Deadline;
 use crate::error::ApiError;
 use crate::file_traffic::{FileTraffic, FileTrafficOptions};
 use crate::rate_limit::{AuthLimiter, LimitPolicy};
@@ -72,6 +75,10 @@ pub struct HttpOptions {
     pub tokens: Arc<dyn TokenGenerator>,
     /// The oldest client served and the client recommended.
     pub versions: ClientVersions,
+    /// Who makes projects on this server.
+    pub new_projects: NewProjects,
+    /// Where the operator takes reports of problems with yw, when they take them themselves.
+    pub support_url: Option<String>,
     /// The reference schemes the pages name tickets and trackers' pages by: the same registry the
     /// use cases hold, so a page and an answer of the API read a reference alike.
     pub ref_schemes: Arc<RefSchemeRegistry>,
@@ -90,6 +97,8 @@ impl Default for HttpOptions {
             clock: Arc::new(SystemClock),
             tokens: Arc::new(OsTokens),
             versions: ClientVersions::default(),
+            new_projects: NewProjects::Operator,
+            support_url: None,
             ref_schemes: Arc::new(RefSchemeRegistry::standard()),
             forges: Arc::new(ForgeRegistry::standard()),
         }
@@ -104,6 +113,8 @@ impl fmt::Debug for HttpOptions {
             .field("timeout", &self.timeout)
             .field("files", &self.files)
             .field("versions", &self.versions)
+            .field("new_projects", &self.new_projects)
+            .field("support_url", &self.support_url)
             .finish_non_exhaustive()
     }
 }
@@ -127,6 +138,10 @@ pub struct AppState {
     pub(crate) tokens: Arc<dyn TokenGenerator>,
     /// The oldest client served and the client recommended.
     pub(crate) versions: Arc<ClientVersions>,
+    /// Who makes projects on this server.
+    pub(crate) new_projects: NewProjects,
+    /// Where the operator takes reports of problems with yw, when they take them themselves.
+    pub(crate) support_url: Option<Arc<str>>,
     /// The reference schemes the pages read references by.
     pub(crate) ref_schemes: Arc<RefSchemeRegistry>,
     /// The forges the pages link a repository's pages to.
@@ -153,6 +168,8 @@ pub fn router(
         clock: options.clock,
         tokens: options.tokens,
         versions: versions.clone(),
+        new_projects: options.new_projects,
+        support_url: options.support_url.map(Arc::from),
         ref_schemes: options.ref_schemes,
         forges: options.forges,
         files: Arc::new(FileTraffic::new(options.files)),
@@ -183,6 +200,7 @@ pub fn router(
         .route("/v1/members", get(routes::members::list))
         .route("/v1/sessions", post(routes::sessions::register))
         .route("/v1/sessions/{id}/end", post(routes::sessions::end))
+        .route("/v1/sign-in-tickets", post(routes::sign_in_tickets::issue))
         .route("/v1/heartbeat", post(routes::sessions::heartbeat))
         .route(
             "/v1/items",
@@ -374,11 +392,23 @@ pub fn router(
         .route("/v1/admin/members", post(routes::admin::add_member))
         .route(
             "/v1/admin/members/{handle}",
-            delete(routes::admin::remove_member),
+            patch(routes::admin::change_role).delete(routes::admin::remove_member),
+        )
+        .route(
+            "/v1/admin/members/{handle}/holdings",
+            get(routes::admin::holdings),
         )
         .route(
             "/v1/admin/members/{handle}/tokens",
             post(routes::admin::rotate_token),
+        )
+        .route(
+            "/v1/admin/invitations",
+            get(routes::invitations::list).post(routes::invitations::make),
+        )
+        .route(
+            "/v1/admin/invitations/{id}",
+            delete(routes::invitations::withdraw),
         )
         .route(
             "/v1/admin/threads/{id}",
@@ -389,6 +419,9 @@ pub fn router(
             delete(routes::admin::revoke_token),
         )
         .route("/v1/admin/settings", put(routes::admin::apply_settings))
+        .route("/v1/admin/project", patch(routes::project::change))
+        .route("/v1/admin/project/keep", post(routes::project::keep))
+        .route("/v1/projects", post(routes::project::make))
         .route(
             "/v1/admin/tracker/actions/{id}/retry",
             post(routes::tracker::retry),
@@ -414,6 +447,11 @@ pub fn router(
     let files = Router::new()
         .route("/v1/items/{id}/files", post(routes::files::attach))
         .route("/v1/items/{id}/files/{file}", get(routes::files::open))
+        .route("/v1/project/items.csv", get(routes::project_items::table))
+        .route(
+            "/v1/project/items.json",
+            get(routes::project_items::document),
+        )
         .route(
             "/v1/runs/{run}/pictures/{sha256}",
             put(routes::run_pictures::send),
@@ -449,10 +487,14 @@ pub fn router(
         .layer(CatchPanicLayer::custom(panicked))
 }
 
-/// The routes, each request of theirs answered within `limit`.
+/// The routes, each request of theirs answered within `limit` and told its [`Deadline`].
 fn within(limit: Duration, routes: Router<AppState>) -> Router<AppState> {
     routes.layer(
         ServiceBuilder::new()
+            .map_request(move |mut request: Request<Body>| {
+                request.extensions_mut().insert(Deadline::of(limit));
+                request
+            })
             .layer(HandleErrorLayer::new(timed_out))
             .layer(TimeoutLayer::new(limit)),
     )

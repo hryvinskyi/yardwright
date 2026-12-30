@@ -27,11 +27,16 @@ import { count, flag, list, nullable, oneOf, record, text } from './shape.js';
  * @property {Picture | Nothing} after
  */
 
+/** @typedef {'before' | 'after'} SideName */
+
 /**
  * One side of a view, as it is shown.
  * @template {Picture | Nothing} [Shows=Picture | Nothing]
  * @typedef {object} Side
  * @property {string} key what tells it from the other sides of its story
+ * @property {string} view the name of its view
+ * @property {SideName} side
+ * @property {string} caption that of its view
  * @property {string} title
  * @property {string} name its title with the caption of its view
  * @property {Shows} shows
@@ -55,10 +60,20 @@ import { count, flag, list, nullable, oneOf, record, text } from './shape.js';
  * @typedef {{ lead: readonly string[], list: readonly string[], line: readonly string[], views: readonly View[] }} Holds
  */
 
+/** The parts of a story, by what a person reads over each. */
+export const PART_NAMES = Object.freeze({ why: 'Why', changes: 'What changed', looks: 'How it looks', checks: 'Checked' });
+
+/** @typedef {keyof typeof PART_NAMES} PartName */
+
+/** The parts in an agent's own words. That a check passed is yw's word. @typedef {Exclude<PartName, 'checks'>} Remarkable */
+
+/** Whether something names a part in an agent's own words. @param {unknown} part @returns {part is Remarkable} */
+export const isRemarkable = (part) => typeof part === 'string' && part !== 'checks' && Object.hasOwn(PART_NAMES, part);
+
 /**
- * A part of a story under its name.
+ * A part of a story.
  * @template {keyof Holds} [Kind=keyof Holds]
- * @typedef {{ [K in Kind]: { name: string, kind: K, holds: Holds[K] } }[Kind]} Part
+ * @typedef {{ [K in Kind]: { part: PartName, kind: K, holds: Holds[K] } }[Kind]} Part
  */
 
 /** What is said in place of a picture that the story names and the server does not have, by why. */
@@ -125,12 +140,12 @@ export function tells({ why, changes, views, noViews, checks, moreChecks }) {
   const named = checks.join(', ');
   /** @type {readonly Part[]} */
   const parts = [
-    { name: 'Why', kind: 'lead', holds: why === null ? [] : [why] },
-    { name: 'What changed', kind: 'list', holds: changes },
+    { part: 'why', kind: 'lead', holds: why === null ? [] : [why] },
+    { part: 'changes', kind: 'list', holds: changes },
     views.length === 0
-      ? { name: 'How it looks', kind: 'line', holds: noViews === null ? [] : [noViews] }
-      : { name: 'How it looks', kind: 'views', holds: views },
-    { name: 'Checked', kind: 'line', holds: checks.length === 0 ? [] : [moreChecks === 0 ? named : `${named} and ${moreChecks} more`] },
+      ? { part: 'looks', kind: 'line', holds: noViews === null ? [] : [noViews] }
+      : { part: 'looks', kind: 'views', holds: views },
+    { part: 'checks', kind: 'line', holds: checks.length === 0 ? [] : [moreChecks === 0 ? named : `${named} and ${moreChecks} more`] },
   ];
   return parts.filter(({ holds }) => holds.length > 0);
 }
@@ -141,8 +156,9 @@ export function tells({ why, changes, views, noViews, checks, moreChecks }) {
  * @returns {readonly Side[]}
  */
 export function sidesOf({ name, caption, before, after }) {
-  const second = { key: `${name}-after`, title: 'After', name: `After: ${caption}`, shows: after };
-  return before === null ? [second] : [{ key: `${name}-before`, title: 'Before', name: `Before: ${caption}`, shows: before }, second];
+  /** @param {SideName} side @param {string} title @param {Picture | Nothing} shows @returns {Side} */
+  const sideOf = (side, title, shows) => ({ key: `${name}-${side}`, view: name, side, caption, title, name: `${title}: ${caption}`, shows });
+  return [...(before === null ? [] : [sideOf('before', 'Before', before)]), sideOf('after', 'After', after)];
 }
 
 /** @param {Side} side @returns {side is Side<Picture>} */
@@ -155,13 +171,15 @@ const isPicture = (side) => 'address' in side.shows;
  */
 export const picturesOf = (views) => views.flatMap(sidesOf).filter(isPicture);
 
+/** @template {{ story: Story | null }} R @param {R} run @returns {run is R & { story: Story }} */
+const isTold = (run) => run.story !== null;
+
 /**
- * The story an item is told by: that of the run started last among those whose story the reader is
- * told.
- * @param {readonly { story: Story | null }[]} runs the one started last first
- * @returns {Story | null}
+ * The run whose story an item is told by: the one started last among those whose story the reader is told.
+ * @template {{ story: Story | null }} R
+ * @param {readonly R[]} runs the one started last first
  */
-export const newestStory = (runs) => runs.find((run) => run.story !== null)?.story ?? null;
+export const newestTold = (runs) => runs.find(isTold) ?? null;
 
 /**
  * Where the pull request of a story stands, in the words of the item's own list; `null` when the item

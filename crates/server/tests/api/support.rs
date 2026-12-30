@@ -377,7 +377,8 @@ impl World {
         .await
     }
 
-    async fn composed(
+    /// A world with these network and stream options, whose channels are those `notify` configures.
+    pub async fn composed(
         options: HttpOptions,
         stream: StreamOptions,
         notify: Option<&NotifyConfig>,
@@ -672,6 +673,7 @@ impl Wiring<'_> {
             notifier: self.notifier.clone(),
             channels: notify.channels,
             link_inbox: notify.link_inbox,
+            mailer: notify.mailer,
             public_url: notify.public_url,
             tokens: self.tokens,
             tracker_tokens: self.tracker.clone(),

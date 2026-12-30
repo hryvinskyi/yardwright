@@ -1,15 +1,31 @@
 //! Managed worktree claim identity and edit attribution.
 
 use time::OffsetDateTime;
+
 use yw_domain::claim::Claim;
-use yw_domain::ids::ItemId;
+use yw_domain::ids::{ItemId, MemberId};
 use yw_domain::message::SessionLabel;
-use yw_domain::run::RunKey;
+use yw_domain::run::{OpenRun, RunKey};
 use yw_domain::worktree::{Holder, Silence};
 
 use crate::error::AppError;
 use crate::records::SessionRecord;
 use crate::work::Work;
+
+/// The runs of `member` that are not over, the one started last first.
+pub(crate) async fn open_runs(work: &mut Work, member: MemberId) -> Result<Vec<OpenRun>, AppError> {
+    let project = work.project_id();
+    let mut claims = work.claims(project).await?;
+    claims.retain(|claim| claim.member == member);
+    let runs = work.open_runs_of(project, member).await?;
+    let open = |run| {
+        let mut open = OpenRun { run, claim: None };
+        let its_own = claims.iter().find(|claim| open.works_on(claim.item));
+        open.claim = its_own.cloned();
+        open
+    };
+    Ok(runs.into_iter().map(open).collect())
+}
 
 /// The run a session was opened for, which its label names after the machine.
 pub(super) fn session_run(session: &SessionRecord) -> Option<RunKey> {

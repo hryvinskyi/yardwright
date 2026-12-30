@@ -7,7 +7,7 @@ use time::{Duration, OffsetDateTime};
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
-use crate::ports::{Clock, Store, TokenGenerator, TokenHasher};
+use crate::ports::{Clock, Store, TokenGenerator, TokenHasher, Tx};
 use crate::records::{InProject, UiSessionRecord};
 use crate::token::SecretToken;
 use crate::use_cases::authenticate::authenticate_in;
@@ -63,7 +63,22 @@ impl OpenUiSession {
     ) -> Result<OpenedUiSession, AppError> {
         let now = self.clock.now();
         let mut tx = self.store.begin().await?;
-        let actor = authenticate_in(&mut *tx, &*self.hasher, token).await?;
+        let actor = authenticate_in(&mut *tx, &*self.hasher, token, now).await?;
+        self.open_in(tx, actor, held, now).await
+    }
+
+    /// Signs in as `actor` inside `tx`, which it commits. `held` is the id of the session the browser
+    /// has, if it sent one.
+    ///
+    /// # Errors
+    /// [`AppError::Forbidden`] for an integration; [`AppError::Store`] when the store fails.
+    pub(crate) async fn open_in(
+        &self,
+        tx: Box<dyn Tx>,
+        actor: Actor,
+        held: Option<&str>,
+        now: OffsetDateTime,
+    ) -> Result<OpenedUiSession, AppError> {
         actor.require_person()?;
         let mut work = Work::adopt(tx, actor.project);
         work.delete_expired_ui_sessions(now).await?;

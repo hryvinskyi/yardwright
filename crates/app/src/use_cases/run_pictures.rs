@@ -106,11 +106,11 @@ impl RunPictures {
     ///
     /// # Errors
     /// [`AppError::Forbidden`] for an integration; [`AppError::NotFound`] for a run nobody reported
-    /// and for another member's, in the same words; [`AppError::RunPicture`] when the story does not
-    /// name the picture, and for bytes that are no picture or not the one it names;
+    /// and for another member's, in the same words; [`AppError::RunPicture`] when the story does
+    /// not name the picture, and for bytes that are no picture or not the one it names;
     /// [`AppError::File`] when the project has no room for them, which is marked;
-    /// [`AppError::ProjectMoved`] when the project moved to another server; [`AppError::Store`] when
-    /// the store fails.
+    /// [`AppError::ProjectMoved`] or [`AppError::ProjectEnds`] when the project takes no changes;
+    /// [`AppError::Store`] when the store fails.
     pub async fn keep(
         &self,
         actor: &Actor,

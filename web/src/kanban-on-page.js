@@ -18,7 +18,7 @@ import { useLayoutEffect } from './preact.js';
  * @property {(text: string) => Promise<void>} copy
  * @property {(link: import('./kanban-references.js').Link) => void} follow opens an address
  * @property {string} origin the address of this service, before a path
- * @property {() => import('./editors.js').Editor | null} editor the one the person chose in this browser
+ * @property {ReturnType<typeof import('./files-way.js').filesWay>} wayTo
  * @property {() => Date} now
  * @property {Pick<import('./browser-alerts.js').BrowserAlerts, 'state' | 'toggle' | 'toggleSound'>} alerts
  * @property {(hidden: import('./kanban-hidden-columns.js').Hidden) => boolean} hideColumns answers whether
@@ -32,14 +32,14 @@ import { useLayoutEffect } from './preact.js';
  */
 
 /**
- * What the window of an item does through the page: it copies a text and says so, knows the editor of
- * the person, and has a field offer its actions.
- * @param {Pick<PagePorts, 'copy' | 'editor' | 'offerActions'>} page
+ * What the window of an item does through the page: it copies a text and says so, knows how the files on a
+ * machine are opened, and has a field offer its actions.
+ * @param {Pick<PagePorts, 'copy' | 'wayTo' | 'offerActions'>} page
  * @param {Pick<import('./kanban-store.js').Kanban, 'say'>} kanban
  * @returns {import('./kanban-session.js').Desk}
  */
 export const deskOn = (page, kanban) => ({
-  editor: page.editor(),
+  wayTo: page.wayTo,
   offerActions: page.offerActions,
   copy: (text, said) => {
     page.copy(text).then(() => kanban.say(said), () => kanban.say('This browser did not let it be copied.'));

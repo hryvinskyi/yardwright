@@ -258,8 +258,8 @@ pub struct NamedToken {
 pub struct NamedInvitation {
     /// The invitation.
     pub record: Invitation,
-    /// The handle of the admin who made it; `None` for the service's operator.
-    pub by: Option<Handle>,
+    /// The handle of the admin who made it.
+    pub by: Handle,
     /// The handle of the member who joined with it, once somebody did.
     pub used_by: Option<Handle>,
 }
@@ -589,10 +589,9 @@ impl Names {
             Some(InvitationEnd::Used { member, .. }) => Some(member),
             Some(InvitationEnd::Withdrawn { .. }) | None => None,
         };
-        let handle = |member: Option<MemberId>| member.map(|id| self.handle(id)).transpose();
         Ok(NamedInvitation {
-            by: handle(record.by)?,
-            used_by: handle(used_by)?,
+            by: self.handle(record.by)?,
+            used_by: used_by.map(|member| self.handle(member)).transpose()?,
             record,
         })
     }

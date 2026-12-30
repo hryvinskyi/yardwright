@@ -4,6 +4,8 @@
  * and how what is shown stands with the server.
  */
 
+import { useConnection } from './connection-view.js';
+import { READ_AGAIN, connectionWords } from './connection-words.js';
 import { Anchor, SignIn } from './kanban-parts.js';
 import { h } from './preact.js';
 
@@ -25,29 +27,24 @@ export function RefusedMove({ kanban, state: { refused } }) {
 }
 
 /**
- * What could not be read again and may be old on the screen; `null` when nothing is.
- * @param {KanbanState} state
- * @returns {string | null}
- */
-function stale({ failed, opened }) {
-  if (failed) {
-    return 'The board could not be read.';
-  }
-  return opened?.status === 'failed' && opened.item !== null ? 'The item could not be read again.' : null;
-}
-
-/**
- * How the board and the open item stand with the server, when they do not simply follow it. The
- * page's frame says that the session ended; the window of an item lies over the frame, so it says it
+ * What stands between the board, or the open item, and the server. The page's frame says that the session
+ * ended, or that the page does not follow the work; the window of an item lies over the frame, so it says it
  * again.
- * @param {{ kanban: Kanban, state: KanbanState, inWindow?: boolean }} props
+ * @param {{ kanban: Kanban, state: KanbanState, now: Date, inWindow?: boolean }} props
  */
-export function Standing({ kanban, state, inWindow = false }) {
-  if (state.stream === 'ended') {
+export function Standing({ kanban, state: { board, failed, isOver, opened }, now, inWindow = false }) {
+  const connection = useConnection();
+  if (isOver) {
     return !inWindow ? null : h('div', { class: 'banner banner--danger refusal', role: 'alert' }, h('p', { class: 'banner__text' }, 'Your session ended.'), h(SignIn, { class: 'banner__action' }));
   }
-  const old = stale(state);
-  return old === null
-    ? null
-    : h('div', { class: 'banner banner--warn refusal', role: 'alert' }, h('p', { class: 'banner__text' }, `${old} What you see may be old.`), h('button', { type: 'button', class: 'banner__action', onClick: () => kanban.refresh() }, 'Read it again'));
+  const again = h('button', { type: 'button', class: 'banner__action', onClick: () => kanban.refresh() }, READ_AGAIN);
+  if (board === null) {
+    return failed ? h('div', { class: 'banner banner--warn refusal', role: 'alert' }, h('p', { class: 'banner__text' }, 'The board could not be read.'), again) : null;
+  }
+  if (inWindow && connection.link !== 'live') {
+    return h('div', { class: 'banner banner--warn refusal' }, h('p', { class: 'banner__text' }, connectionWords(connection, now)), connection.link === 'quiet' ? again : null);
+  }
+  return opened?.status === 'failed' && opened.item !== null
+    ? h('div', { class: 'banner banner--warn refusal', role: 'alert' }, h('p', { class: 'banner__text' }, 'The item could not be read again. What you see may be old.'), again)
+    : null;
 }

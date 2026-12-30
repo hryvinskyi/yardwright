@@ -9,6 +9,8 @@ mod agent_copies;
 mod agents;
 pub(crate) mod binding;
 #[cfg(unix)]
+mod closed;
+#[cfg(unix)]
 pub(super) mod diagnostics;
 #[cfg(unix)]
 mod item_files;

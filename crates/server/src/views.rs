@@ -53,9 +53,20 @@ pub mod worktrees;
 #[derive(Serialize)]
 pub struct Done {}
 
+/// `value` as JSON, for an answer or for a page to hold.
+///
+/// # Errors
+/// The internal error for a value that cannot be written.
+pub fn json<T: Serialize>(value: &T) -> Result<String, ApiError> {
+    serde_json::to_string(value).map_err(|error| {
+        tracing::error!(error = %error, "an answer could not be written");
+        ApiError::internal()
+    })
+}
+
 /// A JSON answer of this status. A value that cannot be written answers the internal error.
 pub fn reply<T: Serialize>(status: StatusCode, value: &T) -> Response {
-    match serde_json::to_string(value) {
+    match json(value) {
         Ok(body) => (
             status,
             [(
@@ -65,10 +76,7 @@ pub fn reply<T: Serialize>(status: StatusCode, value: &T) -> Response {
             body,
         )
             .into_response(),
-        Err(error) => {
-            tracing::error!(error = %error, "an answer could not be written");
-            ApiError::internal().into_response()
-        }
+        Err(error) => error.into_response(),
     }
 }
 

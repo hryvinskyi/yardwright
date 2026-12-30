@@ -330,9 +330,9 @@ async fn a_project_that_moved_away_has_its_files_read_and_takes_no_more() {
     scene.env.move_away(None).await;
     let input = sent(scene.item, "b.txt");
     let announced = scene.app.attach_file.announce(bob, &input, Some(1)).await;
-    assert!(announced.unwrap_err().is_project_moved());
+    assert!(announced.unwrap_err().takes_no_changes());
     let attached = scene.attach(bob, "b.txt", "b").await;
-    assert!(attached.unwrap_err().is_project_moved());
+    assert!(attached.unwrap_err().takes_no_changes());
     let read = scene.app.open_file.execute(bob, scene.item, file.id).await;
     assert_eq!(read.unwrap(), b"a");
 }

@@ -8,6 +8,10 @@
 //!
 //! - `GET /ui/login`, `POST /ui/login`, `POST /ui/logout`: signing in with a token, which leads back
 //!   to the page `next` names, and out again;
+//! - `GET /ui/join`, `POST /ui/api/join/look` and `POST /ui/api/join`: joining a project with the link
+//!   of an invitation ([`join`]);
+//! - `GET /ui/enter`, `POST /ui/api/enter/look` and `POST /ui/api/enter`: signing in with the link that
+//!   a terminal makes ([`enter`]);
 //! - `GET /ui/` (Now; `GET /ui` answers `308` to it), `GET /ui/claims`, `GET /ui/claims/{item}`,
 //!   `GET /ui/queue`, `GET /ui/queue/{item}`, `GET /ui/areas`, `GET /ui/areas/{repo}:{area}`,
 //!   `GET /ui/inbox`, `GET /ui/inbox/{thread}` and `GET /ui/search`: the screens, and the object
@@ -19,6 +23,8 @@
 //!   one file of it, and `…/runs/{run}/output` for what its programs printed, with
 //!   `…/output/{number}` for one of them;
 //! - `GET /ui/agents`: the agents at work, in their office, and the list of their runs;
+//! - `GET /ui/project`: the project: who is in it, how it looks, the invitations into it and its end;
+//! - `POST /ui/project/keep`: taking its deletion back, from the notice on every page;
 //! - `GET /ui/settings`: who the viewer is for the project, how the pages look and what calls them in
 //!   their browser, and what their machines are set to;
 //! - `/ui/api/…`: what the board's script reads, and the changes a person makes to an item from it,
@@ -40,11 +46,16 @@
 //!
 //! Pages are rendered on the server from the templates, which hold every word a page shows; the
 //! scripts only enhance them. Kanban and Agents alone are drawn by their scripts, from the JSON
-//! the door answers; without scripts they lead to the screens that show the same. Every answer
+//! the door answers; without scripts they lead to the screens that show the same. So is the card on Now
+//! that leads a new member to their first run, which is not there without them. Every answer
 //! carries a content security policy that allows nothing but this service's own scripts, styles,
 //! fonts and connections, so no inline script, style or handler runs. Every form posts a token
 //! of the session it was rendered for, and the session cookie is `SameSite=Strict`. Every text a
 //! person or an agent wrote is escaped by the templates.
+
+// Its macros are used by the modules after it.
+#[macro_use]
+mod language;
 
 mod agents;
 mod api;
@@ -54,20 +65,28 @@ mod claims;
 mod conversation;
 mod cookies;
 mod counted;
+mod enter;
+mod entrance;
 pub mod files;
+mod first_steps;
+mod help;
 mod inbox;
 mod item;
+mod join;
 mod kanban;
 mod links;
 mod live;
 mod look;
+mod markdown;
 mod matching;
 mod moments;
 mod news;
 mod notice;
 mod now;
+mod project;
 mod questions;
 mod queue;
+mod release_news;
 mod render;
 mod return_to;
 mod run_control;
@@ -89,7 +108,7 @@ mod zone;
 
 use axum::Router;
 use axum::extract::rejection::{PathRejection, QueryRejection};
-use axum::extract::{Path, Query};
+use axum::extract::{DefaultBodyLimit, Path, Query};
 use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
@@ -101,6 +120,9 @@ use crate::percent::query_value;
 
 pub use api::{FORM_TOKEN_HEADER, PAGE_MEMBER_HEADER};
 pub use assets::BUNDLE_HASH;
+pub use enter::ENTER_COOKIE;
+pub use join::JOIN_COOKIE;
+pub use language::LANGUAGE_COOKIE;
 pub use look::{RAIL_COOKIE, THEME_COOKIE};
 pub use session::SESSION_COOKIE;
 pub use sign_in::LOGIN_COOKIE;
@@ -142,7 +164,12 @@ pub fn routes(state: AppState) -> Router<AppState> {
             get(kanban::run),
         )
         .route("/ui/agents", get(agents::page))
+        .route("/ui/project", get(project::page))
+        .route("/ui/project/keep", post(project::keep))
         .route("/ui/settings", get(settings::page))
+        .route("/ui/new", get(release_news::page))
+        .route("/ui/help", get(help::contents))
+        .route("/ui/help/{name}", get(help::page))
         .route("/ui/claims", get(claims::list))
         .route("/ui/claims/{item}", get(claims::inspect))
         .route("/ui/items/{id}", get(item::page))
@@ -163,6 +190,16 @@ pub fn routes(state: AppState) -> Router<AppState> {
         .route("/ui/search", get(search::page))
         .route("/ui/login", get(sign_in::form).post(sign_in::sign_in))
         .route("/ui/logout", post(sign_in::sign_out))
+        .route("/ui/join", get(join::page))
+        .route("/ui/enter", get(enter::page))
+        .merge(
+            Router::new()
+                .route("/ui/api/join/look", post(join::look))
+                .route("/ui/api/join", post(join::join))
+                .route("/ui/api/enter/look", post(enter::look))
+                .route("/ui/api/enter", post(enter::enter))
+                .route_layer(DefaultBodyLimit::max(entrance::BODY_LIMIT)),
+        )
         .route("/ui/board", get(board_to_claims))
         .route("/ui/threads", get(to_inbox))
         .route("/ui/threads/{id}", get(thread_to_inbox))

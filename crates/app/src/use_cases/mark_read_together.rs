@@ -11,7 +11,7 @@ use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::ports::{Clock, Store};
 use crate::records::{ThreadSummary, WrittenBy};
-use crate::use_cases::common::existing_item;
+use crate::use_cases::lookups::existing_item;
 use crate::use_cases::readable::readable_summaries;
 use crate::work::Work;
 

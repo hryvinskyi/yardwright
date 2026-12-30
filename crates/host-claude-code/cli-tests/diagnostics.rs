@@ -506,12 +506,14 @@ fn an_interrupted_run_reuses_its_tree_without_resetting_it() {
 }
 
 #[test]
-fn answering_a_pooled_question_continues_in_the_same_tree() {
+fn answering_a_pooled_question_continues_in_the_same_tree_after_a_fresh_start_too() {
     let lab = lab(true);
     let slot = prepared_slot(&lab);
     write(&lab.bin, "ask-implement", "");
     let item = lab.item(54, "Skip refunds of zero");
     let key = Lab::key(&lab.yw(&["run", &item]));
+    let cleared = lab.yw(&["doctor", "--reset-state", "--yes"]);
+    assert!(cleared.status.success(), "{}", text(&cleared.stderr));
     let answered = lab.yw(&["run", "answer", &key, "No fee: skip it."]);
     assert!(answered.status.success(), "{}", text(&answered.stderr));
     assert_eq!(lab.creates(), 1, "{}", text(&answered.stdout));

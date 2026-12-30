@@ -168,6 +168,39 @@ async fn everybody_reads_the_name_of_a_run_and_its_member_alone_what_else_they_k
 }
 
 #[tokio::test]
+async fn the_runs_of_one_machine_are_listed_for_its_member_alone() {
+    const ON_THE_LAPTOP: &str = "r-00000000001a";
+    const LAPTOP: &str = "00000000000000000000000000000b22";
+    let desk = Desk::new().await;
+    let report = json!({
+        "seq": 1, "items": [{"item": desk.item}], "state": "implementing", "round": 1,
+        "machine": {"id": LAPTOP, "host": "alice-air"},
+    });
+    let path = format!("/v1/runs/{ON_THE_LAPTOP}");
+    let kept = desk.world.put(&desk.owner, &path, report).await;
+    assert_eq!(kept.status, StatusCode::OK, "{}", kept.body);
+
+    let on = |machine: &str| format!("{LIST}?whose=all&machine={machine}");
+    let alices = desk.read(&desk.alice, &on(LAPTOP)).await;
+    let runs = alices["runs"].as_array().unwrap();
+    let keys: Vec<&Value> = runs.iter().map(|run| &run["run"]).collect();
+    assert_eq!(keys, [ON_THE_LAPTOP]);
+    assert_eq!(
+        alices["machine"],
+        json!({"id": LAPTOP, "host": "alice-air"})
+    );
+
+    let bobs = desk.read(&desk.bob, &on(LAPTOP)).await;
+    assert_eq!(
+        (&bobs["runs"], &bobs["machine"]),
+        (&json!([]), &Value::Null)
+    );
+    for unknown in ["00000000000000000000000000000c33", "alice-air"] {
+        assert_eq!(desk.read(&desk.bob, &on(unknown)).await, bobs, "{unknown}");
+    }
+}
+
+#[tokio::test]
 async fn a_run_that_its_member_saw_is_new_no_more_and_an_empty_name_takes_theirs_away() {
     let desk = Desk::new().await;
     let named = json!({

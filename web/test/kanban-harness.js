@@ -108,6 +108,8 @@ export function harness({ href = 'https://yw.example.com/ui/kanban', change = { 
     bar.steps += 1;
   };
   let signedOut = 0;
+  /** Whether each read of the board shown came, as the page was told. @type {boolean[]} */
+  const told = [];
   const kanban = createKanban({
     gateway: {
       board: () => new Promise((resolve) => boards.push(resolve)),
@@ -154,11 +156,12 @@ export function harness({ href = 'https://yw.example.com/ui/kanban', change = { 
     },
     storage,
     now: () => new Date(2026, 2, 1, 10, 1, 5),
+    onRead: (isRead) => told.push(isRead),
     onSignedOut: () => {
       signedOut += 1;
     },
   });
-  return { kanban, boards, items, sent, uploaded, read, steps, changes, reviewers, controls, reads, timers, bar, signedOut: () => signedOut };
+  return { kanban, boards, items, sent, uploaded, read, steps, changes, reviewers, controls, reads, timers, bar, told, signedOut: () => signedOut };
 }
 
 /**

@@ -21,8 +21,7 @@ import { hasOwnRunAtWork } from './kanban-whose.js';
  * @typedef {object} AgentsState
  * @property {Board | null} board `null` until it is read
  * @property {boolean} failed whether the last read of it failed
- * @property {import('./live-stream.js').StreamState} stream
- * @property {Date | null} readAt when the board was read last
+ * @property {boolean} isOver whether the session has ended
  * @property {readonly Agent[]} crew
  * @property {ReadonlyMap<string, FeedState>} feeds the steps of the viewer's runs with an agent at
  *   work, by run
@@ -34,7 +33,7 @@ import { hasOwnRunAtWork } from './kanban-whose.js';
  * @property {Pick<import('./kanban-gateway.js').KanbanGateway, 'board' | 'steps' | 'control'>} gateway
  * @property {import('./coalesce.js').Timer<H>} timer
  * @property {() => boolean} hidden whether nobody can see the page
- * @property {() => Date} now
+ * @property {(isRead: boolean) => void} onRead told whether the board shown could be read
  * @property {() => void} onSignedOut
  */
 
@@ -49,9 +48,9 @@ const watchedOf = (crew) => new Set(crew.flatMap(({ mine, silent, run }) => (
  * @template H
  * @param {AgentsDeps<H>} deps
  */
-export function createAgents({ gateway, timer, hidden, now, onSignedOut }) {
+export function createAgents({ gateway, timer, hidden, onRead, onSignedOut }) {
   /** @type {AgentsState} */
-  let state = { board: null, failed: false, stream: 'live', readAt: null, crew: [], feeds: new Map() };
+  let state = { board: null, failed: false, isOver: false, crew: [], feeds: new Map() };
   /** @type {Set<() => void>} */
   const listeners = new Set();
   /** @type {Map<string, import('./kanban-feed.js').Feed>} */
@@ -77,10 +76,10 @@ export function createAgents({ gateway, timer, hidden, now, onSignedOut }) {
 
   /** The page is told once, whichever of the reads under way finds it first. */
   const signedOut = () => {
-    if (state.stream !== 'ended') {
+    if (!state.isOver) {
       leave(() => true);
       control.stop();
-      set({ stream: 'ended', feeds: new Map() });
+      set({ isOver: true, feeds: new Map() });
       onSignedOut();
     }
   };
@@ -117,10 +116,16 @@ export function createAgents({ gateway, timer, hidden, now, onSignedOut }) {
   const read = openBoardRead({
     read: gateway.board,
     onRead: (board) => {
-      set({ readAt: now(), failed: false });
+      set({ failed: false });
       show(board);
+      onRead(true);
     },
-    onFailed: () => set({ failed: true }),
+    onFailed: () => {
+      set({ failed: true });
+      if (state.board !== null) {
+        onRead(false);
+      }
+    },
     onSignedOut: signedOut,
   });
 
@@ -139,14 +144,8 @@ export function createAgents({ gateway, timer, hidden, now, onSignedOut }) {
       return read.again();
     },
 
-    /** Shows how the page's event stream stands; a session it finds ended is over for the page too. @param {import('./live-stream.js').StreamState} stream */
-    follow(stream) {
-      if (stream === 'ended') {
-        signedOut();
-      } else if (state.stream !== 'ended') {
-        set({ stream });
-      }
-    },
+    /** Ends with a session that the page found ended. */
+    end: signedOut,
 
     /** Reads at once what is not read while nobody can see the page: the steps and the machines. */
     seenAgain() {

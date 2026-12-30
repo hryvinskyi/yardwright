@@ -125,6 +125,7 @@ impl ToldPictures {
                     self.left.extend(last.wanted.iter().cloned());
                 }
             }
+            Deaf::Closed(closed) => return Told::Closed(closed),
         }
         self.missed = 0;
         Told::Part

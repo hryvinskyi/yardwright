@@ -106,8 +106,8 @@ const KINDS = ['start', 'stop', 'resume', 'bring_in_base', 'publish', 'retarget'
 /** @type {readonly OrderStanding[]} */
 const STANDINGS = ['waiting', 'taken', 'refused', 'lapsed', 'unheard'];
 
-/** @type {readonly Lack[]} */
-const LACKS = ['forge_tool', 'forge_sign_in'];
+/** @type {import('./shape.js').Parse<Lack>} */
+export const lack = oneOf(['forge_tool', 'forge_sign_in']);
 
 /** @type {import('./shape.js').Parse<Agent>} */
 export const agent = (value, path) => {
@@ -153,7 +153,7 @@ const machine = (value, path) => {
     repository: text(raw.repository, `${path}.repository`),
     room: count(raw.room, `${path}.room`),
     resting: list(text)(raw.resting, `${path}.resting`),
-    lacks: list(oneOf(LACKS))(raw.lacks, `${path}.lacks`),
+    lacks: list(lack)(raw.lacks, `${path}.lacks`),
     agents: list(pair)(raw.agents, `${path}.agents`),
     pipelines: list(pipeline)(raw.pipelines, `${path}.pipelines`),
     showsSetup: flag(raw.shows_setup, `${path}.shows_setup`),

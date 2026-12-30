@@ -204,6 +204,14 @@ impl From<AppError> for ApiError {
 impl From<JsonRejection> for ApiError {
     fn from(rejection: JsonRejection) -> Self {
         tracing::debug!(reason = %rejection.body_text(), "a request body was refused");
+        Self::unread_body(&rejection)
+    }
+}
+
+impl ApiError {
+    /// The body of a request could not be read as what its route takes. What the reading said of it may
+    /// quote the body, so a route that takes a secret there answers this without writing it to the log.
+    pub fn unread_body(rejection: &JsonRejection) -> Self {
         match rejection.status() {
             StatusCode::PAYLOAD_TOO_LARGE => Self::new(
                 StatusCode::PAYLOAD_TOO_LARGE,

@@ -46,6 +46,7 @@ use yw_domain::worktree::{PoolKey, WorktreePool};
 
 mod arrival;
 mod files;
+mod first_steps;
 mod forge;
 mod index;
 mod ingest;
@@ -64,6 +65,7 @@ mod word_pictures;
 
 use arrival::Arriving;
 use files::StoredFile;
+use first_steps::FirstStepState;
 use forge::ForgeState;
 use index::IndexState;
 use ingest::IngestState;
@@ -79,19 +81,19 @@ use tracker_tokens::TrackerTokenState;
 use crate::item_facts::{ComputedLinks, PULL_REQUEST_EVENTS, ReportedPr, pull_requests};
 use crate::ports::{
     AckRows, AskedGrantRows, ClaimRows, ClaimThreadRows, DeliveryRows, DependencyRows,
-    EscalationRows, EventRows, GrantRows, ItemAggregateRows, ItemFacts, ItemRows, MemberRows,
-    NotifyRows, ProjectRows, RadarRows, RaisedRows, ReportRows, SessionRows, SettingsRows,
-    SlotRows, Store, StoreError, StoreResult, ThreadRows, TokenRows, Tx, UiSessionRows,
-    WideAskRows, WorktreeRows,
+    EscalationRows, EventRows, EvidenceRows, GrantRows, HoldRows, ItemFacts, ItemKeyRows,
+    ItemLinkRows, ItemRows, ItemStateRows, MemberRows, NotifyRows, ProjectRows, QueueRows,
+    RadarRows, RaisedRows, ReportRows, SessionRows, SettingsRows, SlotRows, Store, StoreError,
+    StoreResult, ThreadRows, TokenRows, Tx, UiSessionRows, WideAskRows, WorktreeRows,
 };
 use crate::records::{
     AskedGrantRecord, BotMessage, ChannelRecord, ChannelState, ClaimThread, CompletionRecord,
     DueSend, EscalationRecord, GivenEvidence, GivenReaction, GrantRecord, InProject, ItemFilter,
-    ItemRecord, KeptQa, MemberRecord, MessageRecord, Moved, NotificationRecord, NotificationState,
-    ProjectRecord, PrunedEvents, QueueFilter, QueuePosition, QueuedItem, RaisedMessage, ReadMark,
-    RunQuestionDelivery, SendGroup, SendRecord, SendState, SessionRecord, SourceKey, StoredNote,
-    ThreadActivity, ThreadRecord, ThreadSummary, TokenRecord, UiSessionRecord, WideAskRecord,
-    WrittenBy,
+    ItemRecord, ItemTimes, KeptQa, MemberRecord, MessageRecord, Moved, NotificationRecord,
+    NotificationState, ProjectRecord, PrunedEvents, QueueFilter, QueuePosition, QueuedItem,
+    RaisedMessage, ReadMark, RunQuestionDelivery, SendGroup, SendRecord, SendState, SessionRecord,
+    SourceKey, StoredNote, ThreadActivity, ThreadRecord, ThreadSummary, TokenRecord,
+    UiSessionRecord, WideAskRecord, WrittenBy,
 };
 use crate::token::{TokenHash, TokenPrefix};
 use yw_domain::project::{Ends, ProjectLook, ProjectSlug};
@@ -172,6 +174,7 @@ struct State {
     pruned_through: BTreeMap<ProjectId, EventId>,
     settings: BTreeMap<ProjectId, SettingsDocument>,
     saved_texts: SavedTextState,
+    first_steps: FirstStepState,
     labels: LabelState,
     hook_reports: BTreeMap<(ProjectId, ReportDay, MemberId, MachineId), (HostName, DayCounts)>,
     pr_states: BTreeMap<(ProjectId, PrRef), (bool, OffsetDateTime)>,
@@ -439,7 +442,7 @@ impl State {
         let member = |p: ProjectId, m: MemberId| self.members.contains_key(&(p, m));
         let item = |p: ProjectId, i: ItemId| self.items.contains_key(&(p, i));
         let thread = |p: ProjectId, t: ThreadId| self.threads.contains_key(&(p, t));
-        let checks: [(&'static str, bool); 56] = [
+        let checks: [(&'static str, bool); 57] = [
             ("a member", self.members.keys().all(|(p, _)| project(p))),
             (
                 "a token",
@@ -454,7 +457,7 @@ impl State {
                         Some(InvitationEnd::Used { member, .. }) => Some(member),
                         Some(InvitationEnd::Withdrawn { .. }) | None => None,
                     };
-                    let mut named = invitation.by.into_iter().chain(used_by);
+                    let mut named = std::iter::once(invitation.by).chain(used_by);
                     project(p) && named.all(|m| member(*p, m))
                 }),
             ),
@@ -714,6 +717,10 @@ impl State {
             (
                 "a saved text",
                 self.saved_texts.keys().all(|(p, by, _)| member(*p, *by)),
+            ),
+            (
+                "a step to a first run",
+                self.first_steps.iter().all(|(p, by, _)| member(*p, *by)),
             ),
             ("a label", self.labels.keys().all(|(p, _)| project(p))),
             (
@@ -1275,6 +1282,23 @@ impl ItemRows for MemoryTx {
             .collect())
     }
 
+    async fn item_ids_after(
+        &mut self,
+        project: ProjectId,
+        after: Option<ItemId>,
+        limit: usize,
+    ) -> StoreResult<Vec<ItemId>> {
+        let theirs = self.work.items.keys().filter(|(of, _)| *of == project);
+        let ids = theirs.map(|(_, id)| *id);
+        let next = ids.filter(|id| after.is_none_or(|after| *id > after));
+        Ok(next.take(limit).collect())
+    }
+
+    async fn count_items(&mut self, project: ProjectId) -> StoreResult<u64> {
+        let theirs = self.work.items.keys().filter(|(of, _)| *of == project);
+        Ok(theirs.count() as u64)
+    }
+
     async fn set_item_status(
         &mut self,
         project: ProjectId,
@@ -1309,7 +1333,7 @@ impl MemoryTx {
 }
 
 #[async_trait]
-impl ItemAggregateRows for MemoryTx {
+impl ItemStateRows for MemoryTx {
     async fn item_state(
         &mut self,
         project: ProjectId,
@@ -1433,7 +1457,10 @@ impl ItemAggregateRows for MemoryTx {
             .filter_map(|id| kept(id).map(|kept| (*id, kept)))
             .collect())
     }
+}
 
+#[async_trait]
+impl QueueRows for MemoryTx {
     async fn queue(&mut self, project: ProjectId) -> StoreResult<Vec<QueuedItem>> {
         let mut queue = Vec::new();
         for ((p, id), item) in &self.work.items {
@@ -1451,6 +1478,73 @@ impl ItemAggregateRows for MemoryTx {
         Ok(queue)
     }
 
+    async fn items_in_queue(
+        &mut self,
+        project: ProjectId,
+        filter: &QueueFilter,
+        after: Option<&QueuePosition>,
+        limit: usize,
+    ) -> StoreResult<Vec<ItemState>> {
+        let mut states = Vec::new();
+        let ids: Vec<ItemId> = self
+            .work
+            .items
+            .keys()
+            .filter(|(p, _)| *p == project)
+            .map(|(_, id)| *id)
+            .collect();
+        for id in ids {
+            let Some(state) = self.item_state(project, id).await? else {
+                continue;
+            };
+            let place = QueuePosition {
+                rank: state.rank.clone(),
+                id,
+            };
+            let holder = self
+                .work
+                .claims
+                .get(&(project, id))
+                .map(|claim| claim.member);
+            let matches = after.is_none_or(|after| place > *after)
+                && (filter.stages.is_empty() || filter.stages.contains(&state.stage))
+                && filter
+                    .module
+                    .as_ref()
+                    .is_none_or(|module| state.module.as_ref() == Some(module))
+                && filter
+                    .severity
+                    .is_none_or(|severity| state.severity == Some(severity))
+                && filter.holder.is_none_or(|member| holder == Some(member))
+                && filter
+                    .parent
+                    .is_none_or(|parent| state.parent == Some(parent))
+                && filter
+                    .held
+                    .is_none_or(|held| held != state.holds.is_empty())
+                && (filter.labels.as_ref()).is_none_or(|wanted| wanted.matches(&state.labels))
+                && filter.published.as_ref().is_none_or(|wanted| {
+                    let published = state.external_ref.as_ref().is_some_and(|reference| {
+                        let text = reference.to_string();
+                        wanted
+                            .prefixes
+                            .iter()
+                            .any(|prefix| text.starts_with(prefix.as_str()))
+                    });
+                    published == wanted.published
+                });
+            if matches {
+                states.push(state);
+            }
+        }
+        states.sort_by(|a, b| (&a.rank, a.id).cmp(&(&b.rank, b.id)));
+        states.truncate(limit);
+        Ok(states)
+    }
+}
+
+#[async_trait]
+impl HoldRows for MemoryTx {
     async fn items_waiting_for(
         &mut self,
         project: ProjectId,
@@ -1477,6 +1571,16 @@ impl ItemAggregateRows for MemoryTx {
             .iter()
             .filter(|((p, _), parts)| *p == project && !parts.holds.is_empty())
             .map(|((_, id), _)| *id)
+            .collect())
+    }
+
+    async fn all_holds(&mut self, project: ProjectId) -> StoreResult<Vec<(ItemId, Hold)>> {
+        Ok(self
+            .work
+            .item_parts
+            .iter()
+            .filter(|((p, _), _)| *p == project)
+            .flat_map(|((_, id), parts)| parts.holds.iter().map(|hold| (*id, hold.clone())))
             .collect())
     }
 
@@ -1575,7 +1679,10 @@ impl ItemAggregateRows for MemoryTx {
             .cloned()
             .collect())
     }
+}
 
+#[async_trait]
+impl ItemLinkRows for MemoryTx {
     async fn insert_link(&mut self, project: ProjectId, link: &Link) -> StoreResult<bool> {
         let stored = self.work.links.iter().any(|(p, known)| {
             *p == project && known.kind == link.kind && known.answers(link.from, link.to)
@@ -1603,100 +1710,10 @@ impl ItemAggregateRows for MemoryTx {
             .map(|(_, link)| link.clone())
             .collect())
     }
+}
 
-    async fn item_events(
-        &mut self,
-        project: ProjectId,
-        item: ItemId,
-        before: Option<EventId>,
-        limit: usize,
-    ) -> StoreResult<Vec<Event>> {
-        Ok(self
-            .work
-            .events
-            .iter()
-            .rev()
-            .filter(|e| e.project == project && before.is_none_or(|before| e.id < before))
-            .filter(|e| e.kind.items().contains(&item))
-            .take(limit)
-            .cloned()
-            .collect())
-    }
-
-    async fn items_in_queue(
-        &mut self,
-        project: ProjectId,
-        filter: &QueueFilter,
-        after: Option<&QueuePosition>,
-        limit: usize,
-    ) -> StoreResult<Vec<ItemState>> {
-        let mut states = Vec::new();
-        let ids: Vec<ItemId> = self
-            .work
-            .items
-            .keys()
-            .filter(|(p, _)| *p == project)
-            .map(|(_, id)| *id)
-            .collect();
-        for id in ids {
-            let Some(state) = self.item_state(project, id).await? else {
-                continue;
-            };
-            let place = QueuePosition {
-                rank: state.rank.clone(),
-                id,
-            };
-            let holder = self
-                .work
-                .claims
-                .get(&(project, id))
-                .map(|claim| claim.member);
-            let matches = after.is_none_or(|after| place > *after)
-                && (filter.stages.is_empty() || filter.stages.contains(&state.stage))
-                && filter
-                    .module
-                    .as_ref()
-                    .is_none_or(|module| state.module.as_ref() == Some(module))
-                && filter
-                    .severity
-                    .is_none_or(|severity| state.severity == Some(severity))
-                && filter.holder.is_none_or(|member| holder == Some(member))
-                && filter
-                    .parent
-                    .is_none_or(|parent| state.parent == Some(parent))
-                && filter
-                    .held
-                    .is_none_or(|held| held != state.holds.is_empty())
-                && (filter.labels.as_ref()).is_none_or(|wanted| wanted.matches(&state.labels))
-                && filter.published.as_ref().is_none_or(|wanted| {
-                    let published = state.external_ref.as_ref().is_some_and(|reference| {
-                        let text = reference.to_string();
-                        wanted
-                            .prefixes
-                            .iter()
-                            .any(|prefix| text.starts_with(prefix.as_str()))
-                    });
-                    published == wanted.published
-                });
-            if matches {
-                states.push(state);
-            }
-        }
-        states.sort_by(|a, b| (&a.rank, a.id).cmp(&(&b.rank, b.id)));
-        states.truncate(limit);
-        Ok(states)
-    }
-
-    async fn all_holds(&mut self, project: ProjectId) -> StoreResult<Vec<(ItemId, Hold)>> {
-        Ok(self
-            .work
-            .item_parts
-            .iter()
-            .filter(|((p, _), _)| *p == project)
-            .flat_map(|((_, id), parts)| parts.holds.iter().map(|hold| (*id, hold.clone())))
-            .collect())
-    }
-
+#[async_trait]
+impl ItemKeyRows for MemoryTx {
     async fn item_by_import_key(
         &mut self,
         project: ProjectId,
@@ -1744,7 +1761,10 @@ impl ItemAggregateRows for MemoryTx {
         }
         Ok(())
     }
+}
 
+#[async_trait]
+impl EvidenceRows for MemoryTx {
     async fn insert_evidence(
         &mut self,
         project: ProjectId,
@@ -1802,6 +1822,25 @@ impl ItemAggregateRows for MemoryTx {
 
 #[async_trait]
 impl ItemFacts for MemoryTx {
+    async fn item_events(
+        &mut self,
+        project: ProjectId,
+        item: ItemId,
+        before: Option<EventId>,
+        limit: usize,
+    ) -> StoreResult<Vec<Event>> {
+        Ok(self
+            .work
+            .events
+            .iter()
+            .rev()
+            .filter(|e| e.project == project && before.is_none_or(|before| e.id < before))
+            .filter(|e| e.kind.items().contains(&item))
+            .take(limit)
+            .cloned()
+            .collect())
+    }
+
     async fn pull_requests_of(
         &mut self,
         project: ProjectId,
@@ -3898,6 +3937,30 @@ impl EventRows for MemoryTx {
 
     async fn events_pruned_through(&mut self, project: ProjectId) -> StoreResult<Option<EventId>> {
         Ok(self.work.pruned_through.get(&project).copied())
+    }
+
+    async fn item_times(
+        &mut self,
+        project: ProjectId,
+        items: &BTreeSet<ItemId>,
+    ) -> StoreResult<BTreeMap<ItemId, ItemTimes>> {
+        let mut times: BTreeMap<ItemId, ItemTimes> = BTreeMap::new();
+        let events = self.work.events.iter();
+        for event in events.filter(|e| e.project == project && e.kind.kept()) {
+            let completed = event.kind.completion().map(|_| event.at);
+            for item in event.kind.items() {
+                if !items.contains(&item) {
+                    continue;
+                }
+                let last = times.entry(item).or_insert(ItemTimes {
+                    changed_at: event.at,
+                    completed_at: None,
+                });
+                last.changed_at = last.changed_at.max(event.at);
+                last.completed_at = last.completed_at.max(completed);
+            }
+        }
+        Ok(times)
     }
 
     async fn completions_since(

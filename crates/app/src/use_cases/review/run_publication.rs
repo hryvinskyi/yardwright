@@ -11,10 +11,11 @@ use yw_domain::review::{PrEnd, PrRef, PrSettled, ReviewRequest, decide_pr_end, m
 use super::{Departure, ReportPr, StartReview};
 use crate::actor::Actor;
 use crate::error::AppError;
-use crate::use_cases::common::{existing_item, opened_claim};
 use crate::use_cases::give_evidence::take_run_checks;
 use crate::use_cases::grant_endings::end_orphaned_grants;
 use crate::use_cases::handover::Handovers;
+use crate::use_cases::lookups::existing_item;
+use crate::use_cases::release::opened_claim;
 use crate::use_cases::what_follows::nobody_says;
 use crate::use_cases::wide_asks::Announcer;
 use crate::work::Work;

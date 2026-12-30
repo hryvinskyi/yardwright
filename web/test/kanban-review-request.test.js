@@ -136,7 +136,7 @@ test('remarks are not added to a request for a review: they would go to the revi
     run: { standing: standing({ state: 'waiting_for_person' }), ended: null },
     claim: 'stands',
     words: { key: 'w-1', text: 'Look at the totals.', ...REQUEST },
-    remarks: [{ path: 'src/fees.rs', side: 'now', line: 3, quote: 'total', text: 'Round it up.', commit: '4ead' }],
+    remarks: [{ kind: 'line', path: 'src/fees.rs', side: 'now', line: 3, quote: 'total', text: 'Round it up.', commit: '4ead' }],
     paths: ['src/fees.rs'],
     going: null,
     refused: '',

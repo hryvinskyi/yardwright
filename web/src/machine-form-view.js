@@ -4,6 +4,7 @@
  * machine, why it told nothing, the form with its two buttons, and why that was not saved.
  */
 
+import { SendButton } from './connection-view.js';
 import { isFocusLost } from './focus-lost.js';
 import { ToRun } from './kanban-claim-agents.js';
 import { Lock, Refusal } from './kanban-form-sending.js';
@@ -167,7 +168,7 @@ export function MachineForm({ id, label, says, card, refused, isNewToOlder, why,
     }
   };
   const act = instead === null
-    ? h('button', { key: 'save', type: 'submit', class: 'btn btn--pri', ref: goesOn, disabled: busy !== null }, isUnknown ? 'Look again' : 'Save')
+    ? h(SendButton, { key: 'save', type: 'submit', class: 'btn btn--pri', ref: goesOn, disabled: busy !== null }, isUnknown ? 'Look again' : 'Save')
     : h('button', { key: 'instead', type: 'button', class: 'btn btn--pri', ref: goesOn, onClick: () => sends(instead.act) }, instead.words);
   return h(
     'form',

@@ -10,6 +10,7 @@ use yw_domain::notify::RETRY_AFTER;
 use super::*;
 use crate::ports::LinkUpdate;
 use crate::records::BotMessage;
+use crate::use_cases::testing::set_ends;
 use crate::use_cases::{
     AddNote, AddNoteInput, HoldItem, HoldMade, LiftHold, LiftHoldInput, RunNote, RunNoteKind,
     RunQuestionHold, RunQuestions, TakeChannelLinks,
@@ -154,6 +155,21 @@ async fn question_delivery_requires_opt_in_and_sends_one_link_to_each_confirmed_
     ask(&world, world.env.item("gh:acme/widgets#52").await, 1).await;
     assert_eq!(questions.send_pending().await.unwrap(), 0);
     assert_eq!((world.telegram.calls().len(), email.calls().len()), (1, 1));
+}
+
+#[tokio::test]
+async fn a_question_waits_while_its_project_is_to_be_deleted() {
+    let (world, _, questions) = setup().await;
+    let who = &world.env.alice.actor;
+    let telegram = ChannelKind::Telegram;
+    questions.set_preference(who, telegram, true).await.unwrap();
+    ask(&world, world.env.item("gh:acme/widgets#54").await, 1).await;
+    world.env.ends(None).await;
+    assert_eq!(questions.send_pending().await.unwrap(), 0);
+    let refused = questions.set_preference(who, telegram, true).await;
+    assert_eq!(refused.unwrap_err().code(), "project_ends");
+    set_ends(&*world.deps.store, world.env.project, None).await;
+    assert_eq!(questions.send_pending().await.unwrap(), 1);
 }
 
 #[tokio::test]

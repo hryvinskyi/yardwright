@@ -11,7 +11,7 @@ use crate::error::AppError;
 use crate::ports::{Clock, EventNotifier, Store};
 use crate::records::MemberRecord;
 use crate::token::SecretToken;
-use crate::use_cases::common::{Enrolment, NewMember};
+use crate::use_cases::enrolment::{Enrolment, NewMember};
 use crate::work::Work;
 
 /// The member to add.

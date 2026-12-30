@@ -10,7 +10,7 @@ use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::ports::{Clock, EventNotifier, Store};
-use crate::use_cases::common::own_session;
+use crate::use_cases::lookups::own_session;
 use crate::use_cases::worktrees::scene::PoolScene;
 use crate::use_cases::worktrees::view::{HeldWorktree, Labels};
 use crate::work::Work;

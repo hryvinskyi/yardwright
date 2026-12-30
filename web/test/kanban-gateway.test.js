@@ -2,18 +2,21 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { kanbanGateway } from '../src/kanban-gateway.js';
+import { isUnsent } from '../src/server-door.js';
 
 /**
  * A door over a server that answers as told, and the requests it was sent.
  * @param {() => Response | Promise<Response>} answer
+ * @param {{ isLost?: () => boolean }} [given]
  */
-function door(answer) {
+function door(answer, given = {}) {
   /** @type {{ url: string, init: RequestInit }[]} */
   const sent = [];
   const gateway = kanbanGateway({
     base: '/ui/api',
     token: 'form-token',
     member: '7',
+    ...given,
     fetchImpl: async (url, init) => {
       sent.push({ url: String(url), init: init ?? {} });
       return answer();
@@ -56,6 +59,18 @@ for (const [what, answer, kind] of CHANGES) {
     assert.equal(sent.length, 1);
   });
 }
+
+test('while the server is lost a change is refused here, and a read goes', async () => {
+  let isLost = true;
+  const { gateway, sent } = door(json(200, { released: true }), { isLost: () => isLost });
+  const outcome = await gateway.send(CHANGE);
+  assert.deepEqual([outcome.kind, isUnsent(outcome), sent.length], ['refused', true, 0]);
+  await gateway.item(7, new AbortController().signal);
+  assert.equal(sent.length, 1);
+  isLost = false;
+  assert.equal(isUnsent(await gateway.send(CHANGE)), false);
+  assert.equal(sent.length, 2);
+});
 
 test('a refusal keeps its code and what it is about', async () => {
   const { gateway } = door(json(409, error('held')));

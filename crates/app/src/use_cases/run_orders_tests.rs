@@ -19,7 +19,7 @@ use yw_domain::run::pipeline::{MachinePipelines, PipelineChoice, PipelineName, P
 use yw_domain::run::{RunItem, RunItems, RunKey, RunReason, RunReport, RunStanding, RunState};
 use yw_domain::session::HostName;
 
-use super::testing::{Env, Person, SETTINGS, checkout};
+use super::testing::{Env, Person, SETTINGS, checkout, set_ends};
 use super::*;
 use crate::AppError;
 use crate::actor::Actor;
@@ -650,6 +650,22 @@ async fn what_a_listener_repeats_is_written_down_only_when_it_is_news() {
     };
     let news = scene.listeners.listen(&alice.actor, full).await;
     assert_eq!(code(news), "internal", "this one is written");
+}
+
+#[tokio::test]
+async fn a_listener_with_no_news_is_refused_too_while_its_project_takes_no_changes() {
+    let scene = Scene::new().await;
+    let env = &scene.env;
+    let listens = async || {
+        let said = says('a', "alice-mac");
+        scene.listeners.listen(&env.alice.actor, said).await
+    };
+    listens().await.unwrap();
+    env.ends(None).await;
+    assert_eq!(code(listens().await), "project_ends");
+    set_ends(&*env.deps.store, env.project, None).await;
+    env.move_away(None).await;
+    assert_eq!(code(listens().await), "project_moved");
 }
 
 #[tokio::test]

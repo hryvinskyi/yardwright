@@ -219,6 +219,7 @@ mod tests {
                 r#"fn api() -> Router {
                     Router::new()
                         .route("/v1/slots", get(routes::slots::list).put(routes::slots::take).layer(Limit::max(9)))
+                        .route("/v1/slots/{name}", delete(routes::slots::release))
                         .route("/v1/files", post(routes::files::attach))
                 }"#,
             ),
@@ -231,6 +232,11 @@ mod tests {
                 #[derive(Deserialize)] struct Holder { host: String }",
             ),
             (
+                "crates/server/src/routes/slots/ending.rs",
+                "fn release(query: Result<Query<EndQuery>, Rejected>) {}
+                #[derive(Deserialize)] struct EndQuery { exit: Option<i32> }",
+            ),
+            (
                 "crates/server/src/routes/files.rs",
                 "fn attach(body: Body) {} #[derive(Deserialize)] struct ListQuery { never: u8 }",
             ),
@@ -239,6 +245,7 @@ mod tests {
         assert_eq!(
             found,
             [
+                "DELETE /v1/slots/{name} ?exit",
                 "GET /v1/slots ?free",
                 "POST /v1/files (bytes)",
                 "PUT /v1/slots holder",

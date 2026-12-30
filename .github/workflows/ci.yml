@@ -54,6 +54,8 @@ jobs:
         run: cargo xtask layers
       - name: The keys, routes and codes that others rely on are the recorded ones
         run: cargo xtask surface --check
+      - name: The changelog tells of the version that is being built
+        run: cargo xtask release-notes
       - name: No count that may only go down is raised, by the program the tests built
         run: target/debug/yw ratchet --base origin/main
 
@@ -125,6 +127,7 @@ jobs:
       - name: The vendored bundle is what its packages build
         run: npm --prefix web run vendor && git diff --exit-code -- web/src/preact.js
       - run: npm --prefix web run typecheck
+      - run: npm --prefix web run texts
       - run: npm --prefix web test
 
   e2e:
@@ -222,6 +225,19 @@ jobs:
         run: docker logs yw | grep -F '"message":"matching by meaning is on"'
       - name: The image's size
         run: docker image inspect yw-server:ci --format '{{.Size}}'
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the command line
+        run: cargo build -p yw
+      - name: The image under the name that yw try asks for, in both container programs
+        run: |
+          image="ghcr.io/hryvinskyi/yw:$(target/debug/yw --version | cut -d' ' -f2)"
+          docker tag yw-server:ci "$image"
+          docker save "$image" | podman load
+      - name: yw try with Docker
+        run: scripts/tests/try.test.sh target/debug/yw docker
+      - name: yw try with Podman, while Docker is connected to another computer
+        run: DOCKER_HOST=tcp://192.0.2.7:2376 scripts/tests/try.test.sh target/debug/yw podman
       - name: The container's log
         if: failure()
         run: docker logs yw

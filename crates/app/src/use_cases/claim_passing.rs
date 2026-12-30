@@ -21,8 +21,9 @@ use crate::error::{AppError, RunOrderRefused};
 use crate::named::{ItemName, NamedClaim, Names, refuse};
 use crate::ports::{Clock, EventNotifier, IdGen, Store};
 use crate::records::ItemRecord;
-use crate::use_cases::common::{existing_item, open_runs, own_session};
+use crate::use_cases::lookups::{existing_item, own_session};
 use crate::use_cases::radar::Radar;
+use crate::use_cases::run_claim::open_runs;
 use crate::use_cases::run_claim::{is_session_of, owns_another, works_in_pool};
 use crate::work::Work;
 

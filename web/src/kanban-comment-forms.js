@@ -4,6 +4,7 @@
  * before it is deleted.
  */
 
+import { SendButton } from './connection-view.js';
 import { ChosenFiles, PickFiles, useDropZone } from './kanban-attach-view.js';
 import { filledWith } from './kanban-filled.js';
 import { FilesStay, Publish } from './kanban-form-parts.js';
@@ -92,7 +93,7 @@ export function NoteForm({ kanban, board, item, field }) {
     h(
       'div',
       { class: 'acts' },
-      h('button', { type: 'submit', class: 'btn', disabled: busy }, 'Comment'),
+      h(SendButton, { type: 'submit', class: 'btn', disabled: busy }, 'Comment'),
       h(WritingBar, { field, disabled: busy }),
       h(PickFiles, { attaching, words: 'Attach files', button }),
       h('span', { class: 'faint' }, 'Agents read comments too. Leave out passwords.'),
@@ -190,7 +191,7 @@ export function EditNoteForm({ kanban, item, note, gone, close }) {
     h(
       'div',
       { class: 'acts' },
-      gone ? null : h('button', { type: 'submit', class: 'btn btn--pri', disabled: busy }, 'Save'),
+      gone ? null : h(SendButton, { type: 'submit', class: 'btn btn--pri', disabled: busy }, 'Save'),
       h('button', {
         type: 'button',
         class: 'btn',

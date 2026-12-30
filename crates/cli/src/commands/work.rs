@@ -24,6 +24,7 @@ use crate::cli::{
     AskGrantArgs, ClaimAction, ClaimArgs, DoneArgs, GrantArgs, ItemsArgs, KeyArgs, NarrowArgs,
     NewArgs, ReviewArgs, RevokeGrantArgs, SearchArgs, TakeoverArgs,
 };
+use crate::commands::items_table;
 use crate::commands::paging::{next_page_line, page_request};
 use crate::context::Context;
 use crate::failure::{Failure, sentence};
@@ -107,11 +108,14 @@ pub async fn status(ctx: &Context) -> Result<(), Failure> {
 }
 
 /// Lists a page of work items in queue order: all of them, the caller's or a member's, those in
-/// one state or at some stages.
+/// one state or at some stages. Or prints every item of the project as a table.
 ///
 /// # Errors
 /// The [`Failure`] of the call.
 pub async fn items(args: ItemsArgs, ctx: &Context) -> Result<(), Failure> {
+    if args.all && args.csv {
+        return items_table::print(ctx).await;
+    }
     let connection = ctx.connect().await?;
     let query = ItemsQuery {
         status: args.status.map(Into::into),

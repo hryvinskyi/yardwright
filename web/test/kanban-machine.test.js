@@ -330,6 +330,7 @@ test('why nobody answered is told apart', async (t) => {
     [refused('nobody_listens'), [], 'nobody'],
     [refused('not_found'), [], 'missing'],
     [refused('store_busy'), [], 'busy'],
+    [refused('not_sent'), [], 'unsent'],
     [{ kind: 'unknown' }, [], 'failed'],
     [{ kind: 'signed-out' }, [], 'signed-out'],
     [{ kind: 'ok', body: {} }, [], 'failed'],

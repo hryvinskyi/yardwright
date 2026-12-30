@@ -2,11 +2,12 @@
 /**
  * Telling the server that a member saw how their run stands. The window of an item shows the run it was
  * opened at, or the last one of the item in sight; the earlier ones are folded and count as not seen. A
- * page nobody can see shows nothing. How a run stands is told once: again only when no answer came, with
- * the next read.
+ * page nobody can see shows nothing. How a run stands is told once: again only when no answer came, or
+ * nothing went, with the next read.
  */
 
 import { marksPath } from './run-marks.js';
+import { isUnsent } from './server-door.js';
 
 /**
  * The run a window shows; `null` before its item is read, and where the item has no such run.
@@ -39,10 +40,10 @@ export function createSeen({ send, hidden, onSignedOut }) {
       }
       const { run, marks: { turned } } = shown;
       told.set(run, turned);
-      send({ method: 'PUT', path: `${marksPath(run)}/seen`, body: { turned } }).then(({ kind }) => {
-        if (kind === 'signed-out') {
+      send({ method: 'PUT', path: `${marksPath(run)}/seen`, body: { turned } }).then((answer) => {
+        if (answer.kind === 'signed-out') {
           onSignedOut();
-        } else if (kind === 'unknown' && told.get(run) === turned) {
+        } else if ((answer.kind === 'unknown' || isUnsent(answer)) && told.get(run) === turned) {
           told.delete(run);
         }
       }, (error) => console.error('yw: a run could not be marked as seen', error));

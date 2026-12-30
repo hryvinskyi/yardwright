@@ -1318,6 +1318,12 @@ fn one_checkout_has_one_listener() {
     let why = text(&second.stderr);
     let first = format!("process {}", listener.child.id());
     assert!(why.contains(&first), "{why}");
+
+    let cleared = lab.yw(&["doctor", "--reset-state", "--yes"]);
+    assert_eq!(cleared.status.code(), Some(1));
+    let why = text(&cleared.stderr);
+    let in_the_way = format!("yw run listen works in a checkout of this project ({first})");
+    assert!(why.contains(&in_the_way), "{why}");
 }
 
 #[test]
@@ -1335,6 +1341,22 @@ fn a_server_without_run_orders_is_said_to_be_too_old() {
     let why = text(&refused.stderr);
     assert!(why.contains("older than this client"), "{why}");
     assert!(!text(&refused.stdout).contains("Listening on"));
+}
+
+#[test]
+fn listening_outlives_a_deletion_that_is_taken_back() {
+    let lab = lab(true);
+    let mut listener = Listener::start(&lab, &[]);
+    let browser = browser(&lab);
+    browser
+        .change("/ui/api/project/end", &json!({"slug": "acme"}))
+        .unwrap();
+    listener.says("is to be deleted");
+    let kept = lab.yw(&["admin", "project", "keep"]);
+    assert!(kept.status.success(), "{}", text(&kept.stderr));
+    listener.says("This checkout listens again.");
+    let printed = listener.interrupt().1;
+    assert_eq!(printed.matches("is to be deleted").count(), 1, "{printed}");
 }
 
 #[test]

@@ -140,7 +140,7 @@ async fn no_new_picture_is_taken_for_a_run_that_is_over_or_in_a_project_that_mov
     let scene = Scene::new().await;
     scene.env.move_away(None).await;
     let away = scene.announce(&cart, None).await.unwrap_err();
-    assert!(away.is_project_moved(), "{away:?}");
+    assert!(away.takes_no_changes(), "{away:?}");
 }
 
 #[tokio::test]

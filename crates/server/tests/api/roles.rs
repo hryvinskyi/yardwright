@@ -121,6 +121,7 @@ async fn an_integration_reaches_its_allow_list_and_nothing_else() {
             Some(json!({"host": "worker", "label": "worker/mcp", "agent": "bot"})),
         ),
         (Method::POST, "/v1/sessions".into(), Some(json!({}))),
+        (Method::POST, "/v1/sign-in-tickets".into(), None),
         (
             Method::POST,
             "/v1/heartbeat".into(),

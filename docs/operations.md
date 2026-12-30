@@ -1,10 +1,11 @@
 # Running the server
 
 The server is one process on one SQLite file. It speaks plain HTTP on port 8080 and expects a proxy in front of it to
-terminate TLS. This page covers the image, the compose example behind Caddy in both TLS modes, running behind a CDN,
-configuration, notifications through Slack, Telegram and email, the GitHub tokens of members, turning the tracker on and
-what it writes and reads, members joining and leaving, how long records are kept, snapshots and restore, moving a
-project to another server, matching by meaning, upgrades, upgrading from dibs, the lock file and the GHCR package.
+terminate TLS. This page covers the image, a trial on your own computer, the compose example behind Caddy in both TLS
+modes, running behind a CDN, configuration, notifications through Slack, Telegram and email, the GitHub tokens of
+members, turning the tracker on and what it writes and reads, members joining and leaving, making, naming and deleting
+projects, how long records are kept, snapshots and restore, moving a project to another server, matching by meaning,
+upgrades, upgrading from dibs, the lock file and the GHCR package.
 
 ## The image
 
@@ -33,6 +34,51 @@ Build it yourself from the repository root, which is the build context:
 docker build -f deploy/Dockerfile -t yw-server .
 ```
 
+## A trial on your own computer
+
+`yw try` starts a server for one person, in a container on the computer it runs on. The git repository it runs in is the
+project. It needs Docker or Podman, and takes the first of the two that is installed, runs its containers on this
+computer and answers. Before it makes anything, it lists what it will make and asks. `--yes` agrees in advance; without
+it and without a terminal, nothing is made and the exit status is 2.
+
+| What it makes | Where |
+|---|---|
+| A container and a volume, both named `yw-try-<id>` with the label `yw.try=<id>` | in Docker or Podman |
+| The image `ghcr.io/hryvinskyi/yw:<version>`, of the same version as `yw` | in Docker or Podman |
+| The settings file `.yw.toml`, and the line `/.yw.toml` that keeps git from listing it | the top of the repository, and `.git/info/exclude` |
+| The sign-in of the project's admin, who is you | the [credentials file](../README.md#configuring-a-client) |
+| A note of all this, by which `yw try` finds it again | `tries/` in yw's state directory |
+
+The project has the folder's name, and one area, `all`, which covers every path.
+
+- **Start it again** with `yw try`, for instance after the computer was restarted. It has the same address and the same
+  data. When somebody removed the container, `yw try` makes another over the same volume. When the volume is gone, so is
+  the data, and `yw try` says so and makes nothing.
+- **Stop it** with `yw try --stop`. **Remove it** with `yw try --remove`, which asks first, because the data goes with
+  it. Only the image stays. A settings file that you changed stays too, and the command says so.
+- **When a step fails**, `yw try` takes back what it had made, and names what it could not take back. The next `yw try`,
+  or `yw try --remove`, tries that again. It touches only what carries its own label.
+- **The address** is `http://127.0.0.1` with a port from 20000 to 29999, so no other computer reaches the server. Other
+  users of the same computer do, and need a token to sign in, as anywhere.
+- **The version** stays the one it was made with, also after `yw self-update`.
+
+What it refuses, with nothing made:
+
+| Message | What to do |
+|---|---|
+| `neither Docker nor Podman was found` | Install one of them. |
+| `… does not answer` | Start Docker Desktop, the Docker service or the Podman machine. |
+| `… is connected to …, which may be another computer` | Connect it to this computer: unset `DOCKER_HOST` or `CONTAINER_HOST`, or choose another context or connection. Docker over SSH is refused even when the address is this computer's. |
+| `This repository works with the project … already` | Nothing: the repository has its server. `yw open` shows the board. |
+| `YW_TOKEN is set` | Unset it. Every command would sign in with it in place of the trial's sign-in. |
+
+The image is built for x86-64. On another processor the server runs in emulation, more slowly; Docker Desktop and the
+Podman machine have it, and on Linux you install it (QEMU with `binfmt_misc`). On Windows everything works but
+[runs](#local-runs), which need macOS or Linux.
+
+See the parts of every trial on a computer with `docker ps --all --filter label=yw.try` and
+`docker volume ls --filter label=yw.try`, or the same with `podman`.
+
 ## Deploying with the compose example
 
 `deploy/compose.example.yml` runs two services on a private network: `yw`, with no published port, and `caddy`, which
@@ -57,8 +103,8 @@ Create the first project and its admin. The command prints the admin's token alo
 docker compose exec yw /yw-server admin init --project widgets --admin alice --name "Alice Example"
 ```
 
-Hand the token over through a password manager, never chat or email. Further members:
-`docker compose exec yw /yw-server admin member add bob --project widgets --name "Bob Example"`.
+Hand the token over through a password manager, never chat or email. Further members join with an invitation: see
+[Invite a person](#invite-a-person).
 
 The compose file pins the subnet of the `edge` network to `172.31.250.0/24`. `YW_TRUSTED_PROXIES` in `.env` names
 that subnet, which is how the server knows that the address Caddy forwards is to be believed. Change both together if
@@ -138,10 +184,12 @@ variable, or remove it.
 | `YW_SNAPSHOT_DIR` | none (snapshots off) | The directory snapshots are written into. It must exist. |
 | `YW_SNAPSHOT_EVERY` | `6h` | The time between snapshots: a whole number and `s`, `m`, `h` or `d`, from `1m` to `30d`. |
 | `YW_SNAPSHOT_KEEP` | `28` | How many of the newest snapshots are kept, 1 to 10000. |
+| `YW_NEW_PROJECTS` | `operator` | Who makes projects on this server: `operator`, with `yw-server admin init` alone, or `admins`, when the admin of any project here may make another one too. See [Make a project](#make-a-project). |
 | `YW_FILES_LIMIT` | `1GB` | How much the files attached in one project hold together: a whole number and `MB` or `GB`, or `0` to take no files. See [Files](#files). |
 | `YW_MIN_CLIENT` | none (every client served) | The oldest `yw` client served, a release version such as `0.4.0`; older ones are answered `426`. See [Client versions](#client-versions). |
 | `YW_LATEST_CLIENT` | none (no update recommended) | The `yw` release clients are told to update to; not older than `YW_MIN_CLIENT`. |
 | `YW_PUBLIC_URL` | none; required with any channel below | The address members open yw at in a browser, such as `https://yw.example.com`. Every notification links below it. See [Notifications](#notifications). |
+| `YW_SUPPORT_URL` | none (a new public issue of yw on GitHub) | Where *Report a problem with Yardwright* in the settings of the pages leads: the `https://` address of a page of yours, without a user name or a password. The members copy the text of the report and say the rest there. A wrong value stops the start. |
 | `YW_SLACK_BOT_TOKEN` | none (no Slack) | The token of the server's Slack bot. |
 | `YW_TELEGRAM_BOT_TOKEN` | none (no Telegram) | The token BotFather gave the server's Telegram bot: its id, a colon and at least 30 letters, digits, `-` or `_`. Needs `YW_TELEGRAM_BOT_NAME`. |
 | `YW_TELEGRAM_BOT_NAME` | none | The bot's username, such as `acme_yw_bot` (a leading `@` is dropped). Needs `YW_TELEGRAM_BOT_TOKEN`. |
@@ -727,41 +775,103 @@ yw-server admin thread delete <id> --project <slug>
 yw-server admin project export <slug> --to <file> [--moved-to <url>]
 yw-server admin project import <file> [--as <slug>] [--source-key <file>]
 yw-server admin project reopen <slug>
+yw-server admin project set <slug> [--name <name>] [--colour <colour>]
+yw-server admin project delete <slug> [--now]
+yw-server admin project keep <slug>
 yw-server admin snapshot
 yw-server restore <snapshot> --to <database>
 yw-server migrate
 ```
 
 `--github` is another name of `--login`: the member's login in the outside tracker, which an integration maps to them.
-The `admin project` commands move a project between two servers (see
-[Moving a project to another server](#moving-a-project-to-another-server)).
+`admin project export`, `import` and `reopen` move a project between two servers (see
+[Moving a project to another server](#moving-a-project-to-another-server)). `set`, `delete` and `keep` are described
+under [Projects](#projects); `set` takes `--name`, `--colour` or both.
 
 The commands that issue a token (`admin init`, `admin member add`, `admin token rotate`) print the token alone on
 standard output and a sentence about it on standard error, so `token=$(… 2>/dev/null)` captures exactly the token. The
 token is shown once; the server keeps only a hash. Exit status: 0 done, 1 refused or failed, 2 configuration refused.
 
 Members can also be added, and their tokens rotated, with `yw admin member add` and `yw admin token rotate` from a
-client signed in as an admin. At a terminal they print the sentence with the token on the line after it; into a pipe or
-a file (and without `--json`) they keep to the contract above, the token alone on standard output and the sentence on
-standard error, so an admin replaces their own token with `yw admin token rotate <your-handle> | yw login`. Pipe
-only your own token into your login: another member's would sign you in as them. If the login half fails after the
-rotation, the new token is lost and the old one is revoked already: rotate again on the server,
-`yw-server admin token rotate <project> <handle>`. A token that cannot be written (the pipe closed early) is
-reported on standard error with exit status 1, and is just as lost. `--role` is `member` by default; `importer` makes the token of an integration worker that
-feeds the project's items from an outside tracker (`PUT /v1/items`): it may read members, items, the event log and the
-ready list, and nothing else — no claim, no conversation.
+client signed in as an admin, and `yw admin project new` makes a project where the server lets admins do so. At a
+terminal they print the sentence with the token on the line after it; into a pipe or a file (and without `--json`) they
+keep to the contract above, the token alone on standard output and the sentence on standard error, so an admin replaces
+their own token with `yw admin token rotate <your-handle> | yw login`. Pipe only your own token into your login: another
+member's would sign you in as them. If the login half fails after the rotation, the new token is lost and the old one is
+revoked already: rotate again on the server, `yw-server admin token rotate <project> <handle>`. A token that cannot be
+written (the pipe closed early) is reported on standard error with exit status 1, and is just as lost. `--role` is
+`member` by default; `importer` makes the token of an integration worker that feeds the project's items from an outside
+tracker (`PUT /v1/items`): it may read members, items, the event log and the ready list, and nothing else — no claim, no
+conversation. `yw admin invite` prints its link in the same way.
 
 ## Members joining and leaving
 
-**Joining.** `yw admin member add <handle> --name <name> [--github <login>] [--role member|admin]` (from a client
-signed in as an admin) or `yw-server admin member add` (on the server) prints the new member's token once. Hand it
-over through a password manager, never chat or email. The member stores it with `yw login`, in the credentials file
-readable by them alone (`0600` on macOS and Linux, an access list granting only them on Windows), or with
-`yw login --keychain` in the operating system's credential store. The handle `dibs` is taken: it is the name what
-yw writes itself goes by.
+A person joins with an invitation, and their token is shown to nobody but them. An integration, or a person whose
+browser does not reach the server, is added by an admin, who then hands the token over.
 
-**Leaving.** `yw admin member remove <handle>` (or `yw-server admin member remove <handle> --project <slug>`) does
-all of this in one transaction, so it happens whole or not at all:
+### Invite a person
+
+An admin presses *Invite…* on the project's page (`/ui/project`; the project's name at the top of the left panel leads
+there), or runs in a checkout of the project:
+
+```sh
+yw admin invite
+```
+
+```
+Invitation #1798637625005478 lets one person join the project widgets as a member until 2027-01-06 13:33 UTC. The link is shown only this once; give it to nobody but them.
+https://yw.example.com/ui/join#yw_<secret>
+```
+
+The person opens the link in a browser, chooses a handle and a name, and is a member. The page signs the browser in and
+shows them their token once, for `yw login` on their machines. Nobody joins from the terminal.
+
+- **One link, one person.** The link works once, for 7 days. Whoever opens it first can join, so give it only to the
+  person it is for. The part after `#` is the secret: a browser sends it to no server on its own, so it stands in no
+  request log. A browser may keep the whole link in its list of visited pages, where it is of no use once the person
+  joined. The server keeps its hash alone, so a lost link cannot be shown again: withdraw it and make another.
+- **An admin at once.** `yw admin invite --role admin`, or *Admin* in the form, makes whoever joins an admin.
+- **By mail.** On a server with the `YW_SMTP_*` settings, `--email bob@example.com` (*Mail the link to* in the form)
+  sends the link there too. Others may read that mail before the person does, so hand an admin's link over another way.
+  The answer says whether the mail server took the mail, and shows the link either way; yw does not send it again later.
+  A mail server that takes longer than a request may last counts as one that did not answer: the mail may arrive all
+  the same.
+  A project mails 20 invitations an hour at most.
+- **Which there are.** The page lists the open ones. `yw admin invite list` also lists those that ended in the last 30
+  days. `yw admin invite withdraw <number>` or *Withdraw* takes one back. A project has 50 open ones at most.
+- **Invitations end with their admin.** The open invitations of an admin are withdrawn when the admin is
+  removed or loses that role, and when their token is rotated or revoked.
+- **A link that does not work** says the same whether it was used, withdrawn, too old or never made, and each try counts
+  as a failed sign-in of that address. Make a new one.
+- **Somebody is signed in in that browser already.** The page names them and signs them out only when the person says so.
+  What they typed in that tab and did not send is forgotten then.
+- **The GitHub login** of whoever joins is not asked for: anybody could type another's. yw learns it from the GitHub
+  token the member stores with `yw tracker token set`.
+- **The answer did not come.** The page asks again by itself, and nobody joins twice. A person who closed the
+  page before they saw their token is a member already: [rotate their token](#rotating-a-token).
+
+### Add a member without an invitation
+
+`yw admin member add <handle> --name <name> [--github <login>] [--role member|admin|importer]` (from a client signed in
+as an admin) or `yw-server admin member add` (on the server) prints the new member's token once. Hand it over through a
+password manager, never chat or email. The member stores it with `yw login`, in the credentials file readable by them
+alone (`0600` on macOS and Linux, an access list granting only them on Windows), or with `yw login --keychain` in the
+operating system's credential store. *Add an integration…* on the project's page does it for an `importer`. The handles
+`yw` and `dibs` are taken: what yw writes itself goes by them. A GitHub login belongs to one member at a time, whatever
+its case (`login_taken`).
+
+### Change a role
+
+`yw admin member role <handle> admin` makes a member an admin, and `yw admin member role <handle> member` makes an admin
+a member. The menu beside the person on the project's page does the same. The new role holds from their next request on,
+with the token they have. A project always has an admin: the only one cannot become a member, and the operator cannot
+remove them either before there is another
+(`yw-server admin member add <handle> --project <slug> --name <name> --role admin`). An integration keeps its role.
+
+### Remove a member
+
+`yw admin member remove <handle>` (or `yw-server admin member remove <handle> --project <slug>`, or *Remove…* on the
+project's page, which first says what they hold) does all of this in one transaction, so it happens whole or not at all:
 
 - every token of the member is revoked and every browser session of theirs ends; their machines answer
   `yw login` from then on, and their hooks fall silent with one warning;
@@ -777,6 +887,7 @@ all of this in one transaction, so it happens whole or not at all:
 - what they asked of their machines in the browser is deleted, and their machines no longer count as listening;
 - the texts they saved for themself, the notes they wrote about their runs and the names they gave to sessions of those
   runs are deleted; the names they gave their runs stay, as every member read them;
+- the invitations they made that nobody used yet are withdrawn;
 - they are marked removed (`member_removed`) and leave `GET /v1/members`;
 - yw tells the project, in one message from yw addressed to everyone, what was released (the first 20 of each
   kind by name, then how many more, however much they held).
@@ -785,7 +896,8 @@ A request of theirs that was signed in before the removal is decided before it o
 checks, in its own transaction, that its member is still in the project.
 
 Their messages, and every record that names them, stay; their handle stays taken. An admin cannot remove themself;
-another admin or the operator can. A member removed by mistake is added again under another handle.
+another admin can, and the operator can while the project has another admin. A member removed by mistake is added again
+under another handle.
 
 ### Rotating a token
 
@@ -796,13 +908,95 @@ docker compose exec yw /yw-server admin token rotate widgets bob
 ```
 
 This revokes every token of the member, ends the browser sessions those tokens opened, unlinks the member's
-notification channels, forgets what was asked of the member's machines on the Kanban screen, and prints one new token.
+notification channels, forgets what was asked of the member's machines on the Kanban screen, withdraws the invitations
+they made that nobody used yet, and prints one new token. An admin does the same for another member with *New token…* on
+the project's page, and with `yw admin token rotate`.
 The member signs in again with `yw login`, confirms each channel again with `yw notify` and starts `yw run listen` again.
 The channels go because whoever held an old token could have linked a chat of their own, and a linked chat can answer the
-member's questions. The requests go because whoever held it could have asked for a run that no machine took yet. A run
+member's questions. The invitations go because whoever held an admin's token could have made themself another way in.
+The requests go because whoever held it could have asked for a run that no machine took yet. A run
 that began already goes on: the member stops it with `yw run stop`. A change that a machine made to its `run.toml` stays
 too: the member reads that file and `pull_request.md` beside it on every machine that listened, and takes back what they
-did not ask for. Revoking one token by its prefix does the same to the channels and the requests of its member.
+did not ask for. Revoking one token by its prefix does the same to the channels, the invitations and the requests of its
+member.
+
+## Projects
+
+Each project of a server has people, items, settings and tokens of its own, and nothing of one is seen from another. Its
+slug is what `.yw.toml`, the commands and the addresses call it, and it never changes. Its page is `/ui/project`.
+
+### Make a project
+
+On the server, `admin init` makes a project with its first admin and prints their token (see
+[Deploying with the compose example](#deploying-with-the-compose-example)). With `YW_NEW_PROJECTS=admins` the admin of
+any project here makes another one too: with *New project…* on the project's page, or in a checkout of a project they
+administer:
+
+```sh
+yw admin project new globex --name "Globex"
+```
+
+```
+Made the project globex on https://yw.example.com with you as its admin. Your token for it is shown only this once; sign in with it by yw login --server https://yw.example.com.
+yw_<token>
+```
+
+The admin who makes the project is its first admin, with the handle, the name and the GitHub login they have here. Their
+token for it is a separate one. Run `yw login` in a checkout whose `.yw.toml` names the new project. A browser is in one
+project at a time: *Open its board* on the page signs it out of the one it was in.
+
+On a server that several teams share, leave the variable as it is, unless any of their admins may add projects that you
+then have to run and back up.
+
+### Name and colour
+
+People see a project by its slug until it has a name. An admin sets the name, and the colour that marks it, on the
+project's page or with `yw admin project set --name "Widgets shop" --colour green`; the operator does it with
+`yw-server admin project set widgets --name "Widgets shop"`. A name has 60 characters at most, and an empty one takes it
+away. Every open page shows the new name at once.
+
+### Delete a project
+
+Deleting takes 7 days, so that a mistake can be taken back. An admin begins it on the project's page (*Delete this
+project…*, then the slug, typed), or the operator does. Run this in the directory of `compose.yml`:
+
+```sh
+docker compose exec yw /yw-server admin project delete widgets
+```
+
+```
+The project 'widgets' is to be deleted, with 2 people and 2 items in it. On 2027-01-06 13:33 UTC it is erased, and until then it can only be read.
+To keep it, run yw-server admin project keep widgets.
+```
+
+No `yw` command and no route of the API begins a deletion: the token of an admin lies in files that agents read.
+
+**Until then** the project can only be read. Every change is refused with `409 project_ends`, which names the time and
+who asked, and every page says so at the top. Nothing goes to the tracker, no notification is sent, and nobody joins.
+Its items can still be [downloaded as a file](api.md#every-item-as-a-file). A run at work stops at its next request; its
+work stays on its machine, and `yw run log` says why (see [Recover a run](#recover-a-run)).
+
+**To keep it**, an admin presses *Keep the project* at the top of any page or runs `yw admin project keep`, or the
+operator runs `yw-server admin project keep widgets`. Everybody can change it again, and what waited for the tracker is
+written. The time that passed is not given back: claims, slots and worktrees that went silent meanwhile are released
+like any others. `yw run resume` takes up a run that stopped. A `yw run listen` that is still open says once that the
+project is to be deleted, goes on asking, and listens again by itself once the project is kept.
+
+**After 7 days** the project is gone for everybody at once: its tokens, browser sessions and invitations are unknown.
+Its records are erased by the next daily pass, a part at a time, so that the other projects can go on writing. Until
+that pass begins, `yw-server admin project keep` still brings the project back; afterwards it is refused. A pass that
+the server's stop cut off is finished by the next one. The slug is free once everything is erased.
+
+**What stays after that:**
+
+- The snapshots taken before hold the project, with its conversations and the hashes of its members' tokens, until they
+  are deleted. [How long records are kept](#how-long-records-are-kept) says when that is. Delete them, and the copies
+  you took off the host, by hand when it has to be sooner.
+- The database file keeps its size. What was erased leaves room in it for new records.
+
+**At once.** `yw-server admin project delete widgets --now` erases without waiting, and cannot be undone. It takes only
+a project that is to be deleted already, or one that [moved to another server](#after-the-move); a project in use is
+refused.
 
 ## How long records are kept
 
@@ -835,10 +1029,16 @@ checkpointed.
 | A write to GitHub under a member's token | an hour, the window the token's 400 writes an hour are counted over |
 | A commit status the forge wrote | while its commit is the head of an open pull request the forge has read; once a new commit is pushed or the pull request ends, nothing writes on that commit again |
 | A browser session | 12 hours after it was last used |
+| An invitation | 30 days after somebody joined with it, it was withdrawn or its 7 days ran out. The address it was mailed to goes as soon as it is used or withdrawn, and at the first pass after its 7 days. In a project that moved to another server too |
+| A project that is to be deleted | 7 days, and then until the next pass, which erases it (see [Delete a project](#delete-a-project)) |
 | A snapshot | the newest `YW_SNAPSHOT_KEEP`, and of those none older than 30 days, but the newest always |
 | A notification still waiting to be sent | withdrawn by the first pass a day or more after it was made, in every project served here, whether or not a channel is left to send it on |
 | A notification and its sends | 30 days after it was sent, given up or withdrawn |
 | A channel waiting for its code | until its code expires |
+
+In a project that is to be deleted, a pass removes only what a managed run did, the pictures sent to its agent, what a
+member asked of their machine, invitations with the addresses they were mailed to, and browser sessions past their end.
+Everything else in this table stays until the project itself is erased.
 
 An item's history is the store of record: it is never pruned, so the database grows with the work and its snapshots are
 the only copy of it (see [Snapshots](#snapshots)). Each pass that removed anything appends one `pruned` event with the
@@ -3238,6 +3438,9 @@ refused](#when-a-start-or-a-change-is-refused).
    that it answered again. The run works on meanwhile. After 30 minutes without an answer, not counting the time the
    machine slept, it stops with `stop_lease heartbeat_network` or `stop_lease heartbeat_timeout`. `stop_lease
    remote_hold_missing` means the server returned no matching hold. Check the current holder before starting again.
+   `stop_project` means that the run's project takes no changes any more, and the words after it say why: it is to be
+   deleted, or it moved to another server. The run says at the terminal on which branch and in which tree its work is.
+   If the project is kept, `yw run resume <run>` goes on with it.
    `report_unsupported` means that the server takes no word of where the run stands from this machine, and the code
    after it says why: `server_too_old` (upgrade the server), `client_too_old` (upgrade `yw`), `unauthorized` (sign in
    again with `yw login`) or `unexpected` (something other than yw answered, for example a proxy). `report_refused`
@@ -3763,6 +3966,16 @@ docker compose run --rm yw restore /snapshots/yw-20261019T215526.072Z.db --to /d
 docker compose up -d yw
 ```
 
+**A deleted project in a snapshot.** A snapshot from before the deletion began holds the project in use, and it is
+served again. One taken during the 7 days holds the deletion too. When its time ran out since, the server erases the
+project as soon as it starts, so keep it between the `restore` and the `up`:
+
+```sh
+docker compose run --rm yw admin project keep widgets
+```
+
+A restore brings back every project of the snapshot as it was then, not one of them.
+
 The snapshot is copied under a hidden name beside the target, opened there and brought up to the current schema, and
 only then renamed to the target, so the target appears whole and migrated or not at all. The snapshot is never written
 to. To keep the old database in place instead, restore to another path and point `YW_DATABASE` at it in `.env`.
@@ -3778,27 +3991,29 @@ status, the inbox and the claims there, with a notice of where the project went.
 with `409 project_moved`, from a member and from the operator's commands alike, so the two servers never both change one
 board.
 
-**What moves:** the settings, the members with their yw tokens (as hashes, so each member keeps the token they have),
-the items with their fields, labels, files, holds, notes with the reactions to them, links, evidence and dependencies,
-which items each member follows, what news they read and what texts they saved for themself, the claims and grants, the
-conversations, the event log, the slots and worktree holds, where the managed runs stand and the id and name of the
-machine each is on, what each run is called, its member's note about it and names for its sessions, which runs they
-pinned, put away and looked at, what the tracker read and wrote, and the members' GitHub tokens when both keys are
-given. The numbers of items, members and conversations stay the same, so a comment that names item 12 still does. The
-numbers of events and of tracker actions change.
+**What moves:** the project's name and colour, the settings, the members with their yw tokens (as hashes, so each member
+keeps the token they have), the items with their fields, labels, files, holds, notes with the reactions to them, links,
+evidence and dependencies, which items each member follows, what news they read and what texts they saved for themself,
+the claims and grants, the conversations, the event log, the slots and worktree holds, where the managed runs stand and
+the id and name of the machine each is on, what each run is called, its member's note about it and names for its
+sessions, which runs they pinned, put away and looked at, what the tracker read and wrote, and the members' GitHub
+tokens when both keys are given. The numbers of items, members and conversations stay the same, so a comment that names
+item 12 still does. The numbers of events and of tracker actions change.
 
-**What does not:** browser sessions, the members' notification channels with what was sent on them, what the managed
-runs did step by step, what they changed, what they took, the sessions of their agents, what they were started with, how
-their open pull requests differed from what they knew, what their members said to them with the pictures, and why they stopped, which only the member who ran them may read, the stories of
-their changes with the pictures, what members asked of their machines in the browser, and the search index, which the
-other server makes again within seconds of the import. A run still at work tells the other server its story with its next
-report. The story of a run that is over does not come back.
+**What does not:** browser sessions, invitations, the members' notification channels with what was sent on them, what
+the managed runs did step by step, what they changed, what they took, the sessions of their agents, what they were
+started with, how their open pull requests differed from what they knew, what their members said to them with the
+pictures, and why they stopped, which only the member who ran them may read, the stories of their changes with the
+pictures, what members asked of their machines in the browser, and the search index, which the other server makes again
+within seconds of the import. A run still at work tells the other server its story with its next report. The story of a
+run that is over does not come back.
 
 ### Before you start
 
 - Both servers run a release that has `admin project`. Upgrade and restart the server the project leaves **before** the
   export: a server process of an older release does not know that a project can have moved, and goes on changing it.
 - The other server's release is the same or newer. An export of a newer release is refused there.
+- A project that is to be deleted is not exported: take that back first (see [Delete a project](#delete-a-project)).
 - Choose a quiet time for a large project. While the import copies, every other change on that server waits, and one
   that waits longer than 5 seconds fails. Files count: 1 GB of them took 6 seconds to import on a laptop. The disk of the
   database needs room for the project twice while the import runs.
@@ -3888,8 +4103,16 @@ import again.
 
 The copy on the first server stays as it was exported, except for the steps of managed runs and what they changed:
 these do not move, and the retention deletes them there at their date. No sweep, tracker pass, notification or other retention runs on it: its
-claims and slots stay held, conversations that the new server removes after 180 days remain, and there is no command
-that deletes a project. Search there may miss what changed in the last seconds before the export.
+claims and slots stay held, and conversations that the new server removes after 180 days remain. Search there may miss
+what changed in the last seconds before the export.
+
+Once the project works on the other server, delete the copy. This cannot be undone:
+
+```sh
+docker compose exec yw /yw-server admin project delete widgets --now
+```
+
+Without `--now` the copy stays for 7 more days. What follows is for a copy that you keep.
 
 The members' GitHub tokens, encrypted under that server's key, and the addresses of their notification channels stay on
 it too. A member deletes theirs from a checkout that still names the first server, with `yw tracker token clear` and
@@ -3928,12 +4151,17 @@ The first server then serves the project again and its members can change it. Do
 the file, and delete the file: two servers would otherwise each change a board of their own. A project that was
 imported cannot move back onto a server that kept its old copy, since that server has it already.
 
+A project whose [deletion](#delete-a-project) was asked for on the first server is still to be deleted after that. The
+command then says when it is erased and that `yw-server admin project keep widgets` keeps it. Run that before you
+delete the file: until then the file may be the only copy that stays. When the erasing has begun, the command is
+refused. Keep the file then, unless another server imported it.
+
 A snapshot of the first server taken before the export holds the project as it was then, so restoring one makes the
 project writable there again. Export it once more after such a restore, and delete that file.
 
 ## Upgrading
 
-1. Read the release's notes.
+1. Read the release's notes, on GitHub or in [`CHANGELOG.md`](../CHANGELOG.md): *Upgrading* says what to do.
 2. Take a snapshot: `docker compose exec yw /yw-server admin snapshot`.
 3. Set `YW_VERSION` in `.env` to the new release, then `docker compose pull && docker compose up -d`.
 
@@ -4441,6 +4669,12 @@ the repository.
 | Writes stay `waiting_for_token` in `yw tracker status` | Their author has no token GitHub takes. They store one with `yw tracker token set`; the writes then run at the next pass. |
 | `yw tracker status` says the ingest or the forge stopped because the reader has no usable token | The member the `[tracker]` table names as `reader` stores a token with `yw tracker token set`; the next pass reads again. |
 | Every change to a project is refused with `project_moved`, *This project moved to …* | The project was exported to another server. Members set `server` in `.yw.toml` to the address named and sign in there (see [Moving a project to another server](#moving-a-project-to-another-server)). If it did not move after all, run `admin project reopen`. |
+| Every change to a project is refused with `project_ends`, *This project is to be deleted: …* | An admin or the operator had it deleted. Until the time named, an admin keeps it with `yw admin project keep` or the button at the top of any page (see [Delete a project](#delete-a-project)). |
+| A token that worked is `unauthorized` for everybody of a project, and `yw-server admin project keep` answers *there is no project* | The project was deleted and is erased. It is only in the snapshots taken before (see [Restoring](#restoring)). |
+| A person reads *This link lets nobody join* | The invitation was used, withdrawn or is older than 7 days, or the link was not copied whole. Make another (see [Invite a person](#invite-a-person)). |
+| An invitation is refused with `mail_off` | The server has no `YW_SMTP_HOST`. Leave the address out, and give the link to the person. |
+| Removing a member or changing their role is refused with `last_admin` | They are the only admin. Make another member an admin first, or add one (see [Change a role](#change-a-role)). |
+| *New project…* is not on the project's page, and `yw admin project new` is refused with `forbidden` | The server leaves projects to its operator: set `YW_NEW_PROJECTS=admins` and restart it, or make the project with `yw-server admin init`. |
 | `admin project export` is refused with *the project has N writes to GitHub that were not sent* | The running server sends them at its next passes; export again once `yw tracker status` counts none. Writes that wait for a token need their author's (`yw tracker token status --all` shows whose is missing). |
 | `admin project import` is refused with *the key given for the server the project comes from opens none of the GitHub tokens* | It is not the key the tokens were stored under. Give the first server's key file, or leave `--source-key` out and have the members store their tokens again. |
 | `yw-server restore` is refused with *… is an export of one project, not a snapshot* | The file came from `admin project export`: bring it into a server's database with `admin project import`. |

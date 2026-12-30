@@ -12,7 +12,7 @@ fn made(end: Option<InvitationEnd>) -> Invitation {
         ..Invitation::new(
             InvitationId(1),
             PersonRole::Member,
-            Some(ALICE),
+            ALICE,
             None,
             later(0, 0),
         )
@@ -36,15 +36,6 @@ fn nobody_joins_with_an_invitation_that_ran_out_was_used_or_was_taken_back() {
     assert!(!unused.is_open(later(7, 0)));
     for ended in [used, withdrawn] {
         assert!(!ended.is_open(later(3, 0)), "{ended:?}");
-    }
-}
-
-#[test]
-fn an_invitation_stays_on_record_for_thirty_days_after_nobody_can_join_with_it() {
-    let [unused, used, withdrawn] = each_way();
-    for (invitation, goes_on_day) in [(unused, 37), (used, 33), (withdrawn, 33)] {
-        assert!(!invitation.is_old(later(goes_on_day, -1)), "{invitation:?}");
-        assert!(invitation.is_old(later(goes_on_day, 0)), "{invitation:?}");
     }
 }
 

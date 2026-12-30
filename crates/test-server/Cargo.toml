@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 axum = "0.8.9"
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 yw-app = { path = "../app", features = ["fakes"] }
 yw-domain = { path = "../domain" }
 yw-fake-endpoints = { path = "../fake-endpoints" }

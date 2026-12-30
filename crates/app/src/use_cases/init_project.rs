@@ -3,14 +3,13 @@
 use std::sync::Arc;
 
 use yw_domain::ids::ProjectId;
-use yw_domain::member::Role;
 
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, Duplicate};
 use crate::ports::{Clock, IdGen, Store};
 use crate::records::{MemberRecord, ProjectRecord};
 use crate::token::SecretToken;
-use crate::use_cases::common::{Enrolment, NewMember};
+use crate::use_cases::enrolment::{Enrolment, NewMember};
 use crate::work::Work;
 use yw_domain::project::ProjectSlug;
 
@@ -67,26 +66,16 @@ impl InitProject {
             return Err(AppError::Duplicate(Duplicate::Project(input.slug)));
         }
         let project = ProjectRecord::new(id, input.slug, now);
-        work.insert_project(&project).await?;
-        let admin = self
-            .enrolment
-            .add_member(&mut work, input.admin, Role::Admin, now)
-            .await?;
-        let token = self
-            .enrolment
-            .issue_token(&mut work, admin.id, None, now)
-            .await?;
-        work.commit_quietly().await?;
-        Ok(InitializedProject {
-            project,
-            admin,
-            token,
-        })
+        self.enrolment
+            .open_project(work, project, input.admin, None)
+            .await
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use yw_domain::member::Role;
+
     use super::*;
     use crate::fakes::Fakes;
     use crate::use_cases::testing::{START, new_member};

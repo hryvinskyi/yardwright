@@ -10,7 +10,7 @@ import { openItem, part, windowOf } from './item-window.js';
 import { moveProjects } from './move-project.js';
 import { TITLES, seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
-import { claimItem, importItems, openSession, runOn, startRun } from './yw-api.js';
+import { CHECKOUTS, claimItem, importItems, listenForRuns, openSession, runOn, startRun } from './yw-api.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
 /** @typedef {import('./server-process.js').RunningServer} RunningServer */
@@ -235,4 +235,30 @@ test('a member without a run reads how one starts', async ({ page, yw }) => {
   await expect(page.getByRole('heading', { name: 'Nobody has a run here' })).toBeVisible();
   await page.getByRole('button', { name: 'in the archive' }).click();
   await expect(page.getByRole('link', { name: 'Archived', exact: true })).toHaveAttribute('aria-current', 'true');
+});
+
+test('a machine in the settings leads to the member’s runs there, and one button to those of every machine', async ({ page, yw }) => {
+  const { first, second } = await seedRuns(yw);
+  const DESK = { id: '00000000000000000000000000000b0b', host: 'bob-desk' };
+  await first({ state: 'waiting_for_answer', machine: { id: '00000000000000000000000000000a1a', host: 'bob-air' } });
+  await second({ state: 'merged', machine: DESK });
+  await listenForRuns(yw.url, yw.memberToken, CHECKOUTS.bob, DESK);
+
+  await signIn(page, yw.url, yw.memberToken);
+  await page.goto(`${yw.url}/ui/settings`);
+  await page.getByRole('link', { name: 'Runs on bob-desk' }).click();
+  await expect(titles(page)).toHaveText([EXPLAIN]);
+  const only = page.getByRole('button', { name: 'On bob-desk: show the runs of every machine' });
+  await page.getByRole('link', { name: 'At work', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'No run of yours worked on bob-desk and is under “At work”.' })).toBeVisible();
+  await page.getByRole('link', { name: 'All', exact: true }).click();
+  await pick(page, EXPLAIN, 'Move to the archive');
+  await expect(page.getByRole('status').filter({ hasText: 'Your runs on bob-desk are all in the archive.' })).toBeVisible();
+  await page.getByRole('button', { name: 'in the archive' }).click();
+  await expect(titles(page)).toHaveText([EXPLAIN]);
+  await page.getByRole('link', { name: 'All', exact: true }).click();
+  await only.click();
+  await expect(titles(page)).toHaveText([EXPORT, PRINT]);
+  await expect(page.getByRole('searchbox', { name: 'Find a run' })).toBeFocused();
+  await expect(only).toHaveCount(0);
 });

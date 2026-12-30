@@ -44,10 +44,10 @@ const WORDS = new Set(['text', 'title', 'summary', 'body']);
 const NOTHING = Object.freeze({ entries: [], making: null, files: 0, gone: 0 });
 
 /** What the names of the texts kept in the tab begin with. */
-const PLACES = 'yw.draft.';
+export const DRAFTS = 'yw.draft.';
 
 /** @param {Pick<Form, 'key'>} form */
-const placeOf = ({ key }) => `${PLACES}${key}`;
+const placeOf = ({ key }) => `${DRAFTS}${key}`;
 
 /** Whether somebody wrote words there, and not only picked something beside them. @param {Entries} entries */
 const hasWords = (entries) => entries.some(([name, value]) => WORDS.has(name) && value.trim() !== '');
@@ -144,7 +144,7 @@ export function createDrafts({ storage }) {
      * @returns {readonly string[]}
      */
     named(ask, start) {
-      const inTab = LASTING.has(ask) ? tab.named(placeOf({ key: start })).map((name) => name.slice(PLACES.length)) : [];
+      const inTab = LASTING.has(ask) ? tab.named(placeOf({ key: start })).map((name) => name.slice(DRAFTS.length)) : [];
       const known = new Set([...forms.keys(), ...inTab]);
       return [...known].filter((key) => key.startsWith(start) && hasWords(of({ ask, key }).entries));
     },

@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use yw_domain::event::{EventKind, RunMoved};
+use yw_domain::first_steps::FirstStep;
 use yw_domain::handle::Handle;
 use yw_domain::ids::{ItemId, MemberId};
 use yw_domain::run::marks::RunMarks;
@@ -15,7 +16,7 @@ use crate::dependencies::Dependencies;
 use crate::error::{AppError, Missing};
 use crate::named::Names;
 use crate::ports::{Clock, EventNotifier, PictureStands, Store};
-use crate::use_cases::common::existing_item;
+use crate::use_cases::lookups::existing_item;
 use crate::use_cases::run_pictures::{follow_story, stands_named_by};
 use crate::work::Work;
 
@@ -113,6 +114,9 @@ impl ReportedRuns {
         }
         let kept = KeptRun::reported(before.as_ref(), run, actor.member, report, now);
         work.save_reported_run(actor.project, &kept).await?;
+        let taken = FirstStep::shown_by_report(&kept.report);
+        work.save_first_steps(actor.project, actor.member, &taken)
+            .await?;
         let wanted = follow_story(&mut work, before.as_ref(), &kept).await?;
         // Others see no difference when a run calls its member for another reason, tells of a session or
         // says how its pull request went apart from it.

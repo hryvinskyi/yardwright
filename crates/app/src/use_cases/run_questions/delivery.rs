@@ -77,7 +77,7 @@ async fn destination(
         || !work
             .project(project)
             .await?
-            .is_some_and(|p| p.moved.is_none())
+            .is_some_and(|p| p.closed().is_none())
     {
         return Ok(None);
     }
@@ -119,7 +119,8 @@ impl RunQuestions {
     /// Requests or cancels delivery for this person.
     ///
     /// # Errors
-    /// Rejects unavailable or unconfirmed destinations, invalid membership and store errors.
+    /// Rejects unavailable or unconfirmed destinations, invalid membership, a project that takes no
+    /// changes and store errors.
     pub async fn set_preference(
         &self,
         actor: &Actor,
@@ -128,6 +129,7 @@ impl RunQuestions {
     ) -> Result<(), AppError> {
         actor.require_person()?;
         let mut work = Work::begin_for(&*self.store, actor).await?;
+        work.require_here().await?;
         if kind == ChannelKind::Slack
             || enabled
                 && (!self.delivery.available(kind)

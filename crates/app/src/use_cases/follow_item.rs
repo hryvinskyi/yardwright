@@ -9,7 +9,7 @@ use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::ports::Store;
 use crate::records::FollowedBy;
-use crate::use_cases::common::existing_item;
+use crate::use_cases::lookups::existing_item;
 use crate::work::Work;
 
 /// Begins or ends a member's follow of an item, for themself alone. Whoever follows an item reads

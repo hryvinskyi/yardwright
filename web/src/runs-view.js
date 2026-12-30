@@ -4,7 +4,7 @@
  * item, with what its member can do with it behind a button. It draws the state it is given; only the open menu is its own.
  */
 
-import { SHOWS, narrows } from './agents-place.js';
+import { ALL_RUNS, SHOWS, narrows } from './agents-place.js';
 import { ageText } from './age-text.js';
 import { clockText } from './clock-text.js';
 import { DeleteWork } from './kanban-delete-work-view.js';
@@ -21,7 +21,7 @@ import { Nobody } from './nobody-works.js';
 import { h, useState } from './preact.js';
 import { MOST, titleOf } from './run-list.js';
 import { RunNameField } from './run-name-field.js';
-import { SHOW_WORDS } from './runs-filters.js';
+import { SHOW_WORDS, hostOf } from './runs-filters.js';
 import { useKeptRow } from './runs-focus.js';
 
 /** @typedef {import('./run-list.js').ListedRun} ListedRun */
@@ -138,10 +138,11 @@ function Naming({ runs, naming: { title, name, sending, why } }) {
   });
 }
 
-/** Why no run is shown, and the way to those there are. @param {{ runs: Runs, place: import('./agents-place.js').Place }} props */
-function Empty({ runs, place }) {
+/** Why no run is shown, and the way to those there are. @param {{ runs: Runs, state: RunsState }} props */
+function Empty({ runs, state }) {
+  const { place, list } = state;
+  const archive = (/** @type {string} */ words) => h('button', { type: 'button', class: 'mini', onClick: () => runs.narrow({ show: 'archived' }) }, words);
   if (!narrows(place)) {
-    const archive = (/** @type {string} */ words) => h('button', { type: 'button', class: 'mini', onClick: () => runs.narrow({ show: 'archived' }) }, words);
     return place.whose === 'all'
       ? h(Nobody, {
         title: 'Nobody has a run here',
@@ -160,30 +161,21 @@ function Empty({ runs, place }) {
         ),
       });
   }
-  const { show, q } = place;
+  const { machine, show, q } = place;
+  const isOnOne = machine !== ALL_RUNS.machine;
+  const there = list?.machine ?? null;
+  if (there !== null && !narrows({ ...place, machine: ALL_RUNS.machine })) {
+    return h('p', { class: 'note', role: 'status' }, `Your runs on ${there.host} are all `, archive('in the archive'), '.');
+  }
   const by = [
+    ...(isOnOne ? [`worked on ${hostOf(state) ?? 'that machine'}`] : []),
     ...(show === SHOWS[0] ? [] : [`is under “${SHOW_WORDS[show]}”`]),
     ...(q.trim() === '' ? [] : [`has “${q.trim()}” in its name, title or number`]),
   ];
   return h(
     'p',
     { class: 'note', role: 'status' },
-    `No run${place.whose === 'all' ? '' : ' of yours'} ${by.join(' and ')}.`,
-  );
-}
-
-/** What the list says when it does not follow the runs. @param {{ runs: Runs, state: RunsState, now: Date }} props */
-function StandsStill({ runs, state: { stream, failed, readAt }, now }) {
-  if (stream === 'live' && !failed) {
-    return null;
-  }
-  return h(
-    'p',
-    { class: 'note', role: 'status' },
-    'The list stands still. ',
-    readAt === null ? null : ['This is how it was at ', h(When, { at: readAt, now }), '. '],
-    stream === 'reconnecting' ? 'Reconnecting…' : null,
-    stream === 'live' ? h('button', { type: 'button', class: 'mini', onClick: () => runs.refresh() }, 'Read it again') : null,
+    `No run${place.whose === 'all' && !isOnOne ? '' : ' of yours'} ${by.join(' and ')}.`,
   );
 }
 
@@ -192,14 +184,14 @@ function StandsStill({ runs, state: { stream, failed, readAt }, now }) {
  */
 export function RunsView({ runs, state, follow, now }) {
   const [menu, setMenu] = useState(/** @type {OpenMenu | null} */ (null));
-  const { place, limit, list, current, failed, stream, control, naming, deletion, said } = state;
+  const { place, limit, list, current, failed, isOver, control, naming, deletion, said } = state;
   useKeptRow();
   useMenuOfButton(menu, setMenu);
   const toast = said === '' ? null : h('div', { key: 'said', class: 'toast-region', role: 'status' }, said);
   if (list === null || (failed && !current)) {
     return [
-      failed || stream === 'ended'
-        ? h('p', { key: 'none', class: 'note', role: 'alert' }, 'The runs could not be read. ', stream === 'ended' ? null : h('button', { type: 'button', class: 'mini', onClick: () => runs.refresh() }, 'Read them again'))
+      failed || isOver
+        ? h('p', { key: 'none', class: 'note', role: 'alert' }, 'The runs could not be read. ', isOver ? null : h('button', { type: 'button', class: 'mini', onClick: () => runs.refresh() }, 'Read them again'))
         : h('p', { key: 'none', class: 'note', role: 'status' }, 'Reading the runs…'),
       toast,
     ];
@@ -209,9 +201,8 @@ export function RunsView({ runs, state, follow, now }) {
   const meant = menu === null ? undefined : rows.find(({ run }) => run === menu.run);
   const close = () => setMenu(null);
   return [
-    h(StandsStill, { key: 'still', runs, state, now }),
     rows.length === 0 && current
-      ? h(Empty, { key: 'none', runs, place })
+      ? h(Empty, { key: 'none', runs, state })
       : h(
         'ul',
         { key: 'rows', class: 'runs', 'aria-label': 'Runs', 'aria-busy': current ? undefined : 'true' },

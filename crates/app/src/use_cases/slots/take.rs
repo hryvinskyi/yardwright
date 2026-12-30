@@ -14,7 +14,7 @@ use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::named::{Names, refuse};
 use crate::ports::{Clock, EventNotifier, IdGen, Store, StoreError};
-use crate::use_cases::common::{existing_item, own_session};
+use crate::use_cases::lookups::{existing_item, own_session};
 use crate::use_cases::slots::scene::Scene;
 use crate::use_cases::slots::view::{Lines, SlotLine};
 use crate::work::Work;

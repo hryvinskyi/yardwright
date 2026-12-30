@@ -52,6 +52,8 @@
 //! them apart; `<pool>` is the pool's id. Every file is replaced in one step (written beside it, then renamed over it), so a
 //! reader never sees half of one. A file that is missing or unreadable is simply not remembered.
 
+mod clearing;
+
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -72,6 +74,7 @@ use yw_domain::worktree::{AgentKey, PoolId, WorktreeName};
 
 use crate::api::{Inbox, PendingOffer, Session, Status, Versions};
 use crate::credentials::CredentialKey;
+pub use clearing::{AllLocks, NotHeld};
 
 /// The state of one project on one server.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1150,14 +1153,14 @@ mod tests {
     use super::*;
     use crate::server_url::ServerUrl;
 
-    fn key(project: &str) -> CredentialKey {
+    pub(super) fn key(project: &str) -> CredentialKey {
         CredentialKey {
             server: ServerUrl::parse("https://yw.example.com").unwrap(),
             project: ProjectSlug::parse(project).unwrap(),
         }
     }
 
-    fn session(label: &str, id: u64) -> Session {
+    pub(super) fn session(label: &str, id: u64) -> Session {
         Session {
             session_id: SessionId(id),
             host: "laptop".parse().unwrap(),

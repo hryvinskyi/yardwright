@@ -6,6 +6,7 @@
  */
 
 import { browserSound } from './browser-sound.js';
+import { tr } from './translate.js';
 
 const ALERTS = 'yw.question-notifications';
 const SOUND = 'yw.alert-sound';
@@ -83,7 +84,7 @@ export function browserAlerts(win) {
     on = value;
     message = '';
     if (!keep(ALERTS, value)) {
-      message = value ? 'Alerts are on until you leave this page.' : 'Alerts are off on this page.';
+      message = value ? tr('Alerts are on until you leave this page.') : tr('Alerts are off on this page.');
     }
     if (!value) {
       [...standing.keys()].forEach(close);
@@ -118,13 +119,13 @@ export function browserAlerts(win) {
 
   /** @type {Readonly<Record<AlertsState['alerts'], () => string>>} */
   const notes = {
-    unavailable: () => 'Browser alerts are unavailable here.',
-    refused: () => 'Allow notifications in your browser settings to receive alerts.',
+    unavailable: () => tr('Browser alerts are unavailable here.'),
+    refused: () => tr('Allow notifications in your browser settings to receive alerts.'),
     off: () => message,
     asking: () => '',
     on: () => (sound && speaker.keptBack()
-      ? 'Your browser lets yw make no sound here until you press something on the page.'
-      : message || 'Alerts are on while this tab is open.'),
+      ? tr('Your browser lets yw make no sound here until you press something on the page.')
+      : message || tr('Alerts are on while this tab is open.')),
   };
 
   return {
@@ -159,10 +160,10 @@ export function browserAlerts(win) {
         const permission = Notice.permission === 'default' ? await Notice.requestPermission() : Notice.permission;
         turn(permission === 'granted');
         if (permission === 'default') {
-          message = 'Browser alerts are still off.';
+          message = tr('Browser alerts are still off.');
         }
       } catch {
-        message = 'This browser could not enable alerts.';
+        message = tr('This browser could not enable alerts.');
       } finally {
         asking = false;
       }
@@ -179,6 +180,14 @@ export function browserAlerts(win) {
       }
     },
 
+    /** Takes back that the person wants alerts and the sound. */
+    forget() {
+      turn(false);
+      sound = false;
+      keep(SOUND, false);
+      changed();
+    },
+
     /**
      * Shows alerts, with one sound for all of them, when the person wants them.
      * @param {readonly Alert[]} alerts
@@ -191,7 +200,7 @@ export function browserAlerts(win) {
         alerts.forEach(showOne);
       } catch {
         turn(false);
-        message = 'This browser could not show an alert.';
+        message = tr('This browser could not show an alert.');
         changed();
         return;
       }

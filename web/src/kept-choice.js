@@ -22,7 +22,7 @@
 
 /**
  * @param {Window} win
- * @param {string} name what it is kept under
+ * @param {`yw.${string}`} name what it is kept under
  * @returns {KeptText}
  */
 export function keptText(win, name) {
@@ -67,7 +67,7 @@ export function keptText(win, name) {
  * A choice among a few.
  * @template {string} T
  * @param {Window} win
- * @param {string} name what it is kept under
+ * @param {`yw.${string}`} name what it is kept under
  * @param {readonly [T, ...T[]]} choices the first is what stands while nobody chose
  * @returns {KeptChoice<T>}
  */

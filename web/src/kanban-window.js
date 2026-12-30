@@ -4,6 +4,7 @@
  * run of it did.
  */
 
+import { SendButton } from './connection-view.js';
 import { columnName } from './kanban-columns.js';
 import { useCloseBeside } from './kanban-beside.js';
 import { pressSends } from './kanban-form-sending.js';
@@ -32,7 +33,7 @@ import { h, useLayoutEffect, useRef, useState } from './preact.js';
  * Whether the person follows the item, and the press that changes it.
  * @param {{ kanban: import('./kanban-store.js').Kanban, item: Item }} props
  */
-const Follow = ({ kanban, item: { id, ticket, following } }) => h('button', {
+const Follow = ({ kanban, item: { id, ticket, following } }) => h(SendButton, {
   type: 'button',
   class: 'mini',
   title: following ? 'What others do to it is in your News. Press to follow it no longer.' : 'See in your News what others do to it.',

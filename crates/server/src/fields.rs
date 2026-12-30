@@ -14,10 +14,11 @@ use yw_app::AppError;
 use yw_app::error::Missing;
 use yw_app::use_cases::EventCursor;
 use yw_domain::ids::{
-    ActionId, EventId, FileId, GrantId, HoldId, ItemId, MessageId, NoteId, RunAskId, RunOrderId,
-    SessionId, SetupAskId, ThreadId,
+    ActionId, EventId, FileId, GrantId, HoldId, InvitationId, ItemId, MessageId, NoteId, RunAskId,
+    RunOrderId, SessionId, SetupAskId, ThreadId,
 };
 use yw_domain::label::LabelName;
+use yw_domain::member::{PersonRole, Role};
 use yw_domain::report::MachineId;
 use yw_domain::run::RunKey;
 use yw_domain::run::listener::RunMachine;
@@ -125,6 +126,39 @@ fn record_in_path<T>(text: &str, record: fn(u64) -> T, what: &str) -> Result<T, 
         let missing = format!("there is no {what} '{text}'");
         ApiError::new(axum::http::StatusCode::NOT_FOUND, "not_found", &missing)
     })
+}
+
+/// A role by the name it has in every answer.
+///
+/// # Errors
+/// The rule a text that is no role breaks.
+pub fn parse_role(text: &str) -> Result<Role, &'static str> {
+    match text {
+        "admin" => Ok(Role::Admin),
+        "member" => Ok(Role::Member),
+        "importer" => Ok(Role::Importer),
+        _ => Err("a role is admin, member or importer"),
+    }
+}
+
+/// A role of a person by the name it has in every answer.
+///
+/// # Errors
+/// The rule a text that is no role of a person breaks.
+pub fn parse_person_role(text: &str) -> Result<PersonRole, &'static str> {
+    match text {
+        "admin" => Ok(PersonRole::Admin),
+        "member" => Ok(PersonRole::Member),
+        _ => Err("the role of a person is admin or member"),
+    }
+}
+
+/// The invitation a path segment names. Text that is not an id names no invitation.
+///
+/// # Errors
+/// The not-found refusal for text that is not an id.
+pub fn invitation_in_path(text: &str) -> Result<InvitationId, ApiError> {
+    record_in_path(text, InvitationId, "invitation")
 }
 
 /// The item a path segment names. Text that is not an id names no item.
@@ -494,5 +528,15 @@ mod tests {
         assert_eq!(error.details()["field"], "title");
         let missing = parse_required("title", None, Title::parse).unwrap_err();
         assert_eq!(missing.message(), "The field 'title' is required.");
+    }
+
+    #[test]
+    fn every_role_has_its_name() {
+        for role in [Role::Admin, Role::Member, Role::Importer] {
+            let name = serde_json::to_value(role).unwrap();
+            assert_eq!(parse_role(name.as_str().unwrap()), Ok(role));
+        }
+        assert!(parse_role("Admin").is_err());
+        assert!(parse_role("").is_err());
     }
 }
