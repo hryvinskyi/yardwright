@@ -102,7 +102,7 @@ impl Chosen {
             journal.note(&told);
             return Ok(());
         }
-        let base = quoted(branch);
+        let base = quoted(branch.as_str());
         Err(Failure::refused(
             "run_base_floods",
             format!(

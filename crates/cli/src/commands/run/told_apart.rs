@@ -11,14 +11,14 @@ use super::super::journal::record::Record;
 use super::open_pull::OpenPull;
 use crate::failure::Failure;
 
-/// The name of `branch` as a shell takes it for one word.
-pub(super) fn quoted(branch: &BranchName) -> String {
-    format!("'{}'", branch.as_str().replace('\'', "'\\''"))
+/// The name of a `branch` as a shell takes it for one word.
+pub(super) fn quoted(branch: &str) -> String {
+    format!("'{}'", branch.replace('\'', "'\\''"))
 }
 
 /// The command that has run `key` keep its pull request on `base`, or gives it that one.
 pub(super) fn to_retarget(key: &RunKey, base: &BranchName) -> String {
-    format!("yw run retarget {key} --base {}", quoted(base))
+    format!("yw run retarget {key} --base {}", quoted(base.as_str()))
 }
 
 /// The command that has run `key` go on from `commit`.

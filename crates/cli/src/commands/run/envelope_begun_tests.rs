@@ -55,6 +55,8 @@ fn a_run_that_began_from_other_work_is_left_alone_by_a_yw_that_knows_only_runs_f
     let mut asked_to = record(vec![], true);
     asked_to.beginning = Some(asked_for_in_a_pull());
     let asked = asked_to.clone();
+    let mut of_a_fork = record(vec![], true);
+    of_a_fork.base_of_fork_run = Some("r-00000000000a".parse().unwrap());
     let mut named = record(vec![], true);
     let run = &named.progress.run;
     named.progress.run = Run::new(run.key().clone(), run.item(), run.limits());
@@ -90,6 +92,7 @@ fn a_run_that_began_from_other_work_is_left_alone_by_a_yw_that_knows_only_runs_f
         ("behind its work", behind_its_work, true),
         ("owes its item", owes, true),
         ("is only asked to", asked_to, true),
+        ("from a base with the code of a fork", of_a_fork, true),
         ("is to have a branch of a chosen name", named, true),
         ("has that branch", has_it, false),
         ("from a base", record(vec![], true), false),

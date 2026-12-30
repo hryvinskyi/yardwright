@@ -118,7 +118,7 @@ use rescue::rescue_work;
 pub(super) use resume::{Aim, resume};
 use reviewed::reconcile_review;
 use saved::checkpoint;
-pub(super) use start::{PullChoice, RunChoice, Start, new_key, offered_here, start};
+pub(super) use start::{PullChoice, Start, new_key, offered_here, start};
 pub(super) use status::status;
 use stepping::settle;
 pub(super) use stop::stop;

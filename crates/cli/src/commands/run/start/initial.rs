@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use yw_client::api::ItemFile;
 use yw_domain::run::agents::ProfileName;
 use yw_domain::run::start_point::NewBranchName;
-use yw_run::Run;
+use yw_run::{Run, RunKey};
 use yw_run_local::Progress;
 
 use super::super::super::journal::record::{
@@ -25,6 +25,7 @@ pub(in crate::commands::run::work) struct InitialRun {
     pub(super) related: Vec<LinkedClaim>,
     pub(super) destination: Destination,
     pub(super) beginning: Option<Beginning>,
+    pub(super) base_of_fork_run: Option<RunKey>,
     pub(super) branch: Option<NewBranchName>,
     pub(super) profile: Option<ProfileName>,
 }
@@ -41,10 +42,12 @@ impl InitialRun {
             checkout: self.checkout,
             areas: self.areas,
             beginning: self.beginning,
+            base_of_fork_run: self.base_of_fork_run,
             branch: self.branch,
             profile: self.profile,
             progress: Progress::of(self.run),
             preparing_tree: None,
+            named_at: None,
             lease: None,
             policy: Some(self.policy),
             keeps_its_own: true,
@@ -91,7 +94,6 @@ impl InitialRun {
 pub(in crate::commands::run::work) mod initial_journal {
     use super::super::super::super::sample::asked_for_in_a_pull;
     use super::*;
-    use yw_run::RunKey;
     use yw_run_local::RunFile;
 
     /// A run as it starts, with nothing done yet.
@@ -118,6 +120,7 @@ pub(in crate::commands::run::work) mod initial_journal {
             related: Vec::new(),
             destination: Destination::new("acme/api", "release"),
             beginning: None,
+            base_of_fork_run: None,
             branch: None,
             profile: None,
         }

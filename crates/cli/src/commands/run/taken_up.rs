@@ -154,9 +154,10 @@ async fn work_on(
     let settings = &team.settings;
     let to = match aim {
         Aim::Retarget { base } => {
-            may_go_onto(base, record, &ForkRuns::of(&journal.beside()))?;
             let trees = with.looking(record, &pull);
-            Some(Chosen::of(base, &key, &settings.base, &pull, &trees)?)
+            let chosen = Chosen::of(base, &key, &settings.base, &pull, &trees)?;
+            may_go_onto(base, record, &ForkRuns::of(&journal.beside()))?;
+            Some(chosen)
         }
         // They agree to the commit first where the base is another one too.
         Aim::GoOnFrom { .. } => None,

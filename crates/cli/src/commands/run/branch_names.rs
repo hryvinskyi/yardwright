@@ -12,59 +12,73 @@ use yw_run::RunKey;
 use super::super::journal::Journal;
 use super::super::journal::record::Record;
 
-/// The branches that runs of this machine have, each by its name.
-#[derive(Debug, Default)]
-pub(super) struct BranchNames(Vec<Named>);
-
+/// The name that the branch of a run has.
 #[derive(Debug)]
-struct Named {
+pub(super) struct Named {
     run: RunKey,
     branch: BranchName,
     checkout: PathBuf,
-    /// When the run began; none where its journal does not tell.
-    began_at: Option<OffsetDateTime>,
-    /// Whether it is the run's own, and not that of a pull request which it went on in.
+    /// When the run got it; none where its journal does not tell.
+    at: Option<OffsetDateTime>,
+    /// Whether the branch is the run's own, and not that of a pull request which it went on in.
     is_its_own: bool,
 }
+
+impl Named {
+    /// That of the run in `record`; none for one without a branch. A run that did not write down when it got
+    /// the name got it soon after it `began`.
+    pub fn of(record: &Record, began: impl FnOnce() -> Option<OffsetDateTime>) -> Option<Self> {
+        Some(Self {
+            run: record.progress.run.key().clone(),
+            branch: record.place()?.branch.clone(),
+            checkout: record.checkout.clone(),
+            at: record.named_at.or_else(began),
+            is_its_own: record.begins_in().is_none(),
+        })
+    }
+
+    /// Whether the run gave its own branch the name of the `other` one, in the same clone of the repository.
+    pub fn is_that_of(&self, other: &Self) -> bool {
+        let is_the_same = self.is_its_own && self.branch == other.branch && self.run != other.run;
+        is_the_same && {
+            let here = GitDirs::at(&self.checkout);
+            let both = here.zip(GitDirs::at(&other.checkout));
+            both.is_some_and(|(here, there)| here.same_repository(&there))
+        }
+    }
+
+    /// Whether the run got its name after the `other` one; none where nobody can say it.
+    pub fn is_later_than(&self, other: &Self) -> Option<bool> {
+        let both = self.at.zip(other.at);
+        both.map(|(at, before)| at > before)
+    }
+}
+
+/// The branches that runs of this machine have, each by its name.
+#[derive(Debug, Default)]
+pub(super) struct BranchNames(Vec<Named>);
 
 impl BranchNames {
     /// Those of the runs in `journals`, as far as they can be read.
     pub fn of(journals: &[Journal]) -> Self {
         let named = journals.iter().filter_map(|journal| {
             let record = journal.read().ok()?;
-            Some(Named {
-                run: journal.key().clone(),
-                branch: record.place()?.branch.clone(),
-                is_its_own: record.begins_in().is_none(),
-                checkout: record.checkout,
-                began_at: journal.started_at(),
-            })
+            Named::of(&record, || journal.started_at())
         });
         Self(named.collect())
     }
 
-    /// Whether a run that began after the one in `record` got the name of its branch, in the same clone of
-    /// the repository. Where nobody can say which of the two began first, it counts as the later one: a
+    /// Whether a later run than the one in `record` got the name of its branch, in the same clone of the
+    /// repository. Where nobody can say which of the two was first, the other one counts as the later: a
     /// branch is rather left where it is than taken for that of another run.
     pub fn went_on_from(&self, record: &Record) -> bool {
-        let (run, place) = (record.progress.run.key(), record.place());
-        let Some(place) = place else {
+        let run = record.progress.run.key();
+        let known = self.0.iter().find(|named| named.run == *run);
+        let Some(its_own) = Named::of(record, || known?.at) else {
             return false;
         };
-        let known = self.0.iter().find(|named| named.run == *run);
-        let began_at = known.and_then(|named| named.began_at);
-        let is_later = |named: &Named| {
-            let both = named.began_at.zip(began_at);
-            both.is_none_or(|(its_own, began_at)| its_own > began_at)
-        };
-        let mut others = self.0.iter().filter(|named| {
-            named.run != *run && named.is_its_own && named.branch == place.branch && is_later(named)
-        });
-        let here = GitDirs::at(&record.checkout);
-        others.any(|named| {
-            let there = GitDirs::at(&named.checkout);
-            let both = here.as_ref().zip(there);
-            both.is_some_and(|(here, there)| here.same_repository(&there))
+        self.0.iter().any(|named| {
+            named.is_later_than(&its_own).unwrap_or(true) && named.is_that_of(&its_own)
         })
     }
 }

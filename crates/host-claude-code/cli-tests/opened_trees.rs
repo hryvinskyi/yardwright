@@ -874,6 +874,38 @@ fn the_branch_of_a_later_run_stays(by_hand: bool) {
     );
 }
 
+/// The first run was cut off before it had a branch, and got the name of the other one's when it went on.
+#[test]
+fn a_run_that_has_its_branch_since_a_later_one_lost_it_keeps_it_when_the_work_of_that_one_goes() {
+    let lab = lab(true);
+    let _ends = Ends(&lab);
+    // The first thing that a run has git do once it is written down.
+    let crash = lab.bin.join("cut-off");
+    let runs = lab.root.path().join("alice/state/runs");
+    let cuts_off = format!(
+        "if [ -f '{0}' ] && find '{1}' -name run.json 2>/dev/null | grep -q .; then rm '{0}'; kill -9 $PPID; exit 1; fi\n",
+        crash.display(),
+        runs.display()
+    );
+    before_git(&lab, &cuts_off);
+    let (item, _) = new_item(&lab, 255);
+    let branch = lab.branch(&item);
+    fs::write(&crash, "").unwrap();
+    let first = Lab::key(&lab.yw(&["run", &item]));
+    assert!(!crash.exists());
+
+    let later = at_work(&lab, &item);
+    let stopped = lab.yw(&["run", "stop", &later]);
+    assert!(stopped.status.success(), "{}", text(&stopped.stderr));
+    git(&lab.api, &["branch", "-D", &branch]);
+    fs::remove_file(lab.bin.join("hang-implement")).unwrap();
+    let gone_on = lab.yw(&["run", "resume", &first]);
+    assert!(gone_on.status.success(), "{}", text(&gone_on.stderr));
+    let tip = git(&lab.api, &["rev-parse", &branch]);
+    deleted(&lab, &later, &[]);
+    assert_eq!(git(&lab.api, &["rev-parse", &branch]), tip);
+}
+
 #[test]
 fn commits_that_are_nowhere_else_go_only_with_the_word_of_who_was_told_of_them() {
     let lab = lab(true);

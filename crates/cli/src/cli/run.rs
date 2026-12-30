@@ -55,14 +55,14 @@ pub struct RunArgs {
     pub related: Vec<ItemKey>,
     /// The branch to work from and to propose the work to, in place of the one the run settings
     /// name. It is a branch of the same remote.
-    #[arg(long, value_parser = BranchName::parse)]
+    #[arg(long, value_parser = BranchName::parse, group = "where_it_begins")]
     pub base: Option<BranchName>,
     /// An open pull request to begin from, by its number or its address. In your own, the run goes on: it
     /// works on top of what that shows, on its branch and towards its base, and publishes there. It leaves
     /// the title and the text as they are. The item is free, or yours with this pull request recorded on it.
     /// From one that somebody else opened, or that is from a fork, the run works beside it, as with
     /// `--beside`.
-    #[arg(long, conflicts_with = "base", group = "work_that_is_there")]
+    #[arg(long, group = "where_it_begins")]
     pub pull: Option<String>,
     /// Leave the pull request of `--pull` as it is: the run takes its commits to a new branch and opens a
     /// pull request of its own, towards the same base. The item is free.
@@ -74,7 +74,8 @@ pub struct RunArgs {
     #[arg(long, requires = "pull")]
     pub push_to_their_branch: bool,
     /// Agree that the code of a fork runs on this machine: when the pull request of `--pull` is from one, and
-    /// when the run of `--from`, or a run whose work is in that pull request, worked with such code.
+    /// when the run of `--from`, or a run whose work is in that pull request or in the branch of `--base`,
+    /// worked with such code.
     /// The commands that prepare and check the work, and the agents, then work with the code of somebody
     /// outside the repository, with your rights: it can do everything you can do here. It can read, change and
     /// delete your files, your home directory included, use the programs you are signed in to, and send what
@@ -84,12 +85,12 @@ pub struct RunArgs {
     /// secrets of the repository. The files of `run.copy` are not copied. This holds for this run only, at the
     /// commit that is there now: whoever begins from its work is asked again. Without it, nothing of the fork
     /// is fetched.
-    #[arg(long, requires = "work_that_is_there")]
+    #[arg(long, requires = "where_it_begins")]
     pub run_fork_code: bool,
     /// Another run of this machine to begin from, by its key. While its pull request is open, the run
     /// proposes its own work to the branch of that one. A run that ended without a pull request leaves its
     /// commits to this one, which takes them to a new branch and the same base.
-    #[arg(long, value_name = "RUN", value_parser = RunKey::parse, conflicts_with_all = ["base", "pull"], group = "work_that_is_there")]
+    #[arg(long, value_name = "RUN", value_parser = RunKey::parse, group = "where_it_begins")]
     pub from: Option<RunKey>,
     /// The name of the branch that the run makes, in place of the one yw gives it. No branch may have it
     /// yet, here or at the remote.

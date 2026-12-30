@@ -3,7 +3,7 @@
 use yw_run::StartCommit;
 
 use super::super::super::super::journal::record::{CiOutcome, RunThen};
-use super::super::super::super::sample::{asked_for_in_a_pull, begun_in_a_pull, published};
+use super::super::super::super::sample::{asked_for_in_a_pull, begun_in_a_pull, clones, published};
 use super::super::from_pull::tests::named;
 use super::*;
 
@@ -66,6 +66,11 @@ fn a_run_works_with_fork_code_when_it_begins_from_a_fork_or_from_a_run_that_work
     }
     let from_its_base = of(&begun_in_a_pull(), run, 7, None);
     assert!(!from_its_base.works_with_fork_code());
+    let with_it_in_there = Record {
+        base_of_fork_run: Some(run.parse().unwrap()),
+        ..from_its_base
+    };
+    assert!(with_it_in_there.works_with_fork_code());
 }
 
 #[test]
@@ -111,7 +116,8 @@ fn of_widgets(run: &str, beginning: Option<Beginning>) -> Record {
     record
 }
 
-/// A run gets only a free name, so the branch with such code was gone before the later one had it.
+/// A run gets only a name that is free in its clone, so the branch with such code was gone there before the
+/// later one had it.
 #[test]
 fn a_branch_has_fork_code_when_a_run_left_it_there_until_a_later_run_has_the_name() {
     let minute = |minute: i64| {
@@ -123,13 +129,42 @@ fn a_branch_has_fork_code_when_a_run_left_it_there_until_a_later_run_has_the_nam
     showed_nothing.beginning = Some(with_it());
     showed_nothing.destination = Some(Destination::new("acme/widgets", "main"));
     let run = "r-00000000000a";
-    let left = || (of_widgets(run, Some(with_it())), minute(5));
-    let ordinary = |began| (of_widgets("r-00000000000b", None), began);
+    let state = tempfile::tempdir().unwrap();
+    clones(state.path());
+    let worked_in = |clone: &str, record: Record| Record {
+        checkout: state.path().join(clone),
+        ..record
+    };
+    let left = || {
+        let left = worked_in("widgets", of_widgets(run, Some(with_it())));
+        (left, minute(5))
+    };
+    let ordinary = |clone: &str, began| {
+        let ordinary = worked_in(clone, of_widgets("r-00000000000b", None));
+        (ordinary, began)
+    };
     for (case, runs, is_known) in [
         ("alone", vec![left()], true),
-        ("a later run", vec![left(), ordinary(minute(6))], false),
-        ("an earlier run", vec![ordinary(minute(4)), left()], true),
-        ("nobody knows when", vec![left(), ordinary(None)], true),
+        (
+            "a later run",
+            vec![left(), ordinary("widgets", minute(6))],
+            false,
+        ),
+        (
+            "a later run in another clone",
+            vec![left(), ordinary("gadgets", minute(6))],
+            true,
+        ),
+        (
+            "an earlier run",
+            vec![ordinary("widgets", minute(4)), left()],
+            true,
+        ),
+        (
+            "nobody knows when",
+            vec![left(), ordinary("widgets", None)],
+            true,
+        ),
         (
             "it left nothing there",
             vec![(showed_nothing, minute(5))],
@@ -157,7 +192,8 @@ fn only_a_run_that_began_from_work_with_fork_code_may_have_its_pull_request_go_w
         Beginning::Run(RunThen { run, ..then })
     };
     let first = of_widgets("r-00000000000a", Some(of_a_fork.clone()));
-    let next = of_widgets("r-00000000000b", Some(from("r-00000000000a")));
+    let mut next = of_widgets("r-00000000000b", None);
+    next.base_of_fork_run = Some("r-00000000000a".parse().unwrap());
     let runs = ForkRuns::among(&[(first, None), (next, None)]);
     let goes = |to: &str, beginning| {
         let run = of_widgets("r-00000000000c", beginning);
@@ -166,7 +202,7 @@ fn only_a_run_that_began_from_work_with_fork_code_may_have_its_pull_request_go_w
     for beginning in [None, Some(of_a_fork), Some(from("r-00000000000d"))] {
         let refused = goes("alice/1-work", beginning.clone()).unwrap_err();
         assert_eq!(refused.code, OF_A_FORK, "{beginning:?}");
-        let command = "yw run <ITEM> --from r-00000000000a --run-fork-code";
+        let command = "yw run <ITEM> --base 'alice/1-work' --run-fork-code";
         assert!(refused.message.contains(command), "{}", refused.message);
         goes("release/2", beginning).unwrap();
     }

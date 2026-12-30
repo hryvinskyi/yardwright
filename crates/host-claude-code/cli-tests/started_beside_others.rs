@@ -234,18 +234,27 @@ fn nothing_of_a_fork_is_had_before_its_code_may_run_and_no_tree_with_it_gets_a_p
     let (next, _) = new_item(&lab, 284);
     let kept = runs(&lab);
     // The branch is one of the repository too, and what is based on it has that code all the same.
+    let of_the_base = format!("--base '{branch}' --run-fork-code");
     let ways = [
-        &["--from", &key][..],
-        &["--pull", "8", "--beside"],
-        &["--base", &branch],
+        (
+            &["--from", &key][..],
+            &*format!("--from {key} --run-fork-code"),
+        ),
+        (
+            &["--pull", "8", "--beside"],
+            "--pull 8 --beside --run-fork-code",
+        ),
+        (&["--base", &branch], &of_the_base),
     ];
-    for from in ways {
+    for (from, consent) in ways {
         let command = [&["run", next.as_str()][..], from].concat();
         let refused = text(&lab.yw(&command).stderr);
-        assert!(refused.contains("--run-fork-code"), "{from:?}: {refused}");
+        assert!(refused.contains(consent), "{from:?}: {refused}");
         assert!(refused.contains(&key), "{from:?}: {refused}");
         assert_eq!(runs(&lab), kept, "{from:?}");
     }
+    let itself = text(&lab.yw(&["run", "retarget", &key, "--base", &branch]).stderr);
+    assert!(itself.contains("is the branch of run"), "{itself}");
     // Nor does a run get that branch for its base which has the private files already.
     let (other, _) = new_item(&lab, 285);
     let ran = lab.yw(&["run", &other]);
@@ -254,14 +263,27 @@ fn nothing_of_a_fork_is_had_before_its_code_may_run_and_no_tree_with_it_gets_a_p
     let onto = ["run", "retarget", &Lab::key(&ran), "--base", &branch];
     let refused = text(&lab.yw(&onto).stderr);
     assert!(
-        refused.contains("--run-fork-code") && refused.contains(&key),
+        refused.contains(&of_the_base) && refused.contains(&key),
         "{refused}"
     );
 
     fs::remove_file(&told).unwrap();
-    fs::write(lab.bin.join("does-3"), "echo 'fn more() {}' > more.rs\n").unwrap();
-    let ran = lab.yw(&["run", &next, "--from", &key, "--run-fork-code"]);
-    let says = said(&ran);
-    assert!(says.contains("waits for you on acme/api#10"), "{says}");
-    assert_eq!(fs::read_to_string(&told).unwrap(), "none\n");
+    let (last, _) = new_item(&lab, 286);
+    let from_there = [
+        (3, &next, ["--from", &key]),
+        (4, &last, ["--base", &branch]),
+    ];
+    let ran = from_there.map(|(work, item, from)| {
+        let adds = format!("echo 'fn more() {{}}' > more-{work}.rs\n");
+        fs::write(lab.bin.join(format!("does-{work}")), adds).unwrap();
+        let ran = lab.yw(&[&["run", item][..], &from, &["--run-fork-code"]].concat());
+        let shown = format!("waits for you on acme/api#{}", work + 7);
+        assert!(said(&ran).contains(&shown), "{from:?}: {}", said(&ran));
+        Lab::key(&ran)
+    });
+    assert_eq!(fs::read_to_string(&told).unwrap(), "none\nnone\n");
+    // It got that code by its base alone, and whoever begins from it gets the same.
+    let [_, from_the_base] = &ran;
+    let refused = text(&lab.yw(&["run", &other, "--from", from_the_base]).stderr);
+    assert!(refused.contains("--run-fork-code"), "{refused}");
 }

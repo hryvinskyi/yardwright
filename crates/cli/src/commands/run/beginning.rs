@@ -184,7 +184,14 @@ impl Record {
     /// Whether the run works with the code of a fork.
     pub fn works_with_fork_code(&self) -> bool {
         let beginning = self.beginning.as_ref();
-        beginning.is_some_and(Beginning::has_fork_code)
+        beginning.is_some_and(Beginning::has_fork_code) || self.base_of_fork_run.is_some()
+    }
+
+    /// The run of this machine that worked with the code of a fork and from whose work this one got it.
+    pub fn fork_run(&self) -> Option<&RunKey> {
+        let beginning = self.beginning.as_ref();
+        let there = beginning.and_then(Beginning::fork_run);
+        there.or(self.base_of_fork_run.as_ref())
     }
 
     /// Whether the claim that the run took on is its member's again.

@@ -99,14 +99,15 @@ impl<'a> Written<'a> {
     }
 }
 
-/// Whether anything in `record` says that the run began from work that its base does not hold, is to get
-/// another base or have its work judged as it is, or is still to get a branch by the name that its person
-/// chose.
+/// Whether anything in `record` says that the run began from work that its base does not hold, or from a base
+/// with the code of a fork in it, is to get another base or have its work judged as it is, or is still to get
+/// a branch by the name that its person chose.
 fn began_as_chosen(record: &Record) -> bool {
     let run = &record.progress.run;
     let being_made = record.preparing_tree.as_ref();
     let has_a_branch = being_made.is_some() || run.workplace().is_some();
     record.beginning.is_some()
+        || record.base_of_fork_run.is_some()
         || (record.branch.is_some() && !has_a_branch)
         || run.began_from_other_work()
         || run.owes_its_item()

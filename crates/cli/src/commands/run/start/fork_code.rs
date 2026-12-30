@@ -12,6 +12,8 @@ use yw_run::{ForgeBranch, PullRequest, RunKey};
 
 use super::super::super::journal::Journal;
 use super::super::super::journal::record::{Beginning, Destination, PullThen, Record};
+use super::super::branch_names::Named;
+use super::super::told_apart::quoted;
 use crate::failure::Failure;
 
 /// Its person did not agree that the code of a fork runs here once more.
@@ -25,12 +27,12 @@ pub(in super::super) struct ForkRuns(Vec<ForkRun>);
 #[derive(Debug)]
 struct ForkRun {
     run: RunKey,
-    /// The run with such code whose work it began from; none where it began from the fork itself.
+    /// The run with such code that it got it from; none where it began from the fork itself.
     from: Option<RunKey>,
     /// The pull request that shows its work.
     pull: Option<PrRef>,
     /// The repository and the branch that hold its work; none once a later run without such code has the name
-    /// of that branch.
+    /// of that branch in the same clone.
     branch: Option<(String, BranchName)>,
 }
 
@@ -43,12 +45,18 @@ impl ForkRuns {
 
     /// Those among `runs`, each of which comes with when it began, where that is known.
     fn among(runs: &[(Record, Option<OffsetDateTime>)]) -> Self {
-        let has_the_name_since = |branch: &(String, BranchName), began: Option<OffsetDateTime>| {
-            runs.iter().any(|(other, at)| {
-                let is_later = at.zip(began).is_some_and(|(at, began)| at > began);
-                is_later
-                    && !other.works_with_fork_code()
-                    && branch_of(other).as_ref() == Some(branch)
+        // Where nobody can say which of two was first, the code is rather asked about than let in.
+        let is_free_since = |fork: &Record, began: Option<OffsetDateTime>| {
+            let branch = branch_of(fork);
+            Named::of(fork, || began).is_some_and(|its_own| {
+                runs.iter().any(|(other, began)| {
+                    !other.works_with_fork_code()
+                        && branch_of(other) == branch
+                        && Named::of(other, || *began).is_some_and(|named| {
+                            named.is_later_than(&its_own) == Some(true)
+                                && named.is_that_of(&its_own)
+                        })
+                })
             })
         };
         let with_fork_code = runs.iter().filter(|(run, _)| run.works_with_fork_code());
@@ -58,13 +66,9 @@ impl ForkRuns {
             let branch = branch_of(record).filter(|_| holds_its_work);
             ForkRun {
                 run: record.progress.run.key().clone(),
-                from: record
-                    .beginning
-                    .as_ref()
-                    .and_then(Beginning::fork_run)
-                    .cloned(),
+                from: record.fork_run().cloned(),
                 pull: record.published().map(|(_, pull)| pull.clone()),
-                branch: branch.filter(|branch| !has_the_name_since(branch, *began)),
+                branch: branch.filter(|_| !is_free_since(record, *began)),
             }
         });
         Self(known.collect())
@@ -96,7 +100,7 @@ impl ForkRuns {
 
     /// Whether the run in `record` began from the work of `run`, or from work that came of that.
     fn has_led_to(&self, run: &RunKey, record: &Record) -> bool {
-        let mut from = record.beginning.as_ref().and_then(Beginning::fork_run);
+        let mut from = record.fork_run();
         for _ in 0..=self.0.len() {
             let Some(source) = from else {
                 return false;
@@ -117,22 +121,31 @@ fn branch_of(record: &Record) -> Option<(String, BranchName)> {
     Some((to.repository.clone(), record.place()?.branch.clone()))
 }
 
-/// Whether a run of `item` that is to begin at the branch `to` gets no code of a fork with it. Nobody agrees to
-/// such code by the name of a branch.
+/// The run that left the code of a fork on the branch `to`, which is the base of a run of `item` with this
+/// `beginning`; none where no run did. Nobody agrees to such code by the name of a branch, so whether they did
+/// `is_agreed`.
 ///
 /// # Errors
 /// The refusal that names the run which left it there, and the command by which its person agrees.
-pub(super) fn is_free_of_forks(
+pub(super) fn in_the_base<'a>(
     to: &Destination,
-    fork_runs: &ForkRuns,
+    fork_runs: &'a ForkRuns,
+    beginning: Option<&Beginning>,
+    is_agreed: bool,
     item: ItemId,
-) -> Result<(), Failure> {
+) -> Result<Option<&'a RunKey>, Failure> {
     let Destination { repository, base } = to;
-    let Some(run) = fork_runs.on(repository, base) else {
-        return Ok(());
+    let left_there = fork_runs.on(repository, base);
+    let Some(run) = left_there.filter(|_| !is_agreed) else {
+        return Ok(left_there);
+    };
+    let options = match beginning {
+        Some(Beginning::Pull(then)) => by_command(then),
+        Some(Beginning::Run(then)) => format!("--from {}", then.run),
+        None => format!("--base {}", quoted(base)),
     };
     let why = format!(
-        "No run was started: its base {base} holds the work of run {run}, which worked with the code of a fork, and you did not agree that such code runs on this machine for this run too. Once you do, begin from that run in a terminal: yw run {item} --from {run} --run-fork-code. yw run --help says what you agree to. Or choose another base."
+        "No run was started: its base {base} holds the work of run {run}, which worked with the code of a fork, and you did not agree that such code runs on this machine for this run too. Once you do, start it in a terminal: yw run {item} {options} --run-fork-code. yw run --help says what you agree to. Or choose another base."
     );
     Err(Failure::refused(OF_A_FORK, why))
 }
@@ -152,9 +165,9 @@ pub(in super::super) fn may_go_onto(
     let Some(run) = there.filter(|run| !fork_runs.has_led_to(run, record)) else {
         return Ok(());
     };
-    let key = record.progress.run.key();
+    let (key, base) = (record.progress.run.key(), quoted(to.as_str()));
     let why = format!(
-        "The pull request of run {key} stays as it is: {to} holds the work of run {run}, which worked with the code of a fork, and a run gets such code only when it begins with your consent. Choose another base. Or have a run of another item begin there by yw run <ITEM> --from {run} --run-fork-code; yw run --help says what you agree to."
+        "The pull request of run {key} stays as it is: {to} holds the work of run {run}, which worked with the code of a fork, and a run gets such code only when it begins with your consent. Choose another base. Or have a run of another item begin there by yw run <ITEM> --base {base} --run-fork-code; yw run --help says what you agree to."
     );
     Err(Failure::refused(OF_A_FORK, why))
 }

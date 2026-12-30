@@ -2,6 +2,8 @@
 
 use std::collections::BTreeMap;
 use std::iter;
+use std::path::Path;
+use std::process::Command;
 
 use serde_json::json;
 use time::OffsetDateTime;
@@ -23,6 +25,15 @@ use yw_run::{
 use yw_run_local::{Landed, RunFile};
 
 use super::journal::record::{Beginning, CiOutcome, CiRecord, Policy, PullThen, Record};
+
+/// Makes two clones, `widgets` and `gadgets`, in the directory `at`.
+pub(super) fn clones(at: &Path) {
+    for clone in ["widgets", "gadgets"] {
+        let mut git = Command::new("git");
+        let made = git.args(["init", "-q"]).arg(at.join(clone)).status();
+        assert!(made.unwrap().success());
+    }
+}
 
 /// The record of a run of item 1, with item 2 beside it, after `steps`.
 pub(super) fn record(steps: Vec<Step>, safe: bool) -> Record {

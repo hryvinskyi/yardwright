@@ -1,12 +1,12 @@
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 
+use time::macros::datetime;
 use yw_client::private_file::Principal;
 use yw_run::Step;
 
 use super::*;
-use crate::commands::run::sample::{asked_for_in_a_pull, record};
+use crate::commands::run::sample::{asked_for_in_a_pull, clones, record};
 
 /// The later run is of another project on the same machine, which has names of the same form.
 #[test]
@@ -18,9 +18,13 @@ fn the_branch_of_a_run_is_another_ones_once_a_later_run_of_the_same_clone_has_it
     of_another_name.preparing_tree = Some(being_made);
     let mut in_its_pull = stopped();
     in_its_pull.beginning = Some(asked_for_in_a_pull());
+    // It was cut off before it had a branch, and got one when it went on.
+    let mut cut_off = stopped();
+    cut_off.named_at = Some(datetime!(2026-01-02 03:07:05 UTC));
     for (case, clone, minute, other, is_passed_on) in [
         ("a later run", "widgets", Some(6), stopped(), true),
         ("an earlier run", "widgets", Some(4), stopped(), false),
+        ("an earlier run", "widgets", Some(4), cut_off, true),
         (
             "a run of nobody knows when",
             "widgets",
@@ -38,11 +42,7 @@ fn the_branch_of_a_run_is_another_ones_once_a_later_run_of_the_same_clone_has_it
         ),
     ] {
         let state = tempfile::tempdir().unwrap();
-        for clone in ["widgets", "gadgets"] {
-            let mut git = Command::new("git");
-            let made = git.args(["init", "-q"]).arg(state.path().join(clone));
-            assert!(made.status().unwrap().success());
-        }
+        clones(state.path());
         let first = has(
             state.path(),
             "acme/r-000000000001",

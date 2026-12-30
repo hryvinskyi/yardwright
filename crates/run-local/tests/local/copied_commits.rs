@@ -879,21 +879,36 @@ fn the_copies_of_a_killed_run_go_from_a_tree_that_held_their_folder_or_their_fil
     }
 }
 
+/// What the agent of the killed one copied on goes as well, and a file of the same content stays that was there
+/// before the first of them.
 #[test]
 fn a_run_that_copies_other_files_leaves_none_of_those_that_a_killed_one_left_in_its_tree() {
     let (bench, _trees, place) = ignoring_bench();
     let tree = &place.tree;
-    fs::write(bench.checkout.join(".git/info/exclude"), "config/\n").unwrap();
+    let ignored = "config/\nlocal.toml\n";
+    fs::write(bench.checkout.join(".git/info/exclude"), ignored).unwrap();
     write(tree, "config/mine.toml", "mine\n");
+    write(tree, "web/local.toml", "key = 1\n");
     copy_into(&bench, tree);
+    write(tree, "api/local.toml", "key = 1\n");
 
     write(&bench.checkout, "config/other.toml", "key = 3\n");
     let others = ["config/other.toml"];
     copy(&bench, tree, &others, Unfit::StopsAll).unwrap();
     let next = bench.trees.clone().with_copied(paths(&others));
     next.clear_copied(tree).unwrap();
-    let left = ["local", "other", "mine"].map(|name| tree.join(format!("config/{name}.toml")));
-    assert_eq!(left.map(|file| file.exists()), [false, false, true]);
+    let left = [
+        "config/local.toml",
+        "config/other.toml",
+        "api/local.toml",
+        "config/mine.toml",
+        "web/local.toml",
+    ];
+    let left = left.into_iter().filter(|file| tree.join(file).exists());
+    assert_eq!(
+        left.collect::<Vec<_>>(),
+        ["config/mine.toml", "web/local.toml"]
+    );
 }
 
 /// Neither guess is right then: one leaves a private file there, and the other takes one away that is not

@@ -2665,6 +2665,7 @@ the pull request and `<run>` is the key of a run, as `yw run status` lists it.
 | in a pull request from a fork | `yw run 42 --pull 12 --run-fork-code` | to a new branch of your repository, and a pull request of its own to the same base |
 | in another run of this machine | `yw run 42 --from <run>` | to a new branch, and a pull request of its own: see [From the work of another run](#from-the-work-of-another-run) |
 | the same, and that run worked with the code of a fork | `yw run 42 --from <run> --run-fork-code` | as in the row above |
+| on a branch that holds the work of such a run | `yw run 42 --base <branch> --run-fork-code` | to a new branch, and a pull request of its own into that branch |
 
 `--pull` takes the number of the pull request or its address. The pull request must be open, in the repository that the
 runs of this checkout push to. It is your own when the account that `gh` is signed in to on this machine opened it.
@@ -2755,11 +2756,10 @@ that code when it begins:
 - from its pull request, or from another pull request that comes from its branch or goes into it, with `--pull`;
 - from its branch, with `--base` or as the `base` of your run settings.
 
-yw refuses each of these with `run_from_fork` until you agree again, and the run then gets no files of `copy`. Start it
-in a terminal, with the command that the refusal prints. For a base that command is
-`yw run <item> --from <run> --run-fork-code`. The browser does not begin such a run, and does not offer such a branch.
-The same holds for the work of the runs that begin so. A run that works without such code cannot get it later either:
-`yw run retarget` refuses such a branch.
+yw refuses each of these with `run_from_fork` until you agree again with `--run-fork-code`, and the run then gets no
+files of `copy`. Start it in a terminal, with the command that the refusal prints. The browser does not begin such a
+run, and does not offer such a branch. The same holds for the work of the runs that begin so. A run that works without
+such code cannot get it later either: `yw run retarget` refuses such a branch.
 
 yw knows this from the runs of this machine alone, by their pull requests and by the names of their branches. It does
 not recognise the work of a run on another machine, a branch that somebody made from such a branch by hand, or a pull

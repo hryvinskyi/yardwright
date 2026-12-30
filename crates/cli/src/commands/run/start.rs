@@ -52,7 +52,7 @@ mod initial;
 mod offered;
 
 pub(super) use fork_code::{ForkRuns, may_go_onto};
-use fork_code::{agreed_to, is_free_of_forks};
+use fork_code::{agreed_to, in_the_base};
 use from_pull::{Asks, There};
 use initial::InitialRun;
 #[cfg(test)]
@@ -72,7 +72,10 @@ pub struct Start {
     /// The open pull request it begins from; `None` for a run from its base.
     pub pull: Option<PullChoice>,
     /// The run of this machine whose work it begins from; `None` for a run from anywhere else.
-    pub from: Option<RunChoice>,
+    pub from: Option<RunKey>,
+    /// Whether its person agrees that the code of a fork runs here, where that run worked with such code or the
+    /// base has it. What they agree to for a pull request comes with that.
+    pub fork_code: bool,
     /// The name of its branch; `None` for the name yw gives.
     pub branch: Option<NewBranchName>,
     /// How it opens its pull request; `None` for the way the settings say.
@@ -95,14 +98,6 @@ pub struct PullChoice {
     pub agreed: Agreed,
 }
 
-/// The run whose work another is to begin from, as a person says it in a terminal.
-pub struct RunChoice {
-    /// Its key.
-    pub run: RunKey,
-    /// Whether they agree that the code of a fork runs here, where it worked with that.
-    pub fork_code: bool,
-}
-
 /// Starts a run. One that an `order` asks for takes the order's key and begins only on an item that
 /// says what it said to whoever asked, that nobody holds and that no run of this machine is at; when
 /// it cannot begin, it is over.
@@ -117,6 +112,7 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
         base,
         pull,
         from,
+        fork_code,
         branch,
         opens,
         profile,
@@ -124,11 +120,10 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
         wait_for_answers,
     } = start;
     // Whoever ordered the run saw a commit there and agreed to things, and only the order says to which.
-    let agrees_to_fork_code =
-        order.is_none() && from.as_ref().is_some_and(|choice| choice.fork_code);
+    let agrees_to_fork_code = order.is_none() && fork_code;
     let (from, pull) = match order {
         Some(order) => (order.begins_from().cloned(), None),
-        None => (from.map(|choice| StartsFrom::Run(choice.run)), pull),
+        None => (from.map(StartsFrom::Run), pull),
     };
     fit_together(base.as_ref(), from.as_ref(), branch.as_ref(), opens)?;
     let means = Means::here(ctx, base.as_ref(), profile.as_ref(), pipeline.as_ref())?;
@@ -178,12 +173,23 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
     };
     if let Some(beginning) = &beginning {
         agreed_to(beginning, agrees_to_fork_code, item)?;
-        if beginning.has_fork_code() {
-            means = means.copying_nothing();
-        }
     }
-    if !beginning.as_ref().is_some_and(Beginning::has_fork_code) {
-        is_free_of_forks(&means.destination, &fork_runs, item)?;
+    let has_fork_code = beginning.as_ref().is_some_and(Beginning::has_fork_code);
+    let base_of_fork_run = if has_fork_code {
+        None
+    } else {
+        let to = &means.destination;
+        let by = in_the_base(
+            to,
+            &fork_runs,
+            beginning.as_ref(),
+            agrees_to_fork_code,
+            item,
+        )?;
+        by.cloned()
+    };
+    if has_fork_code || base_of_fork_run.is_some() {
+        means = means.copying_nothing();
     }
     let Means {
         checkout,
@@ -274,6 +280,7 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
         related: linked,
         destination,
         beginning,
+        base_of_fork_run,
         branch,
         profile: profile.clone(),
     };

@@ -210,10 +210,8 @@ pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
                         fork_code: args.run_fork_code,
                     },
                 }),
-                from: args.from.map(|run| work::RunChoice {
-                    run,
-                    fork_code: args.run_fork_code,
-                }),
+                from: args.from,
+                fork_code: args.run_fork_code,
                 branch: args.branch,
                 profile: args.profile,
                 pipeline: args.pipeline,

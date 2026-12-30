@@ -1,5 +1,7 @@
 //! What a run needs before its first agent: a tree, a branch it may push, and its claim.
 
+use time::OffsetDateTime;
+
 use yw_client::api::ClaimOutcome;
 use yw_domain::commit::CommitSha;
 use yw_domain::radar::BranchName;
@@ -120,6 +122,7 @@ pub(super) async fn prepare(
             }
         };
         record.preparing_tree = Some(place.clone());
+        record.named_at = Some(OffsetDateTime::now_utc());
         checkpoint(journal, record)?;
         place
     };
