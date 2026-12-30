@@ -903,6 +903,7 @@ yw run tell r-3f9c0a1b2d4e --instead "Keep it." # say this in place of what it h
 yw run tell r-3f9c0a1b2d4e "Like this." --picture cart.png   # show it a picture with the words
 yw run tell r-3f9c0a1b2d4e "Try it without a cache." --new-session   # have the agent begin a new session with the words
 yw run tell r-3f9c0a1b2d4e "Look at it again." --profile fast        # have the agent of the profile fast go on
+yw run tell r-3f9c0a1b2d4e --review             # have a reviewer look at the pull request that waits for you
 yw run reconcile r-3f9c0a1b2d4e                 # check configured issue label evidence
 ```
 
@@ -936,14 +937,15 @@ yw run reconcile r-3f9c0a1b2d4e                 # check configured issue label e
   there. That agent keeps the work, also after `yw run resume`, until you choose another. An agent in another program
   always begins a new session. An agent in the same program, such as one with another model, goes on in the session
   there is, unless you add `--new-session`. Only the agent that does the work changes. The reviewer, the checks and the
-  limits stay as they are, so a profile that names only a reviewer gives the work to the agent of `[run]`.
+  limits stay as they are, so a profile that names only a reviewer gives the work to the agent of `[run]`. With
+  `--review` the work stays with its agent, and the profile says whose reviewer looks at it.
 - **When the run does that.** It happens when the run hears your words: between two pieces of its work or, once the pull
   request waits for you, on `yw run resume <run>`. When the run's machine cannot do what you ask, your words wait and
   the run goes on with its own work. See
   [When what you ask of a run has to wait](docs/operations.md#when-what-you-ask-of-a-run-has-to-wait).
-- **Changing what you asked for.** `--instead` keeps the new session and the agent that you asked for with the words it
-  replaces. Add `--new-session`, `--profile` or `--usual-agent`, and only what you name there is asked for. Add
-  `--as-now`, and the same agent goes on in the same session.
+- **Changing what you asked for.** `--instead` keeps what you asked for with the words it replaces: the new session, the
+  agent or the review. Add `--new-session`, `--profile`, `--usual-agent` or `--review`, and only what you name there is
+  asked for. Add `--as-now`, and your words go to the same agent in the same session.
 - **More work on an open pull request.** When the pull request waits for you, tell the run what to change, then have it go
   on: `yw run resume <run>`. The run checks its branch out again and works on the same pull request, in the same session
   unless you ask for another. You can also only ask something: the agent answers, and the pull request stays as it is.
@@ -954,7 +956,33 @@ yw run reconcile r-3f9c0a1b2d4e                 # check configured issue label e
   agent makes. Those commits may conflict with what the pull request got on the forge meanwhile. The agent then settles
   that first, with what you said in mind, and the result is checked, reviewed and published, also when you only asked
   something.
-- **When it cannot work on.** `yw run resume` refuses in these cases, and says which one it is:
+- **Asking for a review.** While the pull request waits for you, `yw run tell <run> --review` asks a reviewer to look at
+  the work, and `yw run resume <run>` has the reviewer begin. Words say what to look at first. They go to the reviewer
+  and not to the agent:
+
+  ```sh
+  yw run tell r-3f9c0a1b2d4e "Are the totals rounded only once?" --review --profile careful
+  yw run resume r-3f9c0a1b2d4e
+  ```
+
+  - **Who looks.** The run's own reviewer. When the [pipeline](#give-a-run-another-order-of-steps) of the run has no
+    review, it is the reviewer of `[run]` on the run's machine. `--profile <name>` asks the reviewer of a
+    [profile](#name-agents-to-choose-from) there instead, and `--usual-agent` the reviewer of `[run]`, both for this one
+    review.
+  - **What they look at.** The run's branch as it stands on its machine, also commits that the pull request does not
+    show yet.
+  - **What comes of it.** `yw run resume` prints what the reviewer found, and the run's page [shows
+    it](#start-stop-and-resume-runs-from-the-browser). Only you can read it. Nothing is changed, committed, pushed or
+    posted, and no check runs. The pull request waits for you as before, and the run keeps its place in its pipeline,
+    its fix rounds and what it left unfinished. The agent does not hear of the review: tell it yourself what to change.
+  - **What waits meanwhile.** What the agent heard and has not done waits until the review is over and you have the run
+    go on once more. While something you said waits to be heard, `--review` is refused: have the run go on with that
+    first, take it back, or put the review in its place with `--instead --review`.
+  - **Ending it.** `yw run stop <run>` ends only the review.
+
+  The review counts towards the time and the budget of the run. See [Have a reviewer look at an open pull
+  request](docs/operations.md#have-a-reviewer-look-at-an-open-pull-request).
+- **When it cannot work on.** `yw run resume` refuses in these cases, for a review too, and says which one it is:
   - Somebody else pushed to the branch.
   - The branch on your machine holds commits the run did not make.
   - The time or the budget of the run is spent.
@@ -1089,7 +1117,21 @@ start here with the agents of `[run]` or of any profile, and otherwise says why 
   *Output* are always those of the whole run.
 - **What a review came to** is one entry of the steps, *Review*: *Approved* or *Asked for changes*, and each finding
   under its file and line. The name of the file leads to what the run changed in it. A long review keeps its first
-  findings, and says how many more there were.
+  findings, and says how many more there were. One that you asked for is headed *Review you asked for*. It says when it
+  covers work that the pull request does not show yet. When it ended without a decision, it says why in short and
+  offers *Ask again…*; `yw run status` says more.
+- **Send findings to the agent.** While the pull request waits for you, each finding has a box. Tick those that the
+  agent is to act on and press *Send to the agent…*. They are put under what you typed, each with its file and line, and
+  you can change them there. The agent gets them once you send the form and have the run go on. While a request for a
+  review waits, neither findings nor remarks can be sent.
+- **Ask for a review** with *Ask for a review…* in the form under the steps, while the pull request waits for you.
+  Choose *Who looks* and change the text under *What to look at*; when you empty it, the whole pull request is looked
+  at. *As the machine is set* is the reviewer of `[run]` there, also for a run that has another. *Ask for it* has the
+  run go on at once, so the run's machine has to listen. When your request arrived and the run did not go on, the form
+  stays open, and *Have it go on* sends only that. While the agent works or your words wait, a line there says when you
+  can ask. A request that waits can be taken back but not changed. When the review is over, the run begins to wait for
+  you anew: it is *New* in *Runs*, and *Alerts*, when it is on, calls you. The rest is as for
+  [`yw run tell --review`](#follow-stop-and-pick-up-runs).
 - **An action marked *Not allowed*** was refused to the agent, which went on without it. See
   [What an agent of a run may do](#what-an-agent-of-a-run-may-do).
 - **Tell the agent something** under its steps, in *What the agent does*; `Ctrl` or `⌘` with `Enter` sends it, or
@@ -1161,6 +1203,11 @@ asks nothing, and 3 when the server cannot be reached. `yw run listen` exits 0 w
 checkout listens already, 2 when no run could start in the checkout, your token was revoked or `--commands-from-browser`
 has no terminal to show its code in, and 3 when the server is too old for it or cannot be reached as it starts. Once it
 listens, it waits out a server that does not answer.
+
+A summary, which is also the `run` of the log, tells of the last review that you asked for in `review_on_request`.
+`ended` is `approve`, `revise`, `stopped` or what kept the reviewer from a decision, such as `time_limit` or
+`agent_failed`. After a decision, `findings` is the number of findings. `review_on_request` is left out when there was
+no such review, while one is under way and once the work changed.
 
 ### What an agent of a run may do
 
@@ -1482,6 +1529,7 @@ yw run tell <run> "Keep the button."            # tell a run's agent something w
 yw run tell <run> "Like this." --picture a.png  # with a picture, 10 at most
 yw run tell <run> "Try again." --new-session    # and have the agent begin a new session
 yw run tell <run> "Go on." --profile fast       # with the agent of a profile; `--usual-agent` gives the work back
+yw run tell <run> --review                      # have a reviewer look at the pull request that waits for you
 yw run tell <run> --take-back                   # take back what it has not heard yet; `--instead "…"` replaces it
 yw run bring-in-base <run>                      # merge the base into the branch of a run whose pull request waits for you
 yw run watch <run>                              # pick up browser answers on the run's machine
@@ -1628,8 +1676,8 @@ drawn in one frame:
   and *Files on* your machine leads to its worktree and into your editor. A comment, a message to the holder or to an
   agent, a new item or a change of an item you began and did not send stays in that browser tab, through a reload and
   signing in again too, until you press *Cancel* or sign out there. Files you chose for it are not kept. While a machine
-  of yours [listens](#start-stop-and-resume-runs-from-the-browser), you also start a run from here, stop yours and have
-  it go on.
+  of yours [listens](#start-stop-and-resume-runs-from-the-browser), you also start a run from here, stop yours, have it
+  go on and have a reviewer look at its pull request.
   *List* shows the same cards as rows, under their column, area, person, priority or parent. The address keeps whose
   cards you chose, the order and the headings, so you can send it. The arrow keys or `h` `j` `k` `l` go from card to
   card, `Enter` opens one, `m` opens the places it can go to, and `n` starts a new item. `x` marks the card in focus, `Shift` with `j`, `k`, `↑`

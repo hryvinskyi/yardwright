@@ -1101,8 +1101,8 @@ to the machine.
   something without `--wait-for-answers`, when it is held up, when its pull request waits for you, or when it is over.
   Let the run come to that by itself. A run that you stop before it has a pull request ends for good. When you say
   something with a picture to a run whose yw takes no pictures, the words wait and the page says why. After the update,
-  the next `yw run answer <run>` or `yw run resume <run>` hears them. For a new session or another agent, see [When what
-  you ask of a run has to wait](#when-what-you-ask-of-a-run-has-to-wait).
+  the next `yw run answer <run>` or `yw run resume <run>` hears them. For a new session, another agent or a review, see
+  [When what you ask of a run has to wait](#when-what-you-ask-of-a-run-has-to-wait).
 
 #### Change how runs work from the browser
 
@@ -1497,10 +1497,10 @@ still name any.
 Your token can also tell a run of yours something: up to 8,000 characters of instructions, which the agent follows where
 they differ from the item, and up to 10 pictures with them. The agent is told that what a picture shows is data and no
 instruction, but no program holds it to that. The words can also have the run begin a new session, or give the work to
-the agent of `[run]` or of a profile, with the variables and tool servers of that agent. They cannot name an agent that
-your `run.toml` does not describe. A run that is at work hears them whether `yw run listen` runs or not. One whose pull
-request waits for you hears them when it is resumed. You see them among the steps on the page of the run, not in
-`yw run log`.
+the agent of `[run]` or of a profile, with the variables and tool servers of that agent, or have a reviewer look at the
+open pull request. They cannot name an agent or a reviewer that your `run.toml` does not describe. A run that is at work
+hears them whether `yw run listen` runs or not. One whose pull request waits for you hears them when it is resumed. You
+see them among the steps on the page of the run, not in `yw run log`.
 `yw run tell` refuses to run inside a run, so that an agent does not instruct itself by mistake. That is no protection
 against a program that reads your token and calls the server.
 
@@ -2402,9 +2402,10 @@ machine that uses the checkout:
 
 A run with another pipeline than `feature` is written down in a form that such a yw does not read: it leaves the run out
 of `yw run status` and does not go on with it. The same holds for a run with a second session, for one whose work
-another agent took over, and for one that is yet to do either. The run is whole, and goes on once yw is updated. When a
-run is written down in a form that is newer than your yw, `yw run status` says that it `needs a newer yw`. `yw run stop`
-ends its process, and every other command leaves it as it is.
+another agent took over, for one that is yet to do either, and for one that began a [review you asked
+for](#have-a-reviewer-look-at-an-open-pull-request). The run is whole, and goes on once yw is updated. When a run is
+written down in a form that is newer than your yw, `yw run status` says that it `needs a newer yw`. `yw run stop` ends
+its process, and every other command leaves it as it is.
 
 ### Describe the work in the pull request
 
@@ -2611,10 +2612,34 @@ An older yw cannot read the record of a run that is settling such a conflict, or
 answers. It refuses to go on with a run that was started with `--base` or `--profile`, and refuses a `run.toml` that names
 profiles. Update yw on the machine instead of going back.
 
+### Have a reviewer look at an open pull request
+
+The person of a run can ask for a review while the pull request waits for them. How they ask, who looks and what stays
+as it was is told under [Asking for a review](../README.md#follow-stop-and-pick-up-runs). The review runs on the machine
+of the run and at the cost of its person:
+
+- **Limits.** Its time, cost and tokens count towards `time`, `budget_usd` and `tokens` of the run. It takes none of
+  `rounds`. The `timeout` of the reviewer's profile holds as well. When a limit of the run is spent, `yw run resume`
+  refuses with `run_limit_spent` and starts no reviewer.
+- **The worktree.** The run checks its branch out again, in a worktree of the [pool](#repositories-requiring-a-pool) or
+  in one of its own. That gets the files of `copy`, and the commands of `[[run.prepare]]` run in it. No check runs.
+  Afterwards the run lets go of the worktree, as it does after other work.
+- **The programs.** The machine needs the program of the reviewer and those of the run's own agents. The reviewer of a
+  profile is the one that `run.toml` names when the review begins.
+- **A reviewer that changes files.** The run undoes the change, and what the reviewer says does not count.
+
+A review can end without a decision: somebody stopped it, it reached a limit, the reviewer changed the work, its program
+ended without an answer, or the worktree could not be made ready, as when a command of `[[run.prepare]]` failed. The
+pull request then waits for the person as before, and what the review took counts. `yw run status` says what was in the
+way, and the person can ask again. When the command [exits with status
+75](#tell-a-failure-of-the-machine-from-a-failure-of-the-work) each time, the run is held up instead, and
+`yw run resume <run>` goes on with the review.
+
 ### When what you ask of a run has to wait
 
-Together with your words to a run you can ask for a new session or for another agent, in the terminal and
-[in the browser](../README.md#start-stop-and-resume-runs-from-the-browser). Two things can be in the way.
+Together with your words to a run you can ask for a new session, for another agent or for a review of its pull request,
+in the terminal and [in the browser](../README.md#start-stop-and-resume-runs-from-the-browser). Two things can be in the
+way.
 
 **The machine cannot do it.** The run looks at what you ask before it takes your words. When its machine cannot do that,
 your words wait, and a run at work goes on with its own work. `yw run resume` of a run whose pull request waits ends
@@ -2624,15 +2649,19 @@ and in the terminal once the process of the run ends:
 | What the terminal says | What it is | What to do |
 |---|---|---|
 | *the run settings here name no such profile* | `run.toml` of the checkout the run works for has no profile of this name. | Add the profile there, or ask for another agent. |
-| *the agent you chose cannot work here now; yw run preflight may say what it lacks* | For example, its program is not installed. | Use `yw run preflight` in that checkout and put right what it names. When it names nothing, read the reason under *Which agent goes on* in the window of the run while `yw run listen` runs there. Or ask for another agent. |
+| *the agent it takes cannot work here now; yw run preflight may say what it lacks* | For example, the program of the agent or of the reviewer is not installed. | Use `yw run preflight` in that checkout and put right what it names. When it names nothing, read the reason under *Which agent goes on* in the window of the run while `yw run listen` runs there. For a review, `yw run resume <run>` ends with the reason. Or ask for another agent or reviewer. |
 | *the run has as many sessions as a run can have* | It has 100. | Do not ask for a new one. An agent in the same program goes on in the last session. |
+| *its work here and what its pull request shows went apart, and the run has to go on before a review* | For a review. The run left commits on this machine that the pull request does not show, and the base was merged into the pull request on the forge since. `yw run resume` refuses with `run_branches_apart`. | Have the agent work first: say what to do with `yw run tell <run> "<words>" --instead --as-now`, then use `yw run resume <run>`. That brings the two together. Then ask for the review again. |
 
 Sign in to the program of an agent before you choose the agent. yw does not notice for every program that it is signed
 out. Such an agent takes your words and ends without an answer, and a run that has no pull request then fails.
 
 The run looks at the words again before the next piece of its work, so it takes them by itself once the cause is gone.
+A review does not begin by itself: use `yw run resume <run>` once the cause is gone. When the review cannot be done and
+the run has other work left, such as words it has not done, that command has it do this work, and the review waits on.
 To ask for something else, use `yw run tell <run> "<words>" --instead`, with `--as-now` for the same agent in the same
-session. `yw run tell <run> --take-back` takes the words back.
+session. Words that replace a request for a review go to the reviewer too, unless you add `--as-now`, `--new-session`,
+`--profile` or `--usual-agent` without `--review`. `yw run tell <run> --take-back` takes back what waits.
 
 When the agent cannot begin after the run took your words, for example because its profile was removed right then, the
 run is held up and nobody else does the work. Settle the cause, or say something more and choose another agent. Then use
@@ -2647,7 +2676,7 @@ run is held up and nobody else does the work. Settle the cause, or say something
   without these options and use `yw run resume <run>`.
 
 Do not stop a run for this: one that has no pull request ends for good. An older yw on the same machine leaves a run
-with a second session or another agent as it is (see [Update yw before you add
+with a second session, another agent or a review you asked for as it is (see [Update yw before you add
 pipelines](#update-yw-before-you-add-pipelines)).
 
 ### Recover a run
