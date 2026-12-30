@@ -4,6 +4,7 @@ use thiserror::Error;
 
 use yw_domain::run::RunKey;
 use yw_domain::run::sessions::SessionNumber;
+use yw_domain::run::turns::RunTurns;
 use yw_domain::run::wishes::WishRefused;
 use yw_domain::run::words::WordsRefused;
 
@@ -40,7 +41,7 @@ pub enum RunWordsRefused {
     },
     /// The run's machine does not say that it can do what is asked for with the words.
     #[error(
-        "the yw that works on run {run} has not said that it can do what you ask for with this, such as a new session, another agent or a review; wait until its agent works, update yw on the run's machine, or say it without that"
+        "the yw that works on run {run} has not said that it can do what you ask for with this, such as a new session, another agent, a review or going back; wait until its agent works, update yw on the run's machine, or say it without that"
     )]
     NotUnderstood {
         /// The run.
@@ -63,6 +64,23 @@ pub enum RunWordsRefused {
         /// The run.
         run: RunKey,
     },
+    /// The run is to go back to a turn or a return that is not among the last ones its machine told of.
+    #[error(
+        "run {run} can go back only to one of its last {} turns or returns, and what you name is none of them; choose another place, or say it without going back",
+        RunTurns::MAX
+    )]
+    TurnUnknown {
+        /// The run.
+        run: RunKey,
+    },
+    /// The files are to go back too, and work of others came into the branch since.
+    #[error(
+        "work of others came into the branch of run {run} since then, and taking the files back would undo it; go back without the files"
+    )]
+    FilesMoved {
+        /// The run.
+        run: RunKey,
+    },
 }
 
 impl RunWordsRefused {
@@ -76,6 +94,8 @@ impl RunWordsRefused {
             Self::NotUnderstood { .. } => "run_words_not_understood",
             Self::NotWaiting { .. } => "run_not_waiting",
             Self::TooManySessions { .. } => "too_many_sessions",
+            Self::TurnUnknown { .. } => "run_turn_unknown",
+            Self::FilesMoved { .. } => "run_files_moved",
         }
     }
 
@@ -95,6 +115,8 @@ impl RunWordsRefused {
             WishRefused::NotUnderstood => Self::NotUnderstood { run },
             WishRefused::NotWaiting => Self::NotWaiting { run },
             WishRefused::TooManySessions => Self::TooManySessions { run },
+            WishRefused::TurnUnknown => Self::TurnUnknown { run },
+            WishRefused::FilesMoved => Self::FilesMoved { run },
         }
     }
 }

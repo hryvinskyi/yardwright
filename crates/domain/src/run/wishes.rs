@@ -1,5 +1,5 @@
 //! What a member asks of a run together with their words: that its agent goes on in a new session, that
-//! another agent does, or that a reviewer looks at its pull request.
+//! another agent does, that a reviewer looks at its pull request, or that it goes back to an earlier turn.
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -11,6 +11,7 @@ use thiserror::Error;
 use super::RunState;
 use super::agents::ProfileName;
 use super::sessions::RunSessions;
+use super::turns::{GoBack, GoBackTo, RunTurns, TurnFiles};
 use super::words::SaidToRun;
 
 /// The agents a member chose for a run.
@@ -28,8 +29,8 @@ pub struct ChosenAgents {
 #[serde(try_from = "WishFields", into = "WishFields")]
 pub struct WordsWish(Asked);
 
-/// What a wish asks for. A review changes nothing of who goes on with the work and how, so nothing of
-/// that is asked for with it.
+/// What a wish asks for. A review changes nothing of who goes on with the work and how, and where the run
+/// goes back to says both, so nothing of that is asked for with either.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Asked {
     /// How the work goes on: in a new session, by other agents, or both.
@@ -38,6 +39,7 @@ enum Asked {
         agents: Option<ChosenAgents>,
     },
     Review(ReviewWish),
+    Back(GoBack),
 }
 
 /// The wish that a reviewer looks at the pull request of a run.
@@ -50,7 +52,7 @@ pub struct ReviewWish {
 /// Why something is no wish.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 #[error(
-    "a wish asks for a new session, for other agents, or for both, or else for a review without a new session"
+    "a wish asks for a new session, for other agents, or for both, or else for a review without a new session, or to go back and for nothing beside that"
 )]
 pub struct WordsWishError;
 
@@ -75,12 +77,17 @@ impl WordsWish {
         Self(Asked::Review(ReviewWish { agents }))
     }
 
+    /// The wish that the run goes back and on from there.
+    pub const fn to_go_back(back: GoBack) -> Self {
+        Self(Asked::Back(back))
+    }
+
     /// Whether a new session is asked for. Without that, other agents may need one all the same: a
     /// program cannot go on with the session of another, and only the machine knows the programs.
     pub const fn new_session(&self) -> bool {
         match self.0 {
             Asked::ToGoOn { new_session, .. } => new_session,
-            Asked::Review(_) => false,
+            Asked::Review(_) | Asked::Back(_) => false,
         }
     }
 
@@ -88,15 +95,23 @@ impl WordsWish {
     pub const fn agents(&self) -> Option<&ChosenAgents> {
         match &self.0 {
             Asked::ToGoOn { agents, .. } => agents.as_ref(),
-            Asked::Review(_) => None,
+            Asked::Review(_) | Asked::Back(_) => None,
         }
     }
 
-    /// The review that is asked for; `None` when the wish is about how the work goes on.
+    /// The review that is asked for; `None` when the wish is for something else.
     pub const fn review(&self) -> Option<&ReviewWish> {
         match &self.0 {
-            Asked::ToGoOn { .. } => None,
+            Asked::ToGoOn { .. } | Asked::Back(_) => None,
             Asked::Review(review) => Some(review),
+        }
+    }
+
+    /// Where the run is to go back to; `None` when it goes on from where it is.
+    pub const fn back(&self) -> Option<GoBack> {
+        match self.0 {
+            Asked::ToGoOn { .. } | Asked::Review(_) => None,
+            Asked::Back(back) => Some(back),
         }
     }
 
@@ -110,6 +125,7 @@ impl WordsWish {
             WishKind::NewSession => self.new_session(),
             WishKind::Agents => self.agents().is_some(),
             WishKind::Review => self.review().is_some(),
+            WishKind::Back => self.back().is_some(),
         }
     }
 }
@@ -125,6 +141,8 @@ struct WishFields {
     new_session: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     agents: Option<ChosenAgents>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    back: Option<GoBack>,
 }
 
 /// Somebody other than the agent at work whom words can be for.
@@ -142,29 +160,46 @@ impl TryFrom<WishFields> for WordsWish {
     type Error = WordsWishError;
 
     fn try_from(fields: WishFields) -> Result<Self, Self::Error> {
-        match fields.to {
-            None => Self::new(fields.new_session, fields.agents),
-            Some(Addressee::Reviewer) if fields.new_session => Err(WordsWishError),
-            Some(Addressee::Reviewer) => Ok(Self::for_review(fields.agents)),
+        let WishFields {
+            to,
+            new_session,
+            agents,
+            back,
+        } = fields;
+        match (to, back) {
+            (None, None) => Self::new(new_session, agents),
+            (Some(Addressee::Reviewer), None) if !new_session => Ok(Self::for_review(agents)),
+            (None, Some(back)) if !new_session && agents.is_none() => Ok(Self::to_go_back(back)),
+            (Some(Addressee::Reviewer), None | Some(_)) | (None, Some(_)) => Err(WordsWishError),
         }
     }
 }
 
 impl From<WordsWish> for WishFields {
     fn from(wish: WordsWish) -> Self {
+        let nothing = Self {
+            to: None,
+            new_session: false,
+            agents: None,
+            back: None,
+        };
         match wish.0 {
             Asked::ToGoOn {
                 new_session,
                 agents,
             } => Self {
-                to: None,
                 new_session,
                 agents,
+                ..nothing
             },
             Asked::Review(ReviewWish { agents }) => Self {
                 to: Some(Addressee::Reviewer),
-                new_session: false,
                 agents,
+                ..nothing
+            },
+            Asked::Back(back) => Self {
+                back: Some(back),
+                ..nothing
             },
         }
     }
@@ -179,6 +214,8 @@ pub enum WishKind {
     Agents,
     /// A review of the pull request.
     Review,
+    /// Going back to an earlier turn.
+    Back,
 }
 
 impl WishKind {
@@ -193,7 +230,8 @@ impl WishKind {
         match self {
             Self::NewSession => Some(Self::Agents),
             Self::Agents => Some(Self::Review),
-            Self::Review => None,
+            Self::Review => Some(Self::Back),
+            Self::Back => None,
         }
     }
 
@@ -203,6 +241,7 @@ impl WishKind {
             Self::NewSession => "new_session",
             Self::Agents => "agents",
             Self::Review => "review",
+            Self::Back => "back",
         }
     }
 }
@@ -294,6 +333,10 @@ pub enum WishRefused {
     NotWaiting,
     /// The run has as many sessions as it can have.
     TooManySessions,
+    /// The run is to go back to a turn or a return that is not among those its machine told of.
+    TurnUnknown,
+    /// The files are to go back too, and work of others came into the branch since that turn.
+    FilesMoved,
 }
 
 /// Whether `wish` is taken for a run that stands at `state` and had `sessions`, as its machine last told;
@@ -316,5 +359,24 @@ pub fn decide_wish(
     if wish.new_session() && sessions.are_full() {
         return Err(WishRefused::TooManySessions);
     }
-    Ok(())
+    wish.back()
+        .map_or(Ok(()), |back| decide_back(back, sessions.turns()))
+}
+
+/// Whether a run that had these `turns` can go `back`.
+fn decide_back(back: GoBack, turns: &RunTurns) -> Result<(), WishRefused> {
+    let files = match back.to {
+        GoBackTo::After(number) => {
+            let turn = turns.all().iter().find(|turn| turn.number == number);
+            turn.map(|turn| turn.files)
+        }
+        GoBackTo::Before(number) => {
+            let one = turns.returns().iter().find(|one| one.number == number);
+            one.map(|one| one.files_before)
+        }
+    };
+    match files.ok_or(WishRefused::TurnUnknown)? {
+        TurnFiles::OthersCameIn if back.files => Err(WishRefused::FilesMoved),
+        TurnFiles::OthersCameIn | TurnFiles::Can => Ok(()),
+    }
 }

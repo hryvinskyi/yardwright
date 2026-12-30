@@ -11,6 +11,7 @@ use yw_client::ClientOptions;
 use yw_domain::item::SendingKey;
 use yw_domain::run::agents::{AgentProgramName, RunAgent};
 use yw_domain::run::tools::VariableValue;
+use yw_domain::run::turns::{GoBack, GoBackTo, TurnNumber};
 use yw_domain::run::wishes::WordsWish;
 use yw_domain::run::words::{RunWords, WordPictures};
 use yw_run_local::RunFile;
@@ -140,6 +141,25 @@ fn words_for_a_reviewer_are_neither_taken_nor_put_off_by_the_agent_at_work() {
     let gone = SaidToRun::from(request(Some(agents(Some("gone")))));
     let taken = machine.takeovers(true).takes(&gone, Some(&sessions(1)));
     assert_eq!(taken.map_err(|left| left.put_off), Ok(false));
+}
+
+/// Heard as any other words, they would have the agent work on from where it stands.
+#[test]
+fn words_that_ask_to_go_back_wait_on_with_the_reason_that_this_machine_cannot_do_it() {
+    let machine = Machine::new();
+    let to = GoBackTo::After(TurnNumber::new(1).unwrap());
+    let said = SaidToRun {
+        key: SendingKey::parse("w-1").unwrap(),
+        text: RunWords::parse("Try it by hand.").unwrap(),
+        pictures: WordPictures::default(),
+        wish: Some(WordsWish::to_go_back(GoBack { to, files: false })),
+    };
+    let taken = machine.takeovers(true).takes(&said, Some(&sessions(1)));
+    let put_off = PutOff {
+        key: said.key,
+        why: WhyPutOff::Other,
+    };
+    assert_eq!(taken.map_err(|left| left.put_off), Err(put_off));
 }
 
 /// Every reviewer has a model of its own, and that of `fast` a variable. Only the implementer of `alone`

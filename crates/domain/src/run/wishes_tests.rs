@@ -3,6 +3,9 @@
 use super::RunState;
 use super::agents::{AgentProgramName, ProfileName, RunAgent};
 use super::sessions::{RunSession, RunSessions, SessionNumber};
+use super::turns::{
+    GoBack, GoBackTo, ReturnNumber, RunReturn, RunTurn, RunTurns, TurnFiles, TurnNumber,
+};
 use super::wishes::{ChosenAgents, WishKind, WishKinds, WishRefused, WordsWish, decide_wish};
 use crate::testing::at;
 
@@ -14,6 +17,18 @@ fn chosen(profile: Option<&str>) -> ChosenAgents {
 
 fn wish(new_session: bool, agents: Option<ChosenAgents>) -> WordsWish {
     WordsWish::new(new_session, agents).unwrap()
+}
+
+/// The wish to go back to where a turn ended.
+fn back_after(turn: u32, files: bool) -> WordsWish {
+    let to = GoBackTo::After(TurnNumber::new(turn).unwrap());
+    WordsWish::to_go_back(GoBack { to, files })
+}
+
+/// The wish to go back to where the run was before a return.
+fn back_before(number: u32, files: bool) -> WordsWish {
+    let to = GoBackTo::Before(ReturnNumber::new(number).unwrap());
+    WordsWish::to_go_back(GoBack { to, files })
 }
 
 fn kinds(kinds: &[WishKind]) -> WishKinds {
@@ -60,6 +75,11 @@ fn a_wish_travels_as_what_it_asks_for_and_nothing_else() {
             r#"{"to":"reviewer","agents":{"profile":"careful"}}"#,
             WordsWish::for_review(Some(chosen(Some("careful")))),
         ),
+        (r#"{"back":{"turn":4,"files":true}}"#, back_after(4, true)),
+        (
+            r#"{"back":{"return":2,"files":false}}"#,
+            back_before(2, false),
+        ),
     ] {
         let read: WordsWish = serde_json::from_str(json).unwrap();
         assert_eq!(read, expected, "{json}");
@@ -84,6 +104,18 @@ fn a_wish_for_nothing_and_one_not_understood_whole_are_refused() {
         r#"{"to":"somebody"}"#,
         // A review changes nothing of the session.
         r#"{"to":"reviewer","new_session":true}"#,
+        // One place is meant, and numbers begin at 1.
+        r#"{"back":{"files":true}}"#,
+        r#"{"back":{"turn":4,"return":2,"files":true}}"#,
+        r#"{"back":{"turn":0,"files":true}}"#,
+        r#"{"back":{"return":0,"files":true}}"#,
+        // Whether the files go back is said too.
+        r#"{"back":{"turn":4}}"#,
+        r#"{"back":{"turn":4,"files":true,"color":"red"}}"#,
+        // Where the run goes back to says in which session, and so by whom, it goes on.
+        r#"{"back":{"turn":4,"files":true},"new_session":true}"#,
+        r#"{"back":{"turn":4,"files":true},"agents":{"profile":"fast"}}"#,
+        r#"{"back":{"turn":4,"files":true},"to":"reviewer"}"#,
     ] {
         assert!(serde_json::from_str::<WordsWish>(json).is_err(), "{json}");
     }
@@ -110,8 +142,10 @@ fn the_kinds_a_yw_does_not_know_are_passed_over_in_a_list_and_in_a_line() {
         serde_json::to_string(&read).unwrap(),
         r#"["new_session","agents"]"#
     );
+    let back = kinds(&[WishKind::Back]);
     for (line, expected, written) in [
         ("agents,fly,new_session", &both, "new_session,agents"),
+        ("back", &back, "back"),
         ("", &WishKinds::default(), ""),
     ] {
         let read = WishKinds::named_in(line);
@@ -179,5 +213,49 @@ fn a_review_is_asked_for_while_the_pull_request_waits_for_its_person_and_only_of
     }
     let changes_agents = sessions(1, kinds(&[WishKind::NewSession, WishKind::Agents]));
     let decided = decide_wish(&review, RunState::Implementing, Some(&changes_agents));
+    assert_eq!(decided, Err(WishRefused::NotUnderstood), "it comes first");
+}
+
+#[test]
+fn a_run_goes_back_to_what_its_machine_told_last_and_brings_files_back_where_nobody_elses_work_came_in()
+ {
+    let turn = |number, files| RunTurn {
+        number: TurnNumber::new(number).unwrap(),
+        session: SessionNumber::FIRST,
+        at: at(0),
+        files,
+        left_talk: false,
+        left_work: false,
+    };
+    let turns = vec![turn(3, TurnFiles::OthersCameIn), turn(4, TurnFiles::Can)];
+    let went_back = |number, files_before| RunReturn {
+        number: ReturnNumber::new(number).unwrap(),
+        at: at(0),
+        to: GoBackTo::After(TurnNumber::new(3).unwrap()),
+        files: false,
+        files_before,
+    };
+    let returns = vec![
+        went_back(2, TurnFiles::OthersCameIn),
+        went_back(3, TurnFiles::Can),
+    ];
+    let turns = RunTurns::new(turns, returns).unwrap();
+    let told = |takes| sessions(1, kinds(takes)).with_turns(turns.clone());
+    let goes_back = told(&[WishKind::Back]);
+    for (wish, expected) in [
+        (back_after(4, true), Ok(())),
+        (back_after(3, false), Ok(())),
+        (back_after(3, true), Err(WishRefused::FilesMoved)),
+        (back_after(2, false), Err(WishRefused::TurnUnknown)),
+        (back_before(3, true), Ok(())),
+        (back_before(2, false), Ok(())),
+        (back_before(2, true), Err(WishRefused::FilesMoved)),
+        (back_before(1, true), Err(WishRefused::TurnUnknown)),
+    ] {
+        let decided = decide_wish(&wish, RunState::Implementing, Some(&goes_back));
+        assert_eq!(decided, expected, "{wish:?}");
+    }
+    let older = told(&[WishKind::NewSession, WishKind::Agents, WishKind::Review]);
+    let decided = decide_wish(&back_after(2, false), RunState::Implementing, Some(&older));
     assert_eq!(decided, Err(WishRefused::NotUnderstood), "it comes first");
 }

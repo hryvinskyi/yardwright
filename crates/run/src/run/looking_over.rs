@@ -101,6 +101,10 @@ fn asks_for_a_review(said: &SaidToRun) -> bool {
     said.wish.as_ref().and_then(WordsWish::review).is_some()
 }
 
+fn asks_to_go_back(said: &SaidToRun) -> bool {
+    said.wish.as_ref().and_then(WordsWish::back).is_some()
+}
+
 impl Looks {
     pub(super) fn is_empty(&self) -> bool {
         *self == Self::default()
@@ -139,8 +143,9 @@ impl Looks {
 }
 
 impl Step {
-    /// Whether it brings the agent words that ask for a review. A request goes in by
-    /// [`Step::LookOver`] alone: the agent at work would take it for its own.
+    /// Whether it brings the agent words that ask for a review or to go back. The agent at work would take
+    /// a request for a review, which goes in by [`Step::LookOver`] alone, for its own, and do what is meant
+    /// for an earlier place where the run stands.
     pub(super) fn has_the_agent_hear_a_request(&self) -> bool {
         let said = match self {
             Self::Told(said) => Some(said),
@@ -169,7 +174,7 @@ impl Step {
             | Self::Failed(_)
             | Self::Stopped => None,
         };
-        said.is_some_and(asks_for_a_review)
+        said.is_some_and(|said| asks_for_a_review(said) || asks_to_go_back(said))
     }
 }
 

@@ -187,6 +187,7 @@ mod tests {
             at: env.deps.clock.now(),
             agent: None,
             session: None,
+            turn: None,
             body: RunStepBody::Lost,
         };
         let steps = RunSteps::new(&env.deps);
@@ -217,6 +218,7 @@ mod tests {
             at: env.deps.clock.now(),
             agent: None,
             session: None,
+            turn: None,
             body: RunStepBody::Lost,
         };
         let others = (2..=last).map(lost).collect();

@@ -7,6 +7,7 @@ use yw_app::ports::{RunStepRows, StepPage, StepsOf, StoreResult};
 use yw_domain::ids::ProjectId;
 use yw_domain::run::sessions::SessionNumber;
 use yw_domain::run::step::{RunStep, StepId, StepLine};
+use yw_domain::run::turns::TurnNumber;
 use yw_domain::run::{HelperNews, HelperWord, RunKey};
 
 use crate::SqliteTx;
@@ -19,7 +20,7 @@ const STEPS: &str = "run_steps";
 macro_rules! step_page {
     ($order:literal) => {
         concat!(
-            "SELECT seq, at, agent, session, body FROM run_steps \
+            "SELECT seq, at, agent, session, turn, body FROM run_steps \
              WHERE project_id = ?1 AND run = ?2 \
              AND CASE WHEN ?3 IS NULL THEN agent IS NULL ELSE agent = ?3 OR helper = ?3 END \
              AND (?7 IS NULL OR COALESCE(session, 1) = ?7) \
@@ -41,6 +42,16 @@ fn session(f: &Fields<'_>) -> StoreResult<Option<SessionNumber>> {
         .map_err(|error| f.bad("session", error))
 }
 
+fn turn(f: &Fields<'_>) -> StoreResult<Option<TurnNumber>> {
+    let Some(number) = f.opt_number("turn")? else {
+        return Ok(None);
+    };
+    let number = u32::try_from(number).map_err(|error| f.bad("turn", error))?;
+    TurnNumber::new(number)
+        .map(Some)
+        .map_err(|error| f.bad("turn", error))
+}
+
 fn step(row: &SqliteRow) -> StoreResult<RunStep> {
     let f = Fields::of(row, STEPS);
     Ok(RunStep {
@@ -48,6 +59,7 @@ fn step(row: &SqliteRow) -> StoreResult<RunStep> {
         at: f.time("at")?,
         agent: f.opt_parse("agent", StepId::parse)?,
         session: session(&f)?,
+        turn: turn(&f)?,
         body: f.json("body")?,
     })
 }
@@ -79,8 +91,8 @@ impl RunStepRows for SqliteTx {
     ) -> StoreResult<()> {
         for step in steps {
             let statement = sqlx::query(
-                "INSERT INTO run_steps (project_id, run, seq, at, agent, helper, body, session) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                "INSERT INTO run_steps (project_id, run, seq, at, agent, helper, body, session, turn) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             )
             .bind(int(project.get())?)
             .bind(run.as_str())
@@ -89,7 +101,8 @@ impl RunStepRows for SqliteTx {
             .bind(step.agent.as_ref().map(StepId::as_str))
             .bind(step.body.helper().map(StepId::as_str))
             .bind(json(&step.body)?)
-            .bind(step.session.map(|number| i64::from(number.get())));
+            .bind(step.session.map(|number| i64::from(number.get())))
+            .bind(step.turn.map(|number| i64::from(number.get())));
             self.run(statement).await?;
         }
         Ok(())

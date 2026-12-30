@@ -79,6 +79,16 @@ impl Refused {
         }
     }
 
+    /// That this yw has no run go back. The words wait: heard without that, they would be worked on where
+    /// the run stands.
+    fn cannot_go_back() -> Self {
+        let cannot = "This yw cannot have a run go back to an earlier turn. Update it, or say it without going back.";
+        Self {
+            why: WhyPutOff::Other,
+            failure: Failure::refused("run_cannot_go_back", cannot),
+        }
+    }
+
     /// That the work here and what the pull request shows went apart.
     pub(super) fn branches_apart() -> Self {
         let apart = "The work the run left here and what its pull request shows went apart, so there is no one state of it to review. Tell the run something to work on first: that brings them together.";
@@ -137,6 +147,16 @@ pub(super) fn left_waiting(key: &RunKey, put_off: &PutOff) -> String {
         WhyPutOff::BranchesApart => {
             "its work here and what its pull request shows went apart, and the run has to go on before a review"
         }
+        WhyPutOff::FileInTheWay => {
+            "a file that git does not keep lies where one of the files goes that you want back"
+        }
+        WhyPutOff::SubmoduleMoved => {
+            "a submodule was at another commit then, and git does not take its files back"
+        }
+        WhyPutOff::CommitGone => "the commit that held the files you want back is gone",
+        WhyPutOff::OthersCameIn => {
+            "work of others came into its branch since, and taking the files back would undo it"
+        }
         WhyPutOff::Other => "this machine cannot do what you ask for",
     };
     format!(
@@ -184,6 +204,9 @@ impl<'a> Takeovers<'a> {
         let Some(wish) = &said.wish else {
             return Ok(());
         };
+        if wish.back().is_some() {
+            return Err(Refused::cannot_go_back());
+        }
         let (_, now) = self.now()?;
         let next = match wish.agents() {
             Some(chosen) => {

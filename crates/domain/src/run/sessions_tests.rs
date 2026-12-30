@@ -1,5 +1,6 @@
 use super::agents::{AgentProgramName, AgentWord, ProfileName, RunAgent};
 use super::sessions::{PutOff, RunSession, RunSessions, SessionContext, SessionNumber, WhyPutOff};
+use super::turns::{RunTurn, RunTurns, TurnFiles, TurnNumber};
 use super::wishes::WishKind;
 use crate::item::SendingKey;
 use crate::testing::{at, on_the_wire};
@@ -116,9 +117,9 @@ fn another_agent_leads_the_session_a_run_works_in_and_none_before_it() {
 }
 
 #[test]
-fn a_session_or_an_agent_or_a_wish_is_news_of_a_run_and_how_large_a_session_grew_is_not() {
+fn a_session_an_agent_a_wish_or_a_turn_is_news_of_a_run_and_how_large_a_session_grew_is_not() {
     let before = RunSessions::begun(None, agent(None), at(0));
-    let news: [fn(RunSessions) -> RunSessions; 4] = [
+    let news: [fn(RunSessions) -> RunSessions; 5] = [
         |mut now| {
             now.begin_next(None, agent(None), at(60)).unwrap();
             now
@@ -133,6 +134,17 @@ fn a_session_or_an_agent_or_a_wish_is_news_of_a_run_and_how_large_a_session_grew
                 key: SendingKey::parse("w-1").unwrap(),
                 why: WhyPutOff::NoAgents,
             }))
+        },
+        |now| {
+            let turn = RunTurn {
+                number: TurnNumber::new(1).unwrap(),
+                session: SessionNumber::FIRST,
+                at: at(0),
+                files: TurnFiles::Can,
+                left_talk: false,
+                left_work: false,
+            };
+            now.with_turns(RunTurns::new(vec![turn], Vec::new()).unwrap())
         },
     ];
     for (index, change) in news.into_iter().enumerate() {
@@ -215,6 +227,10 @@ fn a_machine_tells_what_it_can_do_with_words_and_which_ones_it_put_off() {
         ("not_ready", WhyPutOff::NotReady),
         ("too_many_sessions", WhyPutOff::TooManySessions),
         ("branches_apart", WhyPutOff::BranchesApart),
+        ("file_in_the_way", WhyPutOff::FileInTheWay),
+        ("submodule_moved", WhyPutOff::SubmoduleMoved),
+        ("commit_gone", WhyPutOff::CommitGone),
+        ("others_came_in", WhyPutOff::OthersCameIn),
         ("other", WhyPutOff::Other),
     ] {
         let put_off = PutOff {

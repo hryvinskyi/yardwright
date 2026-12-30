@@ -460,13 +460,14 @@ POST /v1/runs/{run}/steps steps[].does = read | search | edit | run | web | othe
 POST /v1/runs/{run}/steps steps[].entries
 POST /v1/runs/{run}/steps steps[].exit
 POST /v1/runs/{run}/steps steps[].failed
+POST /v1/runs/{run}/steps steps[].files = brought | same | kept
 POST /v1/runs/{run}/steps steps[].had_to_fail
 POST /v1/runs/{run}/steps steps[].helper
 POST /v1/runs/{run}/steps steps[].input
 POST /v1/runs/{run}/steps steps[].input.end
 POST /v1/runs/{run}/steps steps[].input.left_out
 POST /v1/runs/{run}/steps steps[].input.start (required)
-POST /v1/runs/{run}/steps steps[].kind = entered | said | thought | planned | called | answered | edited | helper_started | helper_ended | checked | asked | told | not_reviewed | cut_off | lost (required)
+POST /v1/runs/{run}/steps steps[].kind = entered | said | thought | planned | called | answered | edited | helper_started | helper_ended | checked | asked | told | not_reviewed | went_back | cut_off | lost (required)
 POST /v1/runs/{run}/steps steps[].name
 POST /v1/runs/{run}/steps steps[].output
 POST /v1/runs/{run}/steps steps[].output.end
@@ -477,6 +478,11 @@ POST /v1/runs/{run}/steps steps[].path
 POST /v1/runs/{run}/steps steps[].pictures
 POST /v1/runs/{run}/steps steps[].program
 POST /v1/runs/{run}/steps steps[].refused = can_allow | never | unknown
+POST /v1/runs/{run}/steps steps[].reply
+POST /v1/runs/{run}/steps steps[].reply.end
+POST /v1/runs/{run}/steps steps[].reply.left_out
+POST /v1/runs/{run}/steps steps[].reply.start (required)
+POST /v1/runs/{run}/steps steps[].return
 POST /v1/runs/{run}/steps steps[].review
 POST /v1/runs/{run}/steps steps[].review.decision = approve | revise (required)
 POST /v1/runs/{run}/steps steps[].review.findings[] (required)
@@ -508,13 +514,21 @@ POST /v1/runs/{run}/steps steps[].text.end
 POST /v1/runs/{run}/steps steps[].text.left_out
 POST /v1/runs/{run}/steps steps[].text.start (required)
 POST /v1/runs/{run}/steps steps[].title
+POST /v1/runs/{run}/steps steps[].to
+POST /v1/runs/{run}/steps steps[].to.return
+POST /v1/runs/{run}/steps steps[].to.turn
 POST /v1/runs/{run}/steps steps[].took_ms
 POST /v1/runs/{run}/steps steps[].tool
+POST /v1/runs/{run}/steps steps[].turn
 POST /v1/runs/{run}/steps steps[].whole
 POST /v1/runs/{run}/steps steps[].why = stopped | limit | work_changed | failed
 POST /v1/runs/{run}/steps steps[].wish
 POST /v1/runs/{run}/steps steps[].wish.agents
 POST /v1/runs/{run}/steps steps[].wish.agents.profile
+POST /v1/runs/{run}/steps steps[].wish.back
+POST /v1/runs/{run}/steps steps[].wish.back.files (required)
+POST /v1/runs/{run}/steps steps[].wish.back.return
+POST /v1/runs/{run}/steps steps[].wish.back.turn
 POST /v1/runs/{run}/steps steps[].wish.new_session
 POST /v1/runs/{run}/steps steps[].wish.to = reviewer
 POST /v1/runs/{run}/words/heard key
@@ -2419,6 +2433,7 @@ run_asks
 run_at_work
 run_claim_conflict
 run_ended
+run_files_moved
 run_item_changed
 run_item_held
 run_merge_pending
@@ -2435,6 +2450,7 @@ run_review_changed
 run_session_mismatch
 run_session_unknown
 run_setup_unsupported
+run_turn_unknown
 run_words_heard
 run_words_not_understood
 run_words_wait

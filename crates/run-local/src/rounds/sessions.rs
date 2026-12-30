@@ -17,6 +17,7 @@ pub fn wishes_done() -> WishKinds {
     WishKind::all()
         .filter(|kind| match kind {
             WishKind::NewSession | WishKind::Agents | WishKind::Review => true,
+            WishKind::Back => false,
         })
         .collect()
 }

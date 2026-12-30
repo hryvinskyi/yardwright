@@ -38,6 +38,7 @@ pub mod tools;
 pub mod tree;
 pub mod tree_files;
 pub mod turn;
+pub mod turns;
 mod typed;
 pub mod view;
 pub mod wishes;
@@ -80,6 +81,8 @@ mod story_tests;
 mod tests;
 #[cfg(test)]
 mod tree_files_tests;
+#[cfg(test)]
+mod turns_tests;
 #[cfg(test)]
 mod view_tests;
 #[cfg(test)]

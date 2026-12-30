@@ -190,7 +190,11 @@ fn sessions(told: Value) -> Result<RunSessions, ApiError> {
          a letter or a digit; and a 'context', the tokens 'used' and those its 'window' holds, 1 at \
          least, and how many times it was 'shortened'; beside the list 'takes' may name what the run \
          can be asked for together with words, and 'put_off' the 'key' of words it left waiting and \
-         'why'",
+         'why'; 'turns' may name the turns of its agents and 'returns' the times it went back, each with \
+         a 'number' that goes up from one to the next and the time 'at' which it was, in RFC 3339; a \
+         turn has its 'session' and under 'files' whether they 'can' go back to it; a return has \
+         'files', whether they went back too, 'files_before', whether they 'can' go back to before it, \
+         and 'to', the 'turn' or the 'return' before it that it led to",
         SessionNumber::MAX,
         AgentProgramName::MAX_CHARS,
         AgentWord::MAX_CHARS,

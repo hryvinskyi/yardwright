@@ -7,6 +7,7 @@ use time::OffsetDateTime;
 
 use super::agents::{ProfileName, RunAgent};
 use super::spending::Amount;
+use super::turns::RunTurns;
 use super::wishes::WishKinds;
 use crate::item::SendingKey;
 
@@ -187,13 +188,21 @@ pub enum WhyPutOff {
     /// A review is asked for, and the run has work beside what its pull request shows, which the run has
     /// to bring together first.
     BranchesApart,
+    /// The files are to go back, and one that git does not keep lies where one of them goes.
+    FileInTheWay,
+    /// The files are to go back, and a submodule was at another commit there: git does not move its files.
+    SubmoduleMoved,
+    /// The files are to go back, and the commit that held them is no longer there.
+    CommitGone,
+    /// The files are to go back, and work of others came into the branch since, which would be undone.
+    OthersCameIn,
     /// A reason not known here, which a newer yw may tell.
     #[serde(other)]
     Other,
 }
 
 /// The sessions of a run: one at least, numbered from 1 with none missing, which of them the run works
-/// in, and what its machine does with words that ask for another.
+/// in, the turns of its agents, and what its machine does with words that ask for something.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "SessionsFields", into = "SessionsFields")]
 pub struct RunSessions {
@@ -201,6 +210,7 @@ pub struct RunSessions {
     list: Vec<RunSession>,
     takes: WishKinds,
     put_off: Option<PutOff>,
+    turns: RunTurns,
 }
 
 /// Why a list is not the sessions of a run.
@@ -229,6 +239,7 @@ impl RunSessions {
                 list,
                 takes: WishKinds::default(),
                 put_off: None,
+                turns: RunTurns::default(),
             })
         } else {
             Err(RunSessionsError)
@@ -244,6 +255,7 @@ impl RunSessions {
             list: vec![RunSession::begun(number, agents, agent, at)],
             takes: WishKinds::default(),
             put_off: None,
+            turns: RunTurns::default(),
         }
     }
 
@@ -285,6 +297,12 @@ impl RunSessions {
     #[must_use]
     pub fn putting_off(self, put_off: Option<PutOff>) -> Self {
         Self { put_off, ..self }
+    }
+
+    /// These, with the `turns` that the agents of the run ended and the returns between them.
+    #[must_use]
+    pub fn with_turns(self, turns: RunTurns) -> Self {
+        Self { turns, ..self }
     }
 
     /// Takes over what a command of the agent's program told at its end of the session the run works
@@ -345,6 +363,11 @@ impl RunSessions {
     pub const fn put_off(&self) -> Option<&PutOff> {
         self.put_off.as_ref()
     }
+
+    /// The last turns of the run's agents and the last returns; none from a machine that tells of none.
+    pub const fn turns(&self) -> &RunTurns {
+        &self.turns
+    }
 }
 
 /// The sessions as they travel.
@@ -356,6 +379,8 @@ struct SessionsFields {
     takes: WishKinds,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     put_off: Option<PutOff>,
+    #[serde(flatten)]
+    turns: RunTurns,
 }
 
 impl TryFrom<SessionsFields> for RunSessions {
@@ -363,7 +388,10 @@ impl TryFrom<SessionsFields> for RunSessions {
 
     fn try_from(fields: SessionsFields) -> Result<Self, Self::Error> {
         let sessions = Self::new(fields.current, fields.list)?;
-        Ok(sessions.taking(fields.takes).putting_off(fields.put_off))
+        Ok(sessions
+            .taking(fields.takes)
+            .putting_off(fields.put_off)
+            .with_turns(fields.turns))
     }
 }
 
@@ -374,6 +402,7 @@ impl From<RunSessions> for SessionsFields {
             list: sessions.list,
             takes: sessions.takes,
             put_off: sessions.put_off,
+            turns: sessions.turns,
         }
     }
 }

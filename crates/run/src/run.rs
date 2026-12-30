@@ -330,7 +330,7 @@ impl Run {
     ///
     /// # Errors
     /// [`StepRefused`] when a run in this state cannot take the step, or when the step has the agent hear
-    /// a request for a review; the run is as it was.
+    /// a request for a review or to go back; the run is as it was.
     pub fn after(&self, step: Step, spent: Spent) -> Result<Self, StepRefused> {
         if step.has_the_agent_hear_a_request() {
             return Err(StepRefused {

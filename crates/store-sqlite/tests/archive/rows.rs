@@ -141,7 +141,7 @@ INSERT INTO run_orders VALUES
     (~1, {p}, ~11, '0123456789abcdef0123456789abcdef', 'desktop', 'stop', NULL, 'r-0123456789ab',
         '[]', NULL, 1108, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
 INSERT INTO run_steps VALUES
-    ({p}, 'r-0123456789ab', 1, 1106, NULL, NULL, '{"kind":"lost"}', 1);
+    ({p}, 'r-0123456789ab', 1, 1106, NULL, NULL, '{"kind":"lost"}', 1, 4);
 INSERT INTO run_words VALUES
     ({p}, 'r-0123456789ab', 'w-1', 'Keep the old button.', 1109, NULL, NULL, 1110,
         '{"new_session":true}');

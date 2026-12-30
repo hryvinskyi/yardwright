@@ -17,6 +17,7 @@ use yw_client::api::NewRunWords;
 use yw_client::{Client, ClientError, ClientOptions};
 use yw_domain::item::SendingKey;
 use yw_domain::run::RunKey;
+use yw_domain::run::turns::{GoBack, GoBackTo};
 use yw_domain::run::wishes::{ChosenAgents, ReviewWish, TakesWithWords, WishKind, WordsWish};
 use yw_domain::run::words::{PictureKeys, RunWords, SaidToRun, WordPicture};
 use yw_run::Run;
@@ -172,6 +173,9 @@ fn whose_reviewer(review: &ReviewWish) -> String {
 
 /// How the agent of a run hears words that go with `wish`, as the end of a sentence.
 fn how(wish: &WordsWish) -> String {
+    if let Some(back) = wish.back() {
+        return once_back(back);
+    }
     let session = if wish.new_session() {
         ", in a new session"
     } else {
@@ -185,6 +189,20 @@ fn how(wish: &WordsWish) -> String {
         }) => format!(", with the agent of the profile {name}"),
     };
     format!("{session}{agents}")
+}
+
+/// Where a run is before its agent hears words that ask it to go `back`, as the end of a sentence.
+fn once_back(back: GoBack) -> String {
+    let place = match back.to {
+        GoBackTo::After(turn) => format!("the end of turn {}", turn.get()),
+        GoBackTo::Before(number) => format!("where it was before return {}", number.get()),
+    };
+    let files = if back.files {
+        ", with the files as they were then"
+    } else {
+        ""
+    };
+    format!(", once it went back to {place}{files}")
 }
 
 /// Refuses to ask anything of a run on a server that would drop it without a word.

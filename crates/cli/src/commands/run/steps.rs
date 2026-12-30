@@ -318,6 +318,7 @@ impl Lines {
             at,
             agent,
             session: (session != SessionNumber::FIRST).then_some(session),
+            turn: None,
             body,
         };
         let mut line = serde_json::to_vec(&step).map_err(io::Error::other)?;
@@ -355,6 +356,7 @@ impl Lines {
             | RunStepBody::Asked { .. }
             | RunStepBody::Told { .. }
             | RunStepBody::NotReviewed { .. }
+            | RunStepBody::WentBack { .. }
             | RunStepBody::CutOff
             | RunStepBody::Lost => {}
         }

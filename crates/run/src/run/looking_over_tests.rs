@@ -3,6 +3,7 @@
 use serde_json::Value;
 
 use yw_domain::run::agents::ProfileName;
+use yw_domain::run::turns::{GoBack, GoBackTo, TurnNumber};
 use yw_domain::run::wishes::{ChosenAgents, WordsWish};
 
 use super::*;
@@ -201,26 +202,36 @@ fn words_wait_while_a_review_is_under_way_and_are_worked_on_after_it_without_wha
     assert!(run.knows(&asked_for), "they are not taken twice");
 }
 
+/// Whoever heard them as words would do them where the run stands.
 #[test]
-fn a_request_for_a_review_never_goes_to_the_agent_as_words() {
-    let request = || to_a_reviewer("w-9");
+fn a_request_for_a_review_and_one_to_go_back_never_go_to_the_agent_as_words() {
+    let to = GoBackTo::After(TurnNumber::new(1).unwrap());
+    let to_go_back = SaidToRun {
+        wish: Some(WordsWish::to_go_back(GoBack { to, files: false })),
+        ..said("w-9", "Try it by hand.")
+    };
     let answering = pipeline(vec![
         ("look", answers()),
         ("work", work("Do it.")),
         ("checks", required()),
     ]);
     let answering = new_run(limits(Duration::HOUR, 0, None)).following(answering);
-    let explained = Step::Explained {
-        text: "Read.".to_owned(),
-        said: Some(Box::new(request())),
-    };
-    for (run, step) in [
-        (roomy([prepared()]), Step::Told(request())),
-        (roomy(to_waiting()), taken_up_for(Some(request()), None)),
-        (walk(answering, [prepared()]), explained),
-    ] {
-        let named = step.name();
-        assert!(run.after(step, Spent::default()).is_err(), "{named}");
+    for request in [to_a_reviewer("w-9"), to_go_back] {
+        let explained = Step::Explained {
+            text: "Read.".to_owned(),
+            said: Some(Box::new(request.clone())),
+        };
+        for (run, step) in [
+            (roomy([prepared()]), Step::Told(request.clone())),
+            (
+                roomy(to_waiting()),
+                taken_up_for(Some(request.clone()), None),
+            ),
+            (walk(answering.clone(), [prepared()]), explained),
+        ] {
+            let named = step.name();
+            assert!(run.after(step, Spent::default()).is_err(), "{named}");
+        }
     }
     let words = said("w-1", "Keep the old button.");
     assert_eq!(ReviewRequest::try_from(words), Err(NoReviewRequest));

@@ -417,6 +417,19 @@ async fn a_teammates_run_moves_the_card_and_what_only_they_may_read_of_it_is_tol
                 "context": {"used": 410_000, "window": 1_000_000}, "shortened": 1,
             },
         ],
+        "turns": [
+            {
+                "number": 1, "session": 1, "at": "2026-03-02T10:30:00Z", "files": "others_came_in",
+                "left_talk": true,
+            },
+            {"number": 2, "session": 2, "at": "2026-03-02T11:30:00Z", "files": "can"},
+        ],
+        "returns": [
+            {
+                "number": 1, "at": "2026-03-02T11:00:00Z", "to": {"turn": 1}, "files": false,
+                "files_before": "can",
+            },
+        ],
     });
     let (bob, claimed_at) = (&desk.bob, &claimed.body["claim"]["claimed_at"]);
     let report = |seq: u64, state: &'static str, reason: Value| {

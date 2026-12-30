@@ -22,6 +22,7 @@ use yw_domain::run::step::{
     StepText,
 };
 use yw_domain::run::story::{PublishedStory, Story};
+use yw_domain::run::turns::TurnNumber;
 use yw_domain::run::wishes::{ChosenAgents, WordsWish};
 use yw_domain::run::words::{KeptWords, RunWords, SaidToRun, WordPictures, WordsStand};
 use yw_domain::run::{
@@ -234,6 +235,7 @@ fn step(seq: u64, agent: Option<&str>, body: RunStepBody) -> RunStep {
         at: at(100),
         agent: agent.map(|agent| StepId::parse(agent).unwrap()),
         session: None,
+        turn: None,
         body,
     }
 }
@@ -290,6 +292,7 @@ async fn steps_are_read_a_page_at_a_time_from_either_end_and_a_helpers_apart(
         said(5, Some("h-2")),
         RunStep {
             session: Some(SessionNumber::new(2).unwrap()),
+            turn: TurnNumber::new(4).ok(),
             ..step(6, None, reviewed)
         },
     ];

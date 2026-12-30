@@ -57,6 +57,7 @@ impl HelperWord {
             | RunStepBody::Asked { .. }
             | RunStepBody::Told { .. }
             | RunStepBody::NotReviewed { .. }
+            | RunStepBody::WentBack { .. }
             | RunStepBody::CutOff
             | RunStepBody::Lost => return None,
         };
@@ -137,6 +138,7 @@ mod tests {
             at: OffsetDateTime::UNIX_EPOCH,
             agent: None,
             session: session.map(|number| SessionNumber::new(number).unwrap()),
+            turn: None,
             body,
         });
         RunHelper::told_by(steps.filter_map(|step| HelperWord::of(&step)).collect())
