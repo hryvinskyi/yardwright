@@ -1,19 +1,23 @@
-//! What a project's move does with each table of the schema.
+//! What a project's move does with each table of the schema, and which of them hold rows of a
+//! project at all.
 
 use yw_app::ports::PULLS_CURSOR;
 
 /// What a move does with the rows of a table.
 #[derive(Debug, Clone, Copy)]
-pub(super) enum Handling {
+pub(crate) enum Handling {
     /// The project's rows move, under its new id; the columns named change too.
     Carried(&'static [(&'static str, Change)]),
     /// Nothing of it moves.
     LeftBehind,
+    /// None of its rows is kept for a project: they are the projects themselves, what the database
+    /// keeps about itself, or an index filled and emptied with the table it is of.
+    OfNoProject,
 }
 
 /// What becomes of a column of a row that moves.
 #[derive(Debug, Clone, Copy)]
-pub(super) enum Change {
+pub(crate) enum Change {
     /// An id of the table named, unique in the whole database: it is counted on from the highest
     /// id that table ever gave out where the row arrives.
     CountedOn(&'static str),
@@ -32,20 +36,20 @@ pub(super) enum Change {
 }
 
 use Change::{CountedOn, CountedOnAsText, Emptied, GivenAnew};
-use Handling::{Carried, LeftBehind};
+use Handling::{Carried, LeftBehind, OfNoProject};
 
 /// Rows that move with nothing changed but the id of their project.
 const AS_IT_IS: Handling = Carried(&[]);
 
 /// Every table of the schema, apart from those SQLite keeps itself and the ones a full-text index
-/// is made of. A table that is not here stops a move, so that a table added to the schema is
-/// decided on before a project leaves without its rows.
+/// is made of. A table that is not here stops a move and an erasing, so that a table added to the
+/// schema is decided on before a project leaves without its rows, or goes and leaves them.
 ///
 /// The row of `projects` is stored by whoever moves the project, and the text, vectors and cursor
 /// of the search are made again by the indexer. Browser sessions, and the channels members are
 /// notified through with what was sent there, belong to the server that is left.
-pub(super) const TABLES: &[(&str, Handling)] = &[
-    ("_sqlx_migrations", LeftBehind),
+pub(crate) const TABLES: &[(&str, Handling)] = &[
+    ("_sqlx_migrations", OfNoProject),
     ("acks", AS_IT_IS),
     ("claim_pending", AS_IT_IS),
     ("claim_threads", AS_IT_IS),
@@ -65,6 +69,8 @@ pub(super) const TABLES: &[(&str, Handling)] = &[
     ("grant_blocks", AS_IT_IS),
     ("grants", AS_IT_IS),
     ("hook_reports", AS_IT_IS),
+    // A link with an invitation in it leads to the server that is left.
+    ("invitations", LeftBehind),
     ("item_evidence", AS_IT_IS),
     ("item_files", AS_IT_IS),
     ("item_followers", Carried(&[("since", CountedOn("events"))])),
@@ -74,7 +80,7 @@ pub(super) const TABLES: &[(&str, Handling)] = &[
     ("item_labels", AS_IT_IS),
     ("item_qa", AS_IT_IS),
     ("item_text", LeftBehind),
-    ("item_text_words", LeftBehind),
+    ("item_text_words", OfNoProject),
     ("item_vectors", LeftBehind),
     ("items", AS_IT_IS),
     ("labels", AS_IT_IS),
@@ -92,7 +98,7 @@ pub(super) const TABLES: &[(&str, Handling)] = &[
     ("overlap_items", AS_IT_IS),
     ("overlaps", AS_IT_IS),
     ("pr_states", AS_IT_IS),
-    ("projects", LeftBehind),
+    ("projects", OfNoProject),
     ("raised_messages", AS_IT_IS),
     ("reads", AS_IT_IS),
     // The lines a run changed are for the member who runs it.
@@ -138,10 +144,11 @@ pub(super) const TABLES: &[(&str, Handling)] = &[
     ("slot_holds", AS_IT_IS),
     ("slot_offers", AS_IT_IS),
     ("slot_waiters", AS_IT_IS),
-    ("store_steps", LeftBehind),
+    ("store_steps", OfNoProject),
     ("thread_recipients", AS_IT_IS),
     ("threads", AS_IT_IS),
-    ("tokens", AS_IT_IS),
+    // The request a token was asked for with was one to the server that is left.
+    ("tokens", Carried(&[("again_key", Emptied)])),
     (
         "tracker_actions",
         Carried(&[("id", CountedOn("tracker_actions"))]),

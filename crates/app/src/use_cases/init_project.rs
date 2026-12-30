@@ -70,12 +70,7 @@ impl InitProject {
         if work.project_by_slug(&input.slug).await?.is_some() {
             return Err(AppError::Duplicate(Duplicate::Project(input.slug)));
         }
-        let project = ProjectRecord {
-            id,
-            slug: input.slug,
-            created_at: now,
-            moved: None,
-        };
+        let project = ProjectRecord::new(id, input.slug, now);
         work.insert_project(&project).await?;
         let admin = self
             .enrolment

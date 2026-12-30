@@ -13,9 +13,12 @@ INSERT INTO settings VALUES ({p}, '{"of":{p}}');
 INSERT INTO members VALUES
     ({p}, ~11, 'alice', 'Alice', 'alice-gh', 'admin', 1001, NULL),
     ({p}, ~12, 'bob', 'Bob', NULL, 'member', 1002, 1900);
-INSERT INTO tokens (hash, project_id, prefix, member_id, created_at, revoked_at) VALUES
-    ('hash-{p}-a', {p}, 'yw_a', ~11, 1003, NULL),
-    ('hash-{p}-b', {p}, 'yw_b', ~12, 1004, 1901);
+INSERT INTO tokens (hash, project_id, prefix, member_id, created_at, revoked_at, again_key) VALUES
+    ('hash-{p}-a', {p}, 'yw_a', ~11, 1003, NULL, 'key-{p}'),
+    ('hash-{p}-b', {p}, 'yw_b', ~12, 1004, 1901, NULL);
+INSERT INTO invitations VALUES
+    ({p}, ~95, 'secret-{p}-a', 'member', ~11, 1150, 2150, 1150, 'erin@example.com', NULL, NULL),
+    ({p}, ~96, 'secret-{p}-b', 'admin', NULL, 1151, 2151, NULL, NULL, 1152, ~12);
 INSERT INTO member_calls VALUES ({p}, ~11, 1905);
 INSERT INTO items (project_id, id, external_ref, title, status, repo, remote, created_by,
     created_at, priority, areas_hint, source_status, closed, source, severity, module,

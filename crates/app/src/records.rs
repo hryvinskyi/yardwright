@@ -35,7 +35,7 @@ use crate::run_note_text;
 use crate::token::{TokenHash, TokenPrefix};
 use yw_domain::member::DisplayName;
 use yw_domain::member::ExternalLogin;
-use yw_domain::project::ProjectSlug;
+use yw_domain::project::{Ends, ProjectLook, ProjectSlug};
 use yw_domain::session::AgentLabel;
 
 pub use crate::source_key::{SourceKey, SourceKeyError};
@@ -212,10 +212,44 @@ pub struct ProjectRecord {
     pub id: ProjectId,
     /// The slug people address it by; unique among projects.
     pub slug: ProjectSlug,
+    /// How it looks to a reader.
+    pub look: ProjectLook,
     /// When it was created.
     pub created_at: OffsetDateTime,
     /// That it moved to another server; `None` while it is served here.
     pub moved: Option<Moved>,
+    /// That it is to be deleted; `None` while nobody asked for it.
+    pub ends: Option<Ends>,
+}
+
+impl ProjectRecord {
+    /// A project served here, which nobody gave a look of its own.
+    pub fn new(id: ProjectId, slug: ProjectSlug, created_at: OffsetDateTime) -> Self {
+        Self {
+            id,
+            slug,
+            look: ProjectLook::default(),
+            created_at,
+            moved: None,
+            ends: None,
+        }
+    }
+
+    /// Why the project takes no changes; `None` while it takes them. That it moved is told first: a
+    /// reader finds the project that goes on there.
+    pub fn closed(&self) -> Option<Closed<'_>> {
+        let moved = self.moved.as_ref().map(Closed::Moved);
+        moved.or_else(|| self.ends.as_ref().map(Closed::Ends))
+    }
+}
+
+/// Why a project takes no changes. It is still read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Closed<'a> {
+    /// It moved to another server.
+    Moved(&'a Moved),
+    /// It is to be deleted.
+    Ends(&'a Ends),
 }
 
 /// That a project moved to another server: what is kept here is the state it left with.
@@ -268,6 +302,9 @@ pub struct TokenRecord {
     pub created_at: OffsetDateTime,
     /// When it was revoked, if it was.
     pub revoked_at: Option<OffsetDateTime>,
+    /// The hash of the key it was asked for with, when the request had one: the same request sent
+    /// again is known by it. Unique among all tokens.
+    pub again_key: Option<TokenHash>,
 }
 
 impl TokenRecord {
@@ -879,6 +916,28 @@ mod tests {
     use time::Duration;
 
     use super::*;
+
+    #[test]
+    fn a_project_that_moved_and_ends_is_closed_because_it_moved() {
+        let slug = ProjectSlug::parse("widgets").unwrap();
+        let open = ProjectRecord::new(ProjectId(1), slug, OffsetDateTime::UNIX_EPOCH);
+        let ends = Ends::begun(OffsetDateTime::UNIX_EPOCH, None);
+        let moved = Moved {
+            at: OffsetDateTime::UNIX_EPOCH,
+            to: None,
+        };
+        let ending = ProjectRecord {
+            ends: Some(ends),
+            ..open.clone()
+        };
+        let both = ProjectRecord {
+            moved: Some(moved.clone()),
+            ..ending.clone()
+        };
+        assert_eq!(open.closed(), None);
+        assert_eq!(ending.closed(), Some(Closed::Ends(&ends)));
+        assert_eq!(both.closed(), Some(Closed::Moved(&moved)));
+    }
 
     fn session() -> SessionRecord {
         SessionRecord {

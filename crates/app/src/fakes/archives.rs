@@ -186,6 +186,7 @@ impl ProjectArchives for FakeArchives {
             at: from.to_owned(),
             project: ProjectRecord {
                 moved: None,
+                ends: None,
                 ..project
             },
             exported,

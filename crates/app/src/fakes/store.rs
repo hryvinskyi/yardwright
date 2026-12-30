@@ -23,6 +23,7 @@ use yw_domain::ids::{
     BatchId, EventId, GrantId, HoldId, ItemId, MemberId, MessageId, NoteId, NotificationId,
     ProjectId, SessionId, ThreadId,
 };
+use yw_domain::invitation::InvitationEnd;
 use yw_domain::item::{
     EnvironmentName, EvidenceDigest, ExternalRef, FilePlace, Hold, HoldKind, ItemState, ItemStatus,
     Link, ModuleName, QaOutcome, Rank, Severity, Stage, Summary, WorkType,
@@ -48,6 +49,7 @@ mod files;
 mod forge;
 mod index;
 mod ingest;
+mod invitations;
 mod labels;
 mod news;
 mod notes;
@@ -65,6 +67,7 @@ use files::StoredFile;
 use forge::ForgeState;
 use index::IndexState;
 use ingest::IngestState;
+use invitations::InvitationState;
 use labels::LabelState;
 use news::NewsState;
 use outbox::OutboxState;
@@ -91,7 +94,7 @@ use crate::records::{
     WrittenBy,
 };
 use crate::token::{TokenHash, TokenPrefix};
-use yw_domain::project::ProjectSlug;
+use yw_domain::project::{Ends, ProjectLook, ProjectSlug};
 
 /// An announcement, with what yw did with it on its holder's behalf.
 #[derive(Debug, Clone)]
@@ -119,6 +122,7 @@ struct State {
     projects: BTreeMap<ProjectId, ProjectRecord>,
     members: BTreeMap<(ProjectId, MemberId), MemberRecord>,
     tokens: BTreeMap<TokenHash, InProject<TokenRecord>>,
+    invitations: InvitationState,
     sessions: BTreeMap<(ProjectId, SessionId), SessionRecord>,
     session_checkouts: BTreeMap<(ProjectId, SessionId, CheckoutToken), SessionCheckout>,
     items: BTreeMap<(ProjectId, ItemId), ItemRecord>,
@@ -420,11 +424,11 @@ impl State {
         self.run_question_opt_ins.remove(&(project, member, kind))
     }
 
-    /// Whether the project moved to another server.
-    fn has_moved(&self, project: ProjectId) -> bool {
+    /// Whether the project takes no changes.
+    fn is_closed(&self, project: ProjectId) -> bool {
         self.projects
             .get(&project)
-            .is_some_and(|p| p.moved.is_some())
+            .is_some_and(|p| p.closed().is_some())
     }
 
     /// The first record that refers to a record of its project that does not exist, if any. Every
@@ -435,13 +439,24 @@ impl State {
         let member = |p: ProjectId, m: MemberId| self.members.contains_key(&(p, m));
         let item = |p: ProjectId, i: ItemId| self.items.contains_key(&(p, i));
         let thread = |p: ProjectId, t: ThreadId| self.threads.contains_key(&(p, t));
-        let checks: [(&'static str, bool); 55] = [
+        let checks: [(&'static str, bool); 56] = [
             ("a member", self.members.keys().all(|(p, _)| project(p))),
             (
                 "a token",
                 self.tokens
                     .values()
                     .all(|t| project(&t.project) && member(t.project, t.record.member)),
+            ),
+            (
+                "an invitation",
+                self.invitations.iter().all(|((p, _), (_, invitation))| {
+                    let used_by = match invitation.end {
+                        Some(InvitationEnd::Used { member, .. }) => Some(member),
+                        Some(InvitationEnd::Withdrawn { .. }) | None => None,
+                    };
+                    let mut named = invitation.by.into_iter().chain(used_by);
+                    project(p) && named.all(|m| member(*p, m))
+                }),
             ),
             (
                 "a session",
@@ -807,7 +822,7 @@ impl ProjectRows for MemoryTx {
             .work
             .projects
             .values()
-            .filter(|p| p.moved.is_none())
+            .filter(|p| p.closed().is_none())
             .map(|p| p.id)
             .collect())
     }
@@ -821,6 +836,41 @@ impl ProjectRows for MemoryTx {
             record.moved = moved.cloned();
         }
         Ok(())
+    }
+
+    async fn set_project_look(
+        &mut self,
+        project: ProjectId,
+        look: &ProjectLook,
+    ) -> StoreResult<()> {
+        if let Some(record) = self.work.projects.get_mut(&project) {
+            record.look = look.clone();
+        }
+        Ok(())
+    }
+
+    async fn set_project_ends(
+        &mut self,
+        project: ProjectId,
+        ends: Option<&Ends>,
+    ) -> StoreResult<()> {
+        if let Some(record) = self.work.projects.get_mut(&project) {
+            record.ends = ends.copied();
+        }
+        Ok(())
+    }
+
+    async fn ended_project_ids(&mut self, now: OffsetDateTime) -> StoreResult<Vec<ProjectId>> {
+        let projects = self.work.projects.values();
+        let mut over: Vec<(OffsetDateTime, ProjectId)> = projects
+            .filter_map(|p| {
+                p.ends
+                    .filter(|ends| ends.is_over(now))
+                    .map(|e| (e.at, p.id))
+            })
+            .collect();
+        over.sort_unstable();
+        Ok(over.into_iter().map(|(_, id)| id).collect())
     }
 }
 
@@ -949,11 +999,10 @@ impl MemberRows for MemoryTx {
 impl TokenRows for MemoryTx {
     async fn insert_token(&mut self, project: ProjectId, token: &TokenRecord) -> StoreResult<()> {
         let taken = self.work.tokens.contains_key(&token.hash)
-            || self
-                .work
-                .tokens
-                .values()
-                .any(|t| t.project == project && t.record.prefix == token.prefix);
+            || self.work.tokens.values().any(|t| {
+                (t.project == project && t.record.prefix == token.prefix)
+                    || (token.again_key.is_some() && t.record.again_key == token.again_key)
+            });
         if taken {
             return Err(StoreError::Duplicate);
         }
@@ -972,6 +1021,16 @@ impl TokenRows for MemoryTx {
         hash: &TokenHash,
     ) -> StoreResult<Option<InProject<TokenRecord>>> {
         Ok(self.work.tokens.get(hash).cloned())
+    }
+
+    async fn token_by_again_key(
+        &mut self,
+        key: &TokenHash,
+    ) -> StoreResult<Option<InProject<TokenRecord>>> {
+        let mut tokens = self.work.tokens.values();
+        Ok(tokens
+            .find(|token| token.record.again_key.as_ref() == Some(key))
+            .cloned())
     }
 
     async fn token_by_prefix(
@@ -1894,7 +1953,7 @@ impl ClaimRows for MemoryTx {
             .claims
             .iter()
             .filter(|((project, _), claim)| {
-                !claim.pending.is_empty() && !self.work.has_moved(*project)
+                !claim.pending.is_empty() && !self.work.is_closed(*project)
             })
             .map(|((project, _), _)| *project)
             .collect();
@@ -2936,7 +2995,7 @@ impl SlotRows for MemoryTx {
             .slots
             .keys()
             .copied()
-            .filter(|project| !self.work.has_moved(*project))
+            .filter(|project| !self.work.is_closed(*project))
             .collect())
     }
 }
@@ -2985,7 +3044,7 @@ impl WorktreeRows for MemoryTx {
             .work
             .worktrees
             .keys()
-            .filter(|(project, _)| !self.work.has_moved(*project))
+            .filter(|(project, _)| !self.work.is_closed(*project))
             .cloned()
             .collect())
     }
@@ -3146,7 +3205,7 @@ impl NotifyRows for MemoryTx {
             .channels
             .iter()
             .filter(|((p, _, _), c)| {
-                matches!(c.state, ChannelState::Confirmed { .. }) && !self.work.has_moved(*p)
+                matches!(c.state, ChannelState::Confirmed { .. }) && !self.work.is_closed(*p)
             })
             .map(|((p, _, _), _)| *p)
             .collect();
@@ -3290,7 +3349,7 @@ impl NotifyRows for MemoryTx {
             .find(|((p, _, kind), c)| {
                 *kind == ChannelKind::Telegram
                     && matches!(&c.state, ChannelState::Pending { code: theirs, .. } if theirs == code)
-                    && !self.work.has_moved(*p)
+                    && !self.work.is_closed(*p)
             })
             .map(|((p, _, _), c)| InProject {
                 project: *p,
@@ -3305,7 +3364,7 @@ impl NotifyRows for MemoryTx {
         Ok(self.work.channels.iter().any(|((p, _, kind), c)| {
             *kind == ChannelKind::Telegram
                 && matches!(c.state, ChannelState::Pending { expires_at, .. } if expires_at > now)
-                && !self.work.has_moved(*p)
+                && !self.work.is_closed(*p)
         }))
     }
 
@@ -3326,7 +3385,7 @@ impl NotifyRows for MemoryTx {
         &mut self,
         project: ProjectId,
     ) -> StoreResult<Vec<(MemberId, ChannelKind)>> {
-        if self.work.has_moved(project) {
+        if self.work.is_closed(project) {
             return Ok(Vec::new());
         }
         let mut enabled: Vec<_> = self
@@ -3364,7 +3423,7 @@ impl NotifyRows for MemoryTx {
                 .is_some_and(|record| record.removed_at.is_none());
             Ok(confirmed
                 && active
-                && !self.work.has_moved(project)
+                && !self.work.is_closed(project)
                 && self.work.run_question_opt_ins.insert(key))
         } else {
             Ok(self.work.remove_question_opt_in(project, member, kind))
@@ -3378,7 +3437,7 @@ impl NotifyRows for MemoryTx {
         hold: HoldId,
         kind: ChannelKind,
     ) -> StoreResult<Option<RunQuestionDelivery>> {
-        if self.work.has_moved(project) {
+        if self.work.is_closed(project) {
             return Ok(None);
         }
         Ok(self
@@ -3398,7 +3457,7 @@ impl NotifyRows for MemoryTx {
             || record.message.is_some_and(|sent| {
                 sent.id == 0 || !record.sent || record.kind != ChannelKind::Telegram
             })
-            || self.work.has_moved(project)
+            || self.work.is_closed(project)
             || !self.work.run_question_opt_ins.contains(&channel)
             || !matches!(self.work.channels.get(&channel).map(|row|&row.state),
                 Some(ChannelState::Confirmed{at,..}) if *at == record.confirmed_at)
@@ -3474,7 +3533,7 @@ impl NotifyRows for MemoryTx {
         confirmed_at: OffsetDateTime,
         message: BotMessage,
     ) -> StoreResult<Option<RunQuestionDelivery>> {
-        if self.work.has_moved(project) {
+        if self.work.is_closed(project) {
             return Ok(None);
         }
         Ok(self
@@ -3501,7 +3560,7 @@ impl NotifyRows for MemoryTx {
                 *kind == ChannelKind::Telegram
                     && delivery.sent
                     && delivery.message.is_some()
-                    && !self.work.has_moved(*project)
+                    && !self.work.is_closed(*project)
             }))
     }
 
@@ -3643,7 +3702,7 @@ impl NotifyRows for MemoryTx {
         let mut earliest: BTreeMap<SendGroup, OffsetDateTime> = BTreeMap::new();
         for (project, member, send) in self
             .due_sends(now)
-            .filter(|(project, _, _)| !self.work.has_moved(*project))
+            .filter(|(project, _, _)| !self.work.is_closed(*project))
         {
             let group = SendGroup {
                 project,

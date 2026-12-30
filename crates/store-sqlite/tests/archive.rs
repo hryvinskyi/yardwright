@@ -8,6 +8,9 @@ mod rows;
 
 #[cfg(test)]
 mod archive {
+    #[path = "erasing.rs"]
+    mod erasing;
+
     use std::collections::BTreeMap;
     use std::path::{Path, PathBuf};
     use std::time::Duration;
@@ -21,9 +24,10 @@ mod archive {
         ArchiveError, ArrivalTx, ArrivingProject, ProjectArchives, Store, StoreError,
     };
     use yw_app::records::ProjectRecord;
+    use yw_domain::colour::Colour;
     use yw_domain::event::{Completed, EventKind};
     use yw_domain::ids::{EventId, ItemId, MemberId, ProjectId};
-    use yw_domain::project::ProjectSlug;
+    use yw_domain::project::{ProjectLook, ProjectName, ProjectSlug};
     use yw_store_sqlite::{BUSY_TIMEOUT, SqliteArchives, SqliteStore};
 
     use super::rows::of_project;
@@ -36,8 +40,9 @@ mod archive {
     const COMES: ProjectId = ProjectId(30);
 
     /// The tables a project's move leaves out. Every other table of the schema moves.
-    const LEFT_BEHIND: [&str; 22] = [
+    const LEFT_BEHIND: [&str; 23] = [
         "_sqlx_migrations",
+        "invitations",
         "item_text",
         "item_text_words",
         "item_vectors",
@@ -155,12 +160,11 @@ mod archive {
     }
 
     fn comes_as(slug: &str) -> ProjectRecord {
-        ProjectRecord {
-            id: COMES,
-            slug: ProjectSlug::parse(slug).unwrap(),
-            created_at: OffsetDateTime::UNIX_EPOCH,
-            moved: None,
-        }
+        ProjectRecord::new(
+            COMES,
+            ProjectSlug::parse(slug).unwrap(),
+            OffsetDateTime::UNIX_EPOCH,
+        )
     }
 
     /// Stores what the export holds as a project of its own, up to the commit.
@@ -279,7 +283,8 @@ mod archive {
                         let event: i64 = value.trim_matches('\'').parse().unwrap();
                         format!("'{}'", event + events)
                     }
-                    ("tracker_passes", "leased_until")
+                    ("tokens", "again_key")
+                    | ("tracker_passes", "leased_until")
                     | ("runs", "reason" | "spending" | "story" | "sessions" | "began" | "drift") => {
                         "NULL".to_owned()
                     }
@@ -530,6 +535,29 @@ mod archive {
     }
 
     #[tokio::test]
+    async fn a_project_takes_its_name_and_colour_along_and_no_mark() {
+        let source = Server::new(
+            "INSERT INTO projects (id, slug, created_at, moved_at, ends_at, name, colour) VALUES \
+             (17, 'widgets', 0, 5, 6, 'The widgets shop', 'teal')",
+        )
+        .await;
+        let destination = Server::new("").await;
+        let (_dir, file) = out();
+        source.export(&file).await.unwrap();
+        let arriving = destination.archives().open(&file).await.unwrap();
+        let expected = ProjectRecord {
+            id: LEAVES,
+            look: ProjectLook {
+                name: Some(ProjectName::parse("The widgets shop").unwrap()),
+                colour: Colour::Teal,
+            },
+            ..comes_as("widgets")
+        };
+        assert_eq!(arriving.project(), &expected);
+        arriving.close().await;
+    }
+
+    #[tokio::test]
     async fn an_export_is_one_private_file_written_while_another_writes_on_the_source() {
         let source = Server::full().await;
         let store = source.store().await;
@@ -663,7 +691,16 @@ mod archive {
         source.export(&file).await.unwrap();
         run(
             &file,
-            "ALTER TABLE projects DROP COLUMN moved_to; \
+            "DROP TABLE invitations; \
+             DROP INDEX ui_sessions_by_member; \
+             DROP INDEX tokens_by_again_key; \
+             ALTER TABLE tokens DROP COLUMN again_key; \
+             ALTER TABLE projects DROP COLUMN erasing_since; \
+             ALTER TABLE projects DROP COLUMN ends_by; \
+             ALTER TABLE projects DROP COLUMN ends_at; \
+             ALTER TABLE projects DROP COLUMN colour; \
+             ALTER TABLE projects DROP COLUMN name; \
+             ALTER TABLE projects DROP COLUMN moved_to; \
              ALTER TABLE projects DROP COLUMN moved_at; \
              ALTER TABLE claims DROP COLUMN run; \
              DROP INDEX items_by_parent; \

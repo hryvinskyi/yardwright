@@ -199,6 +199,7 @@ impl Enrolment {
             member,
             created_at: at,
             revoked_at: None,
+            again_key: None,
         };
         work.insert_token(project, &record).await?;
         Ok(token)

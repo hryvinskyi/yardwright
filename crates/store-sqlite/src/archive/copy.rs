@@ -16,7 +16,7 @@ use crate::error::corrupt;
 pub(super) const FROM: &str = "moving";
 
 /// A name of the schema as SQL takes it, whatever characters it has.
-fn quoted(name: &str) -> String {
+pub(crate) fn quoted(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
 
@@ -46,7 +46,7 @@ struct Copy {
 
 impl SqliteTx {
     /// The first table of the schema named that [`TABLES`] says nothing about, if there is one.
-    pub(super) async fn unclassified(&mut self, schema: &str) -> StoreResult<Option<String>> {
+    pub(crate) async fn unclassified(&mut self, schema: &str) -> StoreResult<Option<String>> {
         let rows = self
             .all(
                 sqlx::query(

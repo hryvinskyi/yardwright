@@ -75,6 +75,11 @@ pub trait TokenRows: Send {
         &mut self,
         hash: &TokenHash,
     ) -> StoreResult<Option<InProject<TokenRecord>>>;
+    /// The token that was asked for with the key of this hash, in whichever project it is.
+    async fn token_by_again_key(
+        &mut self,
+        key: &TokenHash,
+    ) -> StoreResult<Option<InProject<TokenRecord>>>;
     /// The token of this prefix.
     async fn token_by_prefix(
         &mut self,

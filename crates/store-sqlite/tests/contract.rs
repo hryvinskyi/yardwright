@@ -109,6 +109,7 @@ mod contract {
         projects_are_unique_by_id_and_by_slug,
         members_are_scoped_to_their_project,
         tokens_are_found_by_hash_anywhere_and_by_prefix_in_their_project,
+        a_token_is_found_by_the_key_it_was_asked_for_with_which_no_other_token_has,
         a_revoked_token_keeps_its_first_revocation,
         sessions_are_replaced_by_id_and_unique_by_label_per_member,
         items_are_unique_by_reference_and_filtered,
@@ -208,11 +209,12 @@ mod contract {
         a_notify_row_naming_a_missing_record_fails_the_commit,
     );
 
+    mod closed_projects;
     mod files;
+    mod invitations;
     mod item_index;
     mod item_reads;
     mod labels;
-    mod moved_projects;
     mod news;
     mod notes;
     mod run_list;
@@ -244,12 +246,7 @@ mod contract {
     }
 
     fn project(id: ProjectId, slug: &str) -> ProjectRecord {
-        ProjectRecord {
-            id,
-            slug: ProjectSlug::parse(slug).unwrap(),
-            created_at: at(0),
-            moved: None,
-        }
+        ProjectRecord::new(id, ProjectSlug::parse(slug).unwrap(), at(0))
     }
 
     fn member(id: MemberId, handle: &str) -> MemberRecord {
@@ -271,6 +268,7 @@ mod contract {
             member,
             created_at: at(created),
             revoked_at: None,
+            again_key: None,
         }
     }
 
@@ -583,6 +581,39 @@ mod contract {
             tx.insert_token(A, &token("hash:new", "BBBBBBBB", ALICE, 5))
                 .await
         ));
+    }
+
+    async fn a_token_is_found_by_the_key_it_was_asked_for_with_which_no_other_token_has(
+        store: Arc<dyn Store>,
+    ) {
+        seed(&store).await;
+        let key = |text: &str| TokenHash::new(text.to_owned());
+        let asked = |record: TokenRecord, with: &str| TokenRecord {
+            again_key: Some(key(with)),
+            ..record
+        };
+        let daves = asked(token("hash:dave", "DDDDDDDD", DAVE, 5), "key:1");
+        let mut tx = store.begin().await.unwrap();
+        tx.insert_token(B, &daves).await.unwrap();
+        for unasked in ["AAAAAAAA", "AAAAAAAB"] {
+            let hash = format!("hash:{unasked}");
+            tx.insert_token(A, &token(&hash, unasked, ALICE, 6))
+                .await
+                .unwrap();
+        }
+        tx.commit().await.unwrap();
+
+        let mut tx = store.begin().await.unwrap();
+        assert_eq!(
+            tx.token_by_again_key(&key("key:1")).await.unwrap(),
+            Some(InProject {
+                project: B,
+                record: daves,
+            })
+        );
+        assert_eq!(tx.token_by_again_key(&key("key:2")).await.unwrap(), None);
+        let twice = asked(token("hash:bob", "BBBBBBBB", BOB, 7), "key:1");
+        assert!(is_duplicate(tx.insert_token(A, &twice).await));
     }
 
     async fn a_revoked_token_keeps_its_first_revocation(store: Arc<dyn Store>) {

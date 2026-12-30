@@ -22,12 +22,11 @@ mod maintenance {
     }
 
     fn project(id: u64, slug: &str) -> ProjectRecord {
-        ProjectRecord {
-            id: ProjectId(id),
-            slug: ProjectSlug::parse(slug).unwrap(),
-            created_at: OffsetDateTime::UNIX_EPOCH,
-            moved: None,
-        }
+        ProjectRecord::new(
+            ProjectId(id),
+            ProjectSlug::parse(slug).unwrap(),
+            OffsetDateTime::UNIX_EPOCH,
+        )
     }
 
     async fn insert(store: &SqliteStore, record: &ProjectRecord) {
