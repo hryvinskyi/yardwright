@@ -35,12 +35,9 @@ test('where no agent is ready the step names the machine, what stands in the way
   }
 });
 
-test('the way goes on until each step the server tells of was taken, whatever the browser holds', () => {
-  const taken = ['signed_in', 'listens', 'agent_ready', 'pull_request'];
-  for (const left of taken) {
-    assert.equal(goesOn(parseWay({ taken: taken.filter((step) => step !== left), unready: null })), true, left);
-  }
-  assert.equal(goesOn(parseWay({ taken, unready: null })), false);
+test('the way goes on until a run had a pull request, whatever led to it and whatever the browser holds', () => {
+  assert.equal(goesOn(parseWay({ taken: ['signed_in', 'listens', 'agent_ready'], unready: null })), true);
+  assert.equal(goesOn(parseWay({ taken: ['signed_in', 'agent_ready', 'pull_request'], unready: null })), false);
   const chosen = (/** @type {Parameters<typeof browserRows>[0]} */ of) => browserRows(of).filter(({ how }) => how === null).map(({ id }) => id);
   assert.deepEqual(chosen({ hasEditor: true, isCalled: false }), ['editor']);
   assert.deepEqual(chosen({ hasEditor: false, isCalled: true }), ['alerts']);

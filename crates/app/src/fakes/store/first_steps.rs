@@ -37,4 +37,16 @@ impl FirstStepRows for MemoryTx {
         self.work.first_steps.extend(taken);
         Ok(())
     }
+
+    async fn delete_first_steps_of(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+    ) -> StoreResult<()> {
+        let is_theirs = |of: &ProjectId, by: &MemberId| (*of, *by) == (project, member);
+        self.work
+            .first_steps
+            .retain(|(of, by, _)| !is_theirs(of, by));
+        Ok(())
+    }
 }

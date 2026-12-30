@@ -3833,8 +3833,9 @@ browser session ended and every invitation of theirs that is open withdrawn; eac
 open again; each slot hold of theirs ends, their places in slot queues and the offers to them go, and a freed slot is
 offered on; every hold of their worktree pools ends; what their managed runs did, step by step, what was said to those
 runs, what they changed, each story of a change that only the member could read, what the member asked of their machines
-in the browser, and the texts they saved for themself are deleted; yw tells the project what was released, in one
-message to everyone. Their messages and every record that names them stay, and so does their handle. Answers
+in the browser, the texts they saved for themself and which steps they took to their first run are deleted; yw tells
+the project what was released, in one message to everyone. Their messages and every record that names them stay, and so
+does their handle. Answers
 
 ```json
 { "member": member, "removed_at": "…", "released": [item ref, …],

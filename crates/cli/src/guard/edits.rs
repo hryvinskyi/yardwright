@@ -26,7 +26,7 @@ use yw_domain::area::QualifiedArea;
 use yw_domain::edit::ReportedEdits;
 
 /// The name of the spool in the project's state.
-const NAME: &str = "edits";
+pub const NAME: &str = "edits";
 
 /// The file that says an edit was made outside every area.
 const OUTSIDE: &str = "outside";
@@ -149,14 +149,6 @@ pub fn recorded(state: &StateDir) -> Recorded {
     }
     let edits = ReportedEdits::new(areas, outside).unwrap_or_default();
     Recorded { edits, files }
-}
-
-/// Whether an edit is recorded that no heartbeat carried yet.
-pub fn is_unsent(state: &StateDir) -> bool {
-    let dir = spool_dir(state);
-    [dir.join(SENDING), dir]
-        .iter()
-        .any(|dir| !file_names(dir).is_empty())
 }
 
 /// Removes what `recorded` was read from, as a heartbeat the server accepted carried it. An edit

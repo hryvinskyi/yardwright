@@ -2,6 +2,7 @@
 //! prints the answer; none decides what the server decides.
 
 pub mod admin;
+mod at_rest;
 pub mod check;
 pub mod code;
 mod consent;

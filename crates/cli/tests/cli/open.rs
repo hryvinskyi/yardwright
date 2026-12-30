@@ -48,22 +48,20 @@ fn at_a_desk(setup: &Setup, ends: u8, args: &[&str]) -> Command {
     yw.env("PATH", in_front(&bin))
         .env("OPENED", opened(setup))
         .env("ENDS", ends.to_string());
-    if cfg!(target_os = "macos") {
-        yw.env_remove("SSH_CONNECTION");
-    } else {
-        yw.env("DISPLAY", ":0");
-    }
+    yw.env_remove("SSH_CONNECTION");
     yw
 }
 
-/// `yw open <args>` as bob where they would see no browser that opens.
+/// `yw open <args>` as bob, who came over SSH to a machine with a display of its own, where they would see
+/// no browser that opens.
 fn away(setup: &Setup, args: &[&str]) -> Command {
     let mut yw = setup.process_as("bob", &setup.elsewhere());
     yw.arg("open").args(args).stdin(Stdio::null());
     for name in SIGHT {
         yw.env_remove(name);
     }
-    yw.env("SSH_CONNECTION", "192.0.2.7 50022 192.0.2.8 22");
+    yw.env("SSH_CONNECTION", "192.0.2.7 50022 192.0.2.8 22")
+        .env("DISPLAY", ":0");
     yw
 }
 

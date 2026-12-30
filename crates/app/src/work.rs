@@ -306,6 +306,15 @@ impl Work {
         }
     }
 
+    /// Whether the project takes changes, for whoever would note something on the way to an answer.
+    ///
+    /// # Errors
+    /// [`AppError::Store`] when the store fails.
+    pub(crate) async fn takes_changes(&mut self) -> Result<bool, AppError> {
+        let project = self.tx.project(self.project).await?;
+        Ok(project.is_some_and(|project| project.closed().is_none()))
+    }
+
     /// Why `project`, the one the transaction acts in, takes no changes; `None` while it takes them.
     ///
     /// # Errors

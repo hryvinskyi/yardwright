@@ -1,5 +1,6 @@
 //! Making what a try consists of, one thing after another, starting it again, and taking it away.
 
+use std::fs;
 use std::io;
 use std::net::{Ipv4Addr, TcpListener};
 use std::path::Path;
@@ -66,9 +67,7 @@ impl Steps<'_> {
         self.wait_for(record).await?;
         let token = self.first_token(record, shown).await?;
         let credentials = self.ctx.credentials()?;
-        credentials
-            .save_in_file(&record.key, &token)
-            .map_err(|error| Failure::config("credentials", sentence(&error.to_string())))?;
+        credentials.save_in_file(&record.key, &token)?;
         self.write_settings(record)?;
         self.give_an_area().await?;
         record.is_whole = true;
@@ -97,12 +96,21 @@ impl Steps<'_> {
         Err(no_port())
     }
 
-    /// Starts the server of a try that was made earlier, with its data and at its port; one that runs
-    /// stays as it is.
+    /// Starts the server of a try that was made earlier, with its data and at its port, and writes the
+    /// settings file again where it is gone.
     ///
     /// # Errors
     /// `try_lost` when its data is gone, `port_taken`, and the [`Failure`] of a step.
-    pub async fn start_again(&self, record: &Record) -> Result<(), Failure> {
+    pub async fn start_again(&self, record: &mut Record) -> Result<(), Failure> {
+        self.serve_again(record).await?;
+        if self.settings()?.is_none() {
+            self.write_settings(record)?;
+        }
+        self.keep(record)
+    }
+
+    /// Has the server answer again; one that runs stays as it is.
+    async fn serve_again(&self, record: &Record) -> Result<(), Failure> {
         let container = self.engine.container(record.tag()).await?;
         if let Some(container) = &container
             && container.is_running().await?
@@ -181,6 +189,15 @@ impl Steps<'_> {
         })
     }
 
+    fn settings(&self) -> Result<Option<String>, Failure> {
+        self.place.settings().map_err(|error| {
+            Failure::config(
+                "unreadable_settings",
+                sentence(&format!("the settings file of this repository: {error}")),
+            )
+        })
+    }
+
     fn write_settings(&self, record: &mut Record) -> Result<(), Failure> {
         let failed = |error: io::Error| {
             let file = self.place.settings_file();
@@ -211,18 +228,24 @@ impl Steps<'_> {
         applied.map(drop).map_err(|error| connection.failed(error))
     }
 
-    /// Keeps the record as it is now.
-    ///
-    /// # Errors
-    /// `unwritable_state`.
-    pub fn keep(&self, record: &Record) -> Result<(), Failure> {
-        self.records.keep(record).map_err(|error| {
-            Failure::config(
-                "unwritable_state",
-                sentence(&format!("yw could not note what it makes: {error}")),
-            )
-        })
+    fn keep(&self, record: &Record) -> Result<(), Failure> {
+        keep(record, self.records)
     }
+}
+
+/// Keeps the record as it is now.
+///
+/// # Errors
+/// `unwritable_state`.
+pub fn keep(record: &Record, records: &Records) -> Result<(), Failure> {
+    records.keep(record).map_err(|error| {
+        Failure::config(
+            "unwritable_state",
+            sentence(&format!(
+                "yw could not note what becomes of the try: {error}"
+            )),
+        )
+    })
 }
 
 /// What became of the things of a try that was to be taken away.
@@ -235,8 +258,9 @@ pub struct Cleared {
 }
 
 /// Takes away what `record` tells of: only what carries the id of the try in its label, and the settings
-/// file only as yw wrote it. What is gone already is passed over, and what cannot be removed is said and
-/// stays in the record. Without an `engine` the container and its data are passed over too.
+/// file only as yw wrote it. A settings file that stays is listed by git again. What is gone already is
+/// passed over, and what cannot be removed is said and stays in the record. Without an `engine` the
+/// container and its data are passed over too.
 pub async fn clear(
     record: &Record,
     engine: Option<&Engine>,
@@ -264,8 +288,8 @@ pub async fn clear(
         );
     }
     let sign_in = ctx.credentials().and_then(|credentials| {
-        let forgotten = credentials.forget(&record.key);
-        forgotten.map_err(|error| Failure::config("credentials", error.to_string()))
+        credentials.forget(&record.key)?;
+        Ok(())
     });
     try_to(
         "the stored sign-in",
@@ -274,23 +298,18 @@ pub async fn clear(
     let state = ctx.locations().map_err(|failure| failure.message);
     let state = state.and_then(|locations| {
         let state = StateDir::new(locations.state_dir(), &record.key);
-        state.forget().map_err(|error| error.to_string())
+        state.erase().map_err(|error| error.to_string())
     });
     try_to("what yw remembered of the server", state);
-    let keeps_settings = match place.settings() {
-        Ok(settings) => settings.is_some_and(|text| text != record.settings),
-        Err(error) => {
-            try_to("the settings file", Err(error.to_string()));
-            true
-        }
-    };
-    if !keeps_settings {
-        let removed = remove_settings(record, place);
-        try_to(
-            &place.settings_file().display().to_string(),
-            removed.map_err(|error| error.to_string()),
-        );
-    }
+    let settings = remove_settings(record, place);
+    let keeps_settings = matches!(settings, Ok(true));
+    try_to(
+        &format!(
+            "{}, or the line that keeps git from listing it",
+            place.settings_file().display()
+        ),
+        settings.map(drop).map_err(|error| error.to_string()),
+    );
     cleared.keeps_settings = keeps_settings;
     if cleared.left.is_empty()
         && let Err(error) = records.forget(record)
@@ -314,14 +333,20 @@ async fn remove_volume(record: &Record, engine: &Engine) -> Result<(), Failure> 
     }
 }
 
-fn remove_settings(record: &Record, place: &Place) -> io::Result<()> {
-    if place.settings()?.is_some() {
-        std::fs::remove_file(place.settings_file())?;
+/// Removes the settings file as yw wrote it, and in any case the line by which git did not list it.
+/// Answers whether a file stays there, because it is another by now.
+fn remove_settings(record: &Record, place: &Place) -> io::Result<bool> {
+    let settings = place.settings()?;
+    let is_another = settings
+        .as_ref()
+        .is_some_and(|text| *text != record.settings);
+    if settings.is_some() && !is_another {
+        fs::remove_file(place.settings_file())?;
     }
     if record.is_hidden_here {
         place.unhide()?;
     }
-    Ok(())
+    Ok(is_another)
 }
 
 fn silent(what: &str) -> Failure {

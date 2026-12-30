@@ -32,6 +32,9 @@ pub const GONE: &str = "engine_gone";
 /// The label of everything made here; its value is the id of the try it was made for.
 const LABEL: &str = "yw.try";
 
+/// What the server keeps its data in, as the program calls it.
+const VOLUME: &str = "volume";
+
 /// The one platform the server's image is built for.
 const PLATFORM: &str = "linux/amd64";
 
@@ -275,7 +278,7 @@ impl Engine {
     /// `engine_failed`.
     pub async fn make_volume(&self, tag: Tag<'_>) -> Result<(), Failure> {
         let label = labelled(tag);
-        let args = ["volume", "create", "--label", &label, tag.name];
+        let args = [VOLUME, "create", "--label", &label, tag.name];
         self.work("make the volume", &args).await.map(drop)
     }
 
@@ -321,7 +324,7 @@ impl Engine {
     /// # Errors
     /// `engine_failed`.
     pub async fn volume<'a>(&'a self, tag: Tag<'a>) -> Result<Option<Volume<'a>>, Failure> {
-        let list = ["volume", "ls", "--format", "{{.Name}}"];
+        let list = [VOLUME, "ls", "--format", "{{.Name}}"];
         let is_there = self.lists(&list, tag).await?;
         Ok(is_there.then_some(Volume { engine: self, tag }))
     }
@@ -455,7 +458,7 @@ impl Volume<'_> {
     /// # Errors
     /// `engine_failed`.
     pub async fn remove(&self) -> Result<(), Failure> {
-        let args = ["volume", "rm", self.tag.name];
+        let args = [VOLUME, "rm", self.tag.name];
         self.engine.work("remove the volume", &args).await.map(drop)
     }
 }

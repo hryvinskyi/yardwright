@@ -25,4 +25,10 @@ pub trait FirstStepRows: Send {
         member: MemberId,
         steps: &BTreeSet<FirstStep>,
     ) -> StoreResult<()>;
+    /// Deletes every step of the member.
+    async fn delete_first_steps_of(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+    ) -> StoreResult<()>;
 }

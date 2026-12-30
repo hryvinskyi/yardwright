@@ -49,7 +49,13 @@ case "$1 $2" in
 "pull --platform") echo "downloading $4"; echo "$4" > image ;;
 "volume create") printf '%s' "$4" > "volumes/$5" ;;
 "volume ls") labelled volumes "$6" ;;
-"volume rm") rm "volumes/$3" ;;
+"volume rm")
+    if [ -e clings ]; then
+        echo "volume is in use" >&2
+        exit 1
+    fi
+    rm "volumes/$3"
+    ;;
 "ps --all") labelled containers "$6" ;;
 "ps --format")
     for name in $(labelled containers "$5"); do

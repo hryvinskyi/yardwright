@@ -37,15 +37,17 @@ pub struct SystemBrowser {
 impl SystemBrowser {
     /// The browser as the environment behind `var` has it.
     pub fn new(var: &dyn Fn(&str) -> Option<String>) -> Self {
-        let openers = if cfg!(target_os = "macos") {
-            at_this_machine(var, &[&["open"]])
+        let openers: &'static [Opener] = if cfg!(target_os = "macos") {
+            &[&["open"]]
         } else if cfg!(windows) {
             // Not `start` of cmd: that reads a `&` or a `%` of the address as its own.
-            at_this_machine(var, &[&["rundll32", "url.dll,FileProtocolHandler"]])
+            &[&["rundll32", "url.dll,FileProtocolHandler"]]
         } else {
             on_a_display(var)
         };
-        Self { openers }
+        Self {
+            openers: at_this_machine(var, openers),
+        }
     }
 }
 

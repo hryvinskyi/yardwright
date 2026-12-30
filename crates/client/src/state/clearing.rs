@@ -1,4 +1,4 @@
-//! Clearing away what a project's state holds only to spare questions to the server.
+//! Clearing away what a project's state holds: what only spares questions to the server, or all of it.
 
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io;
@@ -6,7 +6,10 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
-use super::{SessionFile, StateDir, read_json};
+use time::OffsetDateTime;
+
+use super::{CachedInbox, SessionFile, StateDir, read_json, write_json};
+use crate::api::Inbox;
 
 /// What the names of lock files end with.
 const LOCK: &str = "lock";
@@ -71,15 +74,26 @@ impl StateDir {
     }
 
     /// Deletes what the server can be asked for again: the cached answers and the sessions this machine
-    /// registered. Three things stay. What runs and pools of worktrees keep leads to files of the
-    /// person's work. The session of a run is how its hold on a worktree is known. A lock file that were
-    /// deleted while a process has it would let another process take the same lock.
+    /// registered. These stay:
+    ///
+    /// - the files callers keep under a name of `untold`, which hold what the server was not told yet;
+    /// - the deliveries this machine claimed, because the server gives each out once;
+    /// - what runs and pools of worktrees keep, which leads to files of the person's work;
+    /// - the session of a run, by which its hold on a worktree is known;
+    /// - the lock files: one that were deleted while a process has it would let another process take the
+    ///   same lock.
     ///
     /// # Errors
     /// The file system's failure.
-    pub fn forget(&self) -> io::Result<()> {
-        for path in paths_in(&self.cache)?.iter().filter(|path| !is_lock(path)) {
-            remove(path)?;
+    pub fn forget(&self, untold: &[&str]) -> io::Result<()> {
+        let keeps_claims = self.forget_all_but_claims()?;
+        for path in paths_in(&self.cache)? {
+            let stays = is_lock(&path)
+                || is_of_a_caller(&path, untold)
+                || (keeps_claims && path == self.inbox_file());
+            if !stays {
+                remove(&path)?;
+            }
         }
         for path in paths_in(&self.sessions)? {
             if !is_lock(&path) && !self.is_of_a_run(&path) {
@@ -87,6 +101,38 @@ impl StateDir {
             }
         }
         Ok(())
+    }
+
+    /// Deletes everything that is kept for the project, for a server that is no longer there.
+    ///
+    /// # Errors
+    /// The file system's failure.
+    pub fn erase(&self) -> io::Result<()> {
+        let Self {
+            sessions,
+            cache,
+            runs,
+            run_orders,
+            worktrees,
+        } = self;
+        [sessions, cache, runs, run_orders, worktrees]
+            .into_iter()
+            .try_for_each(|dir| remove(dir))
+    }
+
+    /// Has the inbox be asked for again while the deliveries claimed beside it stay; whether there are any.
+    fn forget_all_but_claims(&self) -> io::Result<bool> {
+        let claims = self.inbox().map(|cached| cached.claims).unwrap_or_default();
+        if claims.is_empty() {
+            return Ok(false);
+        }
+        let unread = CachedInbox {
+            fetched_at: OffsetDateTime::UNIX_EPOCH,
+            inbox: Inbox::default(),
+            claims,
+        };
+        write_json(&self.inbox_file(), &unread)?;
+        Ok(true)
     }
 
     /// Whether the file at `path` remembers the session of a run that is recorded here. Such a session is
@@ -101,6 +147,14 @@ impl StateDir {
 
 fn is_lock(path: &Path) -> bool {
     path.extension().is_some_and(|extension| extension == LOCK)
+}
+
+/// Whether what lies at `path` of the cache is kept by a caller under one of `names`, such as
+/// `report.json` and `report.spool` under `report`.
+fn is_of_a_caller(path: &Path, names: &[&str]) -> bool {
+    let file = path.file_name().unwrap_or_default().to_string_lossy();
+    file.split_once('.')
+        .is_some_and(|(name, _)| names.contains(&name))
 }
 
 /// What lies in `dir`; nothing where there is no such directory.
@@ -127,10 +181,11 @@ fn remove(path: &Path) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use time::OffsetDateTime;
-
     use yw_domain::settings::SettingsDocument;
 
+    use crate::api::UnreadConversations;
+
+    use super::super::ClaimedDelivery;
     use super::super::tests::{key, session};
     use super::*;
 
@@ -165,9 +220,6 @@ mod tests {
         state
             .remember_settings(&SettingsDocument::default(), OffsetDateTime::UNIX_EPOCH)
             .unwrap();
-        let spool = state.spool_dir("report");
-        fs::create_dir_all(&spool).unwrap();
-        fs::write(spool.join("one.json"), "{}").unwrap();
         let lock = state.lock_file("sync").unwrap();
         fs::write(&lock, "").unwrap();
         let run = state.runs().join("r-0123456789ab");
@@ -178,9 +230,8 @@ mod tests {
             state.remember_session(session).unwrap();
         }
 
-        state.forget().unwrap();
+        state.forget(&[]).unwrap();
         assert!(state.settings().is_none());
-        assert!(!spool.exists());
         assert!(lock.is_file());
         assert!(run.is_dir());
         assert_eq!(
@@ -188,6 +239,52 @@ mod tests {
             Some(of_the_run.session_id)
         );
         assert_eq!(state.session(&of_an_agent.label), None);
-        state.forget().unwrap();
+        state.forget(&[]).unwrap();
+
+        state.erase().unwrap();
+        assert!(!run.exists());
+        assert!(!lock.exists());
+        assert_eq!(state.session(&of_the_run.label), None);
+        state.erase().unwrap();
+    }
+
+    #[test]
+    fn what_the_server_was_not_told_or_gives_out_once_outlives_what_is_forgotten() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = StateDir::new(dir.path(), &key("acme"));
+        let spool = state.spool_dir("counts");
+        fs::create_dir_all(&spool).unwrap();
+        fs::write(spool.join("one.json"), "{}").unwrap();
+        for name in ["counts", "countless"] {
+            fs::write(state.json_file(name), "{}").unwrap();
+        }
+        let now = OffsetDateTime::UNIX_EPOCH + Duration::from_secs(60);
+        let seen = Inbox {
+            unread_conversations: Some(UnreadConversations {
+                from_people: 1,
+                from_dibs: 0,
+            }),
+            ..Inbox::default()
+        };
+        state.remember_inbox(&seen, now).unwrap();
+        let won = ClaimedDelivery {
+            subject: "7".to_owned(),
+            host: "some-agent".to_owned(),
+            session: "sess-1".to_owned(),
+            won: true,
+            at: now,
+            message: None,
+            offer: None,
+        };
+        state.remember_claims(std::slice::from_ref(&won)).unwrap();
+
+        state.forget(&["counts"]).unwrap();
+        assert!(spool.join("one.json").is_file());
+        assert!(state.json_file("counts").is_file());
+        assert!(!state.json_file("countless").exists());
+        let inbox = state.inbox().unwrap();
+        assert_eq!(inbox.claims, [won]);
+        assert_eq!(inbox.inbox, Inbox::default());
+        assert!(inbox.fetched_at < now, "it is asked for again");
     }
 }

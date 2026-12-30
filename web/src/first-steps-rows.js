@@ -58,8 +58,8 @@ export function parseWay(body) {
   return { taken: list(oneOf(STEPS))(raw.taken, '$.taken'), unready: nullable(unready)(raw.unready, '$.unready') };
 }
 
-/** Whether a step is left that the server tells of. @param {Way} way */
-export const goesOn = ({ taken }) => STEPS.some((step) => !taken.includes(step));
+/** Whether no run of the viewer had a pull request yet, whichever steps led to it. @param {Way} way */
+export const goesOn = ({ taken }) => !taken.includes('pull_request');
 
 /** What the settings say of the machines. */
 const YOUR_MACHINES = Object.freeze({ words: tr('See your machines'), to: '/ui/settings#settings-machines' });

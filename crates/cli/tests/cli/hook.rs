@@ -2,7 +2,8 @@
 //! hook off the network, the background sync a hook starts and never waits for, the switch, and
 //! every failure answered as no objection.
 
-use std::path::Path;
+use std::fs::File;
+use std::path::{Path, PathBuf};
 use std::process::Output;
 use std::time::{Duration as StdDuration, Instant};
 
@@ -324,6 +325,13 @@ fn heartbeat_remembered(home: &Path) -> bool {
     })
 }
 
+/// The lock that every sync of the one project under `home` holds while it works.
+fn sync_lock(home: &Path) -> PathBuf {
+    let scopes = std::fs::read_dir(home.join("state").join("cache")).unwrap();
+    let mut locks = scopes.map(|scope| scope.unwrap().path().join("sync.lock"));
+    locks.find(|lock| lock.is_file()).unwrap()
+}
+
 /// The server's session id each heartbeat it received names, oldest first.
 fn heartbeat_sessions(setup: &Setup) -> Vec<u64> {
     const FIELD: &str = r#""session_id":"#;
@@ -360,18 +368,18 @@ fn every_session_in_one_checkout_sends_its_own_heartbeat_however_close_their_hoo
         assert_eq!(decision(&out), "no_objection", "{session}");
     };
 
-    setup.server.delay_answers(StdDuration::from_millis(1_500));
-    let before = setup.server.requests();
     after_tool(sessions[0]);
+    let home = setup.home(&setup.bob);
     assert!(
-        eventually(StdDuration::from_secs(5), || setup.server.requests()
-            > before),
+        eventually(HEARTBEAT_BY, || heartbeat_remembered(&home)),
         "the first session's sync asks the server: {:?}",
         setup.server.request_paths()
     );
-    // That sync holds the project's sync lock for every slow answer it waits for.
+    // Held here as another session's sync holds it for as long as a slow server answers.
+    let lock = File::open(sync_lock(&home)).unwrap();
+    lock.lock().unwrap();
     after_tool(sessions[1]);
-    setup.server.delay_answers(StdDuration::ZERO);
+    lock.unlock().unwrap();
     assert!(
         eventually(HEARTBEAT_BY, || heartbeat_sessions(&setup).len() >= 2),
         "the session whose hook found the lock taken sends its heartbeat too: {:?}",

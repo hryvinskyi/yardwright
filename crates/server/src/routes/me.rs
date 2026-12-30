@@ -58,7 +58,7 @@ struct RepoView {
 /// Answers who the caller is: their member record, their project's slug, how it looks and whether it
 /// takes changes, the repositories a checkout may name, and the settings in their normal form, which
 /// parse back to the same settings, as far as the caller's client can read them. A client asks this to
-/// sign in, so it is noted that one of the caller did.
+/// sign in, so it is noted that one of the caller did; that it could not be noted is nothing to them.
 ///
 /// # Errors
 /// The answer for the use case's failure.
@@ -68,7 +68,9 @@ pub async fn me(
     reads: ClientReads,
 ) -> Result<Response, ApiError> {
     let view = state.app.me.execute(&actor).await?;
-    state.app.first_steps.client_signed_in(&actor).await?;
+    if let Err(error) = state.app.first_steps.client_signed_in(&actor).await {
+        tracing::warn!(code = error.code(), error = ?error, "a sign-in could not be noted");
+    }
     let (moved, ends) = match view.closed {
         None => (None, None),
         Some(ToldClosed::Moved(Moved { at, to })) => {
