@@ -10,7 +10,8 @@ use crate::error::AppError;
 use crate::ports::{Clock, Store};
 use crate::records::MemberRecord;
 use crate::token::SecretToken;
-use crate::use_cases::common::{Enrolment, present_member_by_handle};
+use crate::use_cases::enrolment::Enrolment;
+use crate::use_cases::lookups::present_member_by_handle;
 use crate::work::Work;
 
 /// The member's new token.

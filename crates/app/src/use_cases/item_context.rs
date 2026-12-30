@@ -20,11 +20,11 @@ use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, Missing};
 use crate::evidence::digest_of_item;
+use crate::item_facts::tracked_pull;
 use crate::item_facts::{ComputedLinks, PrState};
 use crate::named::{NamedFile, Names};
 use crate::ports::Store;
 use crate::records::{GivenReaction, ItemRecord, StoredNote};
-use crate::use_cases::common::tracked_pull;
 use crate::use_cases::qa_outcomes::{NamedQaOutcome, outcomes_on};
 use crate::work::Work;
 

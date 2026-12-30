@@ -16,7 +16,8 @@ use yw_domain::settings::ProjectSettings;
 use crate::error::{AppError, RunOrderRefused};
 use crate::evidence::digest_of_item;
 use crate::named::Names;
-use crate::use_cases::common::{existing_item, open_runs};
+use crate::use_cases::lookups::existing_item;
+use crate::use_cases::run_claim::open_runs;
 use crate::work::Work;
 
 /// An item as it is when a run of it is asked for or about to begin.

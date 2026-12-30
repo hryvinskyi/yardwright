@@ -17,7 +17,7 @@ use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::named::Names;
 use crate::ports::{Clock, EventNotifier, IdGen, Store};
-use crate::use_cases::common::{own_session, present_member_by_handle};
+use crate::use_cases::lookups::{own_session, present_member_by_handle};
 use crate::use_cases::slots::Notice;
 use crate::use_cases::worktrees::scene::{PoolScene, holder};
 use crate::use_cases::worktrees::view::{BoardHold, HeldWorktree, Labels};

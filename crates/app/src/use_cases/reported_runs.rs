@@ -15,7 +15,7 @@ use crate::dependencies::Dependencies;
 use crate::error::{AppError, Missing};
 use crate::named::Names;
 use crate::ports::{Clock, EventNotifier, PictureStands, Store};
-use crate::use_cases::common::existing_item;
+use crate::use_cases::lookups::existing_item;
 use crate::use_cases::run_pictures::{follow_story, stands_named_by};
 use crate::work::Work;
 

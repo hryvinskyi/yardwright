@@ -15,7 +15,7 @@ use crate::ports::{Clock, IdGen, Store, TokenHasher};
 use crate::records::{MemberRecord, ProjectRecord};
 use crate::token::{SecretToken, TokenHash};
 use crate::use_cases::InitializedProject;
-use crate::use_cases::common::{Enrolment, NewMember};
+use crate::use_cases::enrolment::{Enrolment, NewMember};
 use crate::work::Work;
 
 /// Who makes the projects of a server.

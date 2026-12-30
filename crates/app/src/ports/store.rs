@@ -35,12 +35,17 @@ use super::deliveries::DeliveryRows;
 use super::dependencies::DependencyRows;
 use super::escalations::EscalationRows;
 use super::events::EventRows;
+use super::evidence::EvidenceRows;
 use super::files::FileRows;
 use super::forge_rows::ForgeRows;
 use super::grants::{AskedGrantRows, GrantRows};
+use super::holds::HoldRows;
 use super::ingest_rows::TrackerIngestRows;
 use super::invitations::InvitationRows;
-use super::items::{ItemAggregateRows, ItemFacts, ItemRows};
+use super::item_keys::ItemKeyRows;
+use super::item_links::ItemLinkRows;
+use super::item_states::ItemStateRows;
+use super::items::{ItemFacts, ItemRows};
 use super::labels::LabelRows;
 use super::members::{MemberRows, TokenRows, UiSessionRows};
 use super::news::NewsRows;
@@ -48,6 +53,7 @@ use super::notes::NoteRows;
 use super::notify_rows::NotifyRows;
 use super::outbox::{TrackerActionRows, TrackerStateRows};
 use super::projects::{ProjectRows, SettingsRows};
+use super::queue::QueueRows;
 use super::radar::RadarRows;
 use super::reports::ReportRows;
 use super::run_changes::RunChangeRows;
@@ -119,7 +125,12 @@ pub trait Tx:
     + InvitationRows
     + SessionRows
     + ItemRows
-    + ItemAggregateRows
+    + ItemStateRows
+    + ItemKeyRows
+    + ItemLinkRows
+    + QueueRows
+    + HoldRows
+    + EvidenceRows
     + ItemFacts
     + ItemIndexRows
     + NewsRows

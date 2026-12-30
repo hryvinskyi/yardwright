@@ -6,18 +6,27 @@ use time::OffsetDateTime;
 
 use super::*;
 use crate::colour::Colour;
+use crate::commit::CommitSha;
 use crate::escalation::EscalationSubject;
 use crate::grant::GrantDecision;
 use crate::handover::WithdrawReason;
-use crate::ids::{HoldId, NoteId};
+use crate::ids::{FileId, GrantId, HoldId, MessageId, NoteId, SessionId, ThreadId};
 use crate::item::{
-    ChangeReason, EvidenceDigest, FieldChange, FileName, HoldKind, HoldText, ItemField,
-    ItemMilestone, LiftReason, LinkKind, QaResult, QaSummary, Rank, Reaction, Stage, UntilItem,
+    ChangeReason, EvidenceDigest, ExternalRef, FieldChange, FileName, HoldKind, HoldText,
+    ItemField, ItemMilestone, LiftReason, LinkKind, QaResult, QaSummary, Rank, Reaction,
+    SourceStatus, Stage, Title, UntilItem,
 };
+use crate::label::{LabelChange, LabelName};
 use crate::member::{PersonRole, Role};
+use crate::paths::RepoPath;
 use crate::project::ProjectName;
-use crate::radar::{OrderRule, OverlapOrder};
+use crate::radar::{BranchName, BranchSourceKind, OrderRule, OverlapKind, OverlapOrder};
+use crate::repo::RepoId;
 use crate::report::{DayCounts, Feedback, FeedbackReason, ReportDay};
+use crate::review::PrRef;
+use crate::run::{RunKey, RunState};
+use crate::session::HostName;
+use crate::slot::{Purpose, SlotName};
 use crate::testing::{ALICE, BOB, area};
 use crate::worktree::{HolderKind, WorktreeName};
 

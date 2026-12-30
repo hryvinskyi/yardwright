@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use yw_domain::event::{EventKind, MemberRoleChanged};
 use yw_domain::handle::Handle;
+use yw_domain::ids::MemberId;
 use yw_domain::member::{PersonRole, Role, RoleChange, decide_role};
 
 use crate::actor::Actor;
@@ -11,8 +12,17 @@ use crate::dependencies::Dependencies;
 use crate::error::{AppError, MembershipRefused};
 use crate::ports::{Clock, EventNotifier, Store};
 use crate::records::MemberRecord;
-use crate::use_cases::common::{other_admins, present_member_by_handle};
+use crate::use_cases::lookups::present_member_by_handle;
 use crate::work::Work;
+
+/// How many admins the transaction's project has beside this member.
+pub(crate) async fn other_admins(work: &mut Work, member: MemberId) -> Result<usize, AppError> {
+    let project = work.project_id();
+    let members = work.members(project).await?;
+    let is_another =
+        |one: &&MemberRecord| one.id != member && one.is_present() && one.role.is_admin();
+    Ok(members.iter().filter(is_another).count())
+}
 
 /// Whose role changes, and to what.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -9,7 +9,7 @@ use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::ports::{Clock, Store};
 use crate::records::MemberRecord;
-use crate::use_cases::common::open_runs;
+use crate::use_cases::run_claim::open_runs;
 use crate::work::Work;
 
 /// What goes with a project, in numbers.

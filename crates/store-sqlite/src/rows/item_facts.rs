@@ -1,5 +1,5 @@
-//! What is read about many items at once: their pull requests, when each last changed, their labels
-//! and what is computed of their work.
+//! What is read about items from what the store was told of them: their events, their pull requests,
+//! when each last changed, their labels and what is computed of their work.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -8,8 +8,8 @@ use time::OffsetDateTime;
 
 use yw_app::item_facts::{ComputedLinks, PULL_REQUEST_EVENTS, ReportedPr, pull_requests};
 use yw_app::ports::{ItemFacts, StoreResult};
-use yw_domain::event::EventKind;
-use yw_domain::ids::{ItemId, ProjectId};
+use yw_domain::event::{Event, EventKind};
+use yw_domain::ids::{EventId, ItemId, ProjectId};
 use yw_domain::label::LabelName;
 use yw_domain::review::PrRef;
 
@@ -19,6 +19,26 @@ use crate::rows::events::event;
 
 #[async_trait]
 impl ItemFacts for SqliteTx {
+    async fn item_events(
+        &mut self,
+        project: ProjectId,
+        item: ItemId,
+        before: Option<EventId>,
+        limit: usize,
+    ) -> StoreResult<Vec<Event>> {
+        let statement = sqlx::query(
+            "SELECT e.id, e.project_id, e.kind, e.payload, e.at \
+             FROM event_items x JOIN events e ON e.id = x.event_id \
+             WHERE x.project_id = ?1 AND x.item_id = ?2 AND (?3 IS NULL OR x.event_id < ?3) \
+             ORDER BY x.event_id DESC LIMIT ?4",
+        )
+        .bind(int(project.get())?)
+        .bind(int(item.get())?)
+        .bind(before.map(|id| int(id.get())).transpose()?)
+        .bind(i64::try_from(limit).unwrap_or(i64::MAX));
+        self.all(statement).await?.iter().map(event).collect()
+    }
+
     async fn pull_requests_of(
         &mut self,
         project: ProjectId,

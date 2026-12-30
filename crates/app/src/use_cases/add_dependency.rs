@@ -13,7 +13,7 @@ use crate::error::AppError;
 use crate::named::{NamedItem, Names};
 use crate::ports::{Clock, EventNotifier, Store};
 use crate::records::ItemRecord;
-use crate::use_cases::common::existing_item;
+use crate::use_cases::lookups::existing_item;
 use crate::work::Work;
 
 /// The edge to record or remove: `item` is blocked by `blocked_by`, both by local id.

@@ -10,12 +10,12 @@ use yw_domain::ids::ProjectId;
 use yw_domain::project::ProjectSlug;
 use yw_domain::tracker::{ActionState, TrackerPass};
 
-use crate::error::{utc_minute, utc_time};
 use crate::ports::{
     ArchiveError, Clock, DepartingProject, ProjectArchives, Store, StoreError, StoreResult, Tx,
 };
 use crate::public_url::PublicUrl;
 use crate::records::Moved;
+use crate::utc_text::{utc_minute, utc_time};
 
 /// A project exported.
 #[derive(Debug, Clone, PartialEq, Eq)]

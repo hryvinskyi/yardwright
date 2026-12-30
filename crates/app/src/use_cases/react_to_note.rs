@@ -10,7 +10,7 @@ use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::ports::{Clock, EventNotifier, Store};
 use crate::records::GivenReaction;
-use crate::use_cases::common::existing_note;
+use crate::use_cases::lookups::existing_note;
 use crate::work::Work;
 
 /// What a member says of a note.

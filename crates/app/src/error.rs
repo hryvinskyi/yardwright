@@ -3,17 +3,19 @@
 
 mod label;
 mod membership;
+mod missing;
 mod project;
 mod run_orders;
 mod run_pictures;
 mod run_words;
 mod saved_text;
+mod sentences;
 mod tracker;
 mod tracker_token;
 mod word_pictures;
 
 use thiserror::Error;
-use time::{OffsetDateTime, UtcOffset};
+use time::OffsetDateTime;
 
 use yw_domain::claim::{ClaimRefused, ForceReleaseRefused, HolderOnly, TakeoverRefused};
 use yw_domain::delivery::DeliveryRefused;
@@ -22,25 +24,16 @@ use yw_domain::edit::EditCheckRefused;
 use yw_domain::escalation::EscalationRefused;
 use yw_domain::grant::{AskRefused, GrantRefused, RevokeRefused};
 use yw_domain::handle::Handle;
-use yw_domain::ids::{
-    ActionId, EventId, FileId, GrantId, InvitationId, ItemId, MessageId, NoteId, RunAskId,
-    RunOrderId, SessionId, SetupAskId, ThreadId,
-};
+use yw_domain::ids::{EventId, ThreadId};
 use yw_domain::import::BatchRefused;
 use yw_domain::item::{
     CreateRefused, ExternalRef, FileRefused, ItemError, ItemStatus, NoteRefused, ParentRefused,
-    SendingKey,
 };
-use yw_domain::label::LabelName;
-use yw_domain::member::ExternalLogin;
 use yw_domain::message::{AckRefused, ImportanceLimited, RecipientsError};
 use yw_domain::notify::{AddressError, ConfirmRefused};
 use yw_domain::repo::RepoId;
 use yw_domain::review::{DropRefused, ReviewRefused};
-use yw_domain::run::RunKey;
 use yw_domain::run::marks::MarksRefused;
-use yw_domain::run::view::PictureDigest;
-use yw_domain::saved_text::TextName;
 use yw_domain::settings::{AreaLookupError, SettingsError};
 use yw_domain::slot::{BeatRefused, SlotRefused};
 use yw_domain::wide::WideScopeError;
@@ -49,12 +42,13 @@ use yw_domain::worktree::WorktreeRefused;
 use crate::named::Refusal;
 use crate::ports::{SealError, SimilarityError, StoreError};
 use crate::public_url::PublicUrl;
-use crate::token::TokenPrefix;
 use crate::use_cases::SimilarCandidate;
-use yw_domain::project::ProjectSlug;
+use crate::utc_text::{utc_clock, utc_time};
+use sentences::{ending_sentence, moved_sentence, similar_sentence};
 
 pub use label::LabelRefused;
 pub use membership::MembershipRefused;
+pub use missing::{Duplicate, Missing};
 pub use project::ProjectRefused;
 pub use run_orders::RunOrderRefused;
 pub use run_pictures::RunPictureRefused;
@@ -63,101 +57,6 @@ pub use saved_text::SavedTextRefused;
 pub use tracker::TrackerRefused;
 pub use tracker_token::TrackerTokenRefused;
 pub use word_pictures::WordPictureRefused;
-
-/// What a request named that does not exist in the caller's project. A record of another project is
-/// reported the same way, so the answer never confirms that it exists.
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
-pub enum Missing {
-    /// No such work item.
-    #[error("there is no work item {0}")]
-    Item(ItemId),
-    /// No such note on the item asked for.
-    #[error("there is no note {0} on the item")]
-    Note(NoteId),
-    /// No such file on the item asked for, or one the caller is not told of.
-    #[error("there is no file {0} on the item")]
-    File(FileId),
-    /// No current run question owned by the caller.
-    #[error("there is no current run question at that turn")]
-    RunQuestion,
-    /// No run of that key belonging to the caller.
-    #[error("there is no run {0} of yours")]
-    Run(RunKey),
-    /// No such picture of a run, or one the caller is not told of.
-    #[error("there is no picture {0} of that run")]
-    RunPicture(PictureDigest),
-    /// No such picture among those the caller added for the agent of a run of theirs.
-    #[error("there is no picture '{0}' for the agent of that run")]
-    WordPicture(SendingKey),
-    /// No text of that name saved by the caller.
-    #[error("you have no saved text '{0}'")]
-    SavedText(TextName),
-    /// No label of that name in the project.
-    #[error("the project has no label '{0}'")]
-    Label(LabelName),
-    /// Nothing of that id the caller asked of a machine of theirs.
-    #[error("there is no run order {0} of yours")]
-    RunOrder(RunOrderId),
-    /// Nothing of that id the caller asked of the machine of a run of theirs, or no longer.
-    #[error(
-        "nothing is asked under {0} of the machine of a run of yours; an ask is kept for a minute"
-    )]
-    RunAsk(RunAskId),
-    /// Nothing of that id the caller asked of a checkout of theirs, or no longer.
-    #[error(
-        "nothing is asked under {0} of the setup of a machine of yours; an ask is kept for a minute"
-    )]
-    SetupAsk(SetupAskId),
-    /// No such thread, or one the caller may not read.
-    #[error("there is no thread {0}")]
-    Thread(ThreadId),
-    /// No such message, or one in a thread the caller may not read.
-    #[error("there is no message {0}")]
-    Message(MessageId),
-    /// No such grant.
-    #[error("there is no grant {0}")]
-    Grant(GrantId),
-    /// No member of that handle.
-    #[error("there is no member '{0}'")]
-    Member(Handle),
-    /// No invitation of that id.
-    #[error("there is no invitation {0}")]
-    Invitation(InvitationId),
-    /// No session of that id belonging to the caller.
-    #[error("there is no session {0} of yours; register the session first")]
-    Session(SessionId),
-    /// No token of that prefix.
-    #[error("there is no token starting with {0}")]
-    Token(TokenPrefix),
-    /// No project of that slug.
-    #[error("there is no project '{0}'")]
-    Project(ProjectSlug),
-    /// No repository of that id or remote path.
-    #[error("the project lists no repository '{0}'")]
-    Repository(String),
-    /// No branch of that name.
-    #[error("'{0}' is not a branch")]
-    Branch(String),
-    /// No write to the tracker of that id in the project.
-    #[error("there is no tracker action {0}")]
-    Action(ActionId),
-}
-
-/// A record that would duplicate one that exists.
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
-pub enum Duplicate {
-    /// A project of that slug exists.
-    #[error("a project '{0}' already exists")]
-    Project(ProjectSlug),
-    /// A member of that handle exists in the project.
-    #[error("the handle '{0}' is taken in this project")]
-    Handle(Handle),
-    /// Another member of the project goes by that login in the outside tracker.
-    #[error(
-        "another member of this project goes by '{0}' in the outside tracker; a login belongs to one member"
-    )]
-    Login(ExternalLogin),
-}
 
 /// Why a use case refused or failed. [`AppError::code`] names each cause in a stable form; the
 /// `Display` text is a sentence for the person who asked.
@@ -637,61 +536,12 @@ impl From<ConfirmRefused> for AppError {
     }
 }
 
-/// A moment to the minute as a person reads it: `2026-03-09 14:40 UTC`.
-pub fn utc_minute(at: OffsetDateTime) -> String {
-    let at = at.to_offset(UtcOffset::UTC);
-    format!("{} {:02}:{:02} UTC", at.date(), at.hour(), at.minute())
-}
-
-/// A time to the second as a sentence names it: `14:05:09 UTC`.
-pub(crate) fn utc_time(at: OffsetDateTime) -> String {
-    let at = at.to_offset(UtcOffset::UTC);
-    format!("{:02}:{:02}:{:02} UTC", at.hour(), at.minute(), at.second())
-}
-
-/// A time as a sentence names it: `14:05 UTC`.
-fn utc_clock(at: OffsetDateTime) -> String {
-    let at = at.to_offset(UtcOffset::UTC);
-    format!("{:02}:{:02} UTC", at.hour(), at.minute())
-}
-
 impl From<SimilarityError> for AppError {
     fn from(error: SimilarityError) -> Self {
         match error {
             SimilarityError::Store(error) => Self::Store(error),
         }
     }
-}
-
-/// The sentence of a change refused because the project moved, to this address when one is known.
-fn moved_sentence(to: Option<&PublicUrl>) -> String {
-    match to {
-        Some(to) => {
-            format!("this project moved to {to}; here it can only be read, so work on it there")
-        }
-        None => "this project moved to another server; here it can only be read, so ask its admin for the new address".to_owned(),
-    }
-}
-
-/// The sentence of a change refused because the project is to be deleted `at` a time, as `by` asked.
-fn ending_sentence(at: OffsetDateTime, by: Option<&Handle>) -> String {
-    let who = by.map_or("the operator of this server", Handle::as_str);
-    format!(
-        "this project is to be deleted: {who} asked for it, and it is erased on {}; until then it can only be read, and an admin can still keep it",
-        utc_minute(at)
-    )
-}
-
-/// The sentence of a creation refused until `count` similar open items are answered.
-fn similar_sentence(count: usize) -> String {
-    let items = if count == 1 {
-        "1 open item looks like this one".to_owned()
-    } else {
-        format!("{count} open items look like this one")
-    };
-    format!(
-        "{items}; say how the new work relates to each (same, follow_up, sibling, twin or differs) and send it again"
-    )
 }
 
 #[cfg(test)]

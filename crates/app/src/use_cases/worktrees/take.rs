@@ -14,7 +14,7 @@ use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::ports::{Clock, EventNotifier, Store};
-use crate::use_cases::common::{existing_item, own_session};
+use crate::use_cases::lookups::{existing_item, own_session};
 use crate::use_cases::worktrees::scene::{PoolScene, holder};
 use crate::use_cases::worktrees::view::{HeldWorktree, Labels};
 use crate::work::Work;

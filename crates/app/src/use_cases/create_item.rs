@@ -27,9 +27,9 @@ use crate::ports::{
 };
 use crate::publishing::{Held, Hold, IssueState, OnTokenRefused, Plan, Publisher};
 use crate::records::{FollowedBy, ItemRecord, SourceKey};
-use crate::use_cases::common::existing_item;
 use crate::use_cases::labels::{Labelling, labelled};
 use crate::use_cases::link_items::record_link;
+use crate::use_cases::lookups::existing_item;
 use crate::use_cases::open_queue::OpenQueue;
 use crate::work::Work;
 

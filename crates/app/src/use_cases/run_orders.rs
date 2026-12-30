@@ -21,7 +21,7 @@ use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, Missing, RunOrderRefused};
 use crate::ports::{Clock, IdGen, Store, StoreError};
-use crate::use_cases::common::resolve_areas;
+use crate::use_cases::lookups::resolve_areas;
 use crate::use_cases::run_start::StartScene;
 use crate::use_cases::run_steps::own_run;
 use crate::work::Work;

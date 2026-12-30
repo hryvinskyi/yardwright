@@ -8,10 +8,11 @@ use yw_domain::member::PersonRole;
 use yw_domain::notify::{MailAddress, SendFailureKind};
 
 use crate::dependencies::Dependencies;
-use crate::error::{AppError, utc_minute};
+use crate::error::AppError;
 use crate::ports::{Letter, Mailer, StoreError};
 use crate::public_url::PublicUrl;
 use crate::token::SecretToken;
+use crate::utc_text::utc_minute;
 use crate::work::Work;
 
 use super::{Inviter, Mailing, NotMailed};

@@ -79,10 +79,10 @@ use tracker_tokens::TrackerTokenState;
 use crate::item_facts::{ComputedLinks, PULL_REQUEST_EVENTS, ReportedPr, pull_requests};
 use crate::ports::{
     AckRows, AskedGrantRows, ClaimRows, ClaimThreadRows, DeliveryRows, DependencyRows,
-    EscalationRows, EventRows, GrantRows, ItemAggregateRows, ItemFacts, ItemRows, MemberRows,
-    NotifyRows, ProjectRows, RadarRows, RaisedRows, ReportRows, SessionRows, SettingsRows,
-    SlotRows, Store, StoreError, StoreResult, ThreadRows, TokenRows, Tx, UiSessionRows,
-    WideAskRows, WorktreeRows,
+    EscalationRows, EventRows, EvidenceRows, GrantRows, HoldRows, ItemFacts, ItemKeyRows,
+    ItemLinkRows, ItemRows, ItemStateRows, MemberRows, NotifyRows, ProjectRows, QueueRows,
+    RadarRows, RaisedRows, ReportRows, SessionRows, SettingsRows, SlotRows, Store, StoreError,
+    StoreResult, ThreadRows, TokenRows, Tx, UiSessionRows, WideAskRows, WorktreeRows,
 };
 use crate::records::{
     AskedGrantRecord, BotMessage, ChannelRecord, ChannelState, ClaimThread, CompletionRecord,
@@ -1326,7 +1326,7 @@ impl MemoryTx {
 }
 
 #[async_trait]
-impl ItemAggregateRows for MemoryTx {
+impl ItemStateRows for MemoryTx {
     async fn item_state(
         &mut self,
         project: ProjectId,
@@ -1450,7 +1450,10 @@ impl ItemAggregateRows for MemoryTx {
             .filter_map(|id| kept(id).map(|kept| (*id, kept)))
             .collect())
     }
+}
 
+#[async_trait]
+impl QueueRows for MemoryTx {
     async fn queue(&mut self, project: ProjectId) -> StoreResult<Vec<QueuedItem>> {
         let mut queue = Vec::new();
         for ((p, id), item) in &self.work.items {
@@ -1468,6 +1471,73 @@ impl ItemAggregateRows for MemoryTx {
         Ok(queue)
     }
 
+    async fn items_in_queue(
+        &mut self,
+        project: ProjectId,
+        filter: &QueueFilter,
+        after: Option<&QueuePosition>,
+        limit: usize,
+    ) -> StoreResult<Vec<ItemState>> {
+        let mut states = Vec::new();
+        let ids: Vec<ItemId> = self
+            .work
+            .items
+            .keys()
+            .filter(|(p, _)| *p == project)
+            .map(|(_, id)| *id)
+            .collect();
+        for id in ids {
+            let Some(state) = self.item_state(project, id).await? else {
+                continue;
+            };
+            let place = QueuePosition {
+                rank: state.rank.clone(),
+                id,
+            };
+            let holder = self
+                .work
+                .claims
+                .get(&(project, id))
+                .map(|claim| claim.member);
+            let matches = after.is_none_or(|after| place > *after)
+                && (filter.stages.is_empty() || filter.stages.contains(&state.stage))
+                && filter
+                    .module
+                    .as_ref()
+                    .is_none_or(|module| state.module.as_ref() == Some(module))
+                && filter
+                    .severity
+                    .is_none_or(|severity| state.severity == Some(severity))
+                && filter.holder.is_none_or(|member| holder == Some(member))
+                && filter
+                    .parent
+                    .is_none_or(|parent| state.parent == Some(parent))
+                && filter
+                    .held
+                    .is_none_or(|held| held != state.holds.is_empty())
+                && (filter.labels.as_ref()).is_none_or(|wanted| wanted.matches(&state.labels))
+                && filter.published.as_ref().is_none_or(|wanted| {
+                    let published = state.external_ref.as_ref().is_some_and(|reference| {
+                        let text = reference.to_string();
+                        wanted
+                            .prefixes
+                            .iter()
+                            .any(|prefix| text.starts_with(prefix.as_str()))
+                    });
+                    published == wanted.published
+                });
+            if matches {
+                states.push(state);
+            }
+        }
+        states.sort_by(|a, b| (&a.rank, a.id).cmp(&(&b.rank, b.id)));
+        states.truncate(limit);
+        Ok(states)
+    }
+}
+
+#[async_trait]
+impl HoldRows for MemoryTx {
     async fn items_waiting_for(
         &mut self,
         project: ProjectId,
@@ -1494,6 +1564,16 @@ impl ItemAggregateRows for MemoryTx {
             .iter()
             .filter(|((p, _), parts)| *p == project && !parts.holds.is_empty())
             .map(|((_, id), _)| *id)
+            .collect())
+    }
+
+    async fn all_holds(&mut self, project: ProjectId) -> StoreResult<Vec<(ItemId, Hold)>> {
+        Ok(self
+            .work
+            .item_parts
+            .iter()
+            .filter(|((p, _), _)| *p == project)
+            .flat_map(|((_, id), parts)| parts.holds.iter().map(|hold| (*id, hold.clone())))
             .collect())
     }
 
@@ -1592,7 +1672,10 @@ impl ItemAggregateRows for MemoryTx {
             .cloned()
             .collect())
     }
+}
 
+#[async_trait]
+impl ItemLinkRows for MemoryTx {
     async fn insert_link(&mut self, project: ProjectId, link: &Link) -> StoreResult<bool> {
         let stored = self.work.links.iter().any(|(p, known)| {
             *p == project && known.kind == link.kind && known.answers(link.from, link.to)
@@ -1620,100 +1703,10 @@ impl ItemAggregateRows for MemoryTx {
             .map(|(_, link)| link.clone())
             .collect())
     }
+}
 
-    async fn item_events(
-        &mut self,
-        project: ProjectId,
-        item: ItemId,
-        before: Option<EventId>,
-        limit: usize,
-    ) -> StoreResult<Vec<Event>> {
-        Ok(self
-            .work
-            .events
-            .iter()
-            .rev()
-            .filter(|e| e.project == project && before.is_none_or(|before| e.id < before))
-            .filter(|e| e.kind.items().contains(&item))
-            .take(limit)
-            .cloned()
-            .collect())
-    }
-
-    async fn items_in_queue(
-        &mut self,
-        project: ProjectId,
-        filter: &QueueFilter,
-        after: Option<&QueuePosition>,
-        limit: usize,
-    ) -> StoreResult<Vec<ItemState>> {
-        let mut states = Vec::new();
-        let ids: Vec<ItemId> = self
-            .work
-            .items
-            .keys()
-            .filter(|(p, _)| *p == project)
-            .map(|(_, id)| *id)
-            .collect();
-        for id in ids {
-            let Some(state) = self.item_state(project, id).await? else {
-                continue;
-            };
-            let place = QueuePosition {
-                rank: state.rank.clone(),
-                id,
-            };
-            let holder = self
-                .work
-                .claims
-                .get(&(project, id))
-                .map(|claim| claim.member);
-            let matches = after.is_none_or(|after| place > *after)
-                && (filter.stages.is_empty() || filter.stages.contains(&state.stage))
-                && filter
-                    .module
-                    .as_ref()
-                    .is_none_or(|module| state.module.as_ref() == Some(module))
-                && filter
-                    .severity
-                    .is_none_or(|severity| state.severity == Some(severity))
-                && filter.holder.is_none_or(|member| holder == Some(member))
-                && filter
-                    .parent
-                    .is_none_or(|parent| state.parent == Some(parent))
-                && filter
-                    .held
-                    .is_none_or(|held| held != state.holds.is_empty())
-                && (filter.labels.as_ref()).is_none_or(|wanted| wanted.matches(&state.labels))
-                && filter.published.as_ref().is_none_or(|wanted| {
-                    let published = state.external_ref.as_ref().is_some_and(|reference| {
-                        let text = reference.to_string();
-                        wanted
-                            .prefixes
-                            .iter()
-                            .any(|prefix| text.starts_with(prefix.as_str()))
-                    });
-                    published == wanted.published
-                });
-            if matches {
-                states.push(state);
-            }
-        }
-        states.sort_by(|a, b| (&a.rank, a.id).cmp(&(&b.rank, b.id)));
-        states.truncate(limit);
-        Ok(states)
-    }
-
-    async fn all_holds(&mut self, project: ProjectId) -> StoreResult<Vec<(ItemId, Hold)>> {
-        Ok(self
-            .work
-            .item_parts
-            .iter()
-            .filter(|((p, _), _)| *p == project)
-            .flat_map(|((_, id), parts)| parts.holds.iter().map(|hold| (*id, hold.clone())))
-            .collect())
-    }
-
+#[async_trait]
+impl ItemKeyRows for MemoryTx {
     async fn item_by_import_key(
         &mut self,
         project: ProjectId,
@@ -1761,7 +1754,10 @@ impl ItemAggregateRows for MemoryTx {
         }
         Ok(())
     }
+}
 
+#[async_trait]
+impl EvidenceRows for MemoryTx {
     async fn insert_evidence(
         &mut self,
         project: ProjectId,
@@ -1819,6 +1815,25 @@ impl ItemAggregateRows for MemoryTx {
 
 #[async_trait]
 impl ItemFacts for MemoryTx {
+    async fn item_events(
+        &mut self,
+        project: ProjectId,
+        item: ItemId,
+        before: Option<EventId>,
+        limit: usize,
+    ) -> StoreResult<Vec<Event>> {
+        Ok(self
+            .work
+            .events
+            .iter()
+            .rev()
+            .filter(|e| e.project == project && before.is_none_or(|before| e.id < before))
+            .filter(|e| e.kind.items().contains(&item))
+            .take(limit)
+            .cloned()
+            .collect())
+    }
+
     async fn pull_requests_of(
         &mut self,
         project: ProjectId,

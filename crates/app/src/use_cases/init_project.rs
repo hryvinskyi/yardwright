@@ -9,7 +9,7 @@ use crate::error::{AppError, Duplicate};
 use crate::ports::{Clock, IdGen, Store};
 use crate::records::{MemberRecord, ProjectRecord};
 use crate::token::SecretToken;
-use crate::use_cases::common::{Enrolment, NewMember};
+use crate::use_cases::enrolment::{Enrolment, NewMember};
 use crate::work::Work;
 use yw_domain::project::ProjectSlug;
 

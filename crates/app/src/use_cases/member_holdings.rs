@@ -11,7 +11,8 @@ use crate::authority::AdminAuthority;
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::ports::{Clock, Store};
-use crate::use_cases::common::{open_runs, present_member_by_handle};
+use crate::use_cases::lookups::present_member_by_handle;
+use crate::use_cases::run_claim::open_runs;
 use crate::work::Work;
 
 /// What the removal of a member releases, stops and deletes. What only the member themself reads is

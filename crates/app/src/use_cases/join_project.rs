@@ -17,7 +17,7 @@ use crate::ports::{Clock, EventNotifier, Store, TokenHasher, Tx};
 use crate::records::InProject;
 use crate::token::{SecretToken, TokenHash};
 use crate::use_cases::authenticate::is_there;
-use crate::use_cases::common::Enrolment;
+use crate::use_cases::enrolment::Enrolment;
 use crate::use_cases::{CreatedMember, Inviter, NewMember};
 use crate::work::Work;
 

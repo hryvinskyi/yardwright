@@ -27,8 +27,8 @@ use crate::ports::{Clock, EventNotifier, IdGen, Store};
 use crate::use_cases::claim_ending::{Ending, end_claim};
 use crate::use_cases::claim_footprints::ClaimFootprints;
 use crate::use_cases::claim_notice::ClaimNotice;
-use crate::use_cases::common::existing_item;
 use crate::use_cases::handover::{Handovers, give_areas_up};
+use crate::use_cases::lookups::existing_item;
 use crate::use_cases::writing::titled_body;
 use crate::work::Work;
 

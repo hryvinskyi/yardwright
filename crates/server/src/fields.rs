@@ -529,4 +529,14 @@ mod tests {
         let missing = parse_required("title", None, Title::parse).unwrap_err();
         assert_eq!(missing.message(), "The field 'title' is required.");
     }
+
+    #[test]
+    fn every_role_has_its_name() {
+        for role in [Role::Admin, Role::Member, Role::Importer] {
+            let name = serde_json::to_value(role).unwrap();
+            assert_eq!(parse_role(name.as_str().unwrap()), Ok(role));
+        }
+        assert!(parse_role("Admin").is_err());
+        assert!(parse_role("").is_err());
+    }
 }

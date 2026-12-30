@@ -7,7 +7,7 @@ use yw_domain::ids::ActionId;
 use yw_domain::item::ExternalRef;
 use yw_domain::tracker::{ActionState, BoardMismatch, CommentKey, TrackerRepo};
 
-use super::utc_time;
+use crate::utc_text::utc_time;
 
 /// Why an item was not published in the outside tracker, or tracker settings were not applied.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]

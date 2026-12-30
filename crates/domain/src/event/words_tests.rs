@@ -5,9 +5,12 @@ use std::collections::BTreeMap;
 use super::*;
 use crate::colour::Colour;
 use crate::handle::Handle;
-use crate::ids::NoteId;
+use crate::ids::{FileId, NoteId};
+use crate::item::{ChangeReason, FileName, QaResult, QaSummary, Stage};
+use crate::label::{LabelChange, LabelName};
 use crate::member::{PersonRole, Role};
 use crate::project::ProjectName;
+use crate::run::RunKey;
 
 #[test]
 fn what_was_done_to_a_claim_names_whose_it_was_and_what_yw_did_is_not_told_as_a_members_act() {
