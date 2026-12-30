@@ -4129,7 +4129,7 @@ gives an admin the form that keeps it.
 |---|---|
 | `GET /ui/login` | The sign-in form, with a one-hour cookie (`dibs_login`) tying the form to this browser. |
 | `GET /ui` | `308` to `/ui/`. |
-| `GET /ui/` | Now: what waits for a person's look, every claim by how long it has been held, and what happened today. While `GET /ui/api/first-steps` names a step the viewer did not take, and the project takes changes, it holds that answer too, for the card that leads them to their first run. |
+| `GET /ui/` | Now: what waits for a person's look, every claim by how long it has been held, and what happened today. Until a run of the viewer has a pull request, and while the project takes changes, it holds the answer of `GET /ui/api/first-steps` too, for the card that leads them to their first run. |
 | `GET /ui/kanban` | Kanban: the page the board is drawn on. The board itself is read from `GET /ui/api/kanban`. With `?new=1` the form of a new item opens over it, for a viewer who may change the project. |
 | `GET /ui/kanban/items/{id}` | Kanban, with the window of that item open over it. An address that names no item of the project answers `404` with the board all the same. |
 | `GET /ui/kanban/items/{id}/runs/{run}` | Kanban, with what that run of the item did in the item's window. A member who does not run it is told whose run it is. A run that is not one of the item's answers `404` with the board all the same. |

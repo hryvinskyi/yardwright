@@ -5,7 +5,8 @@
 //! The viewer's day starts at midnight of the offset their browser recorded, or of UTC when it
 //! recorded none. Now has no inspector.
 //!
-//! Above it all stands the card that leads a new member to their first run, until they took every step.
+//! Above it all stands the card that leads a new member to their first run, until a run of theirs has a
+//! pull request.
 
 mod ages;
 mod cards;
@@ -41,8 +42,8 @@ use crate::views::json;
 #[template(path = "screens/now.html")]
 struct NowPage {
     shell: ShellView,
-    /// What the card of the first steps starts from; `None` once each was taken, and in a project that
-    /// takes no changes.
+    /// What the card of the first steps starts from; `None` once the way is at its end, and in a project
+    /// that takes no changes.
     first_steps: Option<FirstSteps>,
     head: Head,
     cards: Vec<Card>,
@@ -154,7 +155,7 @@ pub async fn page(
     Ok(signed_page(&session, html(StatusCode::OK, &page)))
 }
 
-/// What the card of the first steps starts from; `None` once the viewer took each.
+/// What the card of the first steps starts from; `None` once the viewer's way is at its end.
 async fn first_steps(
     state: &AppState,
     session: &UiSession,
