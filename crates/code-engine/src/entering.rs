@@ -26,11 +26,11 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         let path = match module {
             ModuleRef::Tree(path) => {
                 let module = FileModule::Tree(path.clone());
-                return self.look_in(&module, at, sought, followed);
+                return self.look_in_own_crate(&module, at, sought, followed);
             }
             ModuleRef::Root(path) => {
                 for module in self.under_own_root(&at.file, path)? {
-                    room.join(self.look_in(&module, at, sought, followed)?);
+                    room.join(self.look_in_own_crate(&module, at, sought, followed)?);
                 }
                 return Ok(room);
             }

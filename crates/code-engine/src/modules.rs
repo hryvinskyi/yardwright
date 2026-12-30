@@ -3,10 +3,14 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use yw_code_model::facts::{Condition, DeclarationKind, FileModule, LocalId, Visibility};
+use yw_code_model::facts::{
+    Condition, DeclarationKind, FileModule, LocalId, ModuleRef, Visibility,
+};
 use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::names::Language;
-use yw_code_model::reader::{DeclarationRow, FileRow, GraphReader, ModuleDigest, SourceFile};
+use yw_code_model::reader::{
+    DeclarationRow, FileId, FileRow, GraphReader, ModuleDigest, SourceFile,
+};
 
 use crate::error::EngineError;
 use crate::evaluation::{Evaluation, Spot};
@@ -58,7 +62,12 @@ struct Key {
     asks: (Language, bool),
     /// What the question sees, and what that comes to for this module.
     sees: (Sees, Sees),
+    left_out: Vec<LeftOut>,
 }
+
+/// The file that is the root of the other crate where two crates of one directory are one module,
+/// and says nothing of the one that is looked in. None where nothing is left out.
+pub(crate) type LeftOut = Option<FileId>;
 
 /// The modules in which a name was looked for already.
 #[derive(Debug, Default)]
@@ -123,6 +132,34 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         sought: Sought<'_>,
         followed: &mut Followed,
     ) -> Result<Room, EngineError> {
+        self.look_in_without(module, at, sought, &[None], followed)
+    }
+
+    /// The same for a module that is named by its place in the crate of the file. A library and a
+    /// program of one directory are two crates, and only one of them may take the file in.
+    pub fn look_in_own_crate(
+        &self,
+        module: &FileModule,
+        at: &Spot,
+        sought: Sought<'_>,
+        followed: &mut Followed,
+    ) -> Result<Room, EngineError> {
+        let left_out = match self.two_roots(module, at)? {
+            Some(roots) => self.other_roots(&roots, &at.file)?,
+            None => vec![None],
+        };
+        self.look_in_without(module, at, sought, &left_out, followed)
+    }
+
+    /// Looks for a name in one module once for each root that may be the other crate's.
+    pub fn look_in_without(
+        &self,
+        module: &FileModule,
+        at: &Spot,
+        sought: Sought<'_>,
+        left_out: &[LeftOut],
+        followed: &mut Followed,
+    ) -> Result<Room, EngineError> {
         let sees = match sought.sees {
             Sees::ByGlob if self.stands_below(at, module)? => Sees::Everything,
             Sees::ByGlob => Sees::Offered,
@@ -139,6 +176,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             wanted: sought.wanted,
             asks: (at.file.language.clone(), sought.across_languages),
             sees: (sought.sees, sees),
+            left_out: left_out.to_vec(),
         };
         if let Some(known) = followed.rooms.get(&key) {
             if let Some(room) = known {
@@ -149,11 +187,16 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 is_there: true,
                 ..Room::default()
             };
-            room.leads.modules = self.module_inside(module, at, Sought { sees, ..sought })?;
+            let inside = Sought { sees, ..sought };
+            room.leads.modules = self.module_inside(module, at, inside, left_out)?;
             return Ok(room);
         }
         followed.rooms.insert(key.clone(), None);
-        let mut room = self.search(module, at, sought, sees, followed)?;
+        let mut rooms = Vec::new();
+        for one in left_out {
+            rooms.push(self.search(module, at, sought, sees, *one, followed)?);
+        }
+        let mut room = side_by_side(rooms, at, sought.name);
         room.leads.merge();
         followed.rooms.insert(key, Some(room.clone()));
         Ok(room)
@@ -165,20 +208,25 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         at: &Spot,
         sought: Sought<'_>,
         sees: Sees,
+        left_out: LeftOut,
         followed: &mut Followed,
     ) -> Result<Room, EngineError> {
-        let files = self.files_of(module, at, sought)?;
+        let is_of_it = |file: &SourceFile| left_out != Some(file.id);
+        let mut files = self.files_of(module, at, sought)?;
+        files.retain(|row| is_of_it(&row.file));
         let language = files
             .first()
             .map_or(&at.file.language, |row| &row.file.language);
-        let inner = if files.is_empty() {
+        let mut inner = if files.is_empty() {
             self.inner_modules(module, language)?
         } else {
             Namesakes::default()
         };
+        inner.rows.retain(|row| is_of_it(&row.file));
         let namesakes = self.lookups.named(sought.name, |row| {
             row.declaration.container.is_none()
                 && row.file.language == *language
+                && is_of_it(&row.file)
                 && sought.wanted.admits(row.declaration.kind)
                 && stands_in(row, module)
         })?;
@@ -188,13 +236,13 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         if files.is_empty() && inner.rows.is_empty() && namesakes.rows.is_empty() {
             // Where no file is a module, the modules inside it are there all the same.
             let inside = Sought { sees, ..sought };
-            let modules = self.module_inside(module, at, inside)?;
+            let modules = self.module_inside(module, at, inside, &[left_out])?;
             if !modules.is_empty() {
                 let mut room = Room::default();
                 room.leads.modules = modules;
                 return Ok(room);
             }
-            let mut room = self.behind_holder(module, at, sought, followed)?;
+            let mut room = self.behind_holder(module, at, sought, left_out, followed)?;
             room.hides = room.hides.or(cut(inner.cut));
             room.is_nowhere &= room.hides.is_none();
             return Ok(room);
@@ -221,17 +269,24 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             }
         }
         room.hides = room.hides.or(cut(inner.cut));
-        room.leads.found = offered.into_iter().map(declared_here).collect();
-        if room.leads.found.is_empty() {
-            let sought = Sought { sees, ..sought };
-            let holder = Holder {
-                module,
-                passages: &passages,
-                at,
-                hides: room.hides.as_ref(),
-            };
-            room.leads = self.passed_on(holder, kept, sought, followed)?;
-        }
+        let holder = Holder {
+            module,
+            passages: &passages,
+            at,
+            hides: room.hides.as_ref(),
+            left_out,
+        };
+        let inside = Sought { sees, ..sought };
+        room.leads = if *language == Language::python() {
+            self.bound_last(holder, offered, kept, inside, followed)?
+        } else if offered.is_empty() {
+            self.passed_on(holder, kept, inside, followed)?
+        } else {
+            Leads {
+                found: offered.into_iter().map(declared_here).collect(),
+                ..Leads::default()
+            }
+        };
         if let Some(gap) = cut(namesakes.cut) {
             room.leads.missing.push(Missing::of(gap));
         }
@@ -245,6 +300,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         module: &FileModule,
         at: &Spot,
         sought: Sought<'_>,
+        left_out: &[LeftOut],
     ) -> Result<Vec<ModuleLead>, EngineError> {
         // In these a directory is no module that holds what lies in it.
         let is_apart = share_modules(&at.file.language, &Language::typescript());
@@ -253,7 +309,8 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             return Ok(Vec::new());
         }
         let child = joined(module, &[sought.name.to_owned()]);
-        let inner = self.inner_modules(&child, &at.file.language)?.rows;
+        let mut inner = self.inner_modules(&child, &at.file.language)?.rows;
+        inner.retain(|row| left_out.iter().any(|one| *one != Some(row.file.id)));
         let by_offer = sought.sees == Sees::Offered;
         let is_seen = |row: &&Arc<DeclarationRow>| {
             !by_offer || row.declaration.visibility != Visibility::Private
@@ -270,6 +327,90 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             lead.trail.gaps.push(gap);
         }
         Ok(vec![lead])
+    }
+
+    /// The roots of the two crates, the library first, when the module is of a directory that holds
+    /// both and the place stands below it. The files say so, and no language needs to be asked.
+    fn two_roots(
+        &self,
+        module: &FileModule,
+        at: &Spot,
+    ) -> Result<Option<[Arc<SourceFile>; 2]>, EngineError> {
+        let FileModule::Tree(path) = module else {
+            return Ok(None);
+        };
+        // The nearest module above that is a file is the one that would hold it.
+        for many in (0..=path.len()).rev() {
+            let above = FileModule::Tree(path.iter().take(many).cloned().collect());
+            let files = self.lookups.files_of(&above)?;
+            if files.is_empty() {
+                continue;
+            }
+            if !is_within(&at.file.module, &above, many) {
+                return Ok(None);
+            }
+            let root = |name: &str| {
+                let mut files = files.iter().map(|row| &row.file);
+                let is_it = |file: &&Arc<SourceFile>| {
+                    file.path.file_name() == name && file.language == at.file.language
+                };
+                files.find(is_it).cloned()
+            };
+            return Ok(root("lib.rs").zip(root("main.rs")).map(<[_; 2]>::from));
+        }
+        Ok(None)
+    }
+
+    /// The root that is not of the crate of a file; each of the two in turn when both of them or
+    /// none declare the way to it.
+    fn other_roots(
+        &self,
+        roots: &[Arc<SourceFile>; 2],
+        file: &SourceFile,
+    ) -> Result<Vec<LeftOut>, EngineError> {
+        let [library, program] = roots;
+        if file.id == library.id {
+            return Ok(vec![Some(program.id)]);
+        }
+        if file.id == program.id {
+            return Ok(vec![Some(library.id)]);
+        }
+        let is_of_library = self.takes_in(library, file)?;
+        let is_of_program = self.takes_in(program, file)?;
+        Ok(match (is_of_library, is_of_program) {
+            (true, false) => vec![Some(program.id)],
+            (false, true) => vec![Some(library.id)],
+            (true, true) | (false, false) => each_left_out(roots),
+        })
+    }
+
+    /// Whether a file declares the way to another one, each module on it in the file of the module
+    /// above. Of a file whose declarations are not known it is not said that it does not.
+    fn takes_in(&self, root: &Arc<SourceFile>, file: &SourceFile) -> Result<bool, EngineError> {
+        let mut waiting = vec![Arc::clone(root)];
+        while let Some(holder) = waiting.pop() {
+            let Some(skeleton) = self.lookups.skeleton(&holder)? else {
+                return Ok(true);
+            };
+            for child in &skeleton.children {
+                let ModuleRef::Tree(path) = &child.module else {
+                    continue;
+                };
+                // Each step goes further down, so that no circle of declarations is walked twice.
+                let is_below = path.len() > segments(&holder.module).len();
+                let child = FileModule::Tree(path.clone());
+                if !is_below || !is_within(&file.module, &child, path.len()) {
+                    continue;
+                }
+                for row in self.lookups.files_of(&child)?.iter() {
+                    if row.file.id == file.id {
+                        return Ok(true);
+                    }
+                    waiting.push(Arc::clone(&row.file));
+                }
+            }
+        }
+        Ok(false)
     }
 
     /// Whether a place that names something of a module comes to what the module keeps to itself.
@@ -370,6 +511,35 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     }
 }
 
+fn each_left_out(roots: &[Arc<SourceFile>; 2]) -> Vec<LeftOut> {
+    roots.iter().map(|root| Some(root.id)).collect()
+}
+
+/// What rooms hold of which only one is meant. One that may hold the name unseen leaves a doubt
+/// about what another one has.
+fn side_by_side(mut rooms: Vec<Room>, at: &Spot, name: &str) -> Room {
+    if rooms.len() == 1 {
+        return rooms.pop().unwrap_or_default();
+    }
+    let is_nowhere = rooms.iter().all(|room| room.is_nowhere);
+    let is_unsure =
+        |room: &&Room| room.leads.is_silent() && !room.surely_lacks_it() && !room.is_nowhere;
+    let unsure: Vec<Missing> = rooms
+        .iter()
+        .filter(is_unsure)
+        .map(|room| room.lacking(at, name))
+        .collect();
+    let mut all = Room::default();
+    for room in rooms {
+        all.join(room);
+    }
+    if !all.leads.is_silent() {
+        all.leads.missing.extend(unsure);
+    }
+    all.is_nowhere = is_nowhere;
+    all
+}
+
 /// A declaration at the end of a way.
 pub(crate) fn declared_here(row: Arc<DeclarationRow>) -> Lead {
     let mut trail = Trail::default();
@@ -427,6 +597,6 @@ pub(crate) fn share_names(language: &Language) -> bool {
 
 /// Whether a file of the language gives others nothing but what its code passes on, which may be
 /// under a name that only the running program knows.
-fn offers_by_code(language: &Language) -> bool {
+pub(crate) fn offers_by_code(language: &Language) -> bool {
     *language == Language::typescript() || *language == Language::javascript()
 }

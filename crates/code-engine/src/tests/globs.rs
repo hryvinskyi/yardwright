@@ -1,7 +1,7 @@
 //! When a name that comes in with everything of a module is proven.
 
 use yw_code_model::facts::{
-    Candidate, DeclarationKind, ModuleRef, NameGround, ReferenceRole, Target, Visibility,
+    Candidate, Condition, DeclarationKind, ModuleRef, NameGround, ReferenceRole, Target, Visibility,
 };
 use yw_code_model::fakes::FactsBuilder;
 use yw_code_model::gaps::GapReason;
@@ -91,6 +91,158 @@ fn what_a_module_keeps_to_itself_is_not_what_it_offers_in_a_language_without_nes
         graph.told("src/ask.ts", ask, "send"),
         told(&["proven src/b.ts#send()"], &[])
     );
+}
+
+#[test]
+fn what_a_module_has_itself_stands_before_what_it_offers_with_everything_of_another_one() {
+    // The module below sees both, and in this language a name stands before every glob.
+    for (declares, expected) in [
+        (true, "proven src/up.rs#send()"),
+        (false, "proven src/a.rs#send()"),
+    ] {
+        let text = "pub use b; fn send() {} use a;";
+        let above = two(Visibility::Public).file("src/up.rs", "src::up", text, |file| {
+            let all = file.import("pub use b;", None, imported(tree("src::b"), "*"));
+            all.everything = true;
+            all.exported = true;
+            if declares {
+                sender(Visibility::Private)(file);
+            } else {
+                file.import("use a;", Some("send"), imported(tree("src::a"), "send"));
+            }
+        });
+        let path = vec![candidate(tree("src::up"), "send", NameGround::Import, 0)];
+        let told_below = asked_from(above, "src::up::ask", &[], path);
+        assert_eq!(told_below, told(&[expected], &[]));
+    }
+}
+
+/// What is told of `send` of a Python module of these lines, asked for by its name or with
+/// everything of the module. `a` and `b` have the name, `lacks` does not, and `gone` is not here. A
+/// line may stand under an `if`.
+fn of_python(lines: &[&str], ground: NameGround) -> Told {
+    let ask = "fn ask() { send() }";
+    let is_listed = lines.iter().any(|line| line.starts_with("__all__"));
+    Repository::default()
+        .file("a.py", "a", SEND, sender(Visibility::Public))
+        .file("b.py", "b", SEND, sender(Visibility::Public))
+        .file("lacks.py", "lacks", "", |_| {})
+        .file("late.py", "late", &lines.join("\n"), |file| {
+            let conditions = |on: Option<&str>| on.into_iter().map(Condition::of).collect();
+            for line in lines {
+                let under = line.strip_prefix("if ");
+                let under = under.and_then(|line| line.split_once(": "));
+                let (condition, line) = under.map_or((None, *line), |(on, line)| (Some(on), line));
+                let import = line.strip_prefix("from ");
+                match import.and_then(|line| line.split_once(" import ")) {
+                    Some((of, "*")) => {
+                        let all = file.import(line, None, imported(tree(""), of));
+                        all.everything = true;
+                        // A list of names that the file all has itself takes none of a star.
+                        all.exported = !is_listed;
+                        all.conditions = conditions(condition);
+                    }
+                    Some((of, name)) => {
+                        let one = file.import(line, Some(name), imported(tree(of), name));
+                        one.exported = true;
+                        one.conditions = conditions(condition);
+                    }
+                    None if line.starts_with("def ") => {
+                        file.declare(DeclarationKind::Function, line, "send")
+                            .conditions = conditions(condition);
+                    }
+                    None => {}
+                }
+            }
+        })
+        .file("ask.py", "ask", ask, |file| {
+            let path = one_of(vec![candidate(tree("late"), "send", ground, 0)]);
+            caller(file, ask, "ask", "send", Target::Path(path));
+        })
+        .graph()
+        .told("ask.py", ask, "send")
+}
+
+#[test]
+fn everything_that_a_python_module_takes_in_replaces_the_names_it_had_before() {
+    use NameGround::{Glob, Import};
+    const DEF: &str = "def send(): pass";
+    const ALL: &str = "__all__ = ['send']";
+    const ALL_OF_A: &str = "from a import *";
+    const FALLBACK: &str = "if slow: def send(): pass";
+    let a = || told(&["proven a.py#send()"], &[]);
+    let own = || told(&["proven late.py#send()"], &[]);
+    let unsure = told(&["possible late.py#send()"], &[GapReason::UnresolvedName]);
+    let a_or = |other: &str| {
+        told(
+            &["possible a.py#send()", &format!("possible {other}#send()")],
+            &[GapReason::Conditional, GapReason::SeveralTargets],
+        )
+    };
+    let b = told(&["proven b.py#send()"], &[]);
+    for (lines, ground, expected) in [
+        (&[DEF, ALL_OF_A][..], Import, a()),
+        (&[ALL_OF_A, DEF], Import, own()),
+        (&[DEF, "from lacks import *"], Import, own()),
+        (&[DEF, "from gone import *"], Import, unsure),
+        (&["from b import send", ALL_OF_A], Import, a()),
+        (&["from b import *", ALL_OF_A], Import, a()),
+        // The list says which names others get, and not whose they are.
+        (&[ALL, DEF, ALL_OF_A], Import, a()),
+        (&[ALL, DEF, ALL_OF_A], Glob, a()),
+        // What is taken in under a condition only may leave the name as it was.
+        (&[DEF, "if fast: from a import *"], Import, a_or("late.py")),
+        (
+            &["if fast: from a import *", "if slow: from b import *"],
+            Import,
+            told(
+                &["possible a.py#send()", "possible b.py#send()"],
+                &[GapReason::Conditional],
+            ),
+        ),
+        // Nor does what the module binds under a condition only replace what was taken in before.
+        (&[ALL_OF_A, FALLBACK], Import, a_or("late.py")),
+        (
+            &[ALL_OF_A, "if slow: from b import send"],
+            Import,
+            a_or("b.py"),
+        ),
+        (&[ALL, ALL_OF_A, FALLBACK], Glob, a_or("late.py")),
+        (&[ALL_OF_A, FALLBACK, "from b import *"], Import, b),
+    ] {
+        assert_eq!(of_python(lines, ground), expected, "{lines:?} {ground:?}");
+    }
+}
+
+#[test]
+fn everything_of_a_module_of_javascript_is_without_its_default() {
+    let text = "fn default() {}";
+    let ask = "fn ask() { it() }";
+    let nothing = || told(&[], &[GapReason::UnresolvedName]);
+    for (extension, expected) in [
+        ("ts", nothing()),
+        ("js", nothing()),
+        // Elsewhere it is a name like any other.
+        ("rs", told(&["proven src/a.rs#default()"], &[])),
+    ] {
+        let at = |name: &str| format!("src/{name}.{extension}");
+        let told_there = Repository::default()
+            .file(&at("a"), "src::a", text, |file| {
+                file.declare(DeclarationKind::Function, text, "default");
+            })
+            .file(&at("all"), "src::all", "all of a", |file| {
+                let all = file.import("all of a", None, imported(tree("src::a"), "*"));
+                all.everything = true;
+                all.exported = true;
+            })
+            .file(&at("ask"), "src::ask", ask, |file| {
+                let default = Target::Path(imported(tree("src::all"), "default"));
+                caller(file, ask, "ask", "it", default);
+            })
+            .graph()
+            .told(&at("ask"), ask, "it");
+        assert_eq!(told_there, expected, "{extension}");
+    }
 }
 
 /// What is told of `post::send()` where everything of the module above comes in, and where a

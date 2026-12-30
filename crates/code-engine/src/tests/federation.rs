@@ -5,7 +5,10 @@ use std::collections::BTreeSet;
 use yw_code_model::answer::{Answer, Continuation, ContinuationRefused, Exploration, Found, Link};
 use yw_code_model::digest::Digest;
 use yw_code_model::evidence::{Confidence, Evidence, InterfaceDocument};
-use yw_code_model::facts::{DeclarationKind, ModuleRef, NameGround, NamePath, Target, Visibility};
+use yw_code_model::facts::{
+    DeclarationKind, ModuleRef, NameGround, NamePath, ReferenceRole, SupertypeRole, Target,
+    Visibility,
+};
 use yw_code_model::fakes::{MemoryGraph, leads_to};
 use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::interfaces::{InterfaceFact, Protocol, Side};
@@ -21,7 +24,7 @@ use super::programs::{
 };
 use super::support::{
     Graph, Repository, a_dependency, a_package, a_root, absolute, build_outside, caller, candidate,
-    far_send, member, named, one_of, path, under, with_origin,
+    far_send, imported, member, named, one_of, path, stands_under, tree, under, with_origin,
 };
 use crate::{Delta, Engine, EngineError, Federation, Likely, Limits, Question};
 
@@ -1018,12 +1021,127 @@ fn a_use_elsewhere_is_not_broken_when_what_changed_was_not_read_whole() {
     };
     let consumer = consumer(&["1.2.0"]);
     let before = library("fn post { 1 }\nfn own", Vec::new());
-    let told = |gaps: Vec<Gap>| {
-        let after = library("fn own", gaps);
+    let told = |after: Graph, reason: GapReason| {
         let delta = Delta::between(&before.reader, &after.reader).unwrap();
         let answer = across(&after, &[&consumer]).impact(&before.engine(), &delta, &wide(), None);
-        consumers(&answer.unwrap().result)[0].clone()
+        let answer = answer.unwrap();
+        let is_said = answer.gaps().iter().any(|gap| gap.reason == reason);
+        (consumers(&answer.result)[0].clone(), is_said)
     };
-    assert_eq!(told(Vec::new()), "broken before 1 app#ask calls lib#post");
-    assert_eq!(told(vec![unread]), "before 1 app#ask calls lib#post");
+    let grammar = GapReason::GrammarError;
+    let (broken, open) = (
+        "broken before 1 app#ask calls lib#post".to_owned(),
+        "before 1 app#ask calls lib#post".to_owned(),
+    );
+    assert_eq!(
+        told(library("fn own", Vec::new()), grammar),
+        (broken, false)
+    );
+    let after = library("fn own", vec![unread]);
+    assert_eq!(told(after, grammar), (open.clone(), true));
+
+    // Another file of the module calls a macro, which may declare the name.
+    let after = repository(&[("lib", "fn own")])
+        .file("src/lib/made.rs", "src::lib", "make!()", |file| {
+            let make = Target::Path(imported(tree("src::macros"), "make"));
+            file.refer(ReferenceRole::Macro, "make!()", "make", make);
+        })
+        .package(far(Some("1.2.0")));
+    let after = of("library", after.graph());
+    assert_eq!(told(after, GapReason::MacroCall), (open, true));
+}
+
+/// A repository with types that fulfil the contract `Transport` of the package `far`, and with one
+/// that fulfils another contract of that name.
+fn fulfilling(locked: &[&str]) -> Graph {
+    let text = "\
+trait Transport { fn send; }
+type Near; impl Transport for Near { fn send { 1 } }
+type Client; impl far::Transport for Client { fn send { 2 } }
+type Fax : far::Transport { fn send { 3 } }
+type Late : Fax { fn send { 4 } }
+";
+    let graph = Repository::default()
+        .package(needing_far(locked))
+        .file("src/app.rs", "src::app", text, |file| {
+            use DeclarationKind::{Implementation, Method, Trait, Type};
+            let own = |name: &str| leads_to(tree("src::app"), name, NameGround::SameFile);
+            let contract = || far_name("Transport");
+            file.declare(Trait, "trait Transport { fn send; }", "Transport");
+            file.declare(Method, "fn send;", "send");
+            for (of, block, body, above) in [
+                (
+                    "Near",
+                    "impl Transport for Near { fn send { 1 } }",
+                    "fn send { 1 }",
+                    own("Transport"),
+                ),
+                (
+                    "Client",
+                    "impl far::Transport for Client { fn send { 2 } }",
+                    "fn send { 2 }",
+                    contract(),
+                ),
+            ] {
+                file.declare(Type, &format!("type {of};"), of);
+                let declared = file.declare(Implementation, block, of);
+                declared.target = Some(own(of));
+                declared.contract = Some(above.clone());
+                file.refer(ReferenceRole::Type, block, "Transport", Target::Path(above));
+                file.declare(Method, body, "send");
+            }
+            let fax = "type Fax : far::Transport { fn send { 3 } }";
+            let declared = file.declare(Type, fax, "Fax");
+            stands_under(declared, SupertypeRole::Implements, contract());
+            let role = ReferenceRole::Supertype;
+            file.refer(role, fax, "Transport", Target::Path(contract()));
+            file.declare(Method, "fn send { 3 }", "send");
+            let late = "type Late : Fax { fn send { 4 } }";
+            let declared = file.declare(Type, late, "Late");
+            stands_under(declared, SupertypeRole::Extends, own("Fax"));
+            file.refer(role, late, "Fax", Target::Path(own("Fax")));
+            file.declare(Method, "fn send { 4 }", "send");
+        })
+        .graph();
+    of("shop", graph)
+}
+
+#[test]
+fn what_fulfils_a_contract_of_another_repository_may_run_in_its_place() {
+    let lines = "trait Transport\n  fn send\nend\nfn run { Transport.send }";
+    let library = repository(&[("lib", lines)]).package(far(Some("1.2.0")));
+    let library = of("library", library.graph());
+    let told = |locked: &str| {
+        let answer = ask(&library, &[&fulfilling(&[locked])], "Transport::send");
+        let names = names(&answer.result.nodes);
+        let implementations = answer.result.implementations.iter();
+        let mut told: Vec<String> = implementations
+            .map(|one| {
+                let (own, contract) = (&names[&one.implementation], &names[&one.contract]);
+                format!("{own} for {contract} {}", one.confidence.words())
+            })
+            .collect();
+        told.sort();
+        let is_open = doubts(&answer)
+            .iter()
+            .any(|(reason, place, _)| *reason == GapReason::VersionUnknown && place == "shop");
+        (told, is_open)
+    };
+    let all = |confidence: &str| {
+        let own = ["<Client as Transport>", "Fax", "Late"];
+        own.map(|one| format!("app#{one}::send for lib#Transport::send {confidence}"))
+            .to_vec()
+    };
+    assert_eq!(told("1.2.0"), (all("proven"), false));
+    assert_eq!(told("1.1.0"), (all("possible"), true));
+
+    // From the other end, who calls the contract is who may come to run it.
+    let answer = ask(&fulfilling(&["1.2.0"]), &[&library], "Fax::send");
+    assert_eq!(
+        links(&answer.result),
+        [
+            "1 app#Fax::send implements lib#Transport::send",
+            "2 lib#run calls lib#Transport::send",
+        ]
+    );
 }

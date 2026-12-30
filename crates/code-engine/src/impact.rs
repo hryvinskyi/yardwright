@@ -81,10 +81,11 @@ pub(crate) fn impact_beside<R: GraphReader + ?Sized>(
         fragments: Vec::new(),
     };
     let comparison = match Comparison::of(before, after, delta) {
-        // Before the changes are known there is nothing that a next part could go on with.
+        // This part tells nothing, so that a next one goes on where this one was to begin.
         Err(EngineError::Stopped(reason)) => {
             let mut answer = answer(Found::No, nothing);
             answer.stop(Some(reason));
+            answer.more = more.cloned();
             return Ok(answer);
         }
         comparison => comparison?,

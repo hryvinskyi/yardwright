@@ -3,7 +3,7 @@
 use yw_code_model::facts::{FileModule, ModuleRef};
 use yw_code_model::gaps::GapReason;
 use yw_code_model::names::{Directory, RelativePath};
-use yw_code_model::packages::{Dependency, Package, SourceRoot};
+use yw_code_model::packages::{Dependency, Package, ReachedNames, SourceRoot};
 use yw_code_model::reader::{GraphReader, OutsideTarget, SourceFile};
 
 use crate::error::EngineError;
@@ -67,15 +67,17 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         path: &[String],
     ) -> Result<Vec<FileModule>, EngineError> {
         let packages = self.lookups.packages()?;
-        Ok(own_packages(&packages, &file.path)
-            .into_iter()
-            .flat_map(|package| &package.roots)
-            .filter(|root| !root.each_file_alone)
-            .filter_map(|root| {
-                let inside = path.strip_prefix(root.prefix.as_slice())?;
-                Some(below(&root.directory, inside))
-            })
-            .collect())
+        let mut modules = Vec::new();
+        for package in own_packages(&packages, &file.path) {
+            let roots = package.roots.iter().filter(|root| !root.each_file_alone);
+            // What the package offers to others does not hide what its own files name so.
+            let (own, offered): (Vec<_>, Vec<_>) = roots.partition(|root| root.reach.own_only);
+            for roots in [own, offered] {
+                modules.extend(nearest(&roots, path).unwrap_or_default());
+                modules.extend(without_prefix(&roots, path));
+            }
+        }
+        Ok(modules)
     }
 
     /// The dependency that a path begins with. A path without a segment is the name itself.
@@ -191,25 +193,70 @@ pub(crate) fn longest_beginning(dependency: &Dependency, path: &[String]) -> Opt
         .max()
 }
 
-/// The modules of a package that a path may mean which other packages name it by.
-pub(crate) fn modules_in<'p>(
-    package: &'p Package,
-    path: &'p [String],
-    rest: &'p [String],
-) -> impl Iterator<Item = FileModule> + 'p {
-    let roots = package.roots.iter();
-    let roots = roots.filter(|root| !root.each_file_alone && !root.test);
-    roots.flat_map(move |root| modules_of(root, path, rest))
+/// The modules of a package that a path may mean which other packages name it by: `rest` is the path
+/// behind the name of the dependency, which a manifest may have given.
+pub(crate) fn modules_in(package: &Package, path: &[String], rest: &[String]) -> Vec<FileModule> {
+    let roots: Vec<&SourceRoot> = package
+        .roots
+        .iter()
+        .filter(|root| !root.each_file_alone && !root.test && !root.reach.own_only)
+        .collect();
+    let mut modules = nearest(&roots, path)
+        .or_else(|| nearest(&roots, &by_own_name(package, rest)))
+        .unwrap_or_else(|| under_any_name(&roots, rest));
+    modules.extend(without_prefix(&roots, path));
+    modules.extend(without_prefix(&roots, rest));
+    modules
 }
 
-/// The modules below a source root of a dependency that a path may mean: `rest` is the path behind
-/// the name of the dependency, which a manifest may have given.
-fn modules_of(root: &SourceRoot, path: &[String], rest: &[String]) -> Vec<FileModule> {
-    match path.strip_prefix(root.prefix.as_slice()) {
-        Some(inside) if !root.prefix.is_empty() => vec![below(&root.directory, inside)],
-        Some(whole) => vec![below(&root.directory, whole), below(&root.directory, rest)],
-        None => vec![below(&root.directory, rest)],
-    }
+/// The modules that a path means by the roots with the longest prefix that speak of it; none when no
+/// root does. Of roots with one prefix, that of the name alone says the most.
+fn nearest(roots: &[&SourceRoot], path: &[String]) -> Option<Vec<FileModule>> {
+    let told = |root: &SourceRoot| {
+        let inside = path.strip_prefix(root.prefix.as_slice())?;
+        let weight = match (root.reach.names, inside.is_empty()) {
+            (ReachedNames::Itself, true) => 2,
+            (ReachedNames::Everything, _) | (ReachedNames::Inside, false) => 1,
+            (ReachedNames::Nothing, _) => 0,
+            (ReachedNames::Itself, false) | (ReachedNames::Inside, true) => return None,
+        };
+        (!root.prefix.is_empty()).then_some((root.prefix.len(), weight))
+    };
+    let most = roots.iter().filter_map(|root| told(root)).max()?;
+    let nearest = roots.iter().filter(|root| told(root) == Some(most));
+    let open = nearest.filter(|root| root.reach.names != ReachedNames::Nothing);
+    let modules = open.filter_map(|root| {
+        let inside = path.strip_prefix(root.prefix.as_slice())?;
+        Some(below(&root.directory, inside))
+    });
+    Some(modules.collect())
+}
+
+/// The modules that a path means below the roots without a prefix, beside whatever others say.
+fn without_prefix<'r>(
+    roots: &'r [&SourceRoot],
+    path: &'r [String],
+) -> impl Iterator<Item = FileModule> + 'r {
+    let open = roots.iter().filter(|root| match root.reach.names {
+        ReachedNames::Everything | ReachedNames::Inside => root.prefix.is_empty(),
+        ReachedNames::Itself | ReachedNames::Nothing => false,
+    });
+    open.map(move |root| below(&root.directory, path))
+}
+
+/// A path as it is written where the package has its own name.
+fn by_own_name(package: &Package, rest: &[String]) -> Vec<String> {
+    let name = package.name.split('/').map(str::to_owned);
+    name.chain(rest.iter().cloned()).collect()
+}
+
+/// The modules below the roots of a package whose code has another name there than any prefix says.
+fn under_any_name(roots: &[&SourceRoot], rest: &[String]) -> Vec<FileModule> {
+    let open = roots.iter().filter(|root| match root.reach.names {
+        ReachedNames::Everything => !root.prefix.is_empty(),
+        ReachedNames::Itself | ReachedNames::Inside | ReachedNames::Nothing => false,
+    });
+    open.map(|root| below(&root.directory, rest)).collect()
 }
 
 fn outside(

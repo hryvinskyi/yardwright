@@ -7,6 +7,7 @@ use std::sync::Arc;
 use yw_code_model::evidence::StepKind;
 use yw_code_model::facts::{DeclarationKind, NamePath};
 use yw_code_model::gaps::{Gap, GapReason};
+use yw_code_model::names::Language;
 use yw_code_model::reader::{DeclarationRow, GraphReader, SymbolId};
 use yw_code_model::terms::{Origin, TermKind};
 
@@ -24,6 +25,9 @@ const LOOSE: [&str; 14] = [
     "Any", "Callable", "Function", "Object", "any", "callable", "iterable", "mixed", "object",
     "self", "static", "type", "unknown", "{}",
 ];
+
+/// The contract by which a value in Rust has the members of what it stands for.
+const DEREF: &str = "Deref";
 
 /// The members of one name, each with what holds it.
 struct Holders {
@@ -157,16 +161,21 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
 
     /// A member that a block gives to a type which may have one of its own, or may not fit.
     fn by_block(&self, block: &DeclarationRow, member: Arc<DeclarationRow>, at: &Spot) -> Lead {
+        let lead = declared_here(member);
+        Lead {
+            row: lead.row,
+            trail: self.way_by_block(block, at).then(lead.trail),
+        }
+    }
+
+    /// The way through a block of which it is not known whether the type fits it.
+    pub fn way_by_block(&self, block: &DeclarationRow, at: &Spot) -> Trail {
         let stated = Spot::of_declaration(block);
         let what = StepKind::Implementation;
         let mut trail = Trail::of(self.step(&stated, what, Some(block), Origin::Declared));
         trail.through(block);
         trail.gaps.push(at.gap(GapReason::NotStated, None));
-        let lead = declared_here(member);
-        Lead {
-            row: lead.row,
-            trail: trail.then(lead.trail),
-        }
+        trail
     }
 
     /// Where a member leads that is taken of a type which the graph does not hold, and which the
@@ -245,15 +254,8 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         sought: Member<'_>,
         at: &Spot,
     ) -> Result<Leads, EngineError> {
-        let blocks = self.lookups.implementations(&of.written, |block| {
-            let target = block.target.as_ref();
-            target.is_some_and(|target| target.may_lead_to(&of.written))
-        })?;
         let mut leads = Leads::default();
-        for block in blocks {
-            if is_for_every(&block) || !self.is_block_of(&block, of)? {
-                continue;
-            }
+        for block in self.blocks_of_foreign(of)? {
             let members = self.members_named(&block, sought)?;
             let has_it = !members.is_empty();
             let own = members.into_iter();
@@ -272,6 +274,21 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         Ok(leads)
     }
 
+    /// The blocks here of a type that is not here.
+    pub fn blocks_of_foreign(&self, of: &Foreign) -> Result<Vec<Arc<DeclarationRow>>, EngineError> {
+        let named = self.lookups.implementations(&of.written, |block| {
+            let target = block.target.as_ref();
+            target.is_some_and(|target| target.may_lead_to(&of.written))
+        })?;
+        let mut blocks = Vec::new();
+        for block in named {
+            if !is_for_every(&block) && self.is_block_of(&block, of)? {
+                blocks.push(block);
+            }
+        }
+        Ok(blocks)
+    }
+
     /// Whether a block is one of a type that is not here.
     fn is_block_of(&self, block: &DeclarationRow, of: &Foreign) -> Result<bool, EngineError> {
         let Some(target) = &block.declaration.target else {
@@ -284,12 +301,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             return Ok(false);
         }
         let leads = self.lead(target, &Spot::of_declaration(block), Wanted::Type)?;
-        // Of a package that no manifest lists only the name is known.
-        let is_same = |one: &Missing| {
-            one.gap.reason == GapReason::ExternalPackage
-                && one.outside == missing.outside
-                && one.gap.detail == missing.gap.detail
-        };
+        let is_same = |one: &Missing| one.is_the_same_as(missing);
         Ok(leads.found.is_empty() && leads.missing.iter().any(is_same))
     }
 
@@ -341,7 +353,8 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 .rows
                 .iter()
                 .any(|(_, holder)| is_of_a_variant(holder))
-            || (!holders.rows.is_empty() && self.is_given_below(row, sought)?);
+            || (!holders.rows.is_empty()
+                && (self.stands_for_another(passed)? || self.is_given_below(row, sought, at)?));
         let reason = if may_have_it {
             GapReason::UnresolvedName
         } else {
@@ -350,12 +363,34 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         Ok(Missing::of(at.gap(reason, detail)))
     }
 
+    /// Whether one of some types hands on the members of what it stands for, as a pointer or a guard
+    /// does by a contract of the standard library.
+    fn stands_for_another(&self, types: &[Lead]) -> Result<bool, EngineError> {
+        for lead in types {
+            if lead.row.file.language != Language::rust() {
+                continue;
+            }
+            for block in self.blocks_of(&lead.row, true)? {
+                let contract = block.declaration.contract.as_ref();
+                let Some(contract) = contract.filter(|contract| contract.may_lead_to(DEREF)) else {
+                    continue;
+                };
+                let leads = self.lead(contract, &Spot::of_declaration(&block), Wanted::Type)?;
+                if leads.found.is_empty() && self.way_from_block(&lead.row, &block)?.is_some() {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
     /// Whether a type that stands under another one has a member, or perhaps does. An object of the
     /// upper type may be one of the lower one.
     fn is_given_below(
         &self,
         row: &Arc<DeclarationRow>,
         sought: Member<'_>,
+        at: &Spot,
     ) -> Result<bool, EngineError> {
         let mut seen = BTreeSet::from([row.id()]);
         let mut waiting = VecDeque::from([Arc::clone(row)]);
@@ -367,7 +402,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 if !seen.insert(below.id()) {
                     continue;
                 }
-                if !self.takes_a_step() || self.may_have_itself(&below, sought)? {
+                if !self.takes_a_step() || self.may_have_itself(&below, sought, at)? {
                     return Ok(true);
                 }
                 waiting.push_back(below);

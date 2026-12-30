@@ -147,17 +147,17 @@ fn a_pair_needs_a_ground_that_nothing_else_has_as_well() {
 
 #[test]
 fn of_many_that_fit_equally_well_some_are_named_and_the_others_counted() {
-    let of = |name: &str| -> String {
-        let one = |number: u32| format!("fn {name}{number} {{ LONG }}\n");
-        (10..23).map(one).collect()
-    };
-    let told = told(&[("a", &of("old"))], &[("a", &of("new"))]);
-    assert_eq!(told.len(), 26);
-    for change in &told {
-        assert_eq!(change.matches(" or src/a.rs#").count(), 10, "{change}");
-        assert!(
-            change.ends_with("#old19; 3 more fit as well")
-                || change.ends_with("#new19; 3 more fit as well")
-        );
+    for (count, more) in [(11, "1 more fits as well"), (13, "3 more fit as well")] {
+        let of = |name: &str| -> String {
+            let one = |number: usize| format!("fn {name}{number} {{ LONG }}\n");
+            (10..10 + count).map(one).collect()
+        };
+        let told = told(&[("a", &of("old"))], &[("a", &of("new"))]);
+        assert_eq!(told.len(), 2 * count);
+        for change in &told {
+            assert_eq!(change.matches(" or src/a.rs#").count(), 10, "{change}");
+            let is_told = |name: &str| change.ends_with(&format!("#{name}19; {more}"));
+            assert!(is_told("old") || is_told("new"), "{change}");
+        }
     }
 }

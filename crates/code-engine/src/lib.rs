@@ -83,6 +83,6 @@ pub use limits::Limits;
 pub use over_base::{OverBase, Unheld};
 pub use packages::{package_of, stands_among_tests};
 pub use question::Question;
-pub use roots::{Likely, MOST_LIKELY};
+pub use roots::{ByWords, Likely, MOST_LIKELY};
 pub use scope::Scope;
 pub use visible::Visible;

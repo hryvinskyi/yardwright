@@ -571,3 +571,41 @@ fn a_type_its_members_and_its_implementations_lie_on_the_ways_between_definition
     assert_eq!(answer.result.paths[0].found, Found::Yes);
     assert_eq!(answer.result.paths[0].links.len(), 2);
 }
+
+#[test]
+fn a_test_that_names_a_definition_before_it_calls_it_is_told_by_its_call() {
+    let graph = program(&[(
+        "a",
+        "
+        fn root
+        fn helper { root }
+        test fn direct { &root root }
+        test fn far { &helper helper }
+        ",
+    )]);
+    let result = explored(&graph, "`root`", wide()).unwrap().result;
+    assert_eq!(
+        tests(&result.nodes, &result.tests),
+        ["a#direct leads to a#root", "a#far leads to a#root"]
+    );
+    let known = names(&result.nodes);
+    let mut links = result.links.iter();
+    let call = links.find(|one| link(&known, one) == "1 a#direct calls a#root");
+    assert_eq!(result.tests[0].evidence, call.unwrap().evidence());
+}
+
+#[test]
+fn whether_a_way_is_ruled_out_does_not_follow_the_order_of_the_names() {
+    let found = |text: &str| {
+        let graph = program(&[("a", text)]);
+        ["`lonely` `asks`", "`asks` `lonely`"].map(|question| {
+            let answer = explored(&graph, question, wide()).unwrap();
+            answer.result.paths[0].found
+        })
+    };
+    let beside = found("fn lonely\nfn asks { .run }");
+    assert_eq!(beside, [Found::Incomplete; 2]);
+    // What is not known stands one step away from the name.
+    let [one, other] = found("fn lonely\nfn asks { next }\nfn next { .run }");
+    assert_eq!(one, other);
+}

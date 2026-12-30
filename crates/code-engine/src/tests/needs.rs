@@ -1,14 +1,16 @@
 //! Which files a change of a package or of its manifest reaches.
 
+use yw_code_model::evidence::Evidence;
 use yw_code_model::facts::DeclarationKind;
+use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::names::{Ecosystem, RepositoryId};
 use yw_code_model::packages::Package;
 use yw_code_model::reader::GraphReader;
 
-use super::programs::{consumers, wide};
+use super::programs::{consumers, wide, with_reader};
 use super::support::{
     Endless, Graph, Repository, a_dependency, a_package, a_root, absolute, directory, imported,
-    under,
+    path, under,
 };
 use crate::{Delta, Engine, Scope, Visible, impact};
 
@@ -95,6 +97,69 @@ fn a_package_that_is_needed_otherwise_reaches_the_files_of_that_manifest_that_im
     let own = |locked| world(needing("shop", Some(("^1", locked))), &["shop::src::mail"]);
     let (changed, reached) = told(&own("1.0").reader, &own("1.1").reader);
     assert_eq!((changed.len(), reached), (1, Vec::new()));
+}
+
+#[test]
+fn a_package_is_not_surely_gone_where_its_manifest_was_not_read() {
+    let before = world(needing("shop", Some(("^1", "1.0"))), &[]);
+    let unread = Gap {
+        path: Some(path("shop/manifest")),
+        ..Gap::new(GapReason::GrammarError)
+    };
+    let after = with_reader(world(needing("shop", None), &[]), |reader| {
+        reader.with_gaps(vec![unread.clone()])
+    });
+    let delta = Delta::between(&before.reader, &after.reader).unwrap();
+    let answer = impact(&before.engine(), &after.engine(), &delta, &wide(), None).unwrap();
+    let detail = answer.result.changes[0].detail.as_deref();
+    assert_eq!(
+        detail,
+        Some("it is not known whether the manifest still names it")
+    );
+    assert_eq!(consumers(&answer.result), [format!("before 1 {READER}")]);
+    assert_eq!(answer.gaps(), [unread]);
+}
+
+#[test]
+fn a_name_for_a_whole_package_and_for_the_one_thing_in_it_is_told_once() {
+    let locked = |version: &str| {
+        Repository::default()
+            .file("shop/src/a.rs", "shop::src::a", "use", |file| {
+                let whole = imported(absolute(""), "mail");
+                file.import("use", Some("e"), whole).everything = true;
+                let one = imported(absolute("mail"), "default");
+                file.import("use", Some("e"), one);
+            })
+            .package(needing("shop", Some(("^1", version))))
+            .graph()
+    };
+    let (_, reached) = told(&locked("1.0").reader, &locked("1.1").reader);
+    assert_eq!(reached, [format!("before 1 {READER}")]);
+}
+
+#[test]
+fn an_import_of_a_package_that_two_tables_need_is_told_once_with_what_both_say() {
+    let needed_twice = |locked: &str| {
+        let mut shop = needing("shop", Some(("^1", locked)));
+        let mut second = shop.dependencies[0].clone();
+        second.development = true;
+        second.requirement = Some("^2".to_owned());
+        second.locked.push("2.0".to_owned());
+        shop.dependencies.push(second);
+        world(shop, &[])
+    };
+    let (before, after) = (needed_twice("1.0"), needed_twice("1.1"));
+    let delta = Delta::between(&before.reader, &after.reader).unwrap();
+    let answer = impact(&before.engine(), &after.engine(), &delta, &wide(), None).unwrap();
+    assert_eq!(consumers(&answer.result), [format!("before 1 {READER}")]);
+    let expected = Evidence::Manifest {
+        path: path("shop/manifest"),
+        package: "mail".to_owned(),
+        required: Some("^1, ^2".to_owned()),
+        locked: vec!["1.0".to_owned(), "2.0".to_owned()],
+        provided: None,
+    };
+    assert_eq!(answer.result.consumers[0].link.evidence(), [expected]);
 }
 
 #[test]

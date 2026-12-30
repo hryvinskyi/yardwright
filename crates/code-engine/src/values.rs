@@ -54,6 +54,8 @@ pub(crate) struct Foreign {
     pub missing: Option<Missing>,
     /// None when the text names no arguments.
     pub given: Option<Arc<Given>>,
+    /// The contract as which alone it is seen.
+    pub contract: Option<Arc<Value>>,
 }
 
 /// A type that the graph holds.
@@ -64,6 +66,8 @@ pub(crate) struct DeclaredType {
     pub given: Option<Arc<Given>>,
     /// The one of its variants that the text names. Two values are of one type whichever they are.
     pub variant: Option<Arc<DeclarationRow>>,
+    /// The contract as which alone it is seen.
+    pub contract: Option<Arc<Value>>,
 }
 
 /// What the parameters of a declaration stand for. It is never empty.
@@ -111,6 +115,17 @@ pub(crate) enum Key {
         setting: SettingKey,
     },
     Unknown(GapReason, Option<RelativePath>, Option<Site>),
+    /// A type that is seen as a contract.
+    AsContract(Box<Key>, Box<Key>),
+}
+
+impl Key {
+    fn seen_as(self, contract: Option<&Arc<Value>>) -> Self {
+        match contract {
+            Some(contract) => Self::AsContract(Box::new(self), Box::new(contract.kind.key())),
+            None => self,
+        }
+    }
 }
 
 /// What makes the same arguments mean the same types.
@@ -202,6 +217,7 @@ impl DeclaredType {
             row,
             given: None,
             variant: None,
+            contract: None,
         }
     }
 
@@ -215,8 +231,12 @@ impl ValueKind {
         match self {
             Self::Null => Key::Null,
             Self::Builtin(name) => Key::Builtin(name.clone()),
-            Self::Instance(of) => Key::Instance(of.row.id(), of.given_key()),
-            Self::Itself(of) => Key::Itself(of.row.id(), of.given_key()),
+            Self::Instance(of) => {
+                Key::Instance(of.row.id(), of.given_key()).seen_as(of.contract.as_ref())
+            }
+            Self::Itself(of) => {
+                Key::Itself(of.row.id(), of.given_key()).seen_as(of.contract.as_ref())
+            }
             Self::Module(module) => Key::Module(module.clone()),
             Self::Function { setting, .. } => Key::Function {
                 site: setting.at.site,
@@ -303,6 +323,21 @@ impl ValueKind {
         }
     }
 
+    /// The contract as which alone the type is seen.
+    pub fn contract(&self) -> Option<&Value> {
+        match self {
+            Self::Instance(DeclaredType { contract, .. })
+            | Self::Itself(DeclaredType { contract, .. })
+            | Self::Foreign(Foreign { contract, .. }) => contract.as_deref(),
+            Self::Null
+            | Self::Builtin(_)
+            | Self::Module(_)
+            | Self::Function { .. }
+            | Self::All(_)
+            | Self::Unknown(_) => None,
+        }
+    }
+
     /// Why the type is not known; none for one that is.
     pub fn gap(&self) -> Option<&Gap> {
         match self {
@@ -318,17 +353,23 @@ impl ValueKind {
         }
     }
 
-    /// The type of the object while a member of it runs.
+    /// The type of the object while a member of it runs. Whoever took the member of it as of a
+    /// contract, the object is all that its type is.
     pub fn as_this(&self) -> Self {
         match self {
-            Self::Itself(of) => Self::Instance(of.clone()),
+            Self::Itself(of) | Self::Instance(of) => Self::Instance(DeclaredType {
+                contract: None,
+                ..of.clone()
+            }),
+            Self::Foreign(of) => Self::Foreign(Foreign {
+                contract: None,
+                ..of.clone()
+            }),
             Self::Null
             | Self::Builtin(_)
-            | Self::Instance(_)
             | Self::Module(_)
             | Self::Function { .. }
             | Self::All(_)
-            | Self::Foreign(_)
             | Self::Unknown(_) => self.clone(),
         }
     }
@@ -341,6 +382,7 @@ impl Foreign {
             outside: self.outside().cloned(),
             given: self.given.as_ref().map(|given| given.key()),
         }
+        .seen_as(self.contract.as_ref())
     }
 
     /// What it is in a package whose code is not here, when that is known.

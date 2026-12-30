@@ -100,6 +100,7 @@ fn search<R: GraphReader + ?Sized>(
     let mut visited = 0_usize;
     loop {
         let mut has_gone_on = false;
+        let mut is_exhausted = false;
         for turn in [false, true] {
             let [first, second] = &mut *ends;
             let (own, other) = if turn {
@@ -122,10 +123,12 @@ fn search<R: GraphReader + ?Sized>(
             own.steps += 1;
             own.edge
                 .sort_by_cached_key(|(member, row)| sight.of(*member).view.address(row));
-            if own.edge.is_empty() {
-                return Ok(Searched::Nowhere);
-            }
+            is_exhausted |= own.edge.is_empty();
             has_gone_on = true;
+        }
+        // Both ends have gone equally far, so that what is open does not follow which came first.
+        if is_exhausted {
+            return Ok(Searched::Nowhere);
         }
         if !has_gone_on {
             return Ok(Searched::Limit(StopReason::Depth));

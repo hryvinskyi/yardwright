@@ -122,10 +122,11 @@ impl<R: GraphReader + ?Sized> Engine<'_, R> {
             answer
         };
         let starts = match locating.starts(question, likely) {
-            // Before the starts are known there is nothing that a next part could go on with.
+            // Nothing is told, so that a next part goes on where this one should have.
             Err(EngineError::Stopped(reason)) => {
                 let mut answer = answer(Exploration::default(), Found::No);
                 answer.stop(Some(reason));
+                answer.more = more.cloned();
                 return Ok(answer);
             }
             starts => starts?,

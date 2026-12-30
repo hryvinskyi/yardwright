@@ -3,14 +3,13 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
-use yw_code_model::answer::Address;
 use yw_code_model::facts::SupertypeRole;
-use yw_code_model::reader::{DeclarationRow, GraphReader, SymbolId};
+use yw_code_model::reader::{DeclarationRow, GraphReader, ReferenceRow, SymbolId};
 
 use crate::engine::Engine;
 use crate::error::EngineError;
-use crate::evaluation::Spot;
-use crate::implementations::is_member_to_fulfil;
+use crate::evaluation::{Evaluation, Spot};
+use crate::implementations::{is_member_to_fulfil, is_named_by};
 use crate::shadows::{Member, Side};
 use crate::wanted::{Wanted, is_contract, is_type};
 
@@ -21,6 +20,32 @@ const ALL_ROLES: [SupertypeRole; 3] = [
     SupertypeRole::Mixes,
 ];
 
+/// The types above a definition, each with the repository that it is of. The way up begins at the
+/// types and blocks through which the definition stands under others, and `step` leads from one of
+/// them to all that are directly above it.
+pub(crate) fn types_above<M: Copy + Ord>(
+    row: &DeclarationRow,
+    begin: Vec<(M, Arc<DeclarationRow>)>,
+    mut step: impl FnMut(M, &Arc<DeclarationRow>) -> Result<Vec<(M, Arc<DeclarationRow>)>, EngineError>,
+) -> Result<Vec<(M, Arc<DeclarationRow>)>, EngineError> {
+    // A type fulfils what a block of it names, and nothing above that.
+    let goes_on = !is_type(row.declaration.kind);
+    let mut seen: BTreeSet<(M, SymbolId)> = begin.iter().map(|(at, one)| (*at, one.id())).collect();
+    let mut waiting = VecDeque::from(begin);
+    let mut all = BTreeMap::new();
+    while let Some((member, stands)) = waiting.pop_front() {
+        for (member, above) in step(member, &stands)? {
+            let key = (member, above.id());
+            if goes_on && seen.insert(key) {
+                waiting.push_back((member, Arc::clone(&above)));
+            }
+            all.insert(key, above);
+        }
+    }
+    let all = all.into_iter();
+    Ok(all.map(|((member, _), above)| (member, above)).collect())
+}
+
 impl<R: GraphReader + ?Sized> Engine<'_, R> {
     /// The definitions above a definition in whose place it may stand, in the order of their
     /// addresses: for a member, those of its name in the types above the ones that have it; for a
@@ -30,80 +55,53 @@ impl<R: GraphReader + ?Sized> Engine<'_, R> {
         &self,
         row: &Arc<DeclarationRow>,
     ) -> Result<Vec<Arc<DeclarationRow>>, EngineError> {
-        let mut found = BTreeMap::new();
-        if is_type(row.declaration.kind) {
-            for lead in self.question().contracts_given(row)?.found {
-                found.insert(self.question().address(&lead.row), lead.row);
-            }
-            return Ok(found.into_values().collect());
-        }
-        if !is_member_to_fulfil(row) {
-            return Ok(Vec::new());
-        }
-        // An object fulfils by its own members what a contract says of its values.
-        let sides: &[Side] = match Side::of(&row.declaration) {
-            Side::Object => &[Side::Object],
-            Side::Class => &[Side::Class, Side::Object],
-        };
-        for above in self.types_above(row)? {
+        let begin = self.standing_with(row)?.into_iter();
+        let above = types_above(row, begin.map(|one| ((), one)).collect(), |(), stands| {
             let question = self.question();
-            for &of in sides {
-                let sought = Member {
-                    name: &row.declaration.name,
-                    wanted: Wanted::CalledMember,
-                    of,
-                };
-                for member in question.members_named(&above, sought)? {
-                    if member.id() != row.id() {
-                        found.insert(question.address(&member), member);
-                    }
+            let mut all = Vec::new();
+            for one in question.naming_above(stands)? {
+                let named = question.named_above(&one)?.into_iter();
+                all.extend(named.map(|above| ((), above)));
+            }
+            Ok(all)
+        })?;
+        let mut found = BTreeMap::new();
+        for ((), above) in above {
+            let question = self.question();
+            for one in question.replaced_in(&above, row)? {
+                if one.id() != row.id() {
+                    found.insert(question.address(&one), one);
                 }
             }
         }
         Ok(found.into_values().collect())
     }
 
-    /// The types above those that have a member.
-    fn types_above(
+    /// The types and blocks through which a definition may stand in the place of another one: for a
+    /// member, the types that have it, or its block where that says of which contract it is; for a
+    /// type, the blocks that fulfil contracts for it.
+    pub(crate) fn standing_with(
         &self,
-        method: &DeclarationRow,
+        row: &Arc<DeclarationRow>,
     ) -> Result<Vec<Arc<DeclarationRow>>, EngineError> {
-        let Some(holder) = method.declaration.container else {
+        if is_type(row.declaration.kind) {
+            return self.question().blocks_fulfilling(row);
+        }
+        if !is_member_to_fulfil(row) {
+            return Ok(Vec::new());
+        }
+        let Some(holder) = row.declaration.container else {
             return Ok(Vec::new());
         };
         let holder = self.question().lookups.declaration(SymbolId {
-            file: method.file.id,
+            file: row.file.id,
             local: holder,
         })?;
-        let Some(holder) = holder else {
-            return Ok(Vec::new());
-        };
-        let mut above: BTreeMap<Address, Arc<DeclarationRow>> = BTreeMap::new();
-        let mut waiting = VecDeque::new();
-        if let Some(contract) = &holder.declaration.contract {
-            // The block says itself which contract its methods are of.
-            let question = self.question();
-            let leads = question.lead(contract, &Spot::of_declaration(&holder), Wanted::Type)?;
-            for lead in leads.found {
-                above.insert(question.address(&lead.row), Arc::clone(&lead.row));
-                waiting.push_back(lead.row);
-            }
-        } else {
-            waiting.extend(self.types_with(&holder)?);
+        match holder {
+            Some(block) if block.declaration.contract.is_some() => Ok(vec![block]),
+            Some(holder) => self.types_with(&holder),
+            None => Ok(Vec::new()),
         }
-        let mut seen: BTreeSet<SymbolId> = waiting.iter().map(|row| row.id()).collect();
-        while let Some(row) = waiting.pop_front() {
-            let question = self.question();
-            let mut leads = question.above(&row, &ALL_ROLES)?;
-            leads.join(question.contracts_given(&row)?);
-            for lead in leads.found {
-                if seen.insert(lead.row.id()) {
-                    waiting.push_back(Arc::clone(&lead.row));
-                }
-                above.insert(question.address(&lead.row), lead.row);
-            }
-        }
-        Ok(above.into_values().collect())
     }
 
     /// The types that have the members of a type or of a block of one: a type that stands under it
@@ -134,5 +132,85 @@ impl<R: GraphReader + ?Sized> Engine<'_, R> {
             all.push(row);
         }
         Ok(all)
+    }
+}
+
+impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
+    /// The declarations that name what a type stands under: the type and the blocks that fulfil
+    /// contracts for it. A block that names a contract does so alone.
+    pub fn naming_above(
+        &self,
+        row: &Arc<DeclarationRow>,
+    ) -> Result<Vec<Arc<DeclarationRow>>, EngineError> {
+        let mut all = vec![Arc::clone(row)];
+        if row.declaration.contract.is_none() {
+            all.extend(self.blocks_fulfilling(row)?);
+        }
+        Ok(all)
+    }
+
+    /// The types of this repository that a type or a block names as those it stands under.
+    pub fn named_above(
+        &self,
+        row: &DeclarationRow,
+    ) -> Result<Vec<Arc<DeclarationRow>>, EngineError> {
+        let leads = match &row.declaration.contract {
+            Some(contract) => self.lead(contract, &Spot::of_declaration(row), Wanted::Type)?,
+            None => self.above(row, &ALL_ROLES)?,
+        };
+        Ok(leads.found.into_iter().map(|lead| lead.row).collect())
+    }
+
+    /// The places at which a type or a block names those that it stands under.
+    pub fn places_above(&self, row: &DeclarationRow) -> Result<Vec<ReferenceRow>, EngineError> {
+        let stated = &row.declaration;
+        let mut places = self.lookups.references_from(row.id())?;
+        places.retain(|place| {
+            let above = stated.supertypes.iter().map(|above| &above.path);
+            let mut above = above.chain(&stated.contract);
+            above.any(|path| is_named_by(path, place))
+        });
+        Ok(places)
+    }
+
+    /// What of a type above a definition the definition may stand in the place of: the type itself
+    /// for a type, and its members of the same name for a member.
+    pub fn replaced_in(
+        &self,
+        above: &Arc<DeclarationRow>,
+        row: &DeclarationRow,
+    ) -> Result<Vec<Arc<DeclarationRow>>, EngineError> {
+        if is_type(row.declaration.kind) {
+            return Ok(vec![Arc::clone(above)]);
+        }
+        // An object fulfils by its own members what a contract says of its values.
+        let sides: &[Side] = match Side::of(&row.declaration) {
+            Side::Object => &[Side::Object],
+            Side::Class => &[Side::Class, Side::Object],
+        };
+        let mut all = Vec::new();
+        for &of in sides {
+            let sought = Member {
+                name: &row.declaration.name,
+                wanted: Wanted::CalledMember,
+                of,
+            };
+            all.extend(self.members_named(above, sought)?);
+        }
+        Ok(all)
+    }
+
+    /// The blocks that fulfil contracts for a type.
+    fn blocks_fulfilling(
+        &self,
+        row: &DeclarationRow,
+    ) -> Result<Vec<Arc<DeclarationRow>>, EngineError> {
+        let mut blocks = Vec::new();
+        for block in self.blocks_of(row, true)? {
+            if self.way_from_block(row, &block)?.is_some() {
+                blocks.push(block);
+            }
+        }
+        Ok(blocks)
     }
 }

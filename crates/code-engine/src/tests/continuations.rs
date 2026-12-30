@@ -212,6 +212,24 @@ fn a_part_whose_time_ends_when_it_has_begun_still_goes_one_step_on() {
 }
 
 #[test]
+fn a_part_whose_time_ends_before_it_begins_goes_on_where_the_one_before_it_ended() {
+    let graph = world("1");
+    let question = Question::parse(ASKED).unwrap();
+    let ask = |budget: &Ends, more: Option<&Continuation>| {
+        Engine::new(&graph.reader, budget)
+            .explore(&question, Likely::Own, &limits(8, 1), more)
+            .unwrap()
+    };
+    let first = ask(&Ends(Cell::new(NO_END)), None);
+    assert!(first.more.is_some());
+    let begins = begins(|budget| ask(budget, None));
+    let late = ask(&Ends(Cell::new(begins - 1)), first.more.as_ref());
+    assert_eq!(late.stopped(), Some(StopReason::Time));
+    assert_eq!(late.result, Exploration::default());
+    assert_eq!(late.more, first.more);
+}
+
+#[test]
 fn one_question_over_one_snapshot_has_one_text() {
     fn asked<R: GraphReader>(reader: &R) -> String {
         let question = Question::parse(ASKED).unwrap();

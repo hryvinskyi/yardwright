@@ -139,6 +139,74 @@ fn a_member_of_a_known_type_that_nothing_here_gives_it_is_no_use_of_ours() {
     }
 }
 
+#[test]
+fn what_a_package_gives_a_type_does_not_hide_that_code_here_may_have_the_member() {
+    let text = "\
+class Node extends Model {}
+class Leaf extends Node { fn send() { 1 } }
+class Desk {}
+impl Port for Desk {}
+class Small extends Desk { fn send() { 2 } }
+class Guard {}
+impl Port for Guard {}
+impl Deref for Guard {}
+class Lone extends Model {}
+";
+    let own = |name: &str| imported(tree("src::over"), name);
+    let far = |name: &str| imported(package_module("far", ""), name);
+    let over = || {
+        let mut package = a_package("own", Ecosystem::cargo(), "");
+        package.dependencies = vec![a_dependency("far", &[])];
+        let world = world(None).package(package);
+        world.file("src/over.rs", "src::over", text, |file| {
+            use DeclarationKind::{Implementation, Method, Type};
+            let line = |start: &str| text.lines().find(|line| line.starts_with(start)).unwrap();
+            for (name, base) in [
+                ("Node", Some(far("Model"))),
+                ("Leaf", Some(own("Node"))),
+                ("Desk", None),
+                ("Small", Some(own("Desk"))),
+                ("Guard", None),
+                ("Lone", Some(far("Model"))),
+            ] {
+                let declared = file.declare(Type, line(&format!("class {name}")), name);
+                if let Some(base) = base {
+                    stands_under(declared, SupertypeRole::Extends, base);
+                }
+            }
+            file.declare(Method, "fn send() { 1 }", "send");
+            file.declare(Method, "fn send() { 2 }", "send");
+            let deref = imported(package_module("std", "ops"), "Deref");
+            for (piece, name, contract) in [
+                ("impl Port for Desk {}", "Desk", far("Port")),
+                ("impl Port for Guard {}", "Guard", far("Port")),
+                ("impl Deref for Guard {}", "Guard", deref),
+            ] {
+                let block = file.declare(Implementation, piece, name);
+                of_type(block, named(own(name)));
+                block.contract = Some(contract);
+            }
+        })
+    };
+    let told_of = ["Node", "Desk", "Guard", "Lone"].map(|name| {
+        let receiver = || named(own(name));
+        let (targets, gaps) = called(over(), receiver(), "send");
+        (name, targets.len(), gaps, open_places(over(), receiver()))
+    });
+    let perhaps_here = || vec![GapReason::UnresolvedName, GapReason::ExternalPackage];
+    assert_eq!(
+        told_of,
+        [
+            // A type below has it: one that extends a type of the package, or fulfils a contract.
+            ("Node", 0, perhaps_here(), 1),
+            ("Desk", 0, perhaps_here(), 1),
+            // It hands on the members of what it stands for.
+            ("Guard", 0, perhaps_here(), 1),
+            ("Lone", 0, vec![GapReason::ExternalPackage], 0),
+        ]
+    );
+}
+
 /// A type outside, of the standard library or of a package, with what it holds.
 fn holding(package: &str, held: Term) -> Term {
     let guard = imported(package_module(package, "sync"), "Guard");

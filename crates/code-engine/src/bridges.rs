@@ -340,10 +340,12 @@ fn side_of(target: &Target) -> Option<Side> {
             | TermKind::ValueOf(_)
             | TermKind::Member { .. }
             | TermKind::Element(_)
+            | TermKind::Place { .. }
             | TermKind::Awaited(_)
             | TermKind::Union(_)
             | TermKind::Without { .. }
-            | TermKind::Only { .. } => Side::Object,
+            | TermKind::Only { .. }
+            | TermKind::AsContract { .. } => Side::Object,
         }),
         Target::Path(_) | Target::Dynamic => None,
     }

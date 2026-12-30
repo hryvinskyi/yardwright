@@ -2,8 +2,11 @@
 
 use yw_code_model::facts::{DeclarationKind, ReferenceRole, SupertypeRole};
 use yw_code_model::gaps::GapReason;
+use yw_code_model::terms::{Term, TermKind};
 
-use super::support::{Repository, Told, imported, member, named, stands_under, told, tree};
+use super::support::{
+    Repository, Told, declared, imported, member, named, stands_under, told, tree,
+};
 
 /// Classes with their bases and their methods, in the order in which they are written.
 type Classes<'c> = &'c [(&'c str, &'c [&'c str], &'c [&'c str])];
@@ -111,8 +114,12 @@ impl Go for Thing { fn go() { 4 } }
 trait Go { fn go() { 5 } fn same() { 6 } fn late() { 7 } }
 ";
 
-/// Where a member of an `Item` leads that blocks give it under other names.
-fn of_item(block: &str, passed_on: &[(&str, &str)], name: &str) -> Told {
+fn an_item() -> Term {
+    named(imported(tree("src::item"), "Item"))
+}
+
+/// Where a member of an `Item`, or of a value of it, leads that blocks give it under other names.
+fn of_item(block: &str, passed_on: &[(&str, &str)], receiver: Term, name: &str) -> Told {
     let line = |start: &str| ITEMS.lines().find(|line| line.starts_with(start)).unwrap();
     let local = |name: &str| imported(tree("src::item"), name);
     let ask = format!("it.{name}()");
@@ -159,8 +166,7 @@ fn of_item(block: &str, passed_on: &[(&str, &str)], name: &str) -> Told {
             }
         })
         .file("src/ask.rs", "src::ask", &ask, |file| {
-            let it = member(named(local("Item")), name);
-            file.refer(ReferenceRole::Call, &ask, name, it);
+            file.refer(ReferenceRole::Call, &ask, name, member(receiver, name));
         });
     let whole = if block == "alias" {
         base
@@ -179,17 +185,19 @@ fn a_block_gives_its_members_to_the_type_whatever_the_name_it_calls_it_by() {
     let extra = |of: &str| told(&[&format!("proven src/given.rs#{of}::extra()")], &[]);
     // A module passes the type on under a name, and another name is made of that.
     let twice = [("Second", "Item"), ("Third", "Second")];
-    assert_eq!(of_item("Second", &twice, "extra"), extra("Second"));
-    assert_eq!(of_item("Third", &twice, "extra"), extra("Third"));
-    for (name, expected) in [
-        ("extra", "proven src/item.rs#Thing::extra()"),
-        // What a type has of its own stands before what it fulfils.
-        ("same", "proven src/item.rs#Thing::same()"),
-        ("go", "proven src/item.rs#<Thing as Go>::go()"),
-        ("late", "proven src/item.rs#Go::late()"),
+    let on_a_value = |block: &str| of_item(block, &twice, an_item(), "extra");
+    assert_eq!(on_a_value("Second"), extra("Second"));
+    assert_eq!(on_a_value("Third"), extra("Third"));
+    let path = declared(TermKind::Class(Box::new(an_item())));
+    for (receiver, name, expected) in [
+        (an_item(), "extra", "proven src/item.rs#Thing::extra()"),
+        // For a path through the type, what the type has of its own stands before what it fulfils.
+        (path, "same", "proven src/item.rs#Thing::same()"),
+        (an_item(), "go", "proven src/item.rs#<Thing as Go>::go()"),
+        (an_item(), "late", "proven src/item.rs#Go::late()"),
     ] {
         assert_eq!(
-            of_item("alias", &[], name),
+            of_item("alias", &[], receiver, name),
             told(&[expected], &[]),
             "{name}"
         );

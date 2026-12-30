@@ -166,6 +166,24 @@ impl<'w, 't, R: GraphReader + ?Sized> Walk<'w, 't, R> {
             let piece = Piece::of(Told::Implementation(told), vec![node.clone(), other]);
             self.telling.tell(piece)?;
         }
+        let elsewhere = sight.elsewhere(row)?;
+        for one in elsewhere.found {
+            let other = sight.of(one.member).node(&one.by.declaration);
+            let told = Implementation {
+                contract: node.key.clone(),
+                implementation: other.key.clone(),
+                chosen_by: Some(one.by.chosen_by),
+                confidence: one.by.confidence,
+                evidence: one.by.evidence,
+            };
+            self.telling.tell(Piece {
+                what: Told::Implementation(told),
+                nodes: vec![node.clone(), other],
+                gaps: doubts.first(one.gaps),
+            })?;
+        }
+        self.telling
+            .tell(Piece::gaps(doubts.first(elsewhere.open)))?;
         let lookups = view.engine.question().lookups;
         let mut runs = lookups.observations(row.id(), MOST_RUNS + 1)?;
         let has_more = runs.len() > MOST_RUNS;
@@ -213,15 +231,19 @@ impl<'w, 't, R: GraphReader + ?Sized> Walk<'w, 't, R> {
             (Way::Inwards | Way::Through, 0) => (self.fate_of)(sight.side(), row, &joint)?,
             (Way::Inwards | Way::Outwards | Way::Through, _) => Fate::Same,
         };
-        let next = match (turn.way, fate) {
+        let next = match (turn.way, &fate) {
             (Way::Through, Fate::Same) => return self.telling.step(),
             (Way::Through, Fate::Unknown) => {
                 let gap = sight.view.signed(way_unknown(row, &joint));
                 return self.telling.tell(Piece::gaps(doubts.first(vec![gap])));
             }
-            (Way::Through, Fate::Other | Fate::Broken) => Way::Inwards,
-            (way, _) => way,
+            (Way::Through, Fate::Other | Fate::Broken | Fate::Open(_)) => Way::Inwards,
+            (way @ (Way::Inwards | Way::Outwards), _) => way,
         };
+        let broken = fate == Fate::Broken;
+        if let Fate::Open(gaps) = fate {
+            joint.gaps.extend(gaps);
+        }
         // Who uses a contract does not use every type that fulfils it, and what a type holds is
         // told and not gone through.
         let goes_on = joint.relation != Relation::Defines
@@ -243,7 +265,7 @@ impl<'w, 't, R: GraphReader + ?Sized> Walk<'w, 't, R> {
             let gaps = doubts.first(std::mem::take(&mut joint.gaps));
             let consumer = Consumer {
                 side: sight.side(),
-                broken: fate == Fate::Broken,
+                broken,
                 link: joint.link(turn.distance + 1),
             };
             self.telling.tell(Piece {

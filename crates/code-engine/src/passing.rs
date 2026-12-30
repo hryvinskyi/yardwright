@@ -1,5 +1,6 @@
 //! What a module passes on: names, whole modules, and everything of another one.
 
+use std::cmp::Reverse;
 use std::sync::Arc;
 
 use yw_code_model::evidence::StepKind;
@@ -13,16 +14,18 @@ use crate::entering::whole_module;
 use crate::error::EngineError;
 use crate::evaluation::{Evaluation, Spot};
 use crate::inside::{innermost, innermost_module};
-use crate::modules::{Followed, ITSELF, Passage, Room, Sees, Sought, declared_here};
+use crate::modules::{
+    Followed, ITSELF, LeftOut, Passage, Room, Sees, Sought, declared_here, offers_by_code,
+};
 use crate::shadows::{Member, Side};
-use crate::trail::{Leads, Missing, Trail};
+use crate::trail::{Lead, Leads, Missing, Trail};
 use crate::values::DeclaredType;
 use crate::wanted::Wanted;
 
 /// How many modules may pass a name on, each to the next one.
 const MOST_PASSED_ON: u32 = 32;
 
-/// A module in which nothing is declared under a name that is looked for.
+/// A module, as it is asked for what it has under a name.
 #[derive(Clone, Copy)]
 pub(crate) struct Holder<'h> {
     pub module: &'h FileModule,
@@ -31,6 +34,7 @@ pub(crate) struct Holder<'h> {
     pub at: &'h Spot,
     /// Why the module may declare more than is known.
     pub hides: Option<&'h Gap>,
+    pub left_out: LeftOut,
 }
 
 /// The imports of a module that may give a name: those that name it, and those that take in
@@ -41,9 +45,31 @@ struct Passing<'p> {
     everything: Vec<(&'p Passage, Import)>,
 }
 
+/// What a file binds a name to by itself.
+struct Bound {
+    /// Where in the file.
+    start: u32,
+    is_conditional: bool,
+    leads: Leads,
+}
+
+impl Bound {
+    fn by_declaration(row: &Arc<DeclarationRow>) -> Self {
+        Self {
+            start: row.declaration.site.span.start,
+            is_conditional: !row.declaration.conditions.is_empty(),
+            leads: Leads {
+                found: vec![declared_here(Arc::clone(row))],
+                ..Leads::default()
+            },
+        }
+    }
+}
+
 impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
-    /// What a module passes on under a name, or else keeps to itself. What is named stands before a
-    /// module inside this one, and that before what comes in with everything of another one.
+    /// What a module that offers no declaration of a name passes on under it, or else keeps to
+    /// itself. What is named stands before a module inside this one, and that before what comes in
+    /// with everything of another one. To a place that sees what the module keeps, that is named too.
     pub fn passed_on(
         &self,
         holder: Holder<'_>,
@@ -67,7 +93,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 };
                 if import.name.as_deref() == Some(sought.name) {
                     passing.named.push((passage, import));
-                } else if import.everything && import.name.is_none() {
+                } else if takes_all(&import) && gives(passage, sought.name) {
                     passing.everything.push((passage, import));
                 }
             }
@@ -80,20 +106,131 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         if !leads.is_silent() {
             return Ok(leads);
         }
-        leads.modules = self.module_inside(holder.module, holder.at, sought)?;
+        leads.modules = self.module_inside(holder.module, holder.at, sought, &[holder.left_out])?;
         if !leads.is_silent() {
             return Ok(leads);
         }
+        let sees_kept = sought.sees == Sees::OfferedFirst;
+        if sees_kept {
+            leads.found = kept.into_iter().map(declared_here).collect();
+            for (passage, import) in &takes_in.named {
+                leads.join(self.through(passage, import, sought, followed)?);
+            }
+            if !leads.is_silent() {
+                return Ok(leads);
+            }
+        }
         leads = self.through_all(&offers.everything, holder, sought, followed)?;
-        if !leads.leads_nowhere() || sought.sees != Sees::OfferedFirst {
-            return Ok(leads);
-        }
-        leads.found = kept.into_iter().map(declared_here).collect();
-        for (passage, import) in &takes_in.named {
-            leads.join(self.through(passage, import, sought, followed)?);
-        }
-        if leads.leads_nowhere() {
+        if leads.leads_nowhere() && sees_kept {
             leads.join(self.through_all(&takes_in.everything, holder, sought, followed)?);
+        }
+        Ok(leads)
+    }
+
+    /// What a module of Python has under a name. It is one table of names, in which everything that
+    /// is taken in replaces what stood there before; so the last of those imports that has the name
+    /// gives it, and what the module binds itself counts where none behind it does. What it binds
+    /// under a condition only may leave the name to an import before it.
+    pub fn bound_last(
+        &self,
+        holder: Holder<'_>,
+        offered: Vec<Arc<DeclarationRow>>,
+        kept: Vec<Arc<DeclarationRow>>,
+        sought: Sought<'_>,
+        followed: &mut Followed,
+    ) -> Result<Leads, EngineError> {
+        let sees_kept = match sought.sees {
+            Sees::Everything | Sees::OfferedFirst => true,
+            Sees::OfferedOnly | Sees::Offered | Sees::ByGlob => false,
+        };
+        let kept = kept.into_iter().filter(|_| sees_kept);
+        let declared: Vec<_> = offered.into_iter().chain(kept).collect();
+        let mut tables = Vec::new();
+        for passage in holder.passages {
+            let here = declared.iter().filter(|row| row.file.id == passage.file.id);
+            let mut own: Vec<Bound> = here.map(Bound::by_declaration).collect();
+            let imports = self.imports_of(passage)?;
+            let is_seen = |import: &Import| import.exported || sees_kept;
+            for import in imports.iter().filter(|import| is_seen(import)) {
+                if import.name.as_deref() == Some(sought.name) {
+                    own.push(Bound {
+                        start: import.site.span.start,
+                        is_conditional: !import.conditions.is_empty(),
+                        leads: self.through(passage, import, sought, followed)?,
+                    });
+                }
+            }
+            let always = own.iter().filter(|bound| !bound.is_conditional);
+            let last = always.map(|bound| bound.start).max();
+            let counts = |import: &Import| {
+                // A list of the names that others get says nothing of what gives them.
+                (is_seen(import) || !own.is_empty())
+                    && last.is_none_or(|last| import.site.span.start > last)
+            };
+            let mut all: Vec<_> = imports
+                .iter()
+                .filter(|import| takes_all(import) && counts(import))
+                .cloned()
+                .collect();
+            all.sort_by_key(|import| Reverse(import.site.span.start));
+            tables.push((passage, own, all));
+        }
+        let mut own = tables.iter().flat_map(|(_, own, _)| own);
+        if own.all(|bound| bound.leads.is_silent()) {
+            let modules =
+                self.module_inside(holder.module, holder.at, sought, &[holder.left_out])?;
+            if !modules.is_empty() {
+                return Ok(Leads {
+                    modules,
+                    ..Leads::default()
+                });
+            }
+        }
+        let mut leads = Leads::default();
+        for (passage, own, all) in tables {
+            leads.join(self.taken_in_beside(passage, own, &all, holder, sought, followed)?);
+        }
+        Ok(leads)
+    }
+
+    /// Where a name leads in a file that binds it itself, and in which the imports of everything of
+    /// a module, the last one first, may give it instead.
+    fn taken_in_beside(
+        &self,
+        passage: &Passage,
+        own: Vec<Bound>,
+        all: &[Import],
+        holder: Holder<'_>,
+        sought: Sought<'_>,
+        followed: &mut Followed,
+    ) -> Result<Leads, EngineError> {
+        let mut leads = Leads::default();
+        let mut settled = None;
+        for import in all {
+            let taken = self.through_everything(passage, import, sought, followed)?;
+            let is_settled = is_sure(&taken);
+            leads.join(taken);
+            if is_settled {
+                settled = Some(import.site.span.start);
+                break;
+            }
+        }
+        // What the module may bind unseen could stand behind what it takes in.
+        if let Some(gap) = holder.hides
+            && !leads.leads_nowhere()
+        {
+            leads.missing.push(Missing::of(gap.clone()));
+        }
+        for mut bound in own {
+            if settled.is_some_and(|settled| bound.start < settled) {
+                // Modules that take in each other hand a name back, and the way straight to it is
+                // kept.
+                let is_it = |own: &Lead| leads.found.iter().any(|one| one.row.id() == own.row.id());
+                bound.leads.found.retain(is_it);
+                bound.leads.missing.clear();
+                bound.leads.modules.clear();
+            }
+            leads.join(bound.leads);
         }
         Ok(leads)
     }
@@ -105,6 +242,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         module: &FileModule,
         at: &Spot,
         sought: Sought<'_>,
+        left_out: LeftOut,
         followed: &mut Followed,
     ) -> Result<Room, EngineError> {
         let mut room = Room::default();
@@ -122,7 +260,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             ..sought
         };
         let found = deeper(followed, |followed| {
-            self.look_in(&above, at, holder, followed)
+            self.look_in_without(&above, at, holder, &[left_out], followed)
         });
         let Some(found) = found else {
             room.leads = too_far(at, name);
@@ -366,7 +504,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     ) -> Result<Leads, EngineError> {
         let mut rooms = Vec::new();
         for import in self.lookups.imports(&at.file)?.iter() {
-            if !(import.everything && import.name.is_none()) {
+            if !takes_all(import) {
                 continue;
             }
             for all_of in &import.path.candidates {
@@ -437,6 +575,25 @@ impl Passage {
             site: import.site,
         }
     }
+}
+
+/// Whether an import takes in every name of a module as its own.
+const fn takes_all(import: &Import) -> bool {
+    import.everything && import.name.is_none()
+}
+
+/// Whether everything of a module that a file passes on has a name. What a module of JavaScript
+/// gives without a name is not among it.
+fn gives(passage: &Passage, name: &str) -> bool {
+    name != "default" || !offers_by_code(&passage.file.language)
+}
+
+/// Whether a name is there under every condition, whichever of several it leads to.
+fn is_sure(leads: &Leads) -> bool {
+    !leads.leads_nowhere()
+        && leads.missing.is_empty()
+        && leads.found.iter().all(|lead| lead.trail.is_certain())
+        && leads.modules.iter().all(|lead| lead.trail.is_certain())
 }
 
 fn deeper<T>(followed: &mut Followed, work: impl FnOnce(&mut Followed) -> T) -> Option<T> {

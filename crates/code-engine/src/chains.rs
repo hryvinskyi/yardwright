@@ -44,14 +44,23 @@ impl Chains {
         };
         let from = (side, other.key.clone());
         let to = (side, own.key.clone());
-        if joint.is_a_call() && other.test {
-            self.tests.insert(from.clone(), other.clone());
-        }
+        let is_test_now = joint.is_a_call()
+            && other.test
+            && self.tests.insert(from.clone(), other.clone()).is_none();
         let evidence = joint.evidence.first().cloned();
         let callers = self.callers.entry(to.clone()).or_default();
         callers.push((from.clone(), evidence.clone()));
 
         let mut found = Vec::new();
+        if is_test_now {
+            // The ways that something else than a call has opened count from its first call on.
+            for (start, step) in self.ways.get_mut(&from).into_iter().flatten() {
+                if step.to == to {
+                    step.evidence.clone_from(&evidence);
+                }
+                found.push((from.clone(), start.clone()));
+            }
+        }
         let mut waiting = VecDeque::from([(from, Step { to, evidence })]);
         while let Some((from, step)) = waiting.pop_front() {
             let new = self.new_starts(&from, &step.to);

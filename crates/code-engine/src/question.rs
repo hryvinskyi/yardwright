@@ -9,8 +9,8 @@ use crate::function_words::is_function_word;
 /// The longest question, in characters.
 const MOST_CHARACTERS: usize = 2000;
 
-/// The most names and addresses of one question.
-const MOST_NAMES: usize = 16;
+/// The most names and addresses of one question. Plain words that name definitions count as well.
+pub(crate) const MOST_NAMES: usize = 16;
 
 /// What separates the segments of a name in the languages that are read.
 const JOINTS: [&str; 4] = ["::", "->", ".", "\\"];

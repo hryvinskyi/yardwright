@@ -7,12 +7,13 @@ use yw_code_model::facts::{
 };
 use yw_code_model::fakes::{FactsBuilder, leads_to};
 use yw_code_model::gaps::GapReason;
+use yw_code_model::names::Ecosystem;
 use yw_code_model::place::Span;
 use yw_code_model::terms::{Origin, Term, TermKind};
 
 use super::support::{
-    Graph, Repository, Told, calling, declared, imported, member, named, namespace, null, path,
-    result_of, stands_under, told, union, with_origin, word,
+    Graph, Repository, Told, a_dependency, a_package, calling, declared, imported, member, named,
+    namespace, null, package_module, path, result_of, stands_under, told, union, with_origin, word,
 };
 
 fn own(name: &str) -> NamePath {
@@ -324,9 +325,83 @@ fn a_check_takes_away_or_keeps_a_type_with_all_that_stands_under_it() {
 }
 
 #[test]
+fn a_type_over_the_checked_one_stays_itself_where_the_graph_does_not_hold_the_checked_one() {
+    let text = "\
+class Kind extends Gone, str {}
+class Size extends Kind {}
+class Case extends dict {}
+class Odd extends Gone {}
+class Node extends Model {}";
+    let far = |name: &str| imported(package_module("far", ""), name);
+    let types_of = |term: Term| {
+        let mut package = a_package("own", Ecosystem::composer(), "");
+        package.dependencies = vec![a_dependency("far", &[])];
+        let gone = || imported(namespace("Far"), "Gone");
+        let graph = Repository::default()
+            .package(package)
+            .file("types.php", "Acme", TYPES, declare_types)
+            .file("over.php", "Acme", text, |file| {
+                for (line, bases) in text.lines().zip([
+                    vec![gone(), of_the_language("str")],
+                    vec![own("Kind")],
+                    vec![of_the_language("dict")],
+                    vec![gone()],
+                    vec![far("Model")],
+                ]) {
+                    let name = line.split(' ').nth(1).unwrap();
+                    let over = file.declare(DeclarationKind::Type, line, name);
+                    for base in bases {
+                        stands_under(over, SupertypeRole::Extends, base);
+                    }
+                }
+            })
+            .file("ask.php", "Acme", "x", |file| file.local("x", "x", term))
+            .graph();
+        variants(&type_at(&graph, "ask.php", "x", "x"))
+    };
+    let dict = || generic(of_the_language("dict"), Vec::new());
+    let model = || named(far("Model"));
+    let beside_a_shop = |name: &str| union(vec![of(name), of("Shop")]);
+    let told_of = [
+        ("Size is a str", only(of("Size"), builtin("str"))),
+        ("Case is a dict", only(of("Case"), dict())),
+        ("Node is a Model", only(of("Node"), model())),
+        // What it extends is not known, and it is what its text says all the same.
+        ("Odd is a str", only(of("Odd"), builtin("str"))),
+        (
+            "Size is no str",
+            without(beside_a_shop("Size"), builtin("str")),
+        ),
+        ("Node is no Model", without(beside_a_shop("Node"), model())),
+    ]
+    .map(|(check, term)| (check, types_of(term)));
+    assert_eq!(
+        told_of,
+        [
+            ("Size is a str", told(&["proven Size"], &[])),
+            ("Case is a dict", told(&["proven Case"], &[])),
+            ("Node is a Model", told(&["proven Node"], &[])),
+            ("Odd is a str", told(&["proven Odd"], &[])),
+            ("Size is no str", told(&["proven Shop"], &[])),
+            ("Node is no Model", told(&["proven Shop"], &[])),
+        ]
+    );
+}
+
+#[test]
 fn what_a_collection_or_a_promise_holds_is_its_argument_and_is_proven_only_of_the_language() {
     let element = |term: Term| declared(TermKind::Element(Box::new(term)));
     let awaited = |term: Term| declared(TermKind::Awaited(Box::new(term)));
+    let place = |term: Term, at: u32| {
+        let of = Box::new(term);
+        declared(TermKind::Place { of, at })
+    };
+    let row = || {
+        generic(
+            of_the_language("[_, _]"),
+            vec![of("Store"), of("Shop"), of("Shop")],
+        )
+    };
     let far = || imported(namespace("Far"), "Many");
     let gap = &[GapReason::UnknownReceiver][..];
     for (term, expected) in [
@@ -352,6 +427,17 @@ fn what_a_collection_or_a_promise_holds_is_its_argument_and_is_proven_only_of_th
         (
             awaited(of("Store")),
             told(&["possible Store"], &[GapReason::NotStated]),
+        ),
+        // A row of a fixed length has a type for each of its places.
+        (place(row(), 1), told(&["proven Shop"], &[])),
+        (place(row(), 3), told(&[], gap)),
+        (
+            element(row()),
+            told(&["possible Shop", "possible Store"], &[]),
+        ),
+        (
+            place(generic(of_the_language("Array"), vec![of("Store")]), 1),
+            told(&["proven Store"], &[]),
         ),
         (element(of("Store")), told(&[], gap)),
         (element(builtin("int")), told(&[], gap)),

@@ -2,7 +2,7 @@
 
 use yw_code_model::evidence::StepKind;
 use yw_code_model::facts::{
-    DeclarationKind, NameGround, NamePath, ReferenceRole, SupertypeRole, Target,
+    DeclarationKind, NameGround, NamePath, ReferenceRole, SupertypeRole, Target, Visibility,
 };
 use yw_code_model::fakes::{FactsBuilder, leads_to};
 use yw_code_model::gaps::GapReason;
@@ -402,4 +402,307 @@ fn a_variant_is_named_as_a_type_is_and_its_fields_are_taken_of_it() {
         });
         assert_eq!(graph.told("src/ask.rs", piece, name), expected, "{piece}");
     }
+}
+
+const SHED: &str = "\
+struct Shed;
+impl Shed { fn lock() { 1 } fn count() { 2 } fn push() { 3 } fn wave() { 4 } }
+mod inner { impl Shed { fn deep() { 5 } } }
+";
+
+const LOCK: &str = "\
+trait Lock { fn lock(); fn push(); fn wave() { 6 } }
+impl Lock for Shed { fn lock() { 7 } fn push() { 8 } }
+";
+
+/// Where a member leads that code of a module takes of a shed. `lock`, `count` and `deep` are
+/// private, and a trait of another module has a `lock`, a `push` and a `wave` for the shed too.
+fn of_a_shed(module: &str, receiver: Term, name: &str) -> Told {
+    use DeclarationKind::{Implementation, Method, Module, Trait, Type};
+    let shed = || imported(tree("src::shed"), "Shed");
+    let ask = format!("fn ask() {{ it.{name}() }}");
+    let piece = format!("it.{name}()");
+    let used = |file: &mut FactsBuilder| {
+        file.declare(DeclarationKind::Function, &ask, "ask");
+        let taken = member(receiver.clone(), name);
+        file.refer(ReferenceRole::Call, &piece, name, taken);
+    };
+    let is_beside = module == "src::shed";
+    let (at, apart) = if is_beside {
+        ("src/shed.rs", "src::apart")
+    } else {
+        ("src/ask.rs", module)
+    };
+    Repository::default()
+        .file(
+            "src/shed.rs",
+            "src::shed",
+            &format!("{SHED}{ask}"),
+            |file| {
+                let line = |start: &str| SHED.lines().find(|line| line.starts_with(start)).unwrap();
+                file.declare(Type, "struct Shed;", "Shed");
+                file.declare(Implementation, line("impl Shed"), "Shed")
+                    .target = Some(shed());
+                for (body, name, visibility) in [
+                    (1, "lock", Visibility::Private),
+                    (2, "count", Visibility::Private),
+                    (3, "push", Visibility::Public),
+                    (4, "wave", Visibility::Public),
+                ] {
+                    let piece = format!("fn {name}() {{ {body} }}");
+                    file.declare(Method, &piece, name).visibility = visibility;
+                }
+                file.declare(Module, line("mod inner"), "inner");
+                let block = file.declare(Implementation, "impl Shed { fn deep() { 5 } }", "Shed");
+                block.target = Some(shed());
+                block.module = vec!["inner".to_owned()];
+                let deep = file.declare(Method, "fn deep() { 5 }", "deep");
+                deep.visibility = Visibility::Private;
+                deep.module = vec!["inner".to_owned()];
+                if is_beside {
+                    used(file);
+                }
+            },
+        )
+        .file("src/lock.rs", "src::lock", LOCK, |file| {
+            let line = |start: &str| LOCK.lines().find(|line| line.starts_with(start)).unwrap();
+            file.declare(Trait, line("trait Lock"), "Lock");
+            file.declare(Method, "fn lock();", "lock");
+            file.declare(Method, "fn push();", "push");
+            file.declare(Method, "fn wave() { 6 }", "wave");
+            let block = file.declare(Implementation, line("impl Lock"), "Shed");
+            block.target = Some(shed());
+            block.contract = Some(leads_to(tree("src::lock"), "Lock", NameGround::SameModule));
+            file.declare(Method, "fn lock() { 7 }", "lock");
+            file.declare(Method, "fn push() { 8 }", "push");
+        })
+        .file("src/ask.rs", apart, &ask, |file| {
+            if !is_beside {
+                used(file);
+            }
+        })
+        .graph()
+        .told(at, &piece, name)
+}
+
+#[test]
+fn a_private_member_is_passed_over_where_its_module_does_not_reach() {
+    let shed = || named(imported(tree("src::shed"), "Shed"));
+    let told_of = [
+        ("src::ask", "lock"),
+        ("src::ask", "count"),
+        ("src::shed", "count"),
+        ("src::shed::below", "count"),
+        ("src::shed", "deep"),
+    ]
+    .map(|(module, name)| (module, name, of_a_shed(module, shed(), name)));
+    let proven = |target: &str| told(&[&format!("proven src/{target}")], &[]);
+    // Nothing else has it, so that the code is broken or not all of it is seen.
+    let perhaps = |target: &str| {
+        let target = format!("possible src/{target}");
+        told(&[&target], &[GapReason::NotStated])
+    };
+    assert_eq!(
+        told_of,
+        [
+            ("src::ask", "lock", proven("lock.rs#<Shed as Lock>::lock()")),
+            ("src::ask", "count", perhaps("shed.rs#Shed::count()")),
+            ("src::shed", "count", proven("shed.rs#Shed::count()")),
+            ("src::shed::below", "count", proven("shed.rs#Shed::count()")),
+            ("src::shed", "deep", perhaps("shed.rs#inner::Shed::deep()")),
+        ]
+    );
+}
+
+/// The text does not tell how a method takes its object, and one that takes it as a value comes
+/// before one that takes it by reference.
+#[test]
+fn a_method_of_a_value_may_be_that_of_a_trait_where_the_type_has_one_of_the_name() {
+    let shed = || named(imported(tree("src::shed"), "Shed"));
+    let class = || declared(TermKind::Class(Box::new(shed())));
+    let told_of = [("push", shed()), ("wave", shed()), ("push", class())]
+        .map(|(name, receiver)| of_a_shed("src::ask", receiver, name));
+    let either = |of_trait: &str, own: &str| {
+        let (of_trait, own) = (format!("possible {of_trait}"), format!("possible {own}"));
+        told(&[&of_trait, &own], &[GapReason::SeveralTargets])
+    };
+    assert_eq!(
+        told_of,
+        [
+            either(
+                "src/lock.rs#<Shed as Lock>::push()",
+                "src/shed.rs#Shed::push()"
+            ),
+            either("src/lock.rs#Lock::wave()", "src/shed.rs#Shed::wave()"),
+            // A path through the type means what the type has itself.
+            told(&["proven src/shed.rs#Shed::push()"], &[]),
+        ]
+    );
+}
+
+const BOX: &str = "\
+class Box { fn hide() { 1 } fn keep() { 2 } fn __call() { 3 } fn own() { this.hide() } }
+class Small extends Box { fn below() { this.hide() this.keep() } }
+trait Loud { fn shout() { 4 } }
+class Horn { use Loud; fn blow() { this.shout() } }
+fn ask() { it.hide() it.keep() }
+";
+
+#[test]
+fn a_class_that_answers_for_any_name_does_so_for_a_member_that_the_place_may_not_name() {
+    use DeclarationKind::{Function, Method, Trait, Type};
+    let graph = Repository::default()
+        .file("box.php", "Zoo", BOX, |file| {
+            let line = |start: &str| BOX.lines().find(|line| line.starts_with(start)).unwrap();
+            file.declare(Type, line("class Box"), "Box");
+            file.declare(Method, "fn hide() { 1 }", "hide").visibility = Visibility::Private;
+            file.declare(Method, "fn keep() { 2 }", "keep").visibility = Visibility::Package;
+            file.declare(Method, "fn __call() { 3 }", "__call");
+            file.gap(GapReason::DynamicRegistration, "fn __call() { 3 }");
+            file.declare(Method, "fn own() { this.hide() }", "own");
+            let small = file.declare(Type, line("class Small"), "Small");
+            stands_under(small, SupertypeRole::Extends, zoo("Box"));
+            let below = "fn below() { this.hide() this.keep() }";
+            file.declare(Method, below, "below");
+            file.declare(Trait, line("trait Loud"), "Loud");
+            file.declare(Method, "fn shout() { 4 }", "shout").visibility = Visibility::Private;
+            let horn = file.declare(Type, line("class Horn"), "Horn");
+            stands_under(horn, SupertypeRole::Mixes, zoo("Loud"));
+            file.declare(Method, "fn blow() { this.shout() }", "blow");
+            file.declare(Function, line("fn ask"), "ask");
+            for (piece, name, of_type) in [
+                ("own() { this.hide()", "hide", "Box"),
+                ("below() { this.hide()", "hide", "Small"),
+                ("this.keep()", "keep", "Small"),
+                ("this.shout()", "shout", "Horn"),
+                ("it.hide()", "hide", "Box"),
+                ("it.keep()", "keep", "Box"),
+            ] {
+                file.refer(ReferenceRole::Call, piece, name, member(of(of_type), name));
+            }
+        })
+        .graph();
+    let told_of = [
+        ("own() { this.hide()", "hide"),
+        ("below() { this.hide()", "hide"),
+        ("this.keep()", "keep"),
+        ("this.shout()", "shout"),
+        ("it.hide()", "hide"),
+        ("it.keep()", "keep"),
+    ]
+    .map(|(piece, name)| (piece, graph.told("box.php", piece, name)));
+    let proven = |target: &str| told(&[&format!("proven box.php#{target}")], &[]);
+    let answered = || unknown(GapReason::DynamicRegistration);
+    assert_eq!(
+        told_of,
+        [
+            ("own() { this.hide()", proven("Box::hide()")),
+            ("below() { this.hide()", answered()),
+            ("this.keep()", proven("Box::keep()")),
+            // A trait gives its members to the class as the class's own.
+            ("this.shout()", proven("Loud::shout()")),
+            ("it.hide()", answered()),
+            ("it.keep()", answered()),
+        ]
+    );
+}
+
+#[test]
+fn a_private_member_is_out_of_reach_only_where_the_running_program_keeps_to_it() {
+    let text = "class Plain { fn own() { 1 } }";
+    let asked = |extension: &str| {
+        let plain = match extension {
+            "php" => imported(namespace("src::plain"), "Plain"),
+            _ => imported(tree("src::plain"), "Plain"),
+        };
+        let at = format!("src/ask.{extension}");
+        let graph = Repository::default()
+            .file(
+                &format!("src/plain.{extension}"),
+                "src::plain",
+                text,
+                |file| {
+                    file.declare(DeclarationKind::Type, text, "Plain");
+                    file.declare(DeclarationKind::Method, "fn own() { 1 }", "own")
+                        .visibility = Visibility::Private;
+                },
+            )
+            .file(&at, "src::ask", "it.own()", |file| {
+                let taken = member(named(plain), "own");
+                file.refer(ReferenceRole::Call, "it.own()", "own", taken);
+            })
+            .graph();
+        let (targets, gaps) = graph.told(&at, "it.own()", "own");
+        let words = targets.iter().map(|target| target.split(' ').next());
+        (words.flatten().map(str::to_owned).collect(), gaps)
+    };
+    assert_eq!(
+        ["php", "ts", "py"].map(asked),
+        [
+            told(&["possible"], &[GapReason::NotStated]),
+            told(&["proven"], &[]),
+            told(&["proven"], &[]),
+        ]
+    );
+}
+
+const CALLED: &str = "\
+class Store { fn __call__() { 1 } }
+class Bare { fn open() { 2 } }
+fn make() { 3 }
+it(1) Store.__call__(it)
+";
+
+/// Whoever calls a value names no member, and the place of such a use is that of the bracket.
+#[test]
+fn a_value_that_is_called_leads_to_what_runs_by_what_the_value_is() {
+    use DeclarationKind::{Function, Method, Type};
+    let own = |name: &str| leads_to(tree("src::called"), name, NameGround::SameModule);
+    let object = |name: &str| named(own(name));
+    let class = || declared(TermKind::Class(Box::new(object("Store"))));
+    let asked = |piece: &str, name: &str, receiver: Term| {
+        Repository::default()
+            .file("src/called.py", "src::called", CALLED, |file| {
+                let line = |start: &str| CALLED.lines().find(|line| line.starts_with(start));
+                file.declare(Type, line("class Store").unwrap(), "Store");
+                file.declare(Method, "fn __call__() { 1 }", "__call__");
+                file.declare(Type, line("class Bare").unwrap(), "Bare");
+                file.declare(Method, "fn open() { 2 }", "open");
+                file.declare(Function, "fn make() { 3 }", "make");
+                let target = member(receiver, "__call__");
+                file.refer(ReferenceRole::Call, piece, name, target);
+            })
+            .graph()
+            .told("src/called.py", piece, name)
+    };
+    let only_stated = declared(TermKind::Function {
+        result: Box::new(object("Bare")),
+    });
+    let told_of = [
+        ("a class", class()),
+        ("a function", declared(TermKind::ValueOf(own("make")))),
+        ("a function that nothing declares", only_stated),
+        ("an object that answers", object("Store")),
+        ("an object that does not", object("Bare")),
+    ]
+    .map(|(what, receiver)| (what, asked("it(1)", "(", receiver)));
+    let proven = |target: &str| told(&[&format!("proven src/called.py#{target}")], &[]);
+    assert_eq!(
+        told_of,
+        [
+            // An object is made of it, and what it says of calling is for its objects.
+            ("a class", proven("Store")),
+            ("a function", proven("make()")),
+            (
+                "a function that nothing declares",
+                unknown(GapReason::UnresolvedName),
+            ),
+            ("an object that answers", proven("Store::__call__()")),
+            ("an object that does not", unknown(GapReason::MemberNotHere)),
+        ]
+    );
+    assert_eq!(
+        asked("Store.__call__(it)", "__call__", class()),
+        proven("Store::__call__()")
+    );
 }

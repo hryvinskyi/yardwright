@@ -314,6 +314,7 @@ fn is_read_through(facts: &FileFacts) -> bool {
         | GapReason::TextUnavailable
         | GapReason::Restricted
         | GapReason::OperationsUnread
+        | GapReason::NamesUnread
         | GapReason::Other => false,
     });
     let declares_by_macro = || {

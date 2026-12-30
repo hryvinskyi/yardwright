@@ -113,6 +113,13 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 }
                 Ok(held)
             }
+            TermKind::Place { of, at: place } => {
+                let mut held = Vec::new();
+                for value in self.evaluate(of, setting)? {
+                    held.extend(self.place(value, *place, term.origin, at)?);
+                }
+                Ok(held)
+            }
             TermKind::Awaited(of) => {
                 let mut given = Vec::new();
                 for value in self.evaluate(of, setting)? {
@@ -136,6 +143,16 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 let values = self.evaluate(of, setting)?;
                 let kept = self.evaluate(kept, setting)?;
                 self.only(&values, &kept, term.origin, at)
+            }
+            TermKind::AsContract { of, contract } => {
+                let contracts = self.evaluate(contract, setting)?;
+                let mut seen = Vec::new();
+                for value in self.evaluate(of, setting)? {
+                    for contract in &contracts {
+                        seen.push(seen_as(value.clone(), contract));
+                    }
+                }
+                Ok(seen)
             }
         }
     }
@@ -217,6 +234,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 written: path.written.clone(),
                 missing,
                 given: given.clone(),
+                contract: None,
             };
             Value::new(ValueKind::Foreign(foreign), Trail::of(step))
         };
@@ -239,9 +257,8 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 values.push(self.of_variant(lead.row, way, at, origin)?);
             } else {
                 let of = DeclaredType {
-                    row: lead.row,
                     given: given.clone(),
-                    variant: None,
+                    ..DeclaredType::bare(lead.row)
                 };
                 values.push(Value::new(ValueKind::Instance(of), way));
             }
@@ -285,6 +302,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                     written: bound.written.clone(),
                     missing: Some(missing),
                     given: None,
+                    contract: None,
                 };
                 parts.push(Value::new(ValueKind::Foreign(foreign), Trail::of(step)));
             }
@@ -459,6 +477,34 @@ pub(crate) fn as_type(value: Value) -> Value {
         | ValueKind::Unknown(_) => value.kind,
     };
     Value::new(kind, trail)
+}
+
+/// A type seen as one of the contracts that it fulfils. Of a value whose type is not told, only the
+/// contract says which member is meant.
+fn seen_as(value: Value, contract: &Value) -> Value {
+    let kind = match value.kind {
+        ValueKind::Instance(of) => ValueKind::Instance(DeclaredType {
+            contract: Some(Arc::new(contract.clone())),
+            ..of
+        }),
+        ValueKind::Foreign(of) => ValueKind::Foreign(Foreign {
+            contract: Some(Arc::new(contract.clone())),
+            ..of
+        }),
+        ValueKind::Builtin(written) => ValueKind::Foreign(Foreign {
+            written,
+            missing: None,
+            given: None,
+            contract: Some(Arc::new(contract.clone())),
+        }),
+        ValueKind::Null
+        | ValueKind::Itself(_)
+        | ValueKind::Module(_)
+        | ValueKind::Function { .. }
+        | ValueKind::All(_)
+        | ValueKind::Unknown(_) => return contract.clone(),
+    };
+    Value::new(kind, value.trail)
 }
 
 /// The declaration that holds another one in the same file.

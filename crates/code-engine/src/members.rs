@@ -1,13 +1,17 @@
 //! Which declaration the member of a type is.
 
+mod by_contract;
+mod reach;
+
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::Arc;
 
 use yw_code_model::evidence::StepKind;
 use yw_code_model::facts::{Declaration, SupertypeRole};
 use yw_code_model::gaps::{Gap, GapReason};
+use yw_code_model::names::Language;
 use yw_code_model::reader::{DeclarationRow, GraphReader, SymbolId};
-use yw_code_model::terms::Origin;
+use yw_code_model::terms::{Origin, Term};
 
 use crate::error::EngineError;
 use crate::evaluation::{Evaluation, Spot};
@@ -16,12 +20,14 @@ use crate::modules::{Followed, Sees, Sought, declared_here, share_names};
 use crate::shadows::{Member, Side};
 use crate::trail::{Lead, Leads, Missing, Trail};
 use crate::using::Taken;
-use crate::values::{DeclaredType, Foreign, Given, Value, ValueKind};
-use crate::wanted::Wanted;
+use crate::values::{DeclaredType, Foreign, Given, Setting, Value, ValueKind};
+use crate::wanted::{Wanted, holds_a_value, is_contract};
 
 /// What a type holds of a name by itself and by what it extends, without what it only promises.
 pub(crate) struct Held {
     pub leads: Leads,
+    /// The members of the name that the place may not name.
+    kept: Vec<Lead>,
     /// The types that were looked at and do not surely have it, each with the way to it.
     passed: Vec<Lead>,
     /// Whether a type has some of the finds only for arguments that may be others than its own, or
@@ -32,6 +38,8 @@ pub(crate) struct Held {
 /// What a type has of a name by itself.
 struct Own {
     leads: Leads,
+    /// What it has as well, and the place may not name.
+    kept: Vec<Lead>,
     /// Whether it has them only for arguments that may be others than its own, or when its code
     /// gave them.
     is_open: bool,
@@ -40,62 +48,14 @@ struct Own {
 impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     /// Where a member leads that is taken of one type of a value.
     pub fn member(&self, value: &Value, taken: Taken<'_>, at: &Spot) -> Result<Leads, EngineError> {
-        let nothing = || {
-            let detail = format!("{}::{}", value.kind.name(), taken.name);
-            Leads::lacking(Missing::of(at.gap(GapReason::UnresolvedName, Some(detail))))
-        };
-        let Taken { name, wanted, .. } = taken;
-        let of_side = |of: Side| Member { name, wanted, of };
+        if let ValueKind::All(parts) = &value.kind {
+            let leads = self.member_of_one(parts, taken, at)?;
+            return Ok(leads.behind(&value.trail));
+        }
         let is_certain = value.trail.is_certain();
-        let mut leads = match &value.kind {
-            ValueKind::Instance(of) => self.nearest_of(of, of_side(Side::Object), at)?,
-            ValueKind::Itself(of) => self.nearest_of(of, of_side(Side::Class), at)?,
-            ValueKind::Module(module) => {
-                let sought = Sought {
-                    name,
-                    wanted: wanted.in_module(),
-                    across_languages: true,
-                    sees: Sees::OfferedFirst,
-                };
-                let room = self.look_in(module, at, sought, &mut Followed::default())?;
-                if room.leads.is_silent() {
-                    Leads::lacking(room.lacking(at, name))
-                } else {
-                    room.leads
-                }
-            }
-            // The type that has the member is the one that is meant, whatever is not known of the
-            // others.
-            ValueKind::All(parts) => {
-                let mut having = Leads::default();
-                let mut lacking = Leads::default();
-                for part in parts {
-                    let leads = self.member(part, taken, at)?;
-                    if leads.leads_nowhere() {
-                        lacking.join(leads);
-                    } else {
-                        having.join(leads);
-                    }
-                }
-                having = if having.leads_nowhere() {
-                    lacking
-                } else {
-                    having
-                };
-                having.merge();
-                return Ok(having.behind(&value.trail));
-            }
-            ValueKind::Builtin(written) => {
-                let of = Foreign {
-                    written: written.clone(),
-                    missing: None,
-                    given: None,
-                };
-                self.member_of_foreign(&of, taken, is_certain, at)?
-            }
-            ValueKind::Foreign(of) => self.member_of_foreign(of, taken, is_certain, at)?,
-            ValueKind::Unknown(gap) => Leads::lacking(Missing::of(gap.clone())),
-            ValueKind::Null | ValueKind::Function { .. } => nothing(),
+        let mut leads = match value.kind.contract() {
+            Some(contract) => self.member_by_contract(&value.kind, contract, taken, at)?,
+            None => self.member_by_type(&value.kind, taken, is_certain, at)?,
         };
         let step = |to: Option<&DeclarationRow>| self.step(at, StepKind::Member, to, taken.origin);
         for lead in &mut leads.found {
@@ -117,8 +77,115 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         Ok(leads.behind(&value.trail))
     }
 
+    /// Where a member leads of something that is of all these types at once. The type that has the
+    /// member is the one that is meant, whatever is not known of the others.
+    fn member_of_one(
+        &self,
+        types: &[Value],
+        taken: Taken<'_>,
+        at: &Spot,
+    ) -> Result<Leads, EngineError> {
+        let mut having = Leads::default();
+        let mut lacking = Leads::default();
+        for one in types {
+            let leads = self.member(one, taken, at)?;
+            if leads.leads_nowhere() {
+                lacking.join(leads);
+            } else {
+                having.join(leads);
+            }
+        }
+        let mut leads = if having.leads_nowhere() {
+            lacking
+        } else {
+            having
+        };
+        leads.merge();
+        Ok(leads)
+    }
+
+    fn member_by_type(
+        &self,
+        kind: &ValueKind,
+        taken: Taken<'_>,
+        is_certain: bool,
+        at: &Spot,
+    ) -> Result<Leads, EngineError> {
+        let nothing = || {
+            let detail = format!("{}::{}", kind.name(), taken.name);
+            Leads::lacking(Missing::of(at.gap(GapReason::UnresolvedName, Some(detail))))
+        };
+        let Taken { name, wanted, .. } = taken;
+        let of_side = |of: Side| Member { name, wanted, of };
+        match kind {
+            ValueKind::Instance(of) => self.nearest_of(of, of_side(Side::Object), at),
+            // Who calls a class makes an object of it. What the class says of calling holds for its
+            // objects.
+            ValueKind::Itself(of) if calls_the_value(name, at) => Ok(Leads {
+                found: vec![declared_here(Arc::clone(&of.row))],
+                ..Leads::default()
+            }),
+            ValueKind::Itself(of) => self.nearest_of(of, of_side(Side::Class), at),
+            ValueKind::Module(module) => {
+                let sought = Sought {
+                    name,
+                    wanted: wanted.in_module(),
+                    across_languages: true,
+                    sees: Sees::OfferedFirst,
+                };
+                let room = self.look_in(module, at, sought, &mut Followed::default())?;
+                Ok(if room.leads.is_silent() {
+                    Leads::lacking(room.lacking(at, name))
+                } else {
+                    room.leads
+                })
+            }
+            ValueKind::Builtin(written) => {
+                let of = Foreign {
+                    written: written.clone(),
+                    missing: None,
+                    given: None,
+                    contract: None,
+                };
+                self.member_of_foreign(&of, taken, is_certain, at)
+            }
+            ValueKind::Foreign(of) => self.member_of_foreign(of, taken, is_certain, at),
+            ValueKind::Unknown(gap) => Ok(Leads::lacking(Missing::of(gap.clone()))),
+            ValueKind::Function { result, setting } => {
+                let function = self.declared_function(result, setting)?;
+                let function = function.filter(|_| is_the_call(name, at));
+                Ok(function.map_or_else(nothing, |row| Leads {
+                    found: vec![declared_here(row)],
+                    ..Leads::default()
+                }))
+            }
+            ValueKind::Null | ValueKind::All(_) => Ok(nothing()),
+        }
+    }
+
+    /// The declaration that a function as a value is; none for one that only a type or an expression
+    /// states.
+    fn declared_function(
+        &self,
+        result: &Term,
+        setting: &Setting,
+    ) -> Result<Option<Arc<DeclarationRow>>, EngineError> {
+        let Some(inside) = setting.inside else {
+            return Ok(None);
+        };
+        let row = self.lookups.declaration(inside)?;
+        // The setting of any other function is that of the declaration whose text states it.
+        Ok(row.filter(|row| {
+            !holds_a_value(row.declaration.kind)
+                && !setting.own
+                && row.declaration.site == setting.at.site
+                && row.declaration.result == *result
+        }))
+    }
+
     /// The nearest declaration of a member: what the type holds, or else what a contract of it
-    /// promises, or else what a block gives to every type.
+    /// promises, or else what a block gives to every type. A member that the place may not name is told
+    /// only where nothing else could be meant, and as a doubtful one.
     pub fn nearest(
         &self,
         of: &DeclaredType,
@@ -159,9 +226,16 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             }
         }
         leads.found = self.given_to_every(sought, at)?.found;
-        if leads.is_silent() {
+        if leads.found.is_empty() {
+            leads.found = held.kept;
+        }
+        // What a package gives the type says nothing of what code here may give it.
+        let is_elsewhere = |one: &Missing| one.gap.reason == GapReason::ExternalPackage;
+        if leads.found.is_empty() && leads.missing.iter().all(is_elsewhere) {
             let missing = self.why_it_lacks(&of.row, &held.passed, sought, at)?;
-            leads.missing.push(missing);
+            if leads.missing.is_empty() || missing.gap.reason != GapReason::MemberNotHere {
+                leads.missing.push(missing);
+            }
         }
         Ok(leads)
     }
@@ -178,6 +252,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     ) -> Result<Held, EngineError> {
         let mut held = Held {
             leads: Leads::default(),
+            kept: Vec::new(),
             passed: Vec::new(),
             is_open: false,
         };
@@ -204,14 +279,16 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             }
             // What a type below gives to one that it extends is not known.
             let given = of.given.as_ref().filter(|_| branch.row.id() == of.row.id());
-            let own = self.own_member(&branch.row, given, sought)?;
+            let own = self.own_member(&branch.row, given, sought, at)?;
             let is_settled = !own.leads.found.is_empty() && !own.is_open;
+            let may_be_another = self.may_be_spread_over(&branch.row, &own.leads.found)?;
             held.is_open |= own.is_open;
+            held.kept.extend(behind(own.kept, &branch.trail));
             held.leads.join(own.leads.behind(&branch.trail));
             if is_settled && is_ordered {
                 break;
             }
-            if is_settled {
+            if is_settled && !may_be_another {
                 continue;
             }
             if is_ordered {
@@ -221,7 +298,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             let mixed = self.mixed_in(&branch, sought, &mut seen, &mut held, at)?;
             let is_mixed_in = !mixed.found.is_empty();
             held.leads.join(mixed);
-            if is_mixed_in {
+            if is_mixed_in || is_settled {
                 continue;
             }
             let above = self
@@ -260,19 +337,32 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 leads.missing.push(too_large(at));
                 break;
             }
-            let own = self.own_member(&mixin.row, None, sought)?;
+            let own = self.own_member(&mixin.row, None, sought, at)?;
             let is_settled = !own.leads.found.is_empty() && !own.is_open;
+            let may_be_another = self.may_be_spread_over(&mixin.row, &own.leads.found)?;
             held.is_open |= own.is_open;
+            held.kept.extend(behind(own.kept, &mixin.trail));
             leads.join(own.leads.behind(&mixin.trail));
-            if is_settled {
+            if is_settled && !may_be_another {
                 continue;
             }
             let above = self.above(&mixin.row, &ROLES)?.behind(&mixin.trail);
             leads.missing.extend(above.missing);
             waiting.extend(above.found);
-            held.passed.push(mixin);
+            if !is_settled {
+                held.passed.push(mixin);
+            }
         }
         Ok(leads)
+    }
+
+    /// Whether what is spread in an object may have taken the place of the members that the object
+    /// writes out itself.
+    fn may_be_spread_over(&self, row: &DeclarationRow, own: &[Lead]) -> Result<bool, EngineError> {
+        let mut above = row.declaration.supertypes.iter();
+        Ok(above.any(|above| above.role == SupertypeRole::Mixes)
+            && own.iter().any(|lead| lead.row.declaration.rebound)
+            && self.is_an_object(row)?)
     }
 
     /// What the contracts of some types promise under a name.
@@ -351,13 +441,12 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         row: &Arc<DeclarationRow>,
         given: Option<&Arc<Given>>,
         sought: Member<'_>,
+        at: &Spot,
     ) -> Result<Own, EngineError> {
+        let own = self.members_named(row, sought)?.into_iter();
+        let (found, mut kept) = self.by_reach(own.map(declared_here).collect(), row, at)?;
         let mut leads = Leads {
-            found: self
-                .members_named(row, sought)?
-                .into_iter()
-                .map(declared_here)
-                .collect(),
+            found,
             ..Leads::default()
         };
         let mut is_settled =
@@ -374,6 +463,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         if !is_settled {
             leads.missing.extend(unseen(row)?);
         }
+        let mut is_of_the_type = is_settled;
         for (fulfils, by_alias) in [(false, false), (false, true), (true, false), (true, true)] {
             if is_settled && !(fulfils && by_alias) {
                 break;
@@ -398,23 +488,54 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                     leads.missing.extend(self.whose(&block)?);
                     continue;
                 };
+                let members = behind(members.into_iter().map(declared_here).collect(), &way);
+                let found = if fulfils {
+                    members.collect()
+                } else {
+                    let (found, not_to_name) = self.by_reach(members.collect(), row, at)?;
+                    kept.extend(not_to_name);
+                    found
+                };
+                if found.is_empty() {
+                    continue;
+                }
                 is_settled |= self.is_for(&block, row, given)?;
-                leads.found.extend(members.into_iter().map(|member| {
-                    let lead = declared_here(member);
-                    Lead {
-                        trail: way.clone().then(lead.trail),
-                        row: lead.row,
-                    }
-                }));
+                leads.found.extend(found);
             }
             if !is_settled {
                 leads.missing.append(&mut hidden);
             }
+            is_of_the_type |= is_settled && !fulfils;
+        }
+        if is_of_the_type && may_take_a_value(row, sought) {
+            leads.found.extend(self.of_every_contract(row, sought, at)?);
         }
         Ok(Own {
             is_open: !leads.found.is_empty() && !is_settled,
             leads,
+            kept,
         })
+    }
+
+    /// The members of a type that the code at a place may name, and those that it may not, which are
+    /// told with a doubt.
+    fn by_reach(
+        &self,
+        members: Vec<Lead>,
+        holder: &Arc<DeclarationRow>,
+        at: &Spot,
+    ) -> Result<(Vec<Lead>, Vec<Lead>), EngineError> {
+        let (mut found, mut kept) = (Vec::new(), Vec::new());
+        for mut lead in members {
+            if self.may_name(&lead.row, holder, at)? {
+                found.push(lead);
+            } else {
+                let detail = Some(lead.row.qualified.clone());
+                lead.trail.gaps.push(at.gap(GapReason::NotStated, detail));
+                kept.push(lead);
+            }
+        }
+        Ok((found, kept))
     }
 
     /// The members of this name that a declaration holds directly. A name that is read and not
@@ -461,8 +582,10 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         &self,
         row: &Arc<DeclarationRow>,
         sought: Member<'_>,
+        at: &Spot,
     ) -> Result<bool, EngineError> {
-        Ok(!self.own_member(row, None, sought)?.leads.is_silent())
+        let own = self.own_member(row, None, sought, at)?;
+        Ok(!own.leads.is_silent() || !own.kept.is_empty())
     }
 
     /// The name of a declaration, and those under which modules may pass it on, each of the names
@@ -525,6 +648,40 @@ pub(crate) fn start(row: &Arc<DeclarationRow>) -> Lead {
         row: Arc::clone(row),
         trail: Trail::default(),
     }
+}
+
+/// The same finds at the end of a way.
+fn behind(found: Vec<Lead>, way: &Trail) -> impl Iterator<Item = Lead> + use<'_> {
+    found.into_iter().map(move |lead| Lead {
+        trail: way.clone().then(lead.trail),
+        row: lead.row,
+    })
+}
+
+/// Whether a method of a contract may come before the one that the type has itself. In Rust one that
+/// takes its object as a value does so where the other takes it by reference, and the text of neither
+/// is told. A path through the type means what the type has itself.
+fn may_take_a_value(row: &DeclarationRow, sought: Member<'_>) -> bool {
+    row.file.language == Language::rust()
+        && !is_contract(row.declaration.kind)
+        && sought.of == Side::Object
+        && sought.wanted == Wanted::CalledMember
+}
+
+/// Whether a member is what runs when a value is called in Python.
+fn is_the_call(name: &str, at: &Spot) -> bool {
+    name == "__call__" && at.file.language == Language::python()
+}
+
+/// Whether a value is called at a place without a word of the member that runs.
+fn calls_the_value(name: &str, at: &Spot) -> bool {
+    is_the_call(name, at) && !is_written(name, at)
+}
+
+/// Whether the name of a member is written at the place that takes it. Where it is not, the place is
+/// that of something else, which is not as long.
+fn is_written(name: &str, at: &Spot) -> bool {
+    usize::try_from(at.site.span.len()).is_ok_and(|length| length == name.len())
 }
 
 pub(crate) fn too_large(at: &Spot) -> Missing {

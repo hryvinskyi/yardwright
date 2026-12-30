@@ -1,32 +1,40 @@
 //! From which definitions the answer to a question starts.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use yw_code_model::answer::{Address, Found, FoundBy};
 use yw_code_model::facts::DeclarationKind;
 use yw_code_model::gaps::{Gap, GapReason};
+use yw_code_model::names::RelativePath;
+use yw_code_model::place::{Place, Site, Span};
 use yw_code_model::reader::{DeclarationRow, GraphReader, SymbolId};
 
 use crate::error::EngineError;
-use crate::evaluation::Evaluation;
+use crate::evaluation::{Evaluation, Spot};
 use crate::hidden::{is_unread, uncovered, unread};
 use crate::modules::segments;
-use crate::question::{Name, Question, Term};
+use crate::packages::package_of;
+use crate::places::{leads_out, nothing_stands};
+use crate::question::{MOST_NAMES, Name, Question, Term};
 use crate::wanted::Wanted;
 
 /// The most definitions of one name, or of the names that begin alike, that are looked at.
 const MOST_NAMED: usize = 20_000;
 
 /// How many definitions a search by words is asked for, so that among those that fit equally well
-/// the choice does not follow the order in which a graph keeps them.
-const MOST_SEARCHED: usize = 1000;
+/// the choice does not follow the order in which a graph keeps them. Where many tests fit better than
+/// all others, it is asked for more.
+const SEARCHED: [usize; 3] = [1000, 2000, 4000];
 
 /// How many definitions are told that only likeness leads to.
 pub const MOST_LIKELY: usize = 10;
 
 /// How many of the files that may hide a definition are told.
 const MOST_HIDING: usize = 20;
+
+/// What stands for the own package at the beginning of a name.
+const OWN_PACKAGE: &str = "crate";
 
 /// Where the definitions come from that only likeness leads to. They count for a question that
 /// names none.
@@ -35,7 +43,20 @@ pub enum Likely<'a> {
     /// The engine looks for the words of the question in the names of definitions.
     Own,
     /// The caller looked for them. They are told in this order, and the engine looks for no others.
-    Given(&'a [(SymbolId, FoundBy)]),
+    Given {
+        definitions: &'a [(SymbolId, FoundBy)],
+        /// Whether the search that they come from ended before it had seen all.
+        is_cut: bool,
+    },
+}
+
+/// The definitions that the words of a question lead to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ByWords {
+    /// The best match first, those for tests last.
+    pub definitions: Vec<SymbolId>,
+    /// Whether the search ended before it had seen all that may stand before a test.
+    pub is_cut: bool,
 }
 
 impl<'a> Likely<'a> {
@@ -43,7 +64,7 @@ impl<'a> Likely<'a> {
     pub(crate) const fn given(self) -> &'a [(SymbolId, FoundBy)] {
         match self {
             Self::Own => &[],
-            Self::Given(roots) => roots,
+            Self::Given { definitions, .. } => definitions,
         }
     }
 }
@@ -66,9 +87,23 @@ pub(crate) struct Starts {
     pub is_cut: bool,
 }
 
+#[derive(Default)]
 struct Finds {
     rows: Vec<Arc<DeclarationRow>>,
     is_cut: bool,
+    /// Whether something outside of the repository may be meant as well.
+    is_disputed: bool,
+    /// What is not known of the way to them.
+    gaps: Vec<Gap>,
+}
+
+/// How well what stands before a name fits a definition; the greatest fits best.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Fit {
+    /// How many segments right before the name are those around the definition.
+    segments: usize,
+    /// Whether the segments before those are none, or name the package or the repository.
+    is_whole: bool,
 }
 
 impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
@@ -84,12 +119,13 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         let mut lacking = Vec::new();
         let mut is_choice = false;
         for term in &question.terms {
-            let finds = self.meant_by(term)?;
-            if finds.rows.is_empty() {
+            let mut finds = self.meant_by(term)?;
+            if finds.rows.is_empty() && finds.gaps.is_empty() {
                 lacking.push(term);
             }
+            starts.gaps.append(&mut finds.gaps);
             let all_are_meant = matches!(term, Term::Name(name) if name.is_beginning);
-            is_choice |= finds.rows.len() > 1 && !all_are_meant;
+            is_choice |= finds.is_disputed || (finds.rows.len() > 1 && !all_are_meant);
             let found_by = match term {
                 Term::Place { .. } | Term::Definition { .. } => FoundBy::Address,
                 Term::Name(_) => FoundBy::Name,
@@ -97,7 +133,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             starts.add(finds, found_by, all_are_meant);
         }
         if starts.all.is_empty() {
-            for finds in self.named_by_words(&question.words)? {
+            for finds in self.named_by_words(question)? {
                 is_choice |= finds.rows.len() > 1;
                 starts.add(finds, FoundBy::Name, false);
             }
@@ -106,12 +142,16 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             match likely {
                 Likely::Own if question.words.is_empty() => {}
                 Likely::Own => {
-                    let mut rows = self.holding(&question.words)?;
-                    rows.truncate(MOST_LIKELY);
-                    starts.add(Finds::of(rows), FoundBy::Words, false);
+                    let mut finds = self.holding(&question.words)?;
+                    finds.rows.truncate(MOST_LIKELY);
+                    starts.add(finds, FoundBy::Words, false);
                 }
-                Likely::Given(roots) => {
-                    for (symbol, found_by) in roots {
+                Likely::Given {
+                    definitions,
+                    is_cut,
+                } => {
+                    starts.is_cut |= is_cut;
+                    for (symbol, found_by) in definitions {
                         let row = self.lookups.declaration(*symbol)?;
                         let row = row.ok_or(EngineError::NoSuchDeclaration)?;
                         starts.add(Finds::of(vec![row]), *found_by, false);
@@ -125,7 +165,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         let is_only_likeness = likely == starts.all.len();
         for start in &mut starts.all {
             if !is_named(start.found_by) {
-                let is_meant = is_only_likeness && likely == 1;
+                let is_meant = is_only_likeness && likely == 1 && !starts.is_cut;
                 start.is_meant = is_meant;
                 start.is_alone = is_meant;
             }
@@ -137,36 +177,26 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         } else {
             Found::Yes
         };
-        starts.gaps = if starts.all.is_empty() {
-            self.what_may_hide(&lacking)?
+        if starts.all.is_empty() {
+            let mut names: Vec<&str> = Vec::new();
+            let lacking = lacking.iter().filter_map(|term| term.own_name());
+            for name in lacking.chain(question.words.iter().map(String::as_str)) {
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+            starts.gaps.extend(self.what_may_hide(&names)?);
         } else {
-            lacking.iter().map(|term| nothing_named(term)).collect()
-        };
+            let nothing = lacking.iter().map(|term| nothing_named(term));
+            starts.gaps.extend(nothing);
+        }
         Ok(starts)
     }
 
     fn meant_by(&self, term: &Term) -> Result<Finds, EngineError> {
         let rows = match term {
             Term::Name(name) => return self.with_name(name),
-            Term::Place { path, place } => {
-                let Some(file) = self.lookups.file(path)? else {
-                    return Ok(Finds::of(Vec::new()));
-                };
-                let Some(offset) = file.lines.offset(*place) else {
-                    return Ok(Finds::of(Vec::new()));
-                };
-                if let Some(row) = self.lookups.declaration_at(path, offset)? {
-                    vec![row]
-                } else if let Some(reference) = self.lookups.reference_at(path, offset)? {
-                    let mut rows = Vec::new();
-                    for target in self.resolve(&reference)?.targets {
-                        rows.extend(self.lookups.declaration(target.symbol)?);
-                    }
-                    rows
-                } else {
-                    Vec::new()
-                }
-            }
+            Term::Place { path, place } => return self.meant_at(path, *place),
             Term::Definition {
                 path,
                 qualified,
@@ -190,8 +220,56 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         Ok(Finds::of(self.by_address(rows)))
     }
 
+    /// The definition at a place, or those that the name there leads to, with all that leaves open
+    /// where it leads.
+    fn meant_at(&self, path: &RelativePath, place: Place) -> Result<Finds, EngineError> {
+        let Some(file) = self.lookups.file(path)? else {
+            return Ok(Finds::default());
+        };
+        let Some(offset) = file.lines.offset(place) else {
+            return Ok(Finds::default());
+        };
+        if let Some(row) = self.lookups.declaration_at(path, offset)? {
+            return Ok(Finds::of(vec![row]));
+        }
+        let Some(reference) = self.lookups.reference_at(path, offset)? else {
+            // A local variable is no definition, and it is known for what it is.
+            if self.lookups.local_at(path, offset)?.is_some() {
+                return Ok(Finds::default());
+            }
+            let span = Span {
+                start: offset,
+                end: offset,
+            };
+            let spot = Spot {
+                file: Arc::clone(&file.file),
+                site: Site { span, place },
+            };
+            return Ok(Finds {
+                gaps: vec![nothing_stands(&spot)],
+                ..Finds::default()
+            });
+        };
+        let resolution = self.resolve(&reference)?;
+        let mut gaps = resolution.gaps.clone();
+        gaps.extend(leads_out(&resolution, &Spot::of_reference(&reference)));
+        let is_conflict = |gap: &Gap| gap.reason == GapReason::ConflictingEvidence;
+        let is_disputed = !resolution.outside.is_empty() && gaps.iter().any(is_conflict);
+        let mut rows = Vec::new();
+        for target in resolution.targets {
+            rows.extend(self.lookups.declaration(target.symbol)?);
+        }
+        Ok(Finds {
+            is_disputed: is_disputed && !rows.is_empty(),
+            rows: self.by_address(rows),
+            is_cut: false,
+            gaps,
+        })
+    }
+
     /// The definitions of a name. What stands before the name is held to the containers and the
-    /// modules of each, and the ones that fit the longest part of it are meant.
+    /// modules of each, and the ones that fit the longest part of it are meant. Which part fits
+    /// nothing is told.
     fn with_name(&self, name: &Name) -> Result<Finds, EngineError> {
         let named = self
             .lookups
@@ -200,26 +278,33 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         rows.retain(|row| {
             row.declaration.kind != DeclarationKind::Implementation && admits(row, name.is_called)
         });
+        let mut gaps = Vec::new();
         if !name.qualifier.is_empty() {
             let mut fits = Vec::new();
             for row in rows {
                 fits.push((self.fitting(&row, &name.qualifier)?, row));
             }
-            let best = fits.iter().map(|(length, _)| *length).max().unwrap_or(0);
+            fits.retain(|(fit, _)| fit.segments > 0);
+            let best = fits.iter().map(|(fit, _)| *fit).max();
+            if let Some(best) = best.filter(|best| !best.is_whole) {
+                gaps.push(unfitting(before(&name.qualifier, best.segments)));
+            }
             rows = fits
                 .into_iter()
-                .filter(|(length, _)| *length > 0 && *length == best)
+                .filter(|(fit, _)| Some(*fit) == best)
                 .map(|(_, row)| row)
                 .collect();
         }
         Ok(Finds {
             rows: self.by_address(rows),
             is_cut: named.cut,
+            is_disputed: false,
+            gaps,
         })
     }
 
-    /// How many segments right before a name are those around a definition.
-    fn fitting(&self, row: &DeclarationRow, qualifier: &[String]) -> Result<usize, EngineError> {
+    /// How well what stands before a name fits what is around a definition.
+    fn fitting(&self, row: &DeclarationRow, qualifier: &[String]) -> Result<Fit, EngineError> {
         let mut around: Vec<Vec<String>> = Vec::new();
         let mut held = row.declaration.container;
         while let Some(container) = held {
@@ -241,29 +326,56 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         let modules = row.declaration.module.iter().rev();
         let modules = modules.chain(segments(&row.file.module).iter().rev());
         around.extend(modules.map(|segment| vec![segment.clone()]));
-        Ok(qualifier
+        let segments = qualifier
             .iter()
             .rev()
             .zip(around)
             .take_while(|(wanted, names)| names.contains(wanted))
-            .count())
+            .count();
+        let rest = before(qualifier, segments);
+        Ok(Fit {
+            segments,
+            is_whole: rest.is_empty() || self.names_the_whole(rest, &row.file.path)?,
+        })
+    }
+
+    /// Whether this is a name of the package that a file is of, or of the repository. Code writes a
+    /// package `acme-post` as `acme_post`.
+    fn names_the_whole(&self, names: &[String], file: &RelativePath) -> Result<bool, EngineError> {
+        let packages = self.lookups.packages()?;
+        let package = package_of(&packages, file);
+        let mut roots = package.iter().flat_map(|package| &package.roots);
+        if roots.any(|root| root.prefix == names) {
+            return Ok(true);
+        }
+        let [name] = names else {
+            return Ok(false);
+        };
+        let written = |name: &str| name.replace('-', "_");
+        let repository = self.lookups.version().repository.as_str();
+        let is_package = package.is_some_and(|package| written(&package.name) == written(name));
+        Ok(is_package || name == OWN_PACKAGE || written(repository) == written(name))
     }
 
     /// The definitions that words of a question lead to, the best match first; none when the
     /// question has something that can only be a name, or its words are names.
-    pub fn by_words(&self, question: &Question) -> Result<Option<Vec<SymbolId>>, EngineError> {
-        if !question.is_in_words() || !self.named_by_words(&question.words)?.is_empty() {
+    pub fn by_words(&self, question: &Question) -> Result<Option<ByWords>, EngineError> {
+        if !question.is_in_words() || !self.named_by_words(question)?.is_empty() {
             return Ok(None);
         }
         let found = self.holding(&question.words)?;
-        Ok(Some(found.iter().map(|row| row.id()).collect()))
+        Ok(Some(ByWords {
+            definitions: found.rows.iter().map(|row| row.id()).collect(),
+            is_cut: found.is_cut,
+        }))
     }
 
     /// The definitions of each word that is a name; empty when the words lead only to what is likely.
     /// A word that stands alone may name several definitions, which leaves a choice. In a sentence such
     /// a word may as well be meant as a word, so there none counts as a name unless each that names
-    /// something names one definition.
-    fn named_by_words(&self, words: &[String]) -> Result<Vec<Finds>, EngineError> {
+    /// something names one definition. Those that count are names of the question as its terms are.
+    fn named_by_words(&self, question: &Question) -> Result<Vec<Finds>, EngineError> {
+        let words = &question.words;
         let mut named = Vec::new();
         for word in words {
             let finds = self.with_name(&Name::plain(word))?;
@@ -274,17 +386,32 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 named.push(finds);
             }
         }
+        if !named.is_empty() && question.terms.len() + named.len() > MOST_NAMES {
+            return Err(EngineError::TooManyNames { most: MOST_NAMES });
+        }
         Ok(named)
     }
 
     /// The definitions in whose names some of the words stand, the best match first. Those for tests
-    /// come behind all others, since the name of a test is a sentence and holds many words.
-    fn holding(&self, words: &[String]) -> Result<Vec<Arc<DeclarationRow>>, EngineError> {
+    /// come behind all others, since the name of a test is a sentence and holds many words. So the
+    /// search goes on until it has enough others or has seen all, and is cut where it ends before.
+    fn holding(&self, words: &[String]) -> Result<Finds, EngineError> {
         let mut found = Vec::new();
-        for (row, weight) in self.lookups.search(words, MOST_SEARCHED)? {
-            if row.declaration.kind != DeclarationKind::Implementation {
-                let test = row.declaration.test || self.is_for_tests(&row.file.path)?;
-                found.push((test, weight, row));
+        let mut is_cut = false;
+        for most in SEARCHED {
+            let page = self.lookups.search(words, most)?;
+            let is_full = page.len() >= most;
+            found.clear();
+            for (row, weight) in page {
+                if row.declaration.kind != DeclarationKind::Implementation {
+                    let test = row.declaration.test || self.is_for_tests(&row.file.path)?;
+                    found.push((test, weight, row));
+                }
+            }
+            let others = found.iter().filter(|(test, ..)| !test).count();
+            is_cut = is_full && others < MOST_LIKELY;
+            if !is_cut {
+                break;
             }
         }
         found.sort_by(|(test, weight, row), (other_test, other_weight, other)| {
@@ -293,7 +420,12 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 .then(other_weight.total_cmp(weight))
                 .then_with(addresses)
         });
-        Ok(found.into_iter().map(|(_, _, row)| Arc::new(row)).collect())
+        let rows = found.into_iter().map(|(_, _, row)| Arc::new(row));
+        Ok(Finds {
+            rows: rows.collect(),
+            is_cut,
+            ..Finds::default()
+        })
     }
 
     fn by_address(&self, mut rows: Vec<Arc<DeclarationRow>>) -> Vec<Arc<DeclarationRow>> {
@@ -301,10 +433,10 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         rows
     }
 
-    /// Where a definition could stand that was not found.
-    fn what_may_hide(&self, lacking: &[&Term]) -> Result<Vec<Gap>, EngineError> {
+    /// Where a definition of one of these names could stand that was not found.
+    fn what_may_hide(&self, names: &[&str]) -> Result<Vec<Gap>, EngineError> {
         let mut gaps = Vec::new();
-        for name in lacking.iter().filter_map(|term| term.own_name()) {
+        for name in names.iter().take(MOST_NAMES) {
             let files = self.lookups.mentions(name, MOST_HIDING)?;
             for path in files.rows {
                 let file = self.lookups.file(&path)?;
@@ -315,31 +447,51 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                     uncovered(name, path)
                 });
             }
+            if files.more {
+                gaps.push(Gap {
+                    detail: Some(format!(
+                        "more files hold {name} where no reference covers it"
+                    )),
+                    ..Gap::new(GapReason::UnresolvedName)
+                });
+            }
         }
+        let left = names.len().saturating_sub(MOST_NAMES);
+        gaps.extend(left_out(
+            left,
+            "word was not looked for",
+            "words were not looked for",
+        ));
         let hiding = self.lookups.hiding_gaps(None)?;
         let rest = hiding.len().saturating_sub(MOST_HIDING);
         gaps.extend(hiding.into_iter().take(MOST_HIDING));
-        if rest > 0 {
-            gaps.push(Gap {
-                detail: Some(format!("{rest} more places were not read")),
-                ..Gap::new(GapReason::Other)
-            });
-        }
+        gaps.extend(left_out(rest, "place was not read", "places were not read"));
         Ok(gaps)
     }
 }
 
 impl Starts {
+    /// Adds what a part of the question leads to. A definition to which several parts lead is taken
+    /// for what the surest of them says of it.
     fn add(&mut self, finds: Finds, found_by: FoundBy, all_are_meant: bool) {
         self.is_cut |= finds.is_cut;
-        let is_alone = finds.rows.len() == 1 && !finds.is_cut && !all_are_meant;
-        let mut known: BTreeSet<SymbolId> = self.all.iter().map(|start| start.row.id()).collect();
+        let is_only = finds.rows.len() == 1 && !finds.is_cut && !finds.is_disputed;
+        let is_alone = is_only && !all_are_meant;
+        let is_meant = is_alone || all_are_meant;
+        let ids = self.all.iter().map(|start| start.row.id());
+        let mut known: BTreeMap<SymbolId, usize> = ids.zip(0..).collect();
         for row in finds.rows {
-            if known.insert(row.id()) {
+            let place = known.get(&row.id());
+            if let Some(start) = place.and_then(|place| self.all.get_mut(*place)) {
+                start.found_by = start.found_by.min(found_by);
+                start.is_meant |= is_meant;
+                start.is_alone |= is_alone;
+            } else {
+                known.insert(row.id(), self.all.len());
                 self.all.push(Start {
                     row,
                     found_by,
-                    is_meant: is_alone || all_are_meant,
+                    is_meant,
                     is_alone,
                 });
             }
@@ -352,6 +504,8 @@ impl Finds {
         Self {
             rows,
             is_cut: false,
+            is_disputed: false,
+            gaps: Vec::new(),
         }
     }
 }
@@ -365,6 +519,31 @@ const fn is_named(found_by: FoundBy) -> bool {
 
 fn admits(row: &DeclarationRow, is_called: bool) -> bool {
     !is_called || Wanted::CalledMember.admits(row.declaration.kind)
+}
+
+/// What stands before the last `count` segments.
+fn before(segments: &[String], count: usize) -> &[String] {
+    let left = segments.len().saturating_sub(count);
+    segments.get(..left).unwrap_or_default()
+}
+
+/// What is told of those beyond a limit, in the words for one of them or for several.
+fn left_out(count: usize, one: &str, several: &str) -> Option<Gap> {
+    let what = if count == 1 { one } else { several };
+    (count > 0).then(|| Gap {
+        detail: Some(format!("{count} more {what}")),
+        ..Gap::new(GapReason::Other)
+    })
+}
+
+fn unfitting(part: &[String]) -> Gap {
+    let part = part.join("::");
+    Gap {
+        detail: Some(format!(
+            "nothing that holds the definition is called {part}"
+        )),
+        ..Gap::new(GapReason::UnresolvedName)
+    }
 }
 
 fn nothing_named(term: &Term) -> Gap {

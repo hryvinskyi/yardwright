@@ -4,8 +4,12 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
 use yw_code_model::evidence::{Evidence, StepKind};
-use yw_code_model::facts::{Condition, DeclarationKind, Visibility};
-use yw_code_model::reader::{DeclarationRow, GraphReader, SymbolId};
+use yw_code_model::facts::{
+    Condition, DeclarationKind, NamePath, ReferenceRole, Target, Visibility,
+};
+use yw_code_model::gaps::Gap;
+use yw_code_model::place::Site;
+use yw_code_model::reader::{DeclarationRow, GraphReader, ReferenceRow, SourceFile, SymbolId};
 use yw_code_model::terms::Origin;
 
 use crate::engine::{Engine, Implementation};
@@ -22,31 +26,39 @@ use crate::wanted::{Wanted, is_contract, is_type};
 const MOST_TOLD: usize = 3;
 
 /// A definition in whose place another one may be used.
-struct Replaceable {
+pub(crate) struct Replaceable {
     /// The type itself, or the one that holds the member.
-    holder: Arc<DeclarationRow>,
+    pub holder: Arc<DeclarationRow>,
     /// The name of the member and what has it; none when the type is what is replaced.
     member: Option<(String, Side)>,
 }
 
 /// A type that stands under another one.
+#[derive(Clone)]
 pub(crate) struct Below {
     /// The type; none when a block gives its members to every type that fits it.
     pub row: Option<Arc<DeclarationRow>>,
     /// The block that fulfils the contract for it.
     block: Option<Arc<DeclarationRow>>,
-    /// The way up to the other one.
-    way: Trail,
+    /// The way up to the other one, as far as it lies in the repository of the type.
+    pub way: Trail,
+    /// The packages by which it goes on from one repository into another, the nearest last.
+    pub packages: Vec<Evidence>,
 }
 
+/// What may run in the place of one definition, by the definitions of one repository.
+pub(crate) type Choices = BTreeMap<SymbolId, Choice>;
+
 /// A definition that may run, with every type for which it does.
-struct Choice {
+pub(crate) struct Choice {
     row: Arc<DeclarationRow>,
     types: BTreeSet<String>,
     /// Whether all of the types are there for tests only.
     test: bool,
     /// The surest of the ways to it.
     way: Trail,
+    /// The packages by which that way leads from one repository into another.
+    packages: Vec<Evidence>,
 }
 
 impl<R: GraphReader + ?Sized> Engine<'_, R> {
@@ -59,7 +71,7 @@ impl<R: GraphReader + ?Sized> Engine<'_, R> {
             .lookups
             .declaration(symbol)?
             .ok_or(EngineError::NoSuchDeclaration)?;
-        let Some(Replaceable { holder, member }) = question.replaceable(&row)? else {
+        let Some(replaced) = question.replaceable(&row)? else {
             return Ok(Vec::new());
         };
         let own: BTreeSet<Condition> = row
@@ -70,50 +82,76 @@ impl<R: GraphReader + ?Sized> Engine<'_, R> {
             .cloned()
             .collect();
 
-        let sought = member.as_ref().map(|(name, of)| Member {
-            name,
-            wanted: Wanted::CalledMember,
-            of: *of,
-        });
-        let mut choices: BTreeMap<SymbolId, Choice> = BTreeMap::new();
-        let mut seen = BTreeSet::from([holder.id()]);
-        let mut waiting = VecDeque::from([(holder, Trail::default())]);
-        while let Some((above, way)) = waiting.pop_front() {
+        let mut choices = Choices::new();
+        let mut seen = BTreeSet::from([replaced.holder.id()]);
+        let mut waiting = VecDeque::from([Below::itself(Arc::clone(&replaced.holder))]);
+        while let Some(above) = waiting.pop_front() {
+            let Some(holder) = &above.row else {
+                continue;
+            };
             // Each type is a question of its own, so that many of them do not use up one.
-            for below in self.question().directly_below(&above)? {
-                let up = below.way.clone().then(way.clone());
-                for lead in self.question().chosen(&below, sought)? {
-                    if lead.row.id() == symbol {
-                        continue;
-                    }
-                    let is_for_tests =
-                        lead.row.declaration.test || question.is_for_tests(&lead.row.file.path)?;
-                    let choice = Choice {
-                        test: is_for_tests || below.is_for_tests(),
-                        types: below.type_name().into_iter().collect(),
-                        way: up.clone().then(lead.trail),
-                        row: lead.row,
-                    };
-                    match choices.get_mut(&choice.row.id()) {
-                        None => {
-                            choices.insert(choice.row.id(), choice);
-                        }
-                        Some(known) => known.join(choice, is_for_tests),
-                    }
-                }
-                if let Some(row) = below.row
+            for below in self.question().directly_below(holder)? {
+                let below = below.on(&above);
+                self.choose(&below, replaced.sought(), Some(symbol), &mut choices)?;
+                if let Some(row) = &below.row
                     && seen.insert(row.id())
                 {
-                    waiting.push_back((row, up));
+                    waiting.push_back(below);
                 }
             }
         }
+        let all = self.told_all(choices, &own, Some(&row.file))?;
+        Ok(all.into_iter().map(|(one, _)| one).collect())
+    }
+
+    /// Takes in what a type puts in the place of a definition; `itself` is the one that is replaced,
+    /// where it is of this repository.
+    pub(crate) fn choose(
+        &self,
+        below: &Below,
+        sought: Option<Member<'_>>,
+        itself: Option<SymbolId>,
+        choices: &mut Choices,
+    ) -> Result<(), EngineError> {
+        for lead in self.question().chosen(below, sought)? {
+            if Some(lead.row.id()) == itself {
+                continue;
+            }
+            let is_for_tests =
+                lead.row.declaration.test || self.question().is_for_tests(&lead.row.file.path)?;
+            let choice = Choice {
+                test: is_for_tests || below.is_for_tests(),
+                types: below.type_name().into_iter().collect(),
+                way: below.way.clone().then(lead.trail),
+                packages: below.packages.clone(),
+                row: lead.row,
+            };
+            match choices.get_mut(&choice.row.id()) {
+                None => {
+                    choices.insert(choice.row.id(), choice);
+                }
+                Some(known) => known.join(choice, is_for_tests),
+            }
+        }
+        Ok(())
+    }
+
+    /// The choices as an answer tells them, those for tests last, each with everything that leaves a
+    /// doubt about it. `own` are the conditions under which the replaced definition stands itself,
+    /// and `from` is its file, where it is of this repository.
+    pub(crate) fn told_all(
+        &self,
+        choices: Choices,
+        own: &BTreeSet<Condition>,
+        from: Option<&SourceFile>,
+    ) -> Result<Vec<(Implementation, Vec<Gap>)>, EngineError> {
         let mut all = Vec::new();
         for choice in choices.into_values() {
-            let evidence = question.chain(&choice.way.steps, &[&row.file, &choice.row.file])?;
-            all.push(choice.told(&own, evidence));
+            let ends: Vec<&SourceFile> = from.into_iter().chain([&*choice.row.file]).collect();
+            let stated = self.question().chain(&choice.way.steps, &ends)?;
+            all.push(choice.told(own, stated));
         }
-        all.sort_by(|one, other| {
+        all.sort_by(|(one, _), (other, _)| {
             let place = |one: &Implementation| one.declaration.declaration.site.span.start;
             let files = (&one.declaration.file.path, &other.declaration.file.path);
             let by_test = one.test.cmp(&other.test).then(files.0.cmp(files.1));
@@ -125,7 +163,10 @@ impl<R: GraphReader + ?Sized> Engine<'_, R> {
 
 impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     /// What of a definition can be replaced; none when nothing can stand in its place.
-    fn replaceable(&self, row: &Arc<DeclarationRow>) -> Result<Option<Replaceable>, EngineError> {
+    pub fn replaceable(
+        &self,
+        row: &Arc<DeclarationRow>,
+    ) -> Result<Option<Replaceable>, EngineError> {
         let is_replaceable = row.declaration.replaceable;
         if is_type(row.declaration.kind) {
             let holder = Arc::clone(row);
@@ -174,14 +215,13 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                     let Some(way) = leads.way_to(above.id(), &at) else {
                         continue;
                     };
-                    let step = self.step(&at, StepKind::Supertype, Some(above), Origin::Declared);
-                    let mut trail = Trail::of(step);
-                    trail.through(&row);
+                    let mut trail = self.stands_under(&row, supertype.site, Some(above));
                     trail.by_name_of(above);
                     all.push(Below {
                         row: Some(Arc::clone(&row)),
                         block: None,
                         way: trail.then(way),
+                        packages: Vec::new(),
                     });
                     break;
                 }
@@ -208,43 +248,96 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             let Some(way) = leads.way_to(above.id(), &at) else {
                 continue;
             };
-            let step = self.step(
-                &at,
-                StepKind::Implementation,
-                Some(&block),
-                Origin::Declared,
-            );
-            let mut trail = Trail::of(step);
-            trail.through(&block);
-            let way = trail.then(way);
-            let types = match &block.declaration.target {
-                Some(target) => self.types_behind(self.lead(target, &at, Wanted::Type)?, &at)?,
-                None => Leads::default(),
-            };
-            for lead in &types.found {
-                // Which type it is weakens the way as much as which contract.
-                let mut way = way.clone();
-                if let Some(to_type) = types.way_to(lead.row.id(), &at) {
-                    way.gaps.extend(to_type.gaps);
-                    way.conditions.extend(to_type.conditions);
-                    way.steps
-                        .extend(to_type.steps.into_iter().filter(|step| !is_firm(step)));
-                }
-                all.push(Below {
-                    row: Some(Arc::clone(&lead.row)),
-                    block: Some(Arc::clone(&block)),
-                    way,
-                });
-            }
-            if types.found.is_empty() {
-                all.push(Below {
-                    row: None,
-                    block: Some(Arc::clone(&block)),
-                    way,
-                });
-            }
+            all.extend(self.fulfilled_by(&block, way)?);
         }
         Ok(all)
+    }
+
+    /// The first step from a type to one that it names as one it stands under.
+    fn stands_under(
+        &self,
+        row: &DeclarationRow,
+        site: Site,
+        above: Option<&DeclarationRow>,
+    ) -> Trail {
+        let at = Spot {
+            file: Arc::clone(&row.file),
+            site,
+        };
+        let mut trail = Trail::of(self.step(&at, StepKind::Supertype, above, Origin::Declared));
+        trail.through(row);
+        trail
+    }
+
+    /// The types for which a block fulfils a contract, to which a way leads from the block.
+    fn fulfilled_by(
+        &self,
+        block: &Arc<DeclarationRow>,
+        to_contract: Trail,
+    ) -> Result<Vec<Below>, EngineError> {
+        let at = Spot::of_declaration(block);
+        let step = self.step(&at, StepKind::Implementation, Some(block), Origin::Declared);
+        let mut trail = Trail::of(step);
+        trail.through(block);
+        let way = trail.then(to_contract);
+        let types = match &block.declaration.target {
+            Some(target) => self.types_behind(self.lead(target, &at, Wanted::Type)?, &at)?,
+            None => Leads::default(),
+        };
+        let mut all = Vec::new();
+        for lead in &types.found {
+            // Which type it is weakens the way as much as which contract.
+            let mut way = way.clone();
+            if let Some(to_type) = types.way_to(lead.row.id(), &at) {
+                way.gaps.extend(to_type.gaps);
+                way.conditions.extend(to_type.conditions);
+                way.steps
+                    .extend(to_type.steps.into_iter().filter(|step| !is_firm(step)));
+            }
+            all.push(Below {
+                row: Some(Arc::clone(&lead.row)),
+                block: Some(Arc::clone(block)),
+                way,
+                packages: Vec::new(),
+            });
+        }
+        if types.found.is_empty() {
+            all.push(Below {
+                row: None,
+                block: Some(Arc::clone(block)),
+                way,
+                packages: Vec::new(),
+            });
+        }
+        Ok(all)
+    }
+
+    /// The types that come to stand under another one by what a declaration names in a place; none
+    /// when the place does not state that. The way leads as far as this repository knows it.
+    pub fn below_by(
+        &self,
+        row: &Arc<DeclarationRow>,
+        place: &ReferenceRow,
+    ) -> Result<Vec<Below>, EngineError> {
+        let stated = &row.declaration;
+        if stated
+            .contract
+            .as_ref()
+            .is_some_and(|path| is_named_by(path, place))
+        {
+            return self.fulfilled_by(row, Trail::default());
+        }
+        let mut above = stated.supertypes.iter();
+        let above = above.find(|above| is_named_by(&above.path, place));
+        Ok(above
+            .map(|above| Below {
+                row: Some(Arc::clone(row)),
+                block: None,
+                way: self.stands_under(row, above.site, None),
+                packages: Vec::new(),
+            })
+            .into_iter()
+            .collect())
     }
 
     /// What a type puts in the place of a member of the type above it, or the type itself.
@@ -296,6 +389,14 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     }
 }
 
+/// Whether a place inside a declaration is the one that names a type which the declaration stands
+/// under by this path.
+pub(crate) fn is_named_by(path: &NamePath, place: &ReferenceRow) -> bool {
+    let place = &place.reference;
+    let is_the_path = matches!(&place.target, Target::Path(own) if own == path);
+    is_the_path || (place.role == ReferenceRole::Supertype && path.may_lead_to(&place.name))
+}
+
 /// Whether a declaration is a member that one of a type below can stand in the place of.
 pub(crate) fn is_member_to_fulfil(row: &DeclarationRow) -> bool {
     match row.declaration.kind {
@@ -316,7 +417,38 @@ pub(crate) fn is_member_to_fulfil(row: &DeclarationRow) -> bool {
     }
 }
 
+impl Replaceable {
+    /// The member that is looked for in the types below; none when the type is what is replaced.
+    pub fn sought(&self) -> Option<Member<'_>> {
+        self.member.as_ref().map(|(name, of)| Member {
+            name,
+            wanted: Wanted::CalledMember,
+            of: *of,
+        })
+    }
+}
+
 impl Below {
+    /// A type to begin with, which stands under itself without a way.
+    pub fn itself(row: Arc<DeclarationRow>) -> Self {
+        Self {
+            row: Some(row),
+            block: None,
+            way: Trail::default(),
+            packages: Vec::new(),
+        }
+    }
+
+    /// The same as standing under everything that the type stands under which is directly above it.
+    #[must_use]
+    pub fn on(self, above: &Self) -> Self {
+        Self {
+            way: self.way.then(above.way.clone()),
+            packages: above.packages.clone(),
+            ..self
+        }
+    }
+
     fn type_name(&self) -> Option<String> {
         let row = self.row.as_ref().or(self.block.as_ref())?;
         Some(row.declaration.name.clone())
@@ -337,10 +469,11 @@ impl Choice {
         self.test = is_for_tests || (self.test && other.test);
         if other.way.weakness() < self.way.weakness() {
             self.way = other.way;
+            self.packages = other.packages;
         }
     }
 
-    fn told(self, own: &BTreeSet<Condition>, evidence: Vec<Evidence>) -> Implementation {
+    fn told(self, own: &BTreeSet<Condition>, stated: Vec<Evidence>) -> (Implementation, Vec<Gap>) {
         let mut names: Vec<String> = self.types.iter().take(MOST_TOLD).cloned().collect();
         if self.types.len() > MOST_TOLD {
             names.push(format!("{} more", self.types.len() - MOST_TOLD));
@@ -355,12 +488,15 @@ impl Choice {
         if !beyond.is_empty() {
             chosen_by = format!("{chosen_by}, compiled under {}", beyond.join(", "));
         }
-        Implementation {
+        let mut evidence = self.packages;
+        evidence.extend(stated);
+        let one = Implementation {
             declaration: DeclarationRow::clone(&self.row),
             test: self.test,
             chosen_by,
             confidence: confidence(self.way.is_firm() && beyond.is_empty()),
             evidence,
-        }
+        };
+        (one, self.way.doubts().collect())
     }
 }

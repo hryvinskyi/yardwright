@@ -1,10 +1,15 @@
 //! What a module keeps to itself, and who comes to it all the same.
 
-use yw_code_model::facts::{DeclarationKind, NameGround, ReferenceRole, Target, Visibility};
+use yw_code_model::facts::{
+    DeclarationKind, NameGround, NamePath, ReferenceRole, Target, Visibility,
+};
 use yw_code_model::fakes::{FactsBuilder, leads_to};
 use yw_code_model::gaps::GapReason;
+use yw_code_model::names::Ecosystem;
 
-use super::support::{Repository, Told, caller, imported, path, told, tree};
+use super::support::{
+    Repository, Told, a_package, a_root, absolute, caller, imported, path, root, told, tree,
+};
 
 const SEND: &str = "fn send() {}";
 const ASK: &str = "fn ask() { send() }";
@@ -203,5 +208,117 @@ fn a_name_that_a_file_computes_is_offered_by_the_file_and_declared_nowhere_in_it
     for piece in ["send()", "inner.send()"] {
         let expected = nothing(GapReason::UnresolvedName);
         assert_eq!(graph.told("a/b.ts", piece, "send"), expected, "{piece}");
+    }
+}
+
+const IT: &str = "fn ask() { it() }";
+
+/// Where a name leads that a file asks for in a package whose library and whose program stand in one
+/// directory, so that both are its module `src`.
+///
+/// Each of them has a `half`, of which only the library's is public, and an `inner::cut`. The
+/// library alone declares `only`, and `third`, which the program takes in from `far`. The files that
+/// `holders` names say that `job` is a module of theirs, and `job` says it of `job::deep`.
+fn of_two_roots(holders: &[&str], asker: &str, asked: &NamePath) -> Told {
+    let mut own = a_package("own", Ecosystem::cargo(), "");
+    own.roots = vec![a_root("src", "own")];
+    let asks = |file: &mut FactsBuilder, at: &str| {
+        if at == asker {
+            caller(file, IT, "ask", "it", Target::Path(asked.clone()));
+        }
+    };
+    let inner = "mod inner { fn cut() {} }";
+    let library = format!("fn half() {{}} {inner} fn only() {{}} fn third() {{}} {IT}");
+    let program = format!("fn half() {{}} {inner} use far::third; {IT}");
+    let holds = |file: &mut FactsBuilder, at: &str, half: Visibility| {
+        file.declare(DeclarationKind::Function, "fn half() {}", "half")
+            .visibility = half;
+        file.declare(DeclarationKind::Module, inner, "inner");
+        file.declare(DeclarationKind::Function, "fn cut() {}", "cut")
+            .module = vec!["inner".to_owned()];
+        if holders.contains(&at) {
+            file.child(tree("src::job"), Vec::new());
+        }
+        asks(file, at);
+    };
+    Repository::default()
+        .package(own)
+        .file("src/lib.rs", "src", &library, |file| {
+            holds(file, "src/lib.rs", Visibility::Public);
+            for (piece, name) in [("fn only() {}", "only"), ("fn third() {}", "third")] {
+                file.declare(DeclarationKind::Function, piece, name);
+            }
+        })
+        .file("src/main.rs", "src", &program, |file| {
+            holds(file, "src/main.rs", Visibility::Private);
+            let third = imported(tree("src::far"), "third");
+            file.import("use far::third;", Some("third"), third);
+        })
+        .file("src/far.rs", "src::far", "fn third() {}", |file| {
+            file.declare(DeclarationKind::Function, "fn third() {}", "third");
+        })
+        .file("src/job.rs", "src::job", IT, |file| {
+            file.child(tree("src::job::deep"), Vec::new());
+            asks(file, "src/job.rs");
+        })
+        .file("src/job/deep.rs", "src::job::deep", IT, |file| {
+            asks(file, "src/job/deep.rs");
+        })
+        .graph()
+        .told(asker, IT, "it")
+}
+
+#[test]
+fn a_program_and_a_library_of_one_directory_are_two_roots_each_with_its_own_modules() {
+    const LIBRARY: &str = "src/lib.rs";
+    const PROGRAM: &str = "src/main.rs";
+    const JOB: &str = "src/job.rs";
+    let proven = |label: &str| told(&[&format!("proven {label}")], &[]);
+    let either = || {
+        told(
+            &["possible src/lib.rs#half()", "possible src/main.rs#half()"],
+            &[GapReason::SeveralTargets],
+        )
+    };
+    let from_root = |name: &str| imported(root(""), name);
+    let half = || from_root("half");
+    let above = || imported(tree("src"), "half");
+    let all_above = || leads_to(tree("src"), "half", NameGround::Glob);
+    let cut = || imported(root("inner"), "cut");
+    let by_package = || imported(absolute("own"), "half");
+    let of_program = || proven("src/main.rs#half()");
+    let of_library = || proven("src/lib.rs#half()");
+    let in_program = &[PROGRAM][..];
+    for (holders, asker, asked, expected) in [
+        // What only the program takes in asks the program, and what it lacks is not there.
+        (in_program, JOB, half(), of_program()),
+        (in_program, JOB, above(), of_program()),
+        (in_program, JOB, all_above(), of_program()),
+        (in_program, "src/job/deep.rs", half(), of_program()),
+        (in_program, JOB, cut(), proven("src/main.rs#inner::cut()")),
+        (
+            in_program,
+            JOB,
+            from_root("third"),
+            proven("src/far.rs#third()"),
+        ),
+        (
+            in_program,
+            JOB,
+            from_root("only"),
+            nothing(GapReason::UnresolvedName),
+        ),
+        (&[LIBRARY], JOB, half(), of_library()),
+        // Compiled into both, or into neither as far as is known.
+        (&[LIBRARY, PROGRAM], JOB, half(), either()),
+        (&[], JOB, half(), either()),
+        // The first file of each is that one alone.
+        (&[], PROGRAM, half(), of_program()),
+        (&[], LIBRARY, half(), of_library()),
+        // By the name of the package a program means the library.
+        (&[], PROGRAM, by_package(), of_library()),
+    ] {
+        let told = of_two_roots(holders, asker, &asked);
+        assert_eq!(told, expected, "{asked:?} in {asker} of {holders:?}");
     }
 }

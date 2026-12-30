@@ -234,6 +234,29 @@ fn value_of(path: NamePath) -> Term {
 }
 
 #[test]
+fn a_python_module_that_takes_in_a_name_and_defines_it_too_may_give_either_to_who_imports_it() {
+    let text = "try: from fast import push\nexcept ImportError: def push(): pass";
+    let ask = "push()";
+    let graph = Repository::default()
+        .file("fast.py", "fast", PUSH, pushes)
+        .file("late.py", "late", text, |file| {
+            let fast = imported(tree("fast"), "push");
+            pass(file, "from fast import push", "push", fast);
+            file.declare(DeclarationKind::Function, "def push(): pass", "push");
+        })
+        .file("ask.py", "ask", ask, |file| {
+            let push = Target::Path(imported(tree("late"), "push"));
+            file.refer(ReferenceRole::Call, ask, "push", push);
+        })
+        .graph();
+    let either = ["possible fast.py#push()", "possible late.py#push()"];
+    assert_eq!(
+        graph.told("ask.py", ask, "push"),
+        told(&either, &[GapReason::SeveralTargets])
+    );
+}
+
+#[test]
 fn a_package_passes_on_the_module_inside_it_that_has_the_name_itself() {
     let text = "queue.push()";
     let graph = Repository::default()

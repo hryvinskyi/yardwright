@@ -23,6 +23,8 @@ class Own extends Shop { fn shut() { 7 } }
 class Bus { fn later() { 8 } fn stay() { 9 } box: Store fn sort() { 10 } }
 const held = keep;
 const shelf: Store;
+const over = { send() { 11 } };
+const api = { send() { 12 } ...over };
 ";
 
 fn local(name: &str) -> NamePath {
@@ -33,7 +35,8 @@ fn brought(name: &str) -> NamePath {
     imported(tree("src::lib"), name)
 }
 
-/// `send`, `loose`, `held`, `shelf`, `Shop`, `Bus::later` and `Bus::box` are given something else in their file.
+/// `send`, `loose`, `held`, `shelf`, `Shop`, `Bus::later`, `Bus::box` and `api::send` are given
+/// something else in their file.
 fn world() -> Repository {
     let line = |start: &str| LIB.lines().find(|line| line.starts_with(start)).unwrap();
     Repository::default().file("src/lib.ts", "src::lib", LIB, |file| {
@@ -67,6 +70,13 @@ fn world() -> Repository {
         let shelf = file.declare(Constant, line("const shelf"), "shelf");
         shelf.result = store();
         shelf.rebound = true;
+        file.declare(Type, "const over = { send() { 11 } }", "over");
+        file.declare(Method, "send() { 11 }", "send").on_type = true;
+        let api = file.declare(Type, "const api = { send() { 12 } ...over }", "api");
+        stands_under(api, SupertypeRole::Mixes, local("over"));
+        let own = file.declare(Method, "send() { 12 }", "send");
+        own.on_type = true;
+        own.rebound = true;
     })
 }
 
@@ -115,6 +125,17 @@ fn a_call_of_a_name_that_may_be_bound_anew_proves_nothing() {
     };
     assert_eq!(bus("later"), possible("Bus::later()", DynamicRegistration));
     assert_eq!(bus("stay"), proven("Bus::stay()"));
+
+    // What is spread in an object behind a member runs in its place.
+    let sent = told_of(ReferenceRole::Call, "send", member(value_of("api"), "send"));
+    let both = [
+        "possible src/lib.ts#api::send()",
+        "possible src/lib.ts#over::send()",
+    ];
+    assert_eq!(
+        sent,
+        told(&both, &[DynamicRegistration, GapReason::SeveralTargets])
+    );
 }
 
 #[test]

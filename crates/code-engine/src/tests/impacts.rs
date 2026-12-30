@@ -2,19 +2,23 @@
 
 use std::cell::Cell;
 
-use yw_code_model::answer::{Answer, ChangeKind, Found, Impact, PairGround, RelatedTest};
+use yw_code_model::answer::{
+    Answer, ChangeKind, Continuation, Found, Impact, PairGround, RelatedTest,
+};
 use yw_code_model::digest::Digest;
 use yw_code_model::evidence::TestResult;
+use yw_code_model::facts::{DeclarationKind, ReferenceRole, Target, Visibility};
 use yw_code_model::gaps::{Gap, GapReason, StopReason};
 use yw_code_model::interfaces::Side;
-use yw_code_model::reader::Observation;
+use yw_code_model::names::RelativePath;
+use yw_code_model::reader::{Budget, Observation};
 use yw_code_model::snapshot::Revision;
 
 use super::programs::{
     an_operation, begins, changes, consumers, describing, limits, program, repository, tests, wide,
     with_reader,
 };
-use super::support::{Ends, Graph, path};
+use super::support::{Endless, Ends, Graph, Repository, caller, imported, path, tree};
 use crate::{Delta, Engine, Limits, impact};
 
 fn reached(before: &Graph, after: &Graph, limits: Limits) -> Answer<Impact> {
@@ -382,4 +386,169 @@ fn a_file_that_moved_unchanged_takes_its_definitions_along() {
         consumers(&answer.result),
         ["broken before 1 b#asks calls a#helper"]
     );
+}
+
+/// What is not known, each with the file that it is said of.
+fn doubts(answer: &Answer<Impact>) -> Vec<(GapReason, Option<RelativePath>)> {
+    let gaps = answer.gaps().iter();
+    gaps.map(|gap| (gap.reason, gap.path.clone())).collect()
+}
+
+#[test]
+fn a_definition_that_others_may_name_now_or_not_any_more_is_another_one_for_them() {
+    use Visibility::{Package, Private, Public};
+
+    let start = || Target::Path(imported(tree("src::queue"), "start"));
+    let state = |visibility: Visibility, header: &str| {
+        let queue = "fn start() {} fn own() { start() }";
+        let relay = "fn relay() { start() }";
+        Repository::default()
+            .file("src/queue.rs", "src::queue", queue, |file| {
+                let one = file.declare(DeclarationKind::Function, "fn start() {}", "start");
+                one.visibility = visibility;
+                one.signature = Digest::of(header.as_bytes());
+                caller(file, "fn own() { start() }", "own", "start", start());
+            })
+            .file("src/relay.rs", "src::relay", relay, |file| {
+                caller(file, relay, "relay", "start", start());
+            })
+            .graph()
+    };
+    let told = [
+        ((Public, "one"), (Private, "one")),
+        // Where the header says it too, the use is broken all the same.
+        ((Package, "one"), (Private, "two")),
+        ((Public, "one"), (Package, "one")),
+        ((Private, "one"), (Public, "one")),
+    ]
+    .map(|(before, after)| {
+        let answer = reached(&state(before.0, before.1), &state(after.0, after.1), wide());
+        (changes(&answer.result), consumers(&answer.result))
+    });
+    let expected = [
+        vec![
+            "broken before 1 relay#relay calls queue#start",
+            "before 1 queue#own calls queue#start",
+        ],
+        vec![
+            "broken before 1 relay#relay calls queue#start",
+            "before 1 queue#own calls queue#start",
+        ],
+        vec![
+            "before 1 queue#own calls queue#start",
+            "before 1 relay#relay calls queue#start",
+        ],
+        vec!["before 1 queue#own calls queue#start"],
+    ]
+    .map(|consumers| {
+        let change = "signature changed queue#start -> queue#start".to_owned();
+        let consumers = consumers.into_iter().map(str::to_owned);
+        (vec![change], consumers.collect::<Vec<_>>())
+    });
+    assert_eq!(told, expected);
+}
+
+#[test]
+fn a_use_is_not_broken_where_a_macro_may_declare_what_it_names() {
+    let relay = ("relay", "fn relay { queue::start }");
+    let deep = ("deep", "fn start");
+    let with_macro = |files: &[(&str, &str)]| {
+        let queue = "make!()";
+        repository(files)
+            .file("src/queue.rs", "src::queue", queue, |file| {
+                let make = Target::Path(imported(tree("src::macros"), "make"));
+                file.refer(ReferenceRole::Macro, queue, "make", make);
+            })
+            .graph()
+    };
+    let told = [
+        (
+            program(&[relay, ("queue", "fn start")]),
+            with_macro(&[relay]),
+        ),
+        // Nobody passes the name on any more, and the definition is as it was.
+        (
+            program(&[relay, deep, ("queue", "pass start = deep::start")]),
+            with_macro(&[relay, deep]),
+        ),
+    ]
+    .map(|(before, after)| {
+        let answer = reached(&before, &after, wide());
+        let at_the_use = (GapReason::MacroCall, Some(path("src/relay.rs")));
+        let is_said = doubts(&answer).contains(&at_the_use);
+        (consumers(&answer.result), is_said)
+    });
+    let expected = ["queue", "deep"].map(|holder| {
+        let used = format!("before 1 relay#relay calls {holder}#start");
+        (vec![used], true)
+    });
+    assert_eq!(told, expected);
+}
+
+#[test]
+fn a_definition_of_a_file_that_one_state_did_not_read_is_neither_surely_gone_nor_surely_new() {
+    let relay = ("relay", "fn relay { queue::start }");
+    let at = path("src/queue.rs");
+    let read = program(&[relay, ("queue", "fn start")]);
+    let unread = |files: &[(&str, &str)], reason| {
+        let gap = Gap {
+            path: Some(at.clone()),
+            ..Gap::new(reason)
+        };
+        with_reader(program(files), |reader| reader.with_gaps(vec![gap]))
+    };
+    for (unread, reason) in [
+        // The state does not list a file that is too large.
+        (
+            unread(&[relay], GapReason::FileTooLarge),
+            GapReason::FileTooLarge,
+        ),
+        (
+            unread(&[relay, ("queue", "")], GapReason::GrammarError),
+            GapReason::GrammarError,
+        ),
+    ] {
+        let told = [(&read, &unread), (&unread, &read)].map(|(before, after)| {
+            let answer = reached(before, after, wide());
+            let is_said = doubts(&answer).contains(&(reason, Some(at.clone())));
+            (changes(&answer.result), consumers(&answer.result), is_said)
+        });
+        let one = |change: &str, side: &str| {
+            (
+                vec![change.to_owned()],
+                vec![format!("{side} 1 relay#relay calls queue#start")],
+                true,
+            )
+        };
+        let expected = [
+            one(
+                "removed queue#start; it is not known whether the file still has it",
+                "before",
+            ),
+            one(
+                "added queue#start; it is not known whether the file had it before",
+                "after",
+            ),
+        ];
+        assert_eq!(told, expected, "{reason:?}");
+    }
+}
+
+#[test]
+fn a_part_whose_time_ends_before_the_states_are_compared_can_be_asked_for_again() {
+    let state = |body: &str| {
+        let text = format!("fn root {{ {body} }}\nfn one {{ root }}\nfn two {{ root }}");
+        program(&[("a", &text)])
+    };
+    let (before, after) = (state("1"), state("2"));
+    let delta = Delta::between(&before.reader, &after.reader).unwrap();
+    let ask = |budget: &dyn Budget, more: Option<&Continuation>| {
+        let old = Engine::new(&before.reader, budget);
+        impact(&old, &after.engine(), &delta, &limits(8, 1), more).unwrap()
+    };
+    let first = ask(&Endless, None);
+    assert!(first.more.is_some());
+    let early = ask(&Ends(Cell::new(0)), first.more.as_ref());
+    assert_eq!(early.stopped(), Some(StopReason::Time));
+    assert_eq!(early.more, first.more);
 }

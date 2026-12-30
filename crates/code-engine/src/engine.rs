@@ -16,6 +16,7 @@ use crate::error::EngineError;
 use crate::evaluation::Evaluation;
 use crate::memory::Memory;
 use crate::question::Question;
+use crate::roots::ByWords;
 use crate::scope::Scope;
 
 /// Answers questions to one snapshot of a graph.
@@ -203,8 +204,9 @@ impl<'a, R: GraphReader + ?Sized> Engine<'a, R> {
     /// there.
     ///
     /// # Errors
-    /// [`EngineError`] when the question could not be answered.
-    pub fn by_words(&self, question: &Question) -> Result<Option<Vec<SymbolId>>, EngineError> {
+    /// [`EngineError::TooManyNames`] when more words name definitions than a question may have names,
+    /// and another [`EngineError`] when the question could not be answered.
+    pub fn by_words(&self, question: &Question) -> Result<Option<ByWords>, EngineError> {
         self.question().by_words(question)
     }
 

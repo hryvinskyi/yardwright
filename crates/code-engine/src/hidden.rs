@@ -71,7 +71,9 @@ fn what_is_read<R: GraphReader + ?Sized>(
     lookups: &Lookups<'_, R>,
     path: &RelativePath,
 ) -> Result<&'static str, EngineError> {
-    Ok(if lookups.describes_operations(path)? {
+    let is_document =
+        lookups.describes_operations(path)? || lookups.unread_documents()?.contains_key(path);
+    Ok(if is_document {
         "of this document only the operations are read"
     } else {
         "nothing reads the file"

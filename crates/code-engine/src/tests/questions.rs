@@ -1,5 +1,7 @@
 //! What a question names, in whatever language it is asked.
 
+use std::collections::BTreeMap;
+
 use yw_code_model::answer::{Found, FoundBy};
 use yw_code_model::gaps::{Gap, GapReason, StopReason};
 use yw_code_model::interfaces::Side;
@@ -7,10 +9,10 @@ use yw_code_model::names::Ecosystem;
 use yw_code_model::packages::SourceRoot;
 
 use super::programs::{
-    an_operation, describing, explored, limits, place, program, repository, roots, wide,
+    an_operation, describing, explored, limits, links, place, program, repository, roots, wide,
     with_reader,
 };
-use super::support::{Graph, a_package, a_root};
+use super::support::{Graph, a_package, a_root, build_outside, far_send};
 use crate::{EngineError, Likely, Question};
 
 const MAIL: &str = "
@@ -32,6 +34,10 @@ block Client : Transport
   fn send
 end
 ";
+
+/// What a place is, and what is told of it: whether something was found, the roots, and the reasons of
+/// the gaps.
+type AtPlace<'w> = (&'w str, Found, Vec<String>, Vec<GapReason>);
 
 fn world() -> Graph {
     program(&[
@@ -158,6 +164,146 @@ fn a_question_leads_to_what_it_names_whatever_words_stand_around() {
 }
 
 #[test]
+fn what_leaves_open_where_the_name_at_a_place_leads_is_told_with_what_it_leads_to() {
+    use Found::{Ambiguous, Incomplete, Yes};
+    use GapReason::{
+        Conditional, ConflictingEvidence, ExternalPackage, UnknownReceiver, UnresolvedName,
+    };
+    let text = "fn asks { .persist ~store::open store::open !open }";
+    let graph = || program(&[("store", "fn open"), ("use", text)]);
+    // A build leads the name into another package.
+    let led_away = |word: &str| {
+        let graph = graph();
+        let reference = graph.reference("src/use.rs", &format!("{word};"), word);
+        let far = build_outside("one", "1", reference, far_send("far", "1.0.0"));
+        graph.bound(vec![far])
+    };
+    let open = || vec!["store#open".to_owned()];
+    let nothing = Vec::new;
+    let unknown = "of something unknown";
+    let uncovered = "covered by no reference";
+    let disputed = "here by the text and outside by a build";
+    let rows: [(Graph, &str, AtPlace<'_>); 6] = [
+        (graph(), "w0_2", ("sure", Yes, open(), vec![])),
+        (
+            graph(),
+            "w0_1",
+            ("possible", Yes, open(), vec![Conditional]),
+        ),
+        (
+            graph(),
+            "w0_0",
+            (unknown, Incomplete, nothing(), vec![UnknownReceiver]),
+        ),
+        (
+            graph(),
+            "w0_3",
+            (uncovered, Incomplete, nothing(), vec![UnresolvedName]),
+        ),
+        (
+            led_away("w0_0"),
+            "w0_0",
+            ("outside", Incomplete, nothing(), vec![ExternalPackage]),
+        ),
+        (
+            led_away("w0_2"),
+            "w0_2",
+            (disputed, Ambiguous, open(), vec![ConflictingEvidence]),
+        ),
+    ];
+    let (mut told, mut expected) = (Vec::new(), Vec::new());
+    for (graph, word, row) in rows {
+        let at = place(&graph, "src/use.rs", &format!("{word};"));
+        // No step is taken from what is found, so that no link tells the doubt.
+        let answer = explored(&graph, &at, limits(0, 200)).unwrap();
+        let reasons = answer.gaps().iter().map(|gap| gap.reason);
+        let reasons: Vec<GapReason> = reasons.collect();
+        told.push((row.0, answer.found(), roots(&answer.result), reasons));
+        expected.push(row);
+    }
+    assert_eq!(told, expected);
+}
+
+#[test]
+fn a_name_that_means_one_definition_counts_also_beside_a_choice_that_holds_it() {
+    let graph = program(&[(
+        "a",
+        "
+        type Queue
+          fn run
+        end
+        type Other
+          fn run
+        end
+        fn user { Queue.run }
+        ",
+    )]);
+    let exact = "src/a.rs#Queue::run";
+    let told = [format!("{exact} run()"), format!("run() {exact}")].map(|question| {
+        let result = explored(&graph, &question, wide()).unwrap().result;
+        let found_by = result.roots.iter().map(|root| root.found_by);
+        let found_by: BTreeMap<String, FoundBy> =
+            roots(&result).into_iter().zip(found_by).collect();
+        let beside = explored(&graph, &format!("{question} `user`"), wide()).unwrap();
+        (
+            links(&result),
+            found_by["a#Queue::run"],
+            beside.result.paths.len(),
+        )
+    });
+    let uses = vec!["1 a#user calls a#Queue::run".to_owned()];
+    let expected = (uses, FoundBy::Address, 1);
+    assert_eq!(told, [expected.clone(), expected]);
+}
+
+#[test]
+fn the_part_of_a_name_that_nothing_around_the_definition_has_is_told() {
+    let mut package = a_package("acme-post", Ecosystem::cargo(), "");
+    package.roots = vec![a_root("src", "acme_post")];
+    let files = repository(&[("queue", "type Queue\n  fn run\nend")]);
+    let graph = files.package(package).graph();
+    let rows = [
+        ("queue::Queue::run", None),
+        ("billing::Queue::run", Some("billing")),
+        ("billing::other::queue::Queue::run", Some("billing::other")),
+        // What names the package or the repository stands around no definition.
+        ("acme_post::queue::Queue::run", None),
+        ("crate::queue::Queue::run", None),
+        ("widgets::queue::Queue::run", None),
+        ("billing::acme_post::Queue::run", Some("billing::acme_post")),
+    ];
+    let mut told = Vec::new();
+    for (question, _) in rows {
+        let answer = explored(&graph, question, wide()).unwrap();
+        assert_eq!(answer.found(), Found::Yes, "{question}");
+        assert_eq!(roots(&answer.result), ["queue#Queue::run"], "{question}");
+        let gaps = answer.gaps().iter();
+        let gaps = gaps.map(|gap| (gap.reason, gap.detail.clone().unwrap_or_default()));
+        told.push((question, gaps.collect::<Vec<_>>()));
+    }
+    let expected = rows.map(|(question, part)| {
+        let gap = part.map(|part| {
+            let told = format!("nothing that holds the definition is called {part}");
+            (GapReason::UnresolvedName, told)
+        });
+        (question, gap.into_iter().collect::<Vec<_>>())
+    });
+    assert_eq!(told, expected);
+}
+
+#[test]
+fn the_name_of_a_package_in_front_chooses_among_definitions_of_several_packages() {
+    let text = "type Queue\n  fn run\nend";
+    let graph = repository(&[("mail/queue", text), ("chat/queue", text)])
+        .package(a_package("acme-mail", Ecosystem::cargo(), "src/mail"))
+        .package(a_package("acme-chat", Ecosystem::cargo(), "src/chat"))
+        .graph();
+    let answer = explored(&graph, "acme_mail::queue::Queue::run", wide()).unwrap();
+    assert_eq!(roots(&answer.result), ["mail/queue#Queue::run"]);
+    assert_eq!(answer.gaps(), []);
+}
+
+#[test]
 fn only_a_question_that_names_nothing_leads_by_its_words_to_what_is_likely() {
     let graph = world();
     let symbol = |at: &str| graph.symbol(at);
@@ -179,6 +325,7 @@ fn only_a_question_that_names_nothing_leads_by_its_words_to_what_is_likely() {
     ] {
         let question = Question::parse(question).unwrap();
         let found = graph.engine().by_words(&question).unwrap();
+        let found = found.map(|found| found.definitions);
         assert_eq!(found, expected, "{}", question.text());
     }
 }
@@ -229,14 +376,60 @@ fn among_what_words_lead_to_tests_come_last_and_then_the_better_match_comes_firs
 }
 
 #[test]
+fn however_many_tests_match_better_they_hide_no_other_definition_without_a_word() {
+    let question = "where is a refund rounded";
+    let found = |files: u32| {
+        let many = (0..files).map(|file| {
+            let one = |number: u32| format!("test fn refund_rounded_{file}_{number}\n");
+            (format!("checks{file}"), (0..1000).map(one).collect())
+        });
+        let mut files: Vec<(String, String)> = many.collect();
+        files.push(("total".to_owned(), "fn refundTotal".to_owned()));
+        let files: Vec<(&str, &str)> = files
+            .iter()
+            .map(|(name, text)| (name.as_str(), text.as_str()))
+            .collect();
+        let graph = program(&files);
+        let answer = explored(&graph, question, wide()).unwrap();
+        let by_words = graph.engine().by_words(&Question::parse(question).unwrap());
+        // Who looks for likely definitions by themselves learns of it as well.
+        let is_cut = by_words.unwrap().unwrap().is_cut;
+        assert_eq!(is_cut, answer.stopped().is_some());
+        let roots = roots(&answer.result);
+        let is_first = roots.first().is_some_and(|one| one == "total#refundTotal");
+        (roots.len(), is_first, answer.stopped())
+    };
+    // Behind very many the search ends, and the answer says so.
+    let expected = [(10, true, None), (10, false, Some(StopReason::Nodes))];
+    assert_eq!([1, 5].map(found), expected);
+
+    // One of them that fits as well as the tests does not end the search for the others.
+    let one = |number: u32| format!("test fn refund_rounded_{number}\n");
+    let checks: String = (1..1000).map(one).collect();
+    let files = [
+        ("a", "fn refund_rounded"),
+        ("b", &checks),
+        ("c", "fn refundTotal"),
+    ];
+    let answer = explored(&program(&files), question, wide()).unwrap();
+    let first: Vec<String> = roots(&answer.result).into_iter().take(2).collect();
+    assert_eq!(first, ["a#refund_rounded", "c#refundTotal"]);
+    assert_eq!(answer.stopped(), None);
+}
+
+#[test]
 fn what_a_caller_found_likely_is_told_in_its_order_and_nothing_else_is_searched_for() {
     let graph = world();
-    let explore = |question: &str, given: &[_]| {
+    let explore_cut = |question: &str, definitions: &[_], is_cut| {
         let question = Question::parse(question).unwrap();
-        let likely = Likely::Given(given);
+        let likely = Likely::Given {
+            definitions,
+            is_cut,
+        };
         let explored = graph.engine().explore(&question, likely, &wide(), None);
         explored.unwrap()
     };
+    let explore = |question: &str, given: &[_]| explore_cut(question, given, false);
     let given = [
         (graph.symbol("src/shop/stock.rs#count()"), FoundBy::Meaning),
         (graph.symbol("src/mail.rs#fetch()"), FoundBy::Words),
@@ -249,6 +442,10 @@ fn what_a_caller_found_likely_is_told_in_its_order_and_nothing_else_is_searched_
     // Likeness means none of them for sure.
     assert_eq!(answer.found(), Found::Ambiguous);
     assert!(answer.result.links.is_empty() && answer.result.paths.is_empty());
+    assert_eq!(answer.stopped(), None);
+    // That the caller did not look at all is told of the answer.
+    let cut = explore_cut("чому letter", &given, true);
+    assert_eq!(cut.stopped(), Some(StopReason::Nodes));
 
     assert_eq!(explore("чому letter", &[]).found(), Found::No);
     let named = explore("fetch", &given);
@@ -288,10 +485,39 @@ fn a_name_that_is_not_found_is_none_only_where_all_was_read() {
     assert_eq!(answer.found(), Found::Incomplete);
     assert_eq!(answer.gaps(), [broken]);
 
+    // Of very many places that were not read some are told, and how many there are besides.
+    let details = |count: u32| {
+        let one = |own: u32| Gap {
+            path: Some(super::support::path(&format!("src/b{own}.rs"))),
+            ..Gap::new(GapReason::GrammarError)
+        };
+        let graph = with_reader(program(&[("a", "fn send")]), |reader| {
+            reader.with_gaps((0..count).map(one).collect())
+        });
+        let answer = explored(&graph, "Store::missing", wide()).unwrap();
+        let details = answer.gaps().iter().filter_map(|gap| gap.detail.clone());
+        details.collect::<Vec<String>>()
+    };
+    assert_eq!(details(20), Vec::<String>::new());
+    assert_eq!(details(21), ["1 more place was not read"]);
+    assert_eq!(details(22), ["2 more places were not read"]);
+
     // A macro may declare what its text names.
     let hidden = program(&[("a", "fn send\ntop !missing")]);
     let answer = explored(&hidden, "Store::missing", wide()).unwrap();
     assert_eq!(answer.found(), Found::Incomplete);
+
+    // Of very many files that may hide it some are named, and it is told that there are more.
+    let files: Vec<String> = (0..21).map(|own| format!("f{own}")).collect();
+    let files: Vec<(&str, &str)> = files
+        .iter()
+        .map(|at| (at.as_str(), "top !missing"))
+        .collect();
+    let answer = explored(&program(&files), "missing()", wide()).unwrap();
+    let of_no_file = answer.gaps().iter().filter(|gap| gap.path.is_none());
+    let details: Vec<Option<&str>> = of_no_file.map(|gap| gap.detail.as_deref()).collect();
+    let more = "more files hold missing where no reference covers it";
+    assert_eq!((answer.gaps().len(), details), (21, vec![Some(more)]));
 
     // A file that nothing reads hides the names that stand in it, and no others.
     let beside = |word: &str| {
@@ -304,10 +530,12 @@ fn a_name_that_is_not_found_is_none_only_where_all_was_read() {
     let document = vec![an_operation(Side::Unstated, "conf/app.yaml", None)];
     for (word, question, found) in [
         ("missing", "Store::missing", Found::Incomplete),
+        ("missing", "missing", Found::Incomplete),
+        ("missing", "anything missing", Found::Incomplete),
         ("send", "send()", Found::Yes),
     ] {
         let answer = explored(&beside(word), question, wide()).unwrap();
-        assert_eq!(answer.found(), found, "{word}");
+        assert_eq!(answer.found(), found, "{question}");
         let [gap] = answer.gaps() else {
             panic!("one gap and not {:?}", answer.gaps());
         };
@@ -337,6 +565,24 @@ fn a_name_that_is_not_found_is_none_only_where_all_was_read() {
 }
 
 #[test]
+fn of_very_many_words_that_name_nothing_the_answer_says_how_many_were_not_looked_for() {
+    let clean = program(&[("a", "fn send")]);
+    let words = |count: u32| {
+        let words: Vec<String> = (0..count).map(|own| format!("word{own}")).collect();
+        let answer = explored(&clean, &words.join(" "), wide()).unwrap();
+        let details = answer.gaps().iter().map(|gap| gap.detail.clone().unwrap());
+        (answer.found(), details.collect::<Vec<_>>())
+    };
+    assert_eq!(words(16), (Found::No, Vec::new()));
+    for (count, told) in [
+        (17, "1 more word was not looked for"),
+        (18, "2 more words were not looked for"),
+    ] {
+        assert_eq!(words(count), (Found::Incomplete, vec![told.to_owned()]));
+    }
+}
+
+#[test]
 fn a_question_beyond_its_limits_is_refused_with_the_limit() {
     let many = |count: usize| {
         let names: Vec<String> = (0..count).map(|own| format!("name_{own}")).collect();
@@ -355,4 +601,17 @@ fn a_question_beyond_its_limits_is_refused_with_the_limit() {
     assert!(refused.to_string().contains("2000"));
     let refused = Question::parse(" ?! ").unwrap_err();
     assert!(matches!(refused, EngineError::EmptyQuestion));
+
+    // Of plain words those count that name a definition, which only the code tells.
+    let word = |own: u32| format!("word{own}");
+    let declared: String = (0..17).map(|own| format!("fn {}\n", word(own))).collect();
+    let graph = program(&[("a", &declared)]);
+    let is_refused = |(count, beside): (u32, &str)| {
+        let words: Vec<String> = (0..count).map(word).collect();
+        let question = format!("{} {beside}", words.join(" "));
+        let answer = explored(&graph, &question, limits(0, 200));
+        matches!(answer, Err(EngineError::TooManyNames { most: 16 }))
+    };
+    let refused = [(16, "beside others"), (17, ""), (16, "`gone`")].map(is_refused);
+    assert_eq!(refused, [false, true, true]);
 }

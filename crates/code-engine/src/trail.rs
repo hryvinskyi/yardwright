@@ -172,6 +172,14 @@ impl Missing {
         Self { gap, outside: None }
     }
 
+    /// Whether both are one and the same thing of a package. Of a package that no manifest lists only
+    /// the name is known.
+    pub fn is_the_same_as(&self, other: &Self) -> bool {
+        self.gap.reason == GapReason::ExternalPackage
+            && self.outside == other.outside
+            && self.gap.detail == other.gap.detail
+    }
+
     /// The same for a name that is taken of what is missing.
     #[must_use]
     pub fn with_member(mut self, name: &str) -> Self {

@@ -316,6 +316,7 @@ pub(crate) fn leaves_open(resolution: &Resolution) -> bool {
         | GapReason::TextUnavailable
         | GapReason::Restricted
         | GapReason::OperationsUnread
+        | GapReason::NamesUnread
         | GapReason::Other => true,
     })
 }

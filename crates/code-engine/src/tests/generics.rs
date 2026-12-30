@@ -563,8 +563,10 @@ fn a_block_for_one_argument_leaves_open_what_another_block_has() {
         ),
         ("one parameter in two places", pair, "both", both()),
     ];
+    // On a value the method of a contract is told beside that of the type, whatever its block is for.
     for (what, term, name, expected) in cases {
-        assert_eq!(called(term, name), expected, "{what}");
+        let path = declared(TermKind::Class(Box::new(term)));
+        assert_eq!(called(path, name), expected, "{what}");
     }
 }
 

@@ -4,14 +4,14 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use yw_code_model::evidence::StepKind;
-use yw_code_model::facts::SupertypeRole;
-use yw_code_model::reader::{DeclarationRow, GraphReader};
+use yw_code_model::facts::{NamePath, SupertypeRole};
+use yw_code_model::reader::{DeclarationRow, GraphReader, OutsideTarget};
 use yw_code_model::terms::Origin;
 
 use crate::error::EngineError;
 use crate::evaluation::{Evaluation, Spot};
 use crate::trail::Trail;
-use crate::values::{Value, ValueKind};
+use crate::values::{Foreign, Value, ValueKind};
 use crate::wanted::is_contract;
 
 /// How one type stands to another.
@@ -81,6 +81,11 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
 
     /// What a value is when it was this and a check says that it is that; none when it cannot be.
     fn both(&self, value: &Value, checked: &Value) -> Result<Option<Value>, EngineError> {
+        // A type that is declared here says more than one that is not, whenever it may stand under it.
+        let is_over_foreign = !value.kind.declared().is_empty() && is_foreign(&checked.kind);
+        if is_over_foreign && self.standing(&value.kind, &checked.kind)? == Standing::Under {
+            return Ok(Some(value.clone()));
+        }
         if let Some(gap) = checked.kind.gap() {
             let mut value = value.clone();
             value.trail.gaps.push(gap.clone());
@@ -91,6 +96,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         }
         match self.standing(&value.kind, &checked.kind)? {
             Standing::Under => return Ok(Some(value.clone())),
+            Standing::Unknown if is_over_foreign => return Ok(Some(value.clone())),
             Standing::Unknown => return Ok(Some(checked.clone())),
             Standing::Apart => {}
         }
@@ -136,6 +142,11 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             }
             return Ok(standing);
         }
+        if let ValueKind::Instance(of) = one
+            && is_foreign(other)
+        {
+            return self.standing_to_foreign(&of.row, other);
+        }
         if let (ValueKind::Instance(of), ValueKind::Instance(above)) = (one, other) {
             let standing = self.standing_of(&of.row, &above.row)?;
             // Without arguments the other one stands for all that it may be given. With some, they
@@ -157,6 +168,58 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             && other.trail.is_firm()
             && self.standing(&one.kind, &other.kind)? == Standing::Under
             && self.standing(&other.kind, &one.kind)? == Standing::Under)
+    }
+
+    /// How a type that is declared here stands to one that is not. Of a type of the language or of a
+    /// package it is not told what it extends itself.
+    fn standing_to_foreign(
+        &self,
+        row: &Arc<DeclarationRow>,
+        other: &ValueKind,
+    ) -> Result<Standing, EngineError> {
+        let mut standing = Standing::Apart;
+        let mut seen = BTreeSet::new();
+        let mut waiting = vec![Arc::clone(row)];
+        while let Some(row) = waiting.pop() {
+            if !seen.insert(row.id()) {
+                continue;
+            }
+            if !self.takes_a_step() {
+                return Ok(Standing::Unknown);
+            }
+            let supertypes = row.declaration.supertypes.iter().map(|one| &one.path);
+            let blocks = self.blocks_of(&row, true)?;
+            for path in supertypes {
+                if is_of_the_language(path, other) {
+                    return Ok(given_to(other));
+                }
+            }
+            for block in &blocks {
+                let contract = block.declaration.contract.as_ref();
+                if contract.is_some_and(|path| is_of_the_language(path, other))
+                    && self.way_from_block(&row, block)?.is_some()
+                {
+                    return Ok(given_to(other));
+                }
+            }
+            let mut next = self.above(&row, &EVERY_ROLE)?;
+            next.join(self.contracts_given(&row)?);
+            let outside = outside_of(other);
+            for missing in &next.missing {
+                if outside.is_some() && missing.outside.as_ref() == outside {
+                    return Ok(given_to(other));
+                }
+                standing = Standing::Unknown;
+            }
+            for lead in next.found {
+                if lead.trail.is_firm() && lead.trail.conditions.is_empty() {
+                    waiting.push(lead.row);
+                } else {
+                    standing = Standing::Unknown;
+                }
+            }
+        }
+        Ok(standing)
     }
 
     fn standing_of(
@@ -191,6 +254,54 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             }
         }
         Ok(standing)
+    }
+}
+
+/// Whether a type is one that the graph does not hold.
+const fn is_foreign(kind: &ValueKind) -> bool {
+    match kind {
+        ValueKind::Builtin(_) | ValueKind::Foreign(_) => true,
+        ValueKind::Null
+        | ValueKind::Instance(_)
+        | ValueKind::Itself(_)
+        | ValueKind::Module(_)
+        | ValueKind::Function { .. }
+        | ValueKind::All(_)
+        | ValueKind::Unknown(_) => false,
+    }
+}
+
+/// Whether a name is that of a type which the language brings.
+fn is_of_the_language(path: &NamePath, kind: &ValueKind) -> bool {
+    let name = if let ValueKind::Builtin(name) = kind {
+        Some(name)
+    } else {
+        let of = foreign_of(kind).filter(|of| of.missing.is_none());
+        of.map(|of| &of.written)
+    };
+    path.candidates.is_empty() && name.is_some_and(|name| path.written == *name)
+}
+
+/// What a type is in a package whose code is not here.
+fn outside_of(kind: &ValueKind) -> Option<&OutsideTarget> {
+    foreign_of(kind)?.missing.as_ref()?.outside.as_ref()
+}
+
+/// How whatever extends a type stands to it. Without arguments the type stands for all that it may be
+/// given, and with some they may be others than those of what extends it.
+fn given_to(kind: &ValueKind) -> Standing {
+    if foreign_of(kind).is_some_and(|of| of.given.is_some()) {
+        Standing::Unknown
+    } else {
+        Standing::Under
+    }
+}
+
+const fn foreign_of(kind: &ValueKind) -> Option<&Foreign> {
+    if let ValueKind::Foreign(of) = kind {
+        Some(of)
+    } else {
+        None
     }
 }
 

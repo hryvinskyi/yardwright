@@ -26,7 +26,8 @@ use crate::visible::pages::whole_references;
 pub struct Unheld {
     /// Whether the text of a manifest is another.
     pub manifests: bool,
-    /// The source files that are too large to be read and are not the same.
+    /// The source files that were not read, because they are too large or may not be opened, and are
+    /// not known to be the same.
     pub files: Vec<RelativePath>,
 }
 

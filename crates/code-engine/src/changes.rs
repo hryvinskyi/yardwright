@@ -5,14 +5,14 @@ use std::sync::Arc;
 
 use yw_code_model::answer::{Change, ChangeKind, PairGround};
 use yw_code_model::facts::{
-    ChildModule, Condition, DeclarationKind, FileFacts, ReferenceRole, Target,
+    ChildModule, Condition, DeclarationKind, FileFacts, ReferenceRole, Target, Visibility,
 };
 use yw_code_model::gaps::Gap;
 use yw_code_model::interfaces::InterfaceFact;
 use yw_code_model::names::RelativePath;
 use yw_code_model::reader::{DeclarationRow, FileRow, GraphReader, SymbolId};
 
-use crate::delta::{Delta, OperationChange};
+use crate::delta::{Delta, FileChange, OperationChange};
 use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::evaluation::Evaluation;
@@ -28,7 +28,8 @@ pub(crate) struct Comparison {
     pub all: Vec<Altered>,
     /// Why there may be more changes than were found.
     pub gaps: Vec<Gap>,
-    /// The definitions of the old state whose users cannot find them where they were.
+    /// The definitions of the old state that some of their users may not find any more where they
+    /// were.
     pub gone: BTreeSet<SymbolId>,
     /// Through what definitions were come to that is there no longer, or not as it was.
     pub closed: Closed,
@@ -56,11 +57,14 @@ impl Altered {
         }
     }
 
-    /// Whether what used the old definition cannot find it where it was.
-    fn is_elsewhere(&self) -> bool {
+    /// Whether some of those who used the old definition may not find it where it was: it is not
+    /// there, or fewer may name it.
+    fn is_out_of_reach(&self) -> bool {
         match (&self.before, &self.after) {
             (Some(before), Some(after)) => {
-                before.file.path != after.file.path || before.qualified != after.qualified
+                before.file.path != after.file.path
+                    || before.qualified != after.qualified
+                    || is_narrower(before.declaration.visibility, after.declaration.visibility)
             }
             (Some(_), None) => true,
             (None, _) => false,
@@ -72,6 +76,12 @@ impl Altered {
         let start = row.declaration.site.span.start;
         Some((row.file.path.clone(), start, self.before.is_none()))
     }
+}
+
+/// Whether fewer may name a declaration than before.
+fn is_narrower(before: Visibility, after: Visibility) -> bool {
+    // The one that everybody may name comes first.
+    after > before
 }
 
 /// An operation of a document that is new, gone or described otherwise.
@@ -124,10 +134,9 @@ impl Comparison {
         let budgets = (before_engine.budget(), after_engine.budget());
         let mut files: Vec<Pair> = Vec::new();
         let mut gaps = Vec::new();
+        let mut unsure = Unsure::default();
         for file in &delta.files {
-            let old = row_of(before, file.before.as_ref(), &mut gaps)?;
-            let new = row_of(after, file.after.as_ref(), &mut gaps)?;
-            files.push((old, new));
+            files.push(rows_of((before, after), file, &mut gaps, &mut unsure)?);
         }
         gaps.extend(gaps_of_documents(before, after, delta)?);
         let sources = |row: Option<&FileRow>| row.map(|row| Arc::clone(&row.file));
@@ -156,6 +165,9 @@ impl Comparison {
                     change: with_partners(
                         Change {
                             before: Some(before.address(row)),
+                            detail: unsure.still_there.contains(&row.file.path).then(|| {
+                                "it is not known whether the file still has it".to_owned()
+                            }),
                             ..change(ChangeKind::Removed)
                         },
                         after,
@@ -172,6 +184,10 @@ impl Comparison {
                 change: with_partners(
                     Change {
                         after: Some(after.address(row)),
+                        detail: unsure
+                            .there_before
+                            .contains(&row.file.path)
+                            .then(|| "it is not known whether the file had it before".to_owned()),
                         ..change(ChangeKind::Added)
                     },
                     before,
@@ -188,9 +204,24 @@ impl Comparison {
         for (manifest, dependency) in &delta.dependencies {
             let mut altered = Altered::of_file(ChangeKind::Dependency, manifest.clone());
             altered.change.dependency = Some(dependency.clone());
+            let hidden = (
+                hiding(before, Some(manifest))?,
+                hiding(after, Some(manifest))?,
+            );
+            altered.change.detail = if dependency.after.is_none() && !hidden.1.is_empty() {
+                Some("it is not known whether the manifest still names it".to_owned())
+            } else if dependency.before.is_none() && !hidden.0.is_empty() {
+                Some("it is not known whether the manifest named it before".to_owned())
+            } else {
+                None
+            };
+            gaps.extend(hidden.0);
+            gaps.extend(hidden.1);
             all.push(altered);
         }
         for path in &delta.configuration {
+            gaps.extend(hiding(before, Some(path))?);
+            gaps.extend(hiding(after, Some(path))?);
             all.push(Altered::of_file(ChangeKind::Configuration, path.clone()));
         }
         all.extend(delta.interfaces.iter().filter_map(described_otherwise));
@@ -204,7 +235,7 @@ impl Comparison {
         }
         let changed = delta.files.iter();
         let changed = changed.filter_map(|file| Some((file.before.clone()?, file.after.clone())));
-        let gone = all.iter().filter(|altered| altered.is_elsewhere());
+        let gone = all.iter().filter(|altered| altered.is_out_of_reach());
         let gone = gone.filter_map(|altered| altered.before.as_ref());
         let gone = gone.map(|row| row.id()).collect();
         let mut closed = Closed::between(before_engine, after_engine, &files)?;
@@ -236,20 +267,84 @@ const fn change(kind: ChangeKind) -> Change {
     }
 }
 
+/// The files of which the other state may hold more than is known of it.
+#[derive(Default)]
+struct Unsure {
+    /// Files of the old state, by their paths there: the new state may still have what it does not
+    /// know.
+    still_there: BTreeSet<RelativePath>,
+    /// Files of the new state, by their paths there: the old state may have had it already.
+    there_before: BTreeSet<RelativePath>,
+}
+
+/// A file in both states, with what is not known of it. A state that does not list the file may
+/// know why it did not read it.
+fn rows_of<R: GraphReader + ?Sized>(
+    (before, after): (&Evaluation<'_, R>, &Evaluation<'_, R>),
+    file: &FileChange,
+    gaps: &mut Vec<Gap>,
+    unsure: &mut Unsure,
+) -> Result<Pair, EngineError> {
+    let (old, new) = (file.before.as_ref(), file.after.as_ref());
+    let hidden = (hiding(before, old.or(new))?, hiding(after, new.or(old))?);
+    if !hidden.1.is_empty() {
+        unsure.still_there.extend(old.cloned());
+    }
+    if !hidden.0.is_empty() {
+        unsure.there_before.extend(new.cloned());
+    }
+    gaps.extend(hidden.0);
+    gaps.extend(hidden.1);
+    let rows = (row_of(before, old)?, row_of(after, new)?);
+    let unread = |row: &&Arc<FileRow>| is_unread(&row.file);
+    let mut unread = rows.0.iter().chain(&rows.1).filter(unread).peekable();
+    if unread.peek().is_some() {
+        // A document may have no operation in one of the states. It is read the same way in both.
+        let knows = match (old, new) {
+            (Some(path), _) if is_a_document(before, path)? => Some((before, path)),
+            (_, Some(path)) => Some((after, path)),
+            (Some(path), None) => Some((before, path)),
+            (None, None) => None,
+        };
+        if let Some((state, path)) = knows {
+            let gap = unread_file(&state.lookups, path.clone())?;
+            gaps.extend(unread.map(|row| Gap {
+                path: Some(row.file.path.clone()),
+                ..gap.clone()
+            }));
+        }
+    }
+    Ok(rows)
+}
+
 fn row_of<R: GraphReader + ?Sized>(
     state: &Evaluation<'_, R>,
     path: Option<&RelativePath>,
-    gaps: &mut Vec<Gap>,
 ) -> Result<Option<Arc<FileRow>>, EngineError> {
-    let Some(path) = path else {
-        return Ok(None);
-    };
-    gaps.extend(state.lookups.hiding_gaps(Some(path))?);
-    let row = state.lookups.file(path)?;
-    if row.as_ref().is_some_and(|row| is_unread(&row.file)) {
-        gaps.push(unread_file(&state.lookups, path.clone())?);
+    match path {
+        Some(path) => state.lookups.file(path),
+        None => Ok(None),
     }
-    Ok(row)
+}
+
+/// Why a state may hold more of a file than is known of it.
+fn hiding<R: GraphReader + ?Sized>(
+    state: &Evaluation<'_, R>,
+    path: Option<&RelativePath>,
+) -> Result<Vec<Gap>, EngineError> {
+    match path {
+        Some(path) => state.lookups.hiding_gaps(Some(path)),
+        None => Ok(Vec::new()),
+    }
+}
+
+/// Whether a state reads the operations of a file, or knows that there are some.
+fn is_a_document<R: GraphReader + ?Sized>(
+    state: &Evaluation<'_, R>,
+    path: &RelativePath,
+) -> Result<bool, EngineError> {
+    let lookups = &state.lookups;
+    Ok(lookups.describes_operations(path)? || lookups.unread_documents()?.contains_key(path))
 }
 
 /// What is not known of the documents that changed, and of those that only one of the states read
@@ -289,13 +384,19 @@ fn with_partners<R: GraphReader + ?Sized>(
     let Some(partners) = partners else {
         return change;
     };
+    let more = match partners.more {
+        0 => None,
+        1 => Some("1 more fits as well".to_owned()),
+        more => Some(format!("{more} more fit as well")),
+    };
+    let details: Vec<String> = change.detail.into_iter().chain(more).collect();
     Change {
         partners: partners
             .first
             .iter()
             .map(|row| state.address(row))
             .collect(),
-        detail: (partners.more > 0).then(|| format!("{} more fit as well", partners.more)),
+        detail: (!details.is_empty()).then(|| details.join("; ")),
         ..change
     }
 }
@@ -318,7 +419,8 @@ fn changed<R: GraphReader + ?Sized>(
             return None;
         }
         ChangeKind::Renamed
-    } else if one.signature != other.signature {
+    } else if one.signature != other.signature || one.visibility != other.visibility {
+        // Who may name it is what its users depend on too, and no digest holds it.
         ChangeKind::Signature
     } else if one.body != other.body {
         ChangeKind::Body

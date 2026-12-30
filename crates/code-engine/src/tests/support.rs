@@ -12,7 +12,7 @@ use yw_code_model::facts::{
 use yw_code_model::fakes::{FactsBuilder, MemoryGraph, leads_to, segments};
 use yw_code_model::gaps::{GapReason, StopReason};
 use yw_code_model::names::{BuildId, Directory, Ecosystem, Language, RelativePath};
-use yw_code_model::packages::{Dependency, Package, SourceRoot};
+use yw_code_model::packages::{Dependency, Package, Reach, SourceRoot};
 use yw_code_model::reader::{
     Binding, BindingSource, BindingTarget, Budget, DeclarationRow, GraphReader, OutsideTarget,
     ReferenceId, Resolution, SymbolId,
@@ -191,6 +191,7 @@ pub fn a_root(at: &str, prefix: &str) -> SourceRoot {
         prefix: parts(prefix),
         each_file_alone: false,
         test: false,
+        reach: Reach::default(),
     }
 }
 
