@@ -6,7 +6,7 @@ use yw_code_model::names::RelativePath;
 use yw_domain::ids::ItemId;
 
 use crate::testing::graphs::Files;
-use crate::testing::{OPEN, Person, Team, base_of, commit, named, repo};
+use crate::testing::{OPEN, Person, TRUNK, Team, base_of, commit, named, repo};
 use crate::{
     At, Before, BranchImpact, CodeError, ExploreAsk, ExploreTeam, Ground, ImpactAsk,
     ImpactOfBranches, MOST_BYTES, RelatedItem,
@@ -48,7 +48,9 @@ async fn impact(team: &Team, who: &Person, ask: ImpactAsk) -> Result<BranchImpac
 fn compared(told: &BranchImpact) -> Digest {
     match &told.before {
         Before::Compared { version } => version.snapshot,
-        Before::Missing(missing) => panic!("nothing to compare with: {missing:?}"),
+        before @ (Before::Missing(_) | Before::DefaultBranch) => {
+            panic!("nothing to compare with: {before:?}")
+        }
     }
 }
 
@@ -152,7 +154,7 @@ async fn an_older_revision_of_a_branch_is_compared_with_the_base_it_was_publishe
     team.put_over("behind", 'f', 'c', AFTER);
     let command = |told: BranchImpact| match told.before {
         Before::Missing(missing) => missing.command,
-        Before::Compared { version } => panic!("compared with {version:?}"),
+        before @ (Before::Compared { .. } | Before::DefaultBranch) => panic!("{before:?}"),
     };
     let behind = |digit| ImpactAsk {
         revision: Some(commit(digit)),
@@ -178,6 +180,31 @@ async fn the_command_for_a_missing_base_can_be_given_to_a_shell_as_it_is() {
     let command = missing.command.as_deref();
     let quoted = r"yw code publish --target 'it'\''s;odd'";
     assert_eq!(command, Some(quoted));
+}
+
+#[tokio::test]
+async fn no_command_is_given_that_would_publish_the_default_branch_again_for_a_base_it_never_has() {
+    let team = Team::with(TRUNK).await;
+    let mut commands = Vec::new();
+    for name in ["trunk", "main"] {
+        team.put("gadgets", name, 'a', BEFORE);
+        let ask = ImpactAsk {
+            repository: repo("gadgets"),
+            ..of(name)
+        };
+        let told = impact(&team, &team.bob, ask).await.unwrap();
+        assert!(told.impact.is_none() && told.related.is_none(), "{name}");
+        let before = serde_json::to_value(&told.before).unwrap();
+        assert_eq!(
+            before["state"] == "default_branch",
+            name == "trunk",
+            "{before}"
+        );
+        commands.push(before["command"].as_str().map(str::to_owned));
+    }
+    // `main` is a branch like any other where `trunk` is the default one.
+    let other = "yw code publish --target main".to_owned();
+    assert_eq!(commands, [None, Some(other)]);
 }
 
 #[tokio::test]

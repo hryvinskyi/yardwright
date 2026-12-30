@@ -37,14 +37,20 @@ impl Team {
         }
     }
 
-    /// An item that `who` claims with this branch of `api`, on which this path is changed.
-    async fn works_on(&self, who: &Person, branch: &str, path: &str) -> u64 {
+    /// An item that `who` claims with this branch of `api`.
+    async fn claims(&self, who: &Person, branch: &str) -> u64 {
         let session = self.world.session(who, branch).await;
         let item = self.world.item(who, None, "Work on the totals").await;
         let claim = json!({"session_id": session, "branches": {"api": branch}});
         let claimed = format!("/v1/items/{item}/claim");
         let claimed = self.world.post(who, &claimed, claim).await;
         assert_eq!(claimed.status, StatusCode::OK, "{}", claimed.body);
+        item
+    }
+
+    /// An item that `who` claims with this branch of `api`, on which this path is changed.
+    async fn works_on(&self, who: &Person, branch: &str, path: &str) -> u64 {
+        let item = self.claims(who, branch).await;
         let footprint = json!({
             "repo": "api", "branch": branch, "base": "main", "base_sha": "a".repeat(40),
             "base_at": "2026-03-01T00:00:00Z", "paths": [path],
@@ -220,6 +226,23 @@ async fn a_branch_that_cannot_be_compared_is_shown_with_the_command_that_publish
             "revision": revision('e'), "base": revision('9'), "command": command,
         }})
     );
+}
+
+#[tokio::test]
+async fn a_window_says_nothing_of_the_default_branch_whether_it_is_published_or_not() {
+    let team = Team::new().await;
+    let publisher = team.publisher();
+    let item = team.claims(&team.alice, "main").await;
+    let browser = sign_in(&team.world, &team.alice).await;
+    let other = totals('e', "fn total { 2 }");
+    publisher
+        .publish_branch(&other, "totals", revision('a'))
+        .await;
+    let unpublished = team.told(&browser, item, "").await;
+    let main = totals('a', "fn total { 1 }");
+    publisher.publish(&main, None).await.pointer();
+    let published = team.told(&browser, item, "").await;
+    assert_eq!([unpublished, published], [json!("none"), json!("none")]);
 }
 
 #[tokio::test]

@@ -52,6 +52,11 @@ pub const OPEN: &str = r#"{"repos":[
     {"id":"gadgets","remote":"example.com/acme/gadgets"},
     {"id":"widgets","remote":"example.com/acme/widgets"}]}"#;
 
+/// Two repositories that every member reads. The default branch of `gadgets` is `trunk`.
+pub const TRUNK: &str = r#"{"repos":[
+    {"id":"gadgets","remote":"example.com/acme/gadgets","code":{"branch":"trunk"}},
+    {"id":"widgets","remote":"example.com/acme/widgets"}]}"#;
+
 /// Two repositories, one of which only alice reads.
 pub const CLOSED: &str = r#"{"repos":[
     {"id":"gadgets","remote":"example.com/acme/gadgets","code":{"readers":["alice"]}},
@@ -99,6 +104,7 @@ pub fn manifest(repository: &str, revision: &Revision, texts: bool) -> Manifest 
             files: nothing,
             packages: nothing,
             interfaces: nothing,
+            evidence: nothing,
         },
         packs: BTreeMap::new(),
         unread: 0,

@@ -101,15 +101,21 @@ fn explore(
         scope: &asking.scope,
         budget: &comparing,
     };
-    let likeness = match engine.by_words(&question) {
-        Ok(None) => None,
-        Ok(Some(found)) => Some(compares.likeness(&found, probe, begun)?),
+    let (likeness, is_cut) = match engine.by_words(&question) {
+        Ok(None) => (None, false),
+        Ok(Some(found)) => {
+            let likeness = compares.likeness(&found.definitions, probe, begun)?;
+            (Some(likeness), found.is_cut)
+        }
         // The time is over for the answer too, which tells what it has.
-        Err(EngineError::Stopped(_)) if !matches!(begun, Begun::ByMeaning(_)) => None,
+        Err(EngineError::Stopped(_)) if !matches!(begun, Begun::ByMeaning(_)) => (None, false),
         Err(error) => return Err(error.into()),
     };
     let joined = likeness.as_ref().and_then(|found| found.joined.as_deref());
-    let likely = joined.map_or(Likely::Own, Likely::Given);
+    let likely = joined.map_or(Likely::Own, |definitions| Likely::Given {
+        definitions,
+        is_cut,
+    });
     let federation = others.without(Federation::new(engine, beside.iter().collect())?);
     let more = resumed.as_ref().map(|resumed| &resumed.inner);
     let mut answer = federation.explore(&question, likely, &limits, more)?;

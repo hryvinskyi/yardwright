@@ -50,6 +50,8 @@ pub enum Before {
     /// It is not published. The newest state of the default branch does not stand in for it: what
     /// others changed there would be told as changes of this branch.
     Missing(MissingBase),
+    /// The branch is the default one, which left no other, and the caller named no base.
+    DefaultBranch,
 }
 
 /// The state that has to be published before a branch can be compared.
@@ -130,11 +132,15 @@ fn impact(asking: &Asking, ask: &ImpactAsk) -> Result<BranchImpact, CodeError> {
                 None => newest,
             };
             let default = asking.view.default_branch(&asking.repo)?.name;
+            if ask.base.is_none() && ask.branch == default {
+                return not_compared(asking, ask, after, Before::DefaultBranch);
+            }
             let revision = ask.base.as_ref().or(after.base.as_ref());
             let before =
                 revision.and_then(|base| shelf::of_base(&states, &default, &ask.branch, base));
             let Some(before) = before else {
-                return without_base(asking, ask, after, after.number == newest.number);
+                let missing = missing_base(ask, after, after.number == newest.number);
+                return not_compared(asking, ask, after, Before::Missing(missing));
             };
             Compared {
                 before: asking.snapshot(before),
@@ -212,32 +218,36 @@ fn compare(
     })
 }
 
-/// The answer for a branch whose base is not published. `is_newest` says whether the branch names this
-/// state now.
-fn without_base(
+/// The answer for a branch that there is nothing to compare with, as `before` says.
+fn not_compared(
     asking: &Asking,
     ask: &ImpactAsk,
     after: &Generation,
-    is_newest: bool,
+    before: Before,
 ) -> Result<BranchImpact, CodeError> {
     let graph = asking.open(&asking.snapshot(after))?;
-    let revision = ask.base.as_ref().or(after.base.as_ref());
-    // Publishing the branch publishes the revision at which it leaves its base now, and no other one.
-    let command = (ask.base.is_none() && is_newest).then(|| publish_command(&ask.branch));
     Ok(BranchImpact {
         branch: ask.branch.clone(),
         actual: graph.version().clone(),
-        before: Before::Missing(MissingBase {
-            revision: revision.cloned(),
-            gap: Gap {
-                detail: revision.map(ToString::to_string),
-                ..Gap::new(GapReason::NoSnapshot)
-            },
-            command,
-        }),
+        before,
         impact: None,
         related: None,
     })
+}
+
+/// The base of a branch that is not published. `is_newest` says whether the branch names this state now.
+fn missing_base(ask: &ImpactAsk, after: &Generation, is_newest: bool) -> MissingBase {
+    let revision = ask.base.as_ref().or(after.base.as_ref());
+    // Publishing the branch publishes the revision at which it leaves its base now, and no other one.
+    let command = (ask.base.is_none() && is_newest).then(|| publish_command(&ask.branch));
+    MissingBase {
+        revision: revision.cloned(),
+        gap: Gap {
+            detail: revision.map(ToString::to_string),
+            ..Gap::new(GapReason::NoSnapshot)
+        },
+        command,
+    }
 }
 
 /// The command that publishes a branch, with the revision at which it left its base.

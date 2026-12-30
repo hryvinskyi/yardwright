@@ -6,6 +6,7 @@ use time::Duration;
 use yw_app::ports::{EmbedError, Embedder, ModelId, TextRole, Vector};
 use yw_code_engine::Scope;
 use yw_code_model::answer::{Continuation, Exploration, FoundBy, Meaning};
+use yw_code_model::gaps::StopReason;
 use yw_code_model::names::Directory;
 use yw_code_model::publication::SnapshotRef;
 
@@ -132,6 +133,26 @@ async fn a_sentence_with_a_name_of_several_definitions_is_answered_by_words_and_
     ];
     assert_eq!(roots(&told), found);
     assert_eq!(told.answer.result.meaning, Some(Meaning::Used));
+}
+
+#[tokio::test]
+async fn an_answer_by_words_and_by_meaning_says_that_the_search_for_the_words_was_cut() {
+    let team = Team::with(OPEN).await;
+    let deps = team.with_model(amounts("1"));
+    let checks = |file: u32| -> (&str, &str) {
+        let one = |number: u32| format!("test fn rounded_{file}_{number} {{ 1 }}\n");
+        let text: String = (0..1001).map(one).collect();
+        (format!("src/checks{file}.rs").leak(), text.leak())
+    };
+    let mut files: Vec<(&str, &str)> = (0..4).map(checks).collect();
+    files.push(("src/total.rs", "fn total { 1 }"));
+    team.put("widgets", "main", 'a', files.leak());
+    describe(DescribeDefinitions::new(&deps).unwrap()).await;
+    let ask = asking("where is an amount rounded", 20);
+    let team_explore = ExploreTeam::new(&deps);
+    let told = team_explore.execute(&team.bob.actor, ask).await.unwrap();
+    let told = (told.answer.result.meaning, told.answer.stopped());
+    assert_eq!(told, (Some(Meaning::Used), Some(StopReason::Nodes)));
 }
 
 #[tokio::test]

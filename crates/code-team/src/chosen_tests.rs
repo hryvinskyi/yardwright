@@ -6,7 +6,7 @@ use yw_code_model::facts::{
 };
 use yw_code_model::fakes::{FactsBuilder, leads_to, segments};
 use yw_code_model::names::{Directory, Ecosystem, Language};
-use yw_code_model::packages::{Package, SourceRoot};
+use yw_code_model::packages::{Package, Reach, SourceRoot};
 use yw_code_model::reader::{FileId, SourceFile};
 
 use crate::chosen::Choice;
@@ -34,6 +34,7 @@ fn package() -> Package {
         prefix: Vec::new(),
         each_file_alone: false,
         test,
+        reach: Reach::default(),
     };
     Package {
         name: "acme-billing".to_owned(),

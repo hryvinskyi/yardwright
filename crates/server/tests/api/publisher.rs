@@ -21,7 +21,7 @@ use yw_code_model::facts::{
 };
 use yw_code_model::fakes::{FactsBuilder, leads_to, segments};
 use yw_code_model::names::{Directory, Ecosystem, Language, RelativePath, RepositoryId};
-use yw_code_model::packages::{Dependency, Package, SourceRoot};
+use yw_code_model::packages::{Dependency, Package, Reach, SourceRoot};
 use yw_code_model::publication::{
     Manifest, NewPublication, Pack, PackCursor, PackKind, PackRows, Pointer, Requirements, Target,
     TextPart,
@@ -274,6 +274,7 @@ pub fn library(digit: char, version: &str, files: &[(&str, &str)]) -> Machine {
         prefix: vec!["far".to_owned()],
         each_file_alone: false,
         test: false,
+        reach: Reach::default(),
     };
     let far = Package {
         version: Some(version.to_owned()),

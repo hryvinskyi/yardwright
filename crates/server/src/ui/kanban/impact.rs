@@ -41,8 +41,9 @@ pub struct ImpactQuery {
     revision: Option<String>,
 }
 
-/// Tells what each branch of an item's live claim affects. Without a branch in a repository that has a
-/// graph the member reads, the answer is only that there is nothing to look into.
+/// Tells what each branch of an item's live claim affects. The default branch of a repository is not one
+/// of them: it left no other branch that it could be compared with. Without a branch in a repository that
+/// has a graph the member reads, the answer is only that there is nothing to look into.
 ///
 /// # Errors
 /// `not_found` for an address that names no item of the project; `invalid_request` for a revision that
@@ -77,7 +78,8 @@ pub async fn impact(
             let mut entries = catalogue.repositories.iter();
             let entry = entries.find(|entry| entry.repository == *repo)?;
             let has_graph = entry.readable && !entry.targets.is_empty();
-            has_graph.then(|| Published::of(entry, &recorded.branch, &asked))
+            let is_default = recorded.branch == entry.branch.name;
+            (has_graph && !is_default).then(|| Published::of(entry, &recorded.branch, &asked))
         })
         .collect();
     if branches.is_empty() {
@@ -225,6 +227,12 @@ impl<'a> Published<'a> {
                 revision: told.actual.revision,
                 base: missing.revision,
                 command: missing.command,
+            },
+            // The settings name this branch as the default one since the catalogue was read.
+            (Before::DefaultBranch, _) => Told::NoBase {
+                revision: told.actual.revision,
+                base: None,
+                command: None,
             },
             (Before::Compared { .. }, Some(answer)) => {
                 let related = told.related.unwrap_or_default();

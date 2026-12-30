@@ -90,12 +90,7 @@ impl ProjectView {
         let mut members = self.members.iter();
         let member = members.find(|one| one.id == member && one.is_present());
         let member = member.ok_or(AppError::Unauthorized)?;
-        Ok(CodeAccess::of(
-            member,
-            &self.settings,
-            &self.claims,
-            self.at,
-        ))
+        CodeAccess::of(member, self)
     }
 
     /// Refuses a change of a project that another server serves.

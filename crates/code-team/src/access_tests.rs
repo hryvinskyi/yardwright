@@ -5,7 +5,7 @@ use yw_code_model::names::RepositoryId;
 
 use crate::access::CodeAccess;
 use crate::project::ProjectView;
-use crate::testing::{CLOSED, OPEN, Team, base_of, branch, repo};
+use crate::testing::{CLOSED, TRUNK, Team, base_of, branch, repo};
 
 async fn access(team: &Team, who: &Actor) -> CodeAccess {
     let view = ProjectView::now(&team.deps, who.project).await.unwrap();
@@ -14,8 +14,11 @@ async fn access(team: &Team, who: &Actor) -> CodeAccess {
 
 #[tokio::test]
 async fn a_member_publishes_the_branch_of_their_live_claim_and_admin_and_importer_everything() {
-    let team = Team::with(OPEN).await;
+    let team = Team::with(TRUNK).await;
     team.claim(&team.bob, &[("widgets", "feature")]).await;
+    // Whoever works on the default branch itself does not publish it for the team by that.
+    let on_the_default = [("widgets", "main"), ("gadgets", "trunk")];
+    team.claim(&team.carol, &on_the_default).await;
     let targets = [
         branch("feature"),
         base_of("feature"),
@@ -37,6 +40,8 @@ async fn a_member_publishes_the_branch_of_their_live_claim_and_admin_and_importe
     }
     let bob = access(&team, &team.bob.actor).await;
     assert!(!bob.publishes(&repo("gadgets"), &branch("feature")));
+    let carol = access(&team, &team.carol.actor).await;
+    assert!(!carol.publishes(&repo("gadgets"), &branch("trunk")));
     let alice = access(&team, &team.alice.actor).await;
     assert!(!alice.publishes(&repo("gizmos"), &branch("main")));
 
