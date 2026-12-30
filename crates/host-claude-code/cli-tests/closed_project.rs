@@ -3,6 +3,7 @@
 use super::clean_up::{BEAT, begun, log, wait_until, wait_until_over};
 use super::diagnostics::{prepared_slot, settings};
 use super::*;
+use crate::support::canonical;
 
 #[test]
 fn a_run_stops_when_its_project_is_to_be_deleted_and_says_when_and_where_its_work_is() {
@@ -32,11 +33,10 @@ fn a_run_stops_when_its_project_is_to_be_deleted_and_says_when_and_where_its_wor
         "{said}"
     );
     let branch = lab.branch(&item);
-    let stays = format!(
-        "What run {key} did stays on this machine, on the branch {branch} in {}.",
-        slot.display()
-    );
-    assert!(said.contains(&stays), "{said}");
+    let stays = format!("What run {key} did stays on this machine, on the branch {branch} in ");
+    let (_, place) = said.split_once(&stays).expect(&said);
+    let (tree, _) = place.split_once(". If the project is kept").expect(&said);
+    assert_eq!(canonical(tree.as_ref()), canonical(&slot));
     let log = log(&lab, &key);
     assert!(log.contains("stop_project"), "{log}");
     assert!(!log.contains("stop_lease"), "{log}");

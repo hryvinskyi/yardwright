@@ -3,25 +3,20 @@
 //! GitHub starts refusing, a removed member's token, a token under a key that changed, the admins'
 //! view, clearing, and that no token reaches an answer or the log.
 
-use std::io::{self, Write};
-use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+use std::sync::Arc;
 
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
 use serde_json::{Value, json};
 use time::Duration;
-use tracing::Dispatch;
-use tracing::level_filters::LevelFilter;
-use tracing::subscriber::DefaultGuard;
-use tracing_subscriber::util::SubscriberInitExt;
 
 use yw_app::fakes::ScriptedVerifier;
 use yw_app::ports::{RefusedReason, TrackerOff, TrackerTokens};
 use yw_app::use_cases::{CreateMemberInput, NewMember};
 use yw_domain::handle::Handle;
 use yw_domain::member::{DisplayName, ExternalLogin, Role};
-use yw_server::commands::logger;
 
+use crate::captured::Captured;
 use crate::support::{Answer, PEER, Person, START, World, assert_error, tracker};
 
 const ALICE_TOKEN: &str = "ghp_madeUpAliceToken0000000000000000006";
@@ -443,51 +438,11 @@ async fn a_tokens_use_is_recorded_at_most_once_a_minute() {
     }
 }
 
-/// A second log, which keeps nothing. While a process has one log, whether a line is written at all
-/// is settled for every thread by the first thread to reach it, and the other tests of this binary
-/// run on threads without a log. With two, every line asks each log there is.
-static BESIDE: LazyLock<Dispatch> = LazyLock::new(|| Dispatch::new(tracing_subscriber::registry()));
-
-/// Everything the log wrote, shared with the writer the log is given.
-#[derive(Clone, Default)]
-struct Captured(Arc<Mutex<Vec<u8>>>);
-
-impl Captured {
-    /// Starts the capture of what this thread logs, for as long as the guard lives.
-    fn listen(&self) -> DefaultGuard {
-        LazyLock::force(&BESIDE);
-        let writer = self.clone();
-        logger(LevelFilter::TRACE, move || writer.clone()).set_default()
-    }
-
-    fn text(&self) -> String {
-        let bytes = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        String::from_utf8_lossy(&bytes).into_owned()
-    }
-}
-
-impl Write for Captured {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .extend_from_slice(buf);
-        Ok(buf.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
 #[tokio::test]
 async fn no_token_reaches_an_answer_or_the_log_whatever_the_body() {
     let captured = Captured::default();
     let _log = captured.listen();
     let tokens = Tokens::new().await;
-    // A line another thread was reaching while the capture started may have asked no log; it asks
-    // again now.
-    tracing::callsite::rebuild_interest_cache();
     let stored = tokens.set(&tokens.alice, ALICE_TOKEN).await;
     assert_eq!(stored.status, StatusCode::OK, "{}", stored.body);
     let as_json = json!({ "token": ALICE_TOKEN }).to_string();

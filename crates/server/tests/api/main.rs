@@ -3,6 +3,8 @@
 //! connection.
 
 #[cfg(test)]
+mod captured;
+#[cfg(test)]
 mod support;
 
 #[cfg(test)]

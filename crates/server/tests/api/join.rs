@@ -1,20 +1,15 @@
 //! Joining a project with the link of an invitation, from a page that needs no session: what the page
 //! shows before, who may ask, what every link that lets nobody join answers, and the session after.
 
-use std::io::{self, Write};
-use std::sync::{Arc, Mutex, PoisonError};
-
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use time::Duration;
-use tracing::level_filters::LevelFilter;
-use tracing_subscriber::util::SubscriberInitExt;
 
-use yw_server::commands::logger;
 use yw_server::http::HttpOptions;
 use yw_server::rate_limit::LimitPolicy;
 use yw_server::ui::{JOIN_COOKIE, SESSION_COOKIE};
 
+use crate::captured::Captured;
 use crate::support::{Answer, Person, World, assert_error};
 use crate::ui_support::{Browser, fetch, sign_in};
 
@@ -235,22 +230,6 @@ async fn a_request_no_page_of_this_browser_sent_neither_shows_nor_joins() {
     assert_eq!(handles(&world, &alice).await, ["alice"]);
 }
 
-/// Everything the log wrote, shared with the writer the log is given.
-#[derive(Clone, Default)]
-struct Captured(Arc<Mutex<Vec<u8>>>);
-
-impl Write for Captured {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        let mut bytes = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        bytes.extend_from_slice(buf);
-        Ok(buf.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
 #[tokio::test]
 async fn the_log_holds_no_secret_of_a_join_nor_of_a_body_that_does_not_read() {
     let world = World::new().await;
@@ -258,8 +237,7 @@ async fn the_log_holds_no_secret_of_a_join_nor_of_a_body_that_does_not_read() {
     let secret = invited(&world, &alice).await;
     let page = opened(&world, None).await;
     let captured = Captured::default();
-    let writer = captured.clone();
-    let log = logger(LevelFilter::TRACE, move || writer.clone()).set_default();
+    let log = captured.listen();
     for path in ["/ui/api/join/look", "/ui/api/join"] {
         let unread = page
             .script(&world, Method::POST, path, Some(json!(secret)))
@@ -271,8 +249,7 @@ async fn the_log_holds_no_secret_of_a_join_nor_of_a_body_that_does_not_read() {
     assert_eq!(joined.status, StatusCode::CREATED, "{}", joined.body);
     drop(log);
 
-    let bytes = captured.0.lock().unwrap_or_else(PoisonError::into_inner);
-    let text = String::from_utf8_lossy(&bytes);
+    let text = captured.text();
     assert!(text.contains("finished processing request"), "{text}");
     let token = joined.body["token"].as_str().unwrap();
     for secret in [&*secret, token, &"k".repeat(43)] {
