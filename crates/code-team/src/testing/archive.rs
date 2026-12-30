@@ -6,11 +6,12 @@ use std::sync::{Mutex, MutexGuard};
 use yw_code_model::digest::Digest;
 use yw_code_model::names::RelativePath;
 use yw_code_model::publication::{
-    ArchiveError, AskedKind, Checked, Generation, Manifest, Moment, Move, NewPublication, Pack,
-    PackKind, Pointer, Publication, PublicationId, PublicationState, Published, PublisherId,
-    Receipt, Retention, SnapshotArchive, SnapshotReads, SnapshotRef, Swept, Target, TargetState,
+    ArchiveError, AskedKind, Checked, DeclarationVectors, Generation, Manifest, Moment, Move,
+    NewPublication, Pack, PackKind, Pointer, Publication, PublicationId, PublicationState,
+    Published, PublisherId, Receipt, Retention, SnapshotArchive, SnapshotReads, SnapshotRef, Swept,
+    Target, TargetState, VectorSet, VisitVector,
 };
-use yw_code_model::reader::{Budget, Coverage, GraphReader, Page};
+use yw_code_model::reader::{Budget, Coverage, GraphReader, Page, SymbolId};
 use yw_code_model::snapshot::{Layer, Revision, Shelf, Version};
 
 use super::graphs::{Files, graph};
@@ -31,6 +32,37 @@ struct Kept {
     checked: usize,
     leases: BTreeMap<Digest, Moment>,
     swept: Vec<(Retention, Moment)>,
+    /// The vectors that models made, by the model and the digest of the text.
+    vectors: BTreeMap<(String, Digest), Vec<f32>>,
+    described: BTreeMap<Digest, Described>,
+}
+
+/// Which text describes each definition of a snapshot.
+struct Described {
+    model: String,
+    texts: BTreeMap<SymbolId, Digest>,
+    finished: Option<VectorSet>,
+}
+
+impl Kept {
+    fn files(&self, snapshot: &SnapshotRef) -> Result<Files, ArchiveError> {
+        let found = self.snapshots.get(&snapshot.snapshot);
+        Ok(found.ok_or(ArchiveError::NoSnapshot)?.0)
+    }
+
+    fn described(&mut self, snapshot: &SnapshotRef, model: &str) -> &mut Described {
+        let nothing = || Described {
+            model: model.to_owned(),
+            texts: BTreeMap::new(),
+            finished: None,
+        };
+        let described = self.described.entry(snapshot.snapshot);
+        let described = described.or_insert_with(nothing);
+        if described.model != model {
+            *described = nothing();
+        }
+        described
+    }
 }
 
 impl FakeArchive {
@@ -124,6 +156,11 @@ impl FakeArchive {
                 state.generations.retain(|one| one.snapshot != snapshot);
             }
         }
+    }
+
+    /// Lets go of the vectors of a snapshot.
+    pub fn drop_vectors(&self, snapshot: Digest) {
+        self.kept().described.remove(&snapshot);
     }
 
     /// What the next checks come to, the first one first. Without any, a check finds everything whole.
@@ -325,5 +362,80 @@ impl SnapshotReads for FakeArchive {
         let mut files = files.iter();
         let text = files.find(|(file, _)| *file == path.as_str());
         Ok(text.map(|(_, text)| text.as_bytes().to_vec()))
+    }
+}
+
+impl DeclarationVectors for FakeArchive {
+    fn set(&self, snapshot: &SnapshotRef, model: &str) -> Result<Option<VectorSet>, ArchiveError> {
+        let kept = self.kept();
+        kept.files(snapshot)?;
+        let described = kept.described.get(&snapshot.snapshot);
+        let described = described.filter(|described| described.model == model);
+        Ok(described.and_then(|described| described.finished))
+    }
+
+    fn describe(
+        &self,
+        snapshot: &SnapshotRef,
+        model: &str,
+        definitions: &[(SymbolId, Digest)],
+        made: &[(Digest, Vec<f32>)],
+    ) -> Result<Vec<Digest>, ArchiveError> {
+        let mut kept = self.kept();
+        kept.files(snapshot)?;
+        for (digest, numbers) in made {
+            let key = (model.to_owned(), *digest);
+            kept.vectors.insert(key, numbers.clone());
+        }
+        let mut missing = Vec::new();
+        for (definition, digest) in definitions {
+            if kept.vectors.contains_key(&(model.to_owned(), *digest)) {
+                let described = kept.described(snapshot, model);
+                described.texts.insert(*definition, *digest);
+            } else if !missing.contains(digest) {
+                missing.push(*digest);
+            }
+        }
+        Ok(missing)
+    }
+
+    fn finish(
+        &self,
+        snapshot: &SnapshotRef,
+        model: &str,
+        set: VectorSet,
+    ) -> Result<(), ArchiveError> {
+        let mut kept = self.kept();
+        kept.files(snapshot)?;
+        kept.described(snapshot, model).finished = Some(set);
+        Ok(())
+    }
+
+    fn visit(
+        &self,
+        snapshot: &SnapshotRef,
+        model: &str,
+        visitor: &mut VisitVector<'_>,
+    ) -> Result<Option<VectorSet>, ArchiveError> {
+        let Some(set) = self.set(snapshot, model)? else {
+            return Ok(None);
+        };
+        let kept = self.kept();
+        // The files of a graph have their ids in the order of their paths.
+        let mut paths: Vec<&str> = kept
+            .files(snapshot)?
+            .iter()
+            .map(|(path, _)| *path)
+            .collect();
+        paths.sort_unstable();
+        for (definition, digest) in &kept.described[&snapshot.snapshot].texts {
+            let path =
+                RelativePath::parse(paths[usize::try_from(definition.file.0).unwrap()]).unwrap();
+            let numbers = &kept.vectors[&(model.to_owned(), *digest)];
+            if visitor(*definition, &path, numbers).is_break() {
+                break;
+            }
+        }
+        Ok(Some(set))
     }
 }

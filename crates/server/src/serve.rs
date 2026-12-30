@@ -7,7 +7,7 @@
 //! before the database is touched. That one connection checks every token stored, writes to the
 //! tracker and reads its boards, each call under the token of the member it is made for. The
 //! embedding model, when one is configured, is loaded before the address is bound; a model that
-//! cannot be loaded leaves items matched by their words. A server holds its
+//! cannot be loaded leaves items and definitions of code matched by their words. A server holds its
 //! database file for as long as it runs (see [`crate::hold`]), so a second server, a restore or a
 //! migration refuses that file meanwhile. The graphs of code stand in a file of their own, which is
 //! held in the same way; when it cannot be used, everything else is served (see
@@ -18,10 +18,10 @@
 //! stops, finishing a sweep it is running, the tracker worker stops, finishing a pass it is
 //! running, the tracker ingest and the forge stop, each finishing a pass it is running, the checks
 //! and the sweep of the code graphs stop, each finishing a pass it is running, the search indexer
-//! stops, finishing a pass it is running, the notifier stops, finishing a pass it is running and
-//! recording what it sent, the retention stops, finishing a pass it is running, and the snapshot
-//! schedule stops, finishing a snapshot it is writing; the write-ahead log is checkpointed into
-//! the database; the store closes.
+//! stops, finishing a pass over the items or the batch of definitions it is at, the notifier stops,
+//! finishing a pass it is running and recording what it sent, the retention stops, finishing a pass
+//! it is running, and the snapshot schedule stops, finishing a snapshot it is writing; the
+//! write-ahead log is checkpointed into the database; the store closes.
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -260,7 +260,7 @@ pub async fn serve(
         },
     );
     let app = Arc::new(UseCases::new(&deps));
-    let code = code_graphs(deps, config.code_database).await;
+    let code = code_graphs(deps, config.code_database, meaning.clone()).await;
     let search = Arc::new(SearchItems::new(store.clone(), meaning.clone()));
     let stopping = Shutdown::new();
     let sweeper = tokio::spawn(run_sweeper(app.clone(), SWEEP_EVERY, stopping.signal()));
@@ -301,8 +301,13 @@ pub async fn serve(
     } else {
         Vec::new()
     };
+    let definitions = match &code {
+        CodeGraphs::On(graphs) => graphs.describing(),
+        CodeGraphs::Off | CodeGraphs::Unusable => None,
+    };
     let indexer = tokio::spawn(run_indexer(
         Arc::new(Indexer::new(store.clone(), meaning)),
+        definitions,
         INDEX_EVERY,
         notifier.subscribe(),
         stopping.signal(),
@@ -422,12 +427,12 @@ pub async fn serve(
 }
 
 /// The graphs of code in this file, unless they are turned off.
-async fn code_graphs(deps: Dependencies, file: Option<PathBuf>) -> CodeGraphs {
+async fn code_graphs(deps: Dependencies, file: Option<PathBuf>, meaning: Meaning) -> CodeGraphs {
     let Some(file) = file else {
         tracing::info!("no graphs of code are kept; YW_CODE_DATABASE turns them off");
         return CodeGraphs::Off;
     };
-    let open = move || CodeGraphs::open(&deps, &file, GraphLimits::default());
+    let open = move || CodeGraphs::open(&deps, &file, GraphLimits::default(), meaning);
     spawn_blocking(open).await.unwrap_or_else(|error| {
         tracing::error!(error = %error, "opening the graphs of code ended abnormally; everything else is served");
         CodeGraphs::Unusable

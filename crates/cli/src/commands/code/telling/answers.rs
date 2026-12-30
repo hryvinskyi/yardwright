@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 
 use yw_code_graph::Over;
 use yw_code_model::answer::{
-    Answer, Exploration, Found, Fragment, Implementation, Link, LocalDifference, Node, NodeKey,
-    PathBetween, RelatedTest, TypeAnswer,
+    Answer, Exploration, Found, FoundBy, Fragment, Implementation, Link, LocalDifference, Meaning,
+    Node, NodeKey, PathBetween, RelatedTest, Root, TypeAnswer,
 };
 use yw_code_model::evidence::{Confidence, Evidence, Step};
 use yw_code_model::gaps::StopReason;
@@ -123,7 +123,8 @@ pub(in crate::commands::code) fn exploration(
         }
     }
     let roots = result.roots.iter();
-    told.add("Found", roots.map(|root| definition(&root.address, home)));
+    told.add("Found", roots.map(|root| found(root, home)));
+    by_meaning(&mut told, result);
     let is_sure = |link: &&Link| match link.confidence() {
         Confidence::Proven | Confidence::Observed => true,
         Confidence::Possible => false,
@@ -147,6 +148,39 @@ pub(in crate::commands::code) fn exploration(
     tail(&mut told, answer, beside);
     verify(&mut told, beside);
     told.end()
+}
+
+/// A definition that the question led to. What only likeness of meaning led to is marked.
+fn found(root: &Root, home: &RepositoryId) -> String {
+    let told = definition(&root.address, home);
+    match root.found_by {
+        FoundBy::Meaning => format!("{told}  {}", root.found_by.words()),
+        FoundBy::Address | FoundBy::Name | FoundBy::Words | FoundBy::Other => told,
+    }
+}
+
+/// Whether definitions were looked for by meaning, for a question that names none.
+fn by_meaning(told: &mut Parts, result: &Exploration) {
+    let Some(meaning) = result.meaning else {
+        return;
+    };
+    told.say(match meaning {
+        Meaning::Used => {
+            "Definitions were looked for by the words of the question and by its meaning. That a definition is close in meaning does not say that it is related."
+        }
+        Meaning::Off => {
+            "Definitions were looked for by the words of the question only. Matching by meaning is off on this server."
+        }
+        Meaning::NotReady => {
+            "Definitions were looked for by the words of the question only. Matching by meaning was not ready for this answer."
+        }
+    });
+    if result.meaning_left_out > 0 {
+        let left_out = count(result.meaning_left_out, "definition");
+        told.say(&format!(
+            "The repository has too many definitions to compare all by meaning; {left_out} left out."
+        ));
+    }
 }
 
 pub(in crate::commands::code) fn types(answer: &Answer<TypeAnswer>, beside: &Beside<'_>) -> String {

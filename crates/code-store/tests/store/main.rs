@@ -7,6 +7,8 @@ mod carrying;
 #[cfg(test)]
 mod checking;
 #[cfg(test)]
+mod describing;
+#[cfg(test)]
 mod evidence;
 #[cfg(test)]
 mod files;

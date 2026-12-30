@@ -240,7 +240,12 @@ impl Asking {
 
     /// The time that the question has from now on.
     pub fn deadline(&self) -> Deadline {
-        Deadline::after(self.deps.clock.clone(), QUESTION_TIME)
+        self.deadline_without(Duration::ZERO)
+    }
+
+    /// The time that the question has from now on, but for this much of it.
+    pub fn deadline_without(&self, spent: Duration) -> Deadline {
+        Deadline::after(self.deps.clock.clone(), QUESTION_TIME - spent)
     }
 
     /// The snapshots whose texts may be shown now.

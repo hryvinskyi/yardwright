@@ -45,11 +45,12 @@ async fn slow(lanes: &Lanes, lane: Lane) -> Slow {
 async fn a_full_lane_takes_no_more_and_keeps_none_of_the_others_waiting() {
     let lanes = Lanes::new(ONE_OF_EACH);
     let sweep = slow(&lanes, Lane::Sweep).await;
+    let description = slow(&lanes, Lane::Describe).await;
     let write = slow(&lanes, Lane::Write).await;
     let full = lanes.run(Lane::Write, Box::new(|| {})).await;
     assert_eq!(full, Err(BlockingError::Full));
     assert_eq!(lanes.run(Lane::Read, Box::new(|| {})).await, Ok(()));
-    for job in [sweep, write] {
+    for job in [sweep, description, write] {
         job.end.send(()).unwrap();
     }
 }

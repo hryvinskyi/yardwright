@@ -15,10 +15,13 @@ use super::failure::Outcome;
 use super::publications;
 use super::targets::{self, Standing};
 use crate::codec::text;
-use crate::{facts, texts};
+use crate::{facts, texts, vectors};
 
 /// How many facts or texts are deleted while others wait.
 const AT_ONE_TIME: usize = 50;
+
+/// How many vectors are deleted while others wait. Each is small.
+const VECTORS_AT_ONE_TIME: usize = 1000;
 
 pub(super) fn sweep(db: &mut Connection, policy: &Retention, now: Moment) -> Outcome<Swept> {
     let mut swept = Swept::default();
@@ -48,6 +51,9 @@ pub(super) fn sweep(db: &mut Connection, policy: &Retention, now: Moment) -> Out
     }
     for some in texts::unused(db)?.chunks(AT_ONE_TIME) {
         swept.texts += write(db, |db| Ok(texts::delete_unused(db, some)?))?;
+    }
+    for some in vectors::unused(db)?.chunks(VECTORS_AT_ONE_TIME) {
+        swept.vectors += write(db, |db| Ok(vectors::delete_unused(db, some)?))?;
     }
     for shelf in closed {
         db.execute("DELETE FROM shelves WHERE id = ?1", [shelf])?;

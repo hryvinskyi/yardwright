@@ -18,6 +18,8 @@ mod auth;
 #[cfg(test)]
 mod claims;
 #[cfg(test)]
+mod code_meaning;
+#[cfg(test)]
 mod code_publish;
 #[cfg(test)]
 mod code_read;

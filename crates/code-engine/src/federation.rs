@@ -2,11 +2,11 @@
 
 use std::collections::BTreeSet;
 
-use yw_code_model::answer::{Answer, Continuation, Exploration, FoundBy, Impact};
+use yw_code_model::answer::{Answer, Continuation, Exploration, Impact};
 use yw_code_model::digest::{Digest, Digester};
 use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::names::RepositoryId;
-use yw_code_model::reader::{GraphReader, SymbolId};
+use yw_code_model::reader::GraphReader;
 use yw_code_model::snapshot::Version;
 
 use crate::delta::Delta;
@@ -15,6 +15,7 @@ use crate::error::EngineError;
 use crate::impact::impact_beside;
 use crate::limits::Limits;
 use crate::question::Question;
+use crate::roots::Likely;
 use crate::telling::MOST_VISITED;
 
 /// One repository that questions are asked of, and others into which the answers go on.
@@ -82,11 +83,11 @@ impl<'a, R: GraphReader + ?Sized> Federation<'a, R> {
     pub fn explore(
         &self,
         question: &Question,
-        more_roots: &[(SymbolId, FoundBy)],
+        likely: Likely<'_>,
         limits: &Limits,
         more: Option<&Continuation>,
     ) -> Result<Answer<Exploration>, EngineError> {
-        let asked = (question, more_roots);
+        let asked = (question, likely);
         self.home
             .explore_beside(&self.beside, asked, limits, more, MOST_VISITED)
     }

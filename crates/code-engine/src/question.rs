@@ -119,6 +119,11 @@ impl Question {
         &self.text
     }
 
+    /// Whether nothing in it can only be an address or a name, so that it has words and no more.
+    pub fn is_in_words(&self) -> bool {
+        self.terms.is_empty()
+    }
+
     fn add_word(&mut self, word: String) {
         if !self.words.contains(&word) {
             self.words.push(word);

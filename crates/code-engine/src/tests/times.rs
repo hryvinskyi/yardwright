@@ -7,7 +7,7 @@ use yw_code_model::gaps::StopReason;
 
 use super::programs::{begins, program, wide};
 use super::support::Ends;
-use crate::{Delta, Engine, Question, impact};
+use crate::{Delta, Engine, Likely, Question, impact};
 
 /// Asks with ever more time until an answer begins, and gives what is told with the most time that
 /// is too little. What was begun has to go on part by part with no more time than that.
@@ -32,7 +32,9 @@ fn time_that_ends_while_roots_are_looked_for_leaves_nothing_to_go_on_with() {
     let question = Question::parse("`one` words around `two`").unwrap();
     let early = told_too_early(|budget, more| {
         let engine = Engine::new(&graph.reader, budget);
-        engine.explore(&question, &[], &wide(), more).unwrap()
+        engine
+            .explore(&question, Likely::Own, &wide(), more)
+            .unwrap()
     });
     assert_eq!(early.result, Exploration::default());
 }

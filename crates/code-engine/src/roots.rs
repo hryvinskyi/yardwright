@@ -22,11 +22,31 @@ const MOST_NAMED: usize = 20_000;
 /// the choice does not follow the order in which a graph keeps them.
 const MOST_SEARCHED: usize = 1000;
 
-/// How many definitions that were found by words are told.
-const MOST_BY_WORDS: usize = 10;
+/// How many definitions are told that only likeness leads to.
+pub const MOST_LIKELY: usize = 10;
 
 /// How many of the files that may hide a definition are told.
 const MOST_HIDING: usize = 20;
+
+/// Where the definitions come from that only likeness leads to. They count for a question that
+/// names none.
+#[derive(Debug, Clone, Copy)]
+pub enum Likely<'a> {
+    /// The engine looks for the words of the question in the names of definitions.
+    Own,
+    /// The caller looked for them. They are told in this order, and the engine looks for no others.
+    Given(&'a [(SymbolId, FoundBy)]),
+}
+
+impl<'a> Likely<'a> {
+    /// The definitions that the caller found.
+    pub(crate) const fn given(self) -> &'a [(SymbolId, FoundBy)] {
+        match self {
+            Self::Own => &[],
+            Self::Given(roots) => roots,
+        }
+    }
+}
 
 /// Where an answer starts.
 pub(crate) struct Start {
@@ -52,13 +72,9 @@ struct Finds {
 }
 
 impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
-    /// The definitions that a question names, those that a caller adds behind them. What can only be
-    /// a name is looked for first, then each word as a name, then the words in names.
-    pub fn starts(
-        &self,
-        question: &Question,
-        more: &[(SymbolId, FoundBy)],
-    ) -> Result<Starts, EngineError> {
+    /// The definitions that a question names. What can only be a name is looked for first, then
+    /// each word as a name, and only then what is likely.
+    pub fn starts(&self, question: &Question, likely: Likely<'_>) -> Result<Starts, EngineError> {
         let mut starts = Starts {
             all: Vec::new(),
             found: Found::No,
@@ -87,17 +103,22 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 starts.add(finds, FoundBy::Name, false);
             }
         }
-        if starts.all.is_empty() && !question.words.is_empty() {
-            let finds = self.by_words(&question.words)?;
-            starts.add(finds, FoundBy::Words, false);
-        }
-        for (symbol, found_by) in more {
-            let row = self.lookups.declaration(*symbol)?;
-            let finds = Finds {
-                rows: vec![row.ok_or(EngineError::NoSuchDeclaration)?],
-                is_cut: false,
-            };
-            starts.add(finds, *found_by, false);
+        if starts.all.is_empty() {
+            match likely {
+                Likely::Own if question.words.is_empty() => {}
+                Likely::Own => {
+                    let mut rows = self.holding(&question.words)?;
+                    rows.truncate(MOST_LIKELY);
+                    starts.add(Finds::of(rows), FoundBy::Words, false);
+                }
+                Likely::Given(roots) => {
+                    for (symbol, found_by) in roots {
+                        let row = self.lookups.declaration(*symbol)?;
+                        let row = row.ok_or(EngineError::NoSuchDeclaration)?;
+                        starts.add(Finds::of(vec![row]), *found_by, false);
+                    }
+                }
+            }
         }
         // Likeness of words or of meaning says for none of several that it is meant.
         let is_like = |start: &Start| !is_named(start.found_by);
@@ -229,17 +250,31 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             .count())
     }
 
-    fn by_words(&self, words: &[String]) -> Result<Finds, EngineError> {
+    /// The definitions that words of a question lead to, the best match first; none when the
+    /// question has something that can only be a name, or one of its words is the name of a
+    /// definition.
+    pub fn by_words(&self, question: &Question) -> Result<Option<Vec<SymbolId>>, EngineError> {
+        if !question.is_in_words() {
+            return Ok(None);
+        }
+        for word in &question.words {
+            if !self.with_name(&Name::plain(word))?.rows.is_empty() {
+                return Ok(None);
+            }
+        }
+        let found = self.holding(&question.words)?;
+        Ok(Some(found.iter().map(|row| row.id()).collect()))
+    }
+
+    /// The definitions in whose names some of the words stand, the best match first.
+    fn holding(&self, words: &[String]) -> Result<Vec<Arc<DeclarationRow>>, EngineError> {
         let mut found: Vec<(DeclarationRow, f64)> = self.lookups.search(words, MOST_SEARCHED)?;
         found.retain(|(row, _)| row.declaration.kind != DeclarationKind::Implementation);
         found.sort_by(|(one, weight), (other, than)| {
             let addresses = || self.address(one).cmp(&self.address(other));
             than.total_cmp(weight).then_with(addresses)
         });
-        found.truncate(MOST_BY_WORDS);
-        Ok(Finds::of(
-            found.into_iter().map(|(row, _)| Arc::new(row)).collect(),
-        ))
+        Ok(found.into_iter().map(|(row, _)| Arc::new(row)).collect())
     }
 
     fn by_address(&self, mut rows: Vec<Arc<DeclarationRow>>) -> Vec<Arc<DeclarationRow>> {

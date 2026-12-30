@@ -3,11 +3,11 @@
 use std::cell::Cell;
 
 use yw_code_model::answer::{
-    Answer, Continuation, Cursor, Exploration, Found, FoundBy, Node, Resumption, Root, ViewSide,
+    Answer, Continuation, Cursor, Exploration, Found, Node, Resumption, Root, ViewSide,
 };
 use yw_code_model::digest::{Digest, Digester, digest_of_rows};
 use yw_code_model::gaps::{Gap, StopReason};
-use yw_code_model::reader::{Budget, GraphReader, SymbolId};
+use yw_code_model::reader::{Budget, GraphReader};
 
 use crate::engine::Engine;
 use crate::error::EngineError;
@@ -15,7 +15,7 @@ use crate::fates::Fate;
 use crate::federation::Beside;
 use crate::limits::Limits;
 use crate::question::Question;
-use crate::roots::Starts;
+use crate::roots::{Likely, Starts};
 use crate::route::{tell_path, unfinished};
 use crate::telling::{Ending, MOST_VISITED, Patience, Piece, Telling, Told, length};
 use crate::views::{Sight, Views};
@@ -74,8 +74,8 @@ impl Bound {
 impl<R: GraphReader + ?Sized> Engine<'_, R> {
     /// What stands around the definitions that a question names: who uses them and what they use,
     /// what fulfils them and what they fulfil, the tests that reach them, and the ways between
-    /// them. `more_roots` are definitions that the caller found by other means. An answer that a
-    /// limit ended goes on with the continuation that it gives.
+    /// them. An answer that a limit ended goes on with the continuation that it gives, under the
+    /// same `likely`.
     ///
     /// Where a name fits several definitions they are told as a choice, and nothing is said of what
     /// stands around them.
@@ -86,36 +86,30 @@ impl<R: GraphReader + ?Sized> Engine<'_, R> {
     pub fn explore(
         &self,
         question: &Question,
-        more_roots: &[(SymbolId, FoundBy)],
+        likely: Likely<'_>,
         limits: &Limits,
         more: Option<&Continuation>,
     ) -> Result<Answer<Exploration>, EngineError> {
-        self.explore_within(question, more_roots, limits, more, MOST_VISITED)
+        self.explore_within(question, likely, limits, more, MOST_VISITED)
     }
 
     /// The same, where the walk as a whole goes to at most so many definitions.
     pub(crate) fn explore_within(
         &self,
         question: &Question,
-        more_roots: &[(SymbolId, FoundBy)],
+        likely: Likely<'_>,
         limits: &Limits,
         more: Option<&Continuation>,
         most: usize,
     ) -> Result<Answer<Exploration>, EngineError> {
-        self.explore_beside(
-            &Beside::default(),
-            (question, more_roots),
-            limits,
-            more,
-            most,
-        )
+        self.explore_beside(&Beside::default(), (question, likely), limits, more, most)
     }
 
     /// The same, where the walk goes on into other repositories.
     pub(crate) fn explore_beside(
         &self,
         beside: &Beside<'_, R>,
-        (question, more_roots): (&Question, &[(SymbolId, FoundBy)]),
+        (question, likely): (&Question, Likely<'_>),
         limits: &Limits,
         more: Option<&Continuation>,
         most: usize,
@@ -127,7 +121,7 @@ impl<R: GraphReader + ?Sized> Engine<'_, R> {
             answer.also = beside.versions();
             answer
         };
-        let starts = match locating.starts(question, more_roots) {
+        let starts = match locating.starts(question, likely) {
             // Before the starts are known there is nothing that a next part could go on with.
             Err(EngineError::Stopped(reason)) => {
                 let mut answer = answer(Exploration::default(), Found::No);
@@ -138,7 +132,7 @@ impl<R: GraphReader + ?Sized> Engine<'_, R> {
         };
         let bound = Bound {
             snapshots: beside.snapshots([self.reader().version()]),
-            question: beside.asked(digest_of(question, &starts, more_roots, limits)?),
+            question: beside.asked(digest_of(question, &starts, likely, limits)?),
             scope: self.scope(),
         };
         let from = bound.resume(more)?;
@@ -250,7 +244,7 @@ fn tell_all<R: GraphReader + ?Sized>(
 fn digest_of(
     question: &Question,
     starts: &Starts,
-    more_roots: &[(SymbolId, FoundBy)],
+    likely: Likely<'_>,
     limits: &Limits,
 ) -> Result<Digest, EngineError> {
     let mut digester = Digester::new();
@@ -258,7 +252,7 @@ fn digest_of(
         .part(question.text().as_bytes())
         .number(limits.depth().into());
     // Ids of rows are of one store only, and the order of the roots is of the answer.
-    for (number, (symbol, found_by)) in (0_u64..).zip(more_roots) {
+    for (number, (symbol, found_by)) in (0_u64..).zip(likely.given()) {
         let start = starts.all.iter().find(|start| start.row.id() == *symbol);
         let place = start.map(|start| {
             let row = &start.row;

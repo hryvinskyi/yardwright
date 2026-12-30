@@ -1,7 +1,9 @@
 //! Questions about one state of the code.
 
+use time::Duration;
+
 use yw_app::Actor;
-use yw_code_engine::{Engine, EngineError, Federation, Question};
+use yw_code_engine::{Engine, EngineError, Federation, Likely, Question};
 use yw_code_model::answer::{Exploration, Found, Requested, TypeAnswer};
 use yw_code_model::reader::GraphReader as _;
 
@@ -9,11 +11,16 @@ use crate::asking::{Asking, limits};
 use crate::asks::{At, ExploreAsk, TeamAnswer, TypeAsk};
 use crate::blocking::{Lane, done};
 use crate::branches::DefaultBranch;
-use crate::continuing::{Bond, place};
+use crate::continuing::{Begun, Bond, place};
 use crate::dependencies::Dependencies;
 use crate::error::CodeError;
 use crate::fragments;
+use crate::meaning::{Compares, Probe};
 use crate::shelf::is_branch;
+
+/// How much of the time of a question stays for the answer when definitions are compared by
+/// meaning.
+const ANSWER_TIME: Duration = Duration::seconds(1);
 
 /// Tells what stands around the definitions that a question names, in one repository or going on into
 /// the others that the member reads.
@@ -40,12 +47,22 @@ impl ExploreTeam {
         ask: ExploreAsk,
     ) -> Result<TeamAnswer<Exploration>, CodeError> {
         let asking = Asking::begin(&self.deps, actor, &ask.repository).await?;
-        let blocking = &*self.deps.blocking;
-        done(blocking, Lane::Read, move || explore(&asking, &ask)).await
+        let begin = self.deps.clock.now();
+        let begun = Begun::of(ask.more.as_ref())?;
+        let probe = Probe::of(&self.deps, &ask.question, begun).await;
+        // The model's time is the question's, and the wait for a turn is not.
+        let spent = self.deps.clock.now() - begin;
+        let answer = move || explore(&asking, &ask, &probe, spent);
+        done(&*self.deps.blocking, Lane::Read, answer).await
     }
 }
 
-fn explore(asking: &Asking, ask: &ExploreAsk) -> Result<TeamAnswer<Exploration>, CodeError> {
+fn explore(
+    asking: &Asking,
+    ask: &ExploreAsk,
+    probe: &Probe,
+    spent: Duration,
+) -> Result<TeamAnswer<Exploration>, CodeError> {
     let branch = asking.default_of(&ask.at)?;
     let words = words(&ask.at, branch.as_ref());
     let across = ask.across.as_ref();
@@ -67,21 +84,45 @@ fn explore(asking: &Asking, ask: &ExploreAsk) -> Result<TeamAnswer<Exploration>,
 
     let question = Question::parse(&ask.question)?;
     let limits = limits(ask.depth, ask.limit, ask.bytes)?;
-    let budget = asking.deadline();
+    let budget = asking.deadline_without(spent);
+    let comparing = asking.deadline_without(spent + ANSWER_TIME);
     let graph = asking.open(&home)?;
     let graphs = others.open(asking)?;
     let seen = asking.seen(&*graph)?;
     let beside = graphs.iter().map(|graph| asking.seen(&**graph));
     let beside = beside.collect::<Result<Vec<_>, _>>()?;
     let engine = Engine::new(&seen, &budget).within(&asking.scope);
+    let begun = resumed
+        .as_ref()
+        .map_or(Begun::Here, |resumed| resumed.begun);
+    let compares = Compares {
+        vectors: &*asking.deps.vectors,
+        snapshot: &home,
+        scope: &asking.scope,
+        budget: &comparing,
+    };
+    let likeness = match engine.by_words(&question) {
+        Ok(None) => None,
+        Ok(Some(found)) => Some(compares.likeness(&found, probe, begun)?),
+        // The time is over for the answer too, which tells what it has.
+        Err(EngineError::Stopped(_)) if !matches!(begun, Begun::ByMeaning(_)) => None,
+        Err(error) => return Err(error.into()),
+    };
+    let joined = likeness.as_ref().and_then(|found| found.joined.as_deref());
+    let likely = joined.map_or(Likely::Own, Likely::Given);
     let federation = others.without(Federation::new(engine, beside.iter().collect())?);
     let more = resumed.as_ref().map(|resumed| &resumed.inner);
-    let mut answer = federation.explore(&question, &[], &limits, more)?;
+    let mut answer = federation.explore(&question, likely, &limits, more)?;
 
     answer.requested = Requested::Text(words);
     if let Some(inner) = answer.more.take() {
         asking.lend_if_there(others.refs().chain([&home]))?;
-        answer.more = Some(bond.seal(&inner));
+        let mark = likeness.as_ref().and_then(|found| found.mark);
+        answer.more = Some(bond.seal(&inner, mark));
+    }
+    if let Some(found) = likeness {
+        answer.result.meaning = Some(found.state);
+        answer.result.meaning_left_out = found.left_out;
     }
     // Of definitions that only may be meant, no text is shown before one of them is chosen.
     if answer.found() != Found::Ambiguous {

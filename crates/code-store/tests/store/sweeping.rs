@@ -6,6 +6,7 @@ use yw_code_model::publication::{
 };
 use yw_code_store::{ViewKey, ViewName};
 
+use crate::describing::{MODEL, describe, finish, shown};
 use crate::support::{Archive, Endless, Machine, branch, main_branch, publisher, shelf};
 
 const DAY: i64 = 24 * 60 * 60;
@@ -117,6 +118,32 @@ fn facts_and_texts_go_once_no_generation_no_lease_and_no_publication_needs_them(
         archive.store.receive(&id, &pack, Moment(100)).unwrap();
     }
     assert_eq!(missing(&id), [1, 1]);
+}
+
+#[test]
+fn vectors_go_once_no_definition_of_a_kept_snapshot_has_them() {
+    let archive = Archive::new();
+    let machines = [
+        Machine::at('a', &[("src/a.rs", "fn old"), ("src/b.rs", "fn send")]),
+        Machine::at('b', &[("src/a.rs", "fn new"), ("src/b.rs", "fn send")]),
+    ];
+    for machine in &machines {
+        archive.publish(&main_branch(), machine);
+        let snapshot = archive.named(&main_branch());
+        describe(&archive, &snapshot, MODEL);
+        finish(&archive, &snapshot, MODEL);
+    }
+    let kept = archive.named(&main_branch());
+    let before = shown(&archive, &kept, MODEL, 9);
+    let expected = Swept {
+        generations: 1,
+        facts: 1,
+        vectors: 1,
+        ..Swept::default()
+    };
+    assert_eq!(sweep(&archive, "team", 1, 1), expected);
+    assert_eq!(shown(&archive, &kept, MODEL, 9), before);
+    assert_eq!(before.map(|shown| shown.len()), Some(2));
 }
 
 #[test]

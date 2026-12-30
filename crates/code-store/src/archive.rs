@@ -18,17 +18,18 @@ pub(crate) use failure::{Failed, Outcome};
 use yw_code_model::digest::Digest;
 use yw_code_model::names::RelativePath;
 use yw_code_model::publication::{
-    ArchiveError, AskedKind, Checked, Manifest, Moment, NewPublication, Pack, PackKind, Pointer,
-    Publication, PublicationId, Published, PublisherId, Receipt, Retention, SnapshotArchive,
-    SnapshotReads, SnapshotRef, Swept, Target, TargetState,
+    ArchiveError, AskedKind, Checked, DeclarationVectors, Manifest, Moment, NewPublication, Pack,
+    PackKind, Pointer, Publication, PublicationId, Published, PublisherId, Receipt, Retention,
+    SnapshotArchive, SnapshotReads, SnapshotRef, Swept, Target, TargetState, VectorSet,
+    VisitVector,
 };
-use yw_code_model::reader::{Budget, GraphReader, Page};
+use yw_code_model::reader::{Budget, GraphReader, Page, SymbolId};
 use yw_code_model::snapshot::Shelf;
 
 use crate::key::{ViewKey, ViewName};
 use crate::reader::Reader;
 use crate::store::Store;
-use crate::texts;
+use crate::{texts, vectors};
 
 fn key(snapshot: &SnapshotRef) -> ViewKey {
     ViewKey {
@@ -147,5 +148,42 @@ impl SnapshotReads for Store {
         path: &RelativePath,
     ) -> Result<Option<Vec<u8>>, ArchiveError> {
         Ok(texts::of_file(&mut self.connect()?, &key(snapshot), path)?)
+    }
+}
+
+impl DeclarationVectors for Store {
+    fn set(&self, snapshot: &SnapshotRef, model: &str) -> Result<Option<VectorSet>, ArchiveError> {
+        Ok(vectors::set(&mut self.connect()?, &key(snapshot), model)?)
+    }
+
+    fn describe(
+        &self,
+        snapshot: &SnapshotRef,
+        model: &str,
+        definitions: &[(SymbolId, Digest)],
+        made: &[(Digest, Vec<f32>)],
+    ) -> Result<Vec<Digest>, ArchiveError> {
+        let (db, key) = (&mut self.connect()?, key(snapshot));
+        Ok(vectors::describe(db, &key, model, definitions, made)?)
+    }
+
+    fn finish(
+        &self,
+        snapshot: &SnapshotRef,
+        model: &str,
+        set: VectorSet,
+    ) -> Result<(), ArchiveError> {
+        let (db, key) = (&mut self.connect()?, key(snapshot));
+        Ok(vectors::finish(db, &key, model, set)?)
+    }
+
+    fn visit(
+        &self,
+        snapshot: &SnapshotRef,
+        model: &str,
+        visitor: &mut VisitVector<'_>,
+    ) -> Result<Option<VectorSet>, ArchiveError> {
+        let (db, key) = (&mut self.connect()?, key(snapshot));
+        Ok(vectors::visit(db, &key, model, visitor)?)
     }
 }

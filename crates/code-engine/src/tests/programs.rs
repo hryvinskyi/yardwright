@@ -47,7 +47,7 @@ use super::support::{
     Ends, Graph, Repository, absolute, declared, imported, member, named, parts, path,
     stands_under, tree, under,
 };
-use crate::{EngineError, Limits, Question};
+use crate::{EngineError, Likely, Limits, Question};
 
 /// Limits that no small program reaches.
 pub fn wide() -> Limits {
@@ -376,7 +376,9 @@ pub fn explored(
     limits: Limits,
 ) -> Result<Answer<Exploration>, EngineError> {
     let question = Question::parse(question)?;
-    graph.engine().explore(&question, &[], &limits, None)
+    graph
+        .engine()
+        .explore(&question, Likely::Own, &limits, None)
 }
 
 /// `path#qualified` of the nodes, by their keys.

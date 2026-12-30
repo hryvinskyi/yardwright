@@ -23,7 +23,7 @@ use crate::report::{Bound, Pruned, SyncReport, ViewStatus};
 use crate::source::{Extractor, ViewSource};
 use crate::synchronise::{Order, synchronise};
 use crate::view::{self, View};
-use crate::{documents, facts, kept, layout, texts};
+use crate::{documents, facts, kept, layout, texts, vectors};
 
 /// That a view `v` is neither published nor on its way.
 macro_rules! nobody_published_it {
@@ -377,6 +377,7 @@ fn delete_all_but(db: &mut Connection, keep: &[ViewKey]) -> Result<Pruned, Store
     }
     pruned.facts = facts::sweep(&writing, 0)?;
     texts::delete_unused(&writing, &texts::unused(&writing)?)?;
+    vectors::delete_unused(&writing, &vectors::unused(&writing)?)?;
     documents::forget(&writing)?;
     writing.execute(
         "DELETE FROM shelves WHERE NOT EXISTS (SELECT 1 FROM views WHERE shelf = shelves.id)

@@ -20,7 +20,7 @@ use yw_code_model::snapshot::{Revision, Version};
 use super::generated::{FILES, MEMBERS, Numbers, facts, names_of, program as generated};
 use super::programs::{limits, links, program, wide, with_reader};
 use super::support::{Endless, Graph, a_dependency, a_package, a_root, build, directory, path};
-use crate::{Delta, Engine, EngineError, Question, Scope, Visible, impact};
+use crate::{Delta, Engine, EngineError, Likely, Question, Scope, Visible, impact};
 
 /// More rows than a small graph has.
 const ALL: usize = 100_000;
@@ -39,7 +39,7 @@ fn explored<R: GraphReader>(reader: &R, scope: &Scope, asked: &str) -> Answer<Ex
     let question = Question::parse(asked).unwrap();
     Engine::new(&visible, &Endless)
         .within(scope)
-        .explore(&question, &[], &wide(), None)
+        .explore(&question, Likely::Own, &wide(), None)
         .unwrap()
 }
 
@@ -437,7 +437,7 @@ fn answers<R: GraphReader>(before: &R, after: &R, scope: &Scope) -> Vec<String> 
         let question = Question::parse(asked).unwrap();
         let mut more = None;
         for _ in 0..3 {
-            let part = engine.explore(&question, &[], &limits(4, 6), more.as_ref());
+            let part = engine.explore(&question, Likely::Own, &limits(4, 6), more.as_ref());
             let part = part.unwrap();
             told.push(serde_json::to_string(&part).unwrap());
             more = part.more;
@@ -687,7 +687,7 @@ fn an_answer_does_not_go_on_under_other_rights() {
         let visible = Visible::of(Some(&graph.reader), scope).unwrap();
         Engine::new(&visible, &Endless).within(scope).explore(
             &Question::parse("`ask`").unwrap(),
-            &[],
+            Likely::Own,
             &limits(8, 1),
             more,
         )

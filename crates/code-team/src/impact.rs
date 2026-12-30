@@ -195,7 +195,7 @@ fn compare(
     answer.requested = Requested::Text(ask.branch.to_string());
     if let Some(inner) = answer.more.take() {
         asking.lend_if_there(others.refs().chain([before, after]))?;
-        answer.more = Some(bond.seal(&inner));
+        answer.more = Some(bond.seal(&inner, None));
     }
     let shown = asking.shown([(&asking.repo, after)]);
     let changes = answer.result.changes.iter();

@@ -11,10 +11,12 @@ use std::time::Duration;
 
 use thiserror::Error;
 
+use yw_app::ports::Meaning;
 use yw_code_store::{Purpose, Store, StoreError};
 use yw_code_team::{
-    Abandon, BeginPublication, Catalog, Dependencies, ExploreTeam, GoBack, ImpactOfBranches,
-    MissingFacts, Publish, RestorePacks, ResumeChecks, SendPack, SweepSnapshots, TypeInTeam,
+    Abandon, BeginPublication, Catalog, Dependencies, DescribeDefinitions, ExploreTeam, GoBack,
+    ImpactOfBranches, MissingFacts, Publish, RestorePacks, ResumeChecks, SendPack, SweepSnapshots,
+    TypeInTeam,
 };
 
 use crate::error::ApiError;
@@ -98,6 +100,7 @@ pub struct Graphs {
     pub(crate) packs: FileTraffic,
     resume: ResumeChecks,
     sweep: SweepSnapshots,
+    deps: Dependencies,
     _hold: DatabaseHold,
 }
 
@@ -124,9 +127,14 @@ impl CodeGraphs {
     }
 
     /// Keeps the graphs in this file, which is made when there is none. When the file cannot be used,
-    /// the log says why.
-    pub fn open(app: &yw_app::Dependencies, file: &Path, limits: GraphLimits) -> Self {
-        match Graphs::open(app, file, limits) {
+    /// the log says why. Definitions are compared by the model of `meaning`, if it has one.
+    pub fn open(
+        app: &yw_app::Dependencies,
+        file: &Path,
+        limits: GraphLimits,
+        meaning: Meaning,
+    ) -> Self {
+        match Graphs::open(app, file, limits, meaning) {
             Ok(graphs) => {
                 tracing::info!(file = %file.display(), "the graphs of code are kept");
                 Self::On(Arc::new(graphs))
@@ -149,12 +157,14 @@ impl Graphs {
         app: &yw_app::Dependencies,
         file: &Path,
         limits: GraphLimits,
+        meaning: Meaning,
     ) -> Result<Self, OpenError> {
         let hold = DatabaseHold::take(file)?;
         let store = Arc::new(Store::open(file, Purpose::Team)?);
         let lanes = Arc::new(lanes::Lanes::new(limits));
         // The use cases share the list of the checks that are under way through clones of this one.
-        let deps = Dependencies::new(app, store.clone(), store, lanes);
+        let (reads, vectors) = (store.clone(), store.clone());
+        let deps = Dependencies::new(app, store, reads, vectors, lanes, meaning);
         Ok(Self {
             catalog: Catalog::new(&deps),
             begin: BeginPublication::new(&deps),
@@ -175,7 +185,14 @@ impl Graphs {
             }),
             resume: ResumeChecks::new(&deps),
             sweep: SweepSnapshots::new(&deps),
+            deps,
             _hold: hold,
         })
+    }
+
+    /// The work that gives definitions the vectors by which they are found by meaning; none when
+    /// the server has no model.
+    pub fn describing(&self) -> Option<DescribeDefinitions> {
+        DescribeDefinitions::new(&self.deps)
     }
 }

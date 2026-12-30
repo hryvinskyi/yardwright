@@ -238,4 +238,6 @@ pub struct Swept {
     pub facts: u64,
     /// The texts of how many files were deleted.
     pub texts: u64,
+    /// How many vectors of definitions were deleted.
+    pub vectors: u64,
 }

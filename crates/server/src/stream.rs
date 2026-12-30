@@ -93,6 +93,11 @@ impl Default for Shutdown {
 pub struct StopSignal(watch::Receiver<bool>);
 
 impl StopSignal {
+    /// Whether the shutdown was given.
+    pub fn is_given(&self) -> bool {
+        *self.0.borrow()
+    }
+
     /// Resolves once the shutdown is given. If the [`Shutdown`] is dropped without being given, it
     /// never resolves.
     pub async fn stopped(&mut self) {

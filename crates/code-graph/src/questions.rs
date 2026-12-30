@@ -2,7 +2,9 @@
 
 use std::collections::BTreeSet;
 
-use yw_code_engine::{Delta, Engine, EngineError, Limits as EngineLimits, Question, impact};
+use yw_code_engine::{
+    Delta, Engine, EngineError, Likely, Limits as EngineLimits, Question, impact,
+};
 use yw_code_model::answer::{
     Address, Answer, Continuation, Exploration, Found, Impact, Node, Requested, TypeAnswer,
     ViewSide,
@@ -69,7 +71,7 @@ impl Graph {
         let (reader, base) = (self.reader(view)?, self.base_of(view, files)?);
         let known = over(&reader, base.as_ref());
         let engine = Engine::new(&known, budget);
-        let mut answer = engine.explore(question, &[], limits, more)?;
+        let mut answer = engine.explore(question, Likely::Own, limits, more)?;
         let Exploration {
             nodes,
             links,

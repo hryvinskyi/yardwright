@@ -27,6 +27,7 @@ pub fn told(error: CodeError) -> ApiError {
         | CodeError::NoSuchPlace { .. }
         | CodeError::Engine(_)
         | CodeError::Archive(_)
+        | CodeError::Model(_)
         | CodeError::Full
         | CodeError::Interrupted) => other,
     };

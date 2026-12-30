@@ -3,7 +3,7 @@
 use thiserror::Error;
 
 use yw_app::AppError;
-use yw_app::ports::StoreError;
+use yw_app::ports::{EmbedError, StoreError};
 use yw_code_engine::EngineError;
 use yw_code_model::answer::ContinuationRefused;
 use yw_code_model::names::RelativePath;
@@ -36,8 +36,9 @@ pub enum CodeError {
     /// No branch has a published generation of the revision.
     #[error("no snapshot of the revision {0} is published")]
     NoRevision(Revision),
-    /// A snapshot is no longer kept.
-    #[error("the published snapshot is no longer kept; ask again without going on")]
+    /// A snapshot is no longer kept, or that by which an answer found definitions by meaning is
+    /// not.
+    #[error("what this answer began with is no longer kept; ask again without going on")]
     ViewExpired,
     /// What the caller may read is not what it was when the answer began.
     #[error("what you may read has changed since the answer began; ask the question again")]
@@ -62,6 +63,9 @@ pub enum CodeError {
     /// The archive refused or failed.
     #[error(transparent)]
     Archive(ArchiveError),
+    /// The model could not say what definitions mean.
+    #[error("definitions could not be compared by meaning")]
+    Model(#[from] EmbedError),
     /// So much work on the graphs is under way that no more is taken.
     #[error("the server is busy with other questions about code; try again in a moment")]
     Full,
@@ -86,7 +90,7 @@ impl CodeError {
             Self::Engine(error) => of_engine(error),
             Self::Archive(error) => of_archive(error),
             Self::Full => "code_graph_busy",
-            Self::Interrupted => "internal",
+            Self::Model(_) | Self::Interrupted => "internal",
         }
     }
 }

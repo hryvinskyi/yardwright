@@ -11,7 +11,7 @@ use crate::facts::{
 };
 use crate::gaps::{Gap, GapReason};
 use crate::interfaces::InterfaceFact;
-use crate::names::{RelativePath, RepositoryId};
+use crate::names::{RelativePath, RepositoryId, words_in};
 use crate::packages::Package;
 use crate::reader::{
     Binding, BindingTarget, Coverage, DeclarationRow, FileId, FileRow, GapScope, GraphReader,
@@ -314,25 +314,10 @@ impl Modules {
     }
 }
 
-/// The words of a name: `enabledDirs` and `enabled_dirs` have the same two.
+/// The words of a name and the name itself, all in lower case.
 fn words_of(name: &str) -> BTreeSet<String> {
-    let mut words = BTreeSet::from([name.to_lowercase()]);
-    let mut word = String::new();
-    let mut lower = false;
-    for letter in name.chars() {
-        let ends = !letter.is_alphanumeric() || (lower && letter.is_uppercase());
-        if ends && !word.is_empty() {
-            words.insert(std::mem::take(&mut word));
-        }
-        if letter.is_alphanumeric() {
-            word.extend(letter.to_lowercase());
-        }
-        lower = letter.is_lowercase();
-    }
-    if !word.is_empty() {
-        words.insert(word);
-    }
-    words
+    let words = words_in(name).into_iter().chain([name.to_owned()]);
+    words.map(|word| word.to_lowercase()).collect()
 }
 
 impl GraphReader for MemoryGraph {

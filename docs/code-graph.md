@@ -311,6 +311,15 @@ the commit it left is not published, the answer says which command publishes it.
 `--across web@<commit>,docs@<commit>`. The answer names the commit that was read of each, and says of every definition
 outside of the repository you asked in which one it stands.
 
+When a question names no definition, as `yw explore --repo api 'where a refund is worked out'`, the answer lists
+definitions with some of its words in their names. A server that [matches by meaning](operations.md#matching-by-meaning)
+adds those whose names mean something close, and marks them *found by meaning*. It reads what a definition is, the words
+of its name and of what holds it, and the name of its package, and neither the code nor a comment. Fields, private
+definitions and tests are left out. That a definition is close in meaning does not say that it is related, so ask for
+one of the list by its place. The answer says whether meaning was used, is off on the server, or was not ready. The
+newest commit of the default branch is ready some time after it was published. Other branches and older commits are
+searched by words only, and so is your own checkout.
+
 The server decides how long it works on a question, so `--time`, `--verify` and `--staged` are not for `--repo`. When an
 answer cannot be gone on with, because the snapshots changed meanwhile, it begins anew and says so.
 

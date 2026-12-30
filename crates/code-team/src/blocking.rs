@@ -19,6 +19,8 @@ pub enum Lane {
     Write,
     /// Letting go of what is no longer kept.
     Sweep,
+    /// Giving definitions the vectors by which they are compared.
+    Describe,
 }
 
 /// Does work that blocks, away from the threads that answer requests.

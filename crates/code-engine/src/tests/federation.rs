@@ -23,7 +23,7 @@ use super::support::{
     Graph, Repository, a_dependency, a_package, a_root, absolute, build_outside, caller, candidate,
     far_send, member, named, one_of, path, under, with_origin,
 };
-use crate::{Delta, Engine, EngineError, Federation, Limits, Question};
+use crate::{Delta, Engine, EngineError, Federation, Likely, Limits, Question};
 
 fn id(name: &str) -> RepositoryId {
     RepositoryId::parse(name).unwrap()
@@ -88,7 +88,7 @@ fn across<'a>(home: &'a Graph, others: &[&'a Graph]) -> Federation<'a, MemoryGra
 fn ask(home: &Graph, others: &[&Graph], asked: &str) -> Answer<Exploration> {
     let question = Question::parse(asked).unwrap();
     across(home, others)
-        .explore(&question, &[], &wide(), None)
+        .explore(&question, Likely::Own, &wide(), None)
         .unwrap()
 }
 
@@ -902,7 +902,9 @@ fn a_repository_that_is_named_and_not_there_is_told_and_nothing_more() {
     let (library, consumer) = (library("library", Some("1.2.0")), consumer(&["1.2.0"]));
     let question = Question::parse("`post`").unwrap();
     let federation = across(&library, &[&consumer]).without(id("secret"));
-    let answer = federation.explore(&question, &[], &wide(), None).unwrap();
+    let answer = federation
+        .explore(&question, Likely::Own, &wide(), None)
+        .unwrap();
     let expected = (GapReason::NoSnapshot, "secret".to_owned(), String::new());
     assert_eq!(doubts(&answer), [expected]);
     assert_eq!(answer.also.len(), 1);
@@ -916,8 +918,10 @@ fn a_repository_alone_is_answered_for_as_it_is_without_others() {
     let library = library("library", Some("1.2.0"));
     let question = Question::parse("`post`").unwrap();
     let small = limits(8, 1);
-    let alone = library.engine().explore(&question, &[], &small, None);
-    let answer = across(&library, &[]).explore(&question, &[], &small, None);
+    let alone = library
+        .engine()
+        .explore(&question, Likely::Own, &small, None);
+    let answer = across(&library, &[]).explore(&question, Likely::Own, &small, None);
     assert_eq!(answer.unwrap(), alone.unwrap());
 }
 
@@ -927,7 +931,7 @@ fn in_parts(federation: &Federation<'_, MemoryGraph>, limits: &Limits) -> (usize
     let mut more: Option<Continuation> = None;
     let mut told = Vec::new();
     for number in 1..100 {
-        let part = federation.explore(&question, &[], limits, more.as_ref());
+        let part = federation.explore(&question, Likely::Own, limits, more.as_ref());
         let part = part.unwrap();
         let links = part.result.links.iter();
         told.extend(links.map(|one| serde_json::to_string(one).unwrap()));
@@ -950,11 +954,11 @@ fn an_answer_over_several_repositories_goes_on_only_over_the_same_ones() {
     assert_eq!(told, whole);
 
     let question = Question::parse("`post`").unwrap();
-    let first = federation.explore(&question, &[], &limits(8, 1), None);
+    let first = federation.explore(&question, Likely::Own, &limits(8, 1), None);
     let more = first.unwrap().more;
     let newer = self::consumer(&["1.2.1"]);
     for other in [across(&library, &[]), across(&library, &[&newer])] {
-        let refused = other.explore(&question, &[], &limits(8, 1), more.as_ref());
+        let refused = other.explore(&question, Likely::Own, &limits(8, 1), more.as_ref());
         assert!(matches!(
             refused.unwrap_err(),
             EngineError::Continuation(ContinuationRefused::SnapshotChanged)

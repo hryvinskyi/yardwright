@@ -31,6 +31,9 @@ pub mod paging;
 pub mod ports;
 pub mod public_url;
 pub mod publishing;
+pub mod ranking;
+#[cfg(test)]
+mod ranking_tests;
 pub mod records;
 mod run_note_text;
 mod source_key;

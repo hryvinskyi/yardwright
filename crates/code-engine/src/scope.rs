@@ -57,6 +57,11 @@ impl Scope {
         open.any(|directory| directory.holds(file))
     }
 
+    /// Whether all of a repository is open.
+    pub fn holds_all_of(&self, repository: &RepositoryId) -> bool {
+        self.open.get(repository).is_some_and(is_everything)
+    }
+
     /// Whether answers may show texts.
     pub const fn shows_texts(&self) -> bool {
         self.texts

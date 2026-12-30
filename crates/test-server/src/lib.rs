@@ -513,7 +513,7 @@ impl TestServer {
                 };
                 let app = Arc::new(UseCases::new(&deps));
                 let code = if keeps_graphs {
-                    CodeGraphs::open(&deps, &graphs, GraphLimits::default())
+                    CodeGraphs::open(&deps, &graphs, GraphLimits::default(), Meaning::Off)
                 } else {
                     CodeGraphs::Off
                 };

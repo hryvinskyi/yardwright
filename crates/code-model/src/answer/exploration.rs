@@ -36,6 +36,14 @@ pub struct Exploration {
     /// Whether definitions were looked for by meaning; none where that has no place.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meaning: Option<Meaning>,
+    /// How many definitions were not compared by meaning because the repository has more than are
+    /// described for that. It is told only to those who may read all of the repository.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub meaning_left_out: u64,
+}
+
+const fn is_zero(count: &u64) -> bool {
+    *count == 0
 }
 
 /// A definition that the question names.

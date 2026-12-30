@@ -2,7 +2,7 @@
 
 use std::cell::Cell;
 
-use yw_code_model::answer::{Found, FoundBy};
+use yw_code_model::answer::Found;
 use yw_code_model::digest::Digest;
 use yw_code_model::evidence::{Confidence, Evidence, TestResult};
 use yw_code_model::gaps::{Gap, GapReason, StopReason};
@@ -11,11 +11,10 @@ use yw_code_model::reader::{GraphReader, Observation};
 use yw_code_model::snapshot::Revision;
 
 use super::programs::{
-    begins, explored, limits, link, links, names, program, repository, roots, tests, wide,
-    with_reader,
+    begins, explored, limits, link, links, names, program, repository, tests, wide, with_reader,
 };
 use super::support::{Ends, a_dependency, a_package, a_root};
-use crate::{Engine, EngineError, Limits, Question};
+use crate::{Engine, EngineError, Likely, Limits, Question};
 
 #[test]
 fn both_directions_are_followed_away_from_the_root_and_a_circle_is_told_once() {
@@ -423,7 +422,9 @@ fn a_limit_that_ends_the_walk_is_named_and_none_is_when_all_was_seen() {
     let question = Question::parse("`root`").unwrap();
     let hasty = |budget: &Ends| {
         let engine = Engine::new(&graph.reader, budget);
-        engine.explore(&question, &[], &wide(), None).unwrap()
+        engine
+            .explore(&question, Likely::Own, &wide(), None)
+            .unwrap()
     };
     let hasty = hasty(&Ends(Cell::new(begins(hasty) + 3)));
     assert_eq!(hasty.stopped(), Some(StopReason::Time));
@@ -440,7 +441,7 @@ fn a_walk_that_has_seen_too_much_ends_without_a_way_to_go_on() {
     let question = Question::parse("`root`").unwrap();
     let answer = graph
         .engine()
-        .explore_within(&question, &[], &wide(), None, 3)
+        .explore_within(&question, Likely::Own, &wide(), None, 3)
         .unwrap();
     assert_eq!(links(&answer.result).len(), 2);
     assert_eq!(answer.stopped(), Some(StopReason::Nodes));
@@ -506,7 +507,9 @@ fn no_way_between_two_is_not_the_same_as_a_search_that_ended_early() {
     let question = Question::parse("`start` `alone`").unwrap();
     let hasty = |budget: &Ends| {
         let engine = Engine::new(&graph.reader, budget);
-        engine.explore(&question, &[], &wide(), None).unwrap()
+        engine
+            .explore(&question, Likely::Own, &wide(), None)
+            .unwrap()
     };
     let answer = hasty(&Ends(Cell::new(begins(hasty) + 9)));
     assert_eq!(answer.result.paths[0].found, Found::Incomplete);
@@ -567,23 +570,4 @@ fn a_type_its_members_and_its_implementations_lie_on_the_ways_between_definition
     let answer = explored(&graph, "Transport::send `connect`", limits(1, 200)).unwrap();
     assert_eq!(answer.result.paths[0].found, Found::Yes);
     assert_eq!(answer.result.paths[0].links.len(), 2);
-}
-
-#[test]
-fn roots_that_a_caller_brings_stand_beside_those_of_the_question() {
-    let graph = program(&[("a", CHAIN)]);
-    let question = Question::parse("чому так довго").unwrap();
-    let more = [
-        (graph.symbol("src/a.rs#apart()"), FoundBy::Meaning),
-        (graph.symbol("src/a.rs#one()"), FoundBy::Meaning),
-    ];
-    let answer = graph
-        .engine()
-        .explore(&question, &more, &wide(), None)
-        .unwrap();
-    assert_eq!(roots(&answer.result), ["a#apart", "a#one"]);
-    assert_eq!(answer.result.roots[0].found_by, FoundBy::Meaning);
-    // Likeness means none of them for sure.
-    assert_eq!(answer.found(), Found::Ambiguous);
-    assert!(answer.result.links.is_empty() && answer.result.paths.is_empty());
 }

@@ -20,13 +20,16 @@ mod branches;
 mod budget;
 mod catalogue;
 mod checking;
+mod chosen;
 mod continuing;
 mod dependencies;
+mod describing;
 mod error;
 mod explore;
 mod fragments;
 mod going_back;
 mod impact;
+mod meaning;
 mod project;
 mod publishing;
 mod related;
@@ -41,6 +44,7 @@ pub use branches::{BranchGround, DefaultBranch};
 pub use catalogue::{Catalog, Catalogue, MoveEntry, RepositoryEntry, TargetEntry};
 pub use checking::{Publish, PublishState, ResumeChecks};
 pub use dependencies::Dependencies;
+pub use describing::{DESCRIBE_BATCH, DescribeDefinitions, MOST_DESCRIBED};
 pub use error::CodeError;
 pub use explore::{ExploreTeam, TypeInTeam};
 pub use going_back::GoBack;
@@ -58,9 +62,15 @@ mod catalogue_tests;
 #[cfg(test)]
 mod checking_tests;
 #[cfg(test)]
+mod chosen_tests;
+#[cfg(test)]
+mod describing_tests;
+#[cfg(test)]
 mod explore_tests;
 #[cfg(test)]
 mod impact_tests;
+#[cfg(test)]
+mod meaning_tests;
 #[cfg(test)]
 mod publishing_tests;
 #[cfg(test)]

@@ -12,7 +12,8 @@ use async_trait::async_trait;
 use time::{Duration, OffsetDateTime};
 
 use yw_app::Actor;
-use yw_app::fakes::Fakes;
+use yw_app::fakes::{Fakes, KeywordEmbedder};
+use yw_app::ports::{Embedder, Meaning, ModelId};
 use yw_app::use_cases::{
     Authenticate, ClaimItem, ClaimItemInput, CreateItem, CreateItemInput, CreateMember,
     CreateMemberInput, InitProject, InitProjectInput, NewMember, RegisterSession,
@@ -40,8 +41,8 @@ use yw_domain::settings::{ProjectSettings, SettingsDocument};
 
 use self::archive::FakeArchive;
 use self::graphs::Files;
-use crate::Dependencies;
 use crate::blocking::{Blocking, BlockingError, Job, Lane};
+use crate::{Dependencies, DescribeDefinitions};
 
 /// The instant every test starts at.
 pub const START: OffsetDateTime = OffsetDateTime::UNIX_EPOCH;
@@ -151,6 +152,18 @@ pub struct Person {
     pub session: SessionId,
 }
 
+/// A model of this version for which these words mean the same.
+pub fn model(version: &str, alike: &[&str]) -> Arc<dyn Embedder> {
+    let id = ModelId::new("tiny-model", version).unwrap();
+    Arc::new(KeywordEmbedder::new(id, &[alike]))
+}
+
+/// Gives every definition of the default branches its vector.
+pub async fn describe(mut describing: DescribeDefinitions) {
+    assert!(describing.look().await.unwrap().is_empty());
+    while describing.step().await.unwrap() {}
+}
+
 /// The project `acme` and its archive.
 pub struct Team {
     pub fakes: Fakes,
@@ -198,7 +211,15 @@ impl Team {
         let [bob, carol, robot] = <[Actor; 3]>::try_from(others).unwrap();
         let archive = Arc::new(FakeArchive::default());
         let blocking = Arc::new(AtOnce);
-        let deps = Dependencies::new(&app, archive.clone(), archive.clone(), blocking);
+        let (reads, vectors) = (archive.clone(), archive.clone());
+        let deps = Dependencies::new(
+            &app,
+            archive.clone(),
+            reads,
+            vectors,
+            blocking,
+            Meaning::Off,
+        );
         let team = Self {
             deps,
             archive,
@@ -212,6 +233,14 @@ impl Team {
         };
         team.store_settings(settings).await;
         team
+    }
+
+    /// The ports of a server with this model, over the same records and archive.
+    pub fn with_model(&self, model: Arc<dyn Embedder>) -> Dependencies {
+        Dependencies {
+            meaning: Meaning::On(model),
+            ..self.deps.clone()
+        }
     }
 
     pub async fn store_settings(&self, json: &str) {

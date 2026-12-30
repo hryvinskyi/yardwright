@@ -3496,6 +3496,17 @@ and the [guide](code-graph.md) says how to read the answers.
 - `actual` is the state that answered, and `also` names those of the other repositories.
 - `found` is `yes`, `no`, `ambiguous` (several definitions fit: name one of them) or `incomplete`. Only `no` says that
   there is none.
+- Each of the `roots` of `explore` says in `found_by` how the question led to it: by its `address`, its `name`, `words`
+  of its name, or its `meaning`. The last two count only for a question in which nothing is a name. A likeness is no
+  relation: no link is made from it, and among several such definitions none is chosen, so `found` is `ambiguous`.
+- `meaning` of the `result` stands there for a question in which nothing is a name. `used` says that definitions of the
+  repository were looked for by meaning too, `off` that the server has no model, and `not_ready` that this answer had to
+  do without. Only the newest commit of the default branch is ever ready, some time after it was published: asked at
+  another branch or at an older commit, the answer stays `not_ready` however long you wait. It is `not_ready` too when
+  the model failed or took more than a second. The definitions of other repositories are never looked for by meaning.
+  The next parts of an answer use what the first one used.
+- `meaning_left_out` counts the definitions that are not compared by meaning because the repository has more than
+  50 000 of them. It is told only to those who may read all of the repository, and left out when it is 0.
 - `gaps` lists what is not known. A repository of `across` without a snapshot stands there with the reason
   `no_snapshot`. One that is closed to you is told in the same way when you name it, as is one that does not exist.
 - `restricted` says that some repository of the project is closed to you. It says nothing of whether anything in it
@@ -3555,9 +3566,11 @@ Refusals:
 - `no_snapshot` (`404`): nothing is published of the branch or the commit.
 - `invalid_continuation` (`400`): `continue` is damaged or belongs to another question. Ask without it.
 - `scope_changed` (`409`): what you may read is not what it was when the answer began. Ask without `continue`.
-- `view_expired` (`410`): the snapshots of the answer are no longer kept. Ask without `continue`.
+- `view_expired` (`410`): what the answer began with is no longer kept, a snapshot or that by which definitions were
+  found by meaning. Ask without `continue`.
 - `question_stopped` (`503`): the message names the limit that was met. After *the limit of size* ask with a smaller
-  `limit`, and after *the limit of time* with a smaller `depth` too.
+  `limit`, and after *the limit of time* with a smaller `depth` too. When the model is slow or fails, a part that goes
+  on with an answer found by meaning is stopped by the limit of time: ask for the same part again.
 
 No text of a question is written to the log.
 

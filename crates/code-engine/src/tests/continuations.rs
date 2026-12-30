@@ -14,7 +14,7 @@ use yw_code_model::reader::GraphReader;
 use super::programs::{begins, limits, program, wide};
 use super::renumbered::Renumbered;
 use super::support::{Endless, Ends, Graph};
-use crate::{Delta, Engine, EngineError, Limits, Question, impact};
+use crate::{Delta, Engine, EngineError, Likely, Limits, Question, impact};
 
 /// Calls both ways over three files, a circle, contracts, tests, and names of which nothing is known.
 ///
@@ -151,7 +151,7 @@ fn exploration_in_parts(
     let question = Question::parse(ASKED).unwrap();
     in_parts(time, |budget, more| {
         Engine::new(graph, budget)
-            .explore(&question, &[], &limits, more)
+            .explore(&question, Likely::Own, &limits, more)
             .unwrap()
     })
 }
@@ -216,16 +216,20 @@ fn one_question_over_one_snapshot_has_one_text() {
     fn asked<R: GraphReader>(reader: &R) -> String {
         let question = Question::parse(ASKED).unwrap();
         let engine = Engine::new(reader, &Endless);
-        let answer = engine.explore(&question, &[], &wide(), None).unwrap();
+        let answer = engine
+            .explore(&question, Likely::Own, &wide(), None)
+            .unwrap();
         let several = Question::parse("`send*`").unwrap();
-        let several = engine.explore(&several, &[], &wide(), None).unwrap();
+        let several = engine
+            .explore(&several, Likely::Own, &wide(), None)
+            .unwrap();
         let words = Question::parse("orders of a client").unwrap();
-        let words = engine.explore(&words, &[], &wide(), None).unwrap();
+        let words = engine.explore(&words, Likely::Own, &wide(), None).unwrap();
         // Another store of the snapshot may be asked for the next part.
         let mut parts = Vec::new();
         for _ in 0..8 {
             let more = parts.last().and_then(|part: &Answer<_>| part.more.as_ref());
-            let part = engine.explore(&question, &[], &limits(8, 1), more);
+            let part = engine.explore(&question, Likely::Own, &limits(8, 1), more);
             parts.push(part.unwrap());
         }
         serde_json::to_string(&(answer, several, words, parts)).unwrap()
@@ -255,16 +259,24 @@ fn one_question_over_one_snapshot_has_one_text() {
     let question = Question::parse("Transport::send").unwrap();
     let reader = program(&ways).reader;
     let engine = Engine::new(&reader, &Endless);
-    let first = engine.explore(&question, &[], &wide(), None).unwrap();
+    let first = engine
+        .explore(&question, Likely::Own, &wide(), None)
+        .unwrap();
     assert_eq!(first.result.implementations.len(), 2);
-    let first_part = engine.explore(&question, &[], &limits(8, 1), None).unwrap();
+    let first_part = engine
+        .explore(&question, Likely::Own, &limits(8, 1), None)
+        .unwrap();
     assert_eq!(first_part.result.implementations.len(), 1);
     let turned = Renumbered(program(&ways).reader);
     let engine = Engine::new(&turned, &Endless);
-    let second = engine.explore(&question, &[], &wide(), None).unwrap();
+    let second = engine
+        .explore(&question, Likely::Own, &wide(), None)
+        .unwrap();
     assert_eq!(second, first);
     // Which of the two comes in the first part is no matter of the store either.
-    let second_part = engine.explore(&question, &[], &limits(8, 1), None).unwrap();
+    let second_part = engine
+        .explore(&question, Likely::Own, &limits(8, 1), None)
+        .unwrap();
     assert_eq!(second_part, first_part);
 }
 
@@ -276,11 +288,11 @@ fn an_answer_goes_on_only_for_the_same_question_code_and_rights() {
     let small = limits(8, 1);
     let ask = |graph: &Graph, scope, question: &Question, limits: &Limits, more: &Continuation| {
         let engine = Engine::new(&graph.reader, &Endless).seen_by(scope);
-        engine.explore(question, &[], limits, Some(more))
+        engine.explore(question, Likely::Own, limits, Some(more))
     };
     let first = Engine::new(&graph.reader, &Endless)
         .seen_by(rights)
-        .explore(&question, &[], &small, None)
+        .explore(&question, Likely::Own, &small, None)
         .unwrap();
     let more = first.more.unwrap();
     assert!(ask(&graph, rights, &question, &small, &more).is_ok());

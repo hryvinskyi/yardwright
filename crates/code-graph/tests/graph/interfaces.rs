@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use yw_code_engine::{Engine, Federation, Limits, Question};
+use yw_code_engine::{Engine, Federation, Likely, Limits, Question};
 use yw_code_graph::{Graph, Limits as AskedLimits, View};
 use yw_code_languages::{Described, InterfaceReader, InterfaceReport, Languages};
 use yw_code_model::digest::Digest;
@@ -97,7 +97,9 @@ fn a_document_of_another_checkout_that_describes_the_operation_of_a_handler_may_
     let federation = Federation::new(Engine::new(&served, &Unlimited), vec![&using]).unwrap();
     let limits = Limits::new(2, 40, 1 << 20).unwrap();
     let question = Question::parse("show_widget()").unwrap();
-    let answer = federation.explore(&question, &[], &limits, None).unwrap();
+    let answer = federation
+        .explore(&question, Likely::Own, &limits, None)
+        .unwrap();
     let [link] = answer.result.links.as_slice() else {
         panic!("one use: {:?}", answer.result.links);
     };

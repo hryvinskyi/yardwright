@@ -15,6 +15,7 @@ use yw_code_model::reader::{
 use crate::error::EngineError;
 use crate::evaluation::Evaluation;
 use crate::memory::Memory;
+use crate::question::Question;
 use crate::scope::Scope;
 
 /// Answers questions to one snapshot of a graph.
@@ -195,6 +196,16 @@ impl<'a, R: GraphReader + ?Sized> Engine<'a, R> {
         most: usize,
     ) -> Result<Uses, EngineError> {
         self.users(symbol, after, most)
+    }
+
+    /// The definitions that the words of a question lead to, the best match first; none when the
+    /// question names a definition or has something that can only be a name. Likeness has no place
+    /// there.
+    ///
+    /// # Errors
+    /// [`EngineError`] when the question could not be answered.
+    pub fn by_words(&self, question: &Question) -> Result<Option<Vec<SymbolId>>, EngineError> {
+        self.question().by_words(question)
     }
 
     /// What may run where a definition is called, those for tests last.

@@ -1568,6 +1568,7 @@ exploration::Exploration.fragments[]: exploration::Fragment (may be absent)
 exploration::Exploration.implementations[]: exploration::Implementation (may be absent)
 exploration::Exploration.links[]: link::Link
 exploration::Exploration.meaning = used | off | not_ready (may be absent)
+exploration::Exploration.meaning_left_out (may be absent)
 exploration::Exploration.nodes[]: address::Node
 exploration::Exploration.paths[]: exploration::PathBetween (may be absent)
 exploration::Exploration.roots[]: exploration::Root

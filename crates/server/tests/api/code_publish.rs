@@ -6,6 +6,7 @@ use std::time::Duration;
 use axum::http::{StatusCode, header};
 use serde_json::{Value, json};
 
+use yw_app::ports::Meaning;
 use yw_code_model::digest::Digest;
 use yw_code_model::publication::{MOST_PACK_BYTES, MOST_SENT_BYTES, PackKind, Pointer};
 use yw_domain::member::Role;
@@ -349,10 +350,10 @@ async fn a_file_of_graphs_is_kept_by_one_server_at_a_time() {
     let deps = world.fakes.dependencies();
     let file = world.path("code.db");
     let limits = GraphLimits::default();
-    let second = CodeGraphs::open(&deps, &file, limits);
+    let second = CodeGraphs::open(&deps, &file, limits, Meaning::Off);
     assert!(matches!(second, CodeGraphs::Unusable));
     drop(world.graphs);
     drop(world.router);
-    let after = CodeGraphs::open(&deps, &file, limits);
+    let after = CodeGraphs::open(&deps, &file, limits, Meaning::Off);
     assert!(matches!(after, CodeGraphs::On(_)));
 }

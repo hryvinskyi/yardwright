@@ -8,6 +8,7 @@ use time::{Duration, OffsetDateTime};
 
 use yw_app::Actor;
 use yw_app::fakes::Fakes;
+use yw_app::ports::Meaning;
 use yw_app::use_cases::{ApplySettings, Authenticate, InitProject, InitProjectInput, NewMember};
 use yw_code_model::answer::{Continuation, Exploration};
 use yw_code_model::facts::{FactsVersion, FileFacts, GrammarVersion};
@@ -131,7 +132,14 @@ impl Server {
         let directory = tempfile::tempdir().unwrap();
         let archive = Store::open(&directory.path().join("code.sqlite3"), Purpose::Team);
         let archive = Arc::new(archive.unwrap());
-        let deps = Dependencies::new(&app, archive.clone(), archive, Arc::new(AtOnce));
+        let deps = Dependencies::new(
+            &app,
+            archive.clone(),
+            archive.clone(),
+            archive,
+            Arc::new(AtOnce),
+            Meaning::Off,
+        );
         Self {
             _directory: directory,
             fakes,

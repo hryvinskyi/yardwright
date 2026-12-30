@@ -968,6 +968,23 @@ sha256sum -c /path/to/yw/deploy/embed-model.sha256
   use the same bar to find similar items, so a phrase that shares no word with an item (`night theme` against `Dark
   mode`) still brings it up. The bar is part of the server and is not set.
 
+The same model serves questions about published code that name no definition (see
+[Ask without a checkout](code-graph.md#ask-without-a-checkout)). For them the server describes the definitions of each
+repository in the background, and keeps their vectors in the file of the [code graphs](#code-graphs):
+
+- **What is described**: the newest commit that was published of the default branch, and at most 50 000 definitions of a
+  repository, functions, methods and types first. Other branches and older commits are found by words only.
+- **What the model reads**: what a definition is, the words of its name and of what holds it, and the name of its
+  package. It reads no code, no comment and no path, and nothing of this leaves the server.
+- **Items go first.** The model gets at most 32 definitions at a time, and an item that is written meanwhile waits for
+  one such batch at most. Until all definitions of a commit are described, an answer says that meaning was not ready.
+- **Room**: the vector of a definition has 384 numbers of 4 bytes, so 50 000 of them take about 75 MB in the file of the
+  graphs. This is calculated, not measured. A definition that did not change shares its vector with the commit before,
+  and the hourly deletion lets go of the vectors that no kept commit needs.
+- **Another model** describes every definition again, as it embeds every item again.
+- **A question waits** one second for the model at most, and is then answered by words only. When the model fails for
+  the definitions, the log says so and the server tries again.
+
 ## Slots
 
 A project declares its slots — the shared actions one member does at a time — in its settings, beside its areas, and

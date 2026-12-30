@@ -12,12 +12,15 @@ use yw_code_team::{Blocking, BlockingError, Job, Lane};
 
 use super::GraphLimits;
 
-/// The places of each kind of work. A sweep has one of its own: it writes in many short steps, between
-/// which the others write, so nobody is refused for as long as it takes.
+/// The places of each kind of work. A sweep has one of its own, and so has the work that describes
+/// definitions: each writes in many short steps, between which the others write, so nobody is
+/// refused for as long as it takes. Each of the two does one thing after another and never finds
+/// its place taken.
 pub(super) struct Lanes {
     reads: Arc<Semaphore>,
     writes: Arc<Semaphore>,
     sweeps: Arc<Semaphore>,
+    descriptions: Arc<Semaphore>,
     patience: Duration,
 }
 
@@ -27,6 +30,7 @@ impl Lanes {
             reads: Arc::new(Semaphore::new(limits.reads)),
             writes: Arc::new(Semaphore::new(limits.writes)),
             sweeps: Arc::new(Semaphore::new(1)),
+            descriptions: Arc::new(Semaphore::new(1)),
             patience: limits.patience,
         }
     }
@@ -39,6 +43,7 @@ impl Blocking for Lanes {
             Lane::Read => &self.reads,
             Lane::Write => &self.writes,
             Lane::Sweep => &self.sweeps,
+            Lane::Describe => &self.descriptions,
         };
         let turn = timeout(self.patience, places.clone().acquire_owned()).await;
         let place = turn

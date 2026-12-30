@@ -24,6 +24,7 @@ mod state_tests;
 mod target;
 #[cfg(test)]
 mod target_tests;
+mod vectors;
 
 pub use archive::{ArchiveError, MOST_OPEN, SnapshotArchive, SnapshotReads};
 pub use catalogue::{
@@ -46,3 +47,4 @@ pub use rows::{
 };
 pub use state::{PublicationState, Refusal, StateRefused};
 pub use target::{Held, Pointer, PointerMoved, Target, outlived};
+pub use vectors::{DeclarationVectors, VectorSet, VisitVector};

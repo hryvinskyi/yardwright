@@ -1,4 +1,5 @@
 use yw_app::AppError;
+use yw_app::ports::EmbedError;
 use yw_code_model::answer::ContinuationRefused;
 use yw_code_model::gaps::StopReason;
 use yw_code_model::publication::{
@@ -84,6 +85,14 @@ fn every_refusal_of_the_code_graphs_has_its_status() {
         (CodeError::Full, 429, "code_graph_busy"),
         (unavailable(), 503, "code_graph_unavailable"),
         (CodeError::Interrupted, 500, "internal"),
+        (
+            CodeError::Model(EmbedError::Count {
+                asked: 2,
+                answered: 1,
+            }),
+            500,
+            "internal",
+        ),
     ] {
         let told = ApiError::from(error);
         assert_eq!((told.status().as_u16(), told.code()), (status, code));

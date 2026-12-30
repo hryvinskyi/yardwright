@@ -9,7 +9,7 @@ use super::programs::{
     with_reader,
 };
 use super::support::Graph;
-use crate::{EngineError, Question};
+use crate::{EngineError, Likely, Question};
 
 const MAIL: &str = "
 trait Transport
@@ -141,6 +141,52 @@ fn a_question_leads_to_what_it_names_whatever_words_stand_around() {
     let called = explored(&graph, "Catalog::items()", wide()).unwrap();
     let kind = called.result.nodes[0].kind;
     assert_eq!(kind, yw_code_model::facts::DeclarationKind::Method);
+}
+
+#[test]
+fn only_a_question_that_names_nothing_leads_by_its_words_to_what_is_likely() {
+    let graph = world();
+    let letter = graph.symbol("src/mail.rs#deliverLetter()");
+    for (question, expected) in [
+        ("чому letter", Some(vec![letter])),
+        ("чому довго", Some(vec![])),
+        // A word that is the name of a definition names it.
+        ("fetch the letter", None),
+        // What can only be a name is one, although nothing is declared so.
+        ("`letter`", None),
+    ] {
+        let question = Question::parse(question).unwrap();
+        let found = graph.engine().by_words(&question).unwrap();
+        assert_eq!(found, expected, "{}", question.text());
+    }
+}
+
+#[test]
+fn what_a_caller_found_likely_is_told_in_its_order_and_nothing_else_is_searched_for() {
+    let graph = world();
+    let explore = |question: &str, given: &[_]| {
+        let question = Question::parse(question).unwrap();
+        let likely = Likely::Given(given);
+        let explored = graph.engine().explore(&question, likely, &wide(), None);
+        explored.unwrap()
+    };
+    let given = [
+        (graph.symbol("src/shop/stock.rs#count()"), FoundBy::Meaning),
+        (graph.symbol("src/mail.rs#fetch()"), FoundBy::Words),
+    ];
+    let answer = explore("чому letter", &given);
+    assert_eq!(roots(&answer.result), ["shop/stock#count", "mail#fetch"]);
+    let found_by = answer.result.roots.iter().map(|root| root.found_by);
+    let found_by: Vec<FoundBy> = found_by.collect();
+    assert_eq!(found_by, [FoundBy::Meaning, FoundBy::Words]);
+    // Likeness means none of them for sure.
+    assert_eq!(answer.found(), Found::Ambiguous);
+    assert!(answer.result.links.is_empty() && answer.result.paths.is_empty());
+
+    assert_eq!(explore("чому letter", &[]).found(), Found::No);
+    let named = explore("fetch", &given);
+    assert_eq!(roots(&named.result), ["mail#fetch"]);
+    assert_eq!(named.result.roots[0].found_by, FoundBy::Name);
 }
 
 #[test]

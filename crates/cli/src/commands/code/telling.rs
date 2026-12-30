@@ -4,6 +4,8 @@
 //! before it stands among the others.
 
 mod answers;
+#[cfg(test)]
+mod answers_tests;
 mod changes;
 mod state;
 mod team;

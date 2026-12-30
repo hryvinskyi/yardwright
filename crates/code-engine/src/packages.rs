@@ -124,7 +124,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
 }
 
 /// Whether a file stands where only tests are.
-pub(crate) fn stands_among_tests(packages: &[Package], path: &RelativePath) -> bool {
+pub fn stands_among_tests(packages: &[Package], path: &RelativePath) -> bool {
     own_packages(packages, path)
         .into_iter()
         .flat_map(|package| &package.roots)
@@ -146,7 +146,7 @@ pub(crate) fn own_packages<'p>(packages: &'p [Package], file: &RelativePath) -> 
 }
 
 /// The innermost package that holds a file.
-pub(crate) fn package_of<'p>(packages: &'p [Package], file: &RelativePath) -> Option<&'p Package> {
+pub fn package_of<'p>(packages: &'p [Package], file: &RelativePath) -> Option<&'p Package> {
     own_packages(packages, file)
         .into_iter()
         .rev()

@@ -49,6 +49,7 @@ pub async fn run_graph_sweep(graphs: Arc<Graphs>, every: Duration, mut stop: Sto
                 generations = swept.generations,
                 facts = swept.facts,
                 texts = swept.texts,
+                vectors = swept.vectors,
                 "the graphs of code were swept"
             ),
             Err(error) => {
