@@ -327,6 +327,7 @@ mod tests {
             managed_run: false,
             taken_at,
             reset_done: true,
+            code_key: None,
         }
     }
 

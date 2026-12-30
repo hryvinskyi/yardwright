@@ -10,13 +10,15 @@ mod changes;
 mod measured;
 mod state;
 mod team;
+#[cfg(test)]
+mod team_tests;
 
 use yw_code_model::answer::Address;
 use yw_code_model::gaps::Gap;
 use yw_code_model::names::{RelativePath, RepositoryId};
 use yw_code_model::place::Site;
 use yw_code_model::snapshot::{Layer, Revision};
-use yw_secret::model::shown;
+use yw_secret::model::{shown, shown_lines};
 
 pub(super) use answers::{Beside, exploration, types};
 pub(super) use changes::impact;
@@ -78,6 +80,23 @@ fn view(layer: Layer, revision: &Revision) -> String {
 fn count(number: u64, thing: &str) -> String {
     let ending = if number == 1 { "" } else { "s" };
     format!("{number} {thing}{ending}")
+}
+
+/// The lines of a text that somebody else wrote, each safe to print. What has to be told from the lines of
+/// yw needs a sign before it.
+fn safe_lines(text: &str) -> Vec<String> {
+    let numbered = shown_lines(text);
+    let lines = numbered.lines().map(|line| {
+        // Each begins with its number in the text and two spaces, and shorter numbers are indented.
+        let line = line.trim_start().split_once("  ");
+        line.map_or_else(String::new, |(_, line)| line.to_owned())
+    });
+    lines.collect()
+}
+
+/// A text of several lines, such as the place of a mistake in a file, safe to print as it is laid out.
+pub(super) fn laid_out(text: &str) -> String {
+    safe_lines(text).join("\n")
 }
 
 fn at(path: &RelativePath, site: Site) -> String {

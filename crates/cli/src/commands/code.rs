@@ -11,6 +11,7 @@ mod telling;
 mod tools;
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use yw_client::ClientOptions;
 use yw_client::locations::Locations;
@@ -31,6 +32,7 @@ use crate::failure::Failure;
 use crate::hosts::{self, HostSession};
 use crate::output::Printer;
 
+pub use self::adapters::Groups as AdapterGroups;
 pub use self::desk::Desk;
 pub use self::local::{GivenUp, HEAD, LocalAsk};
 pub use self::team::OpenGraph;
@@ -43,11 +45,12 @@ pub fn run(
     let state = Locations::from_env(&|key| env.get(key).cloned())
         .map_err(|error| Failure::config("no_directory", error.to_string()))?;
     let directory = std::env::current_dir().map_err(|_| failure(Error::Git))?;
+    let groups = Arc::<AdapterGroups>::default();
     // The programs are listed and allowed without the graph, also when an entry of theirs is refused, and
     // a measurement has a graph of its own.
     let operation = match operation {
         CodeOperation::Code(CodeCommand::Adapters { command }) => {
-            return adapters::run(command, &directory, env, printer);
+            return adapters::run(command, &directory, env, &groups, printer);
         }
         CodeOperation::Code(CodeCommand::Measure(args)) => {
             return measure::run(&args, &directory, printer);
@@ -65,7 +68,7 @@ pub fn run(
         let ctx = Context::new(env.clone(), directory, printer, ClientOptions::default());
         return tools::serve(ctx, hosts::session_of_server(var, state_dir));
     }
-    let desk = Desk::new(directory, state_dir.to_owned(), env, printer)?;
+    let desk = Desk::new(directory, state_dir.to_owned(), env, groups, printer)?;
     let caller = hosts::session_of_shell(var, state_dir);
     let caller = caller.as_ref().map(HostSession::name);
     let graph = desk.graph(caller.as_deref())?;

@@ -58,9 +58,10 @@ use std::path::{Path, PathBuf};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
+use sha2::{Digest as _, Sha256};
 use time::OffsetDateTime;
 
+use yw_code_model::digest::Digest;
 use yw_domain::area::QualifiedArea;
 use yw_domain::handle::Handle;
 use yw_domain::ids::{ItemId, MessageId, SessionId, ThreadId};
@@ -128,6 +129,10 @@ pub struct WorktreeHoldRecord {
     /// Whether the worktree was rescued and reset (or prepared) for this holder to the end; a take
     /// answered again resumes one that did not finish.
     pub reset_done: bool,
+    /// By which key this machine keeps what it learns of the worktree's code, so that it is found also
+    /// once the worktree is gone. `None` when there was no worktree yet to ask for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code_key: Option<Digest>,
 }
 
 /// Who left the last sign of life in a worktree: a session, and its agent when an agent did.
@@ -1417,6 +1422,7 @@ mod tests {
             managed_run: false,
             taken_at: OffsetDateTime::UNIX_EPOCH,
             reset_done: true,
+            code_key: None,
         };
         worktrees.remember_hold(&name, &hold).unwrap();
         assert_eq!(
@@ -1438,6 +1444,7 @@ mod tests {
             managed_run: false,
             taken_at: OffsetDateTime::UNIX_EPOCH,
             reset_done: true,
+            code_key: None,
         };
         let none = record(None, false);
         assert_eq!(none.retaken_item(), (None, None));
@@ -1491,6 +1498,7 @@ mod tests {
             managed_run: false,
             taken_at: at,
             reset_done: false,
+            code_key: Some(Digest::of(b"worktree2")),
         };
         worktrees.remember_hold(&name, &record).unwrap();
         assert_eq!(worktrees.hold(&name), Some(record.clone()));

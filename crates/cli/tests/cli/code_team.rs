@@ -332,6 +332,33 @@ fn a_branch_is_published_with_the_commit_it_left_and_again_when_it_was_rebased()
 }
 
 #[test]
+fn a_branch_published_again_at_the_same_commit_takes_the_base_it_has_now() {
+    let team = Team::new();
+    git(&team.checkout, &["checkout", "-q", "-b", "lower"]);
+    write(&team.checkout, "a.php", "<?php\nfunction send($a) {}\n");
+    let lower = commit(&team.checkout);
+    git(&team.checkout, &["checkout", "-q", "-b", "upper"]);
+    let changed = "<?php\nfunction pack($b) { send(); }\n";
+    write(&team.checkout, "b.php", changed);
+    commit(&team.checkout);
+    let publish = ["code", "publish", "--target", "upper"];
+    let base = || team.target(&json!({"branch": "upper"}))["generations"][0]["base"].clone();
+    team.asks(&publish);
+    assert_eq!(base(), team.first.as_str());
+
+    // With the merge of the lower branch, the upper one leaves `main` at another commit.
+    git(&team.checkout, &["checkout", "-q", "main"]);
+    let who = ["-c", "user.name=Tester", "-c", "user.email=t@example.com"];
+    let unsigned = ["-c", "commit.gpgsign=false"];
+    let merge = ["merge", "-q", "--no-ff", "-m", "merge", "lower"];
+    git(&team.checkout, &[&who[..], &unsigned, &merge].concat());
+    git(&team.checkout, &["checkout", "-q", "upper"]);
+    let again = team.asks(&publish);
+    assert_eq!(again["was_there"], true, "{again}");
+    assert_eq!(base(), lower.as_str());
+}
+
+#[test]
 fn a_job_publishes_a_rewritten_branch_only_while_the_remote_says_that_it_stands_there() {
     let team = Team::new();
     git(&team.checkout, &["checkout", "-q", "-b", "feature"]);
@@ -411,6 +438,11 @@ fn published_code_is_asked_about_without_a_checkout() {
     let told = text(&told.stdout);
     assert!(told.contains("pack  calls  send"), "{told}");
     assert!(told.contains(&team.first), "{told}");
+    let default = ask(&["impact", "--repo", "acme/api", "--branch", "main"]);
+    assert_eq!(status(&default), 0);
+    let told = text(&default.stdout);
+    assert!(told.contains("This is the default branch"), "{told}");
+    assert!(!told.contains("yw code publish"), "{told}");
     let unknown = ask(&["explore", "--repo", "acme/none", "send()"]);
     assert_eq!(status(&unknown), 2);
     assert!(text(&unknown.stderr).contains("api"));

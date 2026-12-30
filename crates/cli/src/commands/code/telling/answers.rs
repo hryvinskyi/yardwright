@@ -1,21 +1,22 @@
 //! What stands around a definition, and which type a value has.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use yw_code_graph::Over;
 use yw_code_model::answer::{
     Answer, Exploration, Found, FoundBy, Fragment, Implementation, Link, LocalDifference, Meaning,
     Node, NodeKey, PathBetween, RelatedTest, Root, TypeAnswer,
 };
-use yw_code_model::evidence::{Confidence, Evidence, Step};
+use yw_code_model::digest::Digest;
+use yw_code_model::evidence::{Confidence, Evidence, Step, TestResult};
 use yw_code_model::gaps::StopReason;
 use yw_code_model::names::RepositoryId;
 use yw_code_model::place::Span;
 use yw_code_model::terms::Origin;
-use yw_secret::model::{shown, shown_lines};
+use yw_secret::model::shown;
 
 use super::team::over;
-use super::{Parts, at, count, definition, gap, named, view};
+use super::{Parts, at, count, definition, gap, named, safe_lines, view};
 use crate::commands::work::quoted;
 
 /// The most gaps that are told one by one.
@@ -257,7 +258,16 @@ pub(super) fn surroundings(
     );
     let for_tests = for_tests.into_iter().map(line);
     told.add("What may run in its place, for tests only", for_tests);
-    told.add("Tests", tests.iter().map(|one| test(one, nodes)));
+    let mut reports = Reports::new();
+    for one in tests {
+        let seen = coverage(one).map(|(report, _)| report);
+        reports.entry(run(one)).or_default().extend(seen);
+    }
+    let line = |one: &RelatedTest| {
+        let is_in_several = reports.get(&run(one)).is_some_and(|all| all.len() > 1);
+        test(one, nodes, is_in_several)
+    };
+    told.add("Tests", tests.iter().map(line));
     told.add(
         "Code",
         fragments.iter().map(|one| fragment(one, nodes.home)),
@@ -390,7 +400,32 @@ fn way(path: &PathBetween, nodes: &Nodes<'_>) -> String {
     told
 }
 
-fn test(test: &RelatedTest, nodes: &Nodes<'_>) -> String {
+/// The reports of coverage that saw a test run a definition.
+type Reports<'a> = BTreeMap<Run<'a>, BTreeSet<&'a Digest>>;
+
+/// A definition, and the name in the report of the test that ran it.
+type Run<'a> = (&'a NodeKey, Option<&'a str>);
+
+fn run(test: &RelatedTest) -> Run<'_> {
+    (&test.of, test.name.as_deref())
+}
+
+/// The reports that speak of a test, with what they say of its end.
+fn coverage(test: &RelatedTest) -> impl Iterator<Item = (&Digest, TestResult)> {
+    test.evidence.iter().filter_map(|evidence| match evidence {
+        Evidence::Coverage { report, result, .. } => Some((report, *result)),
+        Evidence::Declared { .. }
+        | Evidence::Build { .. }
+        | Evidence::Adapter { .. }
+        | Evidence::Manifest { .. }
+        | Evidence::Interface { .. }
+        | Evidence::Name
+        | Evidence::Other => None,
+    })
+}
+
+/// A test, and what it has to do with a definition. The report is named where several speak of the same.
+fn test(test: &RelatedTest, nodes: &Nodes<'_>, is_in_several: bool) -> String {
     let of = nodes.name(&test.of);
     let name = match (&test.test, &test.name) {
         (Some(key), _) => nodes.definition(key),
@@ -400,17 +435,19 @@ fn test(test: &RelatedTest, nodes: &Nodes<'_>) -> String {
     if !test.observed {
         return format!("{name}  calls lead to {of}; nothing shows that it ran it");
     }
-    let results = test.evidence.iter().filter_map(|evidence| match evidence {
-        Evidence::Coverage { result, .. } => Some(result.words()),
-        Evidence::Declared { .. }
-        | Evidence::Build { .. }
-        | Evidence::Adapter { .. }
-        | Evidence::Manifest { .. }
-        | Evidence::Interface { .. }
-        | Evidence::Name
-        | Evidence::Other => None,
-    });
-    let results: Vec<_> = results.collect();
+    let results: Vec<_> = coverage(test)
+        .map(|(report, result)| {
+            if is_in_several {
+                format!(
+                    "{} in the report {:.12}",
+                    result.words(),
+                    report.to_string()
+                )
+            } else {
+                result.words().to_owned()
+            }
+        })
+        .collect();
     format!("{name}  ran {of}: {}", results.join(", "))
 }
 
@@ -460,11 +497,8 @@ fn code(text: &str, extent: Span) -> String {
 
 /// The lines of a text that somebody else wrote, each behind a bar.
 fn bars(text: &str) -> String {
-    let shown = shown_lines(text);
-    let lines = shown.lines().map(|line| {
-        // Each line begins with its number in the text and two spaces.
-        let line = line.split_once("  ").map_or("", |(_, line)| line);
-        format!("    | {line}")
-    });
+    let lines = safe_lines(text)
+        .into_iter()
+        .map(|line| format!("    | {line}"));
     lines.collect::<Vec<_>>().join("\n")
 }

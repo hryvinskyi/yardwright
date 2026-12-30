@@ -288,6 +288,7 @@ impl WorktreePool for ClientWorktreePool {
                 managed_run: false,
                 taken_at: SystemClock.now(),
                 reset_done: true,
+                code_key: None,
             };
             if let Err(error) = self.pool.remember_hold(name, &record, &to_log) {
                 tracing::debug!(error = %error, "a worktree's holder could not be recorded");

@@ -61,12 +61,16 @@ pub(super) struct Hello {
 }
 
 impl ProcessHost {
-    pub(super) fn new(entries: Vec<Entry>, env: HashMap<String, String>) -> Self {
+    pub(super) fn new(
+        entries: Vec<Entry>,
+        env: HashMap<String, String>,
+        groups: Arc<Groups>,
+    ) -> Self {
         Self {
             programs: entries.iter().map(Entry::as_program).collect(),
             entries,
             env,
-            groups: Arc::default(),
+            groups,
         }
     }
 }
@@ -210,7 +214,8 @@ pub(super) fn begin(
     })
 }
 
-/// Lets a program say what it is, for a person who allows it. It is asked for nothing.
+/// Lets a program say what it is, for a person who allows it. It is asked for nothing, and only the file
+/// with this `digest` is started.
 pub(super) fn greet(
     wanted: &AllowAdapter,
     before: Option<&Entry>,
@@ -265,7 +270,14 @@ pub(super) fn greet(
         revision: &no_commit()?,
         layer: Layer::Working,
     };
-    let (adapter, hello) = begin(&launch, &about, place.env, &Arc::default())?;
+    // The person took their time, and said yes to the file that they were shown.
+    if file::digest(program).map_err(AdapterFault::missing)? != digest {
+        return Err(AdapterFault::missing(format!(
+            "{} is another file by now than the one that was shown: look at it and allow it again",
+            program.display()
+        )));
+    }
+    let (adapter, hello) = begin(&launch, &about, place.env, place.groups)?;
     // It ends before its directory does.
     drop(adapter);
     Ok(hello)

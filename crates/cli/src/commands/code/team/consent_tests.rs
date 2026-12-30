@@ -34,7 +34,7 @@ impl TokenInput for Person {
 
 #[test]
 fn only_the_yes_of_a_person_replaces_a_published_commit() {
-    let branch = BranchName::parse("main").unwrap();
+    let branch = BranchName::parse("feature/\u{202e}gnihton").unwrap();
     let [published, revision] = ["a", "b"].map(|digit| Revision::parse(&digit.repeat(40)).unwrap());
     let replacing = Replacing {
         branch: &branch,
@@ -58,5 +58,10 @@ fn only_the_yes_of_a_person_replaces_a_published_commit() {
         // A person sees what is replaced and that it is the newer one.
         let is_told = told.contains(published.as_str()) && told.contains("older");
         assert_eq!(is_told, says.is_some(), "{told}");
+        // The name of a branch cannot turn around what they are asked.
+        let failed = done.err().map(|failure| failure.message);
+        let all = format!("{told}{}", failed.unwrap_or_default());
+        assert!(all.contains("⟨U+202E⟩gnihton"), "{all:?}");
+        assert!(!all.contains('\u{202e}'), "{all:?}");
     }
 }

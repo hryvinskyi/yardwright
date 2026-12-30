@@ -121,13 +121,11 @@ pub(super) fn published(told: &mut Parts, side: &Published) {
 }
 
 fn default_branch(branch: &DefaultBranch) -> String {
+    let name = shown(branch.name.as_str());
     match branch.ground {
-        BranchGround::Settings | BranchGround::Forge => branch.name.to_string(),
+        BranchGround::Settings | BranchGround::Forge => name,
         BranchGround::Assumed => {
-            format!(
-                "{} (taken for the default branch: nothing names one)",
-                branch.name
-            )
+            format!("{name} (taken for the default branch: nothing names one)")
         }
     }
 }
@@ -435,7 +433,7 @@ pub(in crate::commands::code) fn branch_impact(told: &BranchImpact, options: &st
     let head = format!(
         "{} · {}",
         shown(told.actual.repository.as_str()),
-        told.branch
+        shown(told.branch.as_str())
     );
     let mut parts = match &told.impact {
         Some(answer) => Parts::new(format!("{head}\n{}", impact(answer, &beside))),
@@ -446,6 +444,9 @@ pub(in crate::commands::code) fn branch_impact(told: &BranchImpact, options: &st
     };
     match &told.before {
         BeforeBranch::Compared { .. } => {}
+        BeforeBranch::DefaultBranch => parts.say(
+            "This is the default branch, which is compared with nothing by itself. Pass --base <commit> to compare it with a commit.",
+        ),
         BeforeBranch::Missing(missing) => {
             parts.say(
                 "The branch was not compared: the commit to compare it with is not published.",
@@ -482,7 +483,7 @@ fn meets(one: &RelatedBranch) -> String {
     let mut told = format!(
         "#{}  {}{}",
         one.item,
-        one.branch,
+        shown(one.branch.as_str()),
         repository.unwrap_or_default()
     );
     for place in &one.shared {

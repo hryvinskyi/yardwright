@@ -241,6 +241,7 @@ mod tests {
             managed_run: false,
             taken_at: OffsetDateTime::UNIX_EPOCH,
             reset_done: true,
+            code_key: None,
         }
     }
 

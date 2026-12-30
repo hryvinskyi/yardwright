@@ -18,6 +18,7 @@ use yw_code_model::names::{AdapterId, Language};
 use yw_domain::config_names;
 use yw_secret::model::shown;
 
+use crate::commands::code::telling::laid_out;
 use crate::failure::Failure;
 
 /// The name of the file.
@@ -118,18 +119,19 @@ pub(super) fn path_of(dirs: &GitDirs) -> PathBuf {
 /// # Errors
 /// A [`Failure`] when the file cannot be read or used.
 pub(super) fn read(path: &Path) -> Result<Vec<Entry>, Failure> {
+    // `why` is safe to print as it is.
     let refused = |why: &str| {
         let path = shown(&path.display().to_string());
         Failure::config(
             "invalid_code_settings",
-            format!("{path} cannot be used: {}", shown(why)),
+            format!("{path} cannot be used: {why}"),
         )
         .telling("The settings of the code graph of this checkout cannot be used.")
     };
     match fs::read_to_string(path) {
-        Ok(text) => parse(&text).map_err(|why| refused(&why)),
+        Ok(text) => parse(&text).map_err(|why| refused(&laid_out(&why))),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
-        Err(error) => Err(refused(&error.to_string())),
+        Err(error) => Err(refused(&shown(&error.to_string()))),
     }
 }
 
@@ -221,10 +223,12 @@ fn checked(written: WrittenEntry, known: &BTreeSet<Language>) -> Result<Entry, S
         digest,
         arguments: &arguments,
         environment: &environment,
+        kind,
+        initialization: initialization.as_ref(),
         trust_checkout,
     };
     let program = Program {
-        program: AdapterProgram::new(id, &version, started.mark())
+        program: AdapterProgram::new(id, &version, started.mark()?)
             .map_err(|error| error.to_string())?,
         sees: match kind {
             Kind::Facts => Sees::TheView,
@@ -255,11 +259,13 @@ struct Started<'a> {
     digest: Digest,
     arguments: &'a [String],
     environment: &'a [String],
+    kind: Kind,
+    initialization: Option<&'a toml::Table>,
     trust_checkout: bool,
 }
 
 impl Started<'_> {
-    fn mark(&self) -> Digest {
+    fn mark(&self) -> Result<Digest, String> {
         let mut mark = Digester::new();
         mark.part(self.digest.as_bytes())
             // The directory that it is started in follows from these two.
@@ -271,7 +277,16 @@ impl Started<'_> {
                 mark.part(text.as_bytes());
             }
         }
-        mark.finish()
+        mark.number(match self.kind {
+            Kind::Facts => 0,
+            Kind::LanguageServer => 1,
+        });
+        if let Some(initialization) = self.initialization {
+            let text = toml::to_string(initialization);
+            let text = text.map_err(|error| format!("initialization: {error}"))?;
+            mark.part(text.as_bytes());
+        }
+        Ok(mark.finish())
     }
 }
 

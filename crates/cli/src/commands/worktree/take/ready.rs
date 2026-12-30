@@ -258,6 +258,7 @@ impl<P: ProjectCommands> Taker<'_, P> {
             managed_run,
             taken_at,
             reset_done: done,
+            code_key: None,
         };
         // The record is written up to three times in one take, and what stays undeleted is told once.
         let tell = |text: &str| {

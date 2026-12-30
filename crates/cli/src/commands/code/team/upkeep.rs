@@ -8,6 +8,7 @@ use yw_code_model::digest::Digest;
 use yw_code_model::publication::{Pointer, Target};
 use yw_domain::radar::BranchName;
 use yw_domain::repo::RepoId;
+use yw_secret::model::shown;
 
 use super::Team;
 use super::repository::known_as;
@@ -85,7 +86,11 @@ pub fn back(
     let Some(before) = entry.target(&target).map(|target| &target.pointer) else {
         return Err(Failure::refused(
             "no_snapshot",
-            format!("Nothing is published of {branch} in {}.", entry.repository),
+            format!(
+                "Nothing is published of {} in {}.",
+                shown(branch.as_str()),
+                entry.repository
+            ),
         ));
     };
     let request = GoBackRequest {

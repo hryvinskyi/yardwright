@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use nix::sys::signal::kill;
@@ -72,7 +73,7 @@ impl World {
             ("LISTED".to_owned(), "1".to_owned()),
             ("A_SECRET".to_owned(), "1".to_owned()),
         ]);
-        let host = ProcessHost::new(parse(&text).unwrap(), env);
+        let host = ProcessHost::new(parse(&text).unwrap(), env, Arc::default());
         let [program] = host.programs() else {
             panic!("one program")
         };
@@ -170,6 +171,12 @@ fn a_program_that_cannot_be_talked_to_says_why() {
     for (plays, lines, kind, told) in [
         ("of-another-contract", "", FaultKind::Failed, "version 2"),
         ("silent", "start_ms = 300", FaultKind::Silent, "300 ms"),
+        (
+            "at-work-for-ever",
+            "start_ms = 1500",
+            FaultKind::Silent,
+            "after 1500 ms: start_ms in its entry gives it longer",
+        ),
         ("floods", "", FaultKind::Failed, "longer than"),
         ("breaks", "", FaultKind::Failed, "no index"),
         (

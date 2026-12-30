@@ -12,7 +12,7 @@ use yw_client::ClientError;
 use yw_code_graph::Graph;
 use yw_code_model::answer::ContinuationRefused;
 
-use crate::commands::code::{Desk, GivenUp, OpenGraph, failure};
+use crate::commands::code::{AdapterGroups, Desk, GivenUp, OpenGraph, failure};
 use crate::context::{Connection, Context};
 use crate::failure::Failure;
 use crate::mcp::answer;
@@ -34,6 +34,8 @@ const INVALID_CONTINUATION: &str = "invalid_continuation";
 #[derive(Clone)]
 pub struct Code {
     ctx: Arc<Context>,
+    /// The programs outside that every desk of this process starts.
+    groups: Arc<AdapterGroups>,
     /// Made by the first question to the checkout.
     desk: Arc<Mutex<Option<Arc<Desk>>>>,
 }
@@ -45,10 +47,12 @@ pub fn given_up(context: &RequestContext<RoleServer>) -> Arc<GivenUp> {
 }
 
 impl Code {
-    /// The code around the directory of `ctx`, and what is published in its project.
+    /// The code around the directory of `ctx`, and what is published in its project. A process makes one
+    /// and clones it.
     pub fn new(ctx: Arc<Context>) -> Self {
         Self {
             ctx,
+            groups: Arc::default(),
             desk: Arc::default(),
         }
     }
@@ -149,6 +153,7 @@ impl Code {
             self.ctx.cwd.clone(),
             state,
             self.ctx.env(),
+            Arc::clone(&self.groups),
             self.ctx.printer,
         )?;
         Ok(Arc::clone(made.insert(Arc::new(desk))))

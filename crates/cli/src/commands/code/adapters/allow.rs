@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, value};
 use yw_client::private_file::{self, Principal};
@@ -14,10 +15,12 @@ use yw_code_model::names::{AdapterId, Language};
 use yw_secret::model::shown;
 
 use super::file;
+use super::group::Groups;
 use super::host::{self, Hello};
 use super::listing::Listed;
 use super::settings::{self, Entry, Kind};
 use crate::cli::AllowAdapter;
+use crate::commands::code::telling::laid_out;
 use crate::commands::secret_input::{TokenInput, is_yes};
 use crate::commands::work::quoted;
 use crate::failure::Failure;
@@ -29,6 +32,7 @@ pub(super) struct Place<'a> {
     /// The root of the checkout.
     pub(super) root: &'a Path,
     pub(super) env: &'a HashMap<String, String>,
+    pub(super) groups: &'a Arc<Groups>,
 }
 
 /// What a person looks at before the yes.
@@ -111,7 +115,7 @@ pub(super) fn allow(
         Err(error) => return Err(unwritten(&error.to_string())),
     };
     let text = written(&text, &wanted, &marks)?;
-    let entries = settings::parse(&text).map_err(|why| unfit(&why))?;
+    let entries = settings::parse(&text).map_err(|why| not_allowed(&laid_out(&why)))?;
     let entry = entries.iter().find(|entry| *entry.id() == wanted.id);
     let entry = entry.ok_or_else(|| unwritten("its entry could not be found again"))?;
     if let Some(directory) = place.file.parent() {
@@ -124,16 +128,26 @@ pub(super) fn allow(
 }
 
 fn unfit(why: &str) -> Failure {
+    not_allowed(&shown(why))
+}
+
+/// The same for a reason that is safe to print as it is.
+fn not_allowed(why: &str) -> Failure {
     Failure::config(
         "adapter_unfit",
-        format!("The program was not allowed: {}.", shown(why)),
+        format!("The program was not allowed: {why}."),
     )
 }
 
 fn unwritten(why: &str) -> Failure {
+    not_written(&shown(why))
+}
+
+/// The same for a reason that is safe to print as it is.
+fn not_written(why: &str) -> Failure {
     Failure::config(
         "adapter_unwritten",
-        format!("The entry could not be written: {}.", shown(why)),
+        format!("The entry could not be written: {why}."),
     )
 }
 
@@ -230,7 +244,7 @@ fn marks(
 fn written(text: &str, wanted: &AllowAdapter, marks: &Marks) -> Result<String, Failure> {
     let mut document: DocumentMut = text
         .parse()
-        .map_err(|error: toml_edit::TomlError| unwritten(&error.to_string()))?;
+        .map_err(|error: toml_edit::TomlError| not_written(&laid_out(&error.to_string())))?;
     let entries = document
         .entry("adapter")
         .or_insert_with(|| Item::ArrayOfTables(ArrayOfTables::new()))

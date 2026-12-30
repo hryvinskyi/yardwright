@@ -10,7 +10,7 @@ use super::host::NOT_HERE;
 
 /// The programs that run now, of which there is none.
 #[derive(Default)]
-pub(super) struct Groups;
+pub struct Groups;
 
 /// A program with what it started, of which there is none.
 pub(super) enum Group {}

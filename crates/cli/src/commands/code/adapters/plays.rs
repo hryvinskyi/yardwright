@@ -47,7 +47,7 @@ pub(super) fn interpreter(directory: &Path, checkout: &Path) -> (PathBuf, Digest
 
 /// Writes a program and gives it with its digest. The file is written by another process: one that this
 /// process holds open for writing cannot be started by any of its threads.
-fn executable(directory: &Path, name: &str, text: &str) -> (PathBuf, Digest) {
+pub(super) fn executable(directory: &Path, name: &str, text: &str) -> (PathBuf, Digest) {
     let file = directory.join(name);
     let mut writes = Command::new("/bin/sh")
         .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
@@ -126,7 +126,7 @@ fn speak(plays: &str, mut out: File) {
             }
             ("for-another-commit", "facts/version") => json!({"revision": "b".repeat(40)}),
             (_, "facts/version") if !is_ready => {
-                is_ready = true;
+                is_ready = plays != "at-work-for-ever";
                 let error = json!({"code": -32_001, "message": "at work"});
                 let refusal = json!({"jsonrpc": "2.0", "id": asked["id"], "error": error});
                 writeln!(out, "{refusal}").unwrap();

@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use yw_client::checkout::Checkout;
 use yw_client::git_dirs::GitDirs;
@@ -15,7 +15,8 @@ use yw_domain::ids::SessionId;
 use yw_domain::worktree::WorktreeName;
 use yw_secret::model::shown;
 
-use super::{adapters, failure};
+use super::adapters::{self, Groups};
+use super::failure;
 use crate::commands::kept_code::{Caches, Place, Tree};
 use crate::commands::run::binding::Binding;
 use crate::commands::worktree::pool::Pool;
@@ -32,6 +33,7 @@ pub struct Desk {
     state_base: PathBuf,
     env: HashMap<String, String>,
     caches: Caches,
+    groups: Arc<Groups>,
     printer: Printer,
     open: Mutex<Option<Opened>>,
 }
@@ -96,7 +98,7 @@ impl Whose {
 
 impl Desk {
     /// The desk of the checkout around `directory`, with the state directory of the client at
-    /// `state_base`.
+    /// `state_base`. The programs of its settings are started into `groups`, those of the process.
     ///
     /// # Errors
     /// A [`Failure`] outside a checkout.
@@ -104,6 +106,7 @@ impl Desk {
         directory: PathBuf,
         state_base: PathBuf,
         env: &HashMap<String, String>,
+        groups: Arc<Groups>,
         printer: Printer,
     ) -> Result<Self, Failure> {
         let key = worktree_key(&directory).map_err(failure)?;
@@ -112,6 +115,7 @@ impl Desk {
             directory,
             state_base,
             env: env.clone(),
+            groups,
             printer,
             open: Mutex::new(None),
         })
@@ -146,7 +150,7 @@ impl Desk {
         }
         let cache = self.caches.at(&place);
         let (cache, languages) = (cache.as_deref(), Languages::standard());
-        let graph = match adapters::host(&self.directory, &self.env)? {
+        let graph = match adapters::host(&self.directory, &self.env, &self.groups)? {
             Some(host) => Graph::open_with(&self.directory, cache, languages, host),
             None => Graph::open(&self.directory, cache, languages),
         };

@@ -7,6 +7,7 @@ mod tests;
 use yw_code_graph::Order;
 use yw_code_model::snapshot::Revision;
 use yw_domain::radar::BranchName;
+use yw_secret::model::shown;
 
 use crate::commands::code::telling;
 use crate::commands::secret_input::{TokenInput, is_yes};
@@ -36,6 +37,7 @@ pub fn agreed(
         revision,
         order,
     } = replacing;
+    let branch = shown(branch.as_str());
     if !input.is_terminal() {
         return Err(Failure::config(
             "no_terminal",

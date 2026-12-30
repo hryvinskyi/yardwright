@@ -482,6 +482,7 @@ fn no_pool(here: &Checkout) -> Failure {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
     use std::process::Command;
 
     use yw_client::checkout::FILE_NAME;
@@ -573,6 +574,47 @@ mod tests {
             .collect()
     }
 
+    fn a_hold() -> WorktreeHoldRecord {
+        WorktreeHoldRecord {
+            session_id: SessionId(4),
+            agent: None,
+            purpose: None,
+            item: None,
+            item_learned: false,
+            managed_run: false,
+            taken_at: OffsetDateTime::UNIX_EPOCH,
+            reset_done: true,
+            code_key: None,
+        }
+    }
+
+    #[test]
+    fn what_cannot_be_looked_for_once_a_worktree_is_gone_is_told() {
+        let home = tempfile::tempdir().unwrap();
+        let main = repository(home.path());
+        fs::create_dir_all(main.join(".git/yw")).unwrap();
+        fs::write(main.join(".git/yw/worktrees.toml"), POOL).unwrap();
+        let here = Checkout::discover(&main).unwrap().unwrap();
+        let state_base = home.path().join("state");
+        let (pool, _) = Pool::locate(&here, &state_base).unwrap();
+        let name = WorktreeName::parse("worktree1").unwrap();
+        fs::create_dir_all(state_base.join("code")).unwrap();
+        // Nobody held it before, so nothing can have been learned of it.
+        let silent = |text: &str| panic!("{text}");
+        pool.remember_hold(&name, &a_hold(), &silent).unwrap();
+
+        let told = RefCell::new(Vec::new());
+        let tell = |text: &str| told.borrow_mut().push(text.to_owned());
+        pool.forget_hold(&name, &tell).unwrap();
+        let told = told.into_inner();
+        let [sentence] = told.as_slice() else {
+            panic!("{told:?}")
+        };
+        let tree = pool.path(&name).display().to_string();
+        assert!(sentence.contains(&tree), "{sentence}");
+        assert!(sentence.contains("could not be looked for"), "{sentence}");
+    }
+
     #[test]
     fn a_change_of_a_hold_record_deletes_what_was_learned_under_every_other_hold_of_that_tree() {
         let home = tempfile::tempdir().unwrap();
@@ -589,16 +631,7 @@ mod tests {
         let path = path.to_str().unwrap();
         git(&main, &["worktree", "add", "-q", "--detach", path]);
         fs::create_dir(pool.path(&unmade)).unwrap();
-        let hold = WorktreeHoldRecord {
-            session_id: SessionId(4),
-            agent: None,
-            purpose: None,
-            item: None,
-            item_learned: false,
-            managed_run: false,
-            taken_at: OffsetDateTime::UNIX_EPOCH,
-            reset_done: true,
-        };
+        let hold = a_hold();
         let standing = Place::kept_for(&hold).directory().unwrap();
         let over = "0".repeat(64);
         let of_lent = learned(&state_base, &pool.path(&lent), &standing);

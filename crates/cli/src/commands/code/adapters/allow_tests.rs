@@ -2,11 +2,12 @@ use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use tempfile::TempDir;
 use yw_code_model::adapter::Operation;
 
-use super::super::plays::{interpreter, script};
+use super::super::plays::{executable, interpreter, script};
 use super::super::settings::{Entry, parse};
 use super::{Place, allow};
 use crate::cli::AllowAdapter;
@@ -14,11 +15,13 @@ use crate::commands::secret_input::TokenInput;
 use crate::failure::Failure;
 
 /// Somebody at a terminal, or nobody.
-struct Person {
+struct Person<'a> {
     says: Option<&'static str>,
+    /// What happens on the machine while they are asked.
+    meanwhile: &'a dyn Fn(),
 }
 
-impl TokenInput for Person {
+impl TokenInput for Person<'_> {
     fn is_terminal(&self) -> bool {
         self.says.is_some()
     }
@@ -28,6 +31,7 @@ impl TokenInput for Person {
     }
 
     fn visible_line(&mut self, _prompt: &str) -> io::Result<String> {
+        (self.meanwhile)();
         Ok(format!("{}\n", self.says.unwrap_or_default()))
     }
 
@@ -59,6 +63,18 @@ impl World {
         wanted: AllowAdapter,
         says: Option<&'static str>,
     ) -> (String, Result<(), Failure>) {
+        let mut person = Person {
+            says,
+            meanwhile: &|| {},
+        };
+        self.allow_by(&mut person, wanted)
+    }
+
+    fn allow_by(
+        &self,
+        person: &mut Person<'_>,
+        wanted: AllowAdapter,
+    ) -> (String, Result<(), Failure>) {
         let env = ["PATH", "HOME"].map(|name| (name.to_owned(), std::env::var(name).unwrap()));
         let env = HashMap::from(env);
         let (file, root) = (self.file(), self.temp.path().join("repo"));
@@ -66,10 +82,11 @@ impl World {
             file: &file,
             root: &root,
             env: &env,
+            groups: &Arc::default(),
         };
         let mut told = String::new();
         let mut say = |text: &str| told.push_str(text);
-        let done = allow(wanted, &place, &mut Person { says }, &mut say);
+        let done = allow(wanted, &place, person, &mut say);
         (told, done.map(|_| ()))
     }
 
@@ -138,6 +155,28 @@ fn a_program_is_allowed_by_a_person_who_saw_which_file_it_is() {
         operations,
         [Operation::Facts, Operation::Definition, Operation::Overview]
     );
+}
+
+#[test]
+fn a_file_that_took_the_place_of_the_one_a_person_saw_is_neither_started_nor_written_down() {
+    let world = World::new();
+    let directory = world.temp.path();
+    let (reader, _) = script(directory, "a-reader");
+    let speaks = format!("exec '{}'\n", reader.display());
+    let (program, _) = executable(directory, "guide", &format!("#!/bin/sh\n{speaks}"));
+    let ran = directory.join("ran");
+    let other = format!("#!/bin/sh\n: > '{}'\n{speaks}", ran.display());
+    let replace = || {
+        executable(directory, "guide", &other);
+    };
+    let mut person = Person {
+        says: Some("yes"),
+        meanwhile: &replace,
+    };
+    let (_, done) = world.allow_by(&mut person, wanted(program));
+    assert!(!ran.exists(), "a file that nobody saw was started");
+    assert!(!world.file().exists(), "it was written down");
+    assert_eq!(done.unwrap_err().code, "adapter_unfit");
 }
 
 #[test]

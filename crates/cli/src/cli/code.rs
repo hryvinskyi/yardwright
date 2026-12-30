@@ -196,7 +196,8 @@ pub struct Elsewhere {
     #[arg(long, value_name = "BRANCH", requires = "repo",
         value_parser = BranchName::parse)]
     pub branch: Option<BranchName>,
-    /// With --repo, go on into other repositories: all that you read, or some at a commit each.
+    /// With --repo, go on into every other repository that you read, at its default branch. Those that are
+    /// named with a commit are read at that published commit, and the others all the same.
     #[arg(long, value_name = "all|REPOSITORY@COMMIT,…", requires = "repo")]
     pub across: Option<String>,
 }

@@ -87,7 +87,8 @@ fn head(report: &Report) -> String {
         ""
     };
     let processors = what.processors.map_or_else(String::new, |processors| {
-        format!(" with {processors} processors")
+        let processors = u64::try_from(processors.get()).unwrap_or(u64::MAX);
+        format!(" with {}", count(processors, "processor"))
     });
     let index = match &what.index {
         Some(index) => format!("with the index of {}", shown(index.build.as_str())),
@@ -198,9 +199,12 @@ fn builds(builds: &Builds) -> Vec<String> {
 fn sizes(sizes: &Sizes) -> Vec<String> {
     let mut lines = vec![format!("the store  {}", count(sizes.store, "byte"))];
     if let Some(answers) = &sizes.answers {
+        let largest = u64::try_from(answers.largest).unwrap_or(u64::MAX);
         lines.push(format!(
-            "an answer  p50 {} · p95 {} · largest {} bytes",
-            answers.p50, answers.p95, answers.largest
+            "an answer  p50 {} · p95 {} · largest {}",
+            answers.p50,
+            answers.p95,
+            count(largest, "byte")
         ));
     }
     lines

@@ -87,8 +87,10 @@ impl Sender<'_> {
                 sent,
             }
         };
+        // What stands there with another base is announced all the same, and the server corrects that.
         if let Some(before) = before
             && let Some(now) = before.now()
+            && now.base.as_ref() == step.base
             && snapshot.manifest().generation(&step.target, now.number) == now.snapshot
         {
             let pointer = before.pointer.clone();

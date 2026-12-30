@@ -214,8 +214,27 @@ impl Mcp {
         }
     }
 
+    /// How the server introduced itself.
+    pub(crate) fn server(&self) -> &Value {
+        &self.handshake["result"]["serverInfo"]
+    }
+
     fn pid(&self) -> u32 {
         self.child.id()
+    }
+
+    /// Sends the server the signal to end, and waits until it has. Its standard input stays open
+    /// meanwhile.
+    #[cfg(unix)]
+    pub(crate) fn terminate(mut self) {
+        let mut sends = std::process::Command::new("kill");
+        let sent = sends.args(["-TERM", &self.pid().to_string()]).status();
+        assert!(sent.unwrap().success());
+        let deadline = Instant::now() + WAIT;
+        while self.child.try_wait().unwrap().is_none() {
+            assert!(Instant::now() < deadline, "the signal did not end it");
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 
     /// Closes standard input and answers the exit status once the server has ended.

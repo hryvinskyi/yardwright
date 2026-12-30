@@ -18,9 +18,10 @@ use yw_run_local::Descendants;
 /// How often a signal is looked for.
 const WATCH: Duration = Duration::from_millis(50);
 
-/// The programs that run now, by the ids of their process groups.
+/// The programs that run now, by the ids of their process groups. A process has one of these: the first of
+/// two that hears a signal would end the process before the other ends its programs.
 #[derive(Default)]
-pub(super) struct Groups {
+pub struct Groups {
     running: Mutex<BTreeSet<i32>>,
     is_watched: OnceLock<()>,
 }

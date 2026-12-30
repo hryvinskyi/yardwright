@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use yw_code_graph::ports::{About, AdapterFault, AskedAt, RunningAdapter};
+use yw_code_graph::ports::{About, AdapterFault, AskedAt, FaultKind, RunningAdapter};
 use yw_code_model::adapter::{
     Asked, FactsVersionAsked, FactsVersionStated, Fault, FetchedFacts, FetchedFile, FileAsked,
     Host, Initialize, Initialized, Located, Operation, OverviewAsked, OverviewStated, PROTOCOL,
@@ -67,7 +67,7 @@ impl Contract {
         let hello = Initialized::read(answer);
         let hello = hello.map_err(|error| AdapterFault::broken(error.to_string()))?;
         if launch.granted.contains(&Operation::Facts) {
-            contract.wait_for_facts(about, until)?;
+            contract.wait_for_facts(about, until, launch.start)?;
         }
         contract.process.look();
         let languages: Vec<Language> = hello.languages.clone();
@@ -81,13 +81,38 @@ impl Contract {
         ))
     }
 
-    fn wait_for_facts(&mut self, about: &About<'_>, until: Instant) -> Result<(), AdapterFault> {
+    /// Waits `until` it can give facts, which is `limit` after it was started.
+    fn wait_for_facts(
+        &mut self,
+        about: &About<'_>,
+        until: Instant,
+        limit: Duration,
+    ) -> Result<(), AdapterFault> {
         let asked = FactsVersionAsked {
             revision: about.revision.clone(),
         };
+        // The time that is left for one more question says nothing of how long it had in all.
+        let mut last = "it was not ready to give facts";
+        let too_late = |last: &str| {
+            AdapterFault::silent(format!(
+                "{last} after {} ms: start_ms in its entry gives it longer",
+                limit.as_millis()
+            ))
+        };
         loop {
             let left = until.saturating_duration_since(Instant::now());
-            match self.ask_within("facts/version", &asked, left)? {
+            if left.is_zero() {
+                return Err(too_late(last));
+            }
+            let answer = self.ask_within("facts/version", &asked, left);
+            let answer = answer.map_err(|fault| {
+                if fault.kind == FaultKind::Silent {
+                    too_late(last)
+                } else {
+                    fault
+                }
+            })?;
+            match answer {
                 Ok(stated) => {
                     let stated: FactsVersionStated = read(stated)?;
                     if stated.revision == *about.revision {
@@ -99,6 +124,7 @@ impl Contract {
                     )));
                 }
                 Err(fault) if fault.code == faults::NOT_READY => {
+                    last = "it is still at work on its index";
                     thread::sleep(PAUSE.min(until.saturating_duration_since(Instant::now())));
                 }
                 // One without an index of its own has nothing to say of a version.

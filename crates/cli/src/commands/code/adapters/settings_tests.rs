@@ -41,6 +41,29 @@ fn an_entry_says_what_the_program_is_used_for() {
 }
 
 #[test]
+fn what_decides_what_a_program_states_makes_it_another_program() {
+    let server = "kind = \"language-server\"";
+    let (with, without) = (
+        "initialization = { macros = true }",
+        "initialization = { macros = false }",
+    );
+    let rows: [(&[&str], &[&str], bool); 4] = [
+        (&[server], &[server, without], false),
+        (&[server, with], &[server, without], false),
+        (&[], &[server], false),
+        // How long it may take changes nothing of what it states.
+        (&[server], &[server, "timeout_ms = 700"], true),
+    ];
+    for (before, after, is_same) in rows {
+        let [one, other] = [before, after].map(|lines| {
+            let entries = parse(&entry(lines)).unwrap();
+            entries[0].as_program().program
+        });
+        assert_eq!(one == other, is_same, "{before:?} and {after:?}");
+    }
+}
+
+#[test]
 fn an_entry_that_could_do_other_than_it_says_is_refused_with_the_reason() {
     let server = "kind = \"language-server\"";
     let rows: [(&[&str], &str); 18] = [

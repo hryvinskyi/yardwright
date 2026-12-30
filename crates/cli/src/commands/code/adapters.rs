@@ -17,6 +17,7 @@ mod settings;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use yw_client::git_dirs::GitDirs;
 use yw_code_graph::ports::AdapterHost;
@@ -26,18 +27,22 @@ use crate::commands::secret_input::StandardInput;
 use crate::failure::Failure;
 use crate::output::Printer;
 
+pub use group::Groups;
+
 /// The settings of the repository that holds a directory; none outside of every repository.
 fn settings_of(directory: &Path) -> Option<PathBuf> {
     GitDirs::around(directory).map(|dirs| settings::path_of(&dirs))
 }
 
-/// The programs for the checkout that holds a directory; none when no settings name any.
+/// The programs for the checkout that holds a directory; none when no settings name any. They are started
+/// into `groups`.
 ///
 /// # Errors
 /// A [`Failure`] when the settings cannot be used.
 pub(super) fn host(
     directory: &Path,
     env: &HashMap<String, String>,
+    groups: &Arc<Groups>,
 ) -> Result<Option<Box<dyn AdapterHost>>, Failure> {
     let Some(file) = settings_of(directory) else {
         return Ok(None);
@@ -46,7 +51,8 @@ pub(super) fn host(
     if entries.is_empty() {
         return Ok(None);
     }
-    Ok(Some(Box::new(host::ProcessHost::new(entries, env.clone()))))
+    let host = host::ProcessHost::new(entries, env.clone(), Arc::clone(groups));
+    Ok(Some(Box::new(host)))
 }
 
 /// Lists the programs, or allows one.
@@ -57,6 +63,7 @@ pub(super) fn run(
     command: Option<AdapterCommand>,
     directory: &Path,
     env: &HashMap<String, String>,
+    groups: &Arc<Groups>,
     printer: Printer,
 ) -> Result<(), Failure> {
     let dirs = GitDirs::around(directory)
@@ -72,6 +79,7 @@ pub(super) fn run(
                 file: &file,
                 root: dirs.work_tree(),
                 env,
+                groups,
             };
             let mut input = StandardInput::new(&|key| env.get(key).cloned());
             let mut say = |text: &str| eprintln!("{text}");

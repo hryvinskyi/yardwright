@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 
-use super::{Beside, exploration};
+use super::{Beside, exploration, laid_out};
 
 /// What is told of an answer that found one definition by a word and one by meaning.
 fn told(meaning: &Value, left_out: u64) -> String {
@@ -15,6 +15,14 @@ fn told(meaning: &Value, left_out: u64) -> String {
             "found_by": found_by,
         })
     };
+    explored(&json!({
+        "roots": [root("tax_rate", "words"), root("total", "meaning")], "nodes": [], "links": [],
+        "meaning": meaning, "meaning_left_out": left_out,
+    }))
+}
+
+/// What is told of an answer that several definitions fit.
+fn explored(result: &Value) -> String {
     let answer = json!({
         "requested": "main",
         "actual": {
@@ -22,10 +30,7 @@ fn told(meaning: &Value, left_out: u64) -> String {
             "layer": {"kind": "published", "generation": 1}, "snapshot": "b".repeat(64),
         },
         "found": "ambiguous",
-        "result": {
-            "roots": [root("tax_rate", "words"), root("total", "meaning")], "nodes": [], "links": [],
-            "meaning": meaning, "meaning_left_out": left_out,
-        },
+        "result": result,
     });
     let answer = serde_json::from_value(answer).unwrap();
     exploration(&answer, &Beside::default())
@@ -54,4 +59,38 @@ fn an_answer_says_whether_definitions_were_looked_for_by_meaning() {
     }
     assert!(told(&json!("used"), 2).contains("2 definitions left out"));
     assert!(!told(&Value::Null, 0).contains("by the words of the question"));
+}
+
+#[test]
+fn a_test_that_several_reports_speak_of_is_told_with_the_report_each_time() {
+    let run = |test: &str, report: &str| {
+        json!({
+            "of": "send", "name": test, "observed": true,
+            "evidence": [{
+                "kind": "coverage", "report": report.repeat(64), "test": test, "result": "passed",
+                "revision": "a".repeat(40),
+            }],
+        })
+    };
+    let told = explored(&json!({
+        "roots": [], "nodes": [], "links": [],
+        "tests": [run("packs", "c"), run("sends_once", "c"), run("sends_once", "d")],
+    }));
+    let of = |test: &str| -> Vec<&str> {
+        let lines = told.lines().map(str::trim);
+        lines.filter(|line| line.starts_with(test)).collect()
+    };
+    let [debug, release] = of("sends_once")[..] else {
+        panic!("{told}")
+    };
+    // The letters by which the status of the graph names a report.
+    assert!(debug.contains(&"c".repeat(12)), "{told}");
+    assert!(release.contains(&"d".repeat(12)), "{told}");
+    assert_eq!(of("packs"), ["packs  ran send: passed"]);
+}
+
+#[test]
+fn a_text_that_somebody_else_wrote_is_told_as_it_stands_however_long_it_is() {
+    let text = ["a  line"; 100].join("\n");
+    assert_eq!(laid_out(&text), text);
 }

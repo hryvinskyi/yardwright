@@ -184,9 +184,13 @@ fn kept(told: &mut Parts, kept: &Kept) {
     told.add("Coverage", coverage(&kept.coverage));
     told.add(
         "Builds",
-        kept.witnesses
-            .iter()
-            .map(|witness| format!("{} · {} bound names", who(&witness.source), witness.pairs)),
+        kept.witnesses.iter().map(|witness| {
+            format!(
+                "{} · {}",
+                who(&witness.source),
+                count(witness.pairs, "bound name")
+            )
+        }),
     );
     told.add(
         "No longer covered by a build",
@@ -272,15 +276,21 @@ pub(in crate::commands::code) fn observed(taken: &Observed) -> String {
 
 pub(in crate::commands::code) fn artifact(taken: &Artifact) -> String {
     let mut told = Parts::new(format!(
-        "{} · {} · {} files · {} occurrences · {} bound references · {} into other packages · {} unexplained",
+        "{} · {} · {} · {} · {} · {} into other packages · {} unexplained",
         shown(&taken.build.to_string()),
         shown(&taken.indexer.to_string()),
-        taken.documents,
-        taken.occurrences,
-        taken.bindings,
+        count(taken.documents, "file"),
+        count(taken.occurrences, "occurrence"),
+        count(taken.bindings, "bound reference"),
         taken.outside,
         taken.unexplained
     ));
+    if taken.left_out > 0 {
+        let left_out = files(usize::try_from(taken.left_out).unwrap_or(usize::MAX));
+        told.say(&format!(
+            "Of the files that the index speaks of, {left_out} not read as code by the rules of what is read. Nothing is kept of what it says there."
+        ));
+    }
     told.add(
         "Covered by the index before this one and not by it",
         taken.lost.iter().map(|path| shown(path.as_str())),

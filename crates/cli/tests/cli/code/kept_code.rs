@@ -97,6 +97,18 @@ fn a_change_of_holder_deletes_what_was_learned_whichever_command_makes_it() {
 }
 
 #[test]
+fn what_was_learned_of_a_worktree_goes_with_its_hold_also_when_its_directory_is_gone() {
+    let pool = Pool::new(1);
+    let tree = pool.take("agent-1");
+    write(&tree, LETTERS.0, LETTERS.1);
+    assert!(pool.finds(&tree, "send"));
+    let learned = pool.learned_of_tree();
+    fs::remove_dir_all(&tree).unwrap();
+    pool.release("worktree1");
+    assert_eq!(entries(&learned), Vec::<PathBuf>::new());
+}
+
+#[test]
 fn a_hold_that_goes_on_keeps_what_was_learned() {
     let pool = Pool::new(1);
     let tree = pool.take("agent-1");
@@ -196,8 +208,11 @@ mod with_a_program {
 
     use std::os::unix::fs::PermissionsExt as _;
     use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
 
-    use super::super::adapters::{SEND, reads_one, settings};
+    use yw_code_model::digest::Digest;
+
+    use super::super::adapters::{SEND, reads_one, script, settings};
     use super::*;
     use crate::support::git;
 
@@ -207,7 +222,7 @@ mod with_a_program {
         pool: Pool,
         word: PathBuf,
         process: PathBuf,
-        _program: Checkout,
+        program: Checkout,
     }
 
     impl Guided {
@@ -233,12 +248,32 @@ mod with_a_program {
                 pool,
                 word,
                 process,
-                _program: program,
+                program,
             }
         }
 
         fn says(&self, word: &str) {
             fs::write(&self.word, word).unwrap();
+        }
+
+        /// From here on the program does not end by itself when nobody talks to it any more.
+        fn outlives_its_input(&self) {
+            let around = self.program.root.path().canonicalize().unwrap();
+            let guide = around.join("guide");
+            let body = format!(
+                "echo $$ > \"$2\"\n'{}' \"$1\"\nexec sleep 60\n",
+                guide.display()
+            );
+            let stays = script(&self.program, "stays", &body);
+            let mut entry = fs::read_to_string(settings(&self.program)).unwrap();
+            for (old, new) in [
+                (format!("{guide:?}"), format!("{stays:?}")),
+                (digest(&guide), digest(&stays)),
+            ] {
+                assert!(entry.contains(&old), "{entry}");
+                entry = entry.replace(&old, &new);
+            }
+            fs::write(settings(&self.program), entry).unwrap();
         }
 
         /// Whether the program that was started last still runs.
@@ -248,6 +283,10 @@ mod with_a_program {
             asks.args(["-0", id.trim()]).stderr(Stdio::null());
             asks.status().unwrap().success()
         }
+    }
+
+    fn digest(file: &Path) -> String {
+        Digest::of(&fs::read(file).unwrap()).to_string()
     }
 
     #[test]
@@ -333,5 +372,36 @@ mod with_a_program {
         guided.says("later");
         assert_eq!(ask("earlier").ok()["found"], "no");
         assert_eq!(ask("later").ok()["found"], "yes");
+    }
+
+    #[test]
+    fn a_signal_ends_the_program_of_the_hold_that_stands_however_many_there_were_before() {
+        // Each hold has programs of its own. One of many that hears the signal without them must not
+        // end the server before the one that knows them.
+        const HOLDS: usize = 8;
+        let guided = Guided::new();
+        guided.outlives_its_input();
+        let pool = &guided.pool;
+        let tree = pool.take("agent-1");
+        pool.release("worktree1");
+        let mut tools = Mcp::start(&pool.setup, "alice", &tree);
+        for hold in 1..=HOLDS {
+            let purpose = json!({"purpose": "write letters"});
+            tools.tool("yw_worktree_take", purpose).ok();
+            guided.says("letters");
+            let answer = tools.tool("yw_explore", json!({"query": "letters"}));
+            assert_eq!(answer.ok()["found"], "yes");
+            assert!(guided.runs());
+            if hold < HOLDS {
+                let release = json!({"name": "worktree1"});
+                tools.tool("yw_worktree_release", release).ok();
+            }
+        }
+        tools.terminate();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while guided.runs() {
+            assert!(Instant::now() < deadline, "the program outlived the signal");
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 }

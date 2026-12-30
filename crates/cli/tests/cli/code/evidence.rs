@@ -69,15 +69,28 @@ fn as_args(args: &[String]) -> Vec<&str> {
 
 #[test]
 fn a_status_names_the_files_that_a_new_index_of_a_build_no_longer_covers() {
-    let checkout = Checkout::of(&[("api.php", API), ("client.php", CLIENT)]);
+    let installed = "vendor/client.php";
+    let files = [
+        ("api.php", API),
+        ("client.php", CLIENT),
+        (installed, CLIENT),
+    ];
+    let checkout = Checkout::of(&files);
     checkout.commit();
     let status = || checkout.told(&["code", "status", "--rev", "HEAD"]);
-    checkout.told(&as_args(&index(&checkout, &["api.php", "client.php"])));
+    let taken = checkout.told(&as_args(&index(&checkout, &["api.php", "client.php"])));
+    let counted = "2 files · 2 occurrences · 1 bound reference · ";
+    assert!(taken.contains(counted), "{taken}");
     let whole = status();
-    assert!(section(&whole, "Builds").contains("debug"), "{whole}");
+    let builds = section(&whole, "Builds");
+    assert!(builds.contains("debug"), "{whole}");
+    assert!(builds.trim_end().ends_with("· 1 bound name"), "{whole}");
     assert!(!whole.contains("client.php"), "{whole}");
 
-    let taken = checkout.told(&as_args(&index(&checkout, &["api.php"])));
+    let taken = checkout.told(&as_args(&index(&checkout, &["api.php", installed])));
+    let counted = "1 file · 1 occurrence · 0 bound references · ";
+    assert!(taken.contains(counted), "{taken}");
+    assert!(taken.contains("1 file is not read as code"), "{taken}");
     assert!(taken.contains("client.php"), "{taken}");
     let told = status();
     let lost = section(&told, "No longer covered by a build");

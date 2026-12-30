@@ -88,6 +88,21 @@ fn a_question_to_the_checkout_is_answered_as_by_the_command_while_no_server_can_
 }
 
 #[test]
+fn both_servers_of_tools_introduce_themselves_as_this_yw() {
+    let checkout = Checkout::of(&[("letters.php", LETTERS)]);
+    let mut code_only = signed_in_nowhere(&checkout);
+    code_only.arg("code");
+    for serves in [signed_in_nowhere(&checkout), code_only] {
+        let tools = Mcp::spawn(serves);
+        let (name, version) = (&tools.server()["name"], &tools.server()["version"]);
+        assert_eq!(
+            (name, version),
+            (&json!("yw"), &json!(env!("CARGO_PKG_VERSION")))
+        );
+    }
+}
+
+#[test]
 fn what_is_wrong_with_the_checkout_is_the_error_of_that_question_alone() {
     let setup = Setup::new();
     let api = setup.checkout("api", Some("api"), API_REMOTE);
@@ -99,6 +114,8 @@ fn what_is_wrong_with_the_checkout_is_the_error_of_that_question_alone() {
     let question = json!({"query": "send()"});
     let refused = ask("yw_explore", question.clone());
     assert!(refused.error().contains("code.toml"), "{}", refused.text);
+    let mut lines = refused.error().lines();
+    assert!(lines.any(|line| line == "2 | id = 5"), "{}", refused.text);
     ask("yw_status", json!({})).ok();
     fs::remove_file(settings).unwrap();
     assert_eq!(ask("yw_explore", question).ok()["found"], "yes");

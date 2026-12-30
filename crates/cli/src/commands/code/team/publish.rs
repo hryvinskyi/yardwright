@@ -13,6 +13,7 @@ use yw_code_model::publication::{Pointer, Requirements, Target};
 use yw_code_model::snapshot::Revision;
 use yw_domain::radar::BranchName;
 use yw_domain::repo::RepoId;
+use yw_secret::model::shown;
 
 use self::sending::{Sender, Sent, Step};
 use super::consent::{Replacing, agreed};
@@ -148,7 +149,7 @@ pub fn publish(
                         "target_moved",
                         format!(
                             "{} was published again while this commit was sent, and nothing was replaced. Run the command again.",
-                            job.branch
+                            shown(job.branch.as_str())
                         ),
                     ));
                 }
@@ -178,6 +179,7 @@ fn chosen(
         .branch()
         .filter(|here| args.rev.is_none() && here != default.as_str());
     let own = here.map_or_else(|| "<its branch>".to_owned(), |here| quoted(&here));
+    let default = shown(default.as_str());
     Err(Failure::config(
         "other_branch",
         format!(
@@ -288,7 +290,8 @@ impl Job<'_> {
 
     /// Why a commit is not published in the place of another one.
     fn refused(&self, ruling: Ruling, now: &Pointer) -> Failure {
-        let (branch, published, revision) = (&self.branch, &now.revision, &self.revision);
+        let (published, revision) = (&now.revision, &self.revision);
+        let branch = shown(self.branch.as_str());
         let is = format!("{branch} is published at {published}, and nothing was replaced");
         match ruling {
             Ruling::Apart => Failure::refused(
@@ -331,12 +334,12 @@ impl Job<'_> {
         {
             line.push(now.revision.clone());
         }
+        let (branch, trunk) = (shown(self.branch.as_str()), shown(default.as_str()));
         if line.is_empty() {
             return Err(Failure::refused(
                 "no_default_branch",
                 format!(
-                    "This clone does not have {default}, so it is not known where {} left it. Fetch it with git fetch origin {default}:refs/remotes/origin/{default}.",
-                    self.branch
+                    "This clone does not have {trunk}, so it is not known where {branch} left it. Fetch it with git fetch origin {trunk}:refs/remotes/origin/{trunk}."
                 ),
             ));
         }
@@ -345,8 +348,7 @@ impl Job<'_> {
             return Err(Failure::refused(
                 "no_history",
                 format!(
-                    "The history of this clone was cut off before the commit at which {} left {default}. Fetch it with git fetch --unshallow.",
-                    self.branch
+                    "The history of this clone was cut off before the commit at which {branch} left {trunk}. Fetch it with git fetch --unshallow."
                 ),
             ));
         }

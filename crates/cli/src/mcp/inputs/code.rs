@@ -50,8 +50,8 @@ pub struct ExploreInput {
     /// Without `repo`: read the staging area in the place of the working files.
     #[serde(default)]
     pub staged: bool,
-    /// With `repo`: go on into other repositories, `all` that you read, or some at a commit each, as in
-    /// `web@<commit>,docs@<commit>`.
+    /// With `repo`: `all` goes on into every other repository that you read, at its default branch.
+    /// `web@<commit>,docs@<commit>` does the same, and reads these two at these published commits.
     #[serde(default)]
     pub across: Option<String>,
     /// How many steps away links are followed, from 0 to 8 (2 unless given).
@@ -91,8 +91,8 @@ pub struct ImpactInput {
     /// Without `repo`: compare the staging area in the place of the working files.
     #[serde(default)]
     pub staged: bool,
-    /// With `repo`: go on into other repositories, `all` that you read, or some at a commit each, as in
-    /// `web@<commit>,docs@<commit>`.
+    /// With `repo`: `all` goes on into every other repository that you read, at its default branch.
+    /// `web@<commit>,docs@<commit>` does the same, and reads these two at these published commits.
     #[serde(default)]
     pub across: Option<String>,
     /// How many steps away links are followed, from 0 to 8 (2 unless given).

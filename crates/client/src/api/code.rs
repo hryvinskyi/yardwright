@@ -185,8 +185,8 @@ pub struct ExploreCode {
     /// A commit that is published on a branch.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub revision: Option<Revision>,
-    /// The other repositories that the answer goes on into: `all`, or some at a commit each, as in
-    /// `web@<commit>,docs@<commit>`.
+    /// How the answer goes on into other repositories: `all` reads each of them at its default branch,
+    /// and `web@<commit>,docs@<commit>` does the same but reads these two at these commits.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub across: Option<String>,
     /// How many steps are followed.
@@ -279,6 +279,8 @@ pub enum BeforeBranch {
     },
     /// It is not published.
     Missing(MissingBase),
+    /// The branch is the default one, which left no other, and the question named no base.
+    DefaultBranch,
 }
 
 /// The state that has to be published before a branch can be compared.
