@@ -35,18 +35,41 @@ fn a_start_in_a_pull_request_is_asked_of_the_command_by_its_number_and_keeps_wha
     assert_eq!(arguments(&wanted), ["1", "--pull=12"]);
 }
 
+/// The settings of the machine stay as they are, so the command has to say what is chosen for the run.
 #[test]
-fn a_start_that_this_yw_does_not_do_is_refused_and_not_done_in_another_way() {
+fn what_is_chosen_for_one_run_reaches_the_command_that_starts_it() {
+    let chosen = json!({
+        "from": {"run": "r-0123456789ab"}, "branch": "alice/round", "opens": "draft",
+    });
+    let ready = json!({"opens": "ready"});
+    for (more, says) in [
+        (
+            chosen,
+            &["--from=r-0123456789ab", "--branch=alice/round", "--draft"][..],
+        ),
+        (ready, &["--ready"]),
+    ] {
+        let wanted = wanted(&start(&more)).unwrap();
+        assert_eq!(arguments(&wanted), [&["1"][..], says].concat());
+    }
+}
+
+#[test]
+fn a_start_whose_choices_do_not_go_together_is_refused_with_what_does_not_fit() {
     let mut named = from_pull("go_on", &json!({}));
     named["branch"] = json!("alice/round");
+    let refused = wanted(&start(&named)).unwrap_err();
+    assert_eq!(refused.code, "run_start_misfit");
+    let why = refused.message;
+    assert!(why.contains("has the branch of that"), "{why}");
+}
+
+#[test]
+fn a_start_that_this_yw_does_not_do_is_refused_and_not_done_in_another_way() {
     for more in [
         from_pull("beside", &json!({})),
         from_pull("go_on", &json!({"their_branch": true})),
         from_pull("go_on", &json!({"fork_code": true})),
-        json!({"from": {"run": "r-0123456789ab"}}),
-        json!({"branch": "alice/round"}),
-        json!({"opens": "draft"}),
-        named,
     ] {
         let refused = wanted(&start(&more)).unwrap_err();
         assert_eq!(refused.code, "run_order_unknown", "{more}");

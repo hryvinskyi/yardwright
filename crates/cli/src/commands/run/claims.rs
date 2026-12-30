@@ -270,7 +270,7 @@ pub(super) async fn release_primary(
         match connection.client.release_owned(item, owner).await {
             Ok(_) => return Ok(()),
             // One that waits in review already is not released: its member has it.
-            Err(error) if error.code() == "no_claim" && record.beginning.is_some() => {
+            Err(error) if error.code() == "no_claim" && record.begins_in().is_some() => {
                 return match hand_back(connection, record, owner.claimed_at).await {
                     // Such a server gives no claim back, now or later.
                     Err(failure) if failure.code == "server_too_old" => Ok(()),

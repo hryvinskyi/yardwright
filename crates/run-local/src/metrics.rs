@@ -236,7 +236,7 @@ impl StageResult {
             Failure::ReviewerChangedTheWork => Self::ReviewerChangedWork,
             Failure::WorkChanged(_) => Self::WorkChanged,
             Failure::AgentFailed => Self::AgentFailed,
-            Failure::Broken(_) => Self::Failed,
+            Failure::Broken(_) | Failure::NothingAdded => Self::Failed,
         }
     }
 }

@@ -203,7 +203,7 @@ impl Rounds<'_> {
                     {
                         broken("the agent found nothing to change for the checks that refuse the pull request".to_owned())
                     }
-                    Ok(head) if run.may_leave_as_it_is() && self.adds_nothing(&head) => {
+                    Ok(head) if run.may_leave_as_it_is() && self.adds_nothing(&head, place) => {
                         Step::LeftAsItWas
                     }
                     Ok(_) => {
@@ -275,10 +275,10 @@ impl Rounds<'_> {
         commands
     }
 
-    /// Whether `head` holds just what the work began at, or that with what the pull request held
-    /// beside it.
-    fn adds_nothing(&self, head: &CommitSha) -> bool {
-        let Some(began_at) = self.began_at else {
+    /// Whether `head` holds just what the work at `place` began at, or that with what the pull request
+    /// held beside it.
+    fn adds_nothing(&self, head: &CommitSha, place: &Workplace) -> bool {
+        let Some(began_at) = self.began_at.or(place.from.as_ref()) else {
             return false;
         };
         began_at == head

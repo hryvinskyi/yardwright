@@ -9,6 +9,7 @@ use yw_client::git_dirs::GitDirs;
 use yw_domain::radar::BranchName;
 use yw_domain::run::agents::ProfileName;
 use yw_domain::run::pipeline::PipelineName;
+use yw_domain::run::start_point::OpensAs;
 use yw_run::Pipeline;
 use yw_run_local::{
     GhForge, NotBeside, PipelineChoice, Pipelines, Programs, RunFile, RunSettings, TreeError, Trees,
@@ -111,28 +112,57 @@ impl Means {
     }
 
     /// The same with the branch `base` as the one the run works towards.
-    pub(super) fn onto(mut self, base: &BranchName) -> Result<Self, Failure> {
+    pub(super) fn onto(self, base: &BranchName) -> Result<Self, Failure> {
         let trees = Trees::new(&self.checkout, &runs_root(&self.checkout));
-        self.settings.base = beside(&trees, &self.settings, base)?;
-        self.destination = destination(&trees, &self.settings)?;
+        let base = beside(&trees, &self.settings, base)?;
+        self.towards(&trees, base)
+    }
+
+    /// The same with the branch `base` as the remote has it, also where the settings name a branch of the
+    /// checkout: that of an open pull request can hold more here than it shows.
+    pub(super) fn onto_published(mut self, base: &BranchName) -> Result<Self, Failure> {
+        let trees = Trees::new(&self.checkout, &runs_root(&self.checkout));
+        let remote = trees.remote_of(&self.settings.base).map_err(not_beside)?;
+        self.settings.base = format!("{remote}/{base}");
+        let base = beside(&trees, &self.settings, base)?;
+        self.towards(&trees, base)
+    }
+
+    fn towards(mut self, trees: &Trees, base: String) -> Result<Self, Failure> {
+        self.settings.base = base;
+        self.destination = destination(trees, &self.settings)?;
         Ok(self)
+    }
+
+    /// The same with the pull request of the run opened as its person chose for it; `None` leaves that to
+    /// the settings.
+    pub(super) const fn opening(mut self, opens: Option<OpensAs>) -> Self {
+        match opens {
+            Some(OpensAs::Draft) => self.settings.pull_request.draft = true,
+            Some(OpensAs::Ready) => self.settings.pull_request.draft = false,
+            None => {}
+        }
+        self
     }
 }
 
 /// How the settings would name the branch `base` of the remote that they name.
 fn beside(trees: &Trees, settings: &RunSettings, base: &BranchName) -> Result<String, Failure> {
-    trees.beside(&settings.base, base).map_err(|error| {
-        let why = sentence(&error.to_string());
-        let TreeError::NotBeside(not_beside) = &error else {
-            let unreadable = Failure::config("unreadable_remotes", why);
-            return unreadable.telling(sentence(&error.diagnostic()));
-        };
-        let code = match not_beside {
-            NotBeside::OtherRemote { .. } => "base_of_another_remote",
-            NotBeside::NoBranch(_) => "base_is_no_branch",
-        };
-        Failure::config(code, why)
-    })
+    trees.beside(&settings.base, base).map_err(not_beside)
+}
+
+/// Why no branch can stand in place of the base of the settings.
+fn not_beside(error: TreeError) -> Failure {
+    let why = sentence(&error.to_string());
+    let TreeError::NotBeside(not_beside) = &error else {
+        let unreadable = Failure::config("unreadable_remotes", why);
+        return unreadable.telling(sentence(&error.diagnostic()));
+    };
+    let code = match not_beside {
+        NotBeside::OtherRemote { .. } => "base_of_another_remote",
+        NotBeside::NoBranch(_) => "base_is_no_branch",
+    };
+    Failure::config(code, why)
 }
 
 impl Followed {

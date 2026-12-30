@@ -170,8 +170,8 @@ mod tests {
     use yw_domain::run::wishes::{WishKind, WishKinds};
     use yw_run::{Failure, Money, RunKey, Spent, Step};
 
-    use crate::commands::run::journal::record::Destination;
     use crate::commands::run::journal::record::tests::{attempt, found};
+    use crate::commands::run::journal::record::{Beginning, Destination, RunThen};
     use crate::commands::run::sample::{
         after_turns, asked_for_in_a_pull, checked, in_session, record, to_go_back, went_back,
         with_settings,
@@ -267,6 +267,13 @@ mod tests {
 
         record.beginning = Some(asked_for_in_a_pull());
         let from = json!({"pull": {"number": 7, "way": "go_on"}});
+        assert_eq!(began(&record), json!({"profile": "quick", "from": from}));
+
+        record.beginning = Some(Beginning::Run(RunThen {
+            run: "r-00000000000b".parse().unwrap(),
+            from: None,
+        }));
+        let from = json!({"run": "r-00000000000b"});
         assert_eq!(began(&record), json!({"profile": "quick", "from": from}));
     }
 

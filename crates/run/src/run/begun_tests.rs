@@ -128,16 +128,45 @@ fn the_item_is_owed_no_more_once_work_is_shown_nothing_is_to_be_added_or_no_roun
     }
 }
 
+/// The start of a run on a branch of its own, from the work that another run left.
+fn from_another_run() -> Step {
+    Step::Assigned(Workplace {
+        from: Some(theirs()),
+        ..workplace()
+    })
+}
+
+/// Words may ask for no change, so nothing is missing where they brought none.
 #[test]
-fn an_agent_may_leave_a_pull_request_as_it_is_that_it_was_given_with_the_item() {
+fn a_run_that_adds_nothing_to_the_work_it_began_from_ends_with_that_reason_and_after_words_alone_with_none()
+ {
+    let left = || [prepared(), Step::LeftAsItWas];
+    let in_a_pull = begun_in_a_pull(left());
+    assert_eq!(*in_a_pull.state(), State::WaitingForPerson(pr()));
+    let why = Unfinished::Failed(Failure::NothingAdded);
+    assert_eq!(in_a_pull.unfinished(), Some(&why));
+
+    let words = taken_up_for(Some(said("w-1", "Why is it round?")), None);
+    let asked = walk(in_a_pull, [vec![words], left().to_vec()].concat());
+    assert_eq!(*asked.state(), State::WaitingForPerson(pr()));
+    assert_eq!(asked.unfinished(), None);
+
+    let from_a_run = roomy([vec![from_another_run()], left().to_vec()].concat());
+    assert_eq!(*from_a_run.state(), State::Failed(Failure::NothingAdded));
+}
+
+#[test]
+fn an_agent_may_leave_work_as_it_is_that_it_was_given_with_the_item() {
     assert!(begun_in_a_pull([prepared()]).may_leave_as_it_is());
     assert!(!roomy([prepared()]).may_leave_as_it_is(), "there is none");
-    let to_reproduce = [in_a_pull(), prepared()];
-    let to_the_fix = [&to_reproduce[..], &[Step::Implemented, passed()]].concat();
-    for (steps, may) in [(&to_reproduce[..], false), (&to_the_fix, true)] {
-        let run = following(1, steps.iter().cloned());
-        assert_eq!(run.may_leave_as_it_is(), may, "{:?}", stands_on(&run));
-        assert_eq!(run.after(Step::LeftAsItWas, Spent::default()).is_ok(), may);
+    for begins in [in_a_pull(), from_another_run()] {
+        let to_reproduce = [begins, prepared()];
+        let to_the_fix = [&to_reproduce[..], &[Step::Implemented, passed()]].concat();
+        for (steps, may) in [(&to_reproduce[..], false), (&to_the_fix, true)] {
+            let run = following(1, steps.iter().cloned());
+            assert_eq!(run.may_leave_as_it_is(), may, "{:?}", stands_on(&run));
+            assert_eq!(run.after(Step::LeftAsItWas, Spent::default()).is_ok(), may);
+        }
     }
 }
 

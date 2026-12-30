@@ -1,12 +1,13 @@
 //! What a run needs before its first agent: a tree, a branch it may push, and its claim.
 
 use yw_client::api::ClaimOutcome;
+use yw_domain::commit::CommitSha;
 use yw_domain::radar::BranchName;
 use yw_run::{Failure as RunFailure, Step};
 use yw_run_local::{RunSettings, StartBranch, TreeError, TreeStart, Trees, branch_for};
 
 use super::super::journal::Journal;
-use super::super::journal::record::{Beginning, PullThen, Record};
+use super::super::journal::record::{Beginning, Record};
 use super::super::order::{Carrying, Refusal, places};
 use super::claims::{begin_claim, claim_on, held_already, remember_claim, unclaimed};
 use super::layout::runs_root;
@@ -29,13 +30,24 @@ pub(super) async fn prepare(
     order: Option<&Carrying>,
     ctx: &Context,
 ) -> Result<Step, Failure> {
-    let then = record.beginning.clone().map(|Beginning::Pull(then)| then);
+    let then = record.begins_in().cloned();
+    let beginning = record.beginning.clone();
+    let has_chosen_name = record.branch.is_some();
+    let is_as_chosen = beginning.is_some() || has_chosen_name;
     // Whoever ordered the run reads why it did not begin in the browser, where it has no log.
     let refused = |failure: &Failure| match order {
         Some(order) => order.because(Refusal::of(failure, &places(ctx))),
-        None if then.is_some() => println!("{}", failure.message),
+        None if is_as_chosen => println!("{}", failure.message),
         None => {}
     };
+    if let Some(name) = &record.branch {
+        let from = beginning.as_ref().and_then(begins_at);
+        if let Some(ended) =
+            kept_from_push(trees, settings, name.branch(), from, refused, ctx).await
+        {
+            return Ok(ended);
+        }
+    }
     let run = &record.progress.run;
     let path = runs_root(&record.checkout).join(run.key().as_str());
     let place = if let Some(place) = record.preparing_tree.clone() {
@@ -54,18 +66,27 @@ pub(super) async fn prepare(
             Some(lease) => trees.use_prepared(&lease.path, start),
             None => trees.reserve(run.key(), start),
         };
-        let made = match &then {
-            Some(then) => trees
+        let start = |name: &BranchName| {
+            planned(&start_on(
+                settings,
+                beginning.as_ref(),
+                has_chosen_name,
+                name,
+            ))
+        };
+        let made = match (&then, &record.branch) {
+            (Some(then), _) => trees
                 .bring_commit(&settings.base, &then.reference(), &then.asked.head)
-                .and_then(|()| planned(&in_the_pull(settings, then))),
-            None => branch_for(
+                .and_then(|()| start(&then.branch)),
+            (None, Some(chosen)) => start(chosen.branch()),
+            (None, None) => branch_for(
                 &connection.me.member.handle,
                 settings.branch_prefix.as_ref(),
                 &run.item().to_string(),
                 "work",
             )
             .map_err(TreeError::from)
-            .and_then(|branch| planned(&from_the_base(settings, &branch))),
+            .and_then(|branch| start(&branch)),
         };
         let place = match made {
             Ok(place) => place,
@@ -86,10 +107,7 @@ pub(super) async fn prepare(
     };
     if record.lease.is_none() {
         standalone_tree(record, &place.tree)?;
-        let start = match &then {
-            Some(then) => in_the_pull(settings, then),
-            None => from_the_base(settings, &place.branch),
-        };
+        let start = start_on(settings, beginning.as_ref(), has_chosen_name, &place.branch);
         if let Err(error) = trees.materialize(&place, &start) {
             tracing::debug!(%error, "the planned worktree could not be verified");
             if let Some(failure) = not_had(&error) {
@@ -101,29 +119,13 @@ pub(super) async fn prepare(
             )));
         }
     }
-    // The push of a run runs no hook among its tree's files, so yw's own check of the push is
-    // made here, before anything is claimed.
-    let at = place.from.as_ref();
-    let push = format!(
-        "refs/heads/{0} {1} refs/heads/{0} {1}\n",
-        place.branch,
-        at.map_or_else(|| "0".repeat(40), ToString::to_string)
-    );
-    let remote = match trees.remote_of(&settings.base) {
-        Ok(remote) => remote,
-        Err(error) => {
-            tracing::debug!(%error, "the push remote could not be found");
-            return Ok(broken("its remote could not be found".to_owned()));
+    if !has_chosen_name {
+        let from = place.from.as_ref();
+        if let Some(ended) =
+            kept_from_push(trees, settings, &place.branch, from, refused, ctx).await
+        {
+            return Ok(ended);
         }
-    };
-    let to = PushedTo {
-        remote: Some(&remote),
-        url: None,
-    };
-    if let Err(refusal) = check_push(&push, to, ctx).await {
-        refused(&refusal);
-        tracing::debug!(code = refusal.code, "the branch cannot be pushed");
-        return Ok(broken("its branch cannot be pushed".to_owned()));
     }
     if let Some(then) = &then {
         let had = have_in_pull(connection, journal, record, then, &place).await;
@@ -170,19 +172,69 @@ pub(super) async fn prepare(
     Ok(step)
 }
 
-/// The start of a run on a new branch `name`, from the base of its settings.
-fn from_the_base<'a>(settings: &'a RunSettings, name: &'a BranchName) -> TreeStart<'a> {
-    TreeStart {
-        base: &settings.base,
-        branch: StartBranch::Free { name, from: None },
+/// The end of a run that may not push `branch`, which is to begin `from` a commit when that is not its base;
+/// none when it may. The push of a run runs no hook among its tree's files, so yw's own check of the push is
+/// made before anything is claimed. Whoever is to know why is told by `refused`.
+async fn kept_from_push(
+    trees: &Trees,
+    settings: &RunSettings,
+    branch: &BranchName,
+    from: Option<&CommitSha>,
+    refused: impl Fn(&Failure),
+    ctx: &Context,
+) -> Option<Step> {
+    let push = format!(
+        "refs/heads/{branch} {0} refs/heads/{branch} {0}\n",
+        from.map_or_else(|| "0".repeat(40), ToString::to_string)
+    );
+    let remote = match trees.remote_of(&settings.base) {
+        Ok(remote) => remote,
+        Err(error) => {
+            tracing::debug!(%error, "the push remote could not be found");
+            return Some(broken("its remote could not be found".to_owned()));
+        }
+    };
+    let to = PushedTo {
+        remote: Some(&remote),
+        url: None,
+    };
+    let refusal = check_push(&push, to, ctx).await.err()?;
+    refused(&refusal);
+    tracing::debug!(code = refusal.code, "the branch cannot be pushed");
+    Some(broken("its branch cannot be pushed".to_owned()))
+}
+
+/// The commit that a run of this `beginning` begins from, when that is not its base.
+const fn begins_at(beginning: &Beginning) -> Option<&CommitSha> {
+    match beginning {
+        Beginning::Pull(then) => Some(&then.asked.head),
+        Beginning::Run(then) => then.from.as_ref(),
     }
 }
 
-/// The start of a run that goes on in the pull request `then`.
-fn in_the_pull<'a>(settings: &'a RunSettings, then: &'a PullThen) -> TreeStart<'a> {
+/// The start of a run of this `beginning` on the branch `name`, which is new unless it is that of a pull
+/// request. A name that its person chose is had as it is or not at all.
+fn start_on<'a>(
+    settings: &'a RunSettings,
+    beginning: Option<&'a Beginning>,
+    is_chosen: bool,
+    name: &'a BranchName,
+) -> TreeStart<'a> {
+    let new = |from| {
+        if is_chosen {
+            StartBranch::Exact { name, from }
+        } else {
+            StartBranch::Free { name, from }
+        }
+    };
+    let branch = match beginning {
+        Some(Beginning::Pull(then)) => then.start(),
+        Some(beginning @ Beginning::Run(_)) => new(begins_at(beginning)),
+        None => new(None),
+    };
     TreeStart {
         base: &settings.base,
-        branch: then.start(),
+        branch,
     }
 }
 

@@ -88,16 +88,16 @@ impl Run {
         said.any(|said| said.key == *key) || self.looks.know(key) || self.turns.know(key)
     }
 
-    /// Whether the agent's work is done when it leaves what its pull request shows as it is: its person
-    /// said what to do, and may only have asked, or the item is done by the work that the run began from.
-    /// While steps of work are to come, only the last of them can tell the latter.
+    /// Whether the agent's work is over when it leaves what is there as it is: its person said what to do,
+    /// and may only have asked, or it finds nothing to add to the work that the run began from. While steps
+    /// of work are to come, only the last of them can tell the latter.
     pub fn may_leave_as_it_is(&self) -> bool {
-        let is_enough = if self.owes_its_item {
+        let is_shown = self.published.is_some();
+        if self.owes_its_item || (!is_shown && self.began_from_other_work()) {
             self.place() + 1 == self.pipeline().judged_from()
         } else {
-            self.by_word
-        };
-        is_enough && self.published.is_some()
+            self.by_word && is_shown
+        }
     }
 
     /// Takes what a person said, for the agent to work on, and what they asked for with it. All that is

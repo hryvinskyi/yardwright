@@ -166,6 +166,7 @@ pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
             words::tell(&run, &telling, ctx).await
         }
         None => {
+            let opens = args.opens();
             let key = args.key.ok_or_else(|| {
                 Failure::config(
                     "invalid_arguments",
@@ -174,10 +175,13 @@ pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
             })?;
             let start = work::Start {
                 key,
+                opens,
                 areas: args.areas,
                 related: args.related,
                 base: args.base,
                 pull: args.pull,
+                from: args.from,
+                branch: args.branch,
                 profile: args.profile,
                 pipeline: args.pipeline,
                 wait_for_answers: args.wait_for_answers,

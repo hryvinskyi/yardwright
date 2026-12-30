@@ -60,8 +60,8 @@ pub enum Step {
         /// What the person who runs it said meanwhile.
         said: Option<Box<SaidToRun>>,
     },
-    /// The agent did what the person who runs it said and changed nothing its pull request shows:
-    /// they only asked.
+    /// The agent ended its work and changed nothing of what was there: the person who runs it only asked,
+    /// or there was nothing to add to the work that the run began from.
     LeftAsItWas,
     /// The agent ended before its answer: its provider broke off, or the machine slept.
     CutOff,
@@ -477,20 +477,12 @@ impl Run {
             (State::Implementing(_), Step::Explained { text, said }) if self.answers_in_words() => {
                 next.explained(text, said.map(|said| *said))
             }
-            (state @ State::Implementing(assignment), Step::LeftAsItWas)
-                if *assignment != Assignment::Conflicts =>
+            (State::Implementing(assignment), Step::LeftAsItWas)
+                if *assignment != Assignment::Conflicts && self.may_leave_as_it_is() =>
             {
-                let Some(pr) = self.published.clone().filter(|_| self.may_leave_as_it_is()) else {
-                    return Err(StepRefused {
-                        state: state.name(),
-                        step: Step::LeftAsItWas.name(),
-                    });
-                };
                 next.by_word = false;
-                next.owes_its_item = false;
                 next.record_what_was_heard();
-                next.unshown = 0;
-                State::WaitingForPerson(pr)
+                next.end_without_a_change()
             }
             (State::Implementing(_), Step::Asked(questions)) => {
                 next.record_what_was_heard();

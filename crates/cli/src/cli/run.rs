@@ -8,6 +8,7 @@ use yw_domain::item::ItemKey;
 use yw_domain::radar::BranchName;
 use yw_domain::run::agents::ProfileName;
 use yw_domain::run::pipeline::PipelineName;
+use yw_domain::run::start_point::{NewBranchName, OpensAs};
 use yw_domain::run::turns::{GoBack, GoBackTo, ReturnNumber, TurnNumber};
 use yw_domain::run::wishes::{ChosenAgents, WordsWish};
 use yw_run::RunKey;
@@ -60,6 +61,21 @@ pub struct RunArgs {
     /// they are. The item is free, or yours with this pull request recorded on it.
     #[arg(long, conflicts_with = "base")]
     pub pull: Option<String>,
+    /// Another run of this machine to begin from, by its key. While its pull request is open, the run
+    /// proposes its own work to the branch of that one. A run that ended without a pull request leaves its
+    /// commits to this one, which takes them to a new branch and the same base.
+    #[arg(long, value_name = "RUN", value_parser = RunKey::parse, conflicts_with_all = ["base", "pull"])]
+    pub from: Option<RunKey>,
+    /// The name of the branch that the run makes, in place of the one yw gives it. No branch may have it
+    /// yet, here or at the remote.
+    #[arg(long, value_parser = NewBranchName::parse)]
+    pub branch: Option<NewBranchName>,
+    /// Open the pull request of this run as a draft, whatever the run settings say.
+    #[arg(long, conflicts_with = "ready")]
+    pub draft: bool,
+    /// Open the pull request of this run ready for review, whatever the run settings say.
+    #[arg(long)]
+    pub ready: bool,
     /// The profile whose agents do the work, in place of those the run settings name for every run:
     /// a name under `run.profiles` in them. `yw run preflight` lists them.
     #[arg(long, value_parser = ProfileName::parse)]
@@ -74,6 +90,17 @@ pub struct RunArgs {
     /// The order this run carries out, as `yw run listen` wrote it down.
     #[arg(long, hide = true, conflicts_with_all = ["related", "wait_for_answers"])]
     pub order: Option<PathBuf>,
+}
+
+impl RunArgs {
+    /// How the run is to open its pull request; `None` for the way the settings say.
+    pub const fn opens(&self) -> Option<OpensAs> {
+        match (self.draft, self.ready) {
+            (true, _) => Some(OpensAs::Draft),
+            (false, true) => Some(OpensAs::Ready),
+            (false, false) => None,
+        }
+    }
 }
 
 /// What `yw run` does with runs on this machine.

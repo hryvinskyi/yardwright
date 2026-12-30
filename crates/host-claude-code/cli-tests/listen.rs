@@ -28,8 +28,12 @@ mod outputs;
 mod pipeline_orders;
 #[path = "setups.rs"]
 mod setups;
+#[path = "started_as_chosen.rs"]
+mod started_as_chosen;
 #[path = "started_from_pull.rs"]
 mod started_from_pull;
+#[path = "started_from_run.rs"]
+mod started_from_run;
 
 /// How long anything a test waits for may take.
 const PATIENCE: Duration = Duration::from_secs(90);

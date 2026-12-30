@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use yw_client::api::ItemFile;
 use yw_domain::run::agents::ProfileName;
+use yw_domain::run::start_point::NewBranchName;
 use yw_run::Run;
 use yw_run_local::Progress;
 
@@ -22,6 +23,7 @@ pub(in crate::commands::run::work) struct InitialRun {
     pub(super) related: Vec<LinkedClaim>,
     pub(super) destination: Destination,
     pub(super) beginning: Option<Beginning>,
+    pub(super) branch: Option<NewBranchName>,
     pub(super) profile: Option<ProfileName>,
 }
 
@@ -37,6 +39,7 @@ impl InitialRun {
             checkout: self.checkout,
             areas: self.areas,
             beginning: self.beginning,
+            branch: self.branch,
             profile: self.profile,
             progress: Progress::of(self.run),
             preparing_tree: None,
@@ -109,6 +112,7 @@ pub(in crate::commands::run::work) mod initial_journal {
             related: Vec::new(),
             destination: Destination::new("acme/api", "release"),
             beginning: None,
+            branch: None,
             profile: None,
         }
     }
@@ -118,6 +122,7 @@ pub(in crate::commands::run::work) mod initial_journal {
         let mut first = Vec::new();
         let asked = InitialRun {
             beginning: Some(asked_for_in_a_pull()),
+            branch: Some("alice/rates".parse().unwrap()),
             profile: Some("quick".parse().unwrap()),
             ..initial()
         };
@@ -132,6 +137,7 @@ pub(in crate::commands::run::work) mod initial_journal {
             Some(Destination::new("acme/api", "release"))
         );
         assert_eq!(saved.beginning, Some(asked_for_in_a_pull()));
+        assert_eq!(saved.branch, Some("alice/rates".parse().unwrap()));
         assert_eq!(saved.profile, Some("quick".parse().unwrap()));
         assert!(saved.stages.is_empty());
         assert!(saved.primary.is_none());

@@ -4,9 +4,11 @@
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
+use yw_domain::commit::CommitSha;
 use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
 use yw_domain::run::start_point::{Began, BeganFrom, FromPull, StartsFrom};
+use yw_run::RunKey;
 use yw_run_local::{PullSaid, StartBranch};
 
 use super::Record;
@@ -17,6 +19,8 @@ use super::Record;
 pub enum Beginning {
     /// In an open pull request, which the run goes on in.
     Pull(PullThen),
+    /// From the work that another run left, on a branch of its own.
+    Run(RunThen),
 }
 
 /// A pull request as it was when a run was asked to go on in it.
@@ -48,6 +52,17 @@ impl PullThen {
     pub fn reference(&self) -> String {
         format!("refs/pull/{}/head", self.asked.number)
     }
+}
+
+/// The work of another run as it was when a run was asked to begin from it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunThen {
+    /// The other run.
+    pub run: RunKey,
+    /// The last commit of its branch; none where its open pull request shows its work, on whose branch the
+    /// run is based then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<CommitSha>,
 }
 
 /// The claim that a run asked its member for, as they had it.
@@ -85,6 +100,7 @@ impl Record {
     pub fn began(&self) -> Began {
         let from = self.beginning.as_ref().map(|beginning| match beginning {
             Beginning::Pull(then) => BeganFrom::from(&StartsFrom::Pull(then.asked.clone())),
+            Beginning::Run(then) => BeganFrom::Run(then.run.clone()),
         });
         let is_chosen = self
             .policy
@@ -101,14 +117,20 @@ impl Record {
         }
     }
 
+    /// The pull request that the run was asked to go on in; none for any other run.
+    pub fn begins_in(&self) -> Option<&PullThen> {
+        match self.beginning.as_ref()? {
+            Beginning::Pull(then) => Some(then),
+            Beginning::Run(_) => None,
+        }
+    }
+
     /// What the pull request said that the run goes on in; none for any other run.
     pub fn goes_on_in(&self) -> Option<PullSaid<'_>> {
-        match self.beginning.as_ref()? {
-            Beginning::Pull(then) => Some(PullSaid {
-                title: &then.title,
-                text: &then.text,
-            }),
-        }
+        self.begins_in().map(|then| PullSaid {
+            title: &then.title,
+            text: &then.text,
+        })
     }
 
     /// Whether the claim that the run took on is its member's again.

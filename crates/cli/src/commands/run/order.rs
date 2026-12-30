@@ -24,7 +24,9 @@ use yw_domain::run::RunReason;
 use yw_domain::run::agents::ProfileName;
 use yw_domain::run::order::ItemDigest;
 use yw_domain::run::pipeline::PipelineName;
-use yw_domain::run::start_point::{Agreed, FromPull, PullWay, StartsFrom};
+use yw_domain::run::start_point::{
+    Agreed, FromPull, NewBranchName, OpensAs, PullWay, StartsFrom, go_together,
+};
 use yw_domain::session::CheckoutToken;
 use yw_run::RunKey;
 
@@ -59,6 +61,12 @@ pub(super) enum Wanted {
         /// Where it begins; `None` for its base.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         from: Option<StartsFrom>,
+        /// The name of its branch; `None` for the name yw gives.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        branch: Option<NewBranchName>,
+        /// How it opens its pull request; `None` for the way the settings say.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        opens: Option<OpensAs>,
         /// The key it begins under.
         run: RunKey,
     },
@@ -91,18 +99,36 @@ impl Wanted {
     }
 }
 
-/// The pull request that a run is to go on in, as whoever asked for the run saw it.
+/// The pull request that a run is to go on in, as whoever asked for the run saw it; none for a run that
+/// begins from another run.
 ///
 /// # Errors
-/// The refusal of what this yw does not do: to begin from anything else, or in any other way.
-pub(super) fn goes_on_in(from: &StartsFrom) -> Result<&FromPull, Failure> {
+/// The refusal of what this yw does not do: to begin from a pull request in any other way.
+pub(super) fn goes_on_in(from: &StartsFrom) -> Result<Option<&FromPull>, Failure> {
     match from {
         StartsFrom::Pull(pull) if pull.agreed == Agreed::default() => match pull.way {
-            PullWay::GoOn => Ok(pull),
+            PullWay::GoOn => Ok(Some(pull)),
             PullWay::Beside => Err(unknown()),
         },
-        StartsFrom::Pull(_) | StartsFrom::Run(_) => Err(unknown()),
+        StartsFrom::Pull(_) => Err(unknown()),
+        StartsFrom::Run(_) => Ok(None),
     }
+}
+
+/// Checks that what was chosen for a start goes together, as [`go_together`] says.
+///
+/// # Errors
+/// The refusal with what does not fit.
+pub(super) fn fit_together(
+    base: Option<&BranchName>,
+    from: Option<&StartsFrom>,
+    branch: Option<&NewBranchName>,
+    opens: Option<OpensAs>,
+) -> Result<(), Failure> {
+    go_together(base, from, branch, opens).map_err(|misfit| {
+        let why = format!("No run was started: {misfit}.");
+        Failure::refused("run_start_misfit", why)
+    })
 }
 
 /// That an order asks for what this yw does not do.

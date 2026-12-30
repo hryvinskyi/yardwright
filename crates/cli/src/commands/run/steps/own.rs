@@ -170,6 +170,7 @@ fn not_reviewed(ended: &LookedOver) -> Option<NoReview> {
         Failure::NoRoundsLeft
         | Failure::WorkChanged(_)
         | Failure::AgentFailed
+        | Failure::NothingAdded
         | Failure::Broken(_) => NoReview::Failed,
     })
 }

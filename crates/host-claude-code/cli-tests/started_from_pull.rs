@@ -337,3 +337,23 @@ fn a_pull_request_on_whose_branch_somebody_else_works_leaves_nothing_of_the_star
     assert!(runs(&lab).is_empty());
     assert_eq!(lab.item_json(&reference)["claim"], Value::Null);
 }
+
+#[test]
+fn a_run_that_adds_nothing_to_a_pull_request_says_so_and_gives_its_member_their_claim() {
+    let lab = lab(true);
+    prepared_slot(&lab);
+    settings(&lab, "worktree = 'pool'");
+    let before = shows(&lab, "fn rates() { round() }\n");
+    let (reference, _) = new_item(&lab, 250);
+    let seen = in_review(&lab, &reference);
+    fs::write(lab.bin.join("does-1"), "true\n").unwrap();
+
+    let ran = lab.yw(&["run", &reference, "--pull", "12"]);
+    let said = format!("{}{}", text(&ran.stdout), text(&ran.stderr));
+    assert!(said.contains("it added no commit to the work"), "{said}");
+    assert_eq!(shown(&lab), before);
+    assert_eq!(lab.creates(), 0);
+    let claim = lab.item_json(&reference)["claim"].clone();
+    assert_eq!(claim["run"], Value::Null, "{claim}");
+    assert!(is_the_claim(&claim, &seen), "{claim}");
+}

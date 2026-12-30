@@ -46,15 +46,23 @@ pub(super) async fn read(
     means: &Means,
     protects: impl Fn(&BranchName) -> bool,
 ) -> Result<There, Failure> {
+    judged(self::named(named, means).await?, seen, protects)
+}
+
+/// The pull request that is called `name`, as GitHub shows it now.
+///
+/// # Errors
+/// Why there is none, or why it could not be read.
+pub(super) async fn named(name: String, means: &Means) -> Result<NamedPullRequest, Failure> {
     let trees = Trees::new(&means.checkout, &runs_root(&means.checkout));
     let forge = checkout_forge(&trees, &means.settings)?;
     // It waits for a process.
-    let read = spawn_blocking(move || forge.named_pull_request(&named)).await;
+    let read = spawn_blocking(move || forge.named_pull_request(&name)).await;
     let named = read.map_err(|error| {
         tracing::debug!(%error, "reading a pull request was cut short");
         Failure::unreachable("pull_unread", "Reading the pull request was cut short.")
     })?;
-    judged(named.map_err(unread)?, seen, protects)
+    named.map_err(unread)
 }
 
 /// Why there is no pull request by the name a person gave. What a program said of it stays here.
@@ -159,4 +167,4 @@ fn judged(
 
 #[cfg(test)]
 #[path = "from_pull_tests.rs"]
-mod tests;
+pub(super) mod tests;

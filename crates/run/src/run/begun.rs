@@ -2,7 +2,7 @@
 
 use yw_domain::review::PrRef;
 
-use super::{Run, Workplace};
+use super::{Failure, Run, State, Unfinished, Workplace};
 
 impl Run {
     /// Whether its agent is to do the item still, though its pull request is open: that shows the work the
@@ -37,6 +37,20 @@ impl Run {
         let before = before.filter(|before| before.branch == place.branch);
         let from = place.from.or_else(|| before?.from);
         self.workplace = Some(Workplace { from, ..place });
+    }
+
+    /// Where the run stands once its agent changed nothing. One that was to do its item on top of other
+    /// work ends with that for its reason; after words alone nothing is missing.
+    pub(super) fn end_without_a_change(&mut self) -> State {
+        let Some(pull) = self.published.clone() else {
+            return State::Failed(Failure::NothingAdded);
+        };
+        if self.owes_its_item {
+            self.owes_its_item = false;
+            self.unfinished = Some(Unfinished::Failed(Failure::NothingAdded));
+        }
+        self.unshown = 0;
+        State::WaitingForPerson(pull)
     }
 
     /// Goes back to where the work begins that is due: to the first step for the whole item, and to the

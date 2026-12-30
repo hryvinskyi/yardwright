@@ -21,6 +21,8 @@ fn start(run: &str) -> Wanted {
         profile: None,
         pipeline: None,
         from: None,
+        branch: None,
+        opens: None,
         run: key(run),
     }
 }
@@ -48,6 +50,8 @@ fn given(id: u64, wanted: &Wanted) -> GivenRunOrder {
             profile,
             pipeline,
             from,
+            branch,
+            opens,
             run: _,
         } => RunOrderWork::Start {
             item,
@@ -57,8 +61,8 @@ fn given(id: u64, wanted: &Wanted) -> GivenRunOrder {
             profile,
             pipeline,
             from,
-            branch: None,
-            opens: None,
+            branch,
+            opens,
             run: None,
         },
         Wanted::Stop { run } => RunOrderWork::Stop { run },

@@ -22,6 +22,8 @@ fn wanted() -> Wanted {
         profile: Some(ProfileName::parse("quick").unwrap()),
         pipeline: Some(PipelineName::parse("plan").unwrap()),
         from: None,
+        branch: None,
+        opens: None,
         run: key("r-0123456789ab"),
     }
 }

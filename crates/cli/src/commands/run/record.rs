@@ -14,6 +14,7 @@ use yw_domain::item::ExternalRef;
 use yw_domain::review::PrRef;
 use yw_domain::run::RunState;
 use yw_domain::run::agents::ProfileName;
+use yw_domain::run::start_point::NewBranchName;
 use yw_domain::run::story::PublishedStory;
 use yw_run::{PublicationAttempt, PublicationTarget, State, StepAnswer, Workplace};
 use yw_run_local::{Progress, RunSettings, StageEvent, StageMetric, StageResult};
@@ -22,7 +23,7 @@ use crate::commands::run::lease::Lease;
 
 #[path = "beginning.rs"]
 mod beginning;
-pub use beginning::{Beginning, ClaimStands, PullThen, TakenOn};
+pub use beginning::{Beginning, ClaimStands, PullThen, RunThen, TakenOn};
 #[path = "look.rs"]
 mod look;
 pub use look::Look;
@@ -47,6 +48,9 @@ pub struct Record {
     /// Where it was asked to begin; none for a run from its base.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub beginning: Option<Beginning>,
+    /// The name its person chose for its branch; none for the name yw gives.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<NewBranchName>,
     /// The profile its person chose; none where they chose none, and in a journal that does not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<ProfileName>,

@@ -52,6 +52,12 @@ fn a_run_that_began_from_other_work_is_left_alone_by_a_yw_that_knows_only_runs_f
         .unwrap();
     let mut asked_to = record(vec![], true);
     asked_to.beginning = Some(asked_for_in_a_pull());
+    let mut named = record(vec![], true);
+    let run = &named.progress.run;
+    named.progress.run = Run::new(run.key().clone(), run.item(), run.limits());
+    named.branch = Some("alice/rates".parse().unwrap());
+    let mut has_it = named.clone();
+    has_it.preparing_tree = Some(place());
     for (what, record, refused) in [
         ("begun in a pull request", begun_in_a_pull(), true),
         ("from another run's work", from(), true),
@@ -61,6 +67,8 @@ fn a_run_that_began_from_other_work_is_left_alone_by_a_yw_that_knows_only_runs_f
         ("behind its work", behind_its_work, true),
         ("owes its item", owes, true),
         ("is only asked to", asked_to, true),
+        ("is to have a branch of a chosen name", named, true),
+        ("has that branch", has_it, false),
         ("from a base", record(vec![], true), false),
         ("from a base with a pipeline", followed(vec![]), false),
     ] {

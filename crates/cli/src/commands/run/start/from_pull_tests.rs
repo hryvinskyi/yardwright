@@ -20,7 +20,7 @@ fn commit(digit: &str) -> CommitSha {
 }
 
 /// Alice's pull request, open and at the commit `bbb…`, as she reads it signed in as `who`.
-fn named(who: &str, is_of_default: bool) -> NamedPullRequest {
+pub(in super::super) fn named(who: &str, is_of_default: bool) -> NamedPullRequest {
     let branch = |name| yw_run::ForgeBranch::Named(BranchName::parse(name).unwrap());
     NamedPullRequest {
         pull_request: yw_run::PullRequest {

@@ -159,6 +159,8 @@ pub enum Failure {
     WorkChanged(String),
     /// The agent did not return a usable result; its output is stored privately.
     AgentFailed,
+    /// It added no commit to the work it began from, so there is nothing to propose.
+    NothingAdded,
     /// A piece of its work could not be done; the sentence says why.
     Broken(String),
 }

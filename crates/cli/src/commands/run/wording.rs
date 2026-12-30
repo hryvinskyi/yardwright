@@ -83,6 +83,7 @@ fn cause(failure: &Failure, safe: bool) -> String {
         Failure::AgentFailed => {
             "the agent did not return a usable response; see its private records"
         }
+        Failure::NothingAdded => "it added no commit to the work it began from",
         Failure::WorkChanged(why) if safe => return format!("{why}; the worktree was kept"),
         Failure::Broken(why) if safe => return why.clone(),
         Failure::WorkChanged(_) => "the work changed; the worktree was kept",

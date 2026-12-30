@@ -12,9 +12,7 @@ use yw_domain::repo::RepoId;
 use yw_run::{PublicationAttempt, PublicationPhase, PublicationTarget, State, Workplace};
 
 use super::super::journal::Journal;
-use super::super::journal::record::{
-    Beginning, ClaimStands, LinkedClaim, PullThen, Record, TakenOn,
-};
+use super::super::journal::record::{ClaimStands, LinkedClaim, PullThen, Record, TakenOn};
 use super::claims::{
     HELD, begin_claim, claim_on, held_already, held_by, managed_owner, remember_claim,
     verify_claims,
@@ -389,7 +387,7 @@ async fn given_back(connection: &Connection, record: &Record) -> Result<TakenOn,
         )
     };
     let taken = record.taken_on.as_ref().ok_or_else(gone)?;
-    let Beginning::Pull(then) = record.beginning.as_ref().ok_or_else(gone)?;
+    let then = record.begins_in().ok_or_else(gone)?;
     match who_has(connection, record.item(), then).await {
         Ok(ItsClaim::Own(now)) if now.claimed_at == taken.claimed_at => Ok(now),
         Ok(ItsClaim::Own(_) | ItsClaim::Nobodys) => Err(gone()),
