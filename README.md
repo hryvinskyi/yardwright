@@ -780,14 +780,15 @@ Run r-3f9c0a1b2d4e of #12 started; yw run log r-3f9c0a1b2d4e shows what it does.
 r-3f9c0a1b2d4e  #12  waits for you on acme/widgets#7  14 min, cost unknown, 0 fix rounds, 82587 tokens, reason "waiting_for_person", cleanup none_pending
 ```
 
-`yw run` stays in the foreground until the run ends, up to its `time`. The wait for the checks on the pull request
-does not count towards `time`; it has a limit of its own. `--area <area>` adds an area to the ones the
-item names. Repeat it for several. `--base <branch>` has this one run start from another branch than `base` names, on the
-same remote, and open its pull request into it: `yw run 12 --base release/2`. `--profile <name>` gives this one run the
-agents of a [profile](#name-agents-to-choose-from), and `--pipeline <name>` the steps of a
+`yw run` stays in the foreground until the run ends, up to its `time`. The wait for the checks on the pull request does
+not count towards `time`; it has a limit of its own. `--area <area>` adds an area to the ones the item names. Repeat it
+for several. `--base <branch>` has this one run start from another branch than `base` names, on the same remote, and
+open its pull request into it: `yw run 12 --base release/2`. `--profile <name>` gives this one run the agents of a
+[profile](#name-agents-to-choose-from), and `--pipeline <name>` the steps of a
 [pipeline](#give-a-run-another-order-of-steps). Use `--related <item>` for each additional item you already hold that
-the same pull request delivers. Set `refs = true` under `[run]` to include `Refs #N` for every linked
-issue in each generated commit. This requires issue references in the target repository.
+the same pull request delivers. When the run goes on in a pull request that is open already, those claims get it once
+the run published there. Set `refs = true` under `[run]` to include `Refs #N` for every linked issue in each generated
+commit. This requires issue references in the target repository.
 
 A run can also go on from an open pull request or from the work of another run: see [Begin a run from work that is there
 already](docs/operations.md#begin-a-run-from-work-that-is-there-already).
@@ -964,10 +965,10 @@ yw run reconcile r-3f9c0a1b2d4e                 # check configured issue label e
   ```
 
   - **What the agent remembers.** The agent of that turn goes on, with the model and the effort it had then. It knows
-    the talk up to that answer and no later answer. When that turn was the last one in its session, the agent goes on
-    there, and also remembers work in that session that was cut short after it. Otherwise it begins a new session, and
-    is told the item, what was said and answered up to that turn, the plan you approved by then, what it answered in
-    that turn, and which files the run changed.
+    the talk up to that answer and no later answer. When nothing came after that turn in its session, the agent goes on
+    there. Otherwise, also when later work in that session was cut short or ended with a question, it begins a new
+    session, and is told the item, what was said and answered up to that turn, the plan you approved by then, what it
+    answered in that turn, and which files the run changed.
   - **What happens to the files.** Without `--files` they stay as they are, and the agent is told when they were
     changed since. The reviewer then still reads what you said for the work in them. With `--files` they become again
     what they were after that turn. Files that git does not hold stay as they are. When `yw run log` says of a turn that

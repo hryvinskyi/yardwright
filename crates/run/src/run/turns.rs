@@ -139,6 +139,9 @@ pub(super) struct Turns {
     /// What the files are to the turn it went back to, until an agent answered after that.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     since: Option<FilesSince>,
+    /// The sessions in which an agent began to work after the last of their turns, and did not finish.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    begun_after_their_turns: BTreeSet<SessionNumber>,
 }
 
 /// The place in its list of what is numbered `number` from 1.
@@ -335,6 +338,14 @@ impl Turns {
             (Some(FilesOf::Can(_) | FilesOf::OthersCameIn), None) => !files,
             (Some(FilesOf::OthersCameIn), Some(_)) | (None, _) => false,
         }
+    }
+
+    /// Whether something was said in the session of the turn at `index` after that turn: a later turn is in
+    /// it, or an agent began to work there and did not finish.
+    fn went_on_after(&self, index: usize, session: SessionNumber) -> bool {
+        let mut later = self.all.iter().skip(index + 1);
+        later.any(|later| later.session == session)
+            || self.begun_after_their_turns.contains(&session)
     }
 
     /// Writes down the return that was asked for, which was done `at` this moment, and ends the lines where
@@ -540,6 +551,7 @@ impl Run {
         if self.turns.all.is_empty() {
             self.turns.shown_before = before.heard.len().saturating_sub(before.unshown);
         }
+        self.turns.begun_after_their_turns.remove(&turn.session);
         self.turns.all.push(turn);
         self.turns.now = Some(Lines {
             talk: number,
@@ -598,11 +610,20 @@ impl Run {
     /// that answers, whose answer it is told whole. `None` when no agent goes on from one.
     pub(super) fn went_back_to(&self) -> Option<&str> {
         self.turns.since?;
-        if self.answers_in_words() {
+        if self.stands_on_an_answer() {
             return Some("");
         }
         let turn = self.turns.turn(self.turns.now?.talk)?;
         Some(&turn.account)
+    }
+
+    /// Notes that an agent begins to work in `session`. Until it finishes a turn there, the talk of that
+    /// session holds more than its turns tell. Save the run before starting the process.
+    pub fn agent_begins_in(&mut self, session: SessionNumber) {
+        let turns = &mut self.turns;
+        if turns.all.iter().any(|turn| turn.session == session) {
+            turns.begun_after_their_turns.insert(session);
+        }
     }
 
     /// Its last turns and returns, as others are told of them. A turn before a return is in the talk that
@@ -654,12 +675,12 @@ impl Run {
     }
 
     /// The session in which the talk goes on from the place `to`: that of its last turn, as long as no
-    /// later turn is in it, one that the run went back before included. `None` stands for a new one, as no
-    /// program goes on from the middle of a talk, and for a place where the run never was.
+    /// later turn is in it, one that the run went back before included, and no agent began to work in it
+    /// after that turn without finishing. `None` stands for a new one, as no program goes on from the middle
+    /// of a talk, and for a place where the run never was.
     pub fn session_after(&self, to: GoBackTo) -> Option<SessionNumber> {
         let (index, turn) = self.turns.turn_at(to)?;
-        let mut later = self.turns.all.iter().skip(index + 1);
-        (!later.any(|later| later.session == turn.session)).then_some(turn.session)
+        (!self.turns.went_on_after(index, turn.session)).then_some(turn.session)
     }
 
     /// The beginning of what the agent answered in the turn that the talk ended with at the place `to`;

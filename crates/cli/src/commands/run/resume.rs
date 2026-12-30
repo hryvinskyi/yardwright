@@ -26,6 +26,7 @@ use super::saved::{checkpoint, lock_run, principal, read};
 use super::stop::stop_on_signals;
 use super::taken_up::ended_on_standing;
 use super::telling::{at_rest, line};
+use super::told_apart::{to_go_on_from, to_retarget};
 use super::tree::pooled;
 use super::{ci, handoff, taken_up};
 use crate::context::Context;
@@ -47,7 +48,7 @@ pub enum Aim {
     },
     /// The commits that others put on its branch, as far as the one their person agrees to.
     GoOnFrom {
-        /// That commit, whose name may be cut short.
+        /// That commit, by its full name: a short one can come to stand for another.
         commit: CommitSha,
     },
 }
@@ -61,6 +62,17 @@ impl Aim {
             Self::Publish => "What it left is published",
             Self::Retarget { .. } => "Its pull request gets another base",
             Self::GoOnFrom { .. } => "It goes on from the commits of others",
+        }
+    }
+
+    /// The command that has run `key` go on for it.
+    pub(super) fn command(&self, key: &RunKey) -> String {
+        match self {
+            Self::GoOn => format!("yw run resume {key}"),
+            Self::BringInBase => format!("yw run bring-in-base {key}"),
+            Self::Publish => format!("yw run publish {key}"),
+            Self::Retarget { base } => to_retarget(key, base),
+            Self::GoOnFrom { commit } => to_go_on_from(key, commit),
         }
     }
 
@@ -136,7 +148,6 @@ pub async fn resume(
             ctx,
         };
         let taken = taken_up::take_up(with, &mut record, aim).await;
-        // What the run cannot work on keeps it from nothing else it still owes the pull request.
         let refused = match taken {
             Ok(Some(team)) => {
                 return drive(&connection, &journal, record, team, ctx, &caller).await;
@@ -149,6 +160,13 @@ pub async fn resume(
         };
         // Pictures were copied to see whether the run can work on what was said.
         agent_copies::clear(&journal, &record);
+        // What the run cannot work on keeps it from nothing else it still owes the pull request, unless
+        // its person asked for one thing there: they hear at once that it is not done.
+        if aim.is_about_the_pull()
+            && let Some(refused) = refused
+        {
+            return Err(refused);
+        }
         let tree_remains = if pooled(&record) {
             record.lease.is_some()
         } else {

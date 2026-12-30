@@ -143,8 +143,10 @@ pub fn conflicts(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
 }
 
 fn in_words(key: &RunKey, base: &str, conflicts: &BaseConflicts) -> String {
-    match conflicts {
-        BaseConflicts::Reckoning => format!("Whether run {key} conflicts is being reckoned."),
+    let said = match conflicts {
+        BaseConflicts::Reckoning => {
+            return format!("Whether run {key} conflicts is being reckoned.");
+        }
         BaseConflicts::None => format!("Run {key} does not conflict with {base}."),
         BaseConflicts::InFiles { files } => {
             let mut said = format!("Run {key} conflicts with {base} in");
@@ -161,8 +163,11 @@ fn in_words(key: &RunKey, base: &str, conflicts: &BaseConflicts) -> String {
         BaseConflicts::Unnamed => format!(
             "Run {key} conflicts with {base}, and Git names no file: a folder went to two places."
         ),
-        BaseConflicts::Unknown { why } => why.to_string(),
-    }
+        BaseConflicts::Unknown { why } => return why.to_string(),
+    };
+    format!(
+        "{said}\nThis goes by what yw last saw in the pull request. yw run status looks there again."
+    )
 }
 
 #[cfg(test)]

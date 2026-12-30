@@ -65,7 +65,7 @@ impl Rounds<'_> {
                 .and_then(|head| self.pictures_at_hand(progress, head)),
         };
         let word_pictures = self.word_pictures_at_hand(run);
-        let change_there = match self.change_there(place) {
+        let change_there = match self.change_there(run, place) {
             Ok(change) => change,
             Err(error) => return (tree_failure(error), Spent::default()),
         };
@@ -203,7 +203,7 @@ impl Rounds<'_> {
                     {
                         broken("the agent found nothing to change for the checks that refuse the pull request".to_owned())
                     }
-                    Ok(head) if run.may_leave_as_it_is() && self.adds_nothing(&head, place) => {
+                    Ok(head) if run.may_leave_as_it_is() && self.adds_nothing(run, &head) => {
                         Step::LeftAsItWas
                     }
                     Ok(_) => {
@@ -275,10 +275,10 @@ impl Rounds<'_> {
         commands
     }
 
-    /// Whether `head` holds just what the work at `place` began at, or that with what the pull request
-    /// held beside it.
-    fn adds_nothing(&self, head: &CommitSha, place: &Workplace) -> bool {
-        let Some(began_at) = self.began_at.or(place.from.as_ref()) else {
+    /// Whether `head` holds just what the work of `run` began at, or that with what the pull request held
+    /// beside it.
+    fn adds_nothing(&self, run: &Run, head: &CommitSha) -> bool {
+        let Some(began_at) = self.began_at.or(run.began_from()) else {
             return false;
         };
         began_at == head

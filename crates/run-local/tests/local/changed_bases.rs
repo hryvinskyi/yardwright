@@ -1,4 +1,4 @@
-//! What a pull request takes along into another base, and which commit a person means, with real git.
+//! What a pull request takes along into another base, with real git.
 
 use std::fs;
 
@@ -6,10 +6,6 @@ use yw_domain::commit::CommitSha;
 use yw_run_local::{Leaves, TreeError};
 
 use crate::trees::{Bench, branch, git, key};
-
-/// Two numbers whose texts git calls by names that begin alike.
-const FIRST: u32 = 195;
-const SECOND: u32 = 389;
 
 /// Commits `name` on the branch that is checked out in the remote.
 fn grows(bench: &Bench, name: &str) -> CommitSha {
@@ -71,33 +67,4 @@ fn a_base_that_is_gone_is_counted_from_what_the_branch_holds_of_it_and_never_gue
         &["update-ref", "-d", "refs/remotes/origin/main"],
     );
     assert_eq!(bench.trees.taken_along(&own, gone, to).unwrap(), 7);
-}
-
-#[test]
-fn the_beginning_of_a_name_means_a_commit_only_while_nothing_else_is_called_so() {
-    let bench = Bench::new();
-    let kept = |number: u32| {
-        let file = bench.dir.path().join("kept");
-        fs::write(&file, format!("{number}\n")).unwrap();
-        let name = git(
-            &bench.checkout,
-            &["hash-object", "-w", file.to_str().unwrap()],
-        );
-        CommitSha::parse(&name).unwrap()
-    };
-    let [one, other] = [FIRST, SECOND].map(kept);
-    let begins = |digits: usize| CommitSha::parse(one.as_str().get(..digits).unwrap()).unwrap();
-    assert!(other.as_str().starts_with(begins(4).as_str()));
-    let means = |name: &CommitSha| bench.trees.means(name, &one).unwrap();
-    assert!(means(&one) && means(&begins(12)));
-    assert!(!means(&begins(4)), "it can be either");
-    assert!(!means(&other));
-
-    let absent = CommitSha::parse(&"a".repeat(40)).unwrap();
-    let short = CommitSha::parse("aaaaaaaa").unwrap();
-    let is_meant = bench.trees.means(&short, &absent).unwrap();
-    assert!(
-        is_meant,
-        "the commit of others may not be on this machine yet"
-    );
 }

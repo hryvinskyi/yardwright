@@ -37,8 +37,9 @@ pub(super) enum WentOn {
 
 impl Rounds<'_> {
     /// Has the run go back as its person asks with `request`, once the work in its tree is saved, and
-    /// `save`s it with that. Whether it does: when it does not, nothing is changed, and what others are told
-    /// of the reason is noted.
+    /// `save`s it with that, or with its failure where that work cannot be saved: it does not know the words
+    /// then. Whether it did either: when it did not, nothing is changed, and what others are told of the
+    /// reason is noted.
     pub(super) fn is_to_go_back(
         &self,
         progress: &mut Progress,

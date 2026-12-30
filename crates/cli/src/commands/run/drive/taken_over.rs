@@ -147,9 +147,7 @@ fn handed_over(
     } = takeovers.next(waits_for.heir())?;
     let next = policy(&settings, &programs, pinned.base_chosen);
     if !keeps_what_was_proven(pinned, &next, takeovers.reviewed) {
-        return Err(Refused::not_ready(changed_policy(
-            record.progress.run.key(),
-        )));
+        return Err(Refused::not_ready(changed_policy(record)));
     }
     let before = Worker {
         program: crew.programs.implementer,

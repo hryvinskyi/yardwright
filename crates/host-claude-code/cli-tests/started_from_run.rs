@@ -125,7 +125,24 @@ fn work_of_another_run_that_cannot_be_had_is_refused_by_its_reason_and_leaves_no
 
     let stop = lab.yw(&["run", "stop", &key]);
     assert!(stop.status.success(), "{}", text(&stop.stderr));
-    git(&lab.api, &["branch", "-D", &lab.branch(&first)]);
+    // What another clone has by that name need not be the work of this run.
+    let clone = lab.root.path().join("again");
+    let copied = Command::new("cp")
+        .arg("-R")
+        .args([&lab.api, &clone])
+        .status();
+    assert!(copied.unwrap().success());
+    let mut there = lab.process(&["run", &second, "--from", &key]);
+    let there = there.current_dir(&clone).output().unwrap();
+    let says = text(&there.stderr);
+    assert!(!there.status.success(), "{}", text(&there.stdout));
+    let api = fs::canonicalize(&lab.api).unwrap();
+    assert!(says.contains(api.to_str().unwrap()), "{says}");
+
+    let theirs = lab.branch(&first);
+    git(&lab.api, &["branch", "-f", &theirs, "main"]);
+    refused(&key, "holds no commit that its base does not have");
+    git(&lab.api, &["branch", "-D", &theirs]);
     refused(&key, "is not in this checkout");
 
     let newer = json!({

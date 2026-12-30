@@ -44,7 +44,7 @@ pub(in super::super) fn goes_into(lab: &Lab) -> String {
 }
 
 /// Commits `file` to `branch` of the checkout and of the forge.
-fn branch_gets(lab: &Lab, branch: &str, file: &str) {
+pub(super) fn branch_gets(lab: &Lab, branch: &str, file: &str) {
     git(&lab.api, &["switch", "-q", branch]);
     fs::write(lab.api.join(file), file).unwrap();
     for args in [
@@ -143,6 +143,9 @@ fn a_pull_request_gets_another_base_with_its_content_checked_but_none_that_it_wo
 
     let why = refused(&lab, &to_release);
     assert!(why.contains("7 commits of main"), "{why}");
+    let id = lab.item_json(&item)["item"]["id"].clone();
+    let release = format!("yw release {id} and yw run {id} --base 'release/2'");
+    assert!(why.contains(&release), "{why}");
     assert_eq!((published(&lab, &item), changes(&lab)), (before, 0));
 
     git(&lab.api, &["branch", "-f", "release/2", "main"]);
@@ -232,6 +235,61 @@ fn a_run_cut_off_between_its_push_and_the_change_of_the_base_only_changes_the_ba
     );
 }
 
+#[test]
+fn a_pull_request_whose_new_base_the_forge_refused_is_not_to_be_merged_until_it_is_given_by_hand() {
+    let lab = watched("", "");
+    release_begins(&lab);
+    branch_gets(&lab, "release/2", "release.rs");
+    let item = lab.item(207, "Skip refunds of zero");
+    let key = Lab::key(&lab.yw(&["run", &item]));
+    fs::write(lab.bin.join("refuse-retarget"), "").unwrap();
+    let to_release = ["retarget", &key, "--base", "release/2"];
+
+    let out = done(&lab, &to_release);
+    let pushed = published(&lab, &item);
+    assert!(holds(&lab, &pushed, "release.rs"));
+    assert_eq!(goes_into(&lab), "main");
+    let command = format!("yw run retarget {key} --base 'release/2'");
+    assert!(
+        out.contains("Do not merge acme/api#7") && out.contains(&command),
+        "{out}"
+    );
+
+    fs::write(lab.bin.join("retargeted"), "release/2").unwrap();
+    done(&lab, &to_release);
+    assert_eq!(published(&lab, &item), pushed);
+    let report = kept(&lab, &item, &key);
+    assert_eq!(report.drift, None);
+    let base = report.began.and_then(|began| began.base);
+    assert_eq!(
+        base.map(|base| base.to_string()).as_deref(),
+        Some("release/2")
+    );
+}
+
+#[test]
+fn what_is_asked_of_a_pull_request_and_refused_is_told_before_any_wait_for_its_checks() {
+    let lab = watched("", "timeout = \"1s\"");
+    fs::write(lab.bin.join("ci-slow"), "").unwrap();
+    let item = lab.item(208, "Skip refunds of zero");
+    let key = Lab::key(&lab.yw(&["run", &item]));
+    let looks = || {
+        let calls = fs::read_to_string(lab.bin.join("forge-calls")).unwrap();
+        calls.matches("/check-runs?").count()
+    };
+    let before = looks();
+    assert!(before > 0);
+
+    let why = refused(&lab, &["retarget", &key, "--base", "nowhere"]);
+    assert!(why.contains("nowhere"), "{why}");
+    assert_eq!(looks(), before);
+
+    fs::remove_file(lab.bin.join("ci-slow")).unwrap();
+    resume(&lab, &key);
+    let head = published(&lab, &item);
+    assert_eq!(said(&lab), [format!("/deploy {head}")]);
+}
+
 /// As happens to a pull request on the branch of another one that was merged as one commit.
 #[test]
 fn a_base_that_was_changed_on_the_forge_is_told_and_kept_to_once_that_is_agreed_to() {
@@ -305,7 +363,9 @@ fn a_run_goes_on_from_the_commit_of_others_that_its_person_agreed_to_and_from_no
     assert_eq!(lab.calls("review"), 1);
 
     let short: String = second.chars().take(12).collect();
-    done(&lab, &["go-on-from", &key, &short]);
+    let why = refused(&lab, &["go-on-from", &key, &short]);
+    assert!(why.contains("in full"), "{why}");
+    done(&lab, &["go-on-from", &key, &second]);
     assert_eq!(
         (lab.calls("implement"), lab.calls("review")),
         (2, 3),

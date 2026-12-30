@@ -69,23 +69,32 @@ pub(super) fn changes(
 }
 
 impl Trees {
-    /// The paths of all that the branch of `place` changes against its base: until the commit
-    /// `until`, or until what stands in the tree now. A new file counts there also before a commit holds
-    /// it, unless git ignores it. A file that moved has both its paths.
+    /// The paths of all that the run at `place` changed: what differs from the base that its branch holds, and
+    /// also from the commit that the run `began` from where that is not the base. It is what stands at the
+    /// commit `until`, or in the tree now. A new file counts there also before a commit holds it, unless
+    /// git ignores it. A file that moved has both its paths.
     ///
     /// # Errors
     /// [`TreeError`] when git cannot say.
     pub(crate) fn changed_files(
         &self,
         place: &Workplace,
+        began: Option<&CommitSha>,
         until: Option<&CommitSha>,
     ) -> Result<Vec<String>, TreeError> {
-        let named = ["diff", "--name-only", "-z", "--no-renames", "--no-ext-diff"];
-        let mut compare = named.to_vec();
-        compare.push(place.base.as_str());
-        compare.extend(until.map(CommitSha::as_str));
-        compare.push("--");
-        let mut files = BTreeSet::from_iter(listed(&place.tree, "diff", &compare)?);
+        let since = |commit: &CommitSha| {
+            let named = ["diff", "--name-only", "-z", "--no-renames", "--no-ext-diff"];
+            let mut compare = named.to_vec();
+            compare.push(commit.as_str());
+            compare.extend(until.map(CommitSha::as_str));
+            compare.push("--");
+            Ok::<_, TreeError>(BTreeSet::from_iter(listed(&place.tree, "diff", &compare)?))
+        };
+        let mut files = since(&place.base)?;
+        if let Some(began) = began {
+            let since_it_began = since(began)?;
+            files.retain(|file| since_it_began.contains(file));
+        }
         if until.is_none() {
             files.extend(untracked(&place.tree, &[])?);
         }

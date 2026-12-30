@@ -1,6 +1,7 @@
 //! The base that the pull request of a run is to get, before the run works for it.
 
 use yw_domain::commit::CommitSha;
+use yw_domain::ids::ItemId;
 use yw_domain::radar::BranchName;
 use yw_run::{RunKey, Workplace};
 use yw_run_local::{Leaves, Trees};
@@ -8,7 +9,7 @@ use yw_run_local::{Leaves, Trees};
 use super::super::journal::Journal;
 use super::super::journal::record::NewBase;
 use super::open_pull::{OpenPull, not_brought_back};
-use super::told_apart::goes_elsewhere;
+use super::told_apart::{goes_elsewhere, quoted};
 use crate::failure::{Failure, sentence};
 
 /// The base that the person of a run chose for its open pull request.
@@ -72,6 +73,7 @@ impl Chosen {
         &self,
         trees: &Trees,
         journal: &Journal,
+        item: ItemId,
         old: &str,
         place: &Workplace,
         heads: &[&CommitSha],
@@ -100,10 +102,11 @@ impl Chosen {
             journal.note(&told);
             return Ok(());
         }
+        let base = quoted(branch);
         Err(Failure::refused(
             "run_base_floods",
             format!(
-                "The pull request of run {key} stays as it is: it would bring {commits} into {branch}. Choose a base that has them, or start a new run from {branch}."
+                "The pull request of run {key} stays as it is: it would bring {commits} into {branch}. Choose a base that has them. Or have the work done anew from {branch}: close the pull request, use yw run status, then yw release {item} and yw run {item} --base {base}."
             ),
         ))
     }

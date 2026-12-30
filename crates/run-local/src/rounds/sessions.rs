@@ -82,6 +82,8 @@ impl Rounds<'_> {
         if progress.sessions.is_none() {
             progress.sessions = worker.first_session();
         }
+        let session = progress.session_now();
+        progress.run.agent_begins_in(session);
     }
 
     /// The files that the work of `run` at `place` changed so far, for an agent whose session was told
@@ -90,7 +92,7 @@ impl Rounds<'_> {
         run.given().handing_over?;
         // What comes into the branch stands in the tree by then, and is not the work of the run.
         let until = run.bringing().and(run.agent_head());
-        match self.trees.changed_files(place, until) {
+        match self.trees.changed_files(place, run.began_from(), until) {
             Ok(files) => Some(files),
             Err(error) => {
                 let why = error.diagnostic();
@@ -149,10 +151,14 @@ impl Progress {
     /// to it. The run is in none from here on.
     pub(super) fn leave_the_session(&mut self) {
         if let Some(session) = self.session.take() {
-            let sessions = self.sessions.as_ref();
-            let number = sessions.map_or(SessionNumber::FIRST, RunSessions::current);
-            self.left.insert(number, session);
+            self.left.insert(self.session_now(), session);
         }
+    }
+
+    /// The session that the run is in. That of a run whose sessions nobody can be told of is the first one.
+    pub(super) fn session_now(&self) -> SessionNumber {
+        let sessions = self.sessions.as_ref();
+        sessions.map_or(SessionNumber::FIRST, RunSessions::current)
     }
 
     /// The work before a session that was told nothing of it yet, with the files it `changed` and what

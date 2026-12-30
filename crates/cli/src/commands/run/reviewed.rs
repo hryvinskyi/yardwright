@@ -320,7 +320,7 @@ async fn settle_claims(
         .chain(record.related.clone())
     {
         let item = link.item;
-        if record.settled.contains(&item) {
+        if record.settled.contains(&item) || !handoff::has_its_work(record, item) {
             continue;
         }
         let request = RunSettlementRequest {

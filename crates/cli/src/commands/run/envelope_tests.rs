@@ -174,17 +174,25 @@ fn a_run_that_is_to_go_back_or_did_is_left_alone_by_a_yw_that_knows_no_returns_a
 #[test]
 fn of_a_contract_this_yw_does_not_know_the_head_is_read_and_nothing_in_it_steers_a_terminal() {
     let dir = TempDir::new().unwrap();
-    let head = json!({
+    let mut head = json!({
         "contract": 4, "run": "r-0123456789ab", "item": 42, "also": ["new"],
-        "state": "waits\u{1b}[2J for\n\u{202e}approval", "pipeline": "plan\u{7}-first",
+        "pull": "acme/widgets#7", "state": "waits\u{1b}[2J for\n\u{202e}approval", "pipeline": "plan\u{7}-first",
         "record": {"title": "Of another form"},
     });
-    let journal = journal(&dir, Some(&head.to_string()));
-    let Err(Unread::Newer(newer)) = journal.read() else {
-        panic!("{:?}", journal.read());
+    let newer_in = |head: &Value| {
+        let journal = journal(&dir, Some(&head.to_string()));
+        let Err(Unread::Newer(newer)) = journal.read() else {
+            panic!("{:?}", journal.read());
+        };
+        newer
     };
+    let newer = newer_in(&head);
     let read = (newer.contract, newer.run.as_str(), newer.item.get());
     assert_eq!(read, (4, "r-0123456789ab", 42));
     assert_eq!(newer.state, "waits[2J for approval");
     assert_eq!(newer.pipeline, "plan-first");
+    assert_eq!(newer.pull, Some("acme/widgets#7".parse().unwrap()));
+
+    head.as_object_mut().unwrap().remove("pull");
+    assert_eq!(newer_in(&head).pull, None);
 }

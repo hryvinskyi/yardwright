@@ -325,3 +325,25 @@ fn a_reviewer_that_was_found_and_not_named_is_named_once_another_agent_does_the_
         assert_eq!(named, reviewer, "{reviewed} {chosen:?}");
     }
 }
+
+/// The work brings together what went apart. Whatever else is in the way of the words is there after it.
+#[test]
+fn work_on_something_else_lifts_only_that_the_branches_went_apart() {
+    use WhyPutOff::{
+        BranchesApart, CommitGone, FileInTheWay, NoAgents, NotReady, OthersCameIn, SubmoduleMoved,
+        TooManySessions,
+    };
+    for (why, outlasts) in [
+        (NoAgents, true),
+        (NotReady, true),
+        (TooManySessions, true),
+        (BranchesApart, false),
+        (FileInTheWay, true),
+        (SubmoduleMoved, true),
+        (CommitGone, true),
+        (OthersCameIn, true),
+        (WhyPutOff::Other, true),
+    ] {
+        assert_eq!(outlasts_work(why), outlasts, "{why:?}");
+    }
+}

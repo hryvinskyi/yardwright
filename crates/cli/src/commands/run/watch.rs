@@ -263,7 +263,8 @@ async fn continue_answer(
         .unwrap_or(answer);
     // Only work after the answer needs what the run holds.
     if !is_the_end(&record.progress.run, answer.text.trim()) {
-        verify_waiting_claims(connection, &record).await?;
+        let again = format!("yw run watch {key}");
+        verify_waiting_claims(connection, &record, &again).await?;
     }
     if stop.load(Ordering::Relaxed) {
         return Ok(false);

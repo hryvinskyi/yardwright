@@ -16,10 +16,11 @@ use yw_run::{PublicationAttempt, PublicationPhase, PublicationTarget, State, Wor
 use super::super::journal::Journal;
 use super::super::journal::record::{ClaimStands, LinkedClaim, PullThen, Record, TakenOn};
 use super::claims::{
-    HELD, begin_claim, claim_on, held_already, held_by, managed_owner, remember_claim,
+    HELD, begin_claim, claim_on, claims_now, held_already, held_by, managed_owner, remember_claim,
     verify_claims,
 };
 use super::handoff::review_claim;
+use super::lost_claim::{Claims, Lost, Needs};
 use super::saved::checkpoint;
 use super::tree::pooled;
 use crate::commands::check::Governed;
@@ -117,18 +118,14 @@ pub(super) async fn who_has(
     then: &PullThen,
 ) -> Result<ItsClaim, Failure> {
     let governed = Governed::of(connection, &connection.me)?;
-    let status = connection
-        .client
-        .status()
-        .await
-        .map_err(|error| connection.failed(error))?;
+    let status = claims_now(connection).await?;
     let me = &connection.me.member.handle;
     whose(&status, me, item, then, governed.repo())
 }
 
-/// Gives the run that is to work at `place` its item and has every claim of it know the pull request
-/// `then`, in which it begins. A run whose process ended before it wrote down an answer asks the same
-/// again.
+/// Gives the run that is to work at `place` its item and has the claim on that know the pull request
+/// `then`, in which it begins. The claims beside it get to know it once the run published something there. A
+/// run whose process ended before it wrote down an answer asks the same again.
 ///
 /// # Errors
 /// The refusal, or the failure to ask; the run has nothing of it written down as its own then but what
@@ -147,9 +144,8 @@ pub(super) async fn have_in_pull(
             ItsClaim::Own(claim) => record.taken_on = Some(claim),
         }
     }
-    let knows_it = if record.taken_on.is_some() {
+    if record.taken_on.is_some() {
         take_on(connection, journal, record).await?;
-        Some(record.item())
     } else {
         let is_again = record.claim_in_flight;
         let session = begin_claim(connection, journal, record).await?;
@@ -159,15 +155,12 @@ pub(super) async fn have_in_pull(
         if !is_new && !is_again {
             return Err(held_already());
         }
-        None
-    };
-    for link in record.primary.iter().chain(&record.related) {
-        if knows_it != Some(link.item) {
+        if let Some(link) = &record.primary {
             let run = managed_owner(record, link.item);
             review_claim(connection, link, &then.asked.pr, &then.branch, run).await?;
         }
-        record.acknowledged.insert(link.item);
     }
+    record.acknowledged.insert(record.item());
     record.standing = Some(attempt);
     Ok(())
 }
@@ -386,44 +379,54 @@ pub(in crate::commands::run) async fn give_back_later(connection: &Connection, j
     give_back_or_owe(connection, journal, &mut record).await;
 }
 
-/// Checks that the claims of a run that waits for its person are there for it to go on: its own, or the
-/// one it gave back to them.
+/// Checks that the claims of a run that waits for its person are there for it to go on by the command
+/// `again`: its own, or the one it gave back to them.
 ///
 /// # Errors
 /// The refusal that says that one is not.
 pub(super) async fn verify_for_more(
     connection: &Connection,
     record: &Record,
+    again: &str,
 ) -> Result<(), Failure> {
     if record.gave_its_claim_back() {
-        given_back(connection, record).await?;
+        given_back(connection, record, again).await?;
     }
-    verify_claims(connection, record).await
+    verify_claims(connection, record, again).await
 }
 
-/// The claim that the run gave back, as its member has it now.
-async fn given_back(connection: &Connection, record: &Record) -> Result<TakenOn, Failure> {
-    let gone = || {
-        let key = record.progress.run.key();
-        Failure::refused(
-            "run_claim_changed",
-            format!(
-                "Run {key} does not go on: the claim it took on is not yours any more, or is not in review with its pull request. Start a new run."
-            ),
-        )
+/// The claim that the run gave back, as its member has it now, for the run to go on by the command `again`.
+async fn given_back(
+    connection: &Connection,
+    record: &Record,
+    again: &str,
+) -> Result<TakenOn, Failure> {
+    let governed = Governed::of(connection, &connection.me)?;
+    let status = claims_now(connection).await?;
+    let (me, item) = (&connection.me.member.handle, record.item());
+    let claims = Claims {
+        status: &status,
+        me,
     };
-    let taken = record.taken_on.as_ref().ok_or_else(gone)?;
-    let then = record.begins_in().ok_or_else(gone)?;
-    match who_has(connection, record.item(), then).await {
-        Ok(ItsClaim::Own(now)) if now.claimed_at == taken.claimed_at => Ok(now),
-        Ok(ItsClaim::Own(_) | ItsClaim::Nobodys) => Err(gone()),
-        // It says why no run is started, and this one was.
-        Err(failure) if failure.code == HELD => Err(gone()),
-        Err(failure) => Err(failure),
+    let refused = |lost: &Lost| claims.does_not_go_on(record, item, lost, again);
+    let (Some(taken), Some(then)) = (&record.taken_on, record.begins_in()) else {
+        return Err(refused(&Lost::Unwritten));
+    };
+    let link = LinkedClaim {
+        item,
+        issue: None,
+        claimed_at: taken.claimed_at,
+    };
+    if let Some(lost) = claims.lost(&link, None, Needs::InReview(&then.asked.pr)) {
+        return Err(refused(&lost));
+    }
+    match whose(&status, me, item, then, governed.repo())? {
+        ItsClaim::Own(now) => Ok(now),
+        ItsClaim::Nobodys => Err(refused(&Lost::Gone)),
     }
 }
 
-/// Takes on again the claim that the run gave back, for work that goes on.
+/// Takes on again the claim that the run gave back, for work that goes on by the command `again`.
 ///
 /// # Errors
 /// The refusal when its member has it no more or it does not pass, or the failure to ask.
@@ -431,11 +434,12 @@ pub(super) async fn take_again(
     connection: &Connection,
     journal: &Journal,
     record: &mut Record,
+    again: &str,
 ) -> Result<(), Failure> {
     if !record.gave_its_claim_back() {
         return Ok(());
     }
-    record.taken_on = Some(given_back(connection, record).await?);
+    record.taken_on = Some(given_back(connection, record, again).await?);
     take_on(connection, journal, record).await?;
     checkpoint(journal, record)
 }

@@ -15,7 +15,8 @@ use yw_domain::run::wishes::{ChosenAgents, WordsWish};
 use yw_domain::run::words::{RunWords, SaidToRun, WordPictures};
 use yw_run::{
     BackRequest, Check, Checks, Decision, Expect, FilesOf, GoingBack, Limits, LookOver, Pipeline,
-    PublicationPhase, PutBack, Review, ReviewRequest, Run, RunKey, Spent, Step, Worked, Workplace,
+    PublicationPhase, PutBack, Review, ReviewRequest, Run, RunKey, Spent, StartCommit, Step,
+    Worked, Workplace,
 };
 use yw_run_local::{Landed, RunFile};
 
@@ -114,10 +115,11 @@ pub(super) fn begun_in_a_pull() -> Record {
     let pull = PrRef::parse("acme/widgets#7").unwrap();
     let attempt = record.publication.as_mut().unwrap();
     let place = Workplace {
-        from: Some(attempt.target.head.clone()),
+        from: Some(StartCommit::Shown(attempt.target.head.clone())),
         ..place()
     };
     attempt.phase = PublicationPhase::BeganIn { pull: pull.clone() };
+    let place = Box::new(place);
     let steps = [Step::AssignedIn { place, pull }, Step::Stopped];
     let ended = |run: Run, step| run.after(step, Spent::default()).unwrap();
     record.progress.run = steps.into_iter().fold(new_run(), ended);
@@ -136,6 +138,7 @@ pub(super) fn asked_for_in_a_pull() -> Beginning {
         },
         branch: BranchName::parse("alice/1-work").unwrap(),
         from_fork: false,
+        fork_run: None,
         title: "Round the rates".to_owned(),
         text: "Half a cent is lost.".to_owned(),
     })

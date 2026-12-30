@@ -56,7 +56,9 @@ impl NoWayBack {
             Self::OthersCameIn => Some(WhyPutOff::OthersCameIn),
             Self::CommitGone(_) => Some(WhyPutOff::CommitGone),
             Self::InTheWay(obstacles) => obstacles.first().map(|obstacle| match obstacle {
-                Obstacle::NotInGit(_) | Obstacle::Copied(_) => WhyPutOff::FileInTheWay,
+                Obstacle::NotInGit(_) | Obstacle::Copied(_) | Obstacle::Locked(_) => {
+                    WhyPutOff::FileInTheWay
+                }
                 Obstacle::Submodules(_) => WhyPutOff::SubmoduleMoved,
             }),
         }
@@ -67,8 +69,11 @@ impl NoWayBack {
 /// or something else holds it up.
 pub fn in_the_way(trees: &Trees, run: &Run) -> Option<NoWayBack> {
     run.held_up()?;
-    let back = run.going_back()?.put_back.as_ref()?;
-    let obstacles = trees.obstacles_to(run.workplace()?, &back.to).ok()?;
+    let going = run.going_back()?;
+    let back = going.put_back.as_ref()?;
+    let obstacles = trees
+        .obstacles_between(run.workplace()?, &going.from, &back.to)
+        .ok()?;
     (!obstacles.is_empty()).then_some(NoWayBack::InTheWay(obstacles))
 }
 

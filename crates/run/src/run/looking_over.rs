@@ -221,7 +221,7 @@ impl Run {
             request: look.request,
             pull_request: pull_request.clone(),
         });
-        self.go_on_at(look.place);
+        self.take_up_at(look.place);
         self.agent_head = None;
         self.state = State::Preparing;
         Ok(self.unless_it_ended(None))

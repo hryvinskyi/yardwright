@@ -222,4 +222,26 @@ fn nothing_of_a_fork_is_had_before_its_code_may_run_and_no_tree_with_it_gets_a_p
         git(&lab.remote(), &["show", &fork]),
         "fn fees() { round() }\n"
     );
+
+    // The pull request of that run is one of the repository, and its code is that of the fork all the same.
+    let fetched = format!(
+        "if [ \"$3 $5\" = 'fetch origin' ]; then exec /usr/bin/git -C \"$2\" fetch --quiet '{}' \"+refs/heads/$6:refs/remotes/origin/$6\"; fi\n",
+        lab.remote().display()
+    );
+    before_git(&lab, &fetched);
+    let (next, _) = new_item(&lab, 284);
+    let kept = runs(&lab);
+    for from in [&["--from", &key][..], &["--pull", "8", "--beside"]] {
+        let command = [&["run", next.as_str()][..], from].concat();
+        let refused = text(&lab.yw(&command).stderr);
+        assert!(refused.contains("--run-fork-code"), "{from:?}: {refused}");
+        assert!(refused.contains(&key), "{from:?}: {refused}");
+        assert_eq!(runs(&lab), kept, "{from:?}");
+    }
+    fs::write(lab.bin.join("does-2"), "echo 'fn more() {}' > more.rs\n").unwrap();
+    let ran = lab.yw(&["run", &next, "--from", &key, "--run-fork-code"]);
+    let says = said(&ran);
+    assert!(says.contains("waits for you on acme/api#9"), "{says}");
+    let told = fs::read_to_string(&told).unwrap();
+    assert_eq!(told, "none\nnone\nnone\nnone\n");
 }

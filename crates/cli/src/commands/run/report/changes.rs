@@ -310,7 +310,7 @@ pub(super) mod tests {
     use yw_domain::run::changes::FilePatch;
     use yw_domain::run::step::RunStepBody;
     use yw_fake_endpoints::{FakeHttp, HttpAnswer, HttpRequest};
-    use yw_run::{RunKey, StepSink, ToldStep};
+    use yw_run::{RunKey, StartCommit, StepSink, ToldStep};
 
     use super::*;
     use crate::commands::run::journal::driving::Driving;
@@ -440,7 +440,7 @@ pub(super) mod tests {
     fn a_run_that_goes_on_in_a_pull_request_tells_nothing_before_its_first_commit() {
         let mut repository = Repository::new();
         repository.git(&["checkout", "-q", "-b", "alice/1-work"]);
-        repository.place.from = Some(repository.commit("Theirs"));
+        repository.place.from = Some(StartCommit::Shown(repository.commit("Theirs")));
         let since = || since(repository.dir.path(), &repository.place, None, false).unwrap();
         assert_eq!(since(), None);
         let own = repository.commit("Own");

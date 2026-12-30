@@ -84,11 +84,20 @@ fn goes_into(record: &Record) -> (Vec<&str>, bool) {
 #[test]
 fn a_run_that_goes_on_after_its_push_has_the_base_changed_once_and_then_says_what_the_forge_says() {
     let (old, new) = ("main", "release/2");
+    let third = "release/3";
     for (fell, on_the_forge, more, is_there, changes, now) in [
         ("before the change", old, None, false, 1, new),
         ("after the change", new, None, false, 0, new),
         ("where others had changed it", new, None, true, 0, new),
         ("where others put it back", old, None, true, 0, old),
+        (
+            "where others gave it a third one",
+            third,
+            None,
+            false,
+            0,
+            old,
+        ),
         (
             "where the forge refuses it",
             old,
@@ -114,6 +123,9 @@ fn a_run_that_goes_on_after_its_push_has_the_base_changed_once_and_then_says_wha
         let attempt = record.publication.as_ref().unwrap();
         assert!(attempt.published_in().is_some(), "{fell}");
         assert_eq!(attempt.target.head, commit("c"), "{fell}: it is pushed");
+        let told = record.told_drift().target;
+        let told = told.as_ref().map(BranchName::as_str);
+        assert_eq!(told, (on_the_forge == third).then_some(third), "{fell}");
         assert_eq!((record.new_base, record.pending), (None, None), "{fell}");
     }
 }

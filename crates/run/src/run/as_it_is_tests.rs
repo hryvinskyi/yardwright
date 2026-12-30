@@ -126,7 +126,7 @@ fn others_work_that_the_branch_goes_on_from_keeps_a_return_from_undoing_it() {
     let back = |from: Option<&str>| {
         let asked = going(&waits, "w-4", after(1), true, stood(1));
         let place = Workplace {
-            from: from.map(sha),
+            from: from.map(sha).map(StartCommit::Shown),
             ..workplace()
         };
         let up = TakenUp {

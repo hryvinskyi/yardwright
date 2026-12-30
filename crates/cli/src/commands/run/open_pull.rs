@@ -14,7 +14,7 @@ use yw_run_local::{CheckedPrStatus, GhForge, RunSettings, Standing, TreeError, T
 use super::super::agents::programs;
 use super::super::journal::Journal;
 use super::super::journal::record::{KeptWork, Record, SeenApart};
-use super::super::wording::spent;
+use super::super::wording::{by_hand, spent, without_its_agent};
 use super::crew::{Crew, Team};
 use super::destination::GH;
 use super::layout::{checkout_of, run_trees, runs_root};
@@ -22,7 +22,7 @@ use super::policy::{is_reviewed, pin_policy, saved_settings};
 use super::resume::Aim;
 use super::reviewed::reconcile_review;
 use super::saved::checkpoint;
-use super::told_apart::{another_commit, others_pushed};
+use super::told_apart::{another_commit, others_pushed, to_go_on_from};
 use super::tree::{missing_lease, pooled, release_tree, standalone_tree, take_slot};
 use super::{passing, publication};
 use crate::context::{Connection, Context};
@@ -119,16 +119,19 @@ impl Taking<'_> {
         self.sees(record, now)
     }
 
-    /// Checks that the run holds its item still and that the `pull` request shows nothing but its work.
-    /// When somebody else pushed there, the refusal says `so` of what the run does not do.
+    /// Checks that the run, which is to go on for this `aim`, holds its item still and that the `pull` request
+    /// shows nothing but its work. When somebody else pushed there, the refusal says `so` of what the run does
+    /// not do.
     pub async fn is_the_runs(
         &self,
         record: &mut Record,
         settings: &RunSettings,
         pull: &OpenPull,
+        aim: &Aim,
         so: &str,
     ) -> Result<(), Failure> {
-        passing::verify_for_more(self.connection, record).await?;
+        let again = aim.command(record.progress.run.key());
+        passing::verify_for_more(self.connection, record, &again).await?;
         if self.shows_its_own(record, settings, pull)? {
             return Ok(());
         }
@@ -148,7 +151,8 @@ impl Taking<'_> {
         pull: &mut OpenPull,
         commit: &CommitSha,
     ) -> Result<(), Failure> {
-        passing::verify_for_more(self.connection, record).await?;
+        let again = to_go_on_from(record.progress.run.key(), commit);
+        passing::verify_for_more(self.connection, record, &again).await?;
         let has_published = record
             .publication
             .as_ref()
@@ -163,14 +167,7 @@ impl Taking<'_> {
                 ),
             ));
         }
-        let trees = self.looking(record, pull);
-        let is_meant = || {
-            if *commit != pull.head {
-                trees.bring_here(&settings.base, &pull.target)?;
-            }
-            trees.means(commit, &pull.head)
-        };
-        if !is_meant().map_err(not_brought_back)? {
+        if *commit != pull.head {
             self.sees_others(record, pull)?;
             return Err(another_commit(record.progress.run.key(), pull));
         }
@@ -222,8 +219,13 @@ impl Taking<'_> {
     }
 
     /// The trees of the run's checkout, once the run gave up the tree it was still to give up, has the one
-    /// of the pool it is to work in, and holds its item again.
-    pub async fn trees(&self, record: &mut Record, pull: &OpenPull) -> Result<Trees, Failure> {
+    /// of the pool it is to work in, and holds its item again, to go on for this `aim`.
+    pub async fn trees(
+        &self,
+        record: &mut Record,
+        pull: &OpenPull,
+        aim: &Aim,
+    ) -> Result<Trees, Failure> {
         let trees = |record: &Record, deadline| {
             run_trees(record).with_budget(deadline, Arc::clone(self.stop))
         };
@@ -238,7 +240,9 @@ impl Taking<'_> {
         }
         let trees = trees(record, deadline);
         // The server passes a claim to a run of the pool that has its tree.
-        if let Err(failure) = passing::take_again(self.connection, self.journal, record).await {
+        let again = aim.command(record.progress.run.key());
+        let taken = passing::take_again(self.connection, self.journal, record, &again).await;
+        if let Err(failure) = taken {
             self.give_tree_back(&trees, record).await;
             return Err(failure);
         }
@@ -256,6 +260,7 @@ impl Taking<'_> {
             let lease = record.lease.as_ref().ok_or_else(missing_lease)?;
             lease.confirm(self.connection, self.ctx).await?;
             lease.check_local(&record.checkout, self.ctx)?;
+            lease.clear_for_a_run_without_copies(trees)?;
             lease.path.clone()
         } else {
             let own = runs_root(&record.checkout).join(record.progress.run.key().as_str());
@@ -279,27 +284,21 @@ impl Taking<'_> {
 
 /// Refuses a run that has spent one of its limits and cannot go on for this `aim` any more.
 pub(super) fn within_its_limits(record: &Record, aim: &Aim) -> Result<(), Failure> {
-    let anew = "Start a new run for it.";
+    let instead = without_its_agent(record);
     match aim {
-        Aim::GoOn => has_limits_left(record, "work on what you said", anew),
-        Aim::BringInBase => has_limits_left(record, "bring its base in", anew),
+        Aim::GoOn => has_limits_left(record, "work on what you said", &instead),
+        Aim::BringInBase => has_limits_left(record, "bring its base in", &instead),
         Aim::Publish => {
             let place = record.progress.run.workplace();
-            let by_hand = place.map_or_else(
-                || anew.to_owned(),
-                |place| {
-                    format!(
-                        "The work is on the branch {} of this machine, which you can push yourself.",
-                        place.branch
-                    )
-                },
-            );
+            let by_hand = place.map_or(instead, |place| by_hand(&place.branch));
             has_limits_left(record, "publish what it left", &by_hand)
         }
         Aim::Retarget { .. } => {
-            has_limits_left(record, "take its pull request to another base", anew)
+            has_limits_left(record, "take its pull request to another base", &instead)
         }
-        Aim::GoOnFrom { .. } => has_limits_left(record, "go on from the commits of others", anew),
+        Aim::GoOnFrom { .. } => {
+            has_limits_left(record, "go on from the commits of others", &instead)
+        }
     }
 }
 

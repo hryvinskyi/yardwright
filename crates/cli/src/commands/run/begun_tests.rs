@@ -4,11 +4,13 @@
 use time::Duration;
 use yw_domain::commit::CommitSha;
 use yw_domain::review::PrRef;
-use yw_run::Spent;
+use yw_run::{RunKey, Spent};
 
 use super::super::journal::record::tests::{attempt, found};
-use super::super::journal::record::{CiOutcome, KeptWork, Record};
-use super::super::sample::{begun_in_a_pull, published, record, with_settings};
+use super::super::journal::record::{Beginning, CiOutcome, KeptWork, Record};
+use super::super::sample::{
+    asked_for_in_a_pull, begun_in_a_pull, published, record, with_settings,
+};
 use super::drive::ready;
 use super::open_pull::within_its_limits;
 use super::resume::Aim;
@@ -36,7 +38,7 @@ fn at_work(mut record: Record) -> Record {
 #[test]
 fn a_pull_request_that_the_run_only_began_in_takes_its_work_and_gets_nothing_else_from_it() {
     type Reader = fn(&Record) -> bool;
-    let readers: [(&str, Reader, [bool; 2]); 8] = [
+    let readers: [(&str, Reader, [bool; 2]); 9] = [
         (
             "it is worked on again and its merge is looked for",
             |record| record.in_a_pull().is_some(),
@@ -46,6 +48,16 @@ fn a_pull_request_that_the_run_only_began_in_takes_its_work_and_gets_nothing_els
             "its claims know the pull request",
             handoff::handoffs_complete,
             [true, true],
+        ),
+        (
+            "the claim beside its item is to know it",
+            |record| {
+                let mut record = record.clone();
+                let items = &mut record.publication.as_mut().unwrap().target.items;
+                items.extend(record.related.iter().map(|link| link.item));
+                !handoff::handoffs_complete(&record)
+            },
+            [true, false],
         ),
         (
             "new work replaces its commit",
@@ -124,15 +136,49 @@ fn a_run_that_owes_its_item_is_gone_on_with_and_what_it_leaves_is_published() {
     assert!(!taken_up::is_owed(&own.progress.run, Some(&kept(true))));
 }
 
-/// Its person can still take the work out by hand, if they are told where it is.
+/// Its person can still take the work out by hand, or have a run of another item begin there: its own is in
+/// review with the pull request, and one that works with the code of a fork is agreed to anew. No run begins
+/// from a branch that is in a fork.
 #[test]
-fn a_run_that_spent_its_time_names_the_branch_whose_work_it_cannot_publish() {
-    let mut record = published(CiOutcome::Accepted, false);
-    let limit = record.progress.run.limits().time();
-    record.progress.run.record_stage_spent(Spent::time(limit));
-    let refused = within_its_limits(&record, &Aim::Publish).unwrap_err();
-    assert_eq!(refused.code, "run_limit_spent");
-    assert!(refused.message.contains("alice/1-work"), "{refused:?}");
+fn a_run_that_spent_its_time_names_its_branch_and_how_another_run_begins_from_its_pull_request() {
+    let spent = |beginning| {
+        let mut record = published(CiOutcome::Accepted, false);
+        record.beginning = beginning;
+        let limit = record.progress.run.limits().time();
+        record.progress.run.record_stage_spent(Spent::time(limit));
+        record
+    };
+    let there = |from_fork, fork_run: Option<&str>| {
+        let Beginning::Pull(mut then) = asked_for_in_a_pull() else {
+            panic!("it begins from a pull request");
+        };
+        then.from_fork = from_fork;
+        then.fork_run = fork_run.map(|run| RunKey::parse(run).unwrap());
+        Some(Beginning::Pull(then))
+    };
+    let from = Some("yw run <ITEM> --from r-0123456789ab.");
+    let with_its_code = Some("yw run <ITEM> --from r-0123456789ab --run-fork-code.");
+    let commit = CommitSha::parse(&"c".repeat(40)).unwrap();
+    let base = "release/2".parse().unwrap();
+    let of_a_fork = || there(false, Some("r-00000000000a"));
+    for (what, beginning, aim, begins) in [
+        ("goes on", None, Aim::GoOn, from),
+        ("gets its base", None, Aim::BringInBase, from),
+        ("another base", None, Aim::Retarget { base }, from),
+        ("from others", None, Aim::GoOnFrom { commit }, from),
+        ("publishes", None, Aim::Publish, None),
+        ("code of a fork", of_a_fork(), Aim::GoOn, with_its_code),
+        ("in a fork", there(true, None), Aim::GoOn, None),
+    ] {
+        let refused = within_its_limits(&spent(beginning), &aim).unwrap_err();
+        assert_eq!(refused.code, "run_limit_spent", "{what}");
+        let said = refused.message;
+        assert!(said.contains("alice/1-work"), "{what}: {said}");
+        match begins {
+            Some(command) => assert!(said.contains(command), "{what}: {said}"),
+            None => assert!(!said.contains("--from"), "{what}: {said}"),
+        }
+    }
 }
 
 /// The run published there before its person had it go on from a commit of others.

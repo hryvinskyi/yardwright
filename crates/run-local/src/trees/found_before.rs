@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read as _, Write as _};
+use std::ops::Bound;
 use std::os::unix::ffi::OsStrExt as _;
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
@@ -84,7 +85,8 @@ impl Note {
                 look.args(EVERY_FILE_GIT_DOES_NOT_TRACK);
                 let unanswered = || CopyError::Unnoted(io::Error::other("git gave no answer"));
                 let said = git.asked(look, None)?.ok_or_else(unanswered)?;
-                not_tracked(&answered("status", said).map_err(unnoted)?)
+                let said = answered("status", said).map_err(unnoted)?;
+                not_tracked(&said.split(|byte| *byte == 0).collect::<Vec<_>>())
             }
         };
         write_whole(&gits_own.join(UNFINISHED), &note, &entries).map_err(CopyError::Unnoted)
@@ -96,6 +98,14 @@ impl Note {
         let is_folder = |end: &usize| path[..*end].ends_with(b"/");
         let mut folders = (1..path.len()).filter(is_folder);
         self.entries.contains(path) || folders.any(|end| self.entries.contains(&path[..end]))
+    }
+
+    /// Whether anything in `folder`, a path that ends with '/', was noted.
+    pub(super) fn reaches_into(&self, folder: &[u8]) -> bool {
+        let folder = &*in_one_form(folder);
+        let from = (Bound::Included(folder), Bound::Unbounded);
+        let next = self.entries.range::<[u8], _>(from).next();
+        folder.ends_with(b"/") && next.is_some_and(|entry| entry.starts_with(folder))
     }
 
     /// Frees the name of the note, whatever stands there.
@@ -178,11 +188,13 @@ fn write_whole(unfinished: &Path, note: &Path, entries: &[Vec<u8>]) -> io::Resul
     fs::rename(unfinished, note)
 }
 
-/// What git `said` it does not track, asked by [`EVERY_FILE_GIT_DOES_NOT_TRACK`].
-fn not_tracked(said: &[u8]) -> Vec<Vec<u8>> {
-    let entries = said.split(|byte| *byte == 0);
+/// What git does not track, of the `entries` that it says when it is asked by
+/// [`EVERY_FILE_GIT_DOES_NOT_TRACK`].
+pub(super) fn not_tracked(entries: &[impl AsRef<[u8]>]) -> Vec<Vec<u8>> {
     entries
-        .filter_map(|entry| {
+        .iter()
+        .map(AsRef::as_ref)
+        .filter_map(|entry: &[u8]| {
             let new = entry.strip_prefix(b"?? ");
             new.or_else(|| entry.strip_prefix(b"!! "))
         })

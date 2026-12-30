@@ -452,6 +452,33 @@ fn an_agent_that_answers_does_not_hear_the_words_that_leave_its_answer_behind() 
 }
 
 #[test]
+fn words_that_ask_to_go_back_are_not_let_go_of_when_the_work_in_the_tree_cannot_be_saved() {
+    let factory = factory();
+    let says = [(1, back_after(1, false))];
+    let mut is_locked = false;
+    let progress = go_on_told(
+        &factory,
+        factory.prepared(Pipeline::feature()),
+        &says,
+        |progress| {
+            if has_ended(progress, 1) && !is_locked {
+                is_locked = true;
+                let tree = factory.tree();
+                fs::write(tree.join("notes.rs"), "of the person").unwrap();
+                let lock = git(&tree, &["rev-parse", "--git-path", "index.lock"]);
+                fs::write(tree.join(lock), "").unwrap();
+            }
+        },
+    );
+    let State::Failed(Failure::WorkChanged(_)) = progress.run.state() else {
+        panic!("{:?}", progress.run.state())
+    };
+    assert!(!progress.run.knows(&back_after(1, false).key));
+    // The desk loses the first word it gets of what is written down, and it got none.
+    assert!(factory.desk.waits.borrow().is_some() && !factory.desk.lost.get());
+}
+
+#[test]
 fn what_an_agent_left_whose_process_fell_is_saved_before_the_run_goes_back_also_when_that_falls_too()
  {
     let factory = factory();
@@ -485,4 +512,6 @@ fn what_an_agent_left_whose_process_fell_is_saved_before_the_run_goes_back_also_
     assert_eq!(*progress.run.state(), published());
     assert_eq!(files(&factory), ["refund.rs", "second.rs"]);
     assert_eq!(git(&factory.tree(), &["show", "HEAD~2:half.rs"]), "half");
+    let session = factory.implementer.session(2);
+    assert_eq!(session, "", "an agent had begun in the one of that turn");
 }

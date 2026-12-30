@@ -73,12 +73,14 @@ impl InitialRun {
             ci: None,
             acknowledged: BTreeSet::new(),
             settled: BTreeSet::new(),
+            opened_pull: false,
             labeled: false,
             pending: None,
             status_read_failure: None,
             stages: Vec::new(),
             safe_diagnostics: true,
             cleanup_pending: false,
+            branch_deletion: None,
         };
         write(&record)?;
         Ok(record)

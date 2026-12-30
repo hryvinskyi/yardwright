@@ -11,6 +11,7 @@ use super::super::journal::Journal;
 use super::super::journal::envelope::Unread;
 use super::super::journal::record::{Policy, Record};
 use super::super::settings::{require_pool, run_file, usable_file};
+use super::super::wording::{a_run_from_its_work, by_hand, released_for_a_run_beside};
 use super::refusals::unwritable;
 use super::saved::principal;
 use super::stepping::settle;
@@ -56,7 +57,7 @@ pub(super) fn pin_policy(
     let selected = policy(settings, programs, is_base_chosen(record));
     if let Some(saved) = &record.policy {
         if *saved != selected {
-            return Err(changed_policy(record.progress.run.key()));
+            return Err(changed_policy(record));
         }
     } else {
         record.policy = Some(selected);
@@ -158,7 +159,7 @@ pub(super) fn saved_settings(record: &mut Record, dirs: &GitDirs) -> Result<RunS
         .as_ref()
         .is_some_and(|policy| policy.settings != current)
     {
-        return Err(changed_policy(record.progress.run.key()));
+        return Err(changed_policy(record));
     }
     Ok(current)
 }
@@ -235,17 +236,34 @@ pub(super) fn require_recorded_worktree(record: &Record) -> Result<(), Failure> 
     {
         require_pool(&dirs, settings.worktree)?;
         if (settings.worktree == WorktreeMode::Pool) != pooled(record) {
-            return Err(changed_policy(record.progress.run.key()));
+            return Err(changed_policy(record));
         }
     }
     Ok(())
 }
 
-pub(super) fn changed_policy(key: &RunKey) -> Failure {
+/// Refuses to have the run in `record` go on by other settings or programs than it began with, and says how
+/// its work goes on without those. A stop ends no run whose pull request is open, and is refused for one that
+/// may have pushed.
+pub(super) fn changed_policy(record: &Record) -> Failure {
+    let run = &record.progress.run;
+    let key = run.key();
+    let instead = if run.state().plain().is_over() {
+        ".".to_owned()
+    } else if let Some(pull) = record.shown_in() {
+        format!(", or {}.", released_for_a_run_beside(record, pull))
+    } else if let Some(attempt) = &record.publication {
+        format!(". {}", by_hand(&attempt.target.branch))
+    } else {
+        format!(
+            ", or end it by yw run stop {key} and begin {}.",
+            a_run_from_its_work(record)
+        )
+    };
     Failure::refused(
         "run_policy_changed",
         format!(
-            "Run {key}'s policy changed. Restore its original run settings and hosts to continue, or stop it and start a new run."
+            "Run {key}'s policy changed. Restore its original run settings and hosts to continue{instead}"
         ),
     )
 }
@@ -258,10 +276,14 @@ mod tests {
     use yw_client::ClientOptions;
     use yw_domain::run::copied::CopiedPaths;
     use yw_domain::run::tools::VariableValue;
+    use yw_run::PublicationPhase;
     use yw_run_local::CheckCommand;
 
     use super::super::start::initial_journal::initial;
     use super::*;
+    use crate::commands::run::journal::record::CiOutcome;
+    use crate::commands::run::journal::record::tests::attempt;
+    use crate::commands::run::sample::{published, record};
     use crate::output::Printer;
 
     /// What comes of the turn of a run by `pinned` to begin, when the run settings then say this.
@@ -358,6 +380,32 @@ mod tests {
         ] {
             let kept = keeps_what_was_proven(&pinned, &next, reviewed);
             assert_eq!(kept, stays, "{next:?} {reviewed}");
+        }
+    }
+
+    #[test]
+    fn a_run_whose_policy_changed_says_how_the_work_goes_on_without_what_it_began_with() {
+        let mut pushing = record(vec![], true);
+        pushing.publication = Some(attempt("Bills were a cent off.", PublicationPhase::Push));
+        let stop = "yw run stop r-0123456789ab";
+        let from = "yw run 1 --from r-0123456789ab.";
+        let release = "yw release 1";
+        let beside = "yw run 1 --pull 7 --beside.";
+        let by_hand = "push yourself";
+        for (record, says) in [
+            (record(vec![], true), &[stop, from][..]),
+            (published(CiOutcome::Accepted, false), &[release, beside]),
+            (pushing, &[by_hand]),
+            (record(vec![Step::Stopped], true), &[]),
+        ] {
+            let failure = changed_policy(&record);
+            assert_eq!(failure.code, "run_policy_changed");
+            let said = failure.message;
+            assert!(said.contains("Restore its original run settings"), "{said}");
+            for way in [stop, from, release, beside, by_hand] {
+                assert_eq!(said.contains(way), says.contains(&way), "{way}: {said}");
+            }
+            assert!(!said.contains("start a new run"), "{said}");
         }
     }
 

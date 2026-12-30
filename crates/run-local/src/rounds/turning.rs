@@ -3,15 +3,13 @@
 use time::OffsetDateTime;
 
 use yw_domain::commit::CommitSha;
-use yw_run::sessions::{RunSessions, SessionNumber};
 use yw_run::{Run, Spent, Step, Worked, Workplace};
 
 use super::ends::{apply, apply_agents};
 use super::{Progress, Rounds};
 
 impl Rounds<'_> {
-    /// The run of `progress` after the `step` that its agent came to, which began at the commit `from`. An
-    /// agent of a run whose sessions nobody can be told of is in the first one.
+    /// The run of `progress` after the `step` that its agent came to, which began at the commit `from`.
     pub(super) fn after_its_agent(
         &self,
         place: &Workplace,
@@ -28,9 +26,8 @@ impl Rounds<'_> {
                 return apply(&progress.run, step, spent);
             }
         };
-        let sessions = progress.sessions.as_ref();
         let worked = Worked {
-            session: sessions.map_or(SessionNumber::FIRST, RunSessions::current),
+            session: progress.session_now(),
             from: from.unwrap_or_else(|| to.clone()),
             to,
             account: progress.account_of(&step).to_owned(),

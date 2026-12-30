@@ -92,8 +92,14 @@ impl Run {
                 .is_some_and(|step| step.does == Does::Approval)
     }
 
-    /// Whether the agent answers in words in the step the run stands on, and changes no file.
+    /// Whether the agent answers in words and changes no file, as it does in a step that answers. Conflicts
+    /// are settled in the files, whichever step the run stands on.
     pub fn answers_in_words(&self) -> bool {
+        self.state != State::Implementing(Assignment::Conflicts) && self.stands_on_an_answer()
+    }
+
+    /// Whether the step the run stands on is one that answers.
+    pub(super) fn stands_on_an_answer(&self) -> bool {
         self.step_now()
             .is_some_and(|step| matches!(step.does, Does::Answer { .. }))
     }

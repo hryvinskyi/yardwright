@@ -26,7 +26,8 @@ use yw_run::{
 };
 use yw_run_local::{
     Agent, AgentEnvironments, Agents, CheckCommand, Checker, Environment, HOOKS_SEEN, Heard,
-    Progress, Publisher, Rounds, RunFile, RunSettings, WordPictureFiles, Words,
+    Progress, Publisher, Rounds, RunFile, RunSettings, Stage, StageEvent, StageMetric,
+    WordPictureFiles, Words,
 };
 
 use crate::publish::{GH, fixture_forge};
@@ -76,6 +77,8 @@ struct Scripted {
     /// What it tells of its session after each call: how much of 200 tokens that takes, and how many
     /// times it was shortened. It tells nothing after a call that has none here.
     sizes: Vec<(Option<u64>, u32)>,
+    /// How many tokens it tells of each call.
+    tokens: Option<u64>,
     /// Whether it is kept apart from the person's own setup.
     kept_apart: bool,
     /// What each of its sessions cost so far, by its id, where it counts that. It tells no other cost then,
@@ -105,6 +108,7 @@ impl Scripted {
             log,
             script,
             sizes: Vec::new(),
+            tokens: None,
             kept_apart: false,
             sessions: None,
         }
@@ -244,7 +248,7 @@ impl AgentProgram for Scripted {
         Answer {
             session: Some(session),
             cost: Some(cost),
-            tokens: None,
+            tokens: self.tokens,
             context: used.map(|used| SessionContext::new(used.into(), 200.into()).unwrap()),
             shortened,
             said,
@@ -354,6 +358,8 @@ struct Factory {
     shown: Option<CommitSha>,
     /// The files of its item.
     files: Option<FilesAtHand>,
+    /// The stages of its work as they ended, for one whose publication is left to others.
+    stages: Option<RefCell<Vec<StageMetric>>>,
 }
 
 impl Factory {
@@ -384,6 +390,7 @@ impl Factory {
             began_at: None,
             shown: None,
             files: None,
+            stages: None,
         }
     }
 
@@ -461,16 +468,25 @@ impl Factory {
             text: "Refunds of zero are charged.",
             files: self.files.as_ref(),
         };
-        rounds
-            .work(&item, progress, &mut |progress| {
-                checkpoint(progress);
-                self.desk.comes_to(progress.run.state());
-                if Some(progress.run.state()) == self.stop_at.as_ref() {
-                    stop.store(true, Ordering::Relaxed);
+        let mut checkpoint = |progress: &Progress| {
+            checkpoint(progress);
+            self.desk.comes_to(progress.run.state());
+            if Some(progress.run.state()) == self.stop_at.as_ref() {
+                stop.store(true, Ordering::Relaxed);
+            }
+            Ok(())
+        };
+        let ended = if let Some(stages) = &self.stages {
+            rounds.work_for_publication(&item, progress, &[], &mut |progress, event| {
+                if let Some(StageEvent::Finished(metric)) = event {
+                    stages.borrow_mut().push(metric);
                 }
-                Ok(())
+                checkpoint(progress)
             })
-            .unwrap()
+        } else {
+            rounds.work(&item, progress, &mut checkpoint)
+        };
+        ended.unwrap()
     }
 
     /// A picture for the words of its person, whose copy is on this machine: the picture, and where
@@ -602,6 +618,26 @@ fn approved_work_is_published_with_what_was_done_and_how_it_was_checked() {
         ),
         "Work item 42"
     );
+}
+
+#[test]
+fn the_stage_of_an_agent_names_the_program_that_this_one_worked_in() {
+    let mut factory = Factory::new(RIGHT, APPROVE, 0);
+    factory.reviewer.name = "Another program";
+    factory.stages = Some(RefCell::default());
+    let progress = factory.work();
+    assert_eq!(*progress.run.state(), State::Publishing);
+    let stages = factory.stages.take().unwrap().into_inner();
+    let programs: Vec<_> = stages
+        .iter()
+        .map(|stage| (stage.stage, stage.program.as_deref()))
+        .collect();
+    let wanted = [
+        (Stage::Implementing, Some("The scripted agent")),
+        (Stage::Checking, None),
+        (Stage::Reviewing, Some("Another program")),
+    ];
+    assert_eq!(programs, wanted);
 }
 
 #[test]

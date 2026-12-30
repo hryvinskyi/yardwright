@@ -11,7 +11,7 @@ use std::thread;
 
 use yw_domain::commit::CommitSha;
 use yw_domain::run::copied::{CopiedPath, CopiedPaths};
-use yw_run::Workplace;
+use yw_run::{StartCommit, Workplace};
 
 use super::brought_in::named;
 use super::copied::shown;
@@ -80,9 +80,9 @@ impl Trees {
         })
     }
 
-    /// Proves that none of the run's own commits that a push of `head` sends adds or changes what was
-    /// copied into the tree, or puts what a copied file holds into another one. One that another commit
-    /// undoes goes to the remote all the same.
+    /// Proves that none of the commits that a push of `head` sends and others do not have adds or changes
+    /// what was copied into the tree, or puts what a copied file holds into another one. One that another
+    /// commit undoes goes to the remote all the same.
     ///
     /// # Errors
     /// [`TreeError::Committed`] naming the first of them, or git cannot say.
@@ -108,10 +108,9 @@ impl Trees {
         if copies.is_empty() {
             return Ok(());
         }
-        // Whoever has the base, or what the work began from, has what it holds.
-        let mut known = held_by(&place.tree, place.base.as_str())?;
-        if let Some(from) = &place.from {
-            known.extend(held_by(&place.tree, from.as_str())?);
+        let mut known = BTreeSet::new();
+        for others in others_have(place) {
+            known.extend(held_by(&place.tree, others.as_str())?);
         }
         match copies.into_iter().find(|put| !known.contains(&put.id)) {
             Some(copy) => Err(copy.committed()),
@@ -277,19 +276,25 @@ pub(super) fn as_sent(tree: &Path) -> Command {
     git
 }
 
-/// What has git list the run's own commits among those that `head` holds: neither the base's, nor those
-/// the work began from, which are not the run's to answer for.
+/// The commits that others have with all that is below them, as far as the work at `place` is concerned: its
+/// base, and what they have of the commit it began from.
+fn others_have(place: &Workplace) -> impl Iterator<Item = &CommitSha> {
+    let from = place.from.as_ref().and_then(StartCommit::shown);
+    iter::once(&place.base).chain(from)
+}
+
+/// What has git list the commits that the run answers for among those that `head` holds: all that others do
+/// not have. The end of a branch that another run left here is among them, for nobody may have looked at it.
 pub(super) fn own_commits<'a>(
     place: &'a Workplace,
     head: &'a CommitSha,
 ) -> impl Iterator<Item = &'a str> {
-    let others = iter::once(&place.base).chain(&place.from);
     [head.as_str(), "--not"]
         .into_iter()
-        .chain(others.map(CommitSha::as_str))
+        .chain(others_have(place).map(CommitSha::as_str))
 }
 
-/// The run's own commits that a push of `head` sends, one in a line.
+/// The commits that a push of `head` sends and the run answers for, one in a line.
 fn sent(place: &Workplace, head: &CommitSha) -> Result<Vec<u8>, TreeError> {
     let listed = as_sent(&place.tree)
         .args(["rev-list", "--reverse"])

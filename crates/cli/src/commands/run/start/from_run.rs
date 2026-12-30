@@ -4,14 +4,15 @@
 
 use std::path::Path;
 
+use yw_client::git_dirs::GitDirs;
 use yw_domain::commit::CommitSha;
 use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
-use yw_run::{ForgeBranch, HeadRepository, PrState, PullRequest, RunKey};
+use yw_run::{ForgeBranch, HeadRepository, PrState, PullRequest, RunKey, StartCommit};
 use yw_run_local::{RunSettings, Trees};
 
 use super::super::super::journal::Journal;
-use super::super::super::journal::record::{Beginning, Record, RunThen};
+use super::super::super::journal::record::{BranchDeletion, Record, RunThen};
 use super::super::layout::runs_root;
 use super::super::means::{Means, beside, beside_as_published};
 use super::super::open_pull::stands_at;
@@ -23,10 +24,8 @@ use crate::failure::Failure;
 const AT_WORK: &str = "run_from_at_work";
 /// Nothing of its work is here.
 const GONE: &str = "run_from_gone";
-/// Its work goes to another repository.
+/// Its work goes to another repository, or is in another clone of this one.
 const ELSEWHERE: &str = "run_from_elsewhere";
-/// Its work is on the code of a fork, and only here.
-const OF_A_FORK: &str = "run_from_fork";
 /// Its pull request takes no more work.
 const OVER: &str = "run_from_over";
 
@@ -35,11 +34,19 @@ const OVER: &str = "run_from_over";
 pub(super) enum Left<'a> {
     /// In its pull request.
     Shown(&'a PrRef),
-    /// On this branch of its checkout, for this base.
-    Here {
-        branch: &'a BranchName,
-        base: &'a str,
-    },
+    /// On a branch of its checkout alone.
+    Here(Kept<'a>),
+}
+
+/// The work of a run that is on a branch of its checkout and nowhere else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Kept<'a> {
+    /// The checkout.
+    pub(super) checkout: &'a Path,
+    /// The branch.
+    pub(super) branch: &'a BranchName,
+    /// The base it is for.
+    pub(super) base: &'a str,
 }
 
 /// Where a run is to begin.
@@ -74,16 +81,27 @@ impl Place<'_> {
         Ok((branch, base))
     }
 
-    /// The last commit on the `branch` that `run` left, and how the settings would name its `base`.
+    /// The last commit on the branch where `run` left the work that is `kept`, and how the settings would
+    /// name its base.
     ///
     /// # Errors
-    /// The refusal that says which of the two is not there any more.
+    /// The refusal that says what of it is not there any more, or in which other clone it is.
     pub(super) fn here(
         &self,
         run: &RunKey,
-        branch: &BranchName,
-        base: &str,
+        kept: Kept<'_>,
     ) -> Result<(CommitSha, String), Failure> {
+        let Kept {
+            checkout,
+            branch,
+            base,
+        } = kept;
+        let there = GitDirs::at(checkout)
+            .ok_or_else(|| gone(run, "the checkout that it worked in is not there any more"))?;
+        let here = GitDirs::at(self.checkout);
+        if !here.is_some_and(|here| here.same_repository(&there)) {
+            return Err(in_another_clone(run, checkout));
+        }
         let at = stands_at(self.checkout, branch).ok_or_else(|| {
             gone(
                 run,
@@ -96,7 +114,19 @@ impl Place<'_> {
                 "git does not take the name of its base for one of a branch",
             )
         })?;
-        Ok((at, beside(&self.trees(), self.settings, &base)?))
+        let trees = self.trees();
+        let base = beside(&trees, self.settings, &base)?;
+        let shared = trees.base_in(&at, &base).map_err(|error| {
+            tracing::debug!(%error, %run, "the branch of a run could not be compared with its base");
+            gone(run, "git finds nothing that its branch shares with its base")
+        })?;
+        if shared == at {
+            return Err(gone(
+                run,
+                "its branch holds no commit that its base does not have",
+            ));
+        }
+        Ok((at, base))
     }
 }
 
@@ -120,13 +150,21 @@ pub(super) async fn read(journal: &Journal, means: Means) -> Result<(RunThen, Me
             let (_, base) = place.shown(run, &named.pull_request, named.state)?;
             (None, base)
         }
-        Left::Here { branch, base } => {
-            let (at, base) = place.here(run, branch, base)?;
-            (Some(at), base)
+        Left::Here(kept) => {
+            let (commit, base) = place.here(run, kept)?;
+            let began = record.progress.run.workplace();
+            let began = began.and_then(|place| place.from.as_ref());
+            let shown = began.and_then(StartCommit::shown);
+            let shown = shown.cloned().map(Box::new);
+            (Some(StartCommit::OnlyHere { commit, shown }), base)
         }
     };
-    let run = run.clone();
-    Ok((RunThen { run, from }, means.towards(base)?))
+    let then = RunThen {
+        run: run.clone(),
+        from,
+        fork_code: record.works_with_fork_code(),
+    };
+    Ok((then, means.towards(base)?))
 }
 
 /// Where the work of the run in `record` is, for a run that works for `repository`.
@@ -154,20 +192,34 @@ pub(super) fn left<'a>(record: &'a Record, repository: &str) -> Result<Left<'a>,
         );
         return Err(Failure::refused(AT_WORK, why));
     }
-    let begun_from = record.beginning.as_ref().and_then(Beginning::pull);
-    if let Some(then) = begun_from.filter(|then| then.from_fork) {
-        let pull = &then.asked.pr;
-        let why = format!(
-            "No run was started from run {key}: it worked with the code of the fork that {pull} is from, which you let run for that run alone. Begin from {pull} again."
-        );
-        return Err(Failure::refused(OF_A_FORK, why));
+    // A later run of its item can have the name of its branch by now.
+    if let Some(deletion) = &record.branch_deletion {
+        let why = match deletion {
+            BranchDeletion::Begun { .. } => "the deletion of its work was begun",
+            BranchDeletion::Done => "its work was deleted",
+        };
+        return Err(gone(key, why));
     }
     let place = run.workplace();
     let place = place.ok_or_else(|| gone(key, "it ended before it had a branch"))?;
-    Ok(Left::Here {
+    Ok(Left::Here(Kept {
+        checkout: &record.checkout,
         branch: &place.branch,
         base: &to.base,
-    })
+    }))
+}
+
+/// That the work of `run` is only in the clone whose `checkout` it worked in. Which directory that is stays on
+/// this machine.
+fn in_another_clone(run: &RunKey, checkout: &Path) -> Failure {
+    let why = |clone: &str| {
+        format!(
+            "No run was started from run {run}: its work is only in {clone}. Start the new run there."
+        )
+    };
+    let named = format!("another clone of the repository, {}", checkout.display());
+    let told = "another clone of the repository on that machine";
+    Failure::refused(ELSEWHERE, why(&named)).telling(why(told))
 }
 
 /// That nothing is left to begin from of the work of `run`.

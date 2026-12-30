@@ -13,10 +13,12 @@ use super::super::journal::Journal;
 use super::super::journal::record::Record;
 use super::super::order::{Refusal, places};
 use super::super::takeover::{LeftWaiting, Looker, Refused, Takeovers};
+use super::super::wording::without_its_agent;
 use super::super::words::{let_go, take};
 use super::crew::Team;
 use super::open_pull::{Taking, has_limits_left, left_here, not_brought_back};
 use super::rescue::can_rescue_ending_tree;
+use super::resume::Aim;
 use super::saved::checkpoint;
 use super::stepping::{broken, settle};
 use super::told_apart::goes_elsewhere;
@@ -50,7 +52,8 @@ pub(super) async fn take_a_look(
     if pull.base != pull.target.base {
         return Err(goes_elsewhere(record.progress.run.key(), &pull));
     }
-    has_limits_left(record, "have its work reviewed", "Start a new run for it.")?;
+    let instead = without_its_agent(record);
+    has_limits_left(record, "have its work reviewed", &instead)?;
     let team = with.team(record)?;
     let key = request.said().key.clone();
     let looks = {
@@ -58,13 +61,14 @@ pub(super) async fn take_a_look(
         if let Err(left) = takeovers.can_look(&request) {
             return Ok(Asked::Waits(left));
         }
-        let so = "so no reviewer looks at it for the run any more. Have it reviewed there, or start a new run.";
-        with.is_the_runs(record, &team.settings, &pull, so).await?;
+        let so = "so no reviewer looks at it for the run any more. Have it reviewed there.";
+        with.is_the_runs(record, &team.settings, &pull, &Aim::GoOn, so)
+            .await?;
         let left = left_here(record, &pull);
         if left.as_ref().is_some_and(|kept| kept.on != pull.head) {
             return Ok(Asked::Waits(Refused::branches_apart().leaves(&key)));
         }
-        let trees = with.trees(record, &pull).await?;
+        let trees = with.trees(record, &pull, &Aim::GoOn).await?;
         let standing = Standing {
             base: &team.settings.base,
             target: &pull.target,

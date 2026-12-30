@@ -24,7 +24,8 @@ pub const API_REMOTE: &str = "https://github.com/acme/api.git";
 /// word in the file `ci-wants`, and with a file `ci-flaky` the first run of it fails whatever the
 /// commit holds. While a file `ci-slow` is there, the check still runs; when it says `merge`, only
 /// on a merge. `comments` keeps what was said on the pull request, `title` and `body` its text. A
-/// file `stop-in-log` has the run's process asked to stop while it reads a job's log, once. With a file `refuse-text` it changes no text;
+/// file `stop-in-log` has the run's process asked to stop while it reads a job's log, once. With a file `refuse-text` it changes no text,
+/// and with `refuse-retarget` no base;
 /// with `lose-text` it changes it and fails, as a connection lost before the answer came would. A
 /// file `ci-advisories` adds a check `advisories` that refuses every commit but one that holds the
 /// file it names, and `retargeted` holds another base the pull request was given. With a file
@@ -208,6 +209,7 @@ case "$method $endpoint" in
   answer '202 Accepted' '{}' ;;
 "PATCH repos/acme/api/pulls/7")
   if [ -n "$base" ]; then
+    if [ -f "$here/refuse-retarget" ]; then answer '422 Unprocessable' '{}'; exit 1; fi
     if [ -f "$here/crash-before-retarget" ]; then rm "$here/crash-before-retarget"; kill -9 $PPID; exit 1; fi
     printf '%s' "$base" > "$here/retargeted"
     n=7; head=$(basename "$(ls "$here"/prs/*)" | sed 's|_|/|g'); sha=$(at_remote rev-parse "refs/heads/$head")

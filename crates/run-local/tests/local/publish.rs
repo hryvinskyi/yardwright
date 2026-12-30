@@ -9,7 +9,7 @@ use yw_domain::commit::CommitSha;
 use yw_domain::radar::BranchName;
 use yw_domain::repo::RemoteUrl;
 use yw_domain::review::PrRef;
-use yw_run::{Forge, ForgeError, Workplace};
+use yw_run::{Forge, ForgeError, StartCommit, Workplace};
 use yw_run_local::{
     GhForge, Publication, PublishError, Publisher, PushEvidence, StartBranch, TreeError, TreeStart,
 };
@@ -140,7 +140,7 @@ impl Publishing {
                 base: "origin/main",
                 branch: StartBranch::Free {
                     name: &name,
-                    from: Some(&shown),
+                    from: Some(&StartCommit::Shown(shown)),
                 },
             };
             let place = bench.trees.reserve(&key("r-1"), &start).unwrap();
@@ -748,6 +748,36 @@ fn a_run_answers_for_its_own_commits_and_not_for_those_it_began_from_or_got_with
     );
 }
 
+/// Another run left it on a branch here, and may have been kept from pushing it for just that.
+#[test]
+fn a_run_answers_for_the_messages_of_commits_that_it_began_from_and_only_this_machine_has() {
+    let publishing = Publishing::on(|bench| {
+        let message = "Zero\n\nCloses: acme/widgets#71";
+        let commit = ["commit-tree", "main^{tree}", "-p", "main", "-m", message];
+        let commit = CommitSha::parse(&git(&bench.checkout, &commit)).unwrap();
+        let from = StartCommit::OnlyHere {
+            commit,
+            shown: None,
+        };
+        let name = branch();
+        let start = TreeStart {
+            base: "origin/main",
+            branch: StartBranch::Free {
+                name: &name,
+                from: Some(&from),
+            },
+        };
+        let place = bench.trees.reserve(&key("r-1"), &start).unwrap();
+        bench.trees.materialize(&place, &start).unwrap();
+        (place, None)
+    });
+    let refused = publishing.prepare();
+    assert!(
+        matches!(&refused, Err(PublishError::Tree(TreeError::WorkChanged(_)))),
+        "{refused:?}"
+    );
+}
+
 /// The branch is one that others may have, whoever wrote it anew.
 #[test]
 fn nothing_is_pushed_that_leaves_out_what_the_run_began_from_or_what_the_remote_has() {
@@ -758,7 +788,7 @@ fn nothing_is_pushed_that_leaves_out_what_the_run_began_from_or_what_the_remote_
         let lost = if forgets_the_start {
             let base = publishing.place.base.as_str();
             git(tree, &["reset", "-q", "--soft", base]);
-            publishing.place.from.clone().unwrap()
+            publishing.place.start().clone()
         } else {
             assert_eq!(publishing.publish().unwrap(), opened());
             publishing.head()

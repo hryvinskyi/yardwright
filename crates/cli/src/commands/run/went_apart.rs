@@ -78,6 +78,7 @@ impl Record {
         if attempt.published_in().is_some() {
             self.text_of.push(attempt.target.clone());
         }
+        self.opened_pull |= attempt.opened_it();
         attempt.phase = PublicationPhase::BeganIn { pull };
         attempt.target.head = head;
         (attempt.target.account, attempt.target.story) = (None, None);

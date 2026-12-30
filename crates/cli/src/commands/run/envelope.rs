@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use yw_agent_host::text::Text;
 use yw_domain::ids::ItemId;
+use yw_domain::review::PrRef;
 use yw_domain::run::pipeline::PipelineName;
 use yw_run::{PublicationPhase, RunKey};
 
@@ -59,6 +60,9 @@ pub(super) struct Envelope<'a> {
     item: ItemId,
     state: &'static str,
     pipeline: &'a PipelineName,
+    /// The pull request that it is in or is to begin in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pull: Option<&'a PrRef>,
     record: &'a Record,
 }
 
@@ -89,6 +93,7 @@ impl<'a> Written<'a> {
             item: run.item(),
             state: run.state().name(),
             pipeline: pipeline.name(),
+            pull: record.works_in(),
             record,
         })
     }
@@ -107,7 +112,10 @@ fn began_as_chosen(record: &Record) -> bool {
         || run.owes_its_item()
         || run.as_it_is().is_some()
         || record.new_base.is_some()
-        || being_made.is_some_and(|place| place.from.is_some())
+        || [being_made, run.workplace()]
+            .into_iter()
+            .flatten()
+            .any(|place| place.from.is_some())
         || [&record.publication, &record.standing]
             .into_iter()
             .flatten()
@@ -133,6 +141,8 @@ struct Head {
     item: ItemId,
     state: String,
     pipeline: String,
+    #[serde(default)]
+    pull: Option<PrRef>,
 }
 
 /// The record that `text` holds.
@@ -156,6 +166,7 @@ pub(super) fn parse(text: &str) -> Result<Record, Unread> {
                 item: head.item,
                 state: shown(head.state),
                 pipeline: shown(head.pipeline),
+                pull: head.pull,
             }))
         }
     }
@@ -197,6 +208,9 @@ pub(in crate::commands::run) struct NewerRun {
     pub state: String,
     /// What its pipeline is called, as safe to show as the state.
     pub pipeline: String,
+    /// The pull request that it is in or is to begin in. None also when its yw wrote down none, whether the
+    /// run has one or is over.
+    pub pull: Option<PrRef>,
 }
 
 impl NewerRun {

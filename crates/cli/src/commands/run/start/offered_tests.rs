@@ -3,7 +3,7 @@
 use std::cell::Cell;
 use std::fs;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use yw_client::private_file::Principal;
@@ -81,11 +81,18 @@ fn open(listed: Vec<PullRequest>, rest: PullsRest) -> OpenPullRequests {
     }
 }
 
-/// A checkout of `acme/widgets` with the branch `alice/1-work`, and the runs written down on its machine.
+/// A checkout of `acme/widgets` with the branch `alice/1-work`, which holds a commit more than the base, and the
+/// runs written down on its machine.
 struct Machine {
     dir: tempfile::TempDir,
     checkout: PathBuf,
     settings: RunSettings,
+}
+
+fn git(checkout: &Path, arguments: &[&str]) {
+    let mut git = Command::new("git");
+    let done = git.arg("-C").arg(checkout).args(arguments).status();
+    assert!(done.unwrap().success(), "{arguments:?}");
 }
 
 impl Machine {
@@ -93,20 +100,22 @@ impl Machine {
         let dir = tempfile::tempdir().unwrap();
         let checkout = dir.path().join("widgets");
         fs::create_dir(&checkout).unwrap();
-        let first = [
+        let commit = [
             "-c",
             "commit.gpgsign=false",
             "commit",
             "-q",
             "--allow-empty",
             "-m",
-            "First",
+            "More",
         ];
         for arguments in [
             &["init", "-q", "-b", "alice/1-work"][..],
             &["config", "user.name", "Alice"],
             &["config", "user.email", "alice@example.com"],
-            &first,
+            &commit,
+            &["update-ref", "refs/remotes/origin/main", "HEAD"],
+            &commit,
             &[
                 "remote",
                 "add",
@@ -114,9 +123,7 @@ impl Machine {
                 "https://github.com/acme/widgets.git",
             ],
         ] {
-            let mut git = Command::new("git");
-            let done = git.arg("-C").arg(&checkout).args(arguments).status();
-            assert!(done.unwrap().success(), "{arguments:?}");
+            git(&checkout, arguments);
         }
         let file =
             "[run]\nbase = 'origin/main'\n[[run.checks]]\nname = 'tests'\ncommand = 'true'\n";
@@ -127,9 +134,15 @@ impl Machine {
         }
     }
 
-    /// Writes down the run `number`, begun in that minute.
+    /// Writes down the run `number` of its checkout, begun in that minute.
     fn has(&self, number: u32, record: Record) {
+        self.has_of(&self.checkout, number, record);
+    }
+
+    /// The same of a run that worked in this `checkout`.
+    fn has_of(&self, checkout: &Path, number: u32, record: Record) {
         let record = Record {
+            checkout: checkout.to_owned(),
             destination: record
                 .destination
                 .or_else(|| Some(Destination::new(REPOSITORY, "main"))),
@@ -205,14 +218,14 @@ fn merged() -> Record {
 /// The other reasons are those of a start from the run, which the same judgement refuses.
 #[test]
 fn only_runs_with_work_that_another_can_begin_from_are_offered() {
-    let from_a_fork = || {
+    let from_a_fork = |record: Record| {
         let Beginning::Pull(mut then) = asked_for_in_a_pull() else {
             panic!("it begins from a pull request");
         };
         then.from_fork = true;
         Record {
             beginning: Some(Beginning::Pull(then)),
-            ..stopped()
+            ..record
         }
     };
     let elsewhere = Record {
@@ -223,7 +236,8 @@ fn only_runs_with_work_that_another_can_begin_from_are_offered() {
         ("it ended and its branch is here", stopped(), true),
         ("it works still", record(Vec::new(), true), false),
         ("its work goes to another repository", elsewhere, false),
-        ("it has the code of a fork", from_a_fork(), false),
+        ("it has the code of a fork", from_a_fork(stopped()), false),
+        ("it shows the code of a fork", from_a_fork(waits()), false),
     ] {
         let machine = Machine::new();
         machine.has(1, run);
@@ -231,19 +245,29 @@ fn only_runs_with_work_that_another_can_begin_from_are_offered() {
         let offers = machine.offers(&forge(Err(())), None);
         assert_eq!(offers, (offered.into_iter().collect(), true), "{case}");
     }
-    let machine = Machine::new();
-    machine.has(1, stopped());
-    let renamed = Command::new("git")
-        .arg("-C")
-        .arg(&machine.checkout)
-        .args(["branch", "-m", "main"])
-        .status();
-    assert!(renamed.unwrap().success());
-    assert_eq!(
-        machine.offers(&forge(Err(())), None),
-        (Vec::new(), true),
-        "its branch is gone"
-    );
+    let its_base = ["update-ref", "refs/remotes/origin/main", "alice/1-work"];
+    for (case, change) in [
+        ("its branch is gone", &["branch", "-m", "main"][..]),
+        ("its base holds all of its branch", &its_base),
+    ] {
+        let machine = Machine::new();
+        machine.has(1, stopped());
+        git(&machine.checkout, change);
+        let offers = machine.offers(&forge(Err(())), None);
+        assert_eq!(offers, (Vec::new(), true), "{case}");
+    }
+}
+
+/// The runs of all clones are written down together, and the one here has a branch of that name too.
+#[test]
+fn a_run_that_left_its_work_in_another_clone_is_not_offered_unless_it_shows_it() {
+    let (here, other) = (Machine::new(), Machine::new());
+    here.has_of(&other.checkout, 1, stopped());
+    here.has_of(&here.dir.path().join("gone"), 2, stopped());
+    here.has_of(&other.checkout, 3, waits());
+    let shown = (3, "alice/1-work".to_owned(), Some(7));
+    let offers = here.offers(&forge(Err(())), None);
+    assert_eq!(offers, (vec![shown], true));
 }
 
 /// The forge is asked only about a pull request that is not in the list and may be open all the same.
@@ -342,7 +366,11 @@ fn what_a_person_types_is_the_name_of_a_pull_request_or_a_part_of_what_is_writte
     let pulls = |forge: &Forge, sought: &str| {
         let sought = SoughtPull::parse(sought).unwrap();
         let open = forge.open_pull_requests("");
-        offered_pulls(forge, Some(&sought), &open, |_| false, &[])
+        let offered = |pull: &PullRequest, state, signed_in: &ExternalLogin| {
+            let none = ForkRuns::default();
+            from_pull::offered(pull.clone(), state, signed_in, &none, |_| false)
+        };
+        offered_pulls(forge, Some(&sought), &open, offered, &[])
     };
     let titles = |pulls: OfferedPulls| match pulls {
         OfferedPulls::Listed {

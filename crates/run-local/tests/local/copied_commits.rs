@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use yw_domain::commit::CommitSha;
 use yw_domain::radar::BranchName;
-use yw_run::Workplace;
+use yw_run::{StartCommit, Workplace};
 use yw_run_local::{
     CopyError, PublishError, Publisher, StartBranch, TreeError, TreeStart, Trees, Unfit,
 };
@@ -207,7 +207,7 @@ fn what_the_commit_a_run_began_from_holds_is_no_copy_under_another_name_either()
         base: "origin/main",
         branch: StartBranch::Free {
             name: &name,
-            from: Some(&shown),
+            from: Some(&StartCommit::Shown(shown)),
         },
     };
     let place = bench.trees.reserve(&key("r-1"), &start).unwrap();
@@ -219,6 +219,50 @@ fn what_the_commit_a_run_began_from_holds_is_no_copy_under_another_name_either()
     does(&place.tree, "git mv zero.toml none.toml");
     commit_past_yw(&place.tree);
     prepared(&bench, &trees, &place).unwrap();
+}
+
+/// The run that made the commit was kept from pushing it, and another begins from its branch.
+#[test]
+fn a_copy_in_a_commit_that_a_run_began_from_is_pushed_only_where_others_have_that_commit() {
+    let (bench, trees, first) = bench(&["config/local.toml"]);
+    copied(&bench, &first.tree, "key = 1\n");
+    does(
+        &first.tree,
+        "cp config/local.toml new.toml; git add new.toml",
+    );
+    commit_past_yw(&first.tree);
+    let holds_it = CommitSha::parse(&git(&first.tree, &["rev-parse", "HEAD"])).unwrap();
+    write(&first.tree, "work.rs", "fn work() {}\n");
+    let commit = trees.commit(&first.tree, "Round").unwrap();
+
+    let name = branch();
+    for (run, shown) in [("r-2", None), ("r-3", Some(holds_it.clone()))] {
+        let is_shown = shown.is_some();
+        let from = StartCommit::OnlyHere {
+            commit: commit.clone(),
+            shown: shown.map(Box::new),
+        };
+        let start = TreeStart {
+            base: "origin/main",
+            branch: StartBranch::Free {
+                name: &name,
+                from: Some(&from),
+            },
+        };
+        let place = bench.trees.reserve(&key(run), &start).unwrap();
+        bench.trees.materialize(&place, &start).unwrap();
+        // It has the file by its own copy, whatever the run before it left.
+        copied(&bench, &place.tree, "key = 1\n");
+        let pushed = prepared(&bench, &trees, &place);
+        if is_shown {
+            pushed.unwrap();
+            continue;
+        }
+        let Err(PublishError::Tree(TreeError::Committed { file, commit })) = pushed else {
+            panic!("{pushed:?}");
+        };
+        assert_eq!((file.as_str(), commit), ("new.toml", holds_it.clone()));
+    }
 }
 
 /// The last row is where the rule ends: a copy that was changed is known no more.
@@ -753,6 +797,61 @@ fn a_copy_made_between_two_copyings_does_not_count_as_there_before() {
     copy_into(&bench, tree);
     trees.clear_copied(tree).unwrap();
     assert!(!tree.join("api/local.toml").exists());
+}
+
+/// The one that had the tree before was killed, so nobody cleared it. The settings of the run that has it
+/// now name no file, so what was copied is known by the time it came alone.
+#[test]
+fn a_tree_that_a_run_which_copies_nothing_gets_holds_nothing_that_came_since_the_first_copying() {
+    let (bench, _trees, place) = ignoring_bench();
+    let tree = &place.tree;
+    write(tree, "built/shared.rs", "fn shared() {}\n");
+    git(tree, &["add", "--force", "built/shared.rs"]);
+    commit_past_yw(tree);
+    let before = [
+        "web/local.toml",
+        "cache/deep/local.toml",
+        "built/local.toml",
+        "notes.txt",
+    ];
+    for file in before {
+        write(tree, file, "key = 1\n");
+    }
+    copy_into(&bench, tree);
+    // Another run's commit may ignore more than the one before.
+    let ignored = "local.toml\nbuilt/\ncache/\nweb/\nmoved/\n";
+    fs::write(bench.checkout.join(".git/info/exclude"), ignored).unwrap();
+    let came = [
+        "new.toml",
+        "web/second.toml",
+        "built/second.toml",
+        "moved/deep/second.toml",
+    ];
+    for file in came {
+        write(tree, file, "key = 1, on a line of its own\n");
+    }
+    git(tree, &["init", "-q", "moved/theirs"]);
+    write(tree, "moved/theirs/local.toml", "key = 1\n");
+    let outside = bench.dir.path().join("outside");
+    write(&outside, "local.toml", "theirs\n");
+    symlink(&outside, tree.join("moved/link")).unwrap();
+
+    bench.trees.clear_since_copying(tree).unwrap();
+    let gone = came
+        .into_iter()
+        .chain(["config/local.toml", "moved/theirs/local.toml"]);
+    let is_there = |file: &&str| tree.join(file).exists();
+    assert_eq!(gone.filter(is_there).collect::<Vec<_>>(), [""; 0]);
+    let stays = before.into_iter().chain(["built/shared.rs", "refund.rs"]);
+    let is_gone = |file: &&str| !tree.join(file).exists();
+    assert_eq!(stays.filter(is_gone).collect::<Vec<_>>(), [""; 0]);
+    assert!(outside.join("local.toml").exists());
+    assert!(fs::symlink_metadata(gits_own_of(tree).join(NOTE)).is_err());
+
+    // Without a note nothing says that anything was copied there.
+    write(tree, "api/local.toml", "key = 2\n");
+    bench.trees.clear_since_copying(tree).unwrap();
+    assert!(tree.join("api/local.toml").exists());
 }
 
 /// Neither guess is right then: one leaves a private file there, and the other takes one away that is not

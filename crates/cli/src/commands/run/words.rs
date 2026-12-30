@@ -27,7 +27,7 @@ use yw_run_local::{Heard, Trees, WordPictureFiles, Words, wishes_done};
 use self::pictures::ReadPictures;
 use super::binding::Binding;
 use super::journal::Journal;
-use super::takeover::{LeftWaiting, Takeovers};
+use super::takeover::{LeftWaiting, Takeovers, outlasts_work};
 use super::way_back::request_in;
 use super::word_pictures::{asked_to, bring};
 use crate::context::{Connection, Context};
@@ -496,6 +496,11 @@ impl Words for SaidOnServer<'_> {
     /// Whether this machine can do what is asked for with the words is found out while they are still
     /// their member's to change. That can take longer than anybody waits for the thread.
     fn waiting(&self, run: &Run, sessions: Option<&RunSessions>) -> Heard {
+        // Why the run left the words under this key waiting before, if it did.
+        let left_for = |key: &SendingKey| {
+            let put_off = sessions.and_then(RunSessions::put_off);
+            put_off.filter(|left| left.key == *key).map(|left| left.why)
+        };
         let seen = match self.ask(Question::Waiting) {
             // The run has them, and only the server did not hear so.
             Some(Seen::Waits(said)) if run.knows(&said.key) => return Heard::Said(*said),
@@ -507,7 +512,12 @@ impl Words for SaidOnServer<'_> {
                     Ok(true) => self.ask(|asked| Question::Take(said.key, asked)),
                     // It waits for a reviewer, who comes once the pull request waits for its member, or for
                     // the run to be at work that it goes back from.
-                    Ok(false) => return Heard::Nothing,
+                    Ok(false) => {
+                        return match left_for(&said.key) {
+                            Some(why) if outlasts_work(why) => Heard::Unknown,
+                            Some(_) | None => Heard::Nothing,
+                        };
+                    }
                     Err(left) => {
                         let put_off = left.put_off.clone();
                         let is_news = sessions.is_some_and(|told| told.put_off() != Some(&put_off));
@@ -527,13 +537,10 @@ impl Words for SaidOnServer<'_> {
         match seen {
             Some(Seen::Nothing) => Heard::Nothing,
             Some(Seen::Taken(said)) => Heard::Said(*said),
-            Some(Seen::OnTheWay(key)) => {
-                let put_off = sessions.and_then(RunSessions::put_off);
-                match put_off {
-                    Some(put_off) if put_off.key == key => Heard::Unknown,
-                    Some(_) | None => Heard::Nothing,
-                }
-            }
+            Some(Seen::OnTheWay(key)) => match left_for(&key) {
+                Some(_) => Heard::Unknown,
+                None => Heard::Nothing,
+            },
             Some(Seen::Waits(_)) | None => Heard::Unknown,
         }
     }

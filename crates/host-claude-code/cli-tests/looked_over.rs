@@ -13,6 +13,7 @@ use super::super::{Lab, git, text, tree};
 use super::told_again::{
     cut_short, left_beside_the_forges_merge, prompt, resume, sessions_of, stopped_at,
 };
+use super::went_apart::branch_gets;
 use super::{published, tell_of_the_button, watched};
 
 fn ask_for_a_review(lab: &Lab, key: &str, words: &[&str]) {
@@ -166,8 +167,17 @@ fn a_review_nobody_here_can_do_does_not_keep_the_run_from_what_it_was_told_befor
     assert_ne!(published(&lab, &item), left.trim());
     fs::rename(lab.bin.join("writes-2"), lab.bin.join("writes-3")).unwrap();
     ask_for_a_review(&lab, &key, &["--profile", "gone"]);
-    resume(&lab, &key);
+    let out = resume(&lab, &key);
     assert_eq!(published(&lab, &item), left.trim());
+    let waits_for = || sessions_of(&lab, &item, &key).2.map(|put_off| put_off.why);
+    assert_eq!(waits_for(), Some(WhyPutOff::NoAgents), "{out}");
+    assert!(out.contains("name no such profile"), "{out}");
+
+    branch_gets(&lab, "main", "main.rs");
+    let brought = lab.yw(&["run", "bring-in-base", &key]);
+    assert!(brought.status.success(), "{}", text(&brought.stderr));
+    assert_ne!(published(&lab, &item), left.trim());
+    assert_eq!(waits_for(), Some(WhyPutOff::NoAgents));
     let again = lab.yw(&["run", "tell", &key, "And the label."]);
     assert!(
         text(&again.stderr).contains("not heard"),

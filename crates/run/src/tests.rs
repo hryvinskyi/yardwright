@@ -263,7 +263,7 @@ fn each_state_takes_its_own_steps_and_refuses_every_other() {
     let every_step = [
         Step::Assigned(workplace()),
         Step::AssignedIn {
-            place: workplace(),
+            place: Box::new(workplace()),
             pull: pr(),
         },
         prepared(),

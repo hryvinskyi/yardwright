@@ -89,7 +89,7 @@ fn a_long_pull_request_is_told_as_far_as_there_is_room_and_the_agent_knows_there
 #[test]
 fn the_agent_of_a_run_from_other_work_is_told_that_it_is_there_whoever_goes_on_with_it() {
     let from = |from: Option<&str>| Workplace {
-        from: from.map(sha),
+        from: from.map(sha).map(StartCommit::Shown),
         ..workplace()
     };
     let begun = |from| roomy([Step::Assigned(from), prepared()]);

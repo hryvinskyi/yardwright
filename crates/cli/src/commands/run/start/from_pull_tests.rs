@@ -8,9 +8,10 @@ use yw_domain::ids::ItemId;
 use yw_domain::radar::BranchName;
 use yw_domain::repo::RepoId;
 use yw_domain::run::start_point::{Agreed, FromPull, PullWay};
-use yw_run::{NamedPullError, NamedPullRequest};
+use yw_run::{NamedPullError, NamedPullRequest, RunKey};
 
 use super::super::super::passing::{ItsClaim, whose};
+use super::super::fork_code::tests::that_published;
 use super::*;
 
 const PULL: &str = "acme/widgets#12";
@@ -85,7 +86,13 @@ fn from_a_fork(who: &str) -> NamedPullRequest {
 #[test]
 fn a_start_named_in_a_terminal_goes_on_from_the_commit_that_the_pull_request_shows_then() {
     let choice = here(false, NOTHING);
-    let there = judged(named("alice", false), &Asks::Here(&choice), free).unwrap();
+    let there = judged(
+        named("alice", false),
+        &Asks::Here(&choice),
+        &ForkRuns::default(),
+        free,
+    )
+    .unwrap();
     assert_eq!(there.base.as_str(), "release/2");
     assert_eq!(there.beside, None);
     let then = there.then;
@@ -132,7 +139,7 @@ fn a_start_in_a_terminal_works_beside_what_somebody_else_opened_unless_they_may_
         ),
     ] {
         let is_fork = named.pull_request.is_from_a_fork();
-        let there = judged(named, &Asks::Here(&choice), free).unwrap();
+        let there = judged(named, &Asks::Here(&choice), &ForkRuns::default(), free).unwrap();
         assert_eq!(there.then.asked.way, way, "{says:?}");
         assert_eq!(there.then.asked.agreed, choice.agreed, "{says:?}");
         assert_eq!(there.then.from_fork, is_fork, "{says:?}");
@@ -199,13 +206,40 @@ fn a_pull_request_that_a_run_may_not_begin_from_is_refused_by_its_name_and_the_r
             "you did not agree that its code runs",
         ),
     ] {
-        let refused = judged(named, &Asks::Elsewhere(&asked), |branch| {
+        let asks = Asks::Elsewhere(&asked);
+        let refused = judged(named, &asks, &ForkRuns::default(), |branch| {
             protected && is_alices(branch)
         });
         let refused = refused.err().unwrap();
         assert_eq!(refused.code, code);
         assert!(refused.message.contains(PULL), "{}", refused.message);
         assert!(refused.message.contains(says), "{}", refused.message);
+    }
+}
+
+/// Its branch is in the repository, so the forge tells nothing of the fork.
+#[test]
+fn a_pull_request_that_a_run_with_fork_code_published_is_known_by_it_and_not_offered_in_the_browser()
+ {
+    let run = "r-00000000000a";
+    for (fork_runs, is_known) in [
+        (that_published(PULL, run), true),
+        (that_published("acme/widgets#13", run), false),
+    ] {
+        let named = named("alice", false);
+        let (pull, state) = (named.pull_request.clone(), named.state);
+        let choice = here(false, NOTHING);
+        let there = judged(named, &Asks::Here(&choice), &fork_runs, free).unwrap();
+        let by = there.then.fork_run.as_ref().map(RunKey::as_str);
+        assert_eq!(by, is_known.then_some(run));
+        assert!(!there.then.from_fork);
+
+        let offered = offered(pull, state, &"alice".parse().unwrap(), &fork_runs, free);
+        let why = offered.why_not.map(|why| why.to_string());
+        assert_eq!(why.is_some(), is_known, "{why:?}");
+        for says in [run, "the code of a fork", "in a terminal"] {
+            assert!(why.as_ref().is_none_or(|why| why.contains(says)), "{why:?}");
+        }
     }
 }
 
@@ -254,7 +288,13 @@ fn status(live: &[serde_json::Value]) -> Status {
 /// or the refusal.
 fn told(way: PullWay, from_fork: bool, live: &[serde_json::Value]) -> String {
     let choice = here(false, NOTHING);
-    let there = judged(named("alice", false), &Asks::Here(&choice), free).unwrap();
+    let there = judged(
+        named("alice", false),
+        &Asks::Here(&choice),
+        &ForkRuns::default(),
+        free,
+    )
+    .unwrap();
     let mut then = there.then;
     then.asked.way = way;
     then.from_fork = from_fork;
@@ -358,7 +398,13 @@ fn a_branch_of_somebody_here_is_not_that_of_a_fork_which_is_called_the_same() {
 #[test]
 fn a_pull_request_is_offered_with_what_it_is_to_the_person_and_why_no_run_can_begin_from_it() {
     let offered = |named: NamedPullRequest, protects: fn(&BranchName) -> bool| {
-        offered(named.pull_request, named.state, &named.signed_in, protects)
+        offered(
+            named.pull_request,
+            named.state,
+            &named.signed_in,
+            &ForkRuns::default(),
+            protects,
+        )
     };
     let usual = offered(named("alice", false), free);
     let shown = (usual.branch.as_str(), usual.base.as_str(), usual.head);

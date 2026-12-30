@@ -155,6 +155,10 @@ pub struct Record {
     /// Claims that have been settled after merge or closure.
     #[serde(default)]
     pub settled: BTreeSet<ItemId>,
+    /// Whether the run is known to have opened the pull request it works in, whoever put commits there since.
+    /// A record that does not say tells it by the phase of its publication.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub opened_pull: bool,
     /// Whether a confirmed creation's optional label was added.
     #[serde(default)]
     pub labeled: bool,
@@ -173,6 +177,24 @@ pub struct Record {
     /// Whether a terminal run still has a standalone tree to save or remove.
     #[serde(default)]
     pub cleanup_pending: bool,
+    /// How far the deletion of the branch that the run made came, once its work was deleted. A later run can
+    /// have that name then. Without it nobody wrote such a deletion down, and what stands at the name counts
+    /// as the run's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch_deletion: Option<BranchDeletion>,
+}
+
+/// How far the deletion of a run's branch came.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BranchDeletion {
+    /// The branch was about to go. Whether it went is not known.
+    Begun {
+        /// The commit it stood at.
+        at: CommitSha,
+    },
+    /// The branch is gone.
+    Done,
 }
 
 impl Record {
@@ -212,6 +234,27 @@ impl Record {
         Some((&attempt.target, attempt.shown_in()?))
     }
 
+    /// The pull request that shows the branch of the run, whoever opened that one and whether the run is over
+    /// or not; none until it is known.
+    pub fn shown_in(&self) -> Option<&PrRef> {
+        let mut attempts = [&self.publication, &self.standing].into_iter().flatten();
+        let shown = attempts.find_map(PublicationAttempt::shown_in);
+        shown.or_else(|| self.progress.run.published())
+    }
+
+    /// The pull request that the run is in or is to begin in; none once it is over.
+    pub fn works_in(&self) -> Option<&PrRef> {
+        let begins_in = || self.begins_in().map(|then| &then.asked.pr);
+        let pull = self.progress.run.published().or_else(begins_in);
+        pull.filter(|_| !self.known_state().is_over())
+    }
+
+    /// Whether the run is known to have opened that pull request.
+    pub fn opened_its_pull(&self) -> bool {
+        let attempt = self.publication.as_ref();
+        self.opened_pull || attempt.is_some_and(PublicationAttempt::opened_it)
+    }
+
     /// Whether the work of the run is on a pull request.
     pub fn is_published(&self) -> bool {
         self.published().is_some()
@@ -228,6 +271,16 @@ impl Record {
         let answer = self.progress.run.step_answers().last()?;
         let is_newer = self.noted_answer.is_none_or(|noted| answer.number > noted);
         is_newer.then_some(answer)
+    }
+
+    /// Whether the branch at the name that the run gave its own, which stands `at` this commit now or is not
+    /// there, can be the run's still.
+    pub fn has_its_branch(&self, at: Option<&CommitSha>) -> bool {
+        match &self.branch_deletion {
+            None => true,
+            Some(BranchDeletion::Begun { at: then }) => at.is_none_or(|at| at == then),
+            Some(BranchDeletion::Done) => false,
+        }
     }
 
     /// Whether the run answered and its item is still to be handed to its person: the answer on it, a

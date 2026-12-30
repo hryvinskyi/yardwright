@@ -18,6 +18,7 @@ use super::super::destination::checkout_forge;
 use super::super::layout::runs_root;
 use super::super::means::Means;
 use super::PullChoice;
+use super::fork_code::ForkRuns;
 use crate::failure::{Failure, sentence};
 
 /// The pull request takes no work of a run.
@@ -48,20 +49,22 @@ pub(super) struct There {
     pub(super) beside: Option<String>,
 }
 
-/// The pull request that a person `asks` for, once a run may begin from it as they ask.
+/// The pull request that a person `asks` for, once a run may begin from it as they ask, with the one of these
+/// `fork_runs` that published it.
 ///
 /// # Errors
 /// The refusal that says what stands in the way, or why the pull request could not be read.
 pub(super) async fn read(
     asks: &Asks<'_>,
     means: &Means,
+    fork_runs: &ForkRuns,
     protects: impl Fn(&BranchName) -> bool,
 ) -> Result<There, Failure> {
     let name = match asks {
         Asks::Elsewhere(seen) => seen.pr.to_string(),
         Asks::Here(choice) => choice.name.clone(),
     };
-    judged(named(name, means).await?, asks, protects)
+    judged(named(name, means).await?, asks, fork_runs, protects)
 }
 
 /// The pull request that is called `name`, as GitHub shows it now.
@@ -129,16 +132,26 @@ fn facts(
     }
 }
 
-/// `pull`, which stands so, as it is offered to the person who is `signed_in` to GitHub.
+/// `pull`, which stands so, as it is offered to the person who is `signed_in` to GitHub. The page of the server
+/// asks nobody to agree to the code that one of these `fork_runs` worked with, so its pull request is begun from
+/// in a terminal alone.
 pub(super) fn offered(
     pull: PullRequest,
     state: PrState,
     signed_in: &ExternalLogin,
+    fork_runs: &ForkRuns,
     protects: impl Fn(&BranchName) -> bool,
 ) -> OfferedPull {
     let facts = facts(&pull, state, signed_in, false, protects);
     let refused = facts.can_be_begun_from().err().map(|why| why.to_string());
     let refused = refused.or_else(|| facts.base.is_none().then(|| UNFIT.to_owned()));
+    let refused = refused.or_else(|| {
+        let run = fork_runs.that_published(&pull.reference)?;
+        let number = pull.reference.number();
+        Some(format!(
+            "run {run} published it and worked with the code of a fork; agree to that in a terminal, with --pull {number} --run-fork-code"
+        ))
+    });
     OfferedPull {
         branch: ForeignLine::of(pull.head.as_str()),
         base: ForeignLine::of(pull.base.as_str()),
@@ -157,6 +170,7 @@ pub(super) fn offered(
 fn judged(
     named: NamedPullRequest,
     asks: &Asks<'_>,
+    fork_runs: &ForkRuns,
     protects: impl Fn(&BranchName) -> bool,
 ) -> Result<There, Failure> {
     let pull = named.pull_request;
@@ -222,6 +236,7 @@ fn judged(
             asked,
             branch,
             from_fork,
+            fork_run: fork_runs.that_published(&pull.reference).cloned(),
             title: pull.title.as_str().to_owned(),
             text: named.text,
         },

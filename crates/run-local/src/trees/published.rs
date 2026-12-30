@@ -181,8 +181,8 @@ impl Trees {
         Ok(Some(CommitSha::parse(sha)?))
     }
 
-    /// Checks the message of every commit of the run's own for references that act on issues or claim
-    /// authors.
+    /// Checks the message of every commit that the run answers for, which is one that others do not have, for
+    /// references that act on issues or claim authors.
     ///
     /// # Errors
     /// A git error when the range cannot be read or contains a disallowed message.
@@ -237,7 +237,7 @@ impl Trees {
         let expected = expected_remote.map_or("", CommitSha::as_str);
         self.require_at(place, head)?;
         if let Some(from) = &place.from {
-            for kept in iter::once(from).chain(expected_remote) {
+            for kept in iter::once(from.commit()).chain(expected_remote) {
                 if !is_within(tree, kept, head)? {
                     return Err(TreeError::WouldRewrite(kept.clone()));
                 }

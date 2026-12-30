@@ -2,6 +2,7 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
+use yw_domain::radar::BranchName;
 use yw_domain::run::agents::ProfileName;
 use yw_domain::run::wishes::{ChosenAgents, WordsWish};
 use yw_run::{Assignment, Bringing, Does};
@@ -9,7 +10,9 @@ use yw_run::{Assignment, Bringing, Does};
 use super::round_answers::{answers, says};
 use super::round_merges::base_gets;
 use super::round_steps::{pipeline, required, work};
+use super::views::begun_from;
 use super::*;
+use crate::started_trees::bob_pushes;
 
 /// How a prompt begins to tell of the work before a session.
 const BEFORE: &str = "Another agent worked on this item before you";
@@ -253,6 +256,25 @@ fn what_the_base_brings_into_the_tree_is_not_told_to_a_new_session_as_work_of_th
     let progress = factory.go_on(asked, |_| {});
     assert_eq!(*progress.run.state(), published());
     assert_eq!(sessions(&progress), (2, 2));
+    let told = factory.implementer.prompt(2);
+    let files = "These files were changed so far:\n\n```\nrefund.rs\n```";
+    assert!(told.contains(files), "{told}");
+}
+
+#[test]
+fn a_new_session_hears_of_no_file_that_only_the_work_the_run_began_from_or_its_base_changed() {
+    let mut factory = Factory::new(RIGHT_THEN_THE_BUTTON, APPROVE, 0);
+    let bobs = BranchName::parse("bob/7-zero").unwrap();
+    let shown = bob_pushes(&factory.bench, bobs.as_str(), "bobs.rs", "Zero");
+    let progress = factory.go_on(begun_from(&factory, &bobs, &shown), |_| {});
+    assert_eq!(*progress.run.state(), published());
+
+    let base = base_gets(&factory, "other.rs", "fn other() {}\n");
+    factory.began_at = progress.run.agent_head().cloned();
+    let brings = Some(Bringing::of_base(base));
+    let asked = taken_up_with(progress, anew("Keep the old button."), brings);
+    let progress = factory.go_on(asked, |_| {});
+    assert_eq!(*progress.run.state(), published());
     let told = factory.implementer.prompt(2);
     let files = "These files were changed so far:\n\n```\nrefund.rs\n```";
     assert!(told.contains(files), "{told}");

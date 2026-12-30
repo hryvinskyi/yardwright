@@ -3,7 +3,7 @@
 use yw_client::api::ClaimOutcome;
 use yw_domain::commit::CommitSha;
 use yw_domain::radar::BranchName;
-use yw_run::{Failure as RunFailure, Step};
+use yw_run::{Failure as RunFailure, StartCommit, Step};
 use yw_run_local::{RunSettings, StartBranch, TreeError, TreeStart, Trees, branch_for};
 
 use super::super::journal::Journal;
@@ -35,13 +35,19 @@ pub(super) async fn prepare(
     let has_chosen_name = record.branch.is_some();
     let is_as_chosen = beginning.is_some() || has_chosen_name;
     // Whoever ordered the run reads why it did not begin in the browser, where it has no log.
-    let refused = |failure: &Failure| match order {
+    let tell = |failure: &Failure| match order {
         Some(order) => order.because(Refusal::of(failure, &places(ctx))),
-        None if is_as_chosen => println!("{}", failure.message),
-        None => {}
+        None => println!("{}", failure.message),
     };
+    let refused = |failure: &Failure| {
+        if order.is_some() || is_as_chosen {
+            tell(failure);
+        }
+    };
+    let begins_at = beginning.as_ref().and_then(begins_at);
+    let begins_at = begins_at.as_ref();
     if let Some(name) = &record.branch {
-        let from = beginning.as_ref().and_then(begins_at);
+        let from = begins_at.map(StartCommit::commit);
         if let Some(ended) =
             kept_from_push(trees, settings, name.branch(), from, refused, ctx).await
         {
@@ -62,14 +68,24 @@ pub(super) async fn prepare(
                 "the run's worktree location is unavailable".to_owned(),
             ));
         }
+        if let Some(lease) = &record.lease
+            && let Err(failure) = lease.clear_for_a_run_without_copies(trees)
+        {
+            tell(&failure);
+            return Ok(broken(
+                "files that another run copied into its tree could not be removed".to_owned(),
+            ));
+        }
         let planned = |start: &TreeStart<'_>| match &record.lease {
             Some(lease) => trees.use_prepared(&lease.path, start),
             None => trees.reserve(run.key(), start),
         };
         let start = |name: &BranchName| {
+            let beginning = beginning.as_ref();
             planned(&start_on(
                 settings,
-                beginning.as_ref(),
+                beginning,
+                begins_at,
                 has_chosen_name,
                 name,
             ))
@@ -109,7 +125,14 @@ pub(super) async fn prepare(
     };
     if record.lease.is_none() {
         standalone_tree(record, &place.tree)?;
-        let start = start_on(settings, beginning.as_ref(), has_chosen_name, &place.branch);
+        let beginning = beginning.as_ref();
+        let start = start_on(
+            settings,
+            beginning,
+            begins_at,
+            has_chosen_name,
+            &place.branch,
+        );
         if let Err(error) = trees.materialize(&place, &start) {
             tracing::debug!(%error, "the planned worktree could not be verified");
             if let Some(failure) = not_had(&error) {
@@ -122,7 +145,7 @@ pub(super) async fn prepare(
         }
     }
     if !has_chosen_name {
-        let from = place.from.as_ref();
+        let from = place.from.as_ref().map(StartCommit::commit);
         if let Some(ended) =
             kept_from_push(trees, settings, &place.branch, from, refused, ctx).await
         {
@@ -133,7 +156,7 @@ pub(super) async fn prepare(
         let had = have_in_pull(connection, journal, record, then, &place).await;
         return Ok(match had {
             Ok(()) => Step::AssignedIn {
-                place,
+                place: Box::new(place),
                 pull: then.asked.pr.clone(),
             },
             Err(failure) => {
@@ -207,22 +230,23 @@ async fn kept_from_push(
 }
 
 /// The commit that a run of this `beginning` begins from, when that is not its base.
-const fn begins_at(beginning: &Beginning) -> Option<&CommitSha> {
+fn begins_at(beginning: &Beginning) -> Option<StartCommit> {
     match beginning {
-        Beginning::Pull(then) => Some(&then.asked.head),
-        Beginning::Run(then) => then.from.as_ref(),
+        Beginning::Pull(then) => Some(StartCommit::Shown(then.asked.head.clone())),
+        Beginning::Run(then) => then.from.clone(),
     }
 }
 
 /// The start of a run of this `beginning` on the branch `name`, which is new unless the run goes on in that
-/// of a pull request. A name that its person chose is had as it is or not at all.
+/// of a pull request, `from` a commit when that is not its base. A name that its person chose is had as it is
+/// or not at all.
 fn start_on<'a>(
     settings: &'a RunSettings,
     beginning: Option<&'a Beginning>,
+    from: Option<&'a StartCommit>,
     is_chosen: bool,
     name: &'a BranchName,
 ) -> TreeStart<'a> {
-    let from = beginning.and_then(begins_at);
     let branch = match beginning.and_then(Beginning::goes_on_in) {
         Some(then) => then.start(),
         None if is_chosen => StartBranch::Exact { name, from },

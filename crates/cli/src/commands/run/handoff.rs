@@ -2,9 +2,10 @@
 //! text.
 
 use yw_client::api::RunReviewRequest;
+use yw_domain::ids::ItemId;
 use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
-use yw_run::{PublicationAttempt, PublicationTarget};
+use yw_run::PublicationTarget;
 use yw_run_local::GhForge;
 
 use super::super::journal::Journal;
@@ -17,22 +18,23 @@ use crate::failure::Failure;
 
 pub(super) fn handoffs_complete(record: &Record) -> bool {
     record.publication.as_ref().is_some_and(|attempt| {
+        let mut items = attempt.target.items.iter();
         attempt.shown_in().is_some()
-            && attempt
-                .target
-                .items
-                .iter()
-                .all(|item| record.acknowledged.contains(item))
+            && items.all(|item| record.acknowledged.contains(item) || !has_its_work(record, *item))
     })
+}
+
+/// Whether the claim on `item` waits for the pull request of the run in `record`, or is to. Before the run
+/// published anything there, only that on its own item does: nothing of the others is in it.
+pub(super) fn has_its_work(record: &Record, item: ItemId) -> bool {
+    item == record.item() || record.is_published() || record.acknowledged.contains(&item)
 }
 
 pub(super) fn label_pending(record: &Record) -> bool {
     !record.labeled
         && label(record).is_some()
-        && record
-            .publication
-            .as_ref()
-            .is_some_and(PublicationAttempt::opened_it)
+        && record.in_a_pull().is_some()
+        && record.opened_its_pull()
 }
 
 fn label(record: &Record) -> Option<&str> {
@@ -87,7 +89,7 @@ pub(super) async fn handoff(
         .into_iter()
         .chain(record.related.clone())
     {
-        if record.acknowledged.contains(&link.item) {
+        if record.acknowledged.contains(&link.item) || !has_its_work(record, link.item) {
             continue;
         }
         let run = managed_owner(record, link.item);

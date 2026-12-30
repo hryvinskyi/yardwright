@@ -53,18 +53,19 @@ pub(super) async fn run(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
         println!("Run {key} has no opted-in issue labels.");
         return Ok(());
     }
-    let Some(attempt) = &record.publication else {
-        println!("Run {key} issue labels are pending a recorded pull request.");
+    let Some((target, pull)) = record
+        .published()
+        .map(|(target, pull)| (target.clone(), pull.clone()))
+    else {
+        println!(
+            "Run {key} issue labels are pending: no pull request is known to show a commit that it checked."
+        );
         return Ok(());
     };
-    let Some(pull) = attempt.shown_in() else {
-        println!("Run {key} issue labels are pending a confirmed pull request.");
-        return Ok(());
-    };
-    if attempt.target.run != *key
+    if target.run != *key
         || record.progress.run.key() != key
-        || pull.repo_path() != attempt.target.repository
-        || !matches!(attempt.target.head.as_str().len(), 40 | 64)
+        || pull.repo_path() != target.repository
+        || !matches!(target.head.as_str().len(), 40 | 64)
     {
         return Err(Failure::refused(
             "run_publication_mismatch",
@@ -72,7 +73,7 @@ pub(super) async fn run(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
         ));
     }
     // A claim can precede the tracker opening its issue. Once learned, its reference is fixed.
-    for &item in &attempt.target.items {
+    for &item in &target.items {
         let Some(link) = record
             .primary
             .iter_mut()
@@ -108,7 +109,7 @@ pub(super) async fn run(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
         ),
     ] {
         let Some(label) = label else { continue };
-        for &item in &attempt.target.items {
+        for &item in &target.items {
             let Some((repo, number)) = issue(&record, item) else {
                 pending(
                     item,
@@ -123,7 +124,7 @@ pub(super) async fn run(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
                 number,
                 run: run.clone(),
                 pr: pull.clone(),
-                checked_sha: attempt.target.head.clone(),
+                checked_sha: target.head.clone(),
                 event,
             };
             let filing = Filing {

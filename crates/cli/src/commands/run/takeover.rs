@@ -148,6 +148,22 @@ impl LeftWaiting {
     }
 }
 
+/// Whether words that wait for the reason `why` wait for it still once the run worked on something else. Only
+/// what its work here and its pull request went apart by is brought together by that.
+pub(super) const fn outlasts_work(why: WhyPutOff) -> bool {
+    match why {
+        WhyPutOff::BranchesApart => false,
+        WhyPutOff::NoAgents
+        | WhyPutOff::NotReady
+        | WhyPutOff::TooManySessions
+        | WhyPutOff::FileInTheWay
+        | WhyPutOff::SubmoduleMoved
+        | WhyPutOff::CommitGone
+        | WhyPutOff::OthersCameIn
+        | WhyPutOff::Other => true,
+    }
+}
+
 /// What a person can do with words that run `key` does not take for the reason `why`. Words said in their
 /// place would ask for the same again, unless they say that they do not.
 fn still_waiting(key: &RunKey, why: WhyPutOff) -> String {

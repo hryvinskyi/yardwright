@@ -31,7 +31,7 @@ use yw_run::RunKey;
 
 use crate::failure::Failure;
 
-pub(super) use begin::{may_begin, may_begin_beside, may_go_on_in};
+pub(super) use begin::{may_begin, may_begin_beside, may_go_on_beside, may_go_on_in};
 pub(super) use carrying::{Carrying, carry_out};
 pub(super) use dir::{OUTPUT, OrderDir, clear_old, output_in, private_dir};
 pub(super) use said::{Refusal, SAID_THERE, places};

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use yw_domain::commit::CommitSha;
 use yw_domain::radar::BranchName;
-use yw_run::Workplace;
+use yw_run::{StartCommit, Workplace};
 use yw_run_local::{BranchPlace, StartBranch, TreeError, TreeStart, branch_at};
 
 use crate::trees::{Bench, branch, git, key};
@@ -119,7 +119,7 @@ fn the_branch_of_a_pull_request_is_taken_as_the_pull_request_shows_it_unless_it_
             tree: bench.dir.path().join("runs/r-1"),
             branch: name.clone(),
             base: forked,
-            from: Some(shown.clone()),
+            from: Some(StartCommit::Shown(shown.clone())),
         };
         assert_eq!(planned.unwrap(), place, "{state}");
         // A run that was cut off makes the tree that it planned once more.
@@ -142,7 +142,7 @@ fn a_prepared_worktree_goes_on_in_the_branch_of_a_pull_request() {
     let start = going_on(&name, &shown);
     let place = bench.trees.use_prepared(&tree, &start).unwrap();
     assert_eq!((&place.tree, &place.branch), (&tree, &name));
-    assert_eq!(place.from.as_ref(), Some(&shown));
+    assert_eq!(place.from, Some(StartCommit::Shown(shown.clone())));
     assert_eq!(bench.trees.head(&place).unwrap(), shown);
 }
 
@@ -216,7 +216,7 @@ fn a_start_that_was_cut_off_goes_on_with_the_branch_it_made() {
         base: "origin/main",
         branch: StartBranch::Free {
             name: &name,
-            from: Some(&shown),
+            from: Some(&StartCommit::Shown(shown.clone())),
         },
     };
     let place = bench.trees.reserve(&key("r-1"), &start).unwrap();

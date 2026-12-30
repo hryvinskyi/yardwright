@@ -3,7 +3,7 @@
 use yw_domain::commit::CommitSha;
 use yw_domain::review::PrRef;
 
-use super::{Failure, Run, State, Unfinished, Workplace};
+use super::{Failure, Run, StartCommit, State, Unfinished, Workplace};
 
 impl Run {
     /// Whether its agent is to do the item still, though its pull request is open: that shows the work the
@@ -18,15 +18,26 @@ impl Run {
         !self.told.is_empty() || self.owes_its_item
     }
 
+    /// The commit that its branch stood at when the run began, where that held work which its base does not
+    /// hold. The run may go on from commits of others since, and has its own work below those.
+    pub const fn began_from(&self) -> Option<&CommitSha> {
+        self.began_from.as_ref()
+    }
+
     /// Whether its branch held work before the run that its base does not hold.
-    pub fn began_from_other_work(&self) -> bool {
-        let place = self.workplace();
-        place.is_some_and(|place| place.from.is_some())
+    pub const fn began_from_other_work(&self) -> bool {
+        self.began_from.is_some()
+    }
+
+    /// Begins at `place`.
+    pub(super) fn begin_at(&mut self, place: Workplace) {
+        self.began_from = place.from.as_ref().map(StartCommit::commit).cloned();
+        self.workplace = Some(place);
     }
 
     /// Begins at `place` in the open pull request `pull`.
     pub(super) fn begin_in(&mut self, place: Workplace, pull: PrRef) {
-        self.workplace = Some(place);
+        self.begin_at(place);
         self.published = Some(pull);
         self.owes_its_item = true;
     }

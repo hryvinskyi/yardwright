@@ -47,6 +47,16 @@ fn what_the_pull_request_shows_is_merged_with_the_branch_it_goes_into_now() {
     assert_eq!(gets, (commit("b"), "origin/release/3".to_owned(), None));
 }
 
+/// What others did there since is not in the answer.
+#[test]
+fn the_answer_says_that_it_goes_by_the_last_look_and_how_to_look_again() {
+    let key = RunKey::parse("r-0123456789ab").unwrap();
+    let said = in_words(&key, "release/2", &BaseConflicts::None);
+    for part in ["does not conflict", "last saw", "yw run status"] {
+        assert!(said.contains(part), "{part}: {said}");
+    }
+}
+
 #[test]
 fn a_run_without_an_open_pull_request_has_nothing_to_merge() {
     let settings = "[run]\nbase = 'origin/main'";

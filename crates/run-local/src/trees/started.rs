@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use yw_domain::commit::CommitSha;
 use yw_domain::radar::{BranchName, BranchNameError, is_no_branch};
-use yw_run::{RunKey, Workplace};
+use yw_run::{RunKey, StartCommit, Workplace};
 
 use super::brought_back::branch_at;
 use super::remotes::{BranchPlace, NotBeside};
@@ -32,14 +32,14 @@ pub enum StartBranch<'a> {
         /// The name.
         name: &'a BranchName,
         /// The commit, when it is not the base.
-        from: Option<&'a CommitSha>,
+        from: Option<&'a StartCommit>,
     },
     /// A new one of just this name, which a person chose.
     Exact {
         /// The name.
         name: &'a BranchName,
         /// The commit, when it is not the base.
-        from: Option<&'a CommitSha>,
+        from: Option<&'a StartCommit>,
     },
     /// The one of a pull request.
     OfPull {
@@ -57,10 +57,10 @@ impl<'a> StartBranch<'a> {
         }
     }
 
-    fn from(self) -> Option<&'a CommitSha> {
+    fn from(self) -> Option<StartCommit> {
         match self {
-            Self::Free { from, .. } | Self::Exact { from, .. } => from,
-            Self::OfPull { shown, .. } => Some(shown),
+            Self::Free { from, .. } | Self::Exact { from, .. } => from.cloned(),
+            Self::OfPull { shown, .. } => Some(StartCommit::Shown(shown.clone())),
         }
     }
 }
@@ -130,15 +130,16 @@ impl Trees {
         branch: BranchName,
         start: &TreeStart<'_>,
     ) -> Result<Workplace, TreeError> {
-        let base = match start.branch.from() {
-            Some(from) => self.base_in(from, start.base)?,
+        let from = start.branch.from();
+        let base = match &from {
+            Some(from) => self.base_in(from.commit(), start.base)?,
             None => self.base_now(start.base)?,
         };
         Ok(Workplace {
             tree,
             branch,
             base,
-            from: start.branch.from().cloned(),
+            from,
         })
     }
 

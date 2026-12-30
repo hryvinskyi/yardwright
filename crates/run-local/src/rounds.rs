@@ -198,8 +198,14 @@ impl Rounds<'_> {
                     stage,
                     progress.run.fixes(),
                     match stage {
-                        Stage::Implementing => Some(&self.settings.implementer_profile),
-                        Stage::Reviewing => Some(&self.settings.reviewer_profile),
+                        Stage::Implementing => Some((
+                            self.implementer.program.name(),
+                            &self.settings.implementer_profile,
+                        )),
+                        Stage::Reviewing => Some((
+                            self.reviewer.program.name(),
+                            &self.settings.reviewer_profile,
+                        )),
                         Stage::Workspace
                         | Stage::Preparing
                         | Stage::Checking
@@ -277,7 +283,7 @@ impl Rounds<'_> {
     }
 
     /// Has the run hear what its person said since, and `save` it with that, or with which words wait on.
-    /// Whether anything was said that it took: what it does next may be other work then, or none.
+    /// Whether the run is another after that: what it does next may be other work then, or none.
     fn hears_words(
         &self,
         progress: &mut Progress,
@@ -308,7 +314,10 @@ impl Rounds<'_> {
             progress.run = apply(&progress.run, Step::Told(said), Spent::default());
             save(progress)?;
         }
-        self.words.written_down(&key);
+        // What the run could not take, as when its work failed over it, waits where it is.
+        if progress.run.knows(&key) {
+            self.words.written_down(&key);
+        }
         Ok(true)
     }
 

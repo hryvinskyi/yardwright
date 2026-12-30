@@ -1,6 +1,6 @@
 //! The form in which a run is written down that began from other work than its base.
 
-use yw_run::{AsItIs, Run, TakenUp, Workplace};
+use yw_run::{AsItIs, Run, StartCommit, TakenUp, Workplace};
 
 use super::*;
 use crate::commands::run::journal::record::NewBase;
@@ -30,7 +30,7 @@ impl ReadBefore {
 #[test]
 fn a_run_that_began_from_other_work_is_left_alone_by_a_yw_that_knows_only_runs_from_a_base() {
     let from_others = || Workplace {
-        from: Some(place().base),
+        from: Some(StartCommit::Shown(place().base)),
         ..place()
     };
     let from = || record_at(from_others(), "widgets", vec![], true);
@@ -44,7 +44,7 @@ fn a_run_that_began_from_other_work_is_left_alone_by_a_yw_that_knows_only_runs_f
     let mut owes = begun_in_a_pull();
     owes.publication = None;
     let in_a_tree = Step::AssignedIn {
-        place: place(),
+        place: Box::new(place()),
         pull: "acme/widgets#7".parse().unwrap(),
     };
     let run = &owes.progress.run;
@@ -53,6 +53,7 @@ fn a_run_that_began_from_other_work_is_left_alone_by_a_yw_that_knows_only_runs_f
         .unwrap();
     let mut asked_to = record(vec![], true);
     asked_to.beginning = Some(asked_for_in_a_pull());
+    let asked = asked_to.clone();
     let mut named = record(vec![], true);
     let run = &named.progress.run;
     named.progress.run = Run::new(run.key().clone(), run.item(), run.limits());
@@ -81,7 +82,7 @@ fn a_run_that_began_from_other_work_is_left_alone_by_a_yw_that_knows_only_runs_f
         ("is to get another base", gets_a_base, true),
         ("has its work judged as it is", is_judged, true),
         ("begun in a pull request", begun_in_a_pull(), true),
-        ("from another run's work", from(), true),
+        ("goes on from work of others", from(), true),
         ("also of several sessions", in_session(from(), 2, 40), true),
         ("its tree is being made", being_made, true),
         ("shown there", shown_there, true),
@@ -101,6 +102,18 @@ fn a_run_that_began_from_other_work_is_left_alone_by_a_yw_that_knows_only_runs_f
         let expected = refused.then_some("newer_yw_needed");
         assert_eq!(before.refuses(), expected, "{what}: {text}");
         assert_eq!(journal.read().unwrap(), record, "{what}");
+    }
+    let there = begun_in_a_pull();
+    let mut over = there.clone();
+    let closed = there.progress.run.after(Step::Closed, Spent::default());
+    over.progress.run = closed.unwrap();
+    for (what, record, pull) in [
+        ("there", there, json!("acme/widgets#7")),
+        ("is to begin there", asked, json!("acme/widgets#7")),
+        ("is over", over, Value::Null),
+    ] {
+        let written = serde_json::to_value(Written::of(&record)).unwrap();
+        assert_eq!(written["pull"], pull, "{what}");
     }
     let written = serde_json::to_value(begun_in_a_pull().publication).unwrap();
     let phase = json!({"began_in": {"pull": "acme/widgets#7"}});

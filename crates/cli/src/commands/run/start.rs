@@ -16,10 +16,11 @@ use yw_run_local::AgentEnvironments;
 
 use super::super::item_files;
 use super::super::journal::Journal;
-use super::super::journal::envelope::Unread;
-use super::super::journal::record::{Beginning, LinkedClaim, PullThen};
+use super::super::journal::envelope::{NewerRun, Unread};
+use super::super::journal::record::{Beginning, LinkedClaim, PullThen, Record};
 use super::super::order::{
-    Carrying, Refusal, fit_together, may_begin, may_begin_beside, may_go_on_in, places,
+    Carrying, Refusal, fit_together, may_begin, may_begin_beside, may_go_on_beside, may_go_on_in,
+    places,
 };
 use super::super::settings::path_of_settings;
 use super::super::setup::SettingsTurn;
@@ -39,6 +40,8 @@ use crate::commands::check::Governed;
 use crate::context::{Connection, Context};
 use crate::failure::{Failure, sentence};
 
+#[path = "start/fork_code.rs"]
+mod fork_code;
 #[path = "start/from_pull.rs"]
 pub(super) mod from_pull;
 #[path = "start/from_run.rs"]
@@ -48,6 +51,7 @@ mod initial;
 #[path = "start/offered.rs"]
 mod offered;
 
+use fork_code::{ForkRuns, agreed_to};
 use from_pull::{Asks, There};
 use initial::InitialRun;
 #[cfg(test)]
@@ -67,7 +71,7 @@ pub struct Start {
     /// The open pull request it begins from; `None` for a run from its base.
     pub pull: Option<PullChoice>,
     /// The run of this machine whose work it begins from; `None` for a run from anywhere else.
-    pub from: Option<RunKey>,
+    pub from: Option<RunChoice>,
     /// The name of its branch; `None` for the name yw gives.
     pub branch: Option<NewBranchName>,
     /// How it opens its pull request; `None` for the way the settings say.
@@ -88,6 +92,14 @@ pub struct PullChoice {
     pub beside: bool,
     /// What they agree to for this run.
     pub agreed: Agreed,
+}
+
+/// The run whose work another is to begin from, as a person says it in a terminal.
+pub struct RunChoice {
+    /// Its key.
+    pub run: RunKey,
+    /// Whether they agree that the code of a fork runs here, where it worked with that.
+    pub fork_code: bool,
 }
 
 /// Starts a run. One that an `order` asks for takes the order's key and begins only on an item that
@@ -111,9 +123,11 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
         wait_for_answers,
     } = start;
     // Whoever ordered the run saw a commit there and agreed to things, and only the order says to which.
+    let agrees_to_fork_code =
+        order.is_none() && from.as_ref().is_some_and(|choice| choice.fork_code);
     let (from, pull) = match order {
         Some(order) => (order.begins_from().cloned(), None),
-        None => (from.map(StartsFrom::Run), pull),
+        None => (from.map(|choice| StartsFrom::Run(choice.run)), pull),
     };
     fit_together(base.as_ref(), from.as_ref(), branch.as_ref(), opens)?;
     let means = Means::here(ctx, base.as_ref(), profile.as_ref(), pipeline.as_ref())?;
@@ -147,20 +161,25 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
         (Some(asks), _) => {
             let governed = Governed::of(&connection, &connection.me)?;
             let protects = |branch: &BranchName| governed.protects(branch);
-            let There { then, base, beside } = from_pull::read(&asks, &means, protects).await?;
+            let fork_runs = ForkRuns::among(written_here(&connection, ctx).0);
+            let There { then, base, beside } =
+                from_pull::read(&asks, &means, &fork_runs, protects).await?;
             alone_in(&then, &connection, ctx)?;
             works_beside = beside;
             // A terminal names the pull request alone, so what it is comes with what was read.
             let from = StartsFrom::Pull(then.asked.clone());
             fit_together(None, Some(&from), branch.as_ref(), opens)?;
             means = means.onto(&base)?;
-            if then.from_fork {
-                means = means.copying_nothing();
-            }
             who_has(&connection, item, &then).await?;
             Some(Beginning::Pull(then))
         }
     };
+    if let Some(beginning) = &beginning {
+        agreed_to(beginning, agrees_to_fork_code, item)?;
+        if beginning.has_fork_code() {
+            means = means.copying_nothing();
+        }
+    }
     let Means {
         checkout,
         settings,
@@ -218,14 +237,11 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
     }
     let key = match order {
         Some(order) => {
-            let (mut runs, mut newer) = (Vec::new(), Vec::new());
-            for journal in Journal::all(connection.state.runs(), &principal(ctx)) {
-                match journal.read() {
-                    Ok(record) => runs.push(record.progress.run),
-                    Err(Unread::Newer(run)) => newer.push(run),
-                    Err(Unread::Broken(_)) => {}
-                }
-            }
+            let (records, newer) = written_here(&connection, ctx);
+            let runs: Vec<_> = records
+                .into_iter()
+                .map(|record| record.progress.run)
+                .collect();
             may_begin(&runs, order.run(), item)?;
             may_begin_beside(&newer, order.run(), item)?;
             order.run().clone()
@@ -259,10 +275,11 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
     let journal = Journal::of(connection.state.runs(), &key, principal(ctx));
     let (turn, environments) = turn_to_begin(&initial, ctx).await?;
     let begins_from_a_pull = initial.beginning.as_ref().and_then(Beginning::pull);
-    if let Some(then) = begins_from_a_pull {
+    let perhaps_there = match begins_from_a_pull {
         // Another start that had the turn before this one is written down by now.
-        alone_in(then, &connection, ctx)?;
-    }
+        Some(then) => alone_in(then, &connection, ctx)?,
+        None => None,
+    };
     let begins_from_a_pull = begins_from_a_pull.is_some();
     let driving = lock_run(&connection, &journal, &key).await?;
     let record = initial
@@ -273,8 +290,8 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
     let agents = profile.map_or_else(String::new, |name| format!(" with the profile {name}"));
     journal.note(&format!("started for #{item}{agents}{by}"));
     println!("Run {key} of #{item} started{by}; yw run log {key} shows what it does.");
-    if let Some(works_beside) = works_beside {
-        println!("{works_beside}");
+    for told in [works_beside, perhaps_there].into_iter().flatten() {
+        println!("{told}");
     }
     let (stop, _signals) = stop_on_signals(&journal);
     let caller = Caller {
@@ -318,19 +335,38 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
 }
 
 /// Proves that no run of this machine that is not over is in the pull request `then`, where the new one is
-/// to go on in it.
+/// to go on in it; what to tell of those that a newer yw wrote down and that may be there. A journal that
+/// cannot be read names no pull request, so its run may be there as well, and nobody hears of it.
 ///
 /// # Errors
-/// The refusal that names that run.
-fn alone_in(then: &PullThen, connection: &Connection, ctx: &Context) -> Result<(), Failure> {
+/// The refusal that names the run that is there.
+fn alone_in(
+    then: &PullThen,
+    connection: &Connection,
+    ctx: &Context,
+) -> Result<Option<String>, Failure> {
     match then.asked.way {
-        PullWay::Beside => Ok(()),
+        PullWay::Beside => Ok(None),
         PullWay::GoOn => {
-            let journals = Journal::all(connection.state.runs(), &principal(ctx));
-            let records = journals.iter().filter_map(|journal| journal.read().ok());
-            may_go_on_in(&then.asked.pr, records)
+            let (records, newer) = written_here(connection, ctx);
+            may_go_on_in(&then.asked.pr, records)?;
+            may_go_on_beside(&then.asked.pr, &newer)
         }
     }
+}
+
+/// What is written down of the runs of this machine, as far as it can be read, and what is known of those
+/// that a newer yw wrote down.
+fn written_here(connection: &Connection, ctx: &Context) -> (Vec<Record>, Vec<NewerRun>) {
+    let (mut records, mut newer) = (Vec::new(), Vec::new());
+    for journal in Journal::all(connection.state.runs(), &principal(ctx)) {
+        match journal.read() {
+            Ok(record) => records.push(record),
+            Err(Unread::Newer(run)) => newer.push(run),
+            Err(Unread::Broken(_)) => {}
+        }
+    }
+    (records, newer)
 }
 
 /// The turn at the run settings of the checkout of the `initial` run, which still say what it is held to,

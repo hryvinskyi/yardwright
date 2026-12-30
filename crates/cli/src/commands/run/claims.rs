@@ -2,6 +2,7 @@
 
 use yw_client::api::{
     Claim, ClaimOutcome, ClaimRequest, Claimed, Issue, ItemDetail, OwnedClaim, RunReviewIdentity,
+    Status,
 };
 use yw_domain::handle::Handle;
 use yw_domain::ids::{ItemId, SessionId};
@@ -10,7 +11,9 @@ use yw_domain::review::PrRef;
 
 use super::super::journal::Journal;
 use super::super::journal::record::{LinkedClaim, Record};
+use super::lost_claim::{Claims, Lost, Needs};
 use super::passing::hand_back;
+use super::resume::Aim;
 use super::saved::checkpoint;
 use super::tree::{confirm_slot, pooled};
 use crate::commands::work::branch::{self, NamedBranch};
@@ -85,7 +88,8 @@ pub(super) async fn claim_held_up(
         return Ok(());
     }
     confirm_slot(connection, ctx, record).await?;
-    verify_waiting_claims(connection, record).await?;
+    let again = Aim::GoOn.command(record.progress.run.key());
+    verify_waiting_claims(connection, record, &again).await?;
     let session = begin_claim(connection, journal, record).await?;
     let claimed = claim(connection, record, session).await?;
     remember_claim(connection, record, claimed).await?;
@@ -191,64 +195,59 @@ pub(super) fn managed_owner(record: &Record, item: ItemId) -> Option<&str> {
     is_the_runs.then(|| record.progress.run.key().as_str())
 }
 
-fn belongs_to(
-    claim: &Claim,
-    link: &LinkedClaim,
+/// The claims that the server has now.
+pub(super) async fn claims_now(connection: &Connection) -> Result<Status, Failure> {
+    let status = connection.client.status().await;
+    status.map_err(|error| connection.failed(error))
+}
+
+/// Checks that the claims of the run are there for it to go on by the command `again`.
+///
+/// # Errors
+/// The refusal that says what became of one, and what its person can do.
+pub(super) async fn verify_claims(
     connection: &Connection,
-    run: Option<&str>,
-) -> bool {
-    claim.item == link.item
-        && claim.holder == connection.me.member.handle
-        && claim.claimed_at == link.claimed_at
-        && claim.run.as_deref() == run
+    record: &Record,
+    again: &str,
+) -> Result<(), Failure> {
+    verify_recorded_claims(connection, record, false, again).await
 }
 
-pub(super) async fn verify_claims(connection: &Connection, record: &Record) -> Result<(), Failure> {
-    verify_recorded_claims(connection, record, false).await
-}
-
+/// The same of a run whose agent waited for a person.
 pub(super) async fn verify_waiting_claims(
     connection: &Connection,
     record: &Record,
+    again: &str,
 ) -> Result<(), Failure> {
     // No claim is renewed while an agent waits for a person. The answer renews the run's own one;
     // a related one that went stale has to be claimed again before the pull request can be made.
-    verify_recorded_claims(connection, record, true).await
+    verify_recorded_claims(connection, record, true, again).await
 }
 
 async fn verify_recorded_claims(
     connection: &Connection,
     record: &Record,
     allow_stale: bool,
+    again: &str,
 ) -> Result<(), Failure> {
+    let status = claims_now(connection).await?;
+    let claims = Claims {
+        status: &status,
+        me: &connection.me.member.handle,
+    };
+    let refused = |item, lost: &Lost| Err(claims.does_not_go_on(record, item, lost, again));
     if record.primary.is_none() {
-        return Err(Failure::refused(
-            "run_claim_changed",
-            "The primary claim is unavailable.",
-        ));
+        return refused(record.item(), &Lost::Unwritten);
     }
-    let status = connection
-        .client
-        .status()
-        .await
-        .map_err(|error| connection.failed(error))?;
     for link in record.primary.iter().chain(&record.related) {
+        let needs = if allow_stale && record.primary.as_ref() == Some(link) {
+            Needs::Held
+        } else {
+            Needs::Live
+        };
         let run = managed_owner(record, link.item);
-        if !status
-            .live
-            .iter()
-            .chain(status.stale.iter().filter(|held| {
-                allow_stale && record.primary.as_ref() == Some(link) && held.item.id == link.item
-            }))
-            .any(|held| belongs_to(&held.claim, link, connection, run))
-        {
-            return Err(Failure::refused(
-                "run_claim_changed",
-                format!(
-                    "The recorded claim on work item #{} is unavailable.",
-                    link.item
-                ),
-            ));
+        if let Some(lost) = claims.lost(link, run, needs) {
+            return refused(link.item, &lost);
         }
     }
     Ok(())

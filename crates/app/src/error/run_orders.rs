@@ -88,7 +88,9 @@ pub enum RunOrderRefused {
         run: RunKey,
     },
     /// The work of the run was to be deleted, and the run is not over.
-    #[error("run {run} is not over, so its work is not deleted; stop it first")]
+    #[error(
+        "run {run} is not over, so its work is not deleted; merge or close its pull request, or stop the run when it has none"
+    )]
     NotOver {
         /// The run.
         run: RunKey,

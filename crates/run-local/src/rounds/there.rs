@@ -1,6 +1,6 @@
 //! What an agent is told of the pull request that its run began from.
 
-use yw_run::{Given, PullBrief, WorkThere, Workplace};
+use yw_run::{Given, PullBrief, Run, WorkThere, Workplace};
 
 use super::Rounds;
 use crate::trees::TreeError;
@@ -20,8 +20,12 @@ impl<'a> Rounds<'a> {
     ///
     /// # Errors
     /// [`TreeError`] when git cannot say.
-    pub(super) fn change_there(&self, place: &Workplace) -> Result<Option<String>, TreeError> {
-        let (Some(_), Some(from)) = (self.pull_there, &place.from) else {
+    pub(super) fn change_there(
+        &self,
+        run: &Run,
+        place: &Workplace,
+    ) -> Result<Option<String>, TreeError> {
+        let (Some(_), Some(from)) = (self.pull_there, run.began_from()) else {
             return Ok(None);
         };
         let base = self.trees.base_in(from, place.base.as_str())?;

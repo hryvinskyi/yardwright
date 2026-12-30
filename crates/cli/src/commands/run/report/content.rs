@@ -330,6 +330,7 @@ mod tests {
         record.beginning = Some(Beginning::Run(RunThen {
             run: "r-00000000000b".parse().unwrap(),
             from: None,
+            fork_code: false,
         }));
         let from = json!({"run": "r-00000000000b"});
         assert_eq!(began(&record), json!({"profile": "quick", "from": from}));

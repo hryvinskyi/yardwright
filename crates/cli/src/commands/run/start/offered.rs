@@ -11,7 +11,9 @@ use yw_domain::member::ExternalLogin;
 use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
 use yw_domain::run::listener::MachineLack;
-use yw_domain::run::starts::{OfferedPulls, OfferedRun, PullsRest, SoughtPull, Starts};
+use yw_domain::run::starts::{
+    OfferedPull, OfferedPulls, OfferedRun, PullsRest, SoughtPull, Starts,
+};
 use yw_domain::run::{RunReason, RunState};
 use yw_run::{ForgeError, NamedPullError, OpenPullRequests, PrState, PullRequest, PullRequests};
 use yw_run_local::{Bases, GhForge, RunSettings, Trees};
@@ -24,6 +26,7 @@ use super::super::destination::checkout_forge;
 use super::super::layout::runs_root;
 use super::super::means::{beside_as_published, checkout_here};
 use super::super::publication::forge_failure;
+use super::fork_code::ForkRuns;
 use super::from_pull;
 use super::from_run::{Left, Place, left};
 use crate::commands::check::Governed;
@@ -58,6 +61,8 @@ pub(in crate::commands::run) fn offered_here(
         }
     };
     let Here { trees, forge, .. } = &here;
+    let written = journals.iter().filter_map(|journal| journal.read().ok());
+    let fork_runs = ForkRuns::among(written);
     thread::scope(|scope| {
         let bases = scope.spawn(|| trees.bases_beside(&here.settings.base));
         let open = lack.map_or_else(
@@ -69,7 +74,10 @@ pub(in crate::commands::run) fn offered_here(
             (Ok(_), Err(failure)) => told(&failure),
             (Ok(open), Ok(governed)) => {
                 let protects = |branch: &BranchName| governed.protects(branch);
-                offered_pulls(forge, sought, open, protects, &hidden)
+                let offers = |pull: &PullRequest, state, signed_in: &ExternalLogin| {
+                    from_pull::offered(pull.clone(), state, signed_in, &fork_runs, protects)
+                };
+                offered_pulls(forge, sought, open, offers, &hidden)
             }
         };
         let place = Place {
@@ -125,17 +133,14 @@ impl Here {
 }
 
 /// The pull requests that `sought` finds: the one that it names, or the open ones of whose title, author
-/// or branch it is a part. The whole of `open` when nothing is sought.
+/// or branch it is a part, each as it is `offered`. The whole of `open` when nothing is sought.
 fn offered_pulls(
     forge: &impl PullRequests,
     sought: Option<&SoughtPull>,
     open: &Result<OpenPullRequests, ForgeError>,
-    protects: impl Fn(&BranchName) -> bool,
+    offered: impl Fn(&PullRequest, PrState, &ExternalLogin) -> OfferedPull,
     hidden: &[PathBuf],
 ) -> OfferedPulls {
-    let offered = |pull: &PullRequest, state, signed_in: &ExternalLogin| {
-        from_pull::offered(pull.clone(), state, signed_in, &protects)
-    };
     let not_read = |error: &ForgeError| {
         let why = format!("The pull requests could not be read from GitHub: {error}");
         let failure = Failure::unreachable("pulls_unread", sentence(&why));
@@ -217,12 +222,16 @@ fn judged(
     place: &Place<'_>,
     open: Option<(&OpenPullRequests, &dyn PullRequests)>,
 ) -> Judged {
+    // Nobody can agree to the code of a fork where this is shown.
+    if record.works_with_fork_code() {
+        return Judged::Refused;
+    }
     let run = record.progress.run.key();
     let (branch, pull) = match left(record, place.repository) {
         Err(_) => return Judged::Refused,
-        Ok(Left::Here { branch, base }) => {
-            let is_here = place.here(run, branch, base).is_ok();
-            (is_here.then(|| branch.clone()), None)
+        Ok(Left::Here(kept)) => {
+            let is_here = place.here(run, kept).is_ok();
+            (is_here.then(|| kept.branch.clone()), None)
         }
         Ok(Left::Shown(pull)) => match shown_branch(record, pull, place, open) {
             Ok(branch) => (branch, Some(pull.clone())),

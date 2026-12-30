@@ -4,11 +4,10 @@
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
-use yw_domain::commit::CommitSha;
 use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
 use yw_domain::run::start_point::{Began, BeganFrom, FromPull, PullWay, StartsFrom};
-use yw_run::RunKey;
+use yw_run::{RunKey, StartCommit};
 use yw_run_local::{PullSaid, StartBranch};
 
 use super::Record;
@@ -30,9 +29,13 @@ pub struct PullThen {
     pub asked: FromPull,
     /// Its branch, which is in the fork when it is from one.
     pub branch: BranchName,
-    /// Whether it is from a fork, whose code no file of `run.copy` may stand beside.
+    /// Whether it is from a fork, where its branch is then.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub from_fork: bool,
+    /// The run of this machine that published it and worked with the code of a fork; none where no journal
+    /// tells of one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fork_run: Option<RunKey>,
     /// Its title.
     pub title: String,
     /// Its text.
@@ -63,7 +66,10 @@ pub struct RunThen {
     /// The last commit of its branch; none where its open pull request shows its work, on whose branch the
     /// run is based then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub from: Option<CommitSha>,
+    pub from: Option<StartCommit>,
+    /// Whether that run worked with the code of a fork.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fork_code: bool,
 }
 
 /// The claim that a run asked its member for, as they had it.
@@ -114,6 +120,14 @@ impl Beginning {
             Self::Run(_) => None,
         }
     }
+
+    /// Whether the code of a fork is there.
+    pub const fn has_fork_code(&self) -> bool {
+        match self {
+            Self::Pull(then) => then.from_fork || then.fork_run.is_some(),
+            Self::Run(then) => then.fork_code,
+        }
+    }
 }
 
 impl Record {
@@ -154,9 +168,9 @@ impl Record {
     }
 
     /// Whether the run works with the code of a fork.
-    pub fn is_from_a_fork(&self) -> bool {
-        let then = self.beginning.as_ref().and_then(Beginning::pull);
-        then.is_some_and(|then| then.from_fork)
+    pub fn works_with_fork_code(&self) -> bool {
+        let beginning = self.beginning.as_ref();
+        beginning.is_some_and(Beginning::has_fork_code)
     }
 
     /// Whether the claim that the run took on is its member's again.

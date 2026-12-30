@@ -20,7 +20,7 @@ use yw_domain::report::MachineId;
 use yw_domain::slot::Purpose;
 use yw_domain::worktree::{PoolId, WorktreeName};
 use yw_run::RunKey;
-use yw_run_local::Trees;
+use yw_run_local::{TreeError, Trees};
 
 use super::unfinished_copies::UnfinishedCopies;
 use crate::commands::worktree::pool::Pool;
@@ -244,6 +244,17 @@ impl Lease {
         })
     }
 
+    /// Removes from the slot what a run that was killed there had copied into it, before a run that copies
+    /// nothing itself works in it.
+    ///
+    /// # Errors
+    /// The refusal that names the slot to the person at the machine, when some of that is still there.
+    pub(super) fn clear_for_a_run_without_copies(&self, trees: &Trees) -> Result<(), Failure> {
+        trees
+            .clear_since_copying(&self.path)
+            .map_err(|error| still_there(&self.path, &error))
+    }
+
     /// Releases an acquisition that may have reached the server before its lease was journaled.
     pub(super) async fn release_unrecorded(
         connection: &Connection,
@@ -395,6 +406,18 @@ async fn before_deadline<T>(
                 "The run ran out of time while taking its pool worktree.",
             )
         })
+}
+
+/// That a private file may still be in the worktree at `path`, which a run was to work in.
+fn still_there(path: &Path, error: &TreeError) -> Failure {
+    let why = |tree: &str, error: &str| {
+        format!(
+            "No work was begun in {tree}: another run copied files into it, and they could not be removed: {error}. Remove them and try again."
+        )
+    };
+    let tree = format!("the pool worktree {}", path.display());
+    Failure::refused("run_copies_left", why(&tree, &error.to_string()))
+        .telling(why("its pool worktree", &error.diagnostic()))
 }
 
 fn lease_lost() -> Failure {

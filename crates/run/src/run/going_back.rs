@@ -9,7 +9,7 @@ use yw_domain::run::turns::GoBack;
 use yw_domain::run::wishes::WordsWish;
 use yw_domain::run::words::SaidToRun;
 
-use super::{Run, Step, StepRefused, TakenUp, Workplace};
+use super::{Run, StartCommit, Step, StepRefused, TakenUp, Workplace};
 use crate::state::{Assignment, State};
 
 /// What the person of a run said for the agent to do once it went back: words that ask for that, never
@@ -111,7 +111,8 @@ impl Run {
     /// the work of others that the branch got meanwhile.
     pub(super) fn is_worth_taking_up(&self, up: &TakenUp) -> bool {
         let is_alone = up.said.is_none() && up.brings.is_none();
-        let can_go = |going: &GoingBack| going.put_back.is_none() || !self.gets_work_of_others(up);
+        let can_go =
+            |going: &GoingBack| going.put_back.is_none() || !self.gets_work_of_others(&up.place);
         match (&up.goes_back, self.going_back()) {
             (Some(going), _) => is_alone && can_go(going) && self.turns.lead(going),
             (None, Some(going)) => is_alone && can_go(going),
@@ -119,13 +120,25 @@ impl Run {
         }
     }
 
-    /// Whether the branch stands on another base than the run left it on, as it does once the forge brought
-    /// the base in, or goes on from a commit of others that the run did not begin from.
-    pub(super) fn gets_work_of_others(&self, up: &TakenUp) -> bool {
-        let place = self.workplace.as_ref();
-        let is_from_others =
-            |place: &Workplace| up.place.from.is_some() && up.place.from != place.from;
-        place.is_some_and(|place| place.base != up.place.base || is_from_others(place))
+    /// Whether the branch stands at `place` on another base than the run left it on, as it does once the
+    /// forge brought the base in, or goes on from a commit of others that the run did not begin from.
+    fn gets_work_of_others(&self, place: &Workplace) -> bool {
+        let from = place.from.as_ref().map(StartCommit::commit);
+        let is_from_others = |before: &Workplace| {
+            from.is_some() && from != before.from.as_ref().map(StartCommit::commit)
+        };
+        let before = self.workplace.as_ref();
+        before.is_some_and(|before| before.base != place.base || is_from_others(before))
+    }
+
+    /// Goes on at `place`, where the branch of its open pull request is checked out again, and notes the work
+    /// of others that the branch got meanwhile: to go back with the files would undo it.
+    pub(super) fn take_up_at(&mut self, place: Workplace) {
+        if self.gets_work_of_others(&place) {
+            self.turns.others_came_in();
+            self.turns.files_changed();
+        }
+        self.go_on_at(place);
     }
 
     /// Has the run go back as `going` says once its tree allows it.

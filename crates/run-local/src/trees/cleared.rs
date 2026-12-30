@@ -10,7 +10,8 @@ use std::os::unix::fs::MetadataExt as _;
 use std::path::Path;
 
 use super::copied::shown;
-use super::found_before::{EVERY_FILE_GIT_DOES_NOT_TRACK, Note};
+use super::elsewhere::{all_in, place_of};
+use super::found_before::{EVERY_FILE_GIT_DOES_NOT_TRACK, Note, not_tracked, take_away};
 use super::kept_out::{among, listed, untracked};
 use super::{TreeError, Trees, git};
 
@@ -43,6 +44,41 @@ impl Trees {
         let note = Note::of(tree)?;
         self.clear(tree, &places, note.as_ref())?;
         note.map_or(Ok(()), Note::remove)
+    }
+
+    /// Removes from `tree` all that git does not track and that came there since a file was first copied into
+    /// it, and then the note of what stood there before. It is for the tree of a pool that a run which copies
+    /// nothing is to work in: a run that was killed there left its copies, and the places of them are not
+    /// known here, but each is newer than the note. A tree without a note stays as it is, and so does every
+    /// one where files are copied into these trees.
+    ///
+    /// What came into a folder that the note names as a whole cannot be told from what stood in it, and stays.
+    /// Where something that is no note stands at the note's name, all that git does not track counts as new.
+    ///
+    /// # Errors
+    /// [`TreeError`] when some of it is still there; the note is then too.
+    pub fn clear_since_copying(&self, tree: &Path) -> Result<(), TreeError> {
+        if !self.copied.is_empty() {
+            return Ok(());
+        }
+        let Some(note) = Note::of(tree)? else {
+            return Ok(());
+        };
+        let entries = listed(tree, "status", &EVERY_FILE_GIT_DOES_NOT_TRACK)?;
+        let mut left = not_tracked(&entries);
+        while let Some(entry) = left.pop() {
+            if note.has(&entry) {
+                continue;
+            }
+            let cleared = if note.reaches_into(&entry) {
+                all_in(tree, &entry).map(|entries| left.extend(entries))
+            } else {
+                take_away(&place_of(tree, &entry))
+            };
+            let path = Path::new(OsStr::from_bytes(&entry));
+            cleared.map_err(|error| not_cleared(path, &error))?;
+        }
+        note.remove()
     }
 
     /// Removes what was copied into `tree`, with all else that stands there and no commit holds, and the

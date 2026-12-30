@@ -403,7 +403,10 @@ fn an_answer_waits_while_a_related_claim_is_stale() {
     lab.server.advance(time::Duration::hours(2));
 
     let refused = wait_for_watcher(remote_watcher(&lab, &["run", "watch", &key]));
-    assert!(text(&refused.stderr).contains("The recorded claim"));
+    let why = text(&refused.stderr);
+    let id = lab.item_json(&related)["item"]["id"].clone();
+    let renew = format!("Renew it by yw claim {id}, then use yw run watch {key}.");
+    assert!(why.contains(&renew), "{why}");
     assert_eq!(lab.calls("implement"), 1);
 
     succeeded(lab.yw(&["claim", &related]));
@@ -481,11 +484,25 @@ fn remote_watch_refuses_a_replacement_claim_from_the_same_member() {
 
     let result = wait_for_watcher(remote_watcher(&lab, &["run", "watch", &key]));
     assert!(!result.status.success());
-    assert!(text(&result.stderr).contains("The recorded claim"));
+    let why = text(&result.stderr);
+    let id = replacement["item"]["id"].to_string();
+    for command in [
+        format!("yw run stop {key}"),
+        format!("yw release {id}"),
+        format!("yw run {id} --from {key}"),
+    ] {
+        assert!(why.contains(&command), "{command}: {why}");
+    }
     assert_eq!(
         (lab.calls("implement"), lab.calls("review"), lab.creates()),
         (1, 0, 0)
     );
+
+    // It left no commit to begin from.
+    succeeded(lab.yw(&["run", "stop", &key]));
+    succeeded(lab.yw(&["release", &id]));
+    succeeded(lab.yw(&["run", &id]));
+    assert_eq!(lab.calls("implement"), 2);
 }
 
 fn waiting_after_an_interrupted_reclaim(lab: &Lab, number: u32, applied: bool) -> (String, String) {
@@ -548,7 +565,7 @@ fn web_answer_still_refuses_a_replacement_claim_after_an_interrupted_reclaim() {
     assert_ne!(replacement["claim"]["claimed_at"], original);
     let result = wait_for_watcher(remote_watcher(&lab, &["run", "watch", &key]));
     assert!(!result.status.success());
-    assert!(text(&result.stderr).contains("The recorded claim"));
+    assert!(text(&result.stderr).contains("a newer one"));
     assert_eq!(lab.item_json(&item)["claim"], replacement["claim"]);
     assert_eq!(
         (lab.calls("implement"), lab.calls("review"), lab.creates()),

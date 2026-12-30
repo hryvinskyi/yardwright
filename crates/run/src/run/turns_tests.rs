@@ -46,9 +46,13 @@ fn stood(number: u32) -> CommitSha {
     sha(&format!("b{number:07}"))
 }
 
-/// The run after `steps`, those of an agent in `number` as they come to their answer.
+/// The run after `steps`, those of an agent in the session `number` as they come to their answer.
 fn worked(run: Run, number: u32, steps: impl IntoIterator<Item = Step>) -> Run {
-    steps.into_iter().fold(run, |run, step| {
+    steps.into_iter().fold(run, |mut run, step| {
+        let is_its_agents = matches!(run.state(), State::Implementing(_));
+        if is_its_agents && !matches!(step, Step::Told(_)) {
+            run.agent_begins_in(session(number));
+        }
         let turn = run.turns().all().len() + 1;
         let worked = Worked {
             session: session(number),
@@ -419,6 +423,19 @@ fn files_of_a_turn_can_be_had_until_work_of_others_comes_in_after_it() {
         other => panic!("{other:?}"),
     };
     one_is_gone(&walk(waiting(), [merged_there(taken_up())]));
+    let looked_at_on = |base: &str| {
+        let look = Step::LookOver(Box::new(LookOver {
+            place: Workplace {
+                base: sha(base),
+                ..workplace()
+            },
+            request: review_request(said("w-8", "Look at the rounding.")),
+        }));
+        walk(waiting(), [look, prepared(), approved()])
+    };
+    one_is_gone(&looked_at_on("dddd4444"));
+    let as_it_was = looked_at_on("aaaa1111");
+    assert_eq!(as_it_was.files_of(after(1)), Some(FilesOf::Can(commit(1))));
     for (files, is_taken) in [(false, true), (true, false)] {
         let goes_back = Some(going(&waiting(), "w-9", after(1), files, stood(1)));
         let Step::TakenUp(up) = taken_up_for(None, None) else {
@@ -462,16 +479,33 @@ fn a_turn_ends_with_a_finished_answer_of_the_agent_and_with_nothing_else() {
 }
 
 #[test]
-fn a_session_goes_on_from_the_last_of_its_turns_whether_or_not_the_run_left_it() {
+fn a_session_goes_on_from_the_last_of_its_turns_unless_an_agent_began_to_work_in_it_after_that() {
     let one = || three_turns();
     let two = worked(one(), 2, [says_key("w-4"), Step::Implemented]);
-    let cut = worked(two.clone(), 2, [says_key("w-5"), Step::CutOff]);
-    for run in [&two, &cut] {
+    let more = || worked(two.clone(), 2, [says_key("w-5")]);
+    let cut = worked(more(), 2, [Step::CutOff]);
+    let asks = worked(more(), 2, [asked()]);
+    for (run, goes_on_after_4) in [
+        (&two, Some(session(2))),
+        (&more(), Some(session(2))),
+        (&cut, None),
+        (&asks, None),
+    ] {
         assert_eq!(run.session_after(after(2)), None);
         assert_eq!(run.session_after(after(3)), Some(session(1)));
-        assert_eq!(run.session_after(after(4)), Some(session(2)));
+        assert_eq!(run.session_after(after(4)), goes_on_after_4);
         assert_eq!(run.session_at(after(2)), Some(session(1)));
     }
+    let answers = worked(asks, 2, [answered(), Step::Implemented]);
+    assert_eq!(answers.session_after(after(5)), Some(session(2)));
+
+    let mut written = serde_json::to_value(&cut).unwrap();
+    let read = |written: &Value| serde_json::from_value::<Run>(written.clone()).unwrap();
+    assert_eq!(read(&written), cut);
+    let turns = written["turns"].as_object_mut().unwrap();
+    turns.remove("begun_after_their_turns").unwrap();
+    let by_an_older_yw = read(&written);
+    assert_eq!(by_an_older_yw.session_after(after(4)), Some(session(2)));
 
     let first = worked(back(two, "w-6", after(3), false), 1, []);
     assert_eq!(first.session_after(before(1)), Some(session(2)));

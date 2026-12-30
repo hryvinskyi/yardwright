@@ -18,6 +18,7 @@ use super::super::journal::Journal;
 use super::super::journal::record::{PendingCode, PendingNotice, PublicationPending, Record};
 use super::account::told_of_the_work;
 use super::claims::verify_claims;
+use super::resume::Aim;
 use super::saved::{begin_stage, checkpoint};
 use super::stepping::{broken, limit_reached, settle, stepped};
 use crate::context::Connection;
@@ -51,6 +52,12 @@ pub(super) fn pending_forge(
     checkpoint(journal, record)
 }
 
+/// Checks that the claims of the run are there, before others see anything of its work.
+async fn has_its_claims(connection: &Connection, record: &Record) -> Result<(), Failure> {
+    let again = Aim::GoOn.command(record.progress.run.key());
+    verify_claims(connection, record, &again).await
+}
+
 pub(super) async fn intent(
     connection: &Connection,
     journal: &Journal,
@@ -60,7 +67,7 @@ pub(super) async fn intent(
     issues: &[u64],
 ) -> Result<(), Failure> {
     let clock = PublicationClock::start(record);
-    if let Err(failure) = clock.account(verify_claims(connection, record).await, record) {
+    if let Err(failure) = clock.account(has_its_claims(connection, record).await, record) {
         return pending(journal, record, failure.message);
     }
     let run = &record.progress.run.clone();
@@ -375,7 +382,7 @@ async fn advance_once(
     if let Some(limit) = record.progress.run.limit_before_work() {
         return stop_publication(journal, record, limit_reached(limit), Spent::default());
     }
-    if let Err(failure) = clock.account(verify_claims(connection, record).await, record) {
+    if let Err(failure) = clock.account(has_its_claims(connection, record).await, record) {
         return pending(journal, record, failure.message);
     }
     let needs_push = remote.is_none() || unpushed_update;
@@ -391,7 +398,7 @@ async fn advance_once(
     if !verify_before_push(journal, record, work, needs_push, clock)? {
         return Ok(());
     }
-    if let Err(failure) = clock.account(verify_claims(connection, record).await, record) {
+    if let Err(failure) = clock.account(has_its_claims(connection, record).await, record) {
         return pending(journal, record, failure.message);
     }
     if let Some(limit) = record.progress.run.limit_before_work() {
@@ -632,7 +639,8 @@ fn found(
 ) -> Result<(), Failure> {
     let before = record.standing.take();
     (record.shown, record.kept) = (None, None);
-    let created = created || before.as_ref().is_some_and(PublicationAttempt::opened_it);
+    record.opened_pull |= created || before.as_ref().is_some_and(PublicationAttempt::opened_it);
+    let created = record.opened_pull;
     if let Some(attempt) = &mut record.publication {
         attempt.phase = PublicationPhase::Found {
             pull: pull.clone(),

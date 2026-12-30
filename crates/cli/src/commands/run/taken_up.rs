@@ -5,16 +5,19 @@
 use std::sync::atomic::Ordering;
 
 use yw_domain::commit::CommitSha;
+use yw_domain::item::SendingKey;
+use yw_domain::run::sessions::RunSessions;
 use yw_domain::run::wishes::WordsWish;
 use yw_domain::run::words::SaidToRun;
 use yw_run::{
-    Bringing, PublicationTarget, ReviewRequest, Run, RunKey, State, Step, TakenUp, Workplace,
+    Bringing, PublicationTarget, ReviewRequest, Run, RunKey, StartCommit, State, Step, TakenUp,
+    Workplace,
 };
 use yw_run_local::{Standing, Trees};
 
 use super::super::journal::Journal;
 use super::super::journal::record::{KeptWork, NewBase, Record};
-use super::super::takeover::{LeftWaiting, Takeovers};
+use super::super::takeover::{LeftWaiting, Takeovers, outlasts_work};
 use super::super::way_back::request_in;
 use super::super::words::{let_go, look, take};
 use super::crew::Team;
@@ -75,11 +78,15 @@ pub(super) async fn take_up(
     if !(has_more || waits.is_some()) || stop.load(Ordering::Relaxed) {
         return Ok(None);
     }
+    let mut waits_on = None;
     let request = waits.clone().map(ReviewRequest::try_from);
     let words = match request {
         None | Some(Err(_)) => waits,
         // What was asked of the pull request is done without it, and it waits on.
-        Some(Ok(_)) if aim.is_about_the_pull() => None,
+        Some(Ok(request)) if aim.is_about_the_pull() => {
+            waits_on = Some(request.said().key.clone());
+            None
+        }
         Some(Ok(request)) => match take_a_look(with, record, request).await? {
             Asked::Taken(team) => return Ok(Some(*team)),
             // They may have said something to the agent in its place.
@@ -92,6 +99,7 @@ pub(super) async fn take_up(
                 if !has_more {
                     return Err(left.into_failure(record.progress.run.key()));
                 }
+                waits_on = Some(left.put_off.key);
                 None
             }
         },
@@ -100,7 +108,7 @@ pub(super) async fn take_up(
     if is_nothing || !waits_for_its_person(record) {
         return Ok(None);
     }
-    work_on(with, record, words, aim).await
+    work_on(with, record, words, waits_on.as_ref(), aim).await
 }
 
 /// Whether the run in `record` has work for this `aim` whatever its person says now.
@@ -116,11 +124,13 @@ fn waits_for_its_person(record: &Record) -> bool {
 }
 
 /// Has the agent of the run do what its person said, which is in `waits` or written down already, or does
-/// what they asked of the pull request, as the `aim` is.
+/// what they asked of the pull request, as the `aim` is. A request of theirs that this work leaves waiting,
+/// under the key `waits_on`, keeps the reason it waits for.
 async fn work_on(
     with: Taking<'_>,
     record: &mut Record,
     waits: Option<SaidToRun>,
+    waits_on: Option<&SendingKey>,
     aim: &Aim,
 ) -> Result<Option<Team>, Failure> {
     let Taking {
@@ -170,14 +180,14 @@ async fn work_on(
         goes_as_before(&key, &pull)?;
     } else {
         let so = "so its agent does not work on it any more.";
-        with.is_the_runs(record, settings, &pull, so).await?;
+        with.is_the_runs(record, settings, &pull, aim, so).await?;
     }
     let left = left_here(record, &pull);
     let is_beside = is_beside(left.as_ref(), &pull);
     if is_beside && record.progress.run.going_back().is_some() {
-        return Err(apart(&key));
+        return Err(apart(record));
     }
-    let trees = with.trees(record, &pull).await?;
+    let trees = with.trees(record, &pull, aim).await?;
     let target = PublicationTarget {
         base: to.as_ref().map_or(&pull.base, |to| &to.branch).clone(),
         ..pull.target.clone()
@@ -207,7 +217,7 @@ async fn work_on(
                 let is_half_done = left.as_ref().is_some_and(|kept| kept.owed);
                 let up = TakenUp {
                     place: Workplace {
-                        from: others_until(record, &pull, to.as_ref()),
+                        from: others_until(record, &pull, to.as_ref()).map(StartCommit::Shown),
                         ..place
                     },
                     said: waits,
@@ -244,6 +254,11 @@ async fn work_on(
     };
     let asked = up.goes_back.as_ref().map(|going| going.request.said());
     let sending = up.said.as_ref().or(asked).map(|said| said.key.clone());
+    let run = &record.progress.run;
+    let has_new_words = sending.as_ref().is_some_and(|key| !run.knows(key));
+    let is_left_as_before = !has_new_words
+        && left.is_none()
+        && waits_on.is_some_and(|key| is_still_put_off(record, key));
     let begins_at = stands_at(&record.checkout, &up.place.branch);
     // What its person asks for the pull request to have takes all the branch holds along.
     record.kept = record
@@ -262,7 +277,9 @@ async fn work_on(
     record.standing = record.publication.take();
     record.told = false;
     record.progress.run = settle(&record.progress.run, Step::TakenUp(Box::new(up)));
-    puts_off(journal, record, left.as_ref());
+    if !is_left_as_before {
+        puts_off(journal, record, left.as_ref());
+    }
     checkpoint(journal, record)?;
     if let Some(sending) = sending {
         let_go(connection, &key, &sending).await;
@@ -281,6 +298,14 @@ fn leave(
         checkpoint(journal, record)?;
     }
     Ok(())
+}
+
+/// Whether the words under `key` are left waiting by the `record` for a reason that work on something else does
+/// not lift.
+fn is_still_put_off(record: &Record, key: &SendingKey) -> bool {
+    let sessions = record.progress.sessions.as_ref();
+    let put_off = sessions.and_then(RunSessions::put_off);
+    put_off.is_some_and(|left| left.key == *key && outlasts_work(left.why))
 }
 
 /// Has the `record` say which words the run leaves waiting, and the `journal` why. Whether that is news.
@@ -350,7 +375,7 @@ fn comes(
         let old = &policy.settings.base;
         let stands_at = stands_at(&record.checkout, &standing.target.branch);
         let heads: Vec<_> = std::iter::once(standing.head).chain(&stands_at).collect();
-        to.takes_along(trees, with.journal, old, before, &heads)?;
+        to.takes_along(trees, with.journal, run.item(), old, before, &heads)?;
     }
     coming(trees, standing, is_beside, aim).map_err(not_brought_back)
 }

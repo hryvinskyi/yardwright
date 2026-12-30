@@ -66,6 +66,10 @@ pub struct StageMetric {
     pub round: u32,
     /// Elapsed work in milliseconds. Unknown for an interrupted stage.
     pub duration_ms: Option<u64>,
+    /// The program that the agent of this attempt works in; none where no agent works, and in what an older
+    /// yw wrote down.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program: Option<String>,
     /// The configured model override, if there was one.
     pub configured_model: Option<String>,
     /// A single model explicitly reported by the host.
@@ -79,13 +83,15 @@ pub struct StageMetric {
 }
 
 impl StageMetric {
-    /// Records intent without guessing time or usage before the result is available.
-    pub fn started(stage: Stage, round: u32, profile: Option<&AgentProfile>) -> Self {
+    /// Records intent without guessing time or usage before the result is available. The `agent` at work is
+    /// told by the name of its program and its profile.
+    pub fn started(stage: Stage, round: u32, agent: Option<(&str, &AgentProfile)>) -> Self {
         Self {
             stage,
             round,
             duration_ms: None,
-            configured_model: profile.and_then(|profile| profile.model.clone()),
+            program: agent.map(|(program, _)| program.to_owned()),
+            configured_model: agent.and_then(|(_, profile)| profile.model.clone()),
             reported_model: None,
             tokens: None,
             cost_micros: None,
@@ -202,12 +208,13 @@ impl StageResult {
 
     /// How the work of `run` ended, also where its pull request stays open; none while it goes on.
     pub fn ended(run: &Run) -> Option<Self> {
-        match (run.failure(), run.unfinished(), run.state()) {
-            (Some(failure), _, _) => Some(Self::failure(failure)),
-            (None, Some(Unfinished::Stopped), State::WaitingForPerson(_))
-            | (None, _, State::Stopped) => Some(Self::Stopped),
-            _ => None,
+        if let Some(failure) = run.failure() {
+            return Some(Self::failure(failure));
         }
+        let is_left_to_its_person = matches!(run.state(), State::WaitingForPerson(_))
+            && matches!(run.unfinished(), Some(Unfinished::Stopped));
+        let is_stopped = is_left_to_its_person || *run.state() == State::Stopped;
+        is_stopped.then_some(Self::Stopped)
     }
 
     /// The result of a stage that began when the run was `before` and led to `run` by a step of the result

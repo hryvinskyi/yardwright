@@ -217,3 +217,65 @@ fn a_return_that_failed_is_done_when_the_run_goes_on_and_nobody_says_anything_ag
     assert_eq!(steps_of(&lab, &key).0, [FilesWentBack::Brought]);
     assert!(prompt(&lab, 3).contains("Only the label."));
 }
+
+#[test]
+fn a_return_that_was_killed_between_two_files_waits_for_the_lock_it_left_and_then_brings_the_rest()
+{
+    let lab = watched("", "");
+    let works = [
+        "echo 'fn refund() { skip_zero() }' > refund.rs; echo one > note.rs\n",
+        "echo 'fn refund() { skip_zero(); keep_button() }' > refund.rs; rm note.rs\n",
+        "echo three > other.rs\n",
+    ];
+    for (call, does) in (1..).zip(works) {
+        fs::write(lab.bin.join(format!("does-{call}")), does).unwrap();
+    }
+    let item = lab.item(134, "Skip refunds of zero");
+    let key = Lab::key(&lab.yw(&["run", &item]));
+    told(&lab, &key, &["Drop the note."]);
+    resume(&lab, &key);
+    let second = published(&lab, &item);
+
+    // Git writes the files one by one, and lets go of the index after the last of them.
+    let falls = lab.bin.join("falls");
+    fs::write(&falls, "").unwrap();
+    let falls = format!(
+        "case \"$3 $*\" in 'merge '*--no-overwrite-ignore*) if [ -f '{0}' ]; then rm '{0}'; \
+         echo one > \"$2/note.rs\"; touch \"$(/usr/bin/git -C \"$2\" rev-parse \
+         --path-format=absolute --git-path index.lock)\"; kill -9 $PPID; exit 1; fi ;; esac\n",
+        falls.display()
+    );
+    before_git(&lab, &falls);
+    told(&lab, &key, &["Keep the note.", "--back-to", "1", "--files"]);
+    let killed = lab.yw(&["run", "resume", &key]);
+    assert!(!killed.status.success(), "{}", text(&killed.stdout));
+    let tree = tree(&lab, &key);
+    let ask = ["rev-parse", "--path-format=absolute", "--git-path"];
+    let lock = git(&tree, &[&ask[..], &["index.lock"]].concat());
+    let lock = std::path::Path::new(lock.trim());
+    let stands = || {
+        let file = |name: &str| fs::read_to_string(tree.join(name)).unwrap();
+        let head = git(&tree, &["rev-parse", "HEAD"]).trim().to_owned();
+        (file("refund.rs"), file("note.rs"), lock.exists(), head)
+    };
+    let half = stands();
+    assert!(half.0.contains("keep_button") && half.2, "{half:?}");
+
+    let out = resume(&lab, &key);
+    assert!(out.contains("index.lock"), "{out}");
+    assert!(!out.contains("note.rs"), "it is on its way back: {out}");
+    assert_eq!(stands(), half);
+    assert_eq!(lab.calls("implement"), 2);
+    assert_eq!(published(&lab, &item), second);
+
+    fs::remove_file(lock).unwrap();
+    resume(&lab, &key);
+    for (file, holds) in [
+        ("refund.rs", "fn refund() { skip_zero() }\n"),
+        ("note.rs", "one\n"),
+        ("other.rs", "three\n"),
+    ] {
+        assert_eq!(shows(&lab, &item, file), holds, "{file}");
+    }
+    assert_eq!(steps_of(&lab, &key).0, [FilesWentBack::Brought]);
+}

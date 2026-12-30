@@ -44,6 +44,37 @@ fn a_tree_of_the_pool_gets_them_too() {
     assert!(!lab.root.path().join("api-runs").exists());
 }
 
+/// The run that had the tree before was killed, so nobody took the copy away.
+#[test]
+fn a_run_that_copies_nothing_never_finds_a_copy_in_its_tree_of_the_pool() {
+    let lab = lab(true);
+    let slot = prepared_slot(&lab);
+    settings(&lab, "worktree = 'pool'");
+    write(&lab.api, ".git/info/exclude", "config/\n");
+    let told = lab.bin.join("prepared");
+    let looks = format!(
+        "[[run.prepare]]\nname = 'looks'\ncommand = '''if [ -e config ]; then echo private; else echo none; fi >> '{}''''\n",
+        told.display()
+    );
+    append(&lab, &looks);
+    let gits_own = git(&slot, &["rev-parse", "--absolute-git-dir"]);
+    let is_left_with_a_copy = || {
+        write(&slot, "config/local.toml", "key = 1\n");
+        write(gits_own.trim().as_ref(), "yw-found-before-copying", "");
+    };
+
+    is_left_with_a_copy();
+    let ran = lab.yw(&["run", &lab.item(259, "Skip refunds of zero")]);
+    assert_eq!(lab.creates(), 1, "{}", text(&ran.stderr));
+    is_left_with_a_copy();
+    let key = Lab::key(&ran);
+    let words = lab.yw(&["run", "tell", &key, "Say how it was done."]);
+    assert!(words.status.success(), "{}", text(&words.stderr));
+    let resumed = lab.yw(&["run", "resume", &key]);
+    let says = format!("{}{}", text(&resumed.stdout), text(&resumed.stderr));
+    assert_eq!(fs::read_to_string(told).unwrap(), "none\nnone\n", "{says}");
+}
+
 #[test]
 fn a_run_that_lacks_one_starts_no_agent_and_names_it() {
     let lab = lab(true);

@@ -724,6 +724,10 @@ fn what_a_run_left_goes_only_once_nothing_keeps_it_and_stays_on_the_forge() {
     git(&lab.api, &["checkout", "-q", &lab.branch(&item)]);
     stays(&[], "is open in");
     git(&lab.api, &["checkout", "-q", "main"]);
+    cleans_up(&lab, "touch report.txt");
+    stays(&[], "while the clean-up commands ran");
+    fs::remove_file(tree.join("report.txt")).unwrap();
+    cleans_up(&lab, "true");
 
     let commits = ["Keep the half cent", "Round the bill"].map(|title| {
         let commit = ["commit-tree", "main^{tree}", "-p", &branch, "-m", title];
@@ -778,7 +782,7 @@ fn a_deletion_that_was_cut_off_goes_on_with_what_is_left() {
     let cut = lab.yw(&["run", "delete", &key]);
     assert_eq!(cut.status.code(), None, "{cut:?}");
     let (_, branches, printed) = left_here(&lab, &key);
-    assert!(!own.exists() && !printed);
+    assert!(!own.exists() && printed);
     assert!(opened.is_dir(), "the other tree goes after it");
     assert_eq!(branches.lines().count(), 2, "the branch goes last");
 
@@ -823,6 +827,38 @@ fn the_own_tree_of_a_run_that_was_stopped_goes_once_its_work_may_be_lost() {
     is_all_gone(&lab, &key);
     assert!(!own.exists());
     assert_eq!(times(), cleaned_before + 1);
+}
+
+/// The first run gave the name of its branch back, and the next one of the item has it.
+#[test]
+fn deleting_the_work_of_a_run_again_leaves_the_branch_of_a_later_run_of_the_same_item() {
+    let lab = lab(true);
+    let _ends = Ends(&lab);
+    let (item, _) = new_item(&lab, 254);
+    let branch = lab.branch(&item);
+    let stopped = || {
+        let key = at_work(&lab, &item);
+        let stopped = lab.yw(&["run", "stop", &key]);
+        assert!(stopped.status.success(), "{}", text(&stopped.stderr));
+        // The next agent says anew that it works.
+        fs::remove_file(lab.bin.join("agent")).unwrap();
+        let tip = git(&lab.api, &["rev-parse", &branch]).trim().to_owned();
+        (key, tip)
+    };
+    let (first, tip) = stopped();
+    let said = deleted(&lab, &first, &["--with-commits", &tip]);
+    is_all_gone(&lab, &first);
+
+    let (later, tip) = stopped();
+    let before = left_here(&lab, &later);
+    assert_eq!(deleted(&lab, &first, &[]), said);
+    assert_eq!(left_here(&lab, &later), before);
+    assert_eq!(git(&lab.api, &["rev-parse", &branch]).trim(), tip);
+    let looked = text(&lab.yw(&["run", "tree", &first]).stderr);
+    assert!(
+        looked.contains("is not in the checkout any more"),
+        "{looked}"
+    );
 }
 
 #[test]

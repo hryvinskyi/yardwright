@@ -3,6 +3,7 @@
 
 use yw_domain::commit::CommitSha;
 use yw_domain::radar::BranchName;
+use yw_domain::review::PrRef;
 use yw_domain::run::drift::ToldDrift;
 use yw_run::RunKey;
 
@@ -10,10 +11,14 @@ use super::super::journal::record::Record;
 use super::open_pull::OpenPull;
 use crate::failure::Failure;
 
+/// The name of `branch` as a shell takes it for one word.
+pub(super) fn quoted(branch: &BranchName) -> String {
+    format!("'{}'", branch.as_str().replace('\'', "'\\''"))
+}
+
 /// The command that has run `key` keep its pull request on `base`, or gives it that one.
 pub(super) fn to_retarget(key: &RunKey, base: &BranchName) -> String {
-    let base = base.as_str().replace('\'', "'\\''");
-    format!("yw run retarget {key} --base '{base}'")
+    format!("yw run retarget {key} --base {}", quoted(base))
 }
 
 /// The command that has run `key` go on from `commit`.
@@ -42,6 +47,28 @@ pub(super) fn advice(record: &Record) -> Option<String> {
     });
     let all: String = [target, head, left].into_iter().flatten().collect();
     (!all.is_empty()).then_some(all)
+}
+
+/// What there is to do about the `pull` request of run `key` that goes into `base` while its branch has
+/// the `new` one in it, which it did not get. The run `can_ask` the forge for that once more, or not.
+pub(super) fn not_to_be_merged(
+    key: &RunKey,
+    pull: &PrRef,
+    base: &BranchName,
+    new: &BranchName,
+    can_ask: bool,
+) -> String {
+    let keep = to_retarget(key, new);
+    let way = if can_ask {
+        format!(
+            "Have the run try again by {keep}. If that is refused again, change the base to {new} on the forge, then use the same command"
+        )
+    } else {
+        format!("Change the base to {new} on the forge, then have the run keep to that by {keep}")
+    };
+    format!(
+        "Do not merge {pull} as it is: it goes into {base}, and its branch has {new} in it, so the merge would bring the commits of {new} along. {way}."
+    )
 }
 
 /// Refuses work on a run whose `pull` request goes into another branch than the one it works against.

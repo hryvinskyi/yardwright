@@ -162,15 +162,20 @@ fn a_run_begins_beside_no_open_run_of_its_item_and_under_no_key_there_is() {
     assert!(may_begin(&[same.unwrap()], &new, item).is_err());
 }
 
-#[test]
-fn a_run_begins_beside_no_run_of_its_item_or_key_that_a_newer_yw_wrote_down() {
-    let newer = |run: &str, item| NewerRun {
-        contract: 2,
+/// A run that is written by a contract no yw here knows.
+fn newer(run: &str, item: u64) -> NewerRun {
+    NewerRun {
+        contract: 99,
         run: key(run),
         item: ItemId(item),
         state: "stopped".to_owned(),
         pipeline: "bug".to_owned(),
-    };
+        pull: None,
+    }
+}
+
+#[test]
+fn a_run_begins_beside_no_run_of_its_item_or_key_that_a_newer_yw_wrote_down() {
     let (new, item) = (key("r-0123456789ab"), ItemId(42));
     for (run, may) in [
         (newer("r-00000000000a", 43), true),
@@ -180,6 +185,25 @@ fn a_run_begins_beside_no_run_of_its_item_or_key_that_a_newer_yw_wrote_down() {
         let begins = may_begin_beside(&[run], &new, item);
         let code = begins.err().map(|failure| failure.code);
         assert_eq!(code.as_deref(), (!may).then_some("newer_yw_needed"));
+    }
+}
+
+/// Two would push to one branch. Of a run that names no pull request nobody here can say where it is.
+#[test]
+fn a_run_goes_on_in_no_pull_request_of_a_run_that_a_newer_yw_wrote_down_and_hears_of_one_that_names_none()
+ {
+    let there = "acme/widgets#7".parse().unwrap();
+    let at = |pull: Option<&str>| NewerRun {
+        pull: pull.map(|pull| pull.parse().unwrap()),
+        ..newer("r-00000000000a", 43)
+    };
+    let refused = may_go_on_beside(&there, &[at(Some("acme/widgets#7"))]).unwrap_err();
+    assert_eq!(refused.code, "newer_yw_needed");
+    let elsewhere = [at(Some("acme/widgets#8"))];
+    assert_eq!(may_go_on_beside(&there, &elsewhere), Ok(None));
+    let told = may_go_on_beside(&there, &[at(None)]).unwrap().unwrap();
+    for part in ["r-00000000000a", "#43", "acme/widgets#7"] {
+        assert!(told.contains(part), "{part}: {told}");
     }
 }
 
@@ -217,4 +241,12 @@ fn a_run_goes_on_in_no_pull_request_that_one_which_is_not_over_is_in_whatever_it
             assert!(refused.as_ref().is_none_or(is_said), "{part}: {refused:?}");
         }
     }
+
+    let mut spent = waits();
+    let limit = spent.progress.run.limits().time();
+    spent.progress.run.record_stage_spent(Spent::time(limit));
+    let why = may_go_on_in(&there, [spent]).unwrap_err().message;
+    assert!(why.contains("its time was up"), "{why}");
+    assert!(why.contains("--from r-0123456789ab"), "{why}");
+    assert!(!why.contains("go on instead"), "{why}");
 }

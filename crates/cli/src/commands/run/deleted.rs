@@ -1,8 +1,11 @@
-//! `yw run delete`: what a run that is over left on this machine is deleted: what its programs printed, its
-//! trees and its branch. The run itself stays written down, and nothing changes on the forge.
+//! `yw run delete`: what a run that is over left on this machine is deleted: its trees, what its programs
+//! printed and its branch. The run itself stays written down, and nothing changes on the forge.
 //!
-//! Everything is looked at before anything goes, and one thing that would be lost keeps all of it. The
-//! branch goes last: while it is there, a deletion that was cut off is known not to be done.
+//! Everything is looked at before anything goes, and one thing that would be lost keeps all of it. The trees
+//! go first: a command that cleans up after one can still leave something there that keeps it, and prints
+//! something itself. The branch goes last: while it is there, a deletion that was cut off is known not to be
+//! done. The next run of the item can have the name of that branch, so the run writes down that its own is
+//! gone.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -15,10 +18,10 @@ use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
 use yw_domain::run::RunReason;
 use yw_domain::run::deletion::WorkDeletion;
-use yw_run::{Forge as _, PrState, RunKey, Workplace};
+use yw_run::{Forge as _, PrState, RunKey, State, Workplace};
 use yw_run_local::{Closed, GhForge, LetGo, OnlyHere, TreeError, Trees, branch_at};
 
-use super::super::journal::record::Record;
+use super::super::journal::record::{BranchDeletion, Record};
 use super::super::journal::{Deletion, Journal};
 use super::cleaning::clean_up_alone;
 use super::destination::GH;
@@ -26,6 +29,7 @@ use super::found::Found;
 use super::layout::{checkout_of, run_trees};
 use super::opened::{self, Closes, elsewhere, is_locked, kept, opened_path};
 use super::refusals::{being_deleted, unwritable, worked_on};
+use super::reviewed::waits_for_a_review;
 use super::saved::checkpoint;
 use super::tree::{pooled, standalone_tree};
 use crate::context::Context;
@@ -116,7 +120,7 @@ fn tell(record: &Record, ended: Ended, ctx: &Context) -> Result<(), Failure> {
                 );
                 if let Some(then) = record.begins_in() {
                     said.push_str(&format!(
-                        " The branch {} stays: the run went on in a pull request and did not make it.",
+                        " The branch {} stays: it is that of the pull request the run went on in.",
                         then.branch
                     ));
                 }
@@ -166,7 +170,8 @@ fn is_left(record: &Record) -> Result<(), Failure> {
         return Err(Failure::refused(
             "run_not_over",
             format!(
-                "Run {key} is not over, so its work stays. yw run status looks whether its pull request was merged or closed."
+                "Run {key} is not over, so its work stays. {}",
+                how_it_ends(record)
             ),
         ));
     }
@@ -181,16 +186,47 @@ fn is_left(record: &Record) -> Result<(), Failure> {
     Ok(())
 }
 
+/// How the person of the run in `record`, at whose work no process is, has it end. A run without a pull
+/// request ends when it is stopped; one that has a pull request gives that back to them then, and ends once it
+/// is merged or closed.
+fn how_it_ends(record: &Record) -> String {
+    let run = &record.progress.run;
+    let key = run.key();
+    let state = run.state();
+    // One that may have pushed is not stopped.
+    let can_stop = state.is_open()
+        && (record.publication.is_none() || matches!(state, State::WaitingForCi(_)));
+    match record.shown_in() {
+        None if can_stop => format!("End it by yw run stop {key} first."),
+        None => format!(
+            "Its work may be on the forge already: have it finish there by yw run resume {key} first."
+        ),
+        Some(pull) if waits_for_a_review(record) => {
+            format!("Merge or close {pull}, then use yw run status.")
+        }
+        Some(pull) => {
+            let first = if can_stop {
+                format!("End what it is at by yw run stop {key}")
+            } else {
+                format!("Have it give {pull} to you by yw run resume {key}")
+            };
+            format!("{first}, then merge or close {pull} and use yw run status.")
+        }
+    }
+}
+
 /// Where the run itself works, or was about to.
 fn place(record: &Record) -> Option<&Workplace> {
     let place = record.progress.run.workplace();
     place.or(record.preparing_tree.as_ref())
 }
 
-/// The branch that the run made for itself; none for one that went on in a pull request, whose branch
-/// was there before.
-fn own_branch(record: &Record) -> Option<BranchName> {
-    let place = place(record).filter(|_| record.begins_in().is_none());
+/// The branch that the run made for itself, which stands `at` this commit now or is not there; none once that
+/// one is gone and another run has its name, and none for a run that went on in a pull request, whose branch
+/// it is.
+fn own_branch(record: &Record, at: Option<&CommitSha>) -> Option<BranchName> {
+    let is_its_own = record.begins_in().is_none() && record.has_its_branch(at);
+    let place = place(record).filter(|_| is_its_own);
     place.map(|place| place.branch.clone())
 }
 
@@ -266,7 +302,7 @@ async fn deleted(
     let driving = driving.map_err(|error| unwritable(key, &error))?;
     let _driving = driving.ok_or_else(|| worked_on(journal))?;
     // Read once nobody else can write it.
-    let run = Found::of(key, ctx)?;
+    let mut run = Found::of(key, ctx)?;
     is_left(&run.record)?;
     checkout_of(&run.record)?;
     let _opened = opened::hold(&run, in_turn)?;
@@ -280,18 +316,68 @@ async fn deleted(
         if let Some(only) = work.may_go(agreed)? {
             return Ok(Ended::OnlyHere(only));
         }
-        match work.go(agreed, ctx)? {
-            Ended::Gone(uncleaned) => uncleaned,
-            stays @ Ended::OnlyHere(_) => return Ok(stays),
+        let uncleaned = work.trees_go(ctx)?;
+        let Work { trees, branch, .. } = work;
+        if let Some(branch) = &branch {
+            let gone = branch_goes(&trees, journal, &mut run.record, branch, agreed)?;
+            if let LetGo::Stays(only) = gone {
+                return Ok(Ended::OnlyHere(only));
+            }
         }
+        uncleaned
     };
-    if run.record.cleanup_pending {
-        let mut record = run.record;
+    all_is_gone(journal, run.record)?;
+    Ok(Ended::Gone(uncleaned))
+}
+
+/// Writes down that nothing is left here of the work of the run in `record`.
+fn all_is_gone(journal: &Journal, mut record: Record) -> Result<(), Failure> {
+    let made_a_branch = place(&record).is_some() && record.begins_in().is_none();
+    let is_unwritten = made_a_branch && record.branch_deletion != Some(BranchDeletion::Done);
+    if is_unwritten {
+        record.branch_deletion = Some(BranchDeletion::Done);
+    }
+    if record.cleanup_pending {
         record.cleanup_pending = false;
         record.preparing_tree = None;
-        checkpoint(journal, &record)?;
+        return checkpoint(journal, &record);
     }
-    Ok(Ended::Gone(uncleaned))
+    if is_unwritten {
+        write_down(journal, &record)?;
+    }
+    Ok(())
+}
+
+fn write_down(journal: &Journal, record: &Record) -> Result<(), Failure> {
+    let written = journal.write(record);
+    written.map_err(|error| unwritable(journal.key(), &error))
+}
+
+/// Deletes `branch`, which the run in `record` made. The commit it goes with is written down first: when this
+/// process is cut off once it is gone, a branch of that name at another commit is known not to be the run's.
+/// Of one that stays nothing is written, since its person can commit there.
+///
+/// # Errors
+/// The branch could not be deleted, or the run cannot be written down. All else of its work is gone by then.
+fn branch_goes(
+    trees: &Trees,
+    journal: &Journal,
+    record: &mut Record,
+    branch: &BranchName,
+    agreed: Option<&CommitSha>,
+) -> Result<LetGo, Failure> {
+    let kept = |error: TreeError| branch_kept(branch, &error);
+    let Some(at) = branch_at(&record.checkout, branch).map_err(kept)? else {
+        return Ok(LetGo::Gone);
+    };
+    record.branch_deletion = Some(BranchDeletion::Begun { at });
+    write_down(journal, record)?;
+    let gone = trees.let_go(branch, agreed);
+    if !matches!(gone, Ok(LetGo::Gone)) {
+        record.branch_deletion = None;
+        write_down(journal, record)?;
+    }
+    gone.map_err(kept)
 }
 
 impl<'a> Work<'a> {
@@ -303,18 +389,20 @@ impl<'a> Work<'a> {
             // It left its place when an earlier deletion was cut off.
             trees.put_back(own).map_err(|error| kept(own, &error))?;
         }
-        let at = match place(record) {
-            Some(place) => branch_at(&record.checkout, &place.branch)
-                .map_err(|error| unread(&error))?
-                .or_else(|| Some(place.base.clone())),
-            None => None,
-        };
+        let place = place(record);
+        let stands = place.map(|place| branch_at(&record.checkout, &place.branch));
+        let stands = stands
+            .transpose()
+            .map_err(|error| unread(&error))?
+            .flatten();
+        let branch = own_branch(record, stands.as_ref());
+        let stands = stands.filter(|at| record.has_its_branch(Some(at)));
         Ok(Self {
             run,
             trees,
             own,
-            at,
-            branch: own_branch(record),
+            at: stands.or_else(|| place.map(|place| place.base.clone())),
+            branch,
         })
     }
 
@@ -386,13 +474,14 @@ impl<'a> Work<'a> {
         Ok(only.filter(|only| !only.may_go(agreed)))
     }
 
-    /// Deletes it, the branch last.
+    /// Deletes its trees and then what its programs printed. The sentences say what was not cleaned up after
+    /// the trees.
     ///
     /// # Errors
-    /// Something of it could not be deleted. The branch is there then.
-    fn go(&self, agreed: Option<&CommitSha>, ctx: &Context) -> Result<Ended, Failure> {
+    /// Something of it could not be deleted. The branch is there then, and so is what was printed when it is a
+    /// tree that stays.
+    fn trees_go(&self, ctx: &Context) -> Result<Vec<String>, Failure> {
         let record = &self.run.record;
-        self.delete_outputs()?;
         let mut uncleaned = Vec::new();
         let mut left = Vec::new();
         if let (Some(own), Some(at)) = (&self.own, &self.at) {
@@ -419,15 +508,8 @@ impl<'a> Work<'a> {
             )
             .telling("Files of removed trees could not be deleted."));
         }
-        // What cleaned up after the trees printed something too.
         self.delete_outputs()?;
-        if let Some(branch) = &self.branch {
-            let gone = self.trees.let_go(branch, agreed);
-            if let LetGo::Stays(only) = gone.map_err(|error| branch_kept(branch, &error))? {
-                return Ok(Ended::OnlyHere(only));
-            }
-        }
-        Ok(Ended::Gone(uncleaned))
+        Ok(uncleaned)
     }
 
     fn delete_outputs(&self) -> Result<(), Failure> {

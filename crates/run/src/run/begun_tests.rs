@@ -9,10 +9,10 @@ fn theirs() -> CommitSha {
 
 fn in_a_pull() -> Step {
     Step::AssignedIn {
-        place: Workplace {
-            from: Some(theirs()),
+        place: Box::new(Workplace {
+            from: Some(StartCommit::Shown(theirs())),
             ..workplace()
-        },
+        }),
         pull: pr(),
     }
 }
@@ -136,7 +136,10 @@ fn the_item_is_owed_no_more_once_work_is_shown_nothing_is_to_be_added_or_no_roun
 /// The start of a run on a branch of its own, from the work that another run left.
 fn from_another_run() -> Step {
     Step::Assigned(Workplace {
-        from: Some(theirs()),
+        from: Some(StartCommit::OnlyHere {
+            commit: theirs(),
+            shown: None,
+        }),
         ..workplace()
     })
 }
@@ -184,6 +187,21 @@ fn a_base_that_comes_in_first_does_not_stand_for_the_item() {
         assert_eq!(*run.state(), State::Implementing(Assignment::Item));
         assert_eq!(run.workplace().unwrap().base, base().base);
     }
+
+    // The first step of this one changes no file, and a conflict is settled in the files.
+    let plan_first =
+        new_run(limits(Duration::HOUR, 1, None)).following(Pipeline::plan_first().clone());
+    let comes_in = [in_a_pull(), Step::Stopped, to_the_base(), conflicts()];
+    let settling = walk(plan_first, comes_in);
+    assert_eq!(
+        *settling.state(),
+        State::Implementing(Assignment::Conflicts)
+    );
+    assert!(!settling.answers_in_words());
+    let planning = worked(settling, 1, [Step::BroughtIn]);
+    assert_eq!(*planning.state(), State::Implementing(Assignment::Item));
+    assert_eq!(stands_on(&planning), Some("plan"));
+    assert!(planning.answers_in_words());
 }
 
 #[test]
@@ -200,7 +218,7 @@ fn work_that_was_never_shown_begins_with_the_first_step_of_its_pipeline_again() 
 fn where_the_work_began_is_kept_on_its_branch_and_on_no_other() {
     let place = |branch: &str, from: Option<&str>| Workplace {
         branch: BranchName::parse(branch).unwrap(),
-        from: from.map(sha),
+        from: from.map(sha).map(StartCommit::Shown),
         ..workplace()
     };
     let same = || place("alice/42-refund", None);
@@ -247,7 +265,45 @@ fn where_the_work_began_is_kept_on_its_branch_and_on_no_other() {
         ),
     ] {
         let run = begun_in_a_pull(steps);
-        assert_eq!(run.workplace().unwrap().from, from.map(sha), "{way}");
+        let from = from.map(sha).map(StartCommit::Shown);
+        assert_eq!(run.workplace().unwrap().from, from, "{way}");
+    }
+}
+
+/// The commit of others that a run goes on from has the run's own work below it.
+#[test]
+fn work_is_called_that_of_others_only_where_the_run_began_from_it_and_up_to_the_commit_it_began_at()
+{
+    let goes_on_from_others = || {
+        let place = Workplace {
+            from: Some(StartCommit::Shown(sha("bbbb2222"))),
+            ..workplace()
+        };
+        Step::TakenUp(Box::new(TakenUp {
+            place,
+            said: Some(said("w-1", "Keep the old button.")),
+            brings: None,
+            goes_back: None,
+            as_it_is: None,
+        }))
+    };
+    for (begins, began_from) in [
+        (Step::Assigned(workplace()), None),
+        (in_a_pull(), Some(theirs())),
+        (from_another_run(), Some(theirs())),
+    ] {
+        let shown = [
+            begins,
+            prepared(),
+            Step::Implemented,
+            checked(&[true]),
+            approved(),
+            Step::Published(pr()),
+        ];
+        let run = roomy(shown.into_iter().chain([goes_on_from_others()]));
+        assert_eq!(run.began_from(), began_from.as_ref());
+        assert_eq!(run.given().work_there.is_some(), began_from.is_some());
+        assert_eq!(run.workplace().unwrap().start(), &sha("bbbb2222"));
     }
 }
 

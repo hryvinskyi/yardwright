@@ -38,7 +38,7 @@ use place::{Following, OwnChecks};
 use turns::Turns;
 pub use turns::{FilesOf, FilesSince, Worked};
 pub use words::GoesOnIn;
-pub use workplace::{Bringing, Conflict, Workplace};
+pub use workplace::{Bringing, Conflict, StartCommit, Workplace};
 
 /// What happened to a run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,7 +48,7 @@ pub enum Step {
     /// The same of a run that goes on in a pull request which is open already.
     AssignedIn {
         /// Its tree, on the branch of the pull request.
-        place: Workplace,
+        place: Box<Workplace>,
         /// The pull request, which is the run's from here on.
         pull: PrRef,
     },
@@ -198,6 +198,9 @@ pub struct Run {
     spent: Spent,
     fixes: u32,
     workplace: Option<Workplace>,
+    /// The commit its branch stood at when the run began, where that is not the base.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    began_from: Option<CommitSha>,
     checks: Option<Checks>,
     #[serde(default)]
     checked_head: Option<CommitSha>,
@@ -289,6 +292,7 @@ impl Run {
             spent: Spent::default(),
             fixes: 0,
             workplace: None,
+            began_from: None,
             checks: None,
             checked_head: None,
             own_checks: None,
@@ -412,11 +416,11 @@ impl Run {
         }
         next.state = match (&self.state, step) {
             (State::Preparing, Step::Assigned(workplace)) if self.workplace.is_none() => {
-                next.workplace = Some(workplace);
+                next.begin_at(workplace);
                 State::Preparing
             }
             (State::Preparing, Step::AssignedIn { place, pull }) if self.workplace.is_none() => {
-                next.begin_in(place, pull);
+                next.begin_in(*place, pull);
                 State::Preparing
             }
             (State::Preparing, Step::Prepared(workplace))
@@ -542,11 +546,7 @@ impl Run {
                 State::Implementing(Assignment::Words)
             }
             (State::WaitingForPerson(_), Step::TakenUp(up)) if self.is_worth_taking_up(&up) => {
-                if self.gets_work_of_others(&up) {
-                    next.turns.others_came_in();
-                    next.turns.files_changed();
-                }
-                next.go_on_at(up.place);
+                next.take_up_at(up.place);
                 next.bringing = up.brings;
                 next.as_it_is = up.as_it_is;
                 next.agent_head = None;

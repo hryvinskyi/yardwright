@@ -166,6 +166,45 @@ fn a_run_that_waits_with_a_pull_request_keeps_every_other_one_from_going_on_ther
 }
 
 #[test]
+fn a_run_of_a_newer_yw_keeps_another_from_its_pull_request_and_is_told_of_where_it_names_none() {
+    let lab = lab(true);
+    let before = shows(&lab, "fn rates() { round() }\n");
+    let (reference, _) = new_item(&lab, 253);
+    let theirs = "r-00000000000a";
+    let mut newer = json!({
+        "contract": 99, "run": theirs, "item": 4242, "state": "waiting", "pipeline": "bug",
+        "pull": PULL,
+    });
+    let config = Checkout::discover(&lab.api).unwrap().unwrap();
+    let project = CredentialKey {
+        server: config.config().server.clone(),
+        project: "acme".parse().unwrap(),
+    };
+    let state = StateDir::new(&lab.root.path().join("alice/state"), &project);
+    let journal = state.runs().join(theirs).join("run.json");
+    let is_written = |newer: &Value| {
+        let owner = Principal::from_env(&|_| None);
+        private_file::write(&journal, &newer.to_string(), &owner).unwrap();
+    };
+
+    is_written(&newer);
+    let ran = lab.yw(&["run", &reference, "--pull", "12"]);
+    let why = text(&ran.stderr);
+    assert!(
+        why.contains(theirs) && why.contains("needs a newer yw"),
+        "{why}"
+    );
+    assert_eq!(runs(&lab).len(), 1);
+
+    newer.as_object_mut().unwrap().remove("pull");
+    is_written(&newer);
+    let ran = lab.yw(&["run", &reference, "--pull", "12"]);
+    let said = text(&ran.stdout);
+    assert!(said.contains(&format!("{theirs} of #4242")), "{said}");
+    assert!(has_the_fix(&lab, &before));
+}
+
+#[test]
 fn a_run_stopped_before_it_published_gives_its_member_their_claim_and_takes_it_again_to_go_on() {
     for in_pool in [false, true] {
         let lab = lab(true);
@@ -218,7 +257,7 @@ fn a_run_whose_member_let_the_item_go_meanwhile_does_not_go_on() {
     prepared_slot(&lab);
     settings(&lab, "worktree = 'pool'");
     shows(&lab, "fn rates() { round() }\n");
-    let (reference, _) = new_item(&lab, 243);
+    let (reference, item) = new_item(&lab, 243);
     in_review(&lab, &reference);
     let key = at_work_by(&lab, &["run", &reference, "--pull", "12"]);
     lab.yw(&["run", "stop", &key]);
@@ -233,12 +272,47 @@ fn a_run_whose_member_let_the_item_go_meanwhile_does_not_go_on() {
     let resumed = lab.yw(&["run", "resume", &key]);
     assert!(!resumed.status.success(), "{}", text(&resumed.stdout));
     let why = text(&resumed.stderr);
-    assert!(
-        why.contains("the claim it took on is not yours any more"),
-        "{why}"
-    );
+    let beside = format!("yw run {item} --pull 12 --beside.");
+    for part in [&format!("nobody holds #{item} any more"), &beside] {
+        assert!(why.contains(part), "{part}: {why}");
+    }
     assert_eq!(lab.calls("implement"), 1);
     assert_eq!(lab.item_json(&reference)["claim"], Value::Null);
+
+    fs::remove_file(lab.bin.join("hang-implement")).unwrap();
+    let ran = lab.yw(&["run", &item.to_string(), "--pull", "12", "--beside"]);
+    assert!(ran.status.success(), "{}", text(&ran.stderr));
+    assert_eq!(lab.creates(), 1);
+}
+
+/// Until then nothing of the other item is in the pull request, and its claim says that it is worked on.
+#[test]
+fn a_claim_beside_the_item_waits_with_the_pull_request_once_the_run_published_there() {
+    let lab = lab(true);
+    let _ends = Ends(&lab);
+    let before = shows(&lab, "fn rates() { round() }\n");
+    let (beside, _) = new_item(&lab, 251);
+    let (reference, _) = new_item(&lab, 252);
+    let claimed = lab.yw(&["claim", &beside]);
+    assert!(claimed.status.success(), "{}", text(&claimed.stderr));
+    let claim = || lab.item_json(&beside)["claim"].clone();
+    let seen = claim();
+    let start = ["run", &reference, "--pull", "12", "--related", &beside];
+
+    let key = at_work_by(&lab, &start);
+    assert_eq!(claim()["state"], "working", "{}", claim());
+    let stopped = lab.yw(&["run", "stop", &key]);
+    assert!(stopped.status.success(), "{}", text(&stopped.stderr));
+    assert_eq!(claim()["state"], "working", "{}", claim());
+
+    fs::remove_file(lab.bin.join("hang-implement")).unwrap();
+    let resumed = lab.yw(&["run", "resume", &key]);
+    assert!(resumed.status.success(), "{}", text(&resumed.stderr));
+    assert!(has_the_fix(&lab, &before));
+    let waits = claim();
+    assert_eq!(waits["claimed_at"], seen["claimed_at"]);
+    assert_eq!(waits["state"], "in_review", "{waits}");
+    assert_eq!(waits["review"]["prs"], json!([PULL]), "{waits}");
 }
 
 #[test]

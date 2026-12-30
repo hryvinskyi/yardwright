@@ -252,6 +252,19 @@ fn what_a_person_says_during_the_last_answer_is_answered_too_and_let_go_of_once_
 }
 
 #[test]
+fn what_a_person_says_during_the_last_answer_is_answered_too_under_a_token_limit_that_is_far() {
+    let mut factory = Factory::new(&format!("*) {} ;;", says("Slow.")), APPROVE, 0);
+    factory.implementer.tokens = Some(10);
+    let limits = factory.settings.limits.with_tokens(Some(1000));
+    factory.settings.limits = limits.unwrap();
+    let progress = factory.go_on(told_meanwhile(&factory), |_| {});
+    assert_eq!(*progress.run.state(), State::Answered);
+    assert_eq!(factory.implementer.calls(), 2);
+    let again = factory.implementer.prompt(2);
+    assert!(again.contains("Name the files."), "{again}");
+}
+
+#[test]
 fn what_a_person_says_during_the_last_answer_waits_when_no_agent_may_start_and_the_answer_stands() {
     let mut factory = Factory::new(&format!("*) {} ;;", says("Slow.")), APPROVE, 0);
     factory.settings.limits =

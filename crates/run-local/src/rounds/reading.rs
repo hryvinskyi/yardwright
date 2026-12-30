@@ -33,7 +33,7 @@ impl Rounds<'_> {
         };
         let word_pictures = self.word_pictures_at_hand(run);
         let changed = self.files_to_hand_over(run, place);
-        let change_there = match self.change_there(place) {
+        let change_there = match self.change_there(run, place) {
             Ok(change) => change,
             Err(error) => return (tree_failure(error), Spent::default()),
         };
@@ -98,19 +98,17 @@ impl Rounds<'_> {
     /// The step that leaves an answer with `text`, which took `spent`, and with what the person said
     /// meanwhile. A run stopped by then leaves their words where they wait.
     fn leave_with(&self, text: String, progress: &mut Progress, spent: Spent) -> Step {
-        // Their words are asked for only while another agent may start, this one's work counted.
-        let mut accounted = progress.run.clone();
-        accounted.mark_agent_returned();
-        accounted.record_stage_spent(spent);
         let left = Step::Explained {
             text: text.clone(),
             said: None,
         };
-        let said = match progress.run.after(left, spent) {
-            Ok(left) if accounted.limit_before_agent().is_none() => {
-                progress.next_words_at(&left, self.words)
-            }
-            Ok(_) | Err(_) => None,
+        // Their words are asked for only while another agent may start. This one is counted by what it
+        // `spent`, and no more as one at work, whose usage nobody knows.
+        let mut returned = progress.run.clone();
+        returned.mark_agent_returned();
+        let said = match returned.after(left, spent) {
+            Ok(left) => progress.next_words_at(&left, self.words),
+            Err(_) => None,
         };
         // Words that ask to go back are for no agent that works from here on. They wait for the next look.
         let is_heard = |said: &SaidToRun| BackRequest::try_from(said.clone()).is_err();

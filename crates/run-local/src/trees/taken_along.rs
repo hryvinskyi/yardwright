@@ -1,9 +1,8 @@
-//! What a branch takes along into another base, and what the short name of a commit stands for.
+//! What a branch takes along into another base.
 
 use yw_domain::commit::CommitSha;
-use yw_run::PublicationTarget;
 
-use super::{TreeError, Trees, git, run};
+use super::{TreeError, Trees, git};
 
 /// The base that a branch is to leave for another one, in the form of the settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,33 +55,5 @@ impl Trees {
             .lines()
             .map(str::to_owned)
             .collect())
-    }
-
-    /// Brings the commits of the branch that `target` is on from the forge, and changes no branch here.
-    ///
-    /// # Errors
-    /// [`TreeError`] when the branch cannot be fetched from where work against `base` goes.
-    pub fn bring_here(&self, base: &str, target: &PublicationTarget) -> Result<(), TreeError> {
-        let destination = self.checked_destination(base, target)?;
-        let branch = format!("refs/heads/{}", target.branch);
-        self.fetch(&self.checkout, &destination, &branch)
-    }
-
-    /// Whether `name`, whole or only its beginning, stands for `commit` and for nothing else that the
-    /// checkout has.
-    ///
-    /// # Errors
-    /// [`TreeError`] when git could not be run.
-    pub fn means(&self, name: &CommitSha, commit: &CommitSha) -> Result<bool, TreeError> {
-        if name == commit {
-            return Ok(true);
-        }
-        if !commit.as_str().starts_with(name.as_str()) {
-            return Ok(false);
-        }
-        let look = format!("--disambiguate={name}");
-        let found = run(&self.checkout, ["rev-parse", &look])?;
-        let found = String::from_utf8_lossy(&found.stdout);
-        Ok(found.lines().all(|found| found == commit.as_str()))
     }
 }

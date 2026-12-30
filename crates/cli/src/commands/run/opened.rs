@@ -220,6 +220,7 @@ fn commit_of(record: &Record) -> Result<CommitSha, Failure> {
         )
     })?;
     let at = branch_at(&record.checkout, &place.branch).ok().flatten();
+    let at = at.filter(|at| record.has_its_branch(Some(at)));
     if is_over(record) {
         let branch = &place.branch;
         let work = if at.is_some() {
@@ -604,7 +605,7 @@ fn settings_now(run: &Found) -> Result<RunSettings, Failure> {
     let dirs = GitDirs::at(&run.record.checkout)
         .ok_or_else(|| unready("The checkout of the run is not there any more."))?;
     let mut settings = run_file(&dirs)?.settings;
-    if run.record.is_from_a_fork() {
+    if run.record.works_with_fork_code() {
         settings.copy = CopiedPaths::default();
     }
     Ok(settings)

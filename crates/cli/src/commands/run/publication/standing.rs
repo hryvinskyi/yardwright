@@ -9,6 +9,7 @@ use yw_run_local::{CheckedPrStatus, GhForge};
 use super::super::super::journal::Journal;
 use super::super::super::journal::record::{NewBase, PendingCode, PendingNotice, Record};
 use super::super::stepping::broken;
+use super::super::told_apart::not_to_be_merged;
 use super::{PublicationClock, found, pending_forge, stop_publication};
 use crate::failure::Failure;
 
@@ -177,8 +178,8 @@ pub(super) fn taken_over(
 }
 
 /// Gives `pull`, which shows the accepted work, the base that it is to get, and finishes the publication by
-/// what the forge says of it then. One that others gave its base is asked for that base alone. Until the
-/// forge says something, the change is still ahead of the run.
+/// what the forge says of it then. Only the base that it had for the run is changed: any other one is what
+/// others gave it. Until the forge says something, the change is still ahead of the run.
 pub(super) fn gets_its_base(
     journal: &Journal,
     record: &mut Record,
@@ -189,34 +190,48 @@ pub(super) fn gets_its_base(
     let (Some(new), Some(attempt)) = (record.new_base.clone(), record.publication.clone()) else {
         return found(journal, record, pull, false);
     };
-    let asked = (!new.is_there).then(|| forge.retarget(&pull, &new.branch));
-    let refused = match clock.account(asked, record) {
-        Some(Ok(())) => {
-            record.settles_its_base(true);
-            return found(journal, record, pull, false);
-        }
-        Some(Err(RetargetError::Merged(_) | RetargetError::Closed(_))) => {
-            record.settles_its_base(false);
-            return found(journal, record, pull, false);
-        }
-        Some(Err(RetargetError::Forge(error))) => Some(error),
-        None => None,
-    };
-    let seen = by_its_base_now(&attempt.target, |target| forge.observe(target, &pull));
-    let goes = match clock.account(seen, record) {
-        Ok((_, goes)) => goes.base,
+    let look = || by_its_base_now(&attempt.target, |target| forge.observe(target, &pull));
+    let (mut now, mut goes) = match clock.account(look(), record) {
+        Ok(seen) => seen,
         Err(error) => return pending_forge(journal, record, error),
     };
-    let has_it = goes == new.branch;
-    if !has_it && let Some(error) = refused {
-        if !is_final(&error) {
-            return pending_forge(journal, record, error);
+    let had = updated(record).map(|(before, _)| before.base);
+    if !new.is_there && had.as_ref() == Some(&goes.base) {
+        match clock.account(forge.retarget(&pull, &new.branch), record) {
+            Ok(()) => {
+                record.settles_its_base(true);
+                return found(journal, record, pull, false);
+            }
+            Err(RetargetError::Merged(_) | RetargetError::Closed(_)) => {
+                record.settles_its_base(false);
+                return found(journal, record, pull, false);
+            }
+            Err(RetargetError::Forge(refused)) => {
+                (now, goes) = match clock.account(look(), record) {
+                    Ok(seen) => seen,
+                    Err(error) => return pending_forge(journal, record, error),
+                };
+                if goes.base != new.branch {
+                    if !is_final(&refused) {
+                        return pending_forge(journal, record, refused);
+                    }
+                    println!("The change of the base of {pull} was refused ({refused}).");
+                    journal.note("base_change_refused");
+                }
+            }
         }
-        println!("{pull} still goes into {goes}: the change of its base was refused ({error}).");
-        journal.note("base_change_refused");
+    }
+    let has_it = goes.base == new.branch;
+    if !has_it && now.status == CheckedPrStatus::Open {
+        // Of a base that others chose, the run only told which commits of the old one come along. For a
+        // base that it is to ask for itself, it is refused with them.
+        let can_ask = !new.is_there && had.as_ref() == Some(&goes.base);
+        let told = not_to_be_merged(journal.key(), &pull, &goes.base, &new.branch, can_ask);
+        println!("{told}");
+        journal.note(&format!("its branch has {} in it", new.branch));
     }
     record.settles_its_base(has_it);
-    record.apart.base = Some(goes);
+    record.apart.base = Some(goes.base);
     found(journal, record, pull, false)
 }
 

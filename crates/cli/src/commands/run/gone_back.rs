@@ -6,7 +6,9 @@ use yw_domain::run::sessions::{RunSessions, WhyPutOff};
 use yw_run::{BackRequest, GoingBack, Run, Workplace};
 use yw_run_local::{NoWayBack, Progress, Trees, going_back, going_on_back, way_back_at};
 
+use super::super::journal::record::Record;
 use super::super::takeover::Refused;
+use super::super::wording::released_for_a_run_beside;
 use super::open_pull::not_brought_back;
 use crate::failure::Failure;
 
@@ -77,12 +79,19 @@ pub(super) fn is_to_go_back_first(run: &Run) -> Result<(), Failure> {
     ))
 }
 
-/// That the work here and what the pull request shows went apart before run `key` went back.
-pub(super) fn apart(key: &RunKey) -> Failure {
+/// That the work here and what the pull request shows went apart before the run in `record` went back. That
+/// pull request is open, and the item waits in review with it.
+pub(super) fn apart(record: &Record) -> Failure {
+    let key = record.progress.run.key();
+    let anew = record.shown_in().map(|pull| {
+        let anew = released_for_a_run_beside(record, pull);
+        format!(", or {anew}")
+    });
+    let anew = anew.unwrap_or_default();
     Failure::refused(
         "run_branches_apart",
         format!(
-            "Run {key} is still to go back, and since then its pull request got what its branch here does not have. Go on there by hand, or start a new run."
+            "Run {key} is still to go back, and since then its pull request got what its branch here does not have. Go on there by hand{anew}."
         ),
     )
 }
@@ -96,4 +105,21 @@ fn another(key: &RunKey) -> String {
     format!(
         "To have it go back to another turn, or without the files, use yw run tell {key} \"<words>\" --back-to <turn>."
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::run::journal::record::CiOutcome;
+    use crate::commands::run::sample::published;
+
+    /// Its item is in review with the open pull request, so a plain new run would not begin.
+    #[test]
+    fn a_run_that_went_apart_before_it_went_back_names_the_new_run_that_can_begin() {
+        let failure = apart(&published(CiOutcome::Accepted, false));
+        assert_eq!(failure.code, "run_branches_apart");
+        for way in ["by hand", "yw release 1 ", "yw run 1 --pull 7 --beside."] {
+            assert!(failure.message.contains(way), "{way}: {}", failure.message);
+        }
+    }
 }

@@ -62,7 +62,7 @@ pub struct RunArgs {
     /// the title and the text as they are. The item is free, or yours with this pull request recorded on it.
     /// From one that somebody else opened, or that is from a fork, the run works beside it, as with
     /// `--beside`.
-    #[arg(long, conflicts_with = "base")]
+    #[arg(long, conflicts_with = "base", group = "work_that_is_there")]
     pub pull: Option<String>,
     /// Leave the pull request of `--pull` as it is: the run takes its commits to a new branch and opens a
     /// pull request of its own, towards the same base. The item is free.
@@ -73,19 +73,23 @@ pub struct RunArgs {
     /// nothing. A run never pushes to a fork.
     #[arg(long, requires = "pull")]
     pub push_to_their_branch: bool,
-    /// Agree that the code of a fork runs on this machine, when the pull request of `--pull` is from one.
+    /// Agree that the code of a fork runs on this machine: when the pull request of `--pull` is from one, and
+    /// when the run of `--from`, or the one that published that pull request, worked with such code.
     /// The commands that prepare and check the work, and the agents, then work with the code of somebody
-    /// outside the repository, with your rights: it can read what you can read here, your home directory
-    /// included, and has the variables that the run settings give. Settings for agents among its files can
-    /// change what the agents do. The run pushes the code to a branch of the repository, whose CI then runs
-    /// it with the secrets of the repository. The files of `run.copy` are not copied. This holds for this
-    /// run only, at the commit that the pull request shows now. Without it, nothing of the fork is fetched.
-    #[arg(long, requires = "pull")]
+    /// outside the repository, with your rights: it can do everything you can do here. It can read, change and
+    /// delete your files, your home directory included, use the programs you are signed in to, and send what
+    /// it finds elsewhere. It has the variables that the run settings give. The agents read the title, the text
+    /// and the changes of the pull request, and settings for agents among its files: any of these can change
+    /// what they do. The run pushes the code to a branch of the repository, whose CI then runs it with the
+    /// secrets of the repository. The files of `run.copy` are not copied. This holds for this run only, at the
+    /// commit that is there now: whoever begins from its work is asked again. Without it, nothing of the fork
+    /// is fetched.
+    #[arg(long, requires = "work_that_is_there")]
     pub run_fork_code: bool,
     /// Another run of this machine to begin from, by its key. While its pull request is open, the run
     /// proposes its own work to the branch of that one. A run that ended without a pull request leaves its
     /// commits to this one, which takes them to a new branch and the same base.
-    #[arg(long, value_name = "RUN", value_parser = RunKey::parse, conflicts_with_all = ["base", "pull"])]
+    #[arg(long, value_name = "RUN", value_parser = RunKey::parse, conflicts_with_all = ["base", "pull"], group = "work_that_is_there")]
     pub from: Option<RunKey>,
     /// The name of the branch that the run makes, in place of the one yw gives it. No branch may have it
     /// yet, here or at the remote.
@@ -204,8 +208,8 @@ pub enum RunAction {
         /// The run's key.
         #[arg(value_parser = RunKey::parse)]
         run: RunKey,
-        /// The commit its pull request shows now.
-        #[arg(value_parser = CommitSha::parse)]
+        /// The commit its pull request shows now, by its full name.
+        #[arg(value_parser = CommitSha::parse_full)]
         commit: CommitSha,
         /// The order this carries out, as `yw run listen` wrote it down.
         #[arg(long, hide = true)]
@@ -250,7 +254,8 @@ pub enum RunAction {
         in_turn: bool,
     },
     /// Print whether the work of a run conflicts with the branch its pull request goes into, and in which
-    /// files. Changes no branch and no worktree.
+    /// files. Changes no branch and no worktree. It goes by what yw last saw in the pull request: `yw run
+    /// status` looks there again.
     Conflicts {
         /// The run's key.
         #[arg(value_parser = RunKey::parse)]

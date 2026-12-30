@@ -2,7 +2,9 @@
 
 use yw_run::{HeadRepository, NamedPullRequest, PrState, Run, Spent, Step};
 
-use super::super::super::super::journal::record::{Beginning, CiOutcome, Destination};
+use super::super::super::super::journal::record::{
+    Beginning, BranchDeletion, CiOutcome, Destination,
+};
 use super::super::super::super::sample::{asked_for_in_a_pull, published, record};
 use super::super::from_pull::tests::named;
 use super::*;
@@ -21,10 +23,11 @@ fn the_work_of_a_run_is_what_its_pull_request_shows_and_without_one_what_its_bra
     assert_eq!(left(&shown, REPOSITORY).unwrap(), Left::Shown(&pull));
 
     let stopped = of_widgets(record(vec![Step::Stopped], true));
-    let here = Left::Here {
+    let here = Left::Here(Kept {
+        checkout: Path::new("widgets"),
         branch: &"alice/1-work".parse().unwrap(),
         base: "release/2",
-    };
+    });
     assert_eq!(left(&stopped, REPOSITORY).unwrap(), here);
 }
 
@@ -39,9 +42,13 @@ fn a_run_with_no_work_for_another_one_is_named_with_what_is_missing() {
     let ended = of_widgets(record(vec![Step::Stopped], true));
     let mut of_an_old_yw = ended.clone();
     of_an_old_yw.destination = None;
+    // A later run of its item can have the name of its branch.
+    let mut deleted = ended.clone();
+    deleted.branch_deletion = Some(BranchDeletion::Done);
     for (record, repository, code) in [
         (at_work, REPOSITORY, AT_WORK),
         (never_had_a_branch, REPOSITORY, GONE),
+        (deleted, REPOSITORY, GONE),
         (ended, "acme/api", ELSEWHERE),
         (of_an_old_yw, REPOSITORY, ELSEWHERE),
     ] {
@@ -52,28 +59,17 @@ fn a_run_with_no_work_for_another_one_is_named_with_what_is_missing() {
     }
 }
 
-/// What its person agreed to was for that run. A pull request of it is on a branch of the repository, as
-/// any other is.
+/// Whether its person agrees to that code is asked where all beginnings are judged alike.
 #[test]
-fn work_with_the_code_of_a_fork_is_begun_from_only_where_its_pull_request_shows_it() {
+fn a_run_that_worked_with_the_code_of_a_fork_and_showed_nothing_has_work_on_its_branch_too() {
     let Beginning::Pull(mut then) = asked_for_in_a_pull() else {
         panic!("it begins from a pull request");
     };
     then.from_fork = true;
-    let from_a_fork = |mut record: Record| {
-        record.beginning = Some(Beginning::Pull(then.clone()));
-        of_widgets(record)
-    };
-    let ended = from_a_fork(record(vec![Step::Stopped], true));
-    let refused = left(&ended, REPOSITORY).unwrap_err();
-    assert_eq!(refused.code, OF_A_FORK);
-    assert!(
-        refused.message.contains("acme/widgets#7"),
-        "{}",
-        refused.message
-    );
-    let shown = from_a_fork(published(CiOutcome::Accepted, false));
-    assert!(matches!(left(&shown, REPOSITORY), Ok(Left::Shown(_))));
+    let mut ended = of_widgets(record(vec![Step::Stopped], true));
+    ended.beginning = Some(Beginning::Pull(then));
+    let left = left(&ended, REPOSITORY);
+    assert!(matches!(left, Ok(Left::Here(_))), "{left:?}");
 }
 
 /// The forge is asked, as the journal may not have heard of it.
