@@ -16,7 +16,7 @@ use super::drive::ready;
 use super::left_standing::is_owed;
 use super::limits::within_its_limits;
 use super::resume::Aim;
-use super::{ci, handoff, publication, reviewed, taken_up};
+use super::{ci, handoff, publication, settled_claims, taken_up};
 
 const SETTINGS: &str = "[run.labels]\npr = 'made-by-a-run'\n[run.ci]\ncomment = '/ship {commit}'\n";
 
@@ -111,7 +111,7 @@ fn of_the_merge_of_a_pull_request_that_it_only_began_in_a_run_says_that_it_publi
     let merged = CommitSha::parse(&"b".repeat(40)).unwrap();
     let [own, begun] = both().map(|record| {
         let attempt = record.publication.unwrap();
-        reviewed::evidence_of(&attempt, None, &pull, &merged)
+        settled_claims::evidence_of(&attempt, None, &pull, &merged)
     });
     assert!(own.contains("checked commit"), "{own}");
     assert_eq!(
@@ -197,7 +197,7 @@ fn a_run_that_goes_on_from_a_commit_of_others_vouches_for_what_it_published_and_
 
     let pull = PrRef::parse("acme/widgets#7").unwrap();
     let begun = record.publication.as_ref().unwrap();
-    let said = reviewed::evidence_of(begun, record.text_of.last(), &pull, &of_others);
+    let said = settled_claims::evidence_of(begun, record.text_of.last(), &pull, &of_others);
     assert!(
         said.contains(&format!("checked commit {}", "b".repeat(40))),
         "{said}"

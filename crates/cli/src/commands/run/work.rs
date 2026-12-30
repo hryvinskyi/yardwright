@@ -92,6 +92,8 @@ mod resume;
 mod reviewed;
 #[path = "saved.rs"]
 mod saved;
+#[path = "settled_claims.rs"]
+mod settled_claims;
 #[path = "start.rs"]
 mod start;
 #[path = "status.rs"]
@@ -100,6 +102,8 @@ mod status;
 mod stepping;
 #[path = "stop.rs"]
 mod stop;
+#[path = "taken_tree.rs"]
+mod taken_tree;
 #[path = "taken_up.rs"]
 mod taken_up;
 #[path = "taken_words.rs"]

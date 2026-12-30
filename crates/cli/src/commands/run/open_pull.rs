@@ -1,5 +1,5 @@
-//! The open pull request of a run that waits for its person, before anybody works on it here again: that
-//! it is still the run's to work on, and its branch brought back into a tree.
+//! The open pull request of a run that waits for its person, before anybody works on it here again: whether
+//! it is still the run's to work on.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 
 use yw_domain::commit::CommitSha;
 use yw_domain::radar::BranchName;
-use yw_run::{PublicationTarget, Workplace};
-use yw_run_local::{CheckedPrStatus, GhForge, RunSettings, Standing, TreeError, Trees, branch_at};
+use yw_run::PublicationTarget;
+use yw_run_local::{CheckedPrStatus, GhForge, RunSettings, TreeError, Trees, branch_at};
 
 use super::super::agents::programs;
 use super::super::journal::Journal;
@@ -19,20 +19,19 @@ use super::destination::GH;
 use super::forges_merge::is_the_forges_merge;
 use super::gone_back::apart;
 use super::kept_back::KeptBack;
-use super::layout::{checkout_of, run_trees, runs_root};
+use super::layout::{checkout_of, run_trees};
 use super::policy::{is_reviewed, pin_policy, saved_settings};
 use super::resume::Aim;
 use super::reviewed::reconcile_review;
 use super::saved::checkpoint;
 use super::told_apart::{another_commit, others_pushed, to_go_on_from};
-use super::tree::{missing_lease, pooled, release_tree, standalone_tree, take_slot};
 use super::{passing, publication};
 use crate::context::{Connection, Context};
 use crate::failure::{Failure, sentence};
 
 /// The time that finding the pull request and bringing its branch back may take. A tree that is let
 /// go of in between, and what cleans up after it, takes none of it.
-const TIME: Duration = Duration::from_secs(600);
+pub(super) const TIME: Duration = Duration::from_secs(600);
 
 /// What a process has to take a run up again with.
 #[derive(Clone, Copy)]
@@ -52,7 +51,8 @@ pub(super) struct OpenPull {
     /// The branch it goes into on the forge now.
     pub base: BranchName,
     forge: GhForge,
-    deadline: Instant,
+    /// Until when this may take.
+    pub deadline: Instant,
 }
 
 impl Taking<'_> {
@@ -231,69 +231,6 @@ impl Taking<'_> {
     /// The trees of the run's checkout, for looks that make none.
     pub fn looking(&self, record: &Record, pull: &OpenPull) -> Trees {
         run_trees(record).with_budget(pull.deadline, Arc::clone(self.stop))
-    }
-
-    /// The trees of the run's checkout, once the run gave up the tree it was still to give up, has the one
-    /// of the pool it is to work in, and holds its item again, to go on for this `aim`.
-    pub async fn trees(
-        &self,
-        record: &mut Record,
-        pull: &OpenPull,
-        aim: &Aim,
-    ) -> Result<Trees, Failure> {
-        let trees = |record: &Record, deadline| {
-            run_trees(record).with_budget(deadline, Arc::clone(self.stop))
-        };
-        let mut deadline = pull.deadline;
-        if record.cleanup_pending {
-            let until_then = trees(record, deadline);
-            release_tree(self.connection, &until_then, self.journal, record, self.ctx).await?;
-            deadline = Instant::now() + TIME;
-        }
-        if pooled(record) && record.lease.is_none() {
-            take_slot(self.connection, self.ctx, self.journal, record, deadline).await?;
-        }
-        let trees = trees(record, deadline);
-        // The server passes a claim to a run of the pool that has its tree.
-        let again = aim.command(record.progress.run.key());
-        let taken = passing::take_again(self.connection, self.journal, record, &again).await;
-        if let Err(failure) = taken {
-            self.give_tree_back(&trees, record).await;
-            return Err(failure);
-        }
-        Ok(trees)
-    }
-
-    /// Checks the run's branch out again, in its slot of the pool or in the tree that was its own.
-    pub async fn bring_back(
-        &self,
-        trees: &Trees,
-        record: &Record,
-        standing: &Standing<'_>,
-    ) -> Result<Workplace, Failure> {
-        let tree = if pooled(record) {
-            let lease = record.lease.as_ref().ok_or_else(missing_lease)?;
-            lease.confirm(self.connection, self.ctx).await?;
-            lease.check_local(&record.checkout, self.ctx)?;
-            lease.clear_for_a_run_without_copies(trees)?;
-            lease.path.clone()
-        } else {
-            let own = runs_root(&record.checkout).join(record.progress.run.key().as_str());
-            standalone_tree(record, &own)?;
-            own
-        };
-        trees
-            .bring_back(&tree, pooled(record), standing)
-            .map_err(not_brought_back)
-    }
-
-    /// Lets go of the tree of a run that is not taken up after all, and of the claim it took on for that.
-    pub async fn give_tree_back(&self, trees: &Trees, record: &mut Record) {
-        passing::give_back_or_owe(self.connection, self.journal, record).await;
-        let given_back = release_tree(self.connection, trees, self.journal, record, self.ctx);
-        if let Err(kept) = given_back.await {
-            tracing::debug!(code = kept.code, "the tree of a run not taken up is kept");
-        }
     }
 }
 
