@@ -1,23 +1,24 @@
 //! What became of the uses of a definition when the code changed.
 
+mod unread;
+
+pub(crate) use unread::{Names, Unread, needed_by, segments};
+
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use yw_code_model::answer::ViewSide;
 use yw_code_model::evidence::{Evidence, Step};
-use yw_code_model::facts::{FileFacts, LocalId, ModuleRef, NamePath, ReferenceRole};
+use yw_code_model::facts::{FileFacts, LocalId, ReferenceRole};
 use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::names::RelativePath;
-use yw_code_model::packages::{Package, SourceRoot};
-use yw_code_model::reader::{
-    DeclarationRow, GapScope, GraphReader, ReferenceRow, SourceFile, SymbolId,
-};
+use yw_code_model::packages::Dependency;
+use yw_code_model::reader::{DeclarationRow, GraphReader, ReferenceRow, SourceFile, SymbolId};
 
 use crate::changes::Comparison;
 use crate::error::EngineError;
-use crate::moved::path_of;
-use crate::packages::{longest_beginning, own_packages};
+use crate::packages::own_packages;
 use crate::passages::Passed;
 use crate::view::{Joint, View, place_unknown};
 use crate::views::{HOME, Views};
@@ -48,6 +49,7 @@ pub(crate) struct Fates<'f, 'v, R: GraphReader + ?Sized> {
     /// The new state with the other repositories beside it.
     all: &'f Views<'v, R>,
     comparison: &'f Comparison,
+    unread: Unread<'f, 'v, R>,
     counted: RefCell<BTreeMap<FileOfState, Option<Arc<Counted>>>>,
 }
 
@@ -92,6 +94,7 @@ impl<'f, 'v, R: GraphReader + ?Sized> Fates<'f, 'v, R> {
             after: after.home(),
             all: after,
             comparison,
+            unread: Unread::between(before.home(), after.home()),
             counted: RefCell::new(BTreeMap::new()),
         }
     }
@@ -153,44 +156,16 @@ impl<'f, 'v, R: GraphReader + ?Sized> Fates<'f, 'v, R> {
         }
         let open = match place_unknown(&now, &open) {
             Some(gap) => vec![gap],
-            None => self.unread_on_the_way(joint, reference)?,
+            None => {
+                let names = (Names::of_reference(reference), Names::of_reference(&now));
+                self.unread.on_the_way(&names.0, &names.1)?
+            }
         };
         Ok(changed(if open.is_empty() {
             Fate::Broken
         } else {
             Fate::Open(self.after.all_signed(open))
         }))
-    }
-
-    /// What is not understood now of the manifests by which a use came to a definition: of the names
-    /// on its way, each may go into a package.
-    fn unread_on_the_way(
-        &self,
-        joint: &Joint,
-        reference: &ReferenceRow,
-    ) -> Result<Vec<Gap>, EngineError> {
-        let states = (self.before, self.after);
-        let mut gaps = BTreeSet::new();
-        if let Some(path) = path_of(&reference.reference) {
-            gaps.extend(unread_entries(states, &reference.file.path, path)?);
-        }
-        let lookups = &self.before.engine.question().lookups;
-        for step in steps_of(joint) {
-            let Some(row) = lookups.file(&step.path)? else {
-                continue;
-            };
-            let Some(facts) = lookups.facts(&row.file)? else {
-                continue;
-            };
-            let imports = facts.imports.iter().map(|one| (one.site, Some(&one.path)));
-            let used = facts.references.iter().map(|one| (one.site, path_of(one)));
-            for (_, path) in imports.chain(used).filter(|(site, _)| *site == step.site) {
-                if let Some(path) = path {
-                    gaps.extend(unread_entries(states, &step.path, path)?);
-                }
-            }
-        }
-        Ok(gaps.into_iter().collect())
     }
 
     /// Why the files that changed and through which a use came to a definition may hold more than is
@@ -240,16 +215,8 @@ impl<'f, 'v, R: GraphReader + ?Sized> Fates<'f, 'v, R> {
         } else {
             abroad.lacking.retain(|gap| may_hide_a_target(gap.reason));
             if abroad.lacking.is_empty() {
-                // The other repository names a package of this one.
-                for one in &joint.evidence {
-                    if let Evidence::Manifest { package, .. } = one {
-                        let mut own = self.after.packages.iter();
-                        if let Some(own) = own.find(|own| own.name == *package) {
-                            let unread = unread_in(self.after, &own.manifest)?;
-                            abroad.lacking.extend(self.after.all_signed(unread));
-                        }
-                    }
-                }
+                let unread = self.unread_for_another(user, joint, reference)?;
+                abroad.lacking = self.after.all_signed(unread);
             }
             if abroad.lacking.is_empty() {
                 Fate::Broken
@@ -257,6 +224,34 @@ impl<'f, 'v, R: GraphReader + ?Sized> Fates<'f, 'v, R> {
                 Fate::Open(abroad.lacking)
             }
         })
+    }
+
+    /// What was not read between a use by another repository and the packages of this one that it
+    /// names.
+    fn unread_for_another(
+        &self,
+        user: &View<'_, R>,
+        joint: &Joint,
+        reference: &ReferenceRow,
+    ) -> Result<Vec<Gap>, EngineError> {
+        let own = own_packages(&user.packages, &reference.file.path);
+        let names = Names::of_reference(reference);
+        let mut gaps = Vec::new();
+        for one in &joint.evidence {
+            let Evidence::Manifest { package, .. } = one else {
+                continue;
+            };
+            let mut all = self.before.packages.iter();
+            // The new state does not have it any more when its manifest cannot be read.
+            let Some(old) = all.find(|old| old.name == *package) else {
+                continue;
+            };
+            let needed = own.iter().filter(|by| by.ecosystem == old.ecosystem);
+            let needed = needed.flat_map(|by| &by.dependencies);
+            let needed: Vec<&Dependency> = needed.filter(|one| one.name == old.name).collect();
+            gaps.extend(self.unread.in_package(old, &needed, &names)?);
+        }
+        Ok(gaps)
     }
 
     /// The definition of the new state that a definition of the old one is.
@@ -380,89 +375,4 @@ fn steps_of(joint: &Joint) -> impl Iterator<Item = &Step> {
         | Evidence::Other => None,
     });
     steps.flatten()
-}
-
-/// What is not understood in the new state of the manifests that say where a name in a file of the
-/// old state leads. Nothing for a name that is not looked for by the name of a package or an alias.
-pub(crate) fn unread_entries<R: GraphReader + ?Sized>(
-    (before, after): (&View<'_, R>, &View<'_, R>),
-    file: &RelativePath,
-    path: &NamePath,
-) -> Result<BTreeSet<Gap>, EngineError> {
-    let own = own_packages(&before.packages, file);
-    let own_roots = || own.iter().flat_map(|package| &package.roots);
-    let mut gaps = BTreeSet::new();
-    for candidate in &path.candidates {
-        let mut segments = match &candidate.module {
-            ModuleRef::Absolute(path) => path.clone(),
-            ModuleRef::Package { name, path } => [name].into_iter().chain(path).cloned().collect(),
-            // The place of the file says which these are, or the files that are in them.
-            ModuleRef::Tree(_) | ModuleRef::Root(_) | ModuleRef::Named(_) => continue,
-        };
-        // Where a whole package is named, the name itself is the last part of its name.
-        segments.push(candidate.name.clone());
-        let begins_with = |root: &SourceRoot| {
-            !root.prefix.is_empty() && segments.starts_with(root.prefix.as_slice())
-        };
-        let needed = own.iter().flat_map(|package| {
-            let needed = package.dependencies.iter();
-            needed.map(move |one| (&package.ecosystem, one))
-        });
-        let needed = needed
-            .filter_map(|(of, one)| Some((longest_beginning(one, &segments)?, of, one)))
-            .max_by_key(|(length, _, _)| *length);
-        let itself = own.iter().copied().find(|package| {
-            let mut offered = package.roots.iter().filter(|root| !root.reach.own_only);
-            offered.any(begins_with)
-        });
-        let named: Option<&Package> = itself.or_else(|| {
-            let (_, ecosystem, needed) = needed.as_ref()?;
-            let local = needed.local.as_ref()?;
-            let mut all = before.packages.iter();
-            all.find(|one| one.directory == *local && one.ecosystem == **ecosystem)
-        });
-        if let Some(named) = named {
-            let mut now = after.packages.iter();
-            let now = now.find(|one| one.name == named.name && one.ecosystem == named.ecosystem);
-            if let Some(now) = now {
-                gaps.extend(unread_in(after, &now.manifest)?);
-            }
-        }
-        let is_package = named.is_some() || needed.is_some();
-        let is_alias = own_roots()
-            .filter(|root| root.reach.own_only)
-            .any(|root| begins_with(root) || (root.prefix.is_empty() && !is_package));
-        if is_alias {
-            gaps.extend(unread_aliases(after, file)?);
-        }
-    }
-    Ok(gaps)
-}
-
-/// What is not understood of a manifest, but for what it says of the packages that it needs.
-fn unread_in<R: GraphReader + ?Sized>(
-    view: &View<'_, R>,
-    manifest: &RelativePath,
-) -> Result<Vec<Gap>, EngineError> {
-    let scope = GapScope::File(manifest.clone());
-    let mut gaps = view.engine.reader().gaps(scope, usize::MAX)?;
-    gaps.retain(|gap| may_hide_a_target(gap.reason) && gap.reason != GapReason::VersionUnknown);
-    Ok(gaps)
-}
-
-/// What is not understood of the files that give names to the modules around a file and declare no
-/// package themselves.
-fn unread_aliases<R: GraphReader + ?Sized>(
-    view: &View<'_, R>,
-    file: &RelativePath,
-) -> Result<Vec<Gap>, EngineError> {
-    let mut gaps = view.engine.reader().gaps(GapScope::Listed, usize::MAX)?;
-    gaps.retain(|gap| {
-        let is_one = |path: &RelativePath| {
-            let mut packages = view.packages.iter();
-            path.directory().holds(file) && packages.all(|package| package.manifest != *path)
-        };
-        gap.reason == GapReason::NamesUnread && gap.path.as_ref().is_some_and(is_one)
-    });
-    Ok(gaps)
 }

@@ -486,6 +486,45 @@ fn a_use_is_not_broken_where_a_macro_may_declare_what_it_names() {
 }
 
 #[test]
+fn a_use_is_broken_unless_the_file_that_it_is_led_to_now_was_not_read() {
+    let relay = ("relay", "fn relay { queue::start }");
+    let before = program(&[relay, ("queue", "fn start")]);
+    let told = |files: &[(&str, &str)], unread: &str| {
+        let gap = Gap {
+            path: Some(path(unread)),
+            ..Gap::new(GapReason::FileTooLarge)
+        };
+        let after = with_reader(program(files), |reader| reader.with_gaps(vec![gap]));
+        let answer = reached(&before, &after, wide());
+        let is_said = doubts(&answer).contains(&(GapReason::FileTooLarge, Some(path(unread))));
+        let mut used = consumers(&answer.result);
+        used.retain(|one| one.ends_with("relay#relay calls queue#start"));
+        (used, is_said)
+    };
+    let to_deep = [("relay", "fn relay { deep::start }"), ("queue", "")];
+    let used = "before 1 relay#relay calls queue#start".to_owned();
+    let open = (vec![used.clone()], true);
+    assert_eq!(
+        [
+            told(&to_deep, "src/deep.rs"),
+            told(
+                &[relay, ("queue", "pass start = deep::start")],
+                "src/deep.rs"
+            ),
+            told(&[relay, ("queue", "pass * = deep")], "src/deep.rs"),
+            // Nothing leads to this one.
+            told(&to_deep, "src/other.rs"),
+        ],
+        [
+            open.clone(),
+            open.clone(),
+            open,
+            (vec![format!("broken {used}")], false),
+        ]
+    );
+}
+
+#[test]
 fn a_definition_of_a_file_that_one_state_did_not_read_is_neither_surely_gone_nor_surely_new() {
     let relay = ("relay", "fn relay { queue::start }");
     let at = path("src/queue.rs");

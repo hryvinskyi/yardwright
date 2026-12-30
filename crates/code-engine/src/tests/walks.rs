@@ -595,6 +595,54 @@ fn a_test_that_names_a_definition_before_it_calls_it_is_told_by_its_call() {
 }
 
 #[test]
+fn a_test_is_told_only_of_the_definitions_to_which_its_calls_lead() {
+    // The definitions are gone through in the order of their names, so each is met first once.
+    for [named, called] in [["alpha", "omega"], ["omega", "alpha"]] {
+        let text = format!(
+            "
+            fn {named}
+            fn {called}
+            fn helper {{ {named} }}
+            test fn mentions {{ &{named} {called} }}
+            test fn mentions_far {{ &helper {called} }}
+            test fn reaches {{ &{named} {called} helper }}
+            "
+        );
+        let graph = program(&[("a", &text)]);
+        let question = format!("`{named}` `{called}`");
+        let result = explored(&graph, &question, wide()).unwrap().result;
+        let mut told = tests(&result.nodes, &result.tests);
+        told.sort();
+        let mut expected = vec![
+            format!("a#mentions leads to a#{called}"),
+            format!("a#mentions_far leads to a#{called}"),
+            format!("a#reaches leads to a#{called}"),
+            format!("a#reaches leads to a#{named}"),
+        ];
+        expected.sort();
+        assert_eq!(told, expected, "{question}");
+
+        // What it only mentions is no step of the calls that are told.
+        let known = names(&result.nodes);
+        let evidence = |told: &str| {
+            let mut links = result.links.iter();
+            let found = links.find(|one| link(&known, one).ends_with(told));
+            found.unwrap().evidence().to_vec()
+        };
+        let mut related = result.tests.iter();
+        let far = related.find(|one| {
+            let test = one.test.as_ref().map(|key| known[key].as_str());
+            test == Some("a#reaches") && known[&one.of] == format!("a#{named}")
+        });
+        let steps = [
+            evidence("a#reaches calls a#helper"),
+            evidence(&format!("a#helper calls a#{named}")),
+        ];
+        assert_eq!(far.unwrap().evidence, steps.concat(), "{question}");
+    }
+}
+
+#[test]
 fn whether_a_way_is_ruled_out_does_not_follow_the_order_of_the_names() {
     let found = |text: &str| {
         let graph = program(&[("a", text)]);

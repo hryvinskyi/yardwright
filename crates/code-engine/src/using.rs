@@ -35,7 +35,7 @@ pub(crate) struct Taken<'q> {
 
 /// Where a member leads that is taken of one of the types of a value.
 pub(crate) struct MemberOf {
-    pub receiver: ValueKind,
+    pub receiver: Value,
     pub leads: Leads,
 }
 
@@ -55,7 +55,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             }
             let leads = self.member(&value, taken, at)?;
             all.push(MemberOf {
-                receiver: value.kind,
+                receiver: value,
                 leads,
             });
         }
@@ -63,7 +63,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             let detail = Some(format!("null::{}", taken.name));
             let missing = Missing::of(at.gap(GapReason::UnresolvedName, detail));
             all.push(MemberOf {
-                receiver: ValueKind::Null,
+                receiver: Value::new(ValueKind::Null, Trail::default()),
                 leads: Leads::lacking(missing),
             });
         }
@@ -86,9 +86,21 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         };
         let mut values = Vec::new();
         for member in self.member_of(taken, setting, at)? {
+            // A function without code here is itself what runs when it is called.
+            if member.leads.is_silent()
+                && matches!(member.receiver.kind, ValueKind::Function { .. })
+            {
+                match using {
+                    Using::Reading => values.push(member.receiver),
+                    Using::Calling(_) => {
+                        values.extend(self.call(member.receiver, at, taken.origin)?);
+                    }
+                }
+                continue;
+            }
             let this = same_object
                 .clone()
-                .unwrap_or_else(|| member.receiver.as_this());
+                .unwrap_or_else(|| member.receiver.kind.as_this());
             values.extend(self.use_all(member.leads, using, Some(this), at, taken.origin)?);
         }
         Ok(values)

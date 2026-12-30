@@ -125,6 +125,9 @@ pub(crate) struct Passage {
 impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     /// Looks for a name in one module. What it offers stands before what it keeps to itself, and
     /// what is named before what comes in with everything of another module.
+    ///
+    /// The module is one that a place comes to by the name of its package. That name means the
+    /// library, and nobody but the program itself comes to a program that stands beside it.
     pub fn look_in(
         &self,
         module: &FileModule,
@@ -132,7 +135,9 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         sought: Sought<'_>,
         followed: &mut Followed,
     ) -> Result<Room, EngineError> {
-        self.look_in_without(module, at, sought, &[None], followed)
+        let roots = self.two_roots(module, &at.file.language)?;
+        let left_out = roots.map(|roots| roots.program.id);
+        self.look_in_without(module, at, sought, &[left_out], followed)
     }
 
     /// The same for a module that is named by its place in the crate of the file. A library and a
@@ -144,11 +149,28 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         sought: Sought<'_>,
         followed: &mut Followed,
     ) -> Result<Room, EngineError> {
-        let left_out = match self.two_roots(module, at)? {
-            Some(roots) => self.other_roots(&roots, &at.file)?,
-            None => vec![None],
+        let left_out = match self.two_roots(module, &at.file.language)? {
+            Some(roots) if roots.are_above(&at.file) => self.other_roots(&roots, &at.file)?,
+            Some(_) | None => vec![None],
         };
         self.look_in_without(module, at, sought, &left_out, followed)
+    }
+
+    /// The same for a module that another name led to. Below the two crates that name may have been
+    /// given to a module of the own one or of the library, and each is looked in.
+    pub fn look_in_led_to(
+        &self,
+        module: &FileModule,
+        at: &Spot,
+        sought: Sought<'_>,
+        followed: &mut Followed,
+    ) -> Result<Room, EngineError> {
+        match self.two_roots(module, &at.file.language)? {
+            Some(roots) if roots.are_above(&at.file) => {
+                self.look_in_without(module, at, sought, &roots.each_left_out(), followed)
+            }
+            Some(_) | None => self.look_in(module, at, sought, followed),
+        }
     }
 
     /// Looks for a name in one module once for each root that may be the other crate's.
@@ -329,13 +351,13 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         Ok(vec![lead])
     }
 
-    /// The roots of the two crates, the library first, when the module is of a directory that holds
-    /// both and the place stands below it. The files say so, and no language needs to be asked.
+    /// The roots of the two crates when the module is of a directory that holds both, in files of
+    /// this language. The files say so by their names, and it is no matter which language it is.
     fn two_roots(
         &self,
         module: &FileModule,
-        at: &Spot,
-    ) -> Result<Option<[Arc<SourceFile>; 2]>, EngineError> {
+        language: &Language,
+    ) -> Result<Option<TwoRoots>, EngineError> {
         let FileModule::Tree(path) = module else {
             return Ok(None);
         };
@@ -346,17 +368,15 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             if files.is_empty() {
                 continue;
             }
-            if !is_within(&at.file.module, &above, many) {
-                return Ok(None);
-            }
             let root = |name: &str| {
                 let mut files = files.iter().map(|row| &row.file);
                 let is_it = |file: &&Arc<SourceFile>| {
-                    file.path.file_name() == name && file.language == at.file.language
+                    file.path.file_name() == name && file.language == *language
                 };
                 files.find(is_it).cloned()
             };
-            return Ok(root("lib.rs").zip(root("main.rs")).map(<[_; 2]>::from));
+            let roots = root("lib.rs").zip(root("main.rs"));
+            return Ok(roots.map(|(library, program)| TwoRoots { library, program }));
         }
         Ok(None)
     }
@@ -365,10 +385,10 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     /// none declare the way to it.
     fn other_roots(
         &self,
-        roots: &[Arc<SourceFile>; 2],
+        roots: &TwoRoots,
         file: &SourceFile,
     ) -> Result<Vec<LeftOut>, EngineError> {
-        let [library, program] = roots;
+        let TwoRoots { library, program } = roots;
         if file.id == library.id {
             return Ok(vec![Some(program.id)]);
         }
@@ -380,7 +400,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         Ok(match (is_of_library, is_of_program) {
             (true, false) => vec![Some(program.id)],
             (false, true) => vec![Some(library.id)],
-            (true, true) | (false, false) => each_left_out(roots),
+            (true, true) | (false, false) => roots.each_left_out(),
         })
     }
 
@@ -434,7 +454,8 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             return Ok(false);
         }
         let own = self.module_around(at)?;
-        Ok(is_within(&own, module, segments(module).len()))
+        Ok(is_within(&own, module, segments(module).len())
+            || self.is_program_above(module, &at.file)?)
     }
 
     /// The module in which a place stands.
@@ -511,8 +532,24 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     }
 }
 
-fn each_left_out(roots: &[Arc<SourceFile>; 2]) -> Vec<LeftOut> {
-    roots.iter().map(|root| Some(root.id)).collect()
+/// The first files of a library and of a program that stand in one directory, and are one module by
+/// their paths.
+struct TwoRoots {
+    library: Arc<SourceFile>,
+    program: Arc<SourceFile>,
+}
+
+impl TwoRoots {
+    /// Whether a file is one of the two or stands below them.
+    fn are_above(&self, file: &SourceFile) -> bool {
+        let own = &self.library.module;
+        is_within(&file.module, own, segments(own).len())
+    }
+
+    /// Each of the two in turn.
+    fn each_left_out(&self) -> Vec<LeftOut> {
+        vec![Some(self.program.id), Some(self.library.id)]
+    }
 }
 
 /// What rooms hold of which only one is meant. One that may hold the name unseen leaves a doubt

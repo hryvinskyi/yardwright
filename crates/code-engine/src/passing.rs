@@ -101,6 +101,18 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
 
         let mut leads = Leads::default();
         for (passage, import) in &offers.named {
+            // One text may pass a module on as a whole and by its default, which it need not have.
+            let is_beside_the_whole = !import.everything
+                && offers.named.iter().any(|(other, whole)| {
+                    whole.everything
+                        && other.file.id == passage.file.id
+                        && whole.site == import.site
+                });
+            if is_beside_the_whole
+                && self.surely_leads_nowhere(passage, import, sought, followed)?
+            {
+                continue;
+            }
             leads.join(self.through(passage, import, sought, followed)?);
         }
         if !leads.is_silent() {
@@ -125,6 +137,32 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             leads.join(self.through_all(&takes_in.everything, holder, sought, followed)?);
         }
         Ok(leads)
+    }
+
+    /// Whether it is known that every module an import may take its name from is there and lacks it.
+    fn surely_leads_nowhere(
+        &self,
+        passage: &Passage,
+        import: &Import,
+        sought: Sought<'_>,
+        followed: &mut Followed,
+    ) -> Result<bool, EngineError> {
+        let at = passage.spot(import);
+        for candidate in &import.path.candidates {
+            let named = Sought {
+                name: &candidate.name,
+                wanted: sought.wanted,
+                across_languages: true,
+                sees: Sees::OfferedFirst,
+            };
+            let room = deeper(followed, |followed| {
+                self.enter(&candidate.module, &at, named, followed)
+            });
+            if !room.transpose()?.is_some_and(|room| room.surely_lacks_it()) {
+                return Ok(false);
+            }
+        }
+        Ok(!import.path.candidates.is_empty())
     }
 
     /// What a module of Python has under a name. It is one table of names, in which everything that
@@ -221,8 +259,18 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         {
             leads.missing.push(Missing::of(gap.clone()));
         }
+        let is_replaced = |bound: &Bound| settled.is_some_and(|settled| bound.start < settled);
+        // Where a declaration of the file gets another value is not stated, and it may be behind the
+        // import that replaces it.
+        let replaced = own.iter().filter(|bound| is_replaced(bound));
+        let replaced = replaced.flat_map(|bound| &bound.leads.found);
+        for own in replaced.filter(|own| own.row.file.id == passage.file.id) {
+            for trail in leads.trails_mut() {
+                trail.by_name_of(&own.row);
+            }
+        }
         for mut bound in own {
-            if settled.is_some_and(|settled| bound.start < settled) {
+            if is_replaced(&bound) {
                 // Modules that take in each other hand a name back, and the way straight to it is
                 // kept.
                 let is_it = |own: &Lead| leads.found.iter().any(|one| one.row.id() == own.row.id());
@@ -289,7 +337,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         let mut room = Room::default();
         let holders = holders.in_doubt(at);
         for lead in holders.modules {
-            let inside = self.look_in(&lead.module, at, sought, followed)?;
+            let inside = self.look_in_led_to(&lead.module, at, sought, followed)?;
             room.is_there |= inside.is_there;
             room.hides = room.hides.or(inside.hides);
             room.leads.join(inside.leads.behind(&lead.trail));

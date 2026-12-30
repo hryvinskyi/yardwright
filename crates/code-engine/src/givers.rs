@@ -110,13 +110,16 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         Ok(types)
     }
 
-    /// What blocks give to every type that fits them. Whether the type does is not looked at.
+    /// What blocks give to every type that fits them, where the place may bring their contracts in.
+    /// Whether the type fits is not looked at, and neither is whether the file does bring them in.
     pub fn given_to_every(&self, sought: Member<'_>, at: &Spot) -> Result<Leads, EngineError> {
         let mut leads = Leads::default();
         for (member, holder) in self.holders_of(sought)?.rows {
             if is_for_every(&holder) {
-                leads.found.push(self.by_block(&holder, member, at));
-            } else if is_contract(holder.declaration.kind) {
+                if self.may_use(&holder, at)? {
+                    leads.found.push(self.by_block(&holder, member, at));
+                }
+            } else if is_contract(holder.declaration.kind) && self.may_bring_in(&holder, at)? {
                 for block in self.blocks_for_every(&holder)? {
                     if self.members_named(&block, sought)?.is_empty() {
                         let member = Arc::clone(&member);
@@ -126,6 +129,23 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             }
         }
         Ok(leads)
+    }
+
+    /// Whether the contract of a block may be brought in at a place. One that is not surely known may.
+    fn may_use(&self, block: &DeclarationRow, at: &Spot) -> Result<bool, EngineError> {
+        let Some(contract) = &block.declaration.contract else {
+            return Ok(true);
+        };
+        let leads = self.lead(contract, &Spot::of_declaration(block), Wanted::Type)?;
+        if leads.found.is_empty() || !leads.missing.is_empty() {
+            return Ok(true);
+        }
+        for lead in &leads.found {
+            if !lead.trail.is_firm() || self.may_bring_in(&lead.row, at)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// The blocks that fulfil a contract for every type.

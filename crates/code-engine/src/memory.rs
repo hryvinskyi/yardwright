@@ -1,12 +1,15 @@
 //! What several questions to one graph read of it.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use yw_code_model::facts::{Import, Skeleton};
+use yw_code_model::facts::{FileModule, Import, Skeleton};
 use yw_code_model::gaps::Gap;
-use yw_code_model::names::RelativePath;
+use yw_code_model::names::{Directory, Ecosystem, RelativePath};
 use yw_code_model::place::Site;
-use yw_code_model::reader::{DeclarationRow, FileId, FileRow, ImportRow, ModuleDigest, SymbolId};
+use yw_code_model::reader::{
+    DeclarationRow, FileId, FileRow, ImportRow, ModuleDigest, SourceFile, SymbolId,
+};
 use yw_code_model::recent::Recent;
 
 /// How many rows of one kind stay in memory: more than the widest questions to a large repository
@@ -23,6 +26,8 @@ const MOST_STANDING: usize = 100_000;
 pub(crate) struct Memory {
     pub files: Recent<RelativePath, Option<Arc<FileRow>>>,
     pub files_of: Recent<ModuleDigest, Arc<[FileRow]>>,
+    /// The files that stand directly in a directory.
+    pub files_in: Recent<Directory, Arc<[Beside]>>,
     pub skeletons: Recent<FileId, Option<Arc<Skeleton>>>,
     pub imports: Recent<FileId, Arc<[Import]>>,
     pub hidden: Recent<FileId, Arc<Hiding>>,
@@ -32,6 +37,16 @@ pub(crate) struct Memory {
     pub implementations: Recent<String, Arc<[Arc<DeclarationRow>]>>,
     pub subtypes: Recent<String, Arc<[Arc<DeclarationRow>]>>,
     pub aliases: Recent<String, Arc<[ImportRow]>>,
+    /// The directories of the packages that a package is built from.
+    pub reached: Recent<(Ecosystem, Directory), Arc<BTreeSet<Directory>>>,
+}
+
+/// A file of a directory, and the modules that it declares and other files hold; none when that is
+/// not known.
+#[derive(Debug)]
+pub(crate) struct Beside {
+    pub file: Arc<SourceFile>,
+    pub children: Option<BTreeSet<FileModule>>,
 }
 
 /// Why a file may declare more than is known of it. It rests on nothing but the facts of the file.
@@ -63,6 +78,10 @@ impl Default for Memory {
         Self {
             files: Recent::new(MOST_ROWS, |_| 1),
             files_of: Recent::new(MOST_ROWS, |all| rows(all)),
+            files_in: Recent::new(MOST_ROWS, |all| {
+                let children = all.iter().filter_map(|one| one.children.as_ref());
+                rows(all).saturating_add(children.map(BTreeSet::len).sum())
+            }),
             skeletons: Recent::new(MOST_STANDING, |skeleton| {
                 let all = skeleton.as_ref();
                 all.map_or(1, |all| rows(&all.declarations) + all.macros.len())
@@ -75,6 +94,7 @@ impl Default for Memory {
             implementations: Recent::new(MOST_ROWS, |all| rows(all)),
             subtypes: Recent::new(MOST_ROWS, |all| rows(all)),
             aliases: Recent::new(MOST_ROWS, |all| rows(all)),
+            reached: Recent::new(MOST_ROWS, |all| all.len().saturating_add(1)),
         }
     }
 }

@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use yw_code_model::answer::{Found, FoundBy};
+use yw_code_model::facts::DeclarationKind;
 use yw_code_model::gaps::{Gap, GapReason, StopReason};
 use yw_code_model::interfaces::Side;
 use yw_code_model::names::Ecosystem;
@@ -12,7 +13,7 @@ use super::programs::{
     an_operation, describing, explored, limits, links, place, program, repository, roots, wide,
     with_reader,
 };
-use super::support::{Graph, a_package, a_root, build_outside, far_send};
+use super::support::{Graph, Repository, a_package, a_root, build_outside, far_send};
 use crate::{EngineError, Likely, Question};
 
 const MAIL: &str = "
@@ -287,6 +288,128 @@ fn the_part_of_a_name_that_nothing_around_the_definition_has_is_told() {
             (GapReason::UnresolvedName, told)
         });
         (question, gap.into_iter().collect::<Vec<_>>())
+    });
+    assert_eq!(told, expected);
+}
+
+#[test]
+fn a_definition_at_the_root_of_a_package_has_the_name_of_the_package_before_its_own() {
+    let files: [(&str, &str, &[&str]); 9] = [
+        ("kit/src/lib.rs", "kit::src", &["wire", "boot"]),
+        (
+            "kit/src/queue.rs",
+            "kit::src::queue",
+            &["boot", "push", "send"],
+        ),
+        ("kit/src/deep/queue.rs", "kit::src::deep::queue", &["send"]),
+        ("kit/src/bin/extra.rs", "kit::src::bin::extra", &["tool"]),
+        ("app/src/index.ts", "app::src", &["panel"]),
+        ("app/src/view.ts", "app::src::view", &["render"]),
+        ("post/src/Letter.php", "Acme::Post", &["letter"]),
+        ("post/src/Mail/Sender.php", "Acme::Post::Mail", &["sender"]),
+        ("main.rs", "", &["top"]),
+    ];
+    let text = |names: &[&str]| -> String {
+        let one = |name: &&str| format!("fn {name}() {{}}\n");
+        names.iter().map(one).collect()
+    };
+    let written = |all: Repository, (at, module, names): (&str, &str, &[&str])| {
+        all.file(at, module, &text(names), |file| {
+            for name in names {
+                let piece = format!("fn {name}() {{}}");
+                file.declare(DeclarationKind::Function, &piece, name);
+            }
+        })
+    };
+    let shape = "enum Shape { Small }\ntrait Frame { fn carry(); }";
+    let files = files.into_iter().fold(Repository::default(), written);
+    let files = files.file("kit/src/shape.rs", "kit::src::shape", shape, |file| {
+        file.declare(DeclarationKind::Enum, "enum Shape { Small }", "Shape");
+        file.declare(DeclarationKind::Variant, "Small", "Small");
+        file.declare(
+            DeclarationKind::Trait,
+            "trait Frame { fn carry(); }",
+            "Frame",
+        );
+        file.declare(DeclarationKind::Method, "fn carry();", "carry");
+    });
+    // Two packages may stand in one directory, each of its own ecosystem.
+    let beside = a_package("site", Ecosystem::npm(), "kit");
+    let mut kit = a_package("acme-kit", Ecosystem::cargo(), "kit");
+    let alone = SourceRoot {
+        each_file_alone: true,
+        ..a_root("kit/src/bin", "")
+    };
+    kit.roots = vec![a_root("kit/src", "acme_kit"), alone];
+    let mut app = a_package("app", Ecosystem::npm(), "app");
+    app.roots = vec![a_root("app/src", "app"), a_root("app", "app")];
+    let mut post = a_package("acme/post", Ecosystem::composer(), "post");
+    post.roots = vec![a_root("post/src", "Acme::Post")];
+    let files = files.package(beside).package(kit);
+    let graph = files.package(app).package(post).graph();
+
+    let inside =
+        |name: &str, whole: &str| Some(format!("nothing called {name} stands directly in {whole}"));
+    let rows: [(&str, &[&str], Option<String>); 19] = [
+        ("acme_kit::wire", &["kit/src/lib#wire"], None),
+        ("crate::wire", &["kit/src/lib#wire"], None),
+        ("widgets::wire", &["kit/src/lib#wire"], None),
+        ("app::panel", &["app/src/index.ts#panel"], None),
+        ("widgets::letter", &["post/src/Letter.php#letter"], None),
+        ("widgets::top", &["main#top"], None),
+        ("post::letter", &["post/src/Letter.php#letter"], None),
+        // Each file of a directory of programs is the root of one.
+        ("crate::tool", &["kit/src/bin/extra#tool"], None),
+        // What stands where the name says goes before what stands deeper.
+        ("crate::boot", &["kit/src/lib#boot"], None),
+        ("crate::queue::send", &["kit/src/queue#send"], None),
+        // A root may pass on what stands in a module below it, so such a name is no mistake for sure.
+        (
+            "acme_kit::push",
+            &["kit/src/queue#push"],
+            inside("push", "acme_kit"),
+        ),
+        (
+            "app::render",
+            &["app/src/view.ts#render"],
+            inside("render", "app"),
+        ),
+        (
+            "crate::Small",
+            &["kit/src/shape#Shape::Small"],
+            inside("Small", "crate"),
+        ),
+        (
+            "crate::Frame::carry",
+            &["kit/src/shape#Frame::carry"],
+            inside("carry", "crate::Frame"),
+        ),
+        // What only a type has, no module passes on.
+        ("crate::carry", &[], None),
+        // A namespace holds what is declared in it, and nothing else.
+        ("Acme::Post::letter", &["post/src/Letter.php#letter"], None),
+        ("Acme::Post::sender", &[], None),
+        ("acme_kit::panel", &[], None),
+        ("billing::wire", &[], None),
+    ];
+    let mut told = Vec::new();
+    for (question, ..) in &rows {
+        let answer = explored(&graph, question, wide()).unwrap();
+        let gaps = answer
+            .gaps()
+            .iter()
+            .map(|gap| gap.detail.clone().unwrap_or_default());
+        let gaps: Vec<String> = gaps.collect();
+        told.push((*question, answer.found(), roots(&answer.result), gaps));
+    }
+    let expected = rows.map(|(question, names, gap)| {
+        let found = if names.is_empty() {
+            Found::No
+        } else {
+            Found::Yes
+        };
+        let names = names.iter().map(|name| (*name).to_owned()).collect();
+        (question, found, names, gap.into_iter().collect())
     });
     assert_eq!(told, expected);
 }

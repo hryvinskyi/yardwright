@@ -177,6 +177,69 @@ fn a_manifest_that_counts_modules_from_elsewhere_reaches_the_files_whose_names_i
 }
 
 #[test]
+fn a_manifest_that_counts_modules_from_elsewhere_reaches_the_packages_that_are_built_from_it() {
+    let world = |shop: Option<Package>| {
+        let mut stock = a_package("stock", Ecosystem::cargo(), "stock");
+        let mut needed = a_dependency("shop", &["shop"]);
+        needed.manifest = stock.manifest.clone();
+        needed.local = Some(directory("shop"));
+        stock.dependencies = vec![needed];
+        let all = ["old", "new"]
+            .into_iter()
+            .fold(Repository::default(), |all, own| {
+                let at = format!("shop/{own}/mail.rs");
+                all.file(&at, &format!("shop::{own}::mail"), "", |_| {})
+            })
+            .file("stock/src/b.rs", "stock::src::b", "use", |file| {
+                file.import("use", None, imported(absolute("shop::mail"), "Letter"));
+            })
+            .package(stock);
+        shop.into_iter().fold(all, Repository::package).graph()
+    };
+    let rooted = |root: &str| {
+        let mut shop = a_package("shop", Ecosystem::cargo(), "shop");
+        shop.roots = vec![a_root(root, "shop")];
+        world(Some(shop))
+    };
+    let before = rooted("shop/old");
+    let told = |after: Graph| {
+        let delta = Delta::between(&before.reader, &after.reader).unwrap();
+        let answer = impact(&before.engine(), &after.engine(), &delta, &wide(), None).unwrap();
+        (consumers(&answer.result), answer.gaps().to_vec())
+    };
+    // What is not understood of the manifest may be what leads to the module.
+    let unread = Gap {
+        path: Some(path("shop/manifest")),
+        ..Gap::new(GapReason::NamesUnread)
+    };
+    let not_understood = with_reader(rooted("shop/gone"), |reader| {
+        reader.with_gaps(vec![unread.clone()])
+    });
+    // One that cannot be parsed declares no package at all.
+    let broken = Gap {
+        reason: GapReason::GrammarError,
+        ..unread.clone()
+    };
+    let not_parsed = with_reader(world(None), |reader| reader.with_gaps(vec![broken.clone()]));
+    let used = "before 1 stock/src/b#<file> depends on shop/manifest#shop".to_owned();
+    assert_eq!(
+        [
+            rooted("shop/new"),
+            rooted("shop/gone"),
+            not_understood,
+            not_parsed,
+        ]
+        .map(told),
+        [
+            (vec![used.clone()], Vec::new()),
+            (vec![format!("broken {used}")], Vec::new()),
+            (vec![used.clone()], vec![unread]),
+            (vec![used], vec![broken]),
+        ]
+    );
+}
+
+#[test]
 fn a_feature_reaches_what_stands_under_it_and_under_what_it_switches_on_now() {
     let with = |fast: &[&str]| {
         let mut shop = a_package("shop", Ecosystem::cargo(), "shop");

@@ -4,11 +4,12 @@ use yw_code_model::facts::{Declaration, DeclarationKind, NamePath, ReferenceRole
 use yw_code_model::fakes::FactsBuilder;
 use yw_code_model::gaps::GapReason;
 use yw_code_model::names::Ecosystem;
+use yw_code_model::packages::Package;
 use yw_code_model::terms::{Origin, Term, TermKind};
 
 use super::support::{
-    Graph, Repository, Told, a_dependency, a_package, calling, declared, imported, member, named,
-    package_module, stands_under, told, tree, with_origin,
+    Graph, Repository, Told, a_dependency, a_package, calling, declared, directory, imported,
+    member, named, package_module, stands_under, told, tree, with_origin,
 };
 
 fn builtin(name: &str) -> Term {
@@ -342,17 +343,232 @@ fn a_type_of_a_package_has_what_blocks_here_give_it_beside_what_is_its_own() {
     assert_eq!(called(world(None), assumed, "gone"), expected);
 }
 
+const OWN: &str = "\
+struct Item { fn shout() { 1 } }
+struct Quiet;
+trait Loud { fn shout() { 2 } fn cry() { 3 } }
+impl Loud for Quiet { fn shout() { 4 } }
+struct Bold;
+impl Shout for Bold { fn shout() { 5 } }
+";
+
+/// The object may be taken as a value first, and which of two contracts the place brings in is not
+/// told.
 #[test]
-fn a_block_for_every_type_stands_behind_what_the_type_has_itself() {
-    let text = "struct Item { fn shout() {} }";
-    let world = world(Some(parameter("T"))).file("src/own.rs", "src::own", text, |file| {
-        file.declare(DeclarationKind::Type, text, "Item");
-        file.declare(DeclarationKind::Method, "fn shout() {}", "shout");
-    });
+fn a_block_for_every_type_may_give_what_a_type_has_itself_or_by_another_contract() {
+    use DeclarationKind::{Implementation, Method, Trait, Type};
+    let own = |name: &str| imported(tree("src::own"), name);
+    let world = || {
+        world(Some(parameter("T"))).file("src/own.rs", "src::own", OWN, |file| {
+            let line = |start: &str| OWN.lines().find(|line| line.starts_with(start)).unwrap();
+            file.declare(Type, line("struct Item"), "Item");
+            file.declare(Method, "fn shout() { 1 }", "shout");
+            file.declare(Type, line("struct Quiet"), "Quiet");
+            file.declare(Trait, line("trait Loud"), "Loud");
+            file.declare(Method, "fn shout() { 2 }", "shout");
+            file.declare(Method, "fn cry() { 3 }", "cry");
+            let block = file.declare(Implementation, line("impl Loud"), "Quiet");
+            of_type(block, named(own("Quiet")));
+            block.contract = Some(own("Loud"));
+            file.declare(Method, "fn shout() { 4 }", "shout");
+            file.declare(Type, line("struct Bold"), "Bold");
+            let block = file.declare(Implementation, line("impl Shout"), "Bold");
+            of_type(block, named(own("Bold")));
+            block.contract = Some(local("Shout"));
+            file.declare(Method, "fn shout() { 5 }", "shout");
+        })
+    };
+    let object = |name: &str| named(own(name));
+    let path = declared(TermKind::Class(Box::new(object("Item"))));
+    let told_of = [
+        ("a value", object("Item"), "shout"),
+        ("a path", path, "shout"),
+        ("by a block", object("Quiet"), "shout"),
+        ("by the contract", object("Quiet"), "cry"),
+        ("by the same contract", object("Bold"), "shout"),
+    ]
+    .map(|(what, receiver, name)| (what, called(world(), receiver, name)));
+    let either = |every: &str, own: &str| {
+        let every = format!("possible src/lib.rs#{every}()");
+        let own = format!("possible src/own.rs#{own}()");
+        let gaps = [GapReason::NotStated, GapReason::SeveralTargets];
+        told(&[&every, &own], &gaps)
+    };
     assert_eq!(
-        called(world, named(imported(tree("src::own"), "Item")), "shout"),
-        told(&["proven src/own.rs#Item::shout()"], &[])
+        told_of,
+        [
+            ("a value", either("<T as Shout>::shout", "Item::shout")),
+            ("a path", told(&["proven src/own.rs#Item::shout()"], &[])),
+            (
+                "by a block",
+                either("<T as Shout>::shout", "<Quiet as Loud>::shout")
+            ),
+            ("by the contract", either("Shout::cry", "Loud::cry")),
+            // No type has two blocks for one contract.
+            (
+                "by the same contract",
+                told(&["proven src/own.rs#<Bold as Shout>::shout()"], &[])
+            ),
+        ]
     );
+}
+
+const EVERY: &str = "\
+trait Shout { fn shout() { 1 } fn cry() { 2 } }
+impl Shout for T { fn shout() { 3 } }
+impl Far for T { fn roar() { 4 } }
+";
+
+const ASK: &str = "\
+struct Item { fn shout() { 5 } fn cry() { 6 } fn roar() { 7 } }
+struct Bare;
+item.shout() item.cry() item.roar() bare.shout() text.shout()
+";
+
+/// Where the calls of one file lead. The directory `every` has the blocks for every type.
+fn from_beside(at: &str, packages: Vec<Package>) -> Vec<(&'static str, Told)> {
+    use DeclarationKind::{Implementation, Method, Trait, Type};
+    let every = |name: &str| imported(tree("every"), name);
+    let own = |name: &str| named(imported(tree("ask"), name));
+    let calls = [
+        ("item.shout()", "shout", own("Item")),
+        ("item.cry()", "cry", own("Item")),
+        ("item.roar()", "roar", own("Item")),
+        ("bare.shout()", "shout", own("Bare")),
+        ("text.shout()", "shout", builtin("str")),
+    ];
+    let repository = Repository::default()
+        .file("every/src/lib.rs", "every", EVERY, |file| {
+            let line = |start: &str| EVERY.lines().find(|line| line.starts_with(start)).unwrap();
+            file.declare(Trait, line("trait Shout"), "Shout");
+            file.declare(Method, "fn shout() { 1 }", "shout");
+            file.declare(Method, "fn cry() { 2 }", "cry");
+            for (start, contract, piece, name) in [
+                ("impl Shout", every("Shout"), "fn shout() { 3 }", "shout"),
+                (
+                    "impl Far",
+                    imported(package_module("far", "far"), "Far"),
+                    "fn roar() { 4 }",
+                    "roar",
+                ),
+            ] {
+                let block = file.declare(Implementation, line(start), "T");
+                of_type(block, parameter("T"));
+                block.contract = Some(contract);
+                file.declare(Method, piece, name);
+            }
+        })
+        .file(at, "ask", ASK, |file| {
+            let line = |start: &str| ASK.lines().find(|line| line.starts_with(start)).unwrap();
+            file.declare(Type, line("struct Item"), "Item");
+            file.declare(Method, "fn shout() { 5 }", "shout");
+            file.declare(Method, "fn cry() { 6 }", "cry");
+            file.declare(Method, "fn roar() { 7 }", "roar");
+            file.declare(Type, line("struct Bare"), "Bare");
+            for (piece, name, receiver) in &calls {
+                let taken = member(receiver.clone(), name);
+                file.refer(ReferenceRole::Call, piece, name, taken);
+            }
+        });
+    let graph = packages
+        .into_iter()
+        .fold(repository, Repository::package)
+        .graph();
+    calls
+        .map(|(piece, name, _)| (piece, graph.told(at, piece, name)))
+        .to_vec()
+}
+
+/// A method of a contract is called only where the contract can be named.
+#[test]
+fn a_block_for_every_type_counts_only_where_its_contract_may_be_brought_in() {
+    let package = |at: &str, needed: &[&str]| {
+        let mut package = a_package(at, Ecosystem::cargo(), at);
+        package.dependencies = needed
+            .iter()
+            .map(|needed| {
+                let mut dependency = a_dependency(needed, &[]);
+                dependency.local = Some(directory(needed));
+                dependency
+            })
+            .collect();
+        package
+    };
+    let every = || package("every", &[]);
+    let mut for_tests = package("ask", &["every"]);
+    for_tests.dependencies[0].development = true;
+    let mut by_name = package("ask", &["every"]);
+    by_name.dependencies[0].local = None;
+    let ask = "ask/src/lib.rs";
+    let through = |last: &[&str]| vec![every(), package("ask", &["mid"]), package("mid", last)];
+    let of_npm = a_package("ask", Ecosystem::npm(), "ask");
+    let rows = [
+        ("the same package", "every/src/ask.rs", vec![every()], true),
+        (
+            "directly",
+            ask,
+            vec![every(), package("ask", &["every"])],
+            true,
+        ),
+        ("for tests", ask, vec![every(), for_tests], true),
+        // The build may put the package that is here in the place of a released one.
+        ("by its name", ask, vec![every(), by_name], true),
+        ("through a third", ask, through(&["every"]), true),
+        ("no manifest at the place", ask, vec![every()], true),
+        (
+            "no manifest at the contract",
+            ask,
+            vec![package("ask", &[])],
+            true,
+        ),
+        ("another ecosystem", ask, vec![every(), of_npm], true),
+        ("not at all", ask, vec![every(), package("ask", &[])], false),
+        // Two packages may need each other for their tests.
+        ("not through a circle", ask, through(&["ask"]), false),
+        (
+            "the other way round",
+            ask,
+            vec![package("every", &["ask"]), package("ask", &[])],
+            false,
+        ),
+    ];
+    for (what, at, packages, may_be_brought_in) in rows {
+        let either = |every: &str, name: &str| {
+            let mut targets = [
+                format!("possible every/src/lib.rs#{every}::{name}()"),
+                format!("possible {at}#Item::{name}()"),
+            ];
+            targets.sort();
+            let gaps = [GapReason::NotStated, GapReason::SeveralTargets];
+            told(&targets.each_ref().map(String::as_str), &gaps)
+        };
+        let own = |name: &str| told(&[&format!("proven {at}#Item::{name}()")], &[]);
+        let given = || {
+            let target = "possible every/src/lib.rs#<T as Shout>::shout()";
+            told(&[target], &[GapReason::NotStated])
+        };
+        let none = || told(&[], &[GapReason::UnresolvedName]);
+        // Of a contract that is not here nothing says who may bring it in.
+        let far = ("item.roar()", either("<T as Far>", "roar"));
+        let expected = if may_be_brought_in {
+            vec![
+                ("item.shout()", either("<T as Shout>", "shout")),
+                ("item.cry()", either("Shout", "cry")),
+                far,
+                ("bare.shout()", given()),
+                ("text.shout()", given()),
+            ]
+        } else {
+            vec![
+                ("item.shout()", own("shout")),
+                ("item.cry()", own("cry")),
+                far,
+                ("bare.shout()", none()),
+                ("text.shout()", none()),
+            ]
+        };
+        assert_eq!(from_beside(at, packages), expected, "{what}");
+    }
 }
 
 #[test]

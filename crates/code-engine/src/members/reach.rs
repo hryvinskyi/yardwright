@@ -3,23 +3,31 @@
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::Arc;
 
-use yw_code_model::facts::{FileModule, SupertypeRole, Visibility};
+use yw_code_model::facts::{Declaration, DeclarationKind, FileModule, SupertypeRole, Visibility};
 use yw_code_model::names::Language;
 use yw_code_model::reader::{DeclarationRow, GraphReader, SymbolId};
 
 use crate::error::EngineError;
 use crate::evaluation::{Evaluation, Spot};
-use crate::modules::segments;
+use crate::modules::{declared_here, segments};
 use crate::packages::joined;
-use crate::wanted::{is_contract, is_type};
+use crate::shadows::Member;
+use crate::trail::Lead;
+use crate::wanted::{Wanted, is_contract, is_type};
+
+/// The method that PHP runs for a new object.
+const CONSTRUCTOR: &str = "__construct";
+
+/// How the classes of one family stand to each other.
+const FAMILY: [SupertypeRole; 2] = [SupertypeRole::Mixes, SupertypeRole::Extends];
 
 impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
-    /// Whether the code at a place may name a member that a type has by itself. A language that only
-    /// asks people to leave such a member alone runs the code all the same.
+    /// Whether the code at a place may name a member that a type has by itself or takes in as its
+    /// own. A language that only asks people to leave such a member alone runs the code all the same.
     pub(super) fn may_name(
         &self,
         member: &DeclarationRow,
-        holder: &Arc<DeclarationRow>,
+        owner: &Arc<DeclarationRow>,
         at: &Spot,
     ) -> Result<bool, EngineError> {
         let visibility = member.declaration.visibility;
@@ -31,11 +39,16 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             // Of what is wider than a module it is not told how far it reaches, and whoever sees a
             // contract sees all of it.
             return Ok(visibility == Visibility::Package
-                || is_contract(holder.declaration.kind)
+                || is_contract(owner.declaration.kind)
                 || self.stands_in_module_of(member, at)?);
         }
         if *language == Language::php() {
-            return self.stands_in_class_of(holder, visibility, at);
+            let Some(place) = self.class_around(at)? else {
+                return Ok(false);
+            };
+            return Ok(self.shares_a_class(&place, owner, visibility)?
+                || (visibility == Visibility::Package
+                    && self.stands_under_the_first(&place, member, owner)?));
         }
         Ok(true)
     }
@@ -52,24 +65,118 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         Ok(is_one_kind && segments(&own).starts_with(segments(&kept_in)))
     }
 
-    /// Whether a place stands in a class that has what this type keeps: the class itself, one that
-    /// takes it in or is taken in by it, and for what is kept to a family also one above or below.
-    fn stands_in_class_of(
+    /// Whether a class has what this type keeps: the class itself, one that takes it in or is taken in
+    /// by it, and for what is kept to a family also one above or below.
+    fn shares_a_class(
         &self,
-        holder: &Arc<DeclarationRow>,
+        place: &Arc<DeclarationRow>,
+        owner: &Arc<DeclarationRow>,
         visibility: Visibility,
-        at: &Spot,
     ) -> Result<bool, EngineError> {
-        let Some(place) = self.class_around(at)? else {
-            return Ok(false);
-        };
         let roles: &[SupertypeRole] = match visibility {
             Visibility::Private => &[SupertypeRole::Mixes],
-            Visibility::Package | Visibility::Public => {
-                &[SupertypeRole::Mixes, SupertypeRole::Extends]
-            }
+            Visibility::Package | Visibility::Public => &FAMILY,
         };
-        Ok(self.takes_over(&place, holder, roles)? || self.takes_over(holder, &place, roles)?)
+        Ok(self.takes_over(place, owner, roles)? || self.takes_over(owner, place, roles)?)
+    }
+
+    /// Whether a class stands under one that has the same member before this type replaced it. Such a
+    /// member belongs to the family of the first class that declares it. A constant and a constructor
+    /// are those of the class alone which states them.
+    fn stands_under_the_first(
+        &self,
+        place: &Arc<DeclarationRow>,
+        member: &DeclarationRow,
+        owner: &Arc<DeclarationRow>,
+    ) -> Result<bool, EngineError> {
+        let own = &member.declaration;
+        if own.kind == DeclarationKind::Constant || own.name == CONSTRUCTOR {
+            return Ok(false);
+        }
+        let mut seen = BTreeSet::from([owner.id()]);
+        let mut waiting: VecDeque<_> = self.extended_by(owner)?.into();
+        while let Some(row) = waiting.pop_front() {
+            if !seen.insert(row.id()) {
+                continue;
+            }
+            if !self.takes_a_step() {
+                return Ok(false);
+            }
+            let replaced =
+                self.with_its_mixins(&row, |one| one.name == own.name && one.kind == own.kind)?;
+            let is_shared = |one: &Arc<DeclarationRow>| !is_private(one);
+            if replaced.iter().any(is_shared) && self.takes_over(place, &row, &FAMILY)? {
+                return Ok(true);
+            }
+            waiting.extend(self.extended_by(&row)?);
+        }
+        Ok(false)
+    }
+
+    /// The private member that the class around a place has for itself. In PHP the code of a class
+    /// finds it before what a class below declares under the name, whichever of them the object is of.
+    pub(super) fn private_of_the_place(
+        &self,
+        row: &Arc<DeclarationRow>,
+        sought: Member<'_>,
+        at: &Spot,
+    ) -> Result<Option<Vec<Lead>>, EngineError> {
+        if row.file.language != Language::php() {
+            return Ok(None);
+        }
+        let Some(place) = self
+            .class_around(at)?
+            .filter(|place| place.id() != row.id())
+        else {
+            return Ok(None);
+        };
+        let kind = match sought.wanted {
+            Wanted::Field | Wanted::Value => DeclarationKind::Field,
+            Wanted::Called
+            | Wanted::CalledMember
+            | Wanted::Type
+            | Wanted::Holder
+            | Wanted::Macro
+            | Wanted::Anything => DeclarationKind::Method,
+        };
+        if !sought.wanted.admits(kind) {
+            return Ok(None);
+        }
+        let mut own =
+            self.with_its_mixins(&place, |one| one.name == sought.name && one.kind == kind)?;
+        own.retain(is_private);
+        if own.is_empty() || !self.takes_over(row, &place, &[SupertypeRole::Extends])? {
+            return Ok(None);
+        }
+        Ok(Some(own.into_iter().map(declared_here).collect()))
+    }
+
+    /// The members of one sort that a class declares itself, or else those that it takes in, whoever
+    /// may name them.
+    fn with_its_mixins(
+        &self,
+        row: &Arc<DeclarationRow>,
+        is_one: impl Fn(&Declaration) -> bool,
+    ) -> Result<Vec<Arc<DeclarationRow>>, EngineError> {
+        let mut seen = BTreeSet::new();
+        let mut waiting = VecDeque::from([Arc::clone(row)]);
+        while let Some(row) = waiting.pop_front() {
+            if !seen.insert(row.id()) || !self.takes_a_step() {
+                continue;
+            }
+            let own = self.lookups.members(&row, &is_one)?;
+            if !own.is_empty() {
+                return Ok(own);
+            }
+            let above = self.above(&row, &[SupertypeRole::Mixes])?;
+            waiting.extend(above.found.into_iter().map(|lead| lead.row));
+        }
+        Ok(Vec::new())
+    }
+
+    fn extended_by(&self, row: &DeclarationRow) -> Result<Vec<Arc<DeclarationRow>>, EngineError> {
+        let above = self.above(row, &[SupertypeRole::Extends])?;
+        Ok(above.found.into_iter().map(|lead| lead.row).collect())
     }
 
     /// The type whose text holds a place.
@@ -115,4 +222,8 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         }
         Ok(false)
     }
+}
+
+fn is_private(row: &Arc<DeclarationRow>) -> bool {
+    row.declaration.visibility == Visibility::Private
 }

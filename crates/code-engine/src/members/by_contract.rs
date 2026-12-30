@@ -1,19 +1,22 @@
 //! What a type has of a name by the contracts that blocks fulfil for it.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use yw_code_model::gaps::{Gap, GapReason};
-use yw_code_model::reader::{DeclarationRow, GraphReader};
+use yw_code_model::names::Language;
+use yw_code_model::reader::{DeclarationRow, GraphReader, SymbolId};
 
-use super::{behind, start};
+use super::{behind, may_take_a_value, start};
 use crate::error::EngineError;
 use crate::evaluation::{Evaluation, Spot};
 use crate::modules::declared_here;
 use crate::shadows::{Member, Side};
 use crate::trail::{Lead, Leads, Missing, Trail};
+use crate::types::container_of;
 use crate::using::Taken;
 use crate::values::{DeclaredType, Foreign, Value, ValueKind};
-use crate::wanted::Wanted;
+use crate::wanted::{Wanted, is_contract};
 
 /// A block that fulfils a contract for a type, and the way from it to the type.
 struct Fulfilment {
@@ -123,6 +126,91 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             }
         }
         Ok(found)
+    }
+
+    /// Whether what a block gives to every type may be meant beside what was found for a type in
+    /// Rust: a method that takes the object as a value, or that of another contract, which the place
+    /// may have brought in and not the one that was found.
+    pub(super) fn may_be_given_to_every(
+        &self,
+        row: &DeclarationRow,
+        found: &[Lead],
+        sought: Member<'_>,
+    ) -> Result<bool, EngineError> {
+        if found.is_empty()
+            || row.file.language != Language::rust()
+            || is_contract(row.declaration.kind)
+        {
+            return Ok(false);
+        }
+        if may_take_a_value(row, sought) {
+            return Ok(true);
+        }
+        for lead in found {
+            let Some(holder) = container_of(&lead.row) else {
+                return Ok(false);
+            };
+            let holder = self.lookups.declaration(holder)?;
+            let is_by_contract = holder.is_some_and(|holder| {
+                holder.declaration.contract.is_some() || is_contract(holder.declaration.kind)
+            });
+            if !is_by_contract {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// What blocks give to every type beside those of the type itself. Two blocks never fulfil one
+    /// contract for one type, so where a block of the type surely does, the other is not for it. A
+    /// contract with parameters is another one for each argument.
+    pub(super) fn given_beside(
+        &self,
+        of: &DeclaredType,
+        sought: Member<'_>,
+        at: &Spot,
+    ) -> Result<Vec<Lead>, EngineError> {
+        let given = self.given_to_every(sought, at)?.found;
+        if given.is_empty() {
+            return Ok(given);
+        }
+        let mut fulfilled = BTreeSet::new();
+        for Fulfilment { block, way } in self.fulfilments_for(of, sought, at)? {
+            if way.is_certain() {
+                fulfilled.extend(self.plain_contracts_of(&block)?);
+            }
+        }
+        let mut beside = Vec::new();
+        for lead in given {
+            let holder = container_of(&lead.row).map(|id| self.lookups.declaration(id));
+            let contracts = match holder.transpose()?.flatten() {
+                Some(holder) if is_contract(holder.declaration.kind) => {
+                    BTreeSet::from([holder.id()])
+                }
+                Some(holder) => self.plain_contracts_of(&holder)?,
+                None => BTreeSet::new(),
+            };
+            if contracts.is_empty() || !contracts.is_subset(&fulfilled) {
+                beside.push(lead);
+            }
+        }
+        Ok(beside)
+    }
+
+    /// The contract without parameters that a block fulfils under every condition.
+    fn plain_contracts_of(
+        &self,
+        block: &DeclarationRow,
+    ) -> Result<BTreeSet<SymbolId>, EngineError> {
+        let Some(contract) = &block.declaration.contract else {
+            return Ok(BTreeSet::new());
+        };
+        let leads = self.lead(contract, &Spot::of_declaration(block), Wanted::Type)?;
+        let certain = leads
+            .found
+            .iter()
+            .filter(|lead| lead.trail.is_certain() && lead.row.declaration.generics.is_empty());
+        Ok(certain.map(|lead| lead.row.id()).collect())
     }
 
     fn fulfilments(

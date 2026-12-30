@@ -133,7 +133,7 @@ impl<R: GraphReader + ?Sized> Views<'_, R> {
                 // What stands behind the name by which the package is taken in.
                 rest: rest_of(path.as_deref().unwrap_or_default(), &need.entries),
                 path: path.unwrap_or_default(),
-                wanted: Wanted::by(reference.reference.role, &reference.reference.target),
+                wanted: Wanted::by(reference),
                 role: reference.reference.role,
                 of: side_of(&reference.reference.target),
                 language: &reference.file.language,
@@ -250,8 +250,8 @@ impl<R: GraphReader + ?Sized> View<'_, R> {
                 after = page.rows.last().map(ReferenceRow::id);
                 let is_last = !page.more || after.is_none();
                 let fitting = page.rows.into_iter().filter(|one| {
-                    let wanted = Wanted::by(one.reference.role, &one.reference.target);
-                    share_modules(&one.file.language, &row.file.language) && wanted.may_mean(row)
+                    share_modules(&one.file.language, &row.file.language)
+                        && Wanted::by(one).may_mean(row)
                 });
                 places.extend(fitting.map(|one| (one.id(), one)));
                 if is_last {

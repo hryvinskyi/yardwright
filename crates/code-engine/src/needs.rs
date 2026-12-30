@@ -7,7 +7,9 @@ use std::sync::Arc;
 use yw_code_model::answer::{Address, Consumer, Link, LinkParts, Node};
 use yw_code_model::digest::Digest;
 use yw_code_model::evidence::{Confidence, Evidence, Relation};
-use yw_code_model::facts::{Condition, DeclarationKind, FileModule, NamePath};
+use yw_code_model::facts::{
+    Condition, DeclarationKind, FileFacts, FileModule, Import, ModuleRef, NamePath,
+};
 use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::names::RelativePath;
 use yw_code_model::packages::{Dependency, Package};
@@ -15,13 +17,15 @@ use yw_code_model::place::{Place, Site, Span};
 use yw_code_model::reader::{GraphReader, ImportRow, SourceFile};
 
 use crate::delta::Delta;
+use crate::entering::whole_module;
 use crate::error::EngineError;
 use crate::evaluation::Spot;
-use crate::fates::{may_hide_a_target, unread_entries};
+use crate::fates::{Names, Unread, may_hide_a_target, needed_by, segments};
 use crate::lookups::go_on;
 use crate::modules::Followed;
 use crate::moved::path_of;
 use crate::packages::own_packages;
+use crate::proof::each_once;
 use crate::telling::{Piece, Telling, Told};
 use crate::trail::{Leads, Missing};
 use crate::view::View;
@@ -51,13 +55,17 @@ pub(crate) fn tell<R: GraphReader + ?Sized>(
             }
         }
     }
-    for manifest in &delta.configuration {
-        let packages = before.packages.iter();
-        for old in packages.filter(|package| package.manifest == *manifest) {
-            let is_it =
-                |new: &&Package| new.ecosystem == old.ecosystem && new.directory == old.directory;
-            if let Some(new) = after.packages.iter().find(is_it) {
-                renamed((before, after), (old, new), telling)?;
+    let mut told = BTreeSet::new();
+    // What the own manifest of a file says of a name stands before what that of another package does.
+    for by in [Named::Itself, Named::ByOthers] {
+        for manifest in &delta.configuration {
+            let packages = before.packages.iter();
+            for old in packages.filter(|package| package.manifest == *manifest) {
+                let is_it = |new: &&Package| {
+                    new.ecosystem == old.ecosystem && new.directory == old.directory
+                };
+                let new = after.packages.iter().find(is_it);
+                renamed((before, after), (old, new, by), &mut told, telling)?;
             }
         }
     }
@@ -124,7 +132,8 @@ fn importers<R: GraphReader + ?Sized>(
         .find_map(|one| version_of(view, package, one));
     // A manifest that was not read whole may name the package all the same.
     let lookups = &other.engine.question().lookups;
-    let unread = lookups.hiding_gaps(Some(&needed.manifest))?;
+    let hidden = lookups.hiding_gaps(Some(&needed.manifest))?;
+    let unread = Unread::between(view, other);
     go_on(view.engine.budget())?;
     let page = view.engine.reader().imports_from(beginning, usize::MAX)?;
     let named_at = |row: &ImportRow| (row.file.id, row.import.site, row.import.name.clone());
@@ -157,7 +166,7 @@ fn importers<R: GraphReader + ?Sized>(
         };
         let leads_there = leads.missing.iter().any(is_outside)
             || leads.found.iter().any(|lead| is_there(&lead.row.file.path))
-            || files_meant(view, &row.import.path, &at)?
+            || files_meant(view, (&row.import.path, row.import.everything), &at)?
                 .iter()
                 .any(is_there);
         if !leads_there {
@@ -167,8 +176,19 @@ fn importers<R: GraphReader + ?Sized>(
             && leads.found.iter().all(|lead| is_there(&lead.row.file.path));
         let gaps = leads.missing.into_iter().filter(|one| !is_outside(one));
         let end = if is_gone {
-            let end = end_of(other, &row.file, &row.import.path, at.site)?;
-            end.unless_hidden(&unread)
+            match lookups.file(&row.file.path)? {
+                Some(now) => {
+                    let named = (&row.import.path, row.import.everything);
+                    let end = end_of(other, &row.file, named, at.site)?;
+                    let new = Spot {
+                        file: Arc::clone(&now.file),
+                        site: at.site,
+                    };
+                    let spots = (at.clone(), new);
+                    unless_unread(end, (&unread, &hidden), &row.import.path, spots)?
+                }
+                None => End::Somewhere,
+            }
         } else {
             End::Somewhere
         };
@@ -194,86 +214,101 @@ fn importers<R: GraphReader + ?Sized>(
     Ok(())
 }
 
-/// Tells each file of a package in which a name means another module by its new manifest, or in
-/// which something stands under a part that is switched on otherwise.
+/// Whose files are looked through for names to which a manifest gives a meaning.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Named {
+    /// Those of the package itself.
+    Itself,
+    /// Those of the packages of the repository that are built from it.
+    ByOthers,
+}
+
+/// Tells each file in which a name means another module by the new manifest of a package, and those
+/// of the package in which something stands under a part that is switched on otherwise. `told` are the
+/// places that were told already.
 fn renamed<R: GraphReader + ?Sized>(
     (before, after): (&View<'_, R>, &View<'_, R>),
-    (old, new): (&Package, &Package),
+    (old, new, by): (&Package, Option<&Package>, Named),
+    told: &mut BTreeSet<(RelativePath, Site)>,
     telling: &mut Telling<'_>,
 ) -> Result<(), EngineError> {
-    let features = switched_otherwise(old, new);
     let lookups = &after.engine.question().lookups;
-    let unread = lookups.hiding_gaps(Some(&new.manifest))?;
+    let manifest = new.map_or(&old.manifest, |new| &new.manifest);
+    let hidden = lookups.hiding_gaps(Some(manifest))?;
+    // Without a manifest there is no package, and who needed it says so in its own.
+    if new.is_none() && hidden.is_empty() {
+        return Ok(());
+    }
+    let is_user = |one: &Package| leads_from(one, old);
+    if by == Named::ByOthers && !before.packages.iter().any(is_user) {
+        return Ok(());
+    }
+    let features = match (new, by) {
+        (Some(new), Named::Itself) => switched_otherwise(old, new),
+        (None, _) | (_, Named::ByOthers) => BTreeSet::new(),
+    };
     let to = node_of_itself(before, old);
+    let unread = Unread::between(before, after);
     for row in before.engine.question().lookups.files()? {
-        if !is_in(before, old, &row.file.path) {
+        let own = own_packages(&before.packages, &row.file.path);
+        let is_own = own.contains(&old);
+        let is_looked_at = match by {
+            Named::Itself => is_own,
+            Named::ByOthers => !is_own && own.iter().any(|one| is_user(one)),
+        };
+        if !is_looked_at {
             continue;
         }
         go_on(before.engine.budget())?;
-        let Some(now) = after.engine.question().lookups.file(&row.file.path)? else {
+        let Some(now) = lookups.file(&row.file.path)? else {
             continue;
         };
         let Some(facts) = before.engine.question().lookups.facts(&row.file)? else {
             continue;
         };
-        let is_switched = |conditions: &[Condition]| {
-            let mut texts = conditions.iter().map(Condition::as_str);
-            texts.any(|text| features.iter().any(|feature| text.contains(feature)))
-        };
+        let mut reached =
+            switched_in(&row.file, &facts, &features).map(|site| (site, End::Somewhere));
+        let named_at = |one: &Import| (one.site, one.name.clone());
+        let whole = facts.imports.iter().filter(|one| one.everything);
+        let whole: BTreeSet<_> = whole.map(named_at).collect();
         let imports = facts.imports.iter();
+        // Where one name stands for the whole module too, the module need not have the one thing.
+        let imports = imports.filter(|one| one.everything || !whole.contains(&named_at(one)));
+        let imports = imports.map(|one| (&one.path, one.site, one.everything));
         let used = facts.references.iter();
-        let switched = is_switched(&row.file.conditions)
-            .then(start)
-            .or_else(|| {
-                let own = facts.declarations.iter();
-                let own = own.map(|one| (&one.conditions, one.site));
-                let own = own.chain(imports.clone().map(|one| (&one.conditions, one.site)));
-                let mut all = own.chain(used.clone().map(|one| (&one.conditions, one.site)));
-                all.find(|(conditions, _)| is_switched(conditions))
-                    .map(|(_, site)| site)
-            })
-            .or_else(|| {
-                let mut children = facts.children.iter();
-                let is_one = children.any(|child| is_switched(&child.conditions));
-                is_one.then(start)
-            });
-        let mut reached = switched.map(|site| (site, None));
-        if reached.is_none() {
-            let paths = imports.map(|one| (&one.path, one.site));
-            let paths = paths.chain(used.filter_map(|one| Some((path_of(one)?, one.site))));
-            for (path, site) in paths {
-                let spot = |file: &Arc<SourceFile>| Spot {
-                    file: Arc::clone(file),
-                    site,
-                };
-                let meant = (
-                    modules_meant(before, path, &spot(&row.file))?,
-                    modules_meant(after, path, &spot(&now.file))?,
-                );
-                if meant.0 != meant.1 {
-                    reached = Some((site, Some(path)));
-                    break;
-                }
+        let used = used.filter_map(|one| Some((path_of(one)?, one.site, false)));
+        for (path, site, is_whole) in imports.chain(used) {
+            if by == Named::ByOthers && !leads_into(&own, path, old) {
+                continue;
+            }
+            let spot = |file: &Arc<SourceFile>| Spot {
+                file: Arc::clone(file),
+                site,
+            };
+            let (at, at_now) = (spot(&row.file), spot(&now.file));
+            let meant = modules_meant(before, (path, is_whole), &at)?;
+            if meant == modules_meant(after, (path, is_whole), &at_now)? {
+                continue;
+            }
+            let end = end_after((before, after), (&row.file, (path, is_whole), site))?;
+            let end = unless_unread(end, (&unread, &hidden), path, (at, at_now))?;
+            // One place is told of a file, and one that leads nowhere says the most.
+            if reached
+                .as_ref()
+                .is_none_or(|(_, known)| end.weight() > known.weight())
+            {
+                reached = Some((site, end));
+            }
+            if matches!(reached, Some((_, End::Nowhere))) {
+                break;
             }
         }
-        let Some((site, path)) = reached else {
+        let Some((site, end)) = reached else {
             continue;
         };
-        let end = match path {
-            Some(path) => match end_of(before, &row.file, path, site)? {
-                End::Somewhere => {
-                    let end = end_of(after, &row.file, path, site)?.unless_hidden(&unread);
-                    if end.is_nowhere() {
-                        let entries = unread_entries((before, after), &row.file.path, path)?;
-                        end.unless_hidden(&entries.into_iter().collect::<Vec<_>>())
-                    } else {
-                        end
-                    }
-                }
-                End::Nowhere | End::Open(_) => End::Somewhere,
-            },
-            None => End::Somewhere,
-        };
+        if !told.insert((row.file.path.clone(), site)) {
+            continue;
+        }
         let at = Spot {
             file: Arc::clone(&row.file),
             site,
@@ -298,6 +333,89 @@ fn renamed<R: GraphReader + ?Sized>(
         )?;
     }
     Ok(())
+}
+
+/// Whether a package takes another one from its directory in the repository.
+fn leads_from(user: &Package, package: &Package) -> bool {
+    let mut needed = user.dependencies.iter();
+    user.ecosystem == package.ecosystem
+        && needed.any(|one| one.local.as_ref() == Some(&package.directory))
+}
+
+/// Whether a name in a file of some packages begins with the one by which they take another one.
+fn leads_into(own: &[&Package], path: &NamePath, package: &Package) -> bool {
+    path.candidates.iter().any(|candidate| {
+        let needed = match candidate.module {
+            ModuleRef::Absolute(_) | ModuleRef::Named(_) | ModuleRef::Package { .. } => {
+                needed_by(own, &segments(&candidate.module, &candidate.name))
+            }
+            ModuleRef::Tree(_) | ModuleRef::Root(_) => None,
+        };
+        needed.is_some_and(|(of, one)| {
+            of.ecosystem == package.ecosystem && one.local.as_ref() == Some(&package.directory)
+        })
+    })
+}
+
+/// The first place of a file that stands under one of these parts of its package.
+fn switched_in(file: &SourceFile, facts: &FileFacts, features: &BTreeSet<String>) -> Option<Site> {
+    let is_switched = |conditions: &[Condition]| {
+        let mut texts = conditions.iter().map(Condition::as_str);
+        texts.any(|text| features.iter().any(|feature| text.contains(feature)))
+    };
+    if is_switched(&file.conditions) {
+        return Some(start());
+    }
+    let own = facts.declarations.iter();
+    let own = own.map(|one| (&one.conditions, one.site));
+    let own = own.chain(facts.imports.iter().map(|one| (&one.conditions, one.site)));
+    let mut all = own.chain(
+        facts
+            .references
+            .iter()
+            .map(|one| (&one.conditions, one.site)),
+    );
+    if let Some((_, site)) = all.find(|(conditions, _)| is_switched(conditions)) {
+        return Some(site);
+    }
+    let mut children = facts.children.iter();
+    let is_one = children.any(|child| is_switched(&child.conditions));
+    is_one.then(start)
+}
+
+/// Where a name in a file of the old state leads in the new one, when it led somewhere. One that takes
+/// in a whole module needs nothing but the module.
+fn end_after<R: GraphReader + ?Sized>(
+    (before, after): (&View<'_, R>, &View<'_, R>),
+    (file, named, site): (&SourceFile, (&NamePath, bool), Site),
+) -> Result<End, EngineError> {
+    let was = end_of(before, file, named, site)?;
+    if matches!(was, End::Nowhere | End::Open(_)) {
+        return Ok(End::Somewhere);
+    }
+    let is = end_of(after, file, named, site)?;
+    Ok(match (was, is) {
+        // The module is there, and what the name led to is not in it.
+        (End::Named, End::Module(open)) if !named.1 => End::nowhere_unless(open),
+        (_, is) => is,
+    })
+}
+
+/// An end where a name leads nowhere, unless something was not read that stands on its way. `hidden` is
+/// why the manifest that changed was not read whole.
+fn unless_unread<R: GraphReader + ?Sized>(
+    end: End,
+    (unread, hidden): (&Unread<'_, '_, R>, &[Gap]),
+    path: &NamePath,
+    (old, new): (Spot, Spot),
+) -> Result<End, EngineError> {
+    if !end.is_nowhere() {
+        return Ok(end);
+    }
+    let names = (Names::of_path(old, path), Names::of_path(new, path));
+    let mut gaps = hidden.to_vec();
+    gaps.extend(unread.on_the_way(&names.0, &names.1)?);
+    Ok(End::nowhere_unless(each_once(gaps)))
 }
 
 /// A place that rests on what a manifest says.
@@ -350,26 +468,28 @@ fn is_in<R: GraphReader + ?Sized>(
     own.into_iter().any(|own| own == package)
 }
 
-/// The modules that a name may be looked for in.
+/// The modules that a name may be looked for in, or those that it means itself when it stands for a
+/// whole one.
 fn modules_meant<R: GraphReader + ?Sized>(
     view: &View<'_, R>,
-    path: &NamePath,
+    (path, is_whole): (&NamePath, bool),
     at: &Spot,
 ) -> Result<Vec<FileModule>, EngineError> {
+    let question = view.engine.question();
     let mut modules = Vec::new();
     for candidate in &path.candidates {
-        modules.extend(
-            view.engine
-                .question()
-                .modules_meant(&candidate.module, at)?,
-        );
+        modules.extend(if is_whole {
+            question.modules_meant(&whole_module(candidate), at)?
+        } else {
+            question.modules_meant(&candidate.module, at)?
+        });
     }
     Ok(modules)
 }
 
 fn files_meant<R: GraphReader + ?Sized>(
     view: &View<'_, R>,
-    path: &NamePath,
+    path: (&NamePath, bool),
     at: &Spot,
 ) -> Result<Vec<RelativePath>, EngineError> {
     let mut files = Vec::new();
@@ -382,8 +502,12 @@ fn files_meant<R: GraphReader + ?Sized>(
 
 /// Where a name in a file leads in a state.
 enum End {
-    /// To something that is known, or the name does not stand there any more.
+    /// Out of the repository, or the name does not stand there any more.
     Somewhere,
+    /// To a definition, or to a module that has the name.
+    Named,
+    /// To files, and nothing in them has the name, unless for one of these reasons.
+    Module(Vec<Gap>),
     Nowhere,
     /// To nothing that is known, and for these reasons there may be something all the same.
     Open(Vec<Gap>),
@@ -393,22 +517,31 @@ impl End {
     const fn is_nowhere(&self) -> bool {
         match self {
             Self::Nowhere => true,
-            Self::Somewhere | Self::Open(_) => false,
+            Self::Somewhere | Self::Named | Self::Module(_) | Self::Open(_) => false,
         }
     }
 
-    /// The same where something that was not read may say where the name leads.
-    fn unless_hidden(self, unread: &[Gap]) -> Self {
+    /// How much it says of the place, the most when the name leads nowhere.
+    const fn weight(&self) -> u8 {
         match self {
-            Self::Nowhere if !unread.is_empty() => Self::Open(unread.to_vec()),
-            Self::Nowhere | Self::Somewhere | Self::Open(_) => self,
+            Self::Somewhere | Self::Named | Self::Module(_) => 0,
+            Self::Open(_) => 1,
+            Self::Nowhere => 2,
+        }
+    }
+
+    fn nowhere_unless(open: Vec<Gap>) -> Self {
+        if open.is_empty() {
+            Self::Nowhere
+        } else {
+            Self::Open(open)
         }
     }
 
     fn gaps(self) -> Vec<Gap> {
         match self {
             Self::Open(gaps) => gaps,
-            Self::Somewhere | Self::Nowhere => Vec::new(),
+            Self::Somewhere | Self::Named | Self::Module(_) | Self::Nowhere => Vec::new(),
         }
     }
 }
@@ -416,7 +549,7 @@ impl End {
 fn end_of<R: GraphReader + ?Sized>(
     view: &View<'_, R>,
     file: &SourceFile,
-    path: &NamePath,
+    (path, is_whole): (&NamePath, bool),
     site: Site,
 ) -> Result<End, EngineError> {
     let question = view.engine.question();
@@ -442,9 +575,15 @@ fn end_of<R: GraphReader + ?Sized>(
         file: Arc::clone(&row.file),
         site: *site,
     };
-    let Leads { found, missing, .. } = question.lead(path, &at, Wanted::Anything)?;
-    let leads_out = missing.iter().any(|one| one.outside.is_some());
-    if !found.is_empty() || leads_out || !files_meant(view, path, &at)?.is_empty() {
+    let Leads {
+        found,
+        missing,
+        modules,
+    } = question.lead(path, &at, Wanted::Anything)?;
+    if !found.is_empty() || !modules.is_empty() {
+        return Ok(End::Named);
+    }
+    if missing.iter().any(|one| one.outside.is_some()) {
         return Ok(End::Somewhere);
     }
     // A package that no manifest names is none that the name can lead into.
@@ -452,10 +591,10 @@ fn end_of<R: GraphReader + ?Sized>(
         |gap: &Gap| gap.reason != GapReason::ExternalPackage && may_hide_a_target(gap.reason);
     let gaps = missing.into_iter().map(|one| one.gap);
     let open: Vec<Gap> = gaps.filter(is_open).collect();
-    Ok(if open.is_empty() {
-        End::Nowhere
+    Ok(if files_meant(view, (path, is_whole), &at)?.is_empty() {
+        End::nowhere_unless(open)
     } else {
-        End::Open(open)
+        End::Module(open)
     })
 }
 

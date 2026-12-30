@@ -17,16 +17,27 @@ struct Step {
     evidence: Option<Evidence>,
 }
 
-/// The calls that a walk has met, and from where they lead to its starts.
+/// A link that leads to a definition.
+#[derive(Clone)]
+struct Caller {
+    from: Point,
+    evidence: Option<Evidence>,
+    is_call: bool,
+}
+
+/// The links that a walk has met, and from where they lead to its starts.
 #[derive(Default)]
 pub(crate) struct Chains {
     starts: BTreeMap<Point, Node>,
     /// The tests that call something.
     tests: BTreeMap<Point, Node>,
     /// Who leads to each definition.
-    callers: BTreeMap<Point, Vec<(Point, Option<Evidence>)>>,
+    callers: BTreeMap<Point, Vec<Caller>>,
     /// The next step from a definition towards each start that it leads to.
     ways: BTreeMap<Point, BTreeMap<Point, Step>>,
+    /// The first call of a test towards each start to which its calls lead. What a test only
+    /// mentions, it may never run.
+    called: BTreeMap<Point, BTreeMap<Point, Step>>,
 }
 
 impl Chains {
@@ -44,40 +55,42 @@ impl Chains {
         };
         let from = (side, other.key.clone());
         let to = (side, own.key.clone());
-        let is_test_now = joint.is_a_call()
-            && other.test
-            && self.tests.insert(from.clone(), other.clone()).is_none();
-        let evidence = joint.evidence.first().cloned();
+        if joint.is_a_call() && other.test {
+            self.tests.insert(from.clone(), other.clone());
+        }
+        let caller = Caller {
+            from,
+            evidence: joint.evidence.first().cloned(),
+            is_call: joint.is_a_call(),
+        };
         let callers = self.callers.entry(to.clone()).or_default();
-        callers.push((from.clone(), evidence.clone()));
+        callers.push(caller.clone());
 
         let mut found = Vec::new();
-        if is_test_now {
-            // The ways that something else than a call has opened count from its first call on.
-            for (start, step) in self.ways.get_mut(&from).into_iter().flatten() {
-                if step.to == to {
-                    step.evidence.clone_from(&evidence);
+        let mut waiting = VecDeque::from([(caller, to)]);
+        while let Some((caller, to)) = waiting.pop_front() {
+            let from = caller.from;
+            let step = Step {
+                to,
+                evidence: caller.evidence,
+            };
+            // A test that calls itself gets nowhere by that.
+            if caller.is_call && from != step.to && self.tests.contains_key(&from) {
+                let new = self.new_starts(&self.called, &from, &step.to);
+                let called = self.called.entry(from.clone()).or_default();
+                for start in new {
+                    called.insert(start.clone(), step.clone());
+                    found.push((from.clone(), start));
                 }
-                found.push((from.clone(), start.clone()));
             }
-        }
-        let mut waiting = VecDeque::from([(from, Step { to, evidence })]);
-        while let Some((from, step)) = waiting.pop_front() {
-            let new = self.new_starts(&from, &step.to);
+            let new = self.new_starts(&self.ways, &from, &step.to);
             if new.is_empty() {
                 continue;
             }
             let ways = self.ways.entry(from.clone()).or_default();
-            for start in new {
-                ways.insert(start.clone(), step.clone());
-                found.push((from.clone(), start));
-            }
-            for (caller, evidence) in self.callers.get(&from).into_iter().flatten() {
-                let step = Step {
-                    to: from.clone(),
-                    evidence: evidence.clone(),
-                };
-                waiting.push_back((caller.clone(), step));
+            ways.extend(new.into_iter().map(|start| (start, step.clone())));
+            for caller in self.callers.get(&from).into_iter().flatten() {
+                waiting.push_back((caller.clone(), from.clone()));
             }
         }
         found
@@ -86,9 +99,15 @@ impl Chains {
             .collect()
     }
 
-    /// The starts to which one definition leads through another and did not lead before.
-    fn new_starts(&self, from: &Point, through: &Point) -> Vec<Point> {
-        let known = self.ways.get(from);
+    /// The starts to which one definition leads through another and that are not among those known
+    /// of it.
+    fn new_starts(
+        &self,
+        known: &BTreeMap<Point, BTreeMap<Point, Step>>,
+        from: &Point,
+        through: &Point,
+    ) -> Vec<Point> {
+        let known = known.get(from);
         let is_new = |start: &&Point| {
             *start != from && !known.is_some_and(|known| known.contains_key(*start))
         };
@@ -107,12 +126,11 @@ impl Chains {
             self.tests.get(test)?.clone(),
             self.starts.get(start)?.clone(),
         ];
-        let mut evidence = Vec::new();
-        let mut at = test;
-        while at != start {
-            let step = self.ways.get(at)?.get(start)?;
+        let mut step = self.called.get(test)?.get(start)?;
+        let mut evidence = Vec::from_iter(step.evidence.clone());
+        while step.to != *start {
+            step = self.ways.get(&step.to)?.get(start)?;
             evidence.extend(step.evidence.clone());
-            at = &step.to;
         }
         let test = RelatedTest {
             of: start.1.clone(),

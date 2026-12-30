@@ -1,15 +1,21 @@
 //! What a module keeps to itself, and who comes to it all the same.
 
+use yw_code_model::answer::ViewSide;
 use yw_code_model::facts::{
     DeclarationKind, NameGround, NamePath, ReferenceRole, Target, Visibility,
 };
 use yw_code_model::fakes::{FactsBuilder, leads_to};
 use yw_code_model::gaps::GapReason;
-use yw_code_model::names::Ecosystem;
+use yw_code_model::names::{Ecosystem, Language};
+use yw_code_model::packages::Dependency;
 
 use super::support::{
-    Repository, Told, a_package, a_root, absolute, caller, imported, path, root, told, tree,
+    Endless, Repository, Told, a_dependency, a_package, a_root, absolute, caller, directory,
+    imported, label_of, path, root, told, tree,
 };
+use crate::offers::Wish;
+use crate::view::View;
+use crate::wanted::Wanted;
 
 const SEND: &str = "fn send() {}";
 const ASK: &str = "fn ask() { send() }";
@@ -213,23 +219,47 @@ fn a_name_that_a_file_computes_is_offered_by_the_file_and_declared_nowhere_in_it
 
 const IT: &str = "fn ask() { it() }";
 
-/// Where a name leads that a file asks for in a package whose library and whose program stand in one
-/// directory, so that both are its module `src`.
+/// A package `own` whose library and whose program stand in one directory, so that both are its
+/// module `src`, with the call that one of the files makes; and a package `user` that needs it and
+/// passes it on as `up`.
 ///
-/// Each of them has a `half`, of which only the library's is public, and an `inner::cut`. The
-/// library alone declares `only`, and `third`, which the program takes in from `far`. The files that
-/// `holders` names say that `job` is a module of theirs, and `job` says it of `job::deep`.
-fn of_two_roots(holders: &[&str], asker: &str, asked: &NamePath) -> Told {
+/// Each of the two has a `half`, of which only the library's is public, and an `inner::cut`. The
+/// library alone declares `only`, and `third`, which the program takes in from `far`. The program
+/// declares a `start` and a `Kind` of its own, and the library passes on those of `far`. The files
+/// that `holders` names say that `job` is a module of theirs, and `job` says it of `job::deep`.
+fn two_roots(holders: &[&str], asker: &str, asked: &NamePath) -> Repository {
     let mut own = a_package("own", Ecosystem::cargo(), "");
     own.roots = vec![a_root("src", "own")];
+    let mut user = a_package("user", Ecosystem::cargo(), "user");
+    user.roots = vec![a_root("user/src", "user")];
+    user.dependencies = vec![Dependency {
+        local: Some(directory("")),
+        ..a_dependency("own", &[])
+    }];
     let asks = |file: &mut FactsBuilder, at: &str| {
         if at == asker {
             caller(file, IT, "ask", "it", Target::Path(asked.clone()));
         }
     };
     let inner = "mod inner { fn cut() {} }";
-    let library = format!("fn half() {{}} {inner} fn only() {{}} fn third() {{}} {IT}");
-    let program = format!("fn half() {{}} {inner} use far::third; {IT}");
+    let more = "fn start() {} struct Kind { fn make() {} }";
+    let far = format!("fn third() {{}} {more}");
+    let library = format!(
+        "fn half() {{}} {inner} fn only() {{}} fn third() {{}} use far::start; use far::Kind; {IT}"
+    );
+    let program = format!("fn half() {{}} {inner} use far::third; {more} {IT}");
+    let has_more = |file: &mut FactsBuilder, visibility: Visibility| {
+        file.declare(DeclarationKind::Function, "fn start() {}", "start")
+            .visibility = visibility;
+        file.declare(
+            DeclarationKind::Type,
+            "struct Kind { fn make() {} }",
+            "Kind",
+        )
+        .visibility = visibility;
+        file.declare(DeclarationKind::Method, "fn make() {}", "make")
+            .on_type = true;
+    };
     let holds = |file: &mut FactsBuilder, at: &str, half: Visibility| {
         file.declare(DeclarationKind::Function, "fn half() {}", "half")
             .visibility = half;
@@ -243,19 +273,26 @@ fn of_two_roots(holders: &[&str], asker: &str, asked: &NamePath) -> Told {
     };
     Repository::default()
         .package(own)
+        .package(user)
         .file("src/lib.rs", "src", &library, |file| {
             holds(file, "src/lib.rs", Visibility::Public);
             for (piece, name) in [("fn only() {}", "only"), ("fn third() {}", "third")] {
                 file.declare(DeclarationKind::Function, piece, name);
             }
+            for (piece, name) in [("use far::start;", "start"), ("use far::Kind;", "Kind")] {
+                file.import(piece, Some(name), imported(tree("src::far"), name))
+                    .exported = true;
+            }
         })
         .file("src/main.rs", "src", &program, |file| {
-            holds(file, "src/main.rs", Visibility::Private);
+            holds(file, "src/main.rs", Visibility::Package);
+            has_more(file, Visibility::Package);
             let third = imported(tree("src::far"), "third");
             file.import("use far::third;", Some("third"), third);
         })
-        .file("src/far.rs", "src::far", "fn third() {}", |file| {
+        .file("src/far.rs", "src::far", &far, |file| {
             file.declare(DeclarationKind::Function, "fn third() {}", "third");
+            has_more(file, Visibility::Public);
         })
         .file("src/job.rs", "src::job", IT, |file| {
             file.child(tree("src::job::deep"), Vec::new());
@@ -264,8 +301,13 @@ fn of_two_roots(holders: &[&str], asker: &str, asked: &NamePath) -> Told {
         .file("src/job/deep.rs", "src::job::deep", IT, |file| {
             asks(file, "src/job/deep.rs");
         })
-        .graph()
-        .told(asker, IT, "it")
+        .file("user/src/lib.rs", "user::src", "use own as up;", |file| {
+            let all = imported(absolute(""), "own");
+            file.import("use own as up;", Some("up"), all).exported = true;
+        })
+        .file("user/src/ask.rs", "user::src::ask", IT, |file| {
+            asks(file, "user/src/ask.rs");
+        })
 }
 
 #[test]
@@ -273,6 +315,7 @@ fn a_program_and_a_library_of_one_directory_are_two_roots_each_with_its_own_modu
     const LIBRARY: &str = "src/lib.rs";
     const PROGRAM: &str = "src/main.rs";
     const JOB: &str = "src/job.rs";
+    const USER: &str = "user/src/ask.rs";
     let proven = |label: &str| told(&[&format!("proven {label}")], &[]);
     let either = || {
         told(
@@ -285,7 +328,8 @@ fn a_program_and_a_library_of_one_directory_are_two_roots_each_with_its_own_modu
     let above = || imported(tree("src"), "half");
     let all_above = || leads_to(tree("src"), "half", NameGround::Glob);
     let cut = || imported(root("inner"), "cut");
-    let by_package = || imported(absolute("own"), "half");
+    let by_package = |name: &str| imported(absolute("own"), name);
+    let started = || proven("src/far.rs#start()");
     let of_program = || proven("src/main.rs#half()");
     let of_library = || proven("src/lib.rs#half()");
     let in_program = &[PROGRAM][..];
@@ -316,9 +360,74 @@ fn a_program_and_a_library_of_one_directory_are_two_roots_each_with_its_own_modu
         (&[], PROGRAM, half(), of_program()),
         (&[], LIBRARY, half(), of_library()),
         // By the name of the package a program means the library.
-        (&[], PROGRAM, by_package(), of_library()),
+        (&[], PROGRAM, by_package("half"), of_library()),
+        (&[], PROGRAM, by_package("start"), started()),
+        (
+            &[],
+            PROGRAM,
+            imported(absolute("own::inner"), "cut"),
+            proven("src/lib.rs#inner::cut()"),
+        ),
+        (
+            &[],
+            PROGRAM,
+            imported(absolute("own::Kind"), "make"),
+            proven("src/far.rs#Kind::make()"),
+        ),
+        // Another package comes to nothing else, by that name and by one that it gives to it.
+        (&[], USER, by_package("start"), started()),
+        (
+            &[],
+            USER,
+            imported(tree("user::src::up"), "start"),
+            started(),
+        ),
     ] {
-        let told = of_two_roots(holders, asker, &asked);
+        let graph = two_roots(holders, asker, &asked).graph();
+        let told = graph.told(asker, IT, "it");
         assert_eq!(told, expected, "{asked:?} in {asker} of {holders:?}");
     }
+}
+
+#[test]
+fn a_package_offers_other_repositories_what_its_library_has_and_not_its_program() {
+    let asked = imported(absolute("own"), "start");
+    let graph = two_roots(&[], "", &asked).graph();
+    let view = View::new(&graph.reader, &Endless, ViewSide::After, (0, false)).unwrap();
+    let own = view.packages.iter().find(|one| one.name == "own").unwrap();
+    let wish = Wish {
+        name: "start",
+        module: Some(&absolute("own")),
+        path: vec!["own".to_owned()],
+        rest: Vec::new(),
+        wanted: Wanted::Called,
+        role: ReferenceRole::Call,
+        of: None,
+        language: &Language::rust(),
+    };
+    let offered = view.offered(own, &wish).unwrap();
+    let found = offered.found.iter();
+    let found: Vec<_> = found.map(|(row, gaps)| (label_of(row), gaps)).collect();
+    assert_eq!(found, [("src/far.rs#start()".to_owned(), &Vec::new())]);
+    assert_eq!(offered.lacking, []);
+}
+
+#[test]
+fn the_name_of_a_package_that_is_only_a_program_means_the_program() {
+    let mut own = a_package("own", Ecosystem::cargo(), "");
+    own.roots = vec![a_root("src", "own")];
+    let text = format!("fn start() {{}} {IT}");
+    let graph = Repository::default()
+        .package(own)
+        .file("src/main.rs", "src", &text, |file| {
+            file.declare(DeclarationKind::Function, "fn start() {}", "start")
+                .visibility = Visibility::Package;
+            let start = Target::Path(imported(absolute("own"), "start"));
+            caller(file, IT, "ask", "it", start);
+        })
+        .graph();
+    assert_eq!(
+        graph.told("src/main.rs", IT, "it"),
+        told(&["proven src/main.rs#start()"], &[])
+    );
 }

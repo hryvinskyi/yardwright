@@ -1040,6 +1040,18 @@ fn a_use_elsewhere_is_not_broken_when_what_changed_was_not_read_whole() {
     let after = library("fn own", vec![unread]);
     assert_eq!(told(after, grammar), (open.clone(), true));
 
+    // A manifest that cannot be read names no package, and the definition is still there.
+    let unread = Gap {
+        path: Some(far(None).manifest),
+        ..Gap::new(GapReason::GrammarError)
+    };
+    let after = repository(&[("lib", "fn post { 2 }\nfn own")]).graph();
+    let after = of(
+        "library",
+        with_reader(after, |reader| reader.with_gaps(vec![unread])),
+    );
+    assert_eq!(told(after, grammar), (open.clone(), true));
+
     // Another file of the module calls a macro, which may declare the name.
     let after = repository(&[("lib", "fn own")])
         .file("src/lib/made.rs", "src::lib", "make!()", |file| {

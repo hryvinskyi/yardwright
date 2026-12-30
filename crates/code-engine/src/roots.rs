@@ -4,17 +4,18 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use yw_code_model::answer::{Address, Found, FoundBy};
-use yw_code_model::facts::DeclarationKind;
+use yw_code_model::facts::{DeclarationKind, FileModule};
 use yw_code_model::gaps::{Gap, GapReason};
-use yw_code_model::names::RelativePath;
+use yw_code_model::names::{Directory, Language, RelativePath};
+use yw_code_model::packages::Package;
 use yw_code_model::place::{Place, Site, Span};
-use yw_code_model::reader::{DeclarationRow, GraphReader, SymbolId};
+use yw_code_model::reader::{DeclarationRow, GraphReader, SourceFile, SymbolId};
 
 use crate::error::EngineError;
 use crate::evaluation::{Evaluation, Spot};
 use crate::hidden::{is_unread, uncovered, unread};
 use crate::modules::segments;
-use crate::packages::package_of;
+use crate::packages::own_packages;
 use crate::places::{leads_out, nothing_stands};
 use crate::question::{MOST_NAMES, Name, Question, Term};
 use crate::wanted::Wanted;
@@ -33,7 +34,7 @@ pub const MOST_LIKELY: usize = 10;
 /// How many of the files that may hide a definition are told.
 const MOST_HIDING: usize = 20;
 
-/// What stands for the own package at the beginning of a name.
+/// What stands for the own package at the beginning of a name in Rust.
 const OWN_PACKAGE: &str = "crate";
 
 /// Where the definitions come from that only likeness leads to. They count for a question that
@@ -104,6 +105,8 @@ struct Fit {
     segments: usize,
     /// Whether the segments before those are none, or name the package or the repository.
     is_whole: bool,
+    /// Whether nothing stands between the package or the repository and what the name says next.
+    is_direct: bool,
 }
 
 impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
@@ -282,12 +285,17 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         if !name.qualifier.is_empty() {
             let mut fits = Vec::new();
             for row in rows {
-                fits.push((self.fitting(&row, &name.qualifier)?, row));
+                if let Some(fit) = self.fitting(&row, &name.qualifier)? {
+                    fits.push((fit, row));
+                }
             }
-            fits.retain(|(fit, _)| fit.segments > 0);
             let best = fits.iter().map(|(fit, _)| *fit).max();
-            if let Some(best) = best.filter(|best| !best.is_whole) {
-                gaps.push(unfitting(before(&name.qualifier, best.segments)));
+            if let Some(best) = best {
+                if !best.is_whole {
+                    gaps.push(unfitting(before(&name.qualifier, best.segments)));
+                } else if !best.is_direct {
+                    gaps.push(indirect(name));
+                }
             }
             rows = fits
                 .into_iter()
@@ -303,8 +311,13 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         })
     }
 
-    /// How well what stands before a name fits what is around a definition.
-    fn fitting(&self, row: &DeclarationRow, qualifier: &[String]) -> Result<Fit, EngineError> {
+    /// How well what stands before a name fits what is around a definition; none when the name leads
+    /// elsewhere.
+    fn fitting(
+        &self,
+        row: &DeclarationRow,
+        qualifier: &[String],
+    ) -> Result<Option<Fit>, EngineError> {
         let mut around: Vec<Vec<String>> = Vec::new();
         let mut held = row.declaration.container;
         while let Some(container) = held {
@@ -323,9 +336,14 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             names.extend(label.map(|(_, label)| label.to_owned()));
             around.push(names);
         }
-        let modules = row.declaration.module.iter().rev();
-        let modules = modules.chain(segments(&row.file.module).iter().rev());
-        around.extend(modules.map(|segment| vec![segment.clone()]));
+        let containers = around.len();
+        let modules = [
+            segments(&row.file.module),
+            row.declaration.module.as_slice(),
+        ]
+        .concat();
+        let inner = modules.iter().rev();
+        around.extend(inner.map(|segment| vec![segment.clone()]));
         let segments = qualifier
             .iter()
             .rev()
@@ -333,28 +351,55 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             .take_while(|(wanted, names)| names.contains(wanted))
             .count();
         let rest = before(qualifier, segments);
-        Ok(Fit {
+        if rest.is_empty() {
+            return Ok(Some(Fit {
+                segments,
+                is_whole: true,
+                is_direct: true,
+            }));
+        }
+        let packages = self.lookups.packages()?;
+        let own = own_packages(&packages, &row.file.path);
+        let is_direct_by_prefix = segments >= containers
+            && is_told_by_a_prefix(&modules, before(qualifier, containers), &row.file, &own);
+        let mut roots = own.iter().flat_map(|package| &package.roots);
+        let is_prefix = roots.any(|root| root.prefix == rest);
+        let is_whole =
+            is_direct_by_prefix || is_prefix || self.names_the_whole(rest, &row.file, &own);
+        let between = segments
+            .checked_sub(containers)
+            .map(|inside| before(&modules, inside));
+        let is_direct = is_direct_by_prefix
+            || (is_whole && between.is_some_and(|between| is_a_root(between, &row.file, &own)));
+        // A module may pass on what stands in one below it, and the variants of an enum. A namespace
+        // has only what is declared in it.
+        let is_closed = is_prefix && matches!(row.file.module, FileModule::Named(_));
+        let is_passed_on = is_whole
+            && !is_closed
+            && (containers == 0 || row.declaration.kind == DeclarationKind::Variant);
+        Ok((segments > 0 || is_direct || is_passed_on).then_some(Fit {
             segments,
-            is_whole: rest.is_empty() || self.names_the_whole(rest, &row.file.path)?,
-        })
+            is_whole,
+            is_direct,
+        }))
     }
 
-    /// Whether this is a name of the package that a file is of, or of the repository. Code writes a
-    /// package `acme-post` as `acme_post`.
-    fn names_the_whole(&self, names: &[String], file: &RelativePath) -> Result<bool, EngineError> {
-        let packages = self.lookups.packages()?;
-        let package = package_of(&packages, file);
-        let mut roots = package.iter().flat_map(|package| &package.roots);
-        if roots.any(|root| root.prefix == names) {
-            return Ok(true);
-        }
+    /// Whether this is a name of a package that a file is of, or of the repository. Code writes a
+    /// package `acme-post` as `acme_post`, and a name in a question has no slash, so that `post` stands
+    /// for `acme/post`.
+    fn names_the_whole(&self, names: &[String], file: &SourceFile, own: &[&Package]) -> bool {
         let [name] = names else {
-            return Ok(false);
+            return false;
         };
         let written = |name: &str| name.replace('-', "_");
-        let repository = self.lookups.version().repository.as_str();
-        let is_package = package.is_some_and(|package| written(&package.name) == written(name));
-        Ok(is_package || name == OWN_PACKAGE || written(repository) == written(name))
+        let is_it = |other: &str| written(other) == written(name);
+        let is_package = |package: &&Package| {
+            let last = package.name.rsplit_once('/').map(|(_, last)| last);
+            is_it(&package.name) || last.is_some_and(is_it)
+        };
+        (name == OWN_PACKAGE && file.language == Language::rust())
+            || own.iter().any(is_package)
+            || is_it(self.lookups.version().repository.as_str())
     }
 
     /// The definitions that words of a question lead to, the best match first; none when the
@@ -534,6 +579,59 @@ fn left_out(count: usize, one: &str, several: &str) -> Option<Gap> {
         detail: Some(format!("{count} more {what}")),
         ..Gap::new(GapReason::Other)
     })
+}
+
+/// Whether the names lead to exactly these modules by the prefix of a source root, which may stand
+/// for another path than the one it is written like.
+fn is_told_by_a_prefix(
+    modules: &[String],
+    names: &[String],
+    file: &SourceFile,
+    own: &[&Package],
+) -> bool {
+    let mut roots = own.iter().flat_map(|package| &package.roots);
+    matches!(file.module, FileModule::Tree(_))
+        && roots.any(|root| {
+            let inside = names.strip_prefix(root.prefix.as_slice());
+            !root.prefix.is_empty()
+                && inside.is_some_and(|inside| is_path_of(&root.directory, inside, modules))
+        })
+}
+
+/// Whether these modules are where the names of a package begin, or those of the repository.
+fn is_a_root(modules: &[String], file: &SourceFile, own: &[&Package]) -> bool {
+    let mut roots = own.iter().flat_map(|package| &package.roots);
+    let is_root = match &file.module {
+        FileModule::Named(_) => roots.any(|root| root.prefix == modules),
+        FileModule::Tree(module) => {
+            let mut packages = own.iter();
+            packages.any(|package| is_path_of(&package.directory, &[], modules))
+                || roots.any(|root| {
+                    let is_alone = root.each_file_alone && file.path.directory() == root.directory;
+                    is_path_of(&root.directory, &[], modules) || (is_alone && module == modules)
+                })
+        }
+    };
+    is_root || modules.is_empty()
+}
+
+/// Whether these modules are the path of a directory with what stands inside it.
+fn is_path_of(directory: &Directory, inside: &[String], modules: &[String]) -> bool {
+    let above = directory.path().into_iter().flat_map(RelativePath::parts);
+    let path = above.chain(inside.iter().map(String::as_str));
+    path.eq(modules.iter().map(String::as_str))
+}
+
+fn indirect(name: &Name) -> Gap {
+    let whole = name.qualifier.join("::");
+    let ending = if name.is_beginning { "*" } else { "" };
+    let name = &name.name;
+    Gap {
+        detail: Some(format!(
+            "nothing called {name}{ending} stands directly in {whole}"
+        )),
+        ..Gap::new(GapReason::UnresolvedName)
+    }
 }
 
 fn unfitting(part: &[String]) -> Gap {

@@ -1,7 +1,8 @@
 //! Which kinds of declarations a use of a name can mean.
 
 use yw_code_model::facts::{DeclarationKind, ReferenceRole, Target};
-use yw_code_model::reader::DeclarationRow;
+use yw_code_model::names::Language;
+use yw_code_model::reader::{DeclarationRow, ReferenceRow};
 
 use crate::modules::share_names;
 
@@ -28,9 +29,15 @@ pub(crate) enum Wanted {
 }
 
 impl Wanted {
-    /// What a reference looks for.
-    pub const fn by(role: ReferenceRole, target: &Target) -> Self {
-        match (role, target) {
+    /// What a reference looks for. In Python a type is a value as every other one, and a variable may
+    /// hold it.
+    pub fn by(row: &ReferenceRow) -> Self {
+        match (row.reference.role, &row.reference.target) {
+            (ReferenceRole::Type | ReferenceRole::Supertype, _)
+                if row.file.language == Language::python() =>
+            {
+                Self::Value
+            }
             (ReferenceRole::Call, Target::Member { .. }) => Self::CalledMember,
             (ReferenceRole::Call, Target::Path(_) | Target::Dynamic) => Self::Called,
             (ReferenceRole::Value, _) => Self::Value,

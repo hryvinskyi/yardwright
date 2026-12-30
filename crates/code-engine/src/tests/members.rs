@@ -607,6 +607,139 @@ fn a_class_that_answers_for_any_name_does_so_for_a_member_that_the_place_may_not
     );
 }
 
+const KIN: &str = "\
+class Kin { fn foo() { 1 } size: one; fn made() { 2 } LIMIT: one; fn shout() { 3 } word: one; \
+fn hide() { 4 } fn ask_kin() { kin.hide() Kin.hide() } fn __construct() { 10 } }
+mix Loud { fn shout() { 5 } }
+class Near extends Kin { use Loud; fn foo() { 6 } size: two; fn made() { 7 } LIMIT: two; \
+fn word() { 8 } fn hide() { 9 } fn __construct() { 11 } }
+class Side extends Kin { fn ask() { it.foo() it.size Near.made() it.shout() Near.LIMIT it.word() \
+it.hide() it.__construct() } }
+mix Shy { fn dig() { 12 } }
+class Den { use Shy; fn dig() { 13 } fn ask_den() { den.dig() } }
+class Burrow extends Den { fn dig() { 14 } }
+";
+
+#[test]
+fn a_protected_member_is_that_of_the_nearest_class_wherever_it_was_declared_first() {
+    use DeclarationKind::{Constant, Field, Method, Trait, Type};
+    use ReferenceRole::{Call, Field as Read, Value};
+    let class = || declared(TermKind::Class(Box::new(of("Near"))));
+    let asked = [
+        (Call, "it.foo()", "foo", of("Near")),
+        (Read, "it.size", "size", of("Near")),
+        (Call, "Near.made()", "made", class()),
+        (Call, "it.shout()", "shout", of("Near")),
+        (Value, "Near.LIMIT", "LIMIT", class()),
+        (Call, "it.word()", "word", of("Near")),
+        (Call, "it.hide()", "hide", of("Near")),
+        (Call, "it.__construct()", "__construct", of("Near")),
+        (Call, "kin.hide()", "hide", of("Near")),
+        (Call, "Kin.hide()", "hide", class()),
+        (Call, "den.dig()", "dig", of("Burrow")),
+    ];
+    let graph = Repository::default()
+        .file("kin.php", "Zoo", KIN, |file| {
+            let line = |start: &str| KIN.lines().find(|line| line.starts_with(start)).unwrap();
+            let kept = |file: &mut FactsBuilder, kind, piece: &str, name: &str| {
+                file.declare(kind, piece, name).visibility = Visibility::Package;
+            };
+            file.declare(Type, line("class Kin"), "Kin");
+            kept(file, Method, "fn foo() { 1 }", "foo");
+            kept(file, Field, "size: one;", "size");
+            kept(file, Method, "fn made() { 2 }", "made");
+            kept(file, Constant, "LIMIT: one;", "LIMIT");
+            kept(file, Method, "fn shout() { 3 }", "shout");
+            kept(file, Field, "word: one;", "word");
+            file.declare(Method, "fn hide() { 4 }", "hide").visibility = Visibility::Private;
+            let ask = "fn ask_kin() { kin.hide() Kin.hide() }";
+            file.declare(Method, ask, "ask_kin");
+            kept(file, Method, "fn __construct() { 10 }", "__construct");
+            file.declare(Trait, line("mix Loud"), "Loud");
+            kept(file, Method, "fn shout() { 5 }", "shout");
+            let near = file.declare(Type, line("class Near"), "Near");
+            stands_under(near, SupertypeRole::Extends, zoo("Kin"));
+            stands_under(near, SupertypeRole::Mixes, zoo("Loud"));
+            kept(file, Method, "fn foo() { 6 }", "foo");
+            kept(file, Field, "size: two;", "size");
+            kept(file, Method, "fn made() { 7 }", "made");
+            kept(file, Constant, "LIMIT: two;", "LIMIT");
+            kept(file, Method, "fn word() { 8 }", "word");
+            kept(file, Method, "fn hide() { 9 }", "hide");
+            kept(file, Method, "fn __construct() { 11 }", "__construct");
+            let side = file.declare(Type, line("class Side"), "Side");
+            stands_under(side, SupertypeRole::Extends, zoo("Kin"));
+            let ask = line("class Side").trim_start_matches("class Side extends Kin { ");
+            file.declare(Method, ask.strip_suffix(" }").unwrap(), "ask");
+            file.declare(Trait, line("mix Shy"), "Shy");
+            file.declare(Method, "fn dig() { 12 }", "dig").visibility = Visibility::Private;
+            let den = file.declare(Type, line("class Den"), "Den");
+            stands_under(den, SupertypeRole::Mixes, zoo("Shy"));
+            file.declare(Method, "fn dig() { 13 }", "dig");
+            file.declare(Method, "fn ask_den() { den.dig() }", "ask_den");
+            let burrow = file.declare(Type, line("class Burrow"), "Burrow");
+            stands_under(burrow, SupertypeRole::Extends, zoo("Den"));
+            file.declare(Method, "fn dig() { 14 }", "dig");
+            for (role, piece, name, receiver) in &asked {
+                file.refer(*role, piece, name, member(receiver.clone(), name));
+            }
+        })
+        .graph();
+    let told_of = asked
+        .each_ref()
+        .map(|(_, piece, name, _)| (*piece, graph.told("kin.php", piece, name)));
+    let proven = |target: &str| told(&[&format!("proven kin.php#{target}")], &[]);
+    let refused = |target: &str| {
+        let target = format!("possible kin.php#{target}");
+        told(&[&target], &[GapReason::NotStated])
+    };
+    assert_eq!(
+        told_of,
+        [
+            ("it.foo()", proven("Near::foo()")),
+            ("it.size", proven("Near::size")),
+            ("Near.made()", proven("Near::made()")),
+            // What a class takes in is as its own.
+            ("it.shout()", proven("Loud::shout()")),
+            // The program ends at these, and never goes on to what the class above has.
+            ("Near.LIMIT", refused("Near::LIMIT")),
+            ("it.word()", refused("Near::word()")),
+            ("it.hide()", refused("Near::hide()")),
+            ("it.__construct()", refused("Near::__construct()")),
+            // On an object the private method of the class that asks comes first.
+            ("kin.hide()", proven("Kin::hide()")),
+            ("Kin.hide()", proven("Near::hide()")),
+            // A class that has the method itself takes no private one of that name in.
+            ("den.dig()", proven("Burrow::dig()")),
+        ]
+    );
+}
+
+#[test]
+fn a_class_that_extends_a_whole_module_leaves_open_what_it_has() {
+    let mail = || imported(tree("src"), "mail");
+    let text = "import * as mail; class Post extends mail { shut() {} } it.send();";
+    let graph = Repository::default()
+        .file("src/mail.ts", "src::mail", "function send() {}", |file| {
+            file.declare(DeclarationKind::Function, "function send() {}", "send");
+        })
+        .file("src/post.ts", "src::post", text, |file| {
+            file.import("* as mail", Some("mail"), mail()).everything = true;
+            let class = "class Post extends mail { shut() {} }";
+            let post = file.declare(DeclarationKind::Type, class, "Post");
+            stands_under(post, SupertypeRole::Extends, mail());
+            file.declare(DeclarationKind::Method, "shut() {}", "shut");
+            let post = leads_to(tree("src::post"), "Post", NameGround::SameModule);
+            let taken = member(named(post), "send");
+            file.refer(ReferenceRole::Call, "it.send()", "send", taken);
+        })
+        .graph();
+    assert_eq!(
+        graph.told("src/post.ts", "it.send()", "send"),
+        unknown(GapReason::UnresolvedName)
+    );
+}
+
 #[test]
 fn a_private_member_is_out_of_reach_only_where_the_running_program_keeps_to_it() {
     let text = "class Plain { fn own() { 1 } }";
@@ -650,7 +783,7 @@ const CALLED: &str = "\
 class Store { fn __call__() { 1 } }
 class Bare { fn open() { 2 } }
 fn make() { 3 }
-it(1) Store.__call__(it)
+it(1) Store.__call__(it) it(2).open()
 ";
 
 /// Whoever calls a value names no member, and the place of such a use is that of the bracket.
@@ -660,7 +793,7 @@ fn a_value_that_is_called_leads_to_what_runs_by_what_the_value_is() {
     let own = |name: &str| leads_to(tree("src::called"), name, NameGround::SameModule);
     let object = |name: &str| named(own(name));
     let class = || declared(TermKind::Class(Box::new(object("Store"))));
-    let asked = |piece: &str, name: &str, receiver: Term| {
+    let used = |piece: &str, name: &str, target: Target| {
         Repository::default()
             .file("src/called.py", "src::called", CALLED, |file| {
                 let line = |start: &str| CALLED.lines().find(|line| line.starts_with(start));
@@ -669,19 +802,22 @@ fn a_value_that_is_called_leads_to_what_runs_by_what_the_value_is() {
                 file.declare(Type, line("class Bare").unwrap(), "Bare");
                 file.declare(Method, "fn open() { 2 }", "open");
                 file.declare(Function, "fn make() { 3 }", "make");
-                let target = member(receiver, "__call__");
                 file.refer(ReferenceRole::Call, piece, name, target);
             })
             .graph()
             .told("src/called.py", piece, name)
     };
-    let only_stated = declared(TermKind::Function {
-        result: Box::new(object("Bare")),
-    });
+    let asked =
+        |piece: &str, name: &str, receiver: Term| used(piece, name, member(receiver, "__call__"));
+    let only_stated = || {
+        declared(TermKind::Function {
+            result: Box::new(object("Bare")),
+        })
+    };
     let told_of = [
         ("a class", class()),
         ("a function", declared(TermKind::ValueOf(own("make")))),
-        ("a function that nothing declares", only_stated),
+        ("a function that nothing declares", only_stated()),
         ("an object that answers", object("Store")),
         ("an object that does not", object("Bare")),
     ]
@@ -693,10 +829,8 @@ fn a_value_that_is_called_leads_to_what_runs_by_what_the_value_is() {
             // An object is made of it, and what it says of calling is for its objects.
             ("a class", proven("Store")),
             ("a function", proven("make()")),
-            (
-                "a function that nothing declares",
-                unknown(GapReason::UnresolvedName),
-            ),
+            // It answers the call itself, and there is no code of it to lead to.
+            ("a function that nothing declares", told(&[], &[])),
             ("an object that answers", proven("Store::__call__()")),
             ("an object that does not", unknown(GapReason::MemberNotHere)),
         ]
@@ -704,5 +838,10 @@ fn a_value_that_is_called_leads_to_what_runs_by_what_the_value_is() {
     assert_eq!(
         asked("Store.__call__(it)", "__call__", class()),
         proven("Store::__call__()")
+    );
+    let given = calling(only_stated(), "__call__");
+    assert_eq!(
+        used("it(2).open()", "open", member(given, "open")),
+        proven("Bare::open()")
     );
 }

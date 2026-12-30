@@ -119,7 +119,7 @@ fn what_a_module_has_itself_stands_before_what_it_offers_with_everything_of_anot
 
 /// What is told of `send` of a Python module of these lines, asked for by its name or with
 /// everything of the module. `a` and `b` have the name, `lacks` does not, and `gone` is not here. A
-/// line may stand under an `if`.
+/// line may stand under an `if`, and `send = other` gives the name of the definition another value.
 fn of_python(lines: &[&str], ground: NameGround) -> Told {
     let ask = "fn ask() { send() }";
     let is_listed = lines.iter().any(|line| line.starts_with("__all__"));
@@ -148,8 +148,9 @@ fn of_python(lines: &[&str], ground: NameGround) -> Told {
                         one.conditions = conditions(condition);
                     }
                     None if line.starts_with("def ") => {
-                        file.declare(DeclarationKind::Function, line, "send")
-                            .conditions = conditions(condition);
+                        let own = file.declare(DeclarationKind::Function, line, "send");
+                        own.conditions = conditions(condition);
+                        own.rebound = lines.contains(&"send = other");
                     }
                     None => {}
                 }
@@ -180,6 +181,7 @@ fn everything_that_a_python_module_takes_in_replaces_the_names_it_had_before() {
         )
     };
     let b = told(&["proven b.py#send()"], &[]);
+    let anew = told(&["possible a.py#send()"], &[GapReason::DynamicRegistration]);
     for (lines, ground, expected) in [
         (&[DEF, ALL_OF_A][..], Import, a()),
         (&[ALL_OF_A, DEF], Import, own()),
@@ -209,6 +211,8 @@ fn everything_that_a_python_module_takes_in_replaces_the_names_it_had_before() {
         ),
         (&[ALL, ALL_OF_A, FALLBACK], Glob, a_or("late.py")),
         (&[ALL_OF_A, FALLBACK, "from b import *"], Import, b),
+        // Where the value is given is not stated, and it may be behind what is taken in.
+        (&[DEF, ALL_OF_A, "send = other"], Import, anew),
     ] {
         assert_eq!(of_python(lines, ground), expected, "{lines:?} {ground:?}");
     }

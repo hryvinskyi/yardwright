@@ -86,7 +86,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
 
     fn leads_by_name(&self, row: &ReferenceRow) -> Result<Leads, EngineError> {
         let at = Spot::of_reference(row);
-        let wanted = Wanted::by(row.reference.role, &row.reference.target);
+        let wanted = Wanted::by(row);
         if row.reference.role == ReferenceRole::Import {
             let imports = self.lookups.imports(&row.file)?;
             let is_stated_here = |import: &&Import| {

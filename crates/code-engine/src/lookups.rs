@@ -6,11 +6,11 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use yw_code_model::facts::{
-    Declaration, DeclarationKind, FileFacts, FileModule, Import, Local, Skeleton,
+    Declaration, DeclarationKind, FileFacts, FileModule, Import, Local, ModuleRef, Skeleton,
 };
 use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::interfaces::InterfaceFact;
-use yw_code_model::names::RelativePath;
+use yw_code_model::names::{Directory, RelativePath};
 use yw_code_model::packages::Package;
 use yw_code_model::place::{Site, Span};
 use yw_code_model::reader::{
@@ -23,7 +23,8 @@ use yw_code_model::snapshot::Version;
 
 use crate::error::EngineError;
 use crate::inside::modules_around;
-use crate::memory::{Hiding, Memory, Namesakes};
+use crate::memory::{Beside, Hiding, Memory, Namesakes};
+use crate::reached::reached_from;
 
 /// The most declarations of one name that are looked at. A name that has more is settled by none of
 /// them.
@@ -37,6 +38,9 @@ const MOST_GAPS_OF_ALL: usize = 20_000;
 
 /// How many files are read at once where all of them are.
 const FILES_AT_ONCE: usize = 1000;
+
+/// How many files are read at once where those of one directory are.
+const BESIDE_AT_ONCE: usize = 100;
 
 /// How many references of one declaration are read at once.
 const REFERENCES_AT_ONCE: usize = 1000;
@@ -202,6 +206,15 @@ impl<'a, R: GraphReader + ?Sized> Lookups<'a, R> {
             .or_else((), || Ok(self.ask([Used::Packages])?.packages()?))
     }
 
+    /// The directories of the packages here that a package is built from, its own among them.
+    pub fn reached_by(&self, package: &Package) -> Result<Arc<BTreeSet<Directory>>, EngineError> {
+        let packages = self.packages()?;
+        let key = (package.ecosystem.clone(), package.directory.clone());
+        self.memory
+            .reached
+            .or_read(key, || Ok(Arc::new(reached_from(&packages, package))))
+    }
+
     pub fn file(&self, path: &RelativePath) -> Result<Option<Arc<FileRow>>, EngineError> {
         let used = Used::File(path.clone());
         let files = &self.memory.files;
@@ -252,6 +265,41 @@ impl<'a, R: GraphReader + ?Sized> Lookups<'a, R> {
             self.remembered([used], &self.memory.files_of, digest, |reader| {
                 Ok(reader.files_of(module)?.into())
             })
+        })
+    }
+
+    /// The files that stand directly in a directory, in the order of their paths. A question does not
+    /// rest on this by itself: who asks writes down what is touched when it could be another.
+    pub fn files_in(&self, directory: &Directory) -> Result<Arc<[Beside]>, EngineError> {
+        self.ask([])?;
+        self.memory.files_in.or_read(directory.clone(), || {
+            let below = directory.path().map(|path| format!("{path}/"));
+            // Names such as `tests-old` and `tests.rs` stand between a directory and what is in it.
+            let is_behind = |path: &RelativePath| {
+                let below = below.as_ref();
+                !directory.holds(path) && below.is_some_and(|below| path.as_str() > below.as_str())
+            };
+            let mut found = Vec::new();
+            let mut after = directory.path().cloned();
+            loop {
+                let page = self.ask([])?.files(after.as_ref(), BESIDE_AT_ONCE)?;
+                let last = page.rows.last().map(|row| row.file.path.clone());
+                let is_last = !page.more || last.as_ref().is_none_or(is_behind);
+                for FileRow { file, .. } in page.rows {
+                    if file.path.directory() != *directory {
+                        continue;
+                    }
+                    let skeleton = self.memory.skeletons.or_read(file.id, || {
+                        self.ask([])?.skeleton(file.id).map_err(EngineError::from)
+                    })?;
+                    let children = skeleton.map(|skeleton| children_of(&skeleton));
+                    found.push(Beside { file, children });
+                }
+                if is_last {
+                    return Ok(found.into());
+                }
+                after = last;
+            }
         })
     }
 
@@ -679,4 +727,17 @@ const fn hides(reason: &GapReason) -> bool {
             | GapReason::FileTooLarge
             | GapReason::TooManyFacts
     )
+}
+
+/// The modules that a file declares and other files of the tree hold.
+fn children_of(skeleton: &Skeleton) -> BTreeSet<FileModule> {
+    let children = skeleton.children.iter();
+    let modules = children.filter_map(|child| match &child.module {
+        ModuleRef::Tree(path) => Some(FileModule::Tree(path.clone())),
+        ModuleRef::Named(_)
+        | ModuleRef::Root(_)
+        | ModuleRef::Absolute(_)
+        | ModuleRef::Package { .. } => None,
+    });
+    modules.collect()
 }

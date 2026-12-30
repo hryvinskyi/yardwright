@@ -263,10 +263,9 @@ impl Place {
     /// Whether the place can mean the definition at all: code of one language names nothing of
     /// another one, and a field is not what a call means.
     fn may_lead_to(&self, target: &DeclarationRow) -> bool {
-        let reference = &self.row.reference;
         self.is_bound
             || (share_modules(&self.row.file.language, &target.file.language)
-                && Wanted::by(reference.role, &reference.target).may_mean(target))
+                && Wanted::by(&self.row).may_mean(target))
     }
 }
 
