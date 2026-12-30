@@ -5,9 +5,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::Checkout;
+use crate::mcp::Mcp;
 use crate::support::{json, status, text, write};
 use crate::worktrees::Pool;
 
@@ -136,6 +137,31 @@ fn a_worktree_of_another_session_is_told_to_nobody_else() {
 }
 
 #[test]
+fn a_session_asks_about_the_tree_it_took_through_its_tools_and_not_about_that_of_another() {
+    let pool = Pool::new(1);
+    let tree = pool.take("agent-1");
+    pool.release("worktree1");
+    let mut tools = Mcp::start(&pool.setup, "alice", &tree);
+    let mut call = |tool: &str, fields: Value| tools.tool(tool, fields);
+    call("yw_worktree_take", json!({"purpose": "write letters"})).ok();
+    write(&tree, LETTERS.0, LETTERS.1);
+    let question = json!({"query": "send"});
+    let answer = call("yw_explore", question.clone());
+    assert_eq!(answer.ok()["found"], "yes");
+    assert!(
+        pool.learned().exists(),
+        "what is learned under its own hold is kept"
+    );
+
+    call("yw_worktree_release", json!({"name": "worktree1"})).ok();
+    pool.taken_by_another_session(&tree);
+    let refused = call("yw_explore", question);
+    assert!(refused.is_error, "{}", refused.text);
+    assert_eq!(refused.structured["error"]["code"], "worktree_held");
+    call("yw_worktrees", json!({})).ok();
+}
+
+#[test]
 fn the_code_of_a_worktree_that_nobody_holds_is_told_and_not_kept() {
     let pool = Pool::new(1);
     let tree = pool.take("agent-1");
@@ -164,7 +190,6 @@ fn pruning_a_tree_of_its_own_deletes_what_lies_above_its_directory() {
     assert_eq!(entries(&tree), [tree.join("own")]);
 }
 
-#[cfg(unix)]
 mod with_a_program {
     //! A program outside that has read what one holder did not commit: its word would be told to the next
     //! holder too, because the committed files it is about are the same for both.
@@ -174,7 +199,6 @@ mod with_a_program {
 
     use super::super::adapters::{SEND, reads_one, settings};
     use super::*;
-    use crate::mcp::Mcp;
     use crate::support::git;
 
     /// A pool with a program that calls the function of `one.php` by the word in a file of the worktree,

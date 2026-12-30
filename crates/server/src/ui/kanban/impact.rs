@@ -16,7 +16,7 @@ use yw_app::Actor;
 use yw_code_model::publication::{Generation, Target};
 use yw_code_model::snapshot::Revision;
 use yw_code_team::{
-    Across, Before, CodeError, EngineError, ImpactAsk, RepositoryEntry, TargetEntry,
+    Across, Before, CodeError, EngineError, ImpactAsk, MOST_BYTES, RepositoryEntry, TargetEntry,
     publish_command,
 };
 use yw_domain::radar::BranchName;
@@ -207,6 +207,7 @@ impl<'a> Published<'a> {
             across: Some(Across::new()),
             depth: USUAL_DEPTH,
             limit: USUAL_LIMIT,
+            bytes: MOST_BYTES,
             more: None,
         };
         let told = match graphs.impact.execute(actor, ask).await {

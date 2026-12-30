@@ -726,6 +726,38 @@ fn waiting_for_a_program_takes_nothing_of_the_time_of_a_question() {
 }
 
 #[test]
+fn programs_are_asked_no_further_once_the_caller_ends_the_question() {
+    let calls = "send(); ".repeat(3);
+    let client = format!("<?php\nfunction run() {{ {calls}}}\n");
+    let checkout = Checkout::of(&[
+        ("one.php", SEND),
+        ("two.php", SEND),
+        ("client.php", &client),
+    ]);
+    let is_over = Arc::new(AtomicBool::new(false));
+    let right = leads_to_one(&checkout).locates;
+    let ends = Arc::clone(&is_over);
+    let play = Play {
+        locates: Arc::new(move |operation, asked| {
+            ends.store(true, Ordering::SeqCst);
+            right(operation, asked)
+        }),
+        ..Play::default()
+    };
+    let asks = program("server", &[Operation::Definition]);
+    let (graph, _) = hosted(&checkout, &[asks], &play);
+    let asking = Asking {
+        verify: Some(&Forever),
+        asks_until: &Until(is_over),
+        ..Asking::default()
+    };
+    let answer = graph.explore(&View::Working, "one.php#send", &asking);
+    let [(reason, detail)] = faults(&answer.unwrap()).try_into().unwrap();
+    assert_eq!(reason, GapReason::NoSemanticIndex);
+    assert!(detail.contains("1 of 3 places"), "{detail}");
+}
+
+#[test]
 fn the_state_of_a_checkout_with_programs_says_what_none_of_them_can_be_asked() {
     let checkout = undecided();
     checkout.write("letter.tpl", "Dear {name}\n");

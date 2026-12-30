@@ -3458,8 +3458,8 @@ and the [guide](code-graph.md) says how to read the answers.
 
 | Route | Query | Answer |
 |---|---|---|
-| `GET /v1/code/{repo}/explore` | `query`, and optionally `branch` or `revision`, `depth`, `limit`, `across`, `continue` | The definitions that the question names, who uses them, what they use, and the tests |
-| `GET /v1/code/{repo}/impact` | `branch`, and optionally `revision`, `base`, `depth`, `limit`, `across`, `continue` | What the branch changes, who depends on that, and which live claims work on the same places |
+| `GET /v1/code/{repo}/explore` | `query`, and optionally `branch` or `revision`, `depth`, `limit`, `bytes`, `across`, `continue` | The definitions that the question names, who uses them, what they use, and the tests |
+| `GET /v1/code/{repo}/impact` | `branch`, and optionally `revision`, `base`, `depth`, `limit`, `bytes`, `across`, `continue` | What the branch changes, who depends on that, and which live claims work on the same places |
 | `GET /v1/code/{repo}/type` | `at`, and optionally `branch` or `revision` | The types that a value may have at a place |
 
 | Field | Meaning |
@@ -3470,6 +3470,7 @@ and the [guide](code-graph.md) says how to read the answers.
 | `base` | The full name of the commit to compare the branch with. Without it, the one at which the branch left the default branch. |
 | `depth` | How many steps are followed, from 0 to 8; 2 when it is left out. |
 | `limit` | The most definitions of one part of an answer, from 1 to 200; 40 when it is left out. |
+| `bytes` | How long one part of an answer may be, in bytes, from 1 to 131072; 131072 when it is left out. A part always holds at least one thing, however long that is. The texts, `branch` and `related` come on top. |
 | `across` | Without it the answer stays in the repository. `all` goes on into every other repository that you read, at its default branch. `web@<commit>,docs@<commit>` does so too, and reads these repositories at these commits. |
 | `continue` | What `more` of the part before says. Send every other field as it was. |
 | `at` | The place, as `path:line:column`, both counted from 1. A column counts UTF-8 bytes. |

@@ -304,7 +304,8 @@ yw explore --repo api 'Transport::send' --across all
 `--repo` takes the id of the repository in the settings, or the end of its address. The default branch answers, unless
 `--branch` or `--rev` names another state; `--rev` takes the full name of a published commit. `impact` compares a
 published branch with the commit it left, or with `--base <commit>`, and names the live claims that work on the same
-places. When the commit it left is not published, the answer says which command publishes it.
+places. With `--rev` beside `--branch`, `impact` tells what an earlier published commit of that branch changed. When
+the commit it left is not published, the answer says which command publishes it.
 
 `--across` goes on into other repositories: `all` that you read, or some at a published commit each, as in
 `--across web@<commit>,docs@<commit>`. The answer names the commit that was read of each, and says of every definition
@@ -697,8 +698,9 @@ change of any file.
 
 All of that counts only for exactly the program that the entry allows now: its id and version, its file and that file's
 SHA-256, its `arguments`, its `environment` names and `trust_checkout`. When one of them changes, or the entry goes, the
-next question forgets where the program said that names lead, and the files that it read are read anew. `yw code mcp`
-reads the entries when it starts and when the hold of its worktree changes, so start it again after a change.
+next question forgets where the program said that names lead, and the files that it read are read anew. `yw mcp` and
+`yw code mcp` read the entries when they open the graph and when the hold of their worktree changes, so start them again
+after a change.
 
 yw cannot see any other change, such as one in a script, in the value of a variable or in a file of settings. After such
 a change run `yw code index`, which reads every file of the selected view anew. With `--rev` or `--staged` it does so
@@ -718,7 +720,7 @@ answer that yw is waiting for at that moment may still take its `timeout_ms`.
 
 A program that is missing, has another SHA-256 or version, speaks another version of the contract, breaks off or gives
 no answer in time is named under "Not known", with the reason. It is not asked again until the next command, or for as
-long as `yw code mcp` runs under the same hold. Files that it was to read are read without it.
+long as `yw mcp` or `yw code mcp` runs under the same hold. Files that it was to read are read without it.
 
 Programs run in a process group of their own. yw ends them, and what they started, at the end of the command, when they
 take too long, and when yw itself is interrupted. A process that puts itself into another group can escape when the
@@ -755,18 +757,38 @@ It has to end when its input ends.
 - The error -32001 says that the program is still at work on its index. After `facts/version` yw asks again until
   `start_ms` is over. -32002 says that it does not do this, and -32003 that it knows another commit.
 
-## Give a trusted agent local access
+## Let an agent ask
 
-Start `yw code mcp` with the checkout as its working directory and connect over standard input and output. This separate
-server exposes only `yw_explore` with a `query` string and `yw_impact`. Both take `verify`, which does what `--verify`
-does. A call can start only a program that you allowed, and the programs end with the server. They inspect working
-files, including uncommitted changes. Impact compares them to HEAD. Before each request the tools bring the private
-cache up to date. They return the same JSON as `yw --json explore` and `yw --json impact`, in smaller parts. They take
-no `--continue` text: use the command line for a longer answer. They cannot select another repository, run a build or
-change source. Keep the process scoped to one trusted session. Stop it before handing the worktree to another person.
+Two servers of tools have `yw_explore` and `yw_impact`, both over standard input and output:
 
-In a [worktree of a pool](#in-a-worktree-of-a-pool) the server looks at the hold before each request. While the same hold
-stands, the cache and the programs stay. When the hold is another one, or none, it ends the programs, forgets what it
-read, and answers as the table above says. A refused request does not end it.
+- `yw mcp`, which your agent has with the other `yw_*` tools. A question to the checkout asks no server: it is answered
+  without a sign-in and while the server is away. The other tools go on during a question.
+- `yw code mcp`, which has these two tools and no other, for an agent that is to have no part in the coordination of
+  your project. Start it with the checkout as its working directory. It does not start when the graph cannot be read.
 
-The usual coordination server started by `yw mcp` keeps its existing tool set.
+Both give the same JSON as `yw --json explore` and `yw --json impact`:
+
+| Field | What it does |
+|---|---|
+| `query` | What `yw_explore` looks up. |
+| `base` | What `yw_impact` compares with: HEAD without it. |
+| `revision`, `staged`, `verify` | As `--rev`, `--staged` and `--verify`. |
+| `repo`, `branch`, `across` | As `--repo`, `--branch` and `--across`: what the team published answers, and `revision` and `base` are full names of commits. |
+| `depth`, `limit` | As the options, with 2 and 16 when they are left out. |
+| `continue` | What `more` of the part before says, with every other field as it was. |
+
+Without `repo`, `branch` and `across` are refused, and with `repo`, `staged` and `verify` are. `yw_impact` needs
+`branch` beside `repo`. A refusal names the field and says what to pass.
+
+One part of an answer is at most 32 KiB. The code of the first definitions comes on top: at most eight, with 2,000 bytes
+each. When an answer cannot be gone on with, because the code or what the agent may read changed, the tool says so and
+asks for the question again without `continue`. It does not begin anew by itself.
+
+The tools read working files, including uncommitted changes, and bring the private cache up to date before each answer.
+A call can start only a program that you allowed, and the programs end with the server. The tools run no build and
+change no source. A call that the agent gives up asks no further programs. Keep a server for one trusted session, and
+stop it before you hand the worktree to another person.
+
+In a [worktree of a pool](#in-a-worktree-of-a-pool) the hold is looked at before each question. While the same hold
+stands, the cache and the programs stay. When the hold is another one, or none, the server ends the programs, forgets
+what it read, and answers as the table above says. A refused question does not end the server.

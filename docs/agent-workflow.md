@@ -125,6 +125,10 @@ history <item>` shows every change, newest first.
   claimed as debt: `yw_claim` with `debt: true`, or `yw claim <item> --area <area> --debt`. Feature work may then
   take its areas from you (see below). Everything else is a feature, the default. A claim keeps the kind it was made
   with.
+- Before you change a signature or remove a definition, ask who uses it: `yw_explore` with its name, or
+  `yw explore <name>`. Once it is changed, and before you hand the work on, `yw_impact` (or `yw impact`) shows whom the
+  change reaches. A use called possible is no proof. An answer that is incomplete, or that names something not known, is
+  no "nobody": go on with `more`, and search the code for the rest.
 - A path no area or hot-file rule governs needs no claim.
 - Under the default policy, a governed path you edit without a live claim is refused with "claim a work item
   first". Under an advisory policy it is allowed, but claim what you work on anyway, so others can see it.

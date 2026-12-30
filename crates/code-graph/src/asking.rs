@@ -9,8 +9,8 @@ use yw_code_model::reader::Budget;
 
 use crate::error::Result;
 
-/// The longest part of an answer, in bytes of JSON.
-const MOST_ANSWER_BYTES: usize = 1024 * 1024;
+/// How long one part of an answer is, unless it is said otherwise.
+const USUAL_BYTES: usize = 1024 * 1024;
 
 /// How long programs may answer about one state of the code, unless it is said otherwise.
 const ANSWERS_WITHIN: Duration = Duration::from_secs(60);
@@ -22,6 +22,9 @@ pub struct Limits {
     pub depth: u32,
     /// How many definitions the part holds, 1 to 200.
     pub limit: usize,
+    /// How long the part is, in bytes of JSON. One thing it holds always, however long that is. The
+    /// beginnings of definitions and the words of programs come on top.
+    pub bytes: usize,
 }
 
 impl Default for Limits {
@@ -29,6 +32,7 @@ impl Default for Limits {
         Self {
             depth: 2,
             limit: 40,
+            bytes: USUAL_BYTES,
         }
     }
 }
@@ -53,6 +57,9 @@ pub struct Asking<'a> {
     /// that a program takes to begin is not counted, and an answer that is awaited ends by the limit of
     /// its program.
     pub answers_within: Duration,
+    /// What ends the asking of programs before that. It is looked at before each place that they would
+    /// be asked about.
+    pub asks_until: &'a dyn Budget,
 }
 
 impl Default for Asking<'_> {
@@ -64,14 +71,19 @@ impl Default for Asking<'_> {
             texts: false,
             verify: None,
             answers_within: ANSWERS_WITHIN,
+            asks_until: &Unlimited,
         }
     }
 }
 
 impl Asking<'_> {
     pub(crate) fn limits(&self) -> Result<EngineLimits> {
-        let Limits { depth, limit } = self.limits;
-        Ok(EngineLimits::new(depth, limit, MOST_ANSWER_BYTES)?)
+        let Limits {
+            depth,
+            limit,
+            bytes,
+        } = self.limits;
+        Ok(EngineLimits::new(depth, limit, bytes)?)
     }
 
     /// The budget of the answer after programs were asked; none when they are not.

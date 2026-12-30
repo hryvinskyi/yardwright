@@ -28,10 +28,12 @@ use crate::commands::feedback::FeedbackOn;
 use crate::commands::work::branch::NamedBranch;
 use crate::failure::{Failure, sentence};
 
+mod code;
 mod notify;
 mod tracker;
 mod work_items;
 
+pub use code::{CodeQuestion, ExploreInput, ImpactInput};
 pub use notify::{NotifyInput, NotifyRequest};
 pub use tracker::{TrackerInput, TrackerRequest, TrackerTokenInput, TrackerTokenRequest};
 pub use work_items::{

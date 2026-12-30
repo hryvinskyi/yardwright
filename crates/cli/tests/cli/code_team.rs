@@ -7,8 +7,9 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use yw_test_server::Person;
+use yw_test_server::{Person, two_repositories};
 
+use crate::mcp::Mcp;
 use crate::support::{API_REMOTE, Setup, WEB_REMOTE, git, json, status, text, write};
 
 /// A server that keeps graphs, and the checkout of the admin with one commit of code on `main`.
@@ -316,6 +317,14 @@ fn a_branch_is_published_with_the_commit_it_left_and_again_when_it_was_rebased()
     commit(&team.checkout);
     let rebased = team.asks(&publish);
     assert_eq!(rebased["replaced"], before.as_str(), "{rebased}");
+    let mut reader = team.setup.yw(&team.setup.bob, &elsewhere);
+    let earlier = reader
+        .args(asked)
+        .args(["--rev", &before])
+        .output()
+        .unwrap();
+    assert_eq!(status(&earlier), 0);
+    assert_eq!(json(&earlier)["actual"]["revision"], before.as_str());
     assert_eq!(rebased["out_of_order"], true);
     // The branch does not stand there any more.
     let old = team.yw(&[&publish[..], &["--rev", &before]].concat());
@@ -405,6 +414,64 @@ fn published_code_is_asked_about_without_a_checkout() {
     let unknown = ask(&["explore", "--repo", "acme/none", "send()"]);
     assert_eq!(status(&unknown), 2);
     assert!(text(&unknown.stderr).contains("api"));
+}
+
+#[test]
+fn an_agent_asks_about_published_code_by_name_and_is_answered_as_by_the_command() {
+    let team = Team::new();
+    team.asks(&["code", "publish"]);
+    git(&team.checkout, &["checkout", "-q", "-b", "feature"]);
+    write(&team.checkout, "a.php", "<?php\nfunction send($a) {}\n");
+    let branch = commit(&team.checkout);
+    team.asks(&["code", "publish", "--target", "feature"]);
+    let elsewhere = team.setup.elsewhere();
+    let command = |args: &[&str]| {
+        let mut reader = team.setup.yw(&team.setup.bob, &elsewhere);
+        let sized = [
+            "--json", "--depth", "2", "--limit", "16", "--repo", "acme/api",
+        ];
+        let told = reader.args([args, &sized].concat()).output().unwrap();
+        assert_eq!(status(&told), 0);
+        json(&told)
+    };
+    let explored = command(&["explore", "send()"]);
+    let question = json!({"query": "send()", "repo": "acme/api"});
+    let mut tools = Mcp::start(&team.setup, "bob", &elsewhere);
+    assert_eq!(*tools.tool("yw_explore", question.clone()).ok(), explored);
+    let compared = json!({"repo": "acme/api", "branch": "feature"});
+    let impact = tools.tool("yw_impact", compared);
+    assert_eq!(*impact.ok(), command(&["impact", "--branch", "feature"]));
+    assert_eq!(impact.ok()["actual"]["revision"], branch.as_str());
+
+    let mut code_only = team.setup.process_as("alice", &team.checkout);
+    code_only.arg("code");
+    let answer = Mcp::spawn(code_only).tool("yw_explore", question);
+    assert_eq!(*answer.ok(), explored);
+}
+
+#[test]
+fn a_right_that_an_agent_lost_ends_its_answer_and_the_closed_repository_is_as_none() {
+    let team = Team::new();
+    team.asks(&["code", "publish"]);
+    let mut tools = Mcp::start(&team.setup, "bob", &team.setup.elsewhere());
+    let mut ask = |fields: Value| tools.tool("yw_explore", fields);
+    let mut question = json!({"query": "send()", "repo": "api", "limit": 1});
+    let first = ask(question.clone());
+    let more = first.ok()["answer"]["more"].as_str().unwrap();
+    question["continue"] = json!(more);
+    ask(question.clone()).ok();
+
+    let mut settings = two_repositories();
+    settings["repos"][1]["code"] = json!({"readers": ["alice"]});
+    team.setup.server.settings(team.alice(), settings).unwrap();
+    let ended = ask(question);
+    let way = "Ask again without `continue`";
+    assert!(ended.error().contains(way), "{}", ended.text);
+    assert_eq!(ended.structured["error"]["code"], "scope_changed");
+
+    let closed = ask(json!({"query": "send()", "repo": "web"}));
+    let nowhere = ask(json!({"query": "send()", "repo": "attic"}));
+    assert_eq!(closed.error().replace("web", "attic"), nowhere.error());
 }
 
 #[test]

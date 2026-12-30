@@ -16,7 +16,7 @@ use crate::support::{API_REMOTE, Setup, make_checkout, status, text};
 const WAIT: Duration = Duration::from_secs(30);
 
 /// The tools the server offers, by name.
-const TOOLS: [&str; 46] = [
+const TOOLS: [&str; 48] = [
     "yw_ack",
     "yw_ask_grant",
     "yw_check",
@@ -25,10 +25,12 @@ const TOOLS: [&str; 46] = [
     "yw_drop",
     "yw_edit",
     "yw_escalate",
+    "yw_explore",
     "yw_feedback",
     "yw_grant",
     "yw_history",
     "yw_hold",
+    "yw_impact",
     "yw_inbox",
     "yw_item",
     "yw_items",
@@ -92,6 +94,8 @@ pub(crate) struct Mcp {
     stdin: Option<ChildStdin>,
     lines: Receiver<String>,
     next_id: u64,
+    /// The requests whose responses came while another one was waited for.
+    answered: Vec<u64>,
     handshake: Value,
 }
 
@@ -125,6 +129,7 @@ impl Mcp {
             stdin,
             lines,
             next_id: 0,
+            answered: Vec::new(),
             handshake: Value::Null,
         };
         mcp.handshake = mcp.request(
@@ -145,11 +150,38 @@ impl Mcp {
         stdin.flush().unwrap();
     }
 
-    /// Sends a request and answers the response to it, skipping anything else the server says.
-    fn request(&mut self, method: &str, params: Value) -> Value {
+    /// Calls a tool without waiting for its reply, and answers the id of the request.
+    #[cfg(unix)]
+    pub(crate) fn begin(&mut self, name: &str, arguments: Value) -> u64 {
+        self.ask("tools/call", json!({"name": name, "arguments": arguments}))
+    }
+
+    /// Whether the response to a request came while another one was waited for.
+    #[cfg(unix)]
+    pub(crate) fn is_answered(&self, id: u64) -> bool {
+        self.answered.contains(&id)
+    }
+
+    /// Says that nobody waits for the response to a request any more.
+    #[cfg(unix)]
+    pub(crate) fn give_up(&mut self, id: u64) {
+        let params = json!({"requestId": id});
+        self.send(&json!({
+            "jsonrpc": "2.0", "method": "notifications/cancelled", "params": params,
+        }));
+    }
+
+    /// Sends a request and answers its id.
+    fn ask(&mut self, method: &str, params: Value) -> u64 {
         self.next_id += 1;
         let id = self.next_id;
         self.send(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+        id
+    }
+
+    /// Sends a request and answers the response to it, skipping anything else the server says.
+    pub(crate) fn request(&mut self, method: &str, params: Value) -> Value {
+        let id = self.ask(method, params);
         let deadline = Instant::now() + WAIT;
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
@@ -163,6 +195,7 @@ impl Mcp {
             if message["id"] == json!(id) {
                 return message;
             }
+            self.answered.extend(message["id"].as_u64());
         }
     }
 
@@ -186,7 +219,7 @@ impl Mcp {
     }
 
     /// Closes standard input and answers the exit status once the server has ended.
-    fn finish(mut self) -> Option<i32> {
+    pub(crate) fn finish(mut self) -> Option<i32> {
         drop(self.stdin.take());
         let deadline = Instant::now() + WAIT;
         while Instant::now() < deadline {

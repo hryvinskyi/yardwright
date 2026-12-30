@@ -33,6 +33,7 @@ use crate::context::{Connection, Context};
 use crate::failure::{Failure, sentence};
 use crate::output::Printer;
 
+pub use asking::OpenGraph;
 pub(super) use asking::{Whole, explore, impact};
 pub(super) use publish::{Publishing, Went, publish};
 pub(super) use published::{Published, Saving, saving, seen};

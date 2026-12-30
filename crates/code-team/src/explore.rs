@@ -66,7 +66,7 @@ fn explore(asking: &Asking, ask: &ExploreAsk) -> Result<TeamAnswer<Exploration>,
     };
 
     let question = Question::parse(&ask.question)?;
-    let limits = limits(ask.depth, ask.limit)?;
+    let limits = limits(ask.depth, ask.limit, ask.bytes)?;
     let budget = asking.deadline();
     let graph = asking.open(&home)?;
     let graphs = others.open(asking)?;

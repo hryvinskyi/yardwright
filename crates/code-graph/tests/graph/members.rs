@@ -70,7 +70,7 @@ fn a_method_and_a_property_of_one_name_are_told_apart_at_every_place() {
     assert_eq!(callers(&checkout), before);
     let near = Limits {
         depth: 1,
-        limit: 40,
+        ..Limits::default()
     };
     let answer = checkout.impact(&base, &View::Working, near);
     assert_eq!(

@@ -21,7 +21,6 @@ use crate::commands::run::binding::Binding;
 use crate::commands::worktree::pool::Pool;
 use crate::context::{AGENT, host_name, label_on};
 use crate::failure::Failure;
-use crate::hosts::HostSession;
 use crate::output::Printer;
 
 /// The code of the refusal in a worktree that another session holds.
@@ -118,14 +117,15 @@ impl Desk {
         })
     }
 
-    /// The graph for a question of `caller`, or of the command line without one. Who holds the tree is
-    /// looked at each time. The graph stays open while its place does; when another hold stands, or none,
-    /// it is let go of with the programs it started.
+    /// The graph for a question of the session `caller`, by its name after the machine's in its label, or
+    /// of the command line without one. Who holds the tree is looked at each time. The graph stays open
+    /// while its place does; when another hold stands, or none, it is let go of with the programs it
+    /// started.
     ///
     /// # Errors
     /// A refusal while another session holds the tree, and a [`Failure`] when the graph or the settings
     /// of its programs cannot be read.
-    pub fn graph(&self, caller: Option<&HostSession>) -> Result<Graph, Failure> {
+    pub fn graph(&self, caller: Option<&str>) -> Result<Graph, Failure> {
         let mut open = self.opened();
         let whose = Whose::of(&self.directory, &self.state_base);
         let place = self.place(&whose, caller);
@@ -157,7 +157,7 @@ impl Desk {
 
     /// Lets go of the graph. A hold that ended while it was open had its directory deleted before the
     /// last was written into it, so it is deleted again.
-    pub fn close(&self, caller: Option<&HostSession>) {
+    pub fn close(&self, caller: Option<&str>) {
         let Some(Opened { place, graph }) = self.opened().take() else {
             return;
         };
@@ -189,7 +189,7 @@ impl Desk {
         self.open.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn place(&self, whose: &Whose, caller: Option<&HostSession>) -> Place {
+    fn place(&self, whose: &Whose, caller: Option<&str>) -> Place {
         match whose {
             Whose::Own => Place::of(Tree::Own, None),
             Whose::Unknown => Place::of(Tree::Pooled(None), None),
@@ -203,13 +203,12 @@ impl Desk {
 
     /// The session that a take of `caller` is for: in a run, that of the run. None when this machine knows
     /// of none.
-    fn session(&self, state: &StateDir, caller: Option<&HostSession>) -> Option<SessionId> {
+    fn session(&self, state: &StateDir, caller: Option<&str>) -> Option<SessionId> {
         if Binding::requested(&self.env) {
             let binding = Binding::find(&self.env, &self.directory).ok()?;
             return binding?.session;
         }
-        let name = caller.map_or_else(|| AGENT.to_owned(), HostSession::name);
-        state.session(&label_on(&host_name().ok()?, &name)?)
+        state.session(&label_on(&host_name().ok()?, caller.unwrap_or(AGENT))?)
     }
 }
 

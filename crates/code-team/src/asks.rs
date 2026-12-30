@@ -13,6 +13,10 @@ use yw_domain::repo::RepoId;
 
 use crate::branches::DefaultBranch;
 
+/// The longest part of an answer. An answer as it is sent is at most 256 KiB, and the texts and the
+/// work of others come on top.
+pub const MOST_BYTES: usize = 128 * 1024;
+
 /// The state of a repository that a question is about.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum At {
@@ -43,6 +47,9 @@ pub struct ExploreAsk {
     pub depth: u32,
     /// The most definitions of one part of the answer.
     pub limit: usize,
+    /// How long one part of the answer is, in bytes, at most [`MOST_BYTES`]. What stands beside it and
+    /// the texts come on top.
+    pub bytes: usize,
     /// What the part before said to go on with.
     pub more: Option<Continuation>,
 }
@@ -77,6 +84,9 @@ pub struct ImpactAsk {
     pub depth: u32,
     /// The most definitions of one part of the answer.
     pub limit: usize,
+    /// How long one part of the answer is, in bytes, at most [`MOST_BYTES`]. What stands beside it and
+    /// the texts come on top.
+    pub bytes: usize,
     /// What the part before said to go on with.
     pub more: Option<Continuation>,
 }

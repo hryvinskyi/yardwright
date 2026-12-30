@@ -42,7 +42,7 @@ impl Graph {
         let mut answer = explored(asking.budget)?;
         if let Some(budget) = asking.verifying() {
             let open = Open::of_exploration(&answer.result, question);
-            let heard = self.verify(&fixed, &files, &open, asking.answers_within)?;
+            let heard = self.verify(&fixed, &files, &open, asking)?;
             if heard.is_new {
                 answer = explored(budget)?;
             }
@@ -127,9 +127,8 @@ impl Graph {
         let mut answer = compared(asking.budget)?;
         if let Some(budget) = asking.verifying() {
             let (open_before, open) = Open::of_impact(&answer.result);
-            let within = asking.answers_within;
-            let heard_before = self.verify(&old, &files_before, &open_before, within)?;
-            let heard = self.verify(&new, &files, &open, within)?;
+            let heard_before = self.verify(&old, &files_before, &open_before, asking)?;
+            let heard = self.verify(&new, &files, &open, asking)?;
             if heard_before.is_new || heard.is_new {
                 answer = compared(budget)?;
             }

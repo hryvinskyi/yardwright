@@ -17,7 +17,7 @@ use yw_domain::radar::BranchName;
 use yw_domain::repo::RepoId;
 
 use crate::access::CodeAccess;
-use crate::asks::{Across, At};
+use crate::asks::{Across, At, MOST_BYTES};
 use crate::branches::DefaultBranch;
 use crate::budget::Deadline;
 use crate::dependencies::Dependencies;
@@ -31,10 +31,6 @@ pub const LEASE: Duration = Duration::minutes(15);
 
 /// How long one question may take.
 const QUESTION_TIME: Duration = Duration::seconds(3);
-
-/// The most bytes that the engine may fill of one answer. An answer is at most 256 KiB, and the texts
-/// and the work of others come on top.
-const ANSWER_BYTES: usize = 128 * 1024;
 
 /// A published graph as the archive opens it.
 pub(crate) type Graph = dyn GraphReader + Send;
@@ -285,6 +281,6 @@ impl Others {
 }
 
 /// The limits of one part of an answer.
-pub(crate) fn limits(depth: u32, nodes: usize) -> Result<Limits, CodeError> {
-    Ok(Limits::new(depth, nodes, ANSWER_BYTES)?)
+pub(crate) fn limits(depth: u32, nodes: usize, bytes: usize) -> Result<Limits, CodeError> {
+    Ok(Limits::new(depth, nodes, bytes.min(MOST_BYTES))?)
 }

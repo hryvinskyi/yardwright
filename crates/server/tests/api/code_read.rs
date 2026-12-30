@@ -403,6 +403,8 @@ async fn a_question_that_cannot_be_read_is_refused_with_the_name_of_its_field() 
         ),
         ("explore?query=post&depth=two", "depth"),
         ("explore?query=post&limit=-1", "limit"),
+        ("explore?query=post&bytes=0", "bytes"),
+        ("explore?query=post&bytes=131073", "bytes"),
         ("explore?query=post&across=web", "across"),
         ("explore?query=post&across=web@main", "across"),
         (
@@ -411,6 +413,7 @@ async fn a_question_that_cannot_be_read_is_refused_with_the_name_of_its_field() 
         ),
         ("impact", "branch"),
         ("impact?branch=main&base=main", "base"),
+        ("impact?branch=main&bytes=0", "bytes"),
         ("type", "at"),
         ("type?at=src/total.rs:4", "at"),
         ("type?at=src/total.rs:0:1", "at"),
@@ -425,6 +428,30 @@ async fn a_question_that_cannot_be_read_is_refused_with_the_name_of_its_field() 
         );
         let named = &refused.body["error"]["details"]["field"];
         assert_eq!(named, field, "{question}: {}", refused.body);
+    }
+}
+
+#[tokio::test]
+async fn a_part_of_an_answer_ends_at_the_bytes_that_were_asked_for() {
+    let team = Team::new().await;
+    let publisher = team.publisher();
+    let before = totals('a', "fn total { 1 }");
+    publisher.publish(&before, None).await.pointer();
+    let after = totals('f', "fn total { 2 }");
+    let left = revision('a');
+    publisher.publish_branch(&after, "totals", left).await;
+    for (path, at) in [
+        ("/v1/code/api/explore?query=total", "answer"),
+        ("/v1/code/api/impact?branch=totals", "impact"),
+    ] {
+        let whole = team.ask(&team.bob, path).await;
+        let whole = &whole.body[at];
+        assert_eq!(whole["stopped"], Value::Null, "{whole}");
+        let part = team.ask(&team.bob, &format!("{path}&bytes=2000")).await;
+        let part = &part.body[at];
+        assert_eq!(part["stopped"], "size", "{part}");
+        assert!(part["more"].is_string(), "{part}");
+        assert!(part.to_string().len() < whole.to_string().len());
     }
 }
 

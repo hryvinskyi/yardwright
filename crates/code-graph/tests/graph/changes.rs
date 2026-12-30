@@ -13,6 +13,7 @@ const CARGO: (&str, &str) = (
 const WIDE: Limits = Limits {
     depth: 2,
     limit: 40,
+    bytes: 1024 * 1024,
 };
 
 #[test]
@@ -98,7 +99,15 @@ fn a_limit_ends_an_answer_and_never_turns_an_edit_into_a_removal() {
     checkout.commit();
     checkout.write("a.php", "<?php\nfunction first() {}\n");
     checkout.write("z.php", "<?php\nfunction work() { return 2; }\n");
-    let small = checkout.impact("HEAD", &View::Working, Limits { depth: 1, limit: 1 });
+    let small = checkout.impact(
+        "HEAD",
+        &View::Working,
+        Limits {
+            depth: 1,
+            limit: 1,
+            ..WIDE
+        },
+    );
     assert_eq!(changes(&small), ["added a.php#first"]);
     assert_eq!(small.stopped(), Some(StopReason::Nodes));
     assert!(small.more.is_some());

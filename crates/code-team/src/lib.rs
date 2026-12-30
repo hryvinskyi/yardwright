@@ -35,7 +35,7 @@ mod shelf;
 mod sweep;
 
 pub use asking::LEASE;
-pub use asks::{Across, At, ExploreAsk, ImpactAsk, TeamAnswer, TypeAsk};
+pub use asks::{Across, At, ExploreAsk, ImpactAsk, MOST_BYTES, TeamAnswer, TypeAsk};
 pub use blocking::{Blocking, BlockingError, Job, Lane};
 pub use branches::{BranchGround, DefaultBranch};
 pub use catalogue::{Catalog, Catalogue, MoveEntry, RepositoryEntry, TargetEntry};

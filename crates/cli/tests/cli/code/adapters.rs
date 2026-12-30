@@ -27,7 +27,7 @@ fn undecided() -> Checkout {
 
 /// Writes a shell script. Another process writes it: a file that is open for writing here could not be
 /// started by any thread of the tests.
-fn script(checkout: &Checkout, name: &str, body: &str) -> PathBuf {
+pub(super) fn script(checkout: &Checkout, name: &str, body: &str) -> PathBuf {
     let file = checkout.root.path().canonicalize().unwrap().join(name);
     let mut writes = Command::new("/bin/sh")
         .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
@@ -124,7 +124,7 @@ impl Budget for Forever {
 }
 
 /// Writes the settings of this machine with one program.
-fn allow(checkout: &Checkout, program: &PathBuf, operations: &[&str]) {
+pub(super) fn allow(checkout: &Checkout, program: &PathBuf, operations: &[&str]) {
     let digest = Digest::of(&fs::read(program).unwrap());
     let entry = format!(
         "[[adapter]]\nid = \"guide\"\nprogram = {program:?}\nsha256 = \"{digest}\"\n\

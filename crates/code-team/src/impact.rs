@@ -178,7 +178,7 @@ fn compare(
         others,
         resumed,
     } = compared;
-    let limits = limits(ask.depth, ask.limit)?;
+    let limits = limits(ask.depth, ask.limit, ask.bytes)?;
     let budget = asking.deadline();
     let (old, new) = (asking.open(before)?, asking.open(after)?);
     let graphs = others.open(asking)?;

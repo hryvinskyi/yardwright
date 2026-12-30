@@ -18,6 +18,8 @@ pub enum CodeOperation {
     #[command(subcommand)]
     Code(CodeCommand),
     /// Show a definition, who uses it, what may run in its place and its tests.
+    // A commit is a state by itself here. What a branch changes has a commit and the branch it is on.
+    #[command(mut_arg("branch", |branch| branch.conflicts_with("rev")))]
     Explore {
         #[command(flatten)]
         source: Source,
@@ -129,7 +131,7 @@ pub enum CodeCommand {
         #[command(subcommand)]
         command: Option<AdapterCommand>,
     },
-    /// Offer local yw_explore and yw_impact tools to a trusted client over stdio.
+    /// Offer yw_explore and yw_impact, and no other tool, to a trusted client over stdio.
     Mcp,
 }
 
@@ -171,8 +173,9 @@ pub struct Elsewhere {
     /// Needs no checkout.
     #[arg(long, value_name = "REPOSITORY", conflicts_with_all = ["staged", "verify", "seconds"])]
     pub repo: Option<String>,
-    /// With --repo, the published branch. Without it, the default branch.
-    #[arg(long, value_name = "BRANCH", requires = "repo", conflicts_with = "rev",
+    /// With --repo, the published branch. What a branch changes needs it; a definition is looked up on
+    /// the default branch without it.
+    #[arg(long, value_name = "BRANCH", requires = "repo",
         value_parser = BranchName::parse)]
     pub branch: Option<BranchName>,
     /// With --repo, go on into other repositories: all that you read, or some at a commit each.
@@ -224,7 +227,7 @@ pub struct AllowAdapter {
 
 #[derive(Debug, Args)]
 pub struct Source {
-    /// Read a specific commit.
+    /// Read a specific commit. With --repo, the full name of a published one.
     #[arg(long, conflicts_with = "staged", value_name = "REVISION")]
     rev: Option<String>,
     /// Read the Git index, including staged edits.
@@ -272,6 +275,7 @@ impl Walk {
         Limits {
             depth: self.depth.into(),
             limit: self.limit.into(),
+            ..Limits::default()
         }
     }
 

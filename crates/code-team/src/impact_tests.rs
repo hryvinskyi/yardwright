@@ -9,7 +9,7 @@ use crate::testing::graphs::Files;
 use crate::testing::{OPEN, Person, Team, base_of, commit, named, repo};
 use crate::{
     At, Before, BranchImpact, CodeError, ExploreAsk, ExploreTeam, Ground, ImpactAsk,
-    ImpactOfBranches, RelatedItem,
+    ImpactOfBranches, MOST_BYTES, RelatedItem,
 };
 
 const BEFORE: Files = &[
@@ -33,6 +33,7 @@ fn of(name: &str) -> ImpactAsk {
         across: None,
         depth: 2,
         limit: 50,
+        bytes: MOST_BYTES,
         more: None,
     }
 }
@@ -84,6 +85,7 @@ async fn a_branch_is_compared_with_the_revision_it_names_wherever_that_was_publi
                 across: None,
                 depth: 1,
                 limit: 50,
+                bytes: MOST_BYTES,
                 more: None,
             },
         )

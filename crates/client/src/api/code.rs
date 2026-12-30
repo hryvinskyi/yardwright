@@ -193,6 +193,9 @@ pub struct ExploreCode {
     pub depth: u32,
     /// The most definitions of one part of the answer.
     pub limit: usize,
+    /// The most bytes of one part of the answer; without it as many as the server gives.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bytes: Option<usize>,
     /// What the part before said to go on with. Every other field is what it was then.
     #[serde(rename = "continue", skip_serializing_if = "Option::is_none")]
     pub more: Option<Continuation>,
@@ -203,6 +206,9 @@ pub struct ExploreCode {
 pub struct ImpactOfBranch {
     /// The branch.
     pub branch: BranchName,
+    /// Which of the commits published on the branch; without it the one that it names now.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub revision: Option<Revision>,
     /// The commit to compare with; without it the one at which the branch left the default branch.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub base: Option<Revision>,
@@ -213,6 +219,9 @@ pub struct ImpactOfBranch {
     pub depth: u32,
     /// The most definitions of one part of the answer.
     pub limit: usize,
+    /// The most bytes of one part of the answer; without it as many as the server gives.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bytes: Option<usize>,
     /// What the part before said to go on with. Every other field is what it was then.
     #[serde(rename = "continue", skip_serializing_if = "Option::is_none")]
     pub more: Option<Continuation>,

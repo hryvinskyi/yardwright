@@ -252,6 +252,7 @@ DELETE /v1/labels ?name
 DELETE /v1/runs/{run}/words ?key
 GET /v1/code/{repo}/explore ?across
 GET /v1/code/{repo}/explore ?branch
+GET /v1/code/{repo}/explore ?bytes
 GET /v1/code/{repo}/explore ?continue
 GET /v1/code/{repo}/explore ?depth
 GET /v1/code/{repo}/explore ?limit
@@ -260,6 +261,7 @@ GET /v1/code/{repo}/explore ?revision
 GET /v1/code/{repo}/impact ?across
 GET /v1/code/{repo}/impact ?base
 GET /v1/code/{repo}/impact ?branch
+GET /v1/code/{repo}/impact ?bytes
 GET /v1/code/{repo}/impact ?continue
 GET /v1/code/{repo}/impact ?depth
 GET /v1/code/{repo}/impact ?limit
@@ -2965,6 +2967,17 @@ yw_escalate item
 yw_escalate reason (required)
 yw_escalate slot
 yw_escalate thread
+yw_explore
+yw_explore across
+yw_explore branch
+yw_explore continue
+yw_explore depth
+yw_explore limit
+yw_explore query (required)
+yw_explore repo
+yw_explore revision
+yw_explore staged
+yw_explore verify
 yw_feedback
 yw_feedback kind (required)
 yw_feedback path
@@ -2986,6 +2999,17 @@ yw_hold reaches
 yw_hold text (required)
 yw_hold until_commit
 yw_hold until_item
+yw_impact
+yw_impact across
+yw_impact base
+yw_impact branch
+yw_impact continue
+yw_impact depth
+yw_impact limit
+yw_impact repo
+yw_impact revision
+yw_impact staged
+yw_impact verify
 yw_inbox
 yw_inbox unacked
 yw_inbox unread

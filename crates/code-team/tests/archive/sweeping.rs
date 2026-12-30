@@ -22,8 +22,8 @@ use yw_code_store::{
 };
 use yw_code_team::{
     At, BeginPublication, Blocking, BlockingError, CodeError, Dependencies, ExploreAsk,
-    ExploreTeam, GoBack, Job, Lane, MissingFacts, Publish, PublishState, SendPack, SweepSnapshots,
-    TeamAnswer,
+    ExploreTeam, GoBack, Job, Lane, MOST_BYTES, MissingFacts, Publish, PublishState, SendPack,
+    SweepSnapshots, TeamAnswer,
 };
 use yw_domain::handle::Handle;
 use yw_domain::member::DisplayName;
@@ -198,6 +198,7 @@ impl Server {
             across: None,
             depth: 1,
             limit: 1,
+            bytes: MOST_BYTES,
             more,
         };
         ExploreTeam::new(&self.deps).execute(&self.alice, ask).await

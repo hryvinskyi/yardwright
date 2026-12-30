@@ -4,54 +4,35 @@
 mod adapters;
 mod based;
 mod desk;
+mod local;
 mod team;
 mod telling;
 mod tools;
 
 use std::collections::HashMap;
-use std::sync::OnceLock;
-use std::time::{Duration, Instant};
 
+use yw_client::ClientOptions;
 use yw_client::locations::Locations;
-use yw_code_graph::{Anchor, Asking, Error, Graph, Synchronised, View};
-use yw_code_model::answer::{Continuation, Link, ViewSide};
+use yw_code_graph::{Anchor, Error, Graph, Synchronised, View};
+use yw_code_model::answer::{Link, ViewSide};
 use yw_code_model::evidence::Confidence;
-use yw_code_model::gaps::StopReason;
 use yw_code_model::names::Language;
 use yw_code_model::publication::Requirements;
-use yw_code_model::reader::{Budget, CoverageLevel};
+use yw_code_model::reader::CoverageLevel;
 use yw_secret::model::shown;
 
 use self::based::based;
-use self::desk::Desk;
+use self::local::{AWAITED, Patience};
 use self::telling::Beside;
 use crate::cli::{CodeCommand, CodeOperation, Elsewhere, Walk};
+use crate::context::Context;
 use crate::failure::Failure;
-use crate::hosts;
+use crate::hosts::{self, HostSession};
 use crate::output::Printer;
 
-/// A budget of time. It begins when it is first asked, so that reading the files of a large checkout
-/// before that takes nothing of it.
-struct Patience {
-    most: Duration,
-    began: OnceLock<Instant>,
-}
-
-impl Patience {
-    const fn new(most: Duration) -> Self {
-        Self {
-            most,
-            began: OnceLock::new(),
-        }
-    }
-}
-
-impl Budget for Patience {
-    fn stop(&self) -> Option<StopReason> {
-        let began = self.began.get_or_init(Instant::now);
-        (began.elapsed() >= self.most).then_some(StopReason::Time)
-    }
-}
+pub use self::desk::Desk;
+pub use self::local::{GivenUp, HEAD, LocalAsk};
+pub use self::team::OpenGraph;
 
 pub fn run(
     operation: CodeOperation,
@@ -74,17 +55,19 @@ pub fn run(
         return Ok(());
     };
     let state_dir = state.state_dir();
-    let desk = Desk::new(directory, state_dir.to_owned(), env, printer)?;
     let var = |name: &str| env.get(name).cloned();
     if let CodeOperation::Code(CodeCommand::Mcp) = operation {
-        return tools::serve(desk, hosts::session_of_server(var, state_dir));
+        let ctx = Context::new(env.clone(), directory, printer, ClientOptions::default());
+        return tools::serve(ctx, hosts::session_of_server(var, state_dir));
     }
+    let desk = Desk::new(directory, state_dir.to_owned(), env, printer)?;
     let caller = hosts::session_of_shell(var, state_dir);
-    let graph = desk.graph(caller.as_ref())?;
+    let caller = caller.as_ref().map(HostSession::name);
+    let graph = desk.graph(caller.as_deref())?;
     let prunes = matches!(operation, CodeOperation::Code(CodeCommand::Prune(_)));
     let done = answer(operation, &graph, env, printer);
     drop(graph);
-    desk.close(caller.as_ref());
+    desk.close(caller.as_deref());
     if prunes && done.is_ok() {
         desk.clear();
     }
@@ -112,10 +95,10 @@ fn elsewhere(
             let whole = team::Whole {
                 repo,
                 branch,
+                revision: source.revision().map(str::to_owned),
                 across,
             };
-            let revision = source.revision();
-            team::explore(query.join(" "), whole, revision, &walk, env, printer)?;
+            team::explore(query.join(" "), whole, &walk, env, printer)?;
         }
         CodeOperation::Impact {
             base,
@@ -128,15 +111,10 @@ fn elsewhere(
                 },
             walk,
         } => {
-            if source.revision().is_some() {
-                return Err(Failure::config(
-                    "no_branch",
-                    "What a commit changes is asked of its branch: pass --branch in the place of --rev.",
-                ));
-            }
             let whole = team::Whole {
                 repo,
                 branch,
+                revision: source.revision().map(str::to_owned),
                 across,
             };
             team::impact(whole, base.as_deref(), &walk, env, printer)?;
@@ -172,18 +150,12 @@ fn answer(
             walk,
             ..
         } => {
-            let (patience, more) = (Patience::new(walk.time.most()), walk.more());
-            let again = walk.verify.then(|| Patience::new(walk.time.most()));
-            let asking = asking(&walk, &patience, again.as_ref(), more.as_ref());
-            let view = source.view();
-            let answer = graph.explore(&view, &query.join(" "), &asking);
-            let answer = answer.map_err(failure)?;
-            let mut links = answer.result.links.iter();
-            let can_verify =
-                !walk.verify && more.is_none() && links.any(|link| can_ask(graph, link));
-            let told = based(graph, &view, answer).map_err(failure)?;
+            let asked = local(&walk, source.view());
+            let told = asked.explore(graph, &query.join(" "), AWAITED);
+            let told = told.map_err(failure)?;
+            let links = told.answer.result.links.iter();
             let beside = Beside {
-                can_verify,
+                can_verify: can_verify(graph, &asked, links),
                 restored: told.restored.as_ref(),
                 ..Beside::default()
             };
@@ -193,21 +165,15 @@ fn answer(
         CodeOperation::Impact {
             base, source, walk, ..
         } => {
-            let (patience, more) = (Patience::new(walk.time.most()), walk.more());
-            let again = walk.verify.then(|| Patience::new(walk.time.most()));
-            let asking = asking(&walk, &patience, again.as_ref(), more.as_ref());
-            let view = source.view();
-            let answer = graph.impact(base.as_deref().unwrap_or("HEAD"), &view, &asking);
-            let answer = answer.map_err(failure)?;
-            let consumers = answer.result.consumers.iter();
-            let mut links = consumers
+            let asked = local(&walk, source.view());
+            let told = asked.impact(graph, base.as_deref().unwrap_or(HEAD), AWAITED);
+            let told = told.map_err(failure)?;
+            let consumers = told.answer.result.consumers.iter();
+            let links = consumers
                 .filter(|one| one.side == ViewSide::After)
                 .map(|one| &one.link);
-            let can_verify =
-                !walk.verify && more.is_none() && links.any(|link| can_ask(graph, link));
-            let told = based(graph, &view, answer).map_err(failure)?;
             let beside = Beside {
-                can_verify,
+                can_verify: can_verify(graph, &asked, links),
                 restored: told.restored.as_ref(),
                 ..Beside::default()
             };
@@ -241,25 +207,22 @@ fn covered(done: &Synchronised) -> Result<(), Failure> {
     Err(Failure::refused("coverage_required", told))
 }
 
-/// Whether a use is only possible, and a program is allowed that may settle it.
-fn can_ask(graph: &Graph, link: &Link) -> bool {
-    link.confidence() == Confidence::Possible && graph.could_verify(link.path())
+/// How the command line asks a question to these files.
+fn local(walk: &Walk, view: View) -> LocalAsk {
+    LocalAsk {
+        view,
+        limits: walk.limits(),
+        more: walk.more(),
+        texts: walk.has_texts(),
+        verify: walk.verify,
+        most: walk.time.most(),
+    }
 }
 
-fn asking<'a>(
-    walk: &Walk,
-    budget: &'a Patience,
-    verify: Option<&'a Patience>,
-    more: Option<&'a Continuation>,
-) -> Asking<'a> {
-    Asking {
-        limits: walk.limits(),
-        budget,
-        more,
-        texts: walk.has_texts(),
-        verify: verify.map(|budget| budget as &dyn Budget),
-        ..Asking::default()
-    }
+/// Whether asking the programs may settle a use of the answer that is only possible.
+fn can_verify<'a>(graph: &Graph, asked: &LocalAsk, links: impl Iterator<Item = &'a Link>) -> bool {
+    let mut possible = links.filter(|link| link.confidence() == Confidence::Possible);
+    !asked.verify && asked.more.is_none() && possible.any(|link| graph.could_verify(link.path()))
 }
 
 fn maintain(
@@ -323,7 +286,7 @@ fn maintain(
         CodeCommand::Publish(args) => team::publish(args, graph, env, printer)?,
         CodeCommand::Restore(args) => team::restore(&args, graph, env, printer)?,
         CodeCommand::Type { source, time, at } => {
-            let (view, patience) = (source.view(), Patience::new(time.most()));
+            let (view, patience) = (source.view(), Patience::new(time.most(), AWAITED));
             let answer = graph.type_at(&view, &at.path, at.place, &patience);
             let told = based(graph, &view, answer.map_err(failure)?).map_err(failure)?;
             let beside = Beside {
@@ -361,23 +324,8 @@ fn maintain(
     Ok(())
 }
 
-fn failure(error: Error) -> Failure {
+/// The failure that an error of the graph of a checkout stands for.
+pub fn failure(error: Error) -> Failure {
     tracing::debug!(?error, "local code graph");
     Failure::config("code_graph", shown(&error.to_string()))
-}
-
-#[cfg(test)]
-mod tests {
-    use std::thread::sleep;
-
-    use super::*;
-
-    #[test]
-    fn the_time_of_a_question_begins_with_the_work_on_it() {
-        let patience = Patience::new(Duration::from_millis(200));
-        sleep(Duration::from_millis(250));
-        assert_eq!(patience.stop(), None);
-        sleep(Duration::from_millis(250));
-        assert_eq!(patience.stop(), Some(StopReason::Time));
-    }
 }

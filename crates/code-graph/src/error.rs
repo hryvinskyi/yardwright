@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use thiserror::Error;
 use yw_code_engine::EngineError;
 use yw_code_languages::ExtractError;
+use yw_code_model::answer::ContinuationRefused;
 use yw_code_model::names::RelativePath;
 use yw_code_model::place::Place;
 use yw_code_store::{SourceError, StoreError};
@@ -58,6 +59,17 @@ pub enum Error {
     /// The list of citations cannot be read.
     #[error("Supply a JSON list of up to 4096 code references with an id, path, symbol and part.")]
     Anchors,
+}
+
+impl Error {
+    /// Why an answer cannot be gone on with, when that is what the question failed by.
+    pub const fn continuation(&self) -> Option<ContinuationRefused> {
+        if let Self::Question(EngineError::Continuation(refused)) = self {
+            Some(*refused)
+        } else {
+            None
+        }
+    }
 }
 
 /// What a graph gives, or why it does not.

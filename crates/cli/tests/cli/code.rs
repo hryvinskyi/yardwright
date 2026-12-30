@@ -1,7 +1,9 @@
 //! The questions to the code of a checkout, as the binary answers them to a person and to a program.
 
 mod adapters;
+mod agents;
 mod evidence;
+#[cfg(unix)]
 mod kept_code;
 
 use std::path::PathBuf;

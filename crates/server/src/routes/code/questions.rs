@@ -14,7 +14,9 @@ use yw_code_model::answer::{Continuation, Exploration, TypeAnswer};
 use yw_code_model::names::RelativePath;
 use yw_code_model::place::Place;
 use yw_code_model::snapshot::Revision;
-use yw_code_team::{Across, At, BranchImpact, ExploreAsk, ImpactAsk, TeamAnswer, TypeAsk};
+use yw_code_team::{
+    Across, At, BranchImpact, ExploreAsk, ImpactAsk, MOST_BYTES, TeamAnswer, TypeAsk,
+};
 use yw_domain::radar::BranchName;
 use yw_domain::repo::RepoId;
 
@@ -41,6 +43,8 @@ pub struct ExploreQuery {
     revision: Option<String>,
     depth: Option<String>,
     limit: Option<String>,
+    /// The most bytes of one part.
+    bytes: Option<String>,
     /// What the part before said to go on with.
     #[serde(rename = "continue")]
     more: Option<String>,
@@ -58,6 +62,8 @@ pub struct ImpactQuery {
     base: Option<String>,
     depth: Option<String>,
     limit: Option<String>,
+    /// The most bytes of one part.
+    bytes: Option<String>,
     /// What the part before said to go on with.
     #[serde(rename = "continue")]
     more: Option<String>,
@@ -97,6 +103,7 @@ pub async fn explore(
         across: across(query.across.as_deref())?,
         depth: number("depth", query.depth.as_deref(), USUAL_DEPTH)?,
         limit: number("limit", query.limit.as_deref(), USUAL_LIMIT)?,
+        bytes: bytes(query.bytes.as_deref())?,
         more: query.more.map(Continuation::from),
     };
     let told = graphs.explore.execute(&actor, ask).await?;
@@ -131,6 +138,7 @@ pub async fn impact(
         across: across(query.across.as_deref())?,
         depth: number("depth", query.depth.as_deref(), USUAL_DEPTH)?,
         limit: number("limit", query.limit.as_deref(), USUAL_LIMIT)?,
+        bytes: bytes(query.bytes.as_deref())?,
         more: query.more.map(Continuation::from),
     };
     let told = graphs.impact.execute(&actor, ask).await?;
@@ -182,6 +190,19 @@ fn number<T: FromStr>(field: &str, text: Option<&str>, usual: T) -> Result<T, Ap
         let read = |text: &str| text.parse().map_err(|_| "it is a whole number");
         parse(field, text, read)
     })
+}
+
+/// The most bytes of one part of an answer. Without a number it is as long as a part may be.
+fn bytes(text: Option<&str>) -> Result<usize, ApiError> {
+    let bytes = number("bytes", text, MOST_BYTES)?;
+    if (1..=MOST_BYTES).contains(&bytes) {
+        Ok(bytes)
+    } else {
+        Err(ApiError::invalid_field(
+            "bytes",
+            &format!("a part has from 1 to {MOST_BYTES} bytes"),
+        ))
+    }
 }
 
 /// The other repositories; none when the question stays in its own.

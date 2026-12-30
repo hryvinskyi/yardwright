@@ -1,6 +1,7 @@
 //! How far an answer goes, and how it is gone on with.
 
 use yw_code_graph::{Asking, Error, Limits, View};
+use yw_code_model::answer::Continuation;
 use yw_code_model::gaps::StopReason;
 use yw_code_model::place::Place;
 use yw_code_model::reader::Budget;
@@ -9,7 +10,11 @@ use crate::support::{Checkout, gaps, links, path, uses};
 
 fn within(depth: u32, limit: usize) -> Asking<'static> {
     Asking {
-        limits: Limits { depth, limit },
+        limits: Limits {
+            depth,
+            limit,
+            ..Limits::default()
+        },
         ..Asking::default()
     }
 }
@@ -57,6 +62,43 @@ fn a_circle_and_a_popular_definition_are_bounded_and_the_rest_is_asked_for() {
     told.dedup();
     assert_eq!(told, all);
     assert!(parts > 1);
+}
+
+#[test]
+fn a_part_is_no_longer_than_was_asked_and_the_next_goes_on_where_it_ended() {
+    let callers: String = (0..12)
+        .map(|nth| format!("function caller{nth}() {{ send(); }}\n"))
+        .collect();
+    let checkout = Checkout::of(&[("post.js", &format!("function send() {{}}\n{callers}"))]);
+    let ask = |bytes, more: Option<&Continuation>| {
+        let limits = Limits {
+            bytes,
+            ..Limits::default()
+        };
+        let asking = Asking {
+            limits,
+            more,
+            ..Asking::default()
+        };
+        let answer = checkout
+            .graph
+            .explore(&View::Working, "post.js#send", &asking);
+        let answer = answer.unwrap();
+        let length = serde_json::to_string(&answer).unwrap().len();
+        assert!(length <= bytes, "{length} of {bytes}");
+        answer
+    };
+    let whole = ask(1024 * 1024, None);
+    assert_eq!((whole.stopped(), links(&whole).len()), (None, 12));
+
+    let mut part = ask(4096, None);
+    assert_eq!(part.stopped(), Some(StopReason::Size));
+    let mut told = links(&part);
+    while let Some(more) = part.more.take() {
+        part = ask(4096, Some(&more));
+        told.extend(links(&part));
+    }
+    assert_eq!(told, links(&whole));
 }
 
 #[test]

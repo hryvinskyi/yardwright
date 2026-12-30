@@ -16,10 +16,11 @@ use yw_code_model::evidence::Confidence;
 use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::names::{AdapterId, Language, RelativePath};
 use yw_code_model::place::Site;
-use yw_code_model::reader::{BindingSource, BindingTarget, FileRow, GraphReader};
+use yw_code_model::reader::{BindingSource, BindingTarget, Budget, FileRow, GraphReader};
 use yw_code_model::snapshot::Revision;
 use yw_code_store::{BoundPair, Reader, StoreError};
 
+use crate::asking::Asking;
 use crate::error::Result;
 use crate::graph::Graph;
 use crate::ports::{AskedAt, Program, Sees};
@@ -86,7 +87,7 @@ struct Round<'a, 'g> {
     texts: Texts<'a, 'g>,
     seen: Seen,
     sight: &'a Sight,
-    allowance: Allowance,
+    allowance: Allowance<'a>,
     /// How many places could not be asked about any more, and the limit that was met first.
     unasked: Option<(Spent, usize)>,
     words: Words,
@@ -97,12 +98,14 @@ struct Round<'a, 'g> {
 }
 
 /// How much programs may be asked for one question.
-struct Allowance {
+struct Allowance<'a> {
     /// How many places they were asked about.
     asked: usize,
     /// How long all answers together may take, and how long those so far took.
     within: Duration,
     taken: Duration,
+    /// What ends the asking before that.
+    until: &'a dyn Budget,
 }
 
 /// What ended the asking.
@@ -110,12 +113,16 @@ struct Allowance {
 enum Spent {
     Places,
     Time,
+    /// The caller ended it.
+    Ended,
 }
 
-impl Allowance {
-    /// Which limit was met, if one was. The time is told before the places.
+impl Allowance<'_> {
+    /// Which limit was met, if one was. The caller comes first, and the time before the places.
     fn spent(&self) -> Option<Spent> {
-        if self.taken >= self.within {
+        if self.until.stop().is_some() {
+            Some(Spent::Ended)
+        } else if self.taken >= self.within {
             Some(Spent::Time)
         } else if self.asked >= MOST_ASKED {
             Some(Spent::Places)
@@ -132,6 +139,7 @@ impl Allowance {
                 "all answers together may take {:?}, and that time was over",
                 self.within
             ),
+            Spent::Ended => "the question was ended".to_owned(),
         }
     }
 }
@@ -191,14 +199,14 @@ impl Graph {
         })
     }
 
-    /// Asks the programs about what an answer to these files leaves open, for as long as all their answers
-    /// together may take, and keeps what they say.
+    /// Asks the programs about what an answer to these files leaves open, for as long as the question says,
+    /// and keeps what they say.
     pub(crate) fn verify(
         &self,
         view: &Fixed,
         files: &Files<'_>,
         open: &Open,
-        within: Duration,
+        asking: &Asking<'_>,
     ) -> Result<Heard> {
         let sight = self.sight(view, files)?;
         let reader = self.reader(view)?;
@@ -211,8 +219,9 @@ impl Graph {
             sight: &sight,
             allowance: Allowance {
                 asked: 0,
-                within,
+                within: asking.answers_within,
                 taken: Duration::ZERO,
+                until: asking.asks_until,
             },
             unasked: None,
             words: BTreeMap::new(),
@@ -625,8 +634,8 @@ impl Round<'_, '_> {
             if !asked.insert(id.clone()) {
                 continue;
             }
-            if let Some(Spent::Time) = self.allowance.spent() {
-                let why = self.allowance.told(Spent::Time);
+            if let Some(spent @ (Spent::Time | Spent::Ended)) = self.allowance.spent() {
+                let why = self.allowance.told(spent);
                 let gap = Gap {
                     detail: Some(format!("{id}: it was not asked for its overview: {why}")),
                     ..Gap::new(GapReason::NoSemanticIndex)

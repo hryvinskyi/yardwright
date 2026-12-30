@@ -16,7 +16,8 @@ use crate::testing::graphs::Files;
 use crate::testing::programs::path;
 use crate::testing::{CLOSED, OPEN, Team, base_of, branch, commit, named, repo};
 use crate::{
-    At, BranchGround, CodeError, ExploreAsk, ExploreTeam, GoBack, TeamAnswer, TypeAsk, TypeInTeam,
+    At, BranchGround, CodeError, ExploreAsk, ExploreTeam, GoBack, MOST_BYTES, TeamAnswer, TypeAsk,
+    TypeInTeam,
 };
 
 const TOTALS: Files = &[
@@ -33,6 +34,7 @@ fn asks(at: At) -> ExploreAsk {
         across: None,
         depth: 2,
         limit: 50,
+        bytes: MOST_BYTES,
         more: None,
     }
 }

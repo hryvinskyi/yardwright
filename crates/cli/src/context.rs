@@ -210,6 +210,12 @@ impl Context {
     }
 }
 
+impl AsRef<Self> for Connection {
+    fn as_ref(&self) -> &Self {
+        self
+    }
+}
+
 impl Connection {
     /// The failure a client error stands for; an unreachable server is remembered as such, and the
     /// hooks of this project let edits pass without asking it for a while.
