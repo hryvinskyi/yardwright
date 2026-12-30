@@ -51,14 +51,7 @@ impl ToSql for Hash {
 
 impl FromSql for Hash {
     fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
-        let digits: String = value
-            .as_blob()?
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
-        Digest::parse(&digits)
-            .map(Self)
-            .map_err(|error| FromSqlError::Other(Box::new(error)))
+        <[u8; 32]>::column_result(value).map(|bytes| Self(Digest::from_bytes(bytes)))
     }
 }
 

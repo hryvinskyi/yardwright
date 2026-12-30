@@ -5,7 +5,7 @@ use std::fmt::Debug;
 
 use yw_code_model::digest::Digest;
 use yw_code_model::evidence::TestResult;
-use yw_code_model::facts::{FileFacts, FileModule};
+use yw_code_model::facts::{FileFacts, FileModule, ModuleRef};
 use yw_code_model::fakes::MemoryGraph;
 use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::interfaces::{InterfaceFact, Protocol, Side};
@@ -14,7 +14,8 @@ use yw_code_model::packages::Package;
 use yw_code_model::place::{Place, Site, Span};
 use yw_code_model::publication::FactsEnd;
 use yw_code_model::reader::{
-    Binding, BindingSource, FileId, GapScope, GraphReader, Observation, Page, ReferenceId, SymbolId,
+    Binding, BindingSource, BindingTarget, FileId, GapScope, GraphReader, Observation,
+    OutsideTarget, Page, ReferenceId, SymbolId,
 };
 use yw_code_store::{BoundPair, ObservedRun};
 
@@ -193,7 +194,6 @@ fn both() -> Both {
     };
     let calls = memory.references_named("send", None, 99).unwrap().rows;
     let targets = memory.declarations_named("send", 99).unwrap().rows;
-    // A graph in memory calls a file bound when a pair lies in it.
     let bound: BTreeSet<_> = calls.iter().map(|call| call.file.path.as_str()).collect();
     let covered: Vec<_> = bound.iter().map(|file| checkout.covered(file)).collect();
     for (build, target) in [
@@ -215,11 +215,42 @@ fn both() -> Both {
             };
             pairs.push(BoundPair {
                 reference: end((reference, call.file.path.clone())),
-                target: end((target.id(), target.file.path.clone())),
+                target: BindingTarget::Here(end((target.id(), target.file.path.clone()))),
             });
             bindings.push(Binding {
                 reference: call.id(),
-                target: target.id(),
+                target: BindingTarget::Here(target.id()),
+                source: source.clone(),
+                revision: revision('b'),
+            });
+        }
+        // The same names lead outside too, here with a module and a version and there without.
+        for (call, module, versions) in [
+            (&calls[0], None, Vec::new()),
+            (
+                &calls[1],
+                Some("mail"),
+                vec!["1.0.0".into(), "2.0.0".into()],
+            ),
+        ] {
+            let outside = OutsideTarget {
+                ecosystem: Ecosystem::cargo(),
+                package: "mail".into(),
+                module: module.map(|module| ModuleRef::Absolute(vec![module.into()])),
+                name: "send".into(),
+                versions,
+            };
+            let reference = SymbolId {
+                file: call.file.id,
+                local: call.reference.id,
+            };
+            pairs.push(BoundPair {
+                reference: end((reference, call.file.path.clone())),
+                target: BindingTarget::Outside(outside.clone()),
+            });
+            bindings.push(Binding {
+                reference: call.id(),
+                target: BindingTarget::Outside(outside),
                 source: source.clone(),
                 revision: revision('b'),
             });
@@ -260,7 +291,7 @@ fn both() -> Both {
         .with_packages(packages)
         .with_gaps(gaps)
         .with_interfaces(interfaces)
-        .with_bindings(bindings)
+        .with_bindings(bindings, covered.into_iter().map(|file| file.path))
         .with_observations(observations);
     Both {
         memory,
@@ -445,13 +476,14 @@ fn ids(both: &Both, file: usize, facts: &FileFacts) {
         both.ask(&format!("bindings from {question}"), |graph| {
             let rows = graph.bindings_from(reference(graph)).unwrap();
             let told = |row: Binding| {
-                let target = row.target;
-                (
-                    both.path(graph, target.file),
-                    target.local,
-                    row.source,
-                    row.revision,
-                )
+                // The ids of files are others in each graph.
+                let target = match row.target {
+                    BindingTarget::Here(target) => {
+                        Ok((both.path(graph, target.file), target.local))
+                    }
+                    BindingTarget::Outside(target) => Err(target),
+                };
+                (target, row.source, row.revision)
             };
             rows.into_iter().map(told).collect::<Vec<_>>()
         });

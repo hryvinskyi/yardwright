@@ -8,14 +8,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rusqlite::{Connection, OptionalExtension, Params, Row, TransactionBehavior, params};
+use yw_code_model::evidence::Evidence;
 use yw_code_model::facts::{FileFacts, FileModule, Import, Local, LocalId};
-use yw_code_model::gaps::{Gap, GapReason};
+use yw_code_model::gaps::Gap;
 use yw_code_model::interfaces::InterfaceFact;
 use yw_code_model::names::RelativePath;
 use yw_code_model::packages::Package;
 use yw_code_model::place::Span;
 use yw_code_model::reader::{
-    Binding, BindingSource, Coverage, DeclarationRow, FileId, FileRow, GapScope, GraphReader,
+    Binding, BindingTarget, Coverage, DeclarationRow, FileId, FileRow, GapScope, GraphReader,
     ImportRow, Observation, Page, ReadError, ReferenceId, ReferenceRow, Resolution, SourceFile,
     SymbolId, Used,
 };
@@ -23,6 +24,7 @@ use yw_code_model::snapshot::{ResolverVersion, Version};
 
 use crate::codec::{Json, digest, json, text};
 use crate::error::StoreError;
+use crate::evidence;
 use crate::facts;
 use crate::kept::{self, Offered};
 use crate::key::ViewKey;
@@ -52,6 +54,8 @@ pub struct Reader {
     view: View,
     packages: OnceCell<Arc<[Package]>>,
     interfaces: OnceCell<Arc<[InterfaceFact]>>,
+    /// What those who spoke of the view are as evidence, by their names.
+    witnesses: OnceCell<BTreeMap<String, Evidence>>,
     /// The files that rows were read of.
     files: RefCell<HashMap<u64, Arc<SourceFile>>>,
     /// Facts by their id.
@@ -122,6 +126,7 @@ impl Reader {
             view,
             packages: OnceCell::new(),
             interfaces: OnceCell::new(),
+            witnesses: OnceCell::new(),
             files: RefCell::default(),
             facts: RefCell::default(),
             offered: RefCell::default(),
@@ -261,6 +266,14 @@ impl Reader {
             known.insert(id, Arc::clone(&facts));
             Ok(facts)
         })
+    }
+
+    fn witnesses(&self) -> Answer<&BTreeMap<String, Evidence>> {
+        if let Some(witnesses) = self.witnesses.get() {
+            return Ok(witnesses);
+        }
+        let present = evidence::present(&self.db, self.view.id).map_err(unread)?;
+        Ok(self.witnesses.get_or_init(|| present))
     }
 
     /// The files of a scope; none when it names a declaration that is not there.
@@ -490,6 +503,7 @@ impl GraphReader for Reader {
     fn bindings_from(&self, reference: ReferenceId) -> Answer<Vec<Binding>> {
         let of = params![self.view.id, reference.file.0, reference.local.0];
         let mut bindings = self.all(statements::BINDINGS_FROM, of, binding)?;
+        bindings.extend(self.all(statements::BINDINGS_OUTSIDE, of, binding_outside)?);
         sort(&mut bindings);
         Ok(bindings)
     }
@@ -550,11 +564,6 @@ impl GraphReader for Reader {
         let rest = at_most(most.saturating_sub(gaps.len()));
         let of = params![view, from, before, start, end, pathless, rest];
         gaps.extend(self.all(statements::GAPS_OF_VIEW, of, |row| json(row, 0))?);
-        if extent.is_none() {
-            let rest = at_most(most.saturating_sub(gaps.len()));
-            let of = params![view, from, before, rest];
-            gaps.extend(self.all(statements::LOST, of, lost)?);
-        }
         Ok(gaps)
     }
 
@@ -595,7 +604,13 @@ impl GraphReader for Reader {
         if self.view.resolver != ResolverVersion::CURRENT {
             return Ok(None);
         }
-        kept::get(&self.db, self.view.id, reference).map_err(unread)
+        let mut kept = kept::get(&self.db, self.view.id, reference).map_err(unread)?;
+        let targets = kept.iter_mut().flat_map(|kept| &mut kept.targets);
+        for evidence in targets.flat_map(|target| &mut target.evidence) {
+            // The pairs are what they were, and a later artifact may have said so again.
+            evidence::renew(evidence, self.witnesses()?);
+        }
+        Ok(kept)
     }
 
     /// The resolution is written when the reader ends with [`Reader::finish`].
@@ -628,41 +643,40 @@ impl GraphReader for Reader {
     }
 }
 
-/// The gap of a file that a build covered before.
-fn lost(row: &Row<'_>) -> rusqlite::Result<Gap> {
-    let by = match json(row, 1)? {
-        BindingSource::Build { build, .. } => build.to_string(),
-        BindingSource::Adapter { id, .. } => id.to_string(),
-    };
-    Ok(Gap {
-        path: Some(text(row, 0)?),
-        detail: Some(by),
-        ..Gap::new(GapReason::SemanticsLost)
-    })
-}
-
 fn binding(row: &Row<'_>) -> rusqlite::Result<Binding> {
     Ok(Binding {
         reference: ReferenceId {
             file: FileId(row.get(0)?),
             local: LocalId(row.get(1)?),
         },
-        target: SymbolId {
+        target: BindingTarget::Here(SymbolId {
             file: FileId(row.get(2)?),
             local: LocalId(row.get(3)?),
-        },
+        }),
         source: json(row, 4)?,
         revision: text(row, 5)?,
+    })
+}
+
+fn binding_outside(row: &Row<'_>) -> rusqlite::Result<Binding> {
+    Ok(Binding {
+        reference: ReferenceId {
+            file: FileId(row.get(0)?),
+            local: LocalId(row.get(1)?),
+        },
+        target: BindingTarget::Outside(json(row, 2)?),
+        source: json(row, 3)?,
+        revision: text(row, 4)?,
     })
 }
 
 /// Bindings come in one order whichever of them was given first.
 fn sort(bindings: &mut [Binding]) {
     bindings.sort_by(|one, other| {
-        (one.reference, &one.source, one.target).cmp(&(
+        (one.reference, &one.source, &one.target).cmp(&(
             other.reference,
             &other.source,
-            other.target,
+            &other.target,
         ))
     });
 }

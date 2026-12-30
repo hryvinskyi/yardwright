@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 
 use rusqlite::{Connection, OptionalExtension, params};
+use yw_code_model::names::RelativePath;
 use yw_code_model::reader::{ReferenceId, Resolution, Used};
 
 use crate::codec::{Json, json};
@@ -14,6 +15,11 @@ pub(crate) struct Offered {
     /// The files that it stands in and leads to. The ids in it mean nothing once one of them changes,
     /// whatever it says that it used.
     pub(crate) files: BTreeSet<Used>,
+}
+
+/// What a resolution used that asked for the bindings in any of these files.
+pub(crate) fn used_bindings(files: BTreeSet<RelativePath>) -> BTreeSet<Used> {
+    files.into_iter().map(Used::Bindings).collect()
 }
 
 /// Whether anything is kept for the view.

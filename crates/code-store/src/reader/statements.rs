@@ -189,6 +189,11 @@ pub(super) const REFERENCE_AT: &str = in_file!(
 
 pub(super) const BINDINGS_FROM: &str =
     bindings!("r.view = ?1 AND r.file = ?2 AND b.reference = ?3");
+pub(super) const BINDINGS_OUTSIDE: &str =
+    "SELECT r.file, b.reference, o.target, w.source, w.revision
+    FROM bindings_outside b JOIN bound_files r ON r.id = b.reference_file
+    JOIN outsides o ON o.id = b.outside JOIN witnesses w ON w.id = b.witness
+    WHERE r.view = ?1 AND r.file = ?2 AND b.reference = ?3";
 /// `?4` and `?5` are the reference behind which the rows stand.
 pub(super) const BINDINGS_TO: &str = bindings!(
     "t.view = ?1 AND t.file = ?2 AND b.target = ?3 AND (r.file, b.reference) > (?4, ?5)
@@ -212,11 +217,6 @@ pub(super) const GAPS_OF_VIEW: &str = "SELECT gap FROM view_gaps
     WHERE view = ?1 AND ((path IS NULL AND ?6) OR (path >= ?2 AND path < ?3))
         AND (?4 IS NULL OR (start >= ?4 AND end <= ?5))
     ORDER BY place LIMIT ?7";
-
-/// The files of the same range that builds lost, each with the build.
-pub(super) const LOST: &str = "SELECT l.path, w.source FROM witnesses w
-    CROSS JOIN lost l ON l.witness = w.id CROSS JOIN files f ON f.view = w.view AND f.path = l.path
-    WHERE w.view = ?1 AND l.path >= ?2 AND l.path < ?3 ORDER BY l.path, w.name LIMIT ?4";
 
 /// How many files of each language are covered by a build (2), read whole (1) or read in part (0).
 pub(super) const COVERAGE: &str = "SELECT f.language, CASE

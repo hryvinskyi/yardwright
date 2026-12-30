@@ -3,13 +3,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use yw_code_model::evidence::Confidence;
+use yw_code_model::evidence::{Confidence, Evidence};
 use yw_code_model::facts::{FileModule, ModuleRef, NamePath, Reference, Target};
 use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::names::RelativePath;
 use yw_code_model::reader::{
-    DeclarationRow, FileId, GraphReader, ModuleDigest, ReferenceId, Resolution, ResolvedTarget,
-    SourceFile, SymbolAddressDigest, SymbolId, Used,
+    BindingSource, BindingTarget, DeclarationRow, FileId, GraphReader, ModuleDigest, OutsideTarget,
+    ReferenceId, Resolution, ResolvedTarget, SourceFile, SymbolAddressDigest, SymbolId, Used,
 };
 use yw_code_model::terms::TermKind;
 use yw_code_store::Reader;
@@ -28,7 +28,8 @@ pub const QUESTIONS: [&str; 8] = [
 
 /// A resolution in which files are named by their paths.
 pub type Answer = (
-    Vec<(RelativePath, u32, Confidence)>,
+    Vec<(RelativePath, u32, Confidence, Vec<Evidence>)>,
+    Vec<OutsideTarget>,
     Vec<Gap>,
     BTreeSet<Used>,
 );
@@ -58,6 +59,9 @@ pub fn question(reference: &Reference) -> &'static str {
 #[derive(Default)]
 struct Found {
     targets: Vec<SymbolId>,
+    /// Who says that a target is one.
+    evidence: BTreeMap<SymbolId, Vec<Evidence>>,
+    outside: Vec<OutsideTarget>,
     notes: Vec<Gap>,
     used: BTreeSet<Used>,
 }
@@ -96,10 +100,16 @@ impl<'a> Resolver<'a> {
             .iter()
             .map(|target| {
                 let path = self.paths[&target.symbol.file].clone();
-                (path, target.symbol.local.0, target.confidence)
+                let evidence = target.evidence.clone();
+                (path, target.symbol.local.0, target.confidence, evidence)
             })
             .collect();
-        (targets, resolution.gaps.clone(), resolution.used.clone())
+        (
+            targets,
+            resolution.outside.clone(),
+            resolution.gaps.clone(),
+            resolution.used.clone(),
+        )
     }
 
     pub fn resolve(&self, id: ReferenceId, reference: &Reference) -> Resolution {
@@ -129,12 +139,12 @@ impl<'a> Resolver<'a> {
         let target = |symbol| ResolvedTarget {
             symbol,
             confidence,
-            evidence: Vec::new(),
+            evidence: found.evidence.get(&symbol).cloned().unwrap_or_default(),
         };
         Resolution {
             reference: id,
             targets: found.targets.into_iter().map(target).collect(),
-            outside: Vec::new(),
+            outside: found.outside,
             gaps: found.notes,
             used: found.used,
         }
@@ -275,10 +285,29 @@ impl<'a> Resolver<'a> {
     }
 
     fn bindings(&self, id: ReferenceId, found: &mut Found) {
-        found.used.insert(Used::Bindings);
+        found
+            .used
+            .insert(Used::Bindings(self.paths[&id.file].clone()));
+        let mut heard = BTreeSet::new();
         for binding in self.reader.bindings_from(id).unwrap() {
-            found.missing(&format!("{:?} of {}", binding.source, binding.revision));
-            found.targets.push(binding.target);
+            // Builds that share one index are one witness.
+            let witness = match &binding.source {
+                BindingSource::Build { artifact, .. } => artifact.to_string(),
+                BindingSource::Adapter { id, .. } => id.to_string(),
+            };
+            if !heard.insert((witness, binding.target.clone())) {
+                continue;
+            }
+            match &binding.target {
+                BindingTarget::Outside(target) => found.outside.push(target.clone()),
+                BindingTarget::Here(target) => {
+                    let evidence = found.evidence.entry(*target).or_default();
+                    evidence.push(binding.evidence());
+                    if evidence.len() == 1 {
+                        found.targets.push(*target);
+                    }
+                }
+            }
         }
     }
 }

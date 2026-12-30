@@ -13,6 +13,7 @@ use super::preparing::{Files, Found, Job};
 use super::{Plan, Task, Wanted};
 use crate::error::StoreError;
 use crate::facts::{self, Recipe};
+use crate::kept::used_bindings;
 use crate::report::{Reanalysis, Reason, SyncReport};
 use crate::touched::{Side, touched};
 use crate::view::{self, View};
@@ -70,8 +71,8 @@ impl Plan<'_> {
             let files = kept::forget(db, view, &BTreeSet::from([Used::Packages]))?;
             self.reasons.insert(Reason::Packages, files);
         }
-        if evidence::settle(db, view)? {
-            let files = kept::forget(db, view, &BTreeSet::from([Used::Bindings]))?;
+        if let Some(files) = evidence::settle(db, view)? {
+            let files = kept::forget(db, view, &used_bindings(files))?;
             self.reasons.insert(Reason::Evidence, files);
         }
         self.report.reanalysed = self

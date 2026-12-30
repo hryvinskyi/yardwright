@@ -3,11 +3,11 @@
 use std::collections::BTreeMap;
 
 use yw_code_model::digest::Digest;
-use yw_code_model::facts::{LocalId, ReferenceRole};
+use yw_code_model::facts::{LocalId, ModuleRef, ReferenceRole};
 use yw_code_model::names::{BuildId, Directory, Ecosystem};
 use yw_code_model::packages::Package;
 use yw_code_model::publication::FactsEnd;
-use yw_code_model::reader::BindingSource;
+use yw_code_model::reader::{BindingSource, BindingTarget, OutsideTarget};
 use yw_code_model::snapshot::Revision;
 use yw_code_store::{BoundPair, CoveredFile};
 
@@ -27,10 +27,19 @@ const PLACES: [&str; 8] = [
     "lib/three.py",
 ];
 
+/// What a build said.
+#[derive(Clone)]
+pub struct Word {
+    pub artifact: u32,
+    pub revision: Revision,
+    pub covered: Vec<CoveredFile>,
+    pub pairs: Vec<BoundPair>,
+}
+
 pub struct World {
     pub checkout: Checkout,
-    /// What a build said last, and of which files.
-    pub bindings: (BindingSource, Vec<CoveredFile>, Vec<BoundPair>),
+    /// What each build said last.
+    pub words: BTreeMap<&'static str, Word>,
     /// Whether the last edit was that a build spoke.
     pub bound_anew: bool,
     /// The text of each file before its last change, for those that had one.
@@ -43,7 +52,7 @@ impl World {
     pub fn new(seed: u64) -> Self {
         let mut world = Self {
             checkout: Checkout::default(),
-            bindings: (build(0), Vec::new(), Vec::new()),
+            words: BTreeMap::new(),
             bound_anew: false,
             earlier: BTreeMap::new(),
             random: seed.wrapping_mul(0x9e37_79b9_7f4a_7c15),
@@ -67,10 +76,6 @@ impl World {
         world.change_packages();
         world.bind();
         world
-    }
-
-    pub fn revision(&self) -> Revision {
-        revision('a')
     }
 
     fn below(&mut self, most: usize) -> usize {
@@ -103,7 +108,7 @@ impl World {
         let place = self.one_of(&PLACES);
         let name = self.one_of(&NAMES);
         let (one, other) = (self.one_of(&TYPES), self.one_of(&TYPES));
-        match self.below(18) {
+        match self.below(19) {
             0 => self.add(place, &format!("fn {name}")),
             1 => self.add(place, &format!("type {one} : {other}\n  fn {name}")),
             2 => self.add(place, &format!("impl {other} for {one}\n  fn {name}")),
@@ -119,11 +124,8 @@ impl World {
                 self.change_packages();
                 "packages".to_owned()
             }
-            13 => {
-                self.bind();
-                "bindings".to_owned()
-            }
-            14 => self.shift(place),
+            13 | 14 => self.bind(),
+            15 => self.shift(place),
             _ => self.go_back(place),
         }
     }
@@ -240,8 +242,20 @@ impl World {
         }];
     }
 
-    /// A build that binds each question for bindings to some declaration there is now.
-    fn bind(&mut self) {
+    /// A build of a revision of its own binds the questions for bindings, most of them as before. Now
+    /// and then it takes the index of the other build instead.
+    fn bind(&mut self) -> String {
+        let (name, other) = match self.below(2) {
+            0 => ("linux", "macos"),
+            _ => ("macos", "linux"),
+        };
+        self.bound_anew = true;
+        if self.below(3) == 0
+            && let Some(word) = self.words.get(other).cloned()
+        {
+            self.words.insert(name, word);
+            return format!("{name} takes the index of {other}");
+        }
         let mut asked = Vec::new();
         let mut declared = Vec::new();
         for (path, facts) in self.checkout.facts() {
@@ -254,29 +268,53 @@ impl World {
                 reference.role == ReferenceRole::Value && reference.name == "bindings"
             });
             asked.extend(questions.map(|reference| end(reference.id)));
-            declared.extend(
-                facts
-                    .declarations
-                    .iter()
-                    .map(|declaration| end(declaration.id)),
-            );
+            let declarations = facts.declarations.iter();
+            declared.extend(declarations.map(|declaration| end(declaration.id)));
         }
+        let before = self.words.remove(name).map(|word| word.pairs);
+        let before = before.unwrap_or_default();
         let mut pairs = Vec::new();
         for reference in asked {
-            let target = declared[self.below(declared.len())].clone();
+            let same = before.iter().find(|pair| pair.reference == reference);
+            let target = match (same, self.below(5)) {
+                (Some(pair), 0..=2) => pair.target.clone(),
+                (_, 3) => BindingTarget::Outside(outside(self.count)),
+                _ => BindingTarget::Here(declared[self.below(declared.len())].clone()),
+            };
             pairs.push(BoundPair { reference, target });
         }
         let files = self.checkout.files.keys();
-        let covered = files.map(|file| self.checkout.covered(file)).collect();
-        self.bindings = (build(self.count), covered, pairs);
-        self.bound_anew = true;
+        let word = Word {
+            artifact: self.count,
+            revision: revision(if self.count.is_multiple_of(2) {
+                'a'
+            } else {
+                'b'
+            }),
+            covered: files.map(|file| self.checkout.covered(file)).collect(),
+            pairs,
+        };
+        self.words.insert(name, word);
+        format!("{name} binds")
     }
 }
 
-/// A build by the number of its artifact.
-fn build(artifact: u32) -> BindingSource {
+/// A declaration of a package outside. Some state a module and a version.
+fn outside(number: u32) -> OutsideTarget {
+    let states = number.is_multiple_of(2);
+    OutsideTarget {
+        ecosystem: Ecosystem::cargo(),
+        package: "mail".into(),
+        module: states.then(|| ModuleRef::Absolute(vec!["mail".into()])),
+        name: format!("push{}", number % 3),
+        versions: states.then(|| "1.0.0".into()).into_iter().collect(),
+    }
+}
+
+/// A build by its name and the number of its artifact.
+pub fn build(name: &str, artifact: u32) -> BindingSource {
     BindingSource::Build {
-        build: BuildId::parse("linux").unwrap(),
+        build: BuildId::parse(name).unwrap(),
         indexer: "indexer".into(),
         version: "1".into(),
         artifact: Digest::of(&artifact.to_be_bytes()),

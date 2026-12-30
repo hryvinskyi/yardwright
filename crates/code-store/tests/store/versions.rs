@@ -123,6 +123,18 @@ CREATE TABLE bindings (
 ) WITHOUT ROWID;
 CREATE INDEX bindings_by_target ON bindings (target_file, target);
 CREATE INDEX bindings_by_witness ON bindings (witness);
+CREATE TABLE outsides (
+    id INTEGER PRIMARY KEY, view INTEGER NOT NULL REFERENCES views ON DELETE CASCADE,
+    target TEXT NOT NULL, UNIQUE (view, target)
+);
+CREATE TABLE bindings_outside (
+    reference_file INTEGER NOT NULL REFERENCES bound_files ON DELETE CASCADE,
+    reference INTEGER NOT NULL, witness INTEGER NOT NULL REFERENCES witnesses ON DELETE CASCADE,
+    outside INTEGER NOT NULL REFERENCES outsides ON DELETE CASCADE,
+    PRIMARY KEY (reference_file, reference, witness, outside)
+) WITHOUT ROWID;
+CREATE INDEX bindings_outside_by_witness ON bindings_outside (witness);
+CREATE INDEX bindings_outside_by_outside ON bindings_outside (outside);
 CREATE TABLE reports (
     id INTEGER PRIMARY KEY, view INTEGER NOT NULL REFERENCES views ON DELETE CASCADE,
     digest BLOB NOT NULL, revision TEXT NOT NULL, UNIQUE (view, digest)

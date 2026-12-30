@@ -48,8 +48,8 @@ pub enum Reason {
     Resolver,
     /// The packages are others: the resolutions that rest on them were dropped.
     Packages,
-    /// Files that a build or a program outside spoke of came or went: the resolutions that rest on its
-    /// word were dropped.
+    /// Files that a build or a program outside spoke of came or went: the resolutions that rest on a pair
+    /// with one of them were dropped.
     Evidence,
     /// Somebody asked for it: all files were parsed.
     Requested,

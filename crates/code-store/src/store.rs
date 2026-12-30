@@ -7,12 +7,13 @@ use std::time::Duration;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 use yw_code_model::digest::Digest;
 use yw_code_model::interfaces::InterfaceFact;
-use yw_code_model::reader::{BindingSource, Used};
+use yw_code_model::reader::BindingSource;
 use yw_code_model::snapshot::Revision;
 
 use crate::connect::{Place, Purpose};
 use crate::error::StoreError;
 use crate::evidence::{self, BoundPair, CoveredFile, ObservedRun};
+use crate::kept::used_bindings;
 use crate::key::ViewKey;
 use crate::reader::Reader;
 use crate::report::{Bound, Pruned, SyncReport, ViewStatus};
@@ -113,12 +114,13 @@ impl Store {
     }
 
     /// Replaces everything that a build or a program outside said of the view, and says what of it holds.
-    /// Another build stands beside it. A pair holds while both of its files are in the view with the
-    /// facts it names.
+    /// Another build stands beside it. A pair holds while both of its files, or the one when it leads
+    /// outside, are in the view with the facts it names. The resolutions of a file stay when its pairs
+    /// are what they were.
     ///
     /// `covered` are all files that it looked at, those without a pair among them. A file that the
-    /// artifact before covered and this one does not is lost: it is a gap of the view until the next
-    /// artifact of the build. The same artifact once more is no next one.
+    /// artifact before covered and this one does not is lost: the status tells of it until
+    /// the next artifact of the build. The same artifact once more is no next one.
     ///
     /// # Errors
     /// [`StoreError::NoView`] when there is no such view, and others when it cannot be written.
@@ -131,9 +133,9 @@ impl Store {
         pairs: &[BoundPair],
     ) -> Result<Bound, StoreError> {
         self.write(key, |db, view| {
-            let bound = evidence::replace_bindings(db, view, source, revision, covered, pairs)?;
-            kept::forget(db, view, &BTreeSet::from([Used::Bindings]))?;
-            Ok(bound)
+            let replaced = evidence::replace_bindings(db, view, source, revision, covered, pairs)?;
+            kept::forget(db, view, &used_bindings(replaced.changed))?;
+            Ok(replaced.bound)
         })
     }
 
