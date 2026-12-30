@@ -146,6 +146,9 @@ impl RunOrders {
                     base,
                     profile,
                     pipeline,
+                    from: None,
+                    branch: None,
+                    opens: None,
                 };
                 (wanted, item, Addressee::Checkout(listener))
             }
@@ -238,7 +241,12 @@ impl RunOrders {
         for order in work.run_orders_of(project, member).await?.into_iter().rev() {
             let item = match &order.wanted {
                 Wanted::Start { item, .. } => *item,
-                Wanted::Stop { run } | Wanted::Resume { run } | Wanted::BringInBase { run } => {
+                Wanted::Stop { run }
+                | Wanted::Resume { run }
+                | Wanted::BringInBase { run }
+                | Wanted::Publish { run }
+                | Wanted::Retarget { run, .. }
+                | Wanted::GoOnFrom { run, .. } => {
                     started_for(&own_run(&mut work, actor, run.clone()).await?)?
                 }
             };
@@ -352,9 +360,15 @@ fn started_for(run: &KeptRun) -> Result<ItemId, AppError> {
 
 fn shown(order: RunOrder, item: ItemId, now: OffsetDateTime) -> ShownOrder {
     let run = match (&order.wanted, &order.state) {
-        (Wanted::Stop { run } | Wanted::Resume { run } | Wanted::BringInBase { run }, _) => {
-            Some(run.clone())
-        }
+        (
+            Wanted::Stop { run }
+            | Wanted::Resume { run }
+            | Wanted::BringInBase { run }
+            | Wanted::Publish { run }
+            | Wanted::Retarget { run, .. }
+            | Wanted::GoOnFrom { run, .. },
+            _,
+        ) => Some(run.clone()),
         (Wanted::Start { .. }, OrderState::Taken { run, .. }) => run.clone(),
         (Wanted::Start { .. }, OrderState::Waiting | OrderState::Refused { .. }) => None,
     };

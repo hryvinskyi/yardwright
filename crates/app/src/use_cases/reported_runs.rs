@@ -241,6 +241,7 @@ mod tests {
             story: None,
             pipeline: None,
             sessions: None,
+            began: None,
         }
     }
 

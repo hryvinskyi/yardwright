@@ -112,6 +112,7 @@ impl Scene {
             story,
             pipeline: None,
             sessions: None,
+            began: None,
         };
         let reports = &self.app.reported_runs;
         let taken = reports.report(&self.env.bob.actor, self.run.clone(), report);

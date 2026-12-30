@@ -34,7 +34,7 @@ const WANTS: &str = "it is 'read', 'change', 'sealed' or 'files'";
 const WANTED: &str = "it has 'implementer', 'reviewer', 'profiles', 'pipeline', 'base', 'branch_prefix' and 'pull_request', and nothing else";
 
 /// What a machine answers.
-const ANSWER: &str = "it is 'stands' with the setup, its 'digest', what can be chosen and the changes 'made', 'closed' with 'no_file', 'unusable' or 'commands', 'refused' with why, 'sealed' with a sealed text, 'not_opened', or 'files' with the 'names' of 5000 at most, 262144 bytes together, each a path inside the repository, and whether that is the 'whole' list";
+const ANSWER: &str = "it is 'stands' with the setup, its 'digest', what can be chosen and the changes 'made', 'closed' with 'no_file', 'unusable' or 'commands', 'refused' with why, 'sealed' with a sealed text, 'not_opened', 'files' with the 'names' of 5000 at most, 262144 bytes together, each a path inside the repository, and whether that is the 'whole' list, or 'starts' with the 'pulls' that were sought, 'listed' or 'unread' with why, the 'branches' and the 'runs' another can begin from, and whether 'all_branches' and 'all_runs' are told";
 
 /// The body of `POST /ui/api/run-listeners/{checkout}/asks`.
 #[derive(Deserialize)]

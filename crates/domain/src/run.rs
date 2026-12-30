@@ -14,9 +14,13 @@ use crate::text::{has_control, is_slug, one_line, string_value};
 
 pub mod agents;
 pub mod ask;
+mod bounded;
 pub mod changes;
 pub mod commands;
+pub mod conflicts;
 pub mod copied;
+pub mod deletion;
+pub mod foreign_line;
 mod helpers;
 mod kept;
 mod kept_steps;
@@ -32,6 +36,8 @@ pub mod questions;
 pub mod sessions;
 pub mod setup;
 pub mod spending;
+pub mod start_point;
+pub mod starts;
 pub mod step;
 pub mod story;
 pub mod tools;
@@ -51,6 +57,7 @@ use listener::RunMachine;
 use pipeline::PipelinePlace;
 use sessions::RunSessions;
 use spending::RunSpending;
+use start_point::Began;
 use story::PublishedStory;
 
 #[cfg(test)]
@@ -75,6 +82,10 @@ mod questions_tests;
 mod sessions_tests;
 #[cfg(test)]
 mod setup_tests;
+#[cfg(test)]
+mod start_point_tests;
+#[cfg(test)]
+mod starts_tests;
 #[cfg(test)]
 mod story_tests;
 #[cfg(test)]
@@ -443,6 +454,10 @@ pub struct RunReport {
     /// them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sessions: Option<RunSessions>,
+    /// What it was started with, for the person who runs it alone; `None` from a yw that does not tell
+    /// it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub began: Option<Began>,
 }
 
 impl RunReport {

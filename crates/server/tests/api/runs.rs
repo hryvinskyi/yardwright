@@ -127,6 +127,14 @@ async fn a_report_that_breaks_a_rule_is_refused_naming_the_field() {
             ),
             "sessions",
         ),
+        (
+            RUN,
+            with(
+                "began",
+                json!({"from": {"pull": {"number": 0, "way": "beside"}}}),
+            ),
+            "began",
+        ),
     ] {
         let answer = world.put(&alice, path, body).await;
         assert_error(&answer, StatusCode::UNPROCESSABLE_ENTITY, "invalid_request");

@@ -54,6 +54,9 @@ fn given(id: u64, wanted: &Wanted) -> GivenRunOrder {
             base,
             profile,
             pipeline,
+            from: None,
+            branch: None,
+            opens: None,
             run: None,
         },
         Wanted::Stop { run } => RunOrderWork::Stop { run },
@@ -104,7 +107,7 @@ fn an_order_begins_no_second_process_wherever_the_last_listener_ended() {
     let waiting = told(std::slice::from_ref(&order), &[], &[]);
     let taken = told(&[], std::slice::from_ref(&order), &[]);
     let nothing = told(&[], &[], &[]);
-    let begins = vec![Step::CarryOut(order.clone())];
+    let begins = vec![carry_out(order.clone())];
     for (what, stage, given, steps) in [
         ("nothing written, not taken", None, &waiting, begins.clone()),
         (
@@ -248,7 +251,7 @@ fn a_full_machine_begins_nothing_but_a_stop_and_answers_go_before_new_runs() {
             .run(OTHER, Standing::HeldUp, false)
             .next(&given)
     };
-    let [first, second, stops] = orders.clone().map(Step::CarryOut);
+    let [first, second, stops] = orders.clone().map(carry_out);
     let answer = Step::Answer(key("r-00000000000d"));
     assert_eq!(at(0), std::slice::from_ref(&stops));
     assert_eq!(at(1), [stops.clone(), answer.clone()]);

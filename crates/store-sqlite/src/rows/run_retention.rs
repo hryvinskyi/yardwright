@@ -109,7 +109,8 @@ pub(super) async fn delete_private_of(
           AND json_extract(story, '$.shared') IS NOT 1)",
         "UPDATE runs SET story = NULL WHERE project_id = ?1 AND member_id = ?2 \
          AND json_extract(story, '$.shared') IS NOT 1",
-        "UPDATE runs SET spending = NULL, sessions = NULL WHERE project_id = ?1 AND member_id = ?2",
+        "UPDATE runs SET spending = NULL, sessions = NULL, began = NULL \
+         WHERE project_id = ?1 AND member_id = ?2",
     ] {
         let gone = sqlx::query(gone)
             .bind(int(project.get())?)

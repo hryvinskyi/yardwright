@@ -67,7 +67,10 @@ impl RunSetups {
                 listener.names_files,
                 RunOrderRefused::FilesUnsupported { host },
             ),
-            SetupWant::Read | SetupWant::Change { .. } | SetupWant::Sealed { .. } => (
+            SetupWant::Read
+            | SetupWant::Change { .. }
+            | SetupWant::Sealed { .. }
+            | SetupWant::Starts { .. } => (
                 listener.shows_setup,
                 RunOrderRefused::SetupUnsupported { host },
             ),

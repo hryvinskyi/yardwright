@@ -53,6 +53,9 @@ pub struct ListenInput {
     pub takes_commands: bool,
     /// Whether it names the files of its trees when its member asks.
     pub names_files: bool,
+    /// Whether it begins a run from elsewhere than its base, and does the rest that
+    /// [`RunListener::begins_from`] names.
+    pub begins_from: bool,
 }
 
 /// What a listening checkout is told.
@@ -122,6 +125,7 @@ impl RunListeners {
             shows_setup: input.shows_setup,
             takes_commands: input.takes_commands,
             names_files: input.names_files,
+            begins_from: input.begins_from,
             seen_at: now,
         };
         let mut work = Work::begin_reading_for(&*self.store, actor).await?;
@@ -221,7 +225,12 @@ impl RunListeners {
                     .await?
                     .refusal(seen, now)
             }
-            Wanted::Stop { .. } | Wanted::Resume { .. } | Wanted::BringInBase { .. } => None,
+            Wanted::Stop { .. }
+            | Wanted::Resume { .. }
+            | Wanted::BringInBase { .. }
+            | Wanted::Publish { .. }
+            | Wanted::Retarget { .. }
+            | Wanted::GoOnFrom { .. } => None,
         };
         if let Some(refused) = &refused {
             let at = now;

@@ -172,7 +172,7 @@ pub(super) enum Step {
     /// Clear away what is written of an order the server no longer has.
     Forget(RunOrderId),
     /// Take the order and begin its process.
-    CarryOut(GivenRunOrder),
+    CarryOut(Box<GivenRunOrder>),
     /// Put the run's question on its item.
     Ask(RunKey),
     /// Have the run go on with its answer.
@@ -234,7 +234,7 @@ impl Here {
         let (stops, others): (Vec<_>, Vec<_>) = orders
             .into_iter()
             .partition(|order| matches!(order.work, RunOrderWork::Stop { .. }));
-        steps.extend(stops.into_iter().cloned().map(Step::CarryOut));
+        steps.extend(stops.into_iter().cloned().map(carry_out));
         // To ask takes a moment and no work, so a full machine does it too.
         steps.extend(self.unasked(given).map(Step::Ask));
 
@@ -252,10 +252,10 @@ impl Here {
             };
             // An order whose taking the server did not answer has its place already.
             if occupied.contains(&place) {
-                steps.push(Step::CarryOut(order.clone()));
+                steps.push(carry_out(order.clone()));
             } else if self.left(&occupied) > 0 {
                 occupied.insert(place);
-                steps.push(Step::CarryOut(order.clone()));
+                steps.push(carry_out(order.clone()));
             }
         }
         // One at a time and last: it may take a while, and what was asked does not wait for it.
@@ -382,13 +382,20 @@ enum Place<'a> {
     Order(RunOrderId),
 }
 
+fn carry_out(order: GivenRunOrder) -> Step {
+    Step::CarryOut(Box::new(order))
+}
+
 /// The run an order names.
 fn about(order: &GivenRunOrder) -> Option<RunKey> {
     match &order.work {
         RunOrderWork::Start { run, .. } => run.clone(),
         RunOrderWork::Stop { run }
         | RunOrderWork::Resume { run }
-        | RunOrderWork::BringInBase { run } => Some(run.clone()),
+        | RunOrderWork::BringInBase { run }
+        | RunOrderWork::Publish { run }
+        | RunOrderWork::Retarget { run, .. }
+        | RunOrderWork::GoOnFrom { run, .. } => Some(run.clone()),
     }
 }
 

@@ -58,6 +58,7 @@ impl Desk {
             story: None,
             pipeline: None,
             sessions: None,
+            began: None,
         };
         let runs = ReportedRuns::new(&self.env.deps);
         let bob = &self.env.bob.actor;

@@ -133,6 +133,9 @@ pub struct RunListener {
     pub takes_commands: bool,
     /// Whether it names the files of its trees when its member asks. An older `yw` does not.
     pub names_files: bool,
+    /// Whether it begins a run from elsewhere than its base, opens its pull request as asked, changes a
+    /// pull request that waits, and tells and deletes what a run left. An older `yw` does not.
+    pub begins_from: bool,
     /// When it was last heard.
     pub seen_at: OffsetDateTime,
 }
@@ -179,6 +182,7 @@ impl RunListener {
                 || self.shows_setup != kept.shows_setup
                 || self.takes_commands != kept.takes_commands
                 || self.names_files != kept.names_files
+                || self.begins_from != kept.begins_from
                 || self.seen_at - kept.seen_at > Self::TOLD_EVERY
         })
     }

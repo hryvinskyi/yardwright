@@ -280,7 +280,9 @@ mod archive {
                         format!("'{}'", event + events)
                     }
                     ("tracker_passes", "leased_until")
-                    | ("runs", "reason" | "spending" | "story" | "sessions") => "NULL".to_owned(),
+                    | ("runs", "reason" | "spending" | "story" | "sessions" | "began") => {
+                        "NULL".to_owned()
+                    }
                     _ => value.clone(),
                 };
                 (column.clone(), value)

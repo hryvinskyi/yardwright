@@ -17,6 +17,7 @@ use yw_domain::run::listener::RunMachine;
 use yw_domain::run::pipeline::{PipelineName, PipelinePlace};
 use yw_domain::run::sessions::{RunSession, RunSessions, SessionContext, SessionNumber};
 use yw_domain::run::spending::{Measure, RunSpending};
+use yw_domain::run::start_point::{Began, BeganFrom};
 use yw_domain::run::step::{
     HelperEnd, Refusal, ReviewDecision, ReviewSaid, RunStep, RunStepBody, StepId, StepLine,
     StepText,
@@ -132,6 +133,11 @@ pub(super) fn over(name: &str, items: &[ItemId], started: i64) -> KeptRun {
                 .unwrap(),
             ),
             sessions: Some(sessions()),
+            began: Some(Began {
+                base: Some(BranchName::parse("release/2").unwrap()),
+                profile: None,
+                from: Some(BeganFrom::Run(key("r-0123456789ab"))),
+            }),
         },
         started_at: at(started),
         reported_at: at(started + 1),
@@ -187,6 +193,7 @@ async fn a_run_is_kept_whole_and_replaced_whole(store: Arc<dyn Store>) {
             story: None,
             pipeline: None,
             sessions: None,
+            began: None,
         },
         ended_at: None,
         ..first
@@ -649,7 +656,8 @@ async fn what_only_a_member_may_read_of_their_runs_goes_and_no_other_members(
     );
     let took: fn(&RunReport) -> bool = |report| report.spending.is_some();
     let talked: fn(&RunReport) -> bool = |report| report.sessions.is_some();
-    for theirs_alone in [took, talked] {
+    let began: fn(&RunReport) -> bool = |report| report.began.is_some();
+    for theirs_alone in [took, talked, began] {
         assert_eq!(told_with(&store, &runs, theirs_alone).await, ["r-bobs"]);
     }
 }

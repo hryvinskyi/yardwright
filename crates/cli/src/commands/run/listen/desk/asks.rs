@@ -19,7 +19,7 @@ impl Desk {
     /// read is told as one that is not there.
     ///
     /// # Errors
-    /// The list of the run's outputs cannot be read.
+    /// The list of the run's outputs cannot be read, or this machine does not do what is asked.
     pub async fn answer(
         &mut self,
         ask: &GivenRunAsk,
@@ -34,6 +34,10 @@ impl Desk {
             RunWant::Files { sought } => {
                 let files = self.files_of(run, sought.clone()).await;
                 return Ok((MachineAnswer::Files { files }, None));
+            }
+            // Asked only of a machine that says it begins runs from elsewhere than their base.
+            RunWant::Conflicts | RunWant::DeleteWork { .. } => {
+                return Err(io::ErrorKind::Unsupported.into());
             }
         };
         let trees = self.openers.trees(run, &self.runs);

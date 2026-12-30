@@ -88,8 +88,8 @@ impl KeptRun {
     }
 
     /// The run as `viewer` may read it: why it stopped, which machine it works on, what it took, its
-    /// sessions, how far its steps go, since when it waits and a story that is not shared are for the
-    /// member who runs it alone.
+    /// sessions, what it was started with, how far its steps go, since when it waits and a story that is
+    /// not shared are for the member who runs it alone.
     #[must_use]
     pub fn as_read_by(mut self, viewer: MemberId) -> Self {
         if viewer != self.member {
@@ -97,6 +97,7 @@ impl KeptRun {
             self.report.machine = None;
             self.report.spending = None;
             self.report.sessions = None;
+            self.report.began = None;
             self.report.story = self.report.shared_story().cloned();
             self.steps = KeptSteps::default();
             self.turned_seq = 0;

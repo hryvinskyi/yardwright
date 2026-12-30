@@ -13,6 +13,7 @@ use yw_domain::run::agents::{AgentProgramName, AgentWord, ProfileName};
 use yw_domain::run::pipeline::{PipelineName, PipelinePlace};
 use yw_domain::run::sessions::{RunSessions, SessionNumber};
 use yw_domain::run::spending::{Amount, Measure, RunSpending};
+use yw_domain::run::start_point::Began;
 use yw_domain::run::story::{PublishedStory, Story};
 use yw_domain::run::view::{Picture, PictureDigest, PngSize, ShownView, ViewName};
 use yw_domain::run::{
@@ -64,6 +65,7 @@ pub struct ReportBody {
     story: Option<Value>,
     pipeline: Option<Value>,
     sessions: Option<Value>,
+    began: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -203,6 +205,14 @@ fn sessions(told: Value) -> Result<RunSessions, ApiError> {
     shaped("sessions", told, &rule)
 }
 
+/// What the run was started with, under `began` of the body.
+fn began(told: Value) -> Result<Began, ApiError> {
+    let rule = "it may have the 'base' and the 'profile' that were chosen, and 'from', where the run \
+                began: a 'pull' with its 'number', from 1, and its 'way', 'go_on' or 'beside', or the \
+                key of a 'run'";
+    shaped("began", told, rule)
+}
+
 impl ReportBody {
     fn report(self) -> Result<RunReport, ApiError> {
         let seq = required("seq", self.seq)?;
@@ -237,6 +247,7 @@ impl ReportBody {
             story: self.story.map(story).transpose()?,
             pipeline: self.pipeline.map(pipeline).transpose()?,
             sessions: self.sessions.map(sessions).transpose()?,
+            began: self.began.map(began).transpose()?,
         })
     }
 }

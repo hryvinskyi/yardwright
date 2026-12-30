@@ -55,6 +55,7 @@ fn says(digit: char, host: &str) -> ListenInput {
         shows_setup: true,
         takes_commands: false,
         names_files: false,
+        begins_from: false,
     }
 }
 
@@ -163,6 +164,9 @@ impl Scene {
                 Wanted::Stop { .. } => "stop",
                 Wanted::Resume { .. } => "resume",
                 Wanted::BringInBase { .. } => "bring_in_base",
+                Wanted::Publish { .. } => "publish",
+                Wanted::Retarget { .. } => "retarget",
+                Wanted::GoOnFrom { .. } => "go_on_from",
             };
             let why = match shown.order.state {
                 OrderState::Refused { why, .. } => Some(why.to_string()),
@@ -201,6 +205,7 @@ impl Scene {
             story: None,
             pipeline: None,
             sessions: None,
+            began: None,
         };
         let runs = ReportedRuns::new(&self.env.deps);
         runs.report(&who.actor, key(run), report).await.unwrap();
@@ -256,7 +261,12 @@ async fn what_was_asked_waits_once_for_the_listener_chosen_for_it() {
     let given = scene.hears(alice, 'a', "alice-mac").await;
     let items = given.waiting.iter().map(|order| match &order.wanted {
         Wanted::Start { item, areas, .. } => (*item, areas.iter().map(ToString::to_string)),
-        Wanted::Stop { .. } | Wanted::Resume { .. } | Wanted::BringInBase { .. } => {
+        Wanted::Stop { .. }
+        | Wanted::Resume { .. }
+        | Wanted::BringInBase { .. }
+        | Wanted::Publish { .. }
+        | Wanted::Retarget { .. }
+        | Wanted::GoOnFrom { .. } => {
             panic!("a start: {order:?}")
         }
     });

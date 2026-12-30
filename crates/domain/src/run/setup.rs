@@ -15,6 +15,7 @@ use thiserror::Error;
 use super::RunKey;
 use super::agents::{AgentProgramName, AgentWord, ProfileName};
 use super::pipeline::{MachinePipelines, PipelineName};
+use super::starts::{SoughtPull, Starts};
 use super::tree_files::{SoughtName, TreeFiles};
 use crate::ids::SetupAskId;
 use crate::item::SendingKey;
@@ -420,6 +421,13 @@ pub enum SetupWant {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sought: Option<SoughtName>,
     },
+    /// To be told what a run can begin from there.
+    Starts {
+        /// What the pull requests are to be found by: a part of what is written of them, or the number
+        /// or the address of one, which is then told alone, open or not. `None` for all that are open.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        search: Option<SoughtPull>,
+    },
 }
 
 /// One thing a member asks of a checkout of theirs that listens.
@@ -450,6 +458,8 @@ pub enum SetupAnswer {
     NotOpened,
     /// Files of the checkout.
     Files(TreeFiles),
+    /// What a run can begin from.
+    Starts(Box<Starts>),
 }
 
 impl SetupWant {
@@ -459,21 +469,33 @@ impl SetupWant {
             SetupAnswer::Stands(_)
             | SetupAnswer::Closed(SetupClosed::NoFile | SetupClosed::Unusable) => match self {
                 Self::Read | Self::Change { .. } => true,
-                Self::Sealed { .. } | Self::Files { .. } => false,
+                Self::Sealed { .. } | Self::Files { .. } | Self::Starts { .. } => false,
             },
             SetupAnswer::Refused(_) => match self {
                 Self::Change { .. } => true,
-                Self::Read | Self::Sealed { .. } | Self::Files { .. } => false,
+                Self::Read | Self::Sealed { .. } | Self::Files { .. } | Self::Starts { .. } => {
+                    false
+                }
             },
             SetupAnswer::Closed(SetupClosed::Commands)
             | SetupAnswer::Sealed(_)
             | SetupAnswer::NotOpened => match self {
                 Self::Sealed { .. } => true,
-                Self::Read | Self::Change { .. } | Self::Files { .. } => false,
+                Self::Read | Self::Change { .. } | Self::Files { .. } | Self::Starts { .. } => {
+                    false
+                }
             },
             SetupAnswer::Files(_) => match self {
                 Self::Files { .. } => true,
-                Self::Read | Self::Change { .. } | Self::Sealed { .. } => false,
+                Self::Read | Self::Change { .. } | Self::Sealed { .. } | Self::Starts { .. } => {
+                    false
+                }
+            },
+            SetupAnswer::Starts(_) => match self {
+                Self::Starts { .. } => true,
+                Self::Read | Self::Change { .. } | Self::Sealed { .. } | Self::Files { .. } => {
+                    false
+                }
             },
         }
     }

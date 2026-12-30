@@ -728,6 +728,7 @@ PUT /v1/labels instead_of
 PUT /v1/labels name
 PUT /v1/me/notify/{kind} address
 PUT /v1/run-listeners/{checkout} agents
+PUT /v1/run-listeners/{checkout} begins_from
 PUT /v1/run-listeners/{checkout} lacks[]
 PUT /v1/run-listeners/{checkout} machine
 PUT /v1/run-listeners/{checkout} names_files
@@ -738,6 +739,7 @@ PUT /v1/run-listeners/{checkout} room
 PUT /v1/run-listeners/{checkout} shows_setup
 PUT /v1/run-listeners/{checkout} takes_commands
 PUT /v1/run-listeners/{checkout}/asks/{ask} answer
+PUT /v1/runs/{run} began
 PUT /v1/runs/{run} checks
 PUT /v1/runs/{run} checks.passed
 PUT /v1/runs/{run} checks.total
@@ -811,16 +813,22 @@ admin::TokenAnswer.token: views::TokenView
 aggregate::FieldChange.after (may be null)
 aggregate::FieldChange.before (may be null)
 aggregate::FieldChange.field = title | priority | severity | module | environment | work_type | summary | areas_hint | parent | labels
+ask::MachineAnswer.conflicts: conflicts::BaseConflicts
+ask::MachineAnswer.deletion: deletion::WorkDeletion
 ask::MachineAnswer.files: tree_files::TreeFiles
 ask::MachineAnswer.outputs
 ask::MachineAnswer.part (may be null)
 ask::MachineAnswer.trees: tree::RunTrees
 ask::RunWant(close_tree)
+ask::RunWant(conflicts)
+ask::RunWant(delete_work).loses (may be absent)
 ask::RunWant(files).sought (may be absent)
 ask::RunWant(open_tree)
 ask::RunWant(outputs).part: output::WantedOutput (may be null)
 ask::RunWant(trees)
 ask::RunWant.want = close_tree
+ask::RunWant.want = conflicts
+ask::RunWant.want = delete_work
 ask::RunWant.want = files
 ask::RunWant.want = open_tree
 ask::RunWant.want = outputs
@@ -865,6 +873,28 @@ claims::TakeOverAnswer.dropped_areas[]
 claims::TakeOverAnswer.item: views::ItemNameView
 claims::TakeOverAnswer.previous_holder
 claims::TakeOverAnswer.thread_id
+conflicts::BaseConflicts(in_files).files: tree_files::TreeFiles
+conflicts::BaseConflicts(none)
+conflicts::BaseConflicts(reckoning)
+conflicts::BaseConflicts(unknown).why
+conflicts::BaseConflicts(unnamed)
+conflicts::BaseConflicts.standing = in_files
+conflicts::BaseConflicts.standing = none
+conflicts::BaseConflicts.standing = reckoning
+conflicts::BaseConflicts.standing = unknown
+conflicts::BaseConflicts.standing = unnamed
+deletion::LostCommit.commit
+deletion::LostCommit.title
+deletion::WorkDeletion(deleted)
+deletion::WorkDeletion(deleting)
+deletion::WorkDeletion(kept).why
+deletion::WorkDeletion(only_here).commits[]: deletion::LostCommit
+deletion::WorkDeletion(only_here).more
+deletion::WorkDeletion(only_here).tip
+deletion::WorkDeletion.standing = deleted
+deletion::WorkDeletion.standing = deleting
+deletion::WorkDeletion.standing = kept
+deletion::WorkDeletion.standing = only_here
 dependencies::ChangeAnswer.blocked_by: views::ItemView
 dependencies::ChangeAnswer.changed
 dependencies::ChangeAnswer.item: views::ItemView
@@ -1789,7 +1819,13 @@ run_listeners::ListenerAnswer.setup_asks[]: run_listeners::GivenSetupAsk
 run_listeners::ListenerAnswer.taken[]: run_listeners::GivenOrder
 run_listeners::ListenerAnswer.waiting[]: run_listeners::GivenOrder
 run_listeners::OrderedWork(bring_in_base).run
+run_listeners::OrderedWork(go_on_from).head
+run_listeners::OrderedWork(go_on_from).run
+run_listeners::OrderedWork(publish).run
 run_listeners::OrderedWork(resume).run
+run_listeners::OrderedWork(retarget).base
+run_listeners::OrderedWork(retarget).moved
+run_listeners::OrderedWork(retarget).run
 run_listeners::OrderedWork(start).areas[]
 run_listeners::OrderedWork(start).base (may be absent)
 run_listeners::OrderedWork(start).item
@@ -1797,10 +1833,24 @@ run_listeners::OrderedWork(start).pipeline (may be absent)
 run_listeners::OrderedWork(start).profile (may be absent)
 run_listeners::OrderedWork(start).run (may be absent)
 run_listeners::OrderedWork(start).seen
+run_listeners::OrderedWork(start_from).areas[]
+run_listeners::OrderedWork(start_from).base (may be absent)
+run_listeners::OrderedWork(start_from).branch (may be absent)
+run_listeners::OrderedWork(start_from).from: start_point::StartsFrom (may be absent)
+run_listeners::OrderedWork(start_from).item
+run_listeners::OrderedWork(start_from).opens = draft | ready (may be absent)
+run_listeners::OrderedWork(start_from).pipeline (may be absent)
+run_listeners::OrderedWork(start_from).profile (may be absent)
+run_listeners::OrderedWork(start_from).run (may be absent)
+run_listeners::OrderedWork(start_from).seen
 run_listeners::OrderedWork(stop).run
 run_listeners::OrderedWork.kind = bring_in_base
+run_listeners::OrderedWork.kind = go_on_from
+run_listeners::OrderedWork.kind = publish
 run_listeners::OrderedWork.kind = resume
+run_listeners::OrderedWork.kind = retarget
 run_listeners::OrderedWork.kind = start
+run_listeners::OrderedWork.kind = start_from
 run_listeners::OrderedWork.kind = stop
 run_questions::QuestionView.answer (may be null)
 run_questions::QuestionView.item
@@ -1881,6 +1931,7 @@ setup::SetupAnswer.not_opened
 setup::SetupAnswer.refused: setup::SetupRefusal
 setup::SetupAnswer.sealed
 setup::SetupAnswer.stands: setup::StandingSetup
+setup::SetupAnswer.starts: starts::Starts
 setup::SetupRefusal.changed: setup::StandingSetup
 setup::SetupRefusal.field: place::FieldRefused
 setup::SetupRefusal.linked
@@ -1893,10 +1944,12 @@ setup::SetupWant(change).wanted
 setup::SetupWant(files).sought (may be absent)
 setup::SetupWant(read)
 setup::SetupWant(sealed).sealed
+setup::SetupWant(starts).search (may be absent)
 setup::SetupWant.want = change
 setup::SetupWant.want = files
 setup::SetupWant.want = read
 setup::SetupWant.want = sealed
+setup::SetupWant.want = starts
 setup::StandingSetup.described[]
 setup::StandingSetup.digest
 setup::StandingSetup.made[]
@@ -1952,6 +2005,36 @@ slots::WaiterView.member
 slots::WaiterView.purpose
 slots::WaiterView.since
 slots::WaiterView.slot
+start_point::Agreed.fork_code
+start_point::Agreed.their_branch
+start_point::FromPull.agreed: start_point::Agreed
+start_point::FromPull.head
+start_point::FromPull.number
+start_point::FromPull.way = go_on | beside
+start_point::StartsFrom.pull: start_point::FromPull
+start_point::StartsFrom.run
+starts::OfferedPull.author (may be null)
+starts::OfferedPull.base
+starts::OfferedPull.branch
+starts::OfferedPull.head
+starts::OfferedPull.is_draft
+starts::OfferedPull.is_fork
+starts::OfferedPull.is_own
+starts::OfferedPull.number
+starts::OfferedPull.title
+starts::OfferedPull.why_not (may be absent)
+starts::OfferedPulls.listed.pulls[]: starts::OfferedPull
+starts::OfferedPulls.listed.rest = nothing | more | not_looked_at
+starts::OfferedPulls.unread.why
+starts::OfferedRun.branch
+starts::OfferedRun.item
+starts::OfferedRun.pull (may be absent)
+starts::OfferedRun.run
+starts::Starts.all_branches
+starts::Starts.all_runs
+starts::Starts.branches[]
+starts::Starts.pulls: starts::OfferedPulls
+starts::Starts.runs[]: starts::OfferedRun
 state::Liveness(run).run
 state::Liveness(session)
 state::Liveness(until_run).sha

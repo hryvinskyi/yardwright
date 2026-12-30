@@ -60,9 +60,12 @@ impl RunAsking {
         let there = Addressee::Machine(kept.report.machine);
         let listener = match &want {
             RunWant::Files { .. } => there.naming_files(&heard, now)?,
-            RunWant::Outputs { .. } | RunWant::Trees | RunWant::OpenTree | RunWant::CloseTree => {
-                there.listening(&heard, now)?
-            }
+            RunWant::Outputs { .. }
+            | RunWant::Trees
+            | RunWant::OpenTree
+            | RunWant::CloseTree
+            | RunWant::Conflicts
+            | RunWant::DeleteWork { .. } => there.listening(&heard, now)?,
         };
         let listener = listener.checkout.clone();
         let id = RunAskId(self.ids.next());

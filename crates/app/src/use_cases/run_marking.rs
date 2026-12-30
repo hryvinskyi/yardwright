@@ -124,6 +124,7 @@ mod tests {
             story: None,
             pipeline: None,
             sessions: Some(RunSessions::begun(None, agent, env.deps.clock.now())),
+            began: None,
         };
         let runs = ReportedRuns::new(&env.deps);
         runs.report(&env.bob.actor, key(), report).await.unwrap();

@@ -768,6 +768,7 @@ mod use_cases {
             shows_setup: false,
             takes_commands: false,
             names_files: false,
+            begins_from: false,
         };
         app.run_listeners.listen(admin, said).await.unwrap();
         let ask = RunOrderAsk::Start {

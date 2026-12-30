@@ -213,6 +213,7 @@ impl RunRows for MemoryTx {
                 run.report.story.take_if(|story| !story.shared);
                 run.report.spending = None;
                 run.report.sessions = None;
+                run.report.began = None;
             }
         }
         Ok(())

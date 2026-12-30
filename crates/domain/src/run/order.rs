@@ -1,8 +1,9 @@
 //! What a member asks of their own machine from the browser: to start a run, to stop one, to have
-//! one go on, or to bring its base into its branch. An order that was carried out is deleted, so one
+//! one go on, or to have one work at its pull request. An order that was carried out is deleted, so one
 //! that is kept waits for its machine, is being carried out there, or was refused.
 
 use std::collections::BTreeSet;
+use std::mem::discriminant;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -11,9 +12,11 @@ use time::{Duration, OffsetDateTime};
 use super::agents::ProfileName;
 use super::listener::{RunListener, RunMachine};
 use super::pipeline::PipelineName;
+use super::start_point::{NewBranchName, OpensAs, StartsFrom};
 use super::{KeptRun, RunKey, RunReason};
 use crate::area::QualifiedArea;
 use crate::claim::Claim;
+use crate::commit::CommitSha;
 use crate::ids::{ItemId, MemberId, RunOrderId};
 use crate::radar::BranchName;
 use crate::session::{CheckoutToken, HostName};
@@ -65,6 +68,13 @@ pub enum Wanted {
         profile: Option<ProfileName>,
         /// The pipeline the run is to follow; `None` for the one its machine chooses.
         pipeline: Option<PipelineName>,
+        /// Where the run is to begin; `None` for its base. What goes together with it
+        /// [has a rule](super::start_point::go_together).
+        from: Option<StartsFrom>,
+        /// What the branch of the run is to be called; `None` for the name its machine makes.
+        branch: Option<NewBranchName>,
+        /// How the run is to open its pull request; `None` for the way its machine's settings name.
+        opens: Option<OpensAs>,
     },
     /// A run stops.
     Stop {
@@ -82,6 +92,38 @@ pub enum Wanted {
         /// The run.
         run: RunKey,
     },
+    /// The work that a run kept and showed in no pull request is checked, reviewed and shown in one.
+    Publish {
+        /// The run.
+        run: RunKey,
+    },
+    /// The pull request of a run that waits for its member gets another base.
+    Retarget {
+        /// The run.
+        run: RunKey,
+        /// The branch it is to go into.
+        base: BranchName,
+        /// Whether it goes there already, as somebody changed it on the forge.
+        moved: bool,
+    },
+    /// A run whose pull request waits for its member goes on from commits that others pushed to it.
+    GoOnFrom {
+        /// The run.
+        run: RunKey,
+        /// The last of them, by its full name: the member agreed to go on from that one.
+        head: CommitSha,
+    },
+}
+
+/// What an order does to the run it is about, as far as another order cares.
+#[derive(Debug, Clone, Copy)]
+enum Done {
+    /// It ends.
+    Ended,
+    /// It goes on where it was.
+    Resumed,
+    /// It goes on to work at its pull request, or at the branch that is to have one.
+    Changed,
 }
 
 impl Wanted {
@@ -89,7 +131,40 @@ impl Wanted {
     pub const fn run(&self) -> Option<&RunKey> {
         match self {
             Self::Start { .. } => None,
-            Self::Stop { run } | Self::Resume { run } | Self::BringInBase { run } => Some(run),
+            Self::Stop { run }
+            | Self::Resume { run }
+            | Self::BringInBase { run }
+            | Self::Publish { run }
+            | Self::Retarget { run, .. }
+            | Self::GoOnFrom { run, .. } => Some(run),
+        }
+    }
+
+    /// Whether only a listener that [`begins_from`](RunListener::begins_from) can carry it out: an
+    /// older one does not know it, or would begin a run other than the one that was asked for.
+    pub const fn needs_begins_from(&self) -> bool {
+        match self {
+            Self::Start {
+                from,
+                branch,
+                opens,
+                ..
+            } => from.is_some() || branch.is_some() || opens.is_some(),
+            Self::Stop { .. } | Self::Resume { .. } | Self::BringInBase { .. } => false,
+            Self::Publish { .. } | Self::Retarget { .. } | Self::GoOnFrom { .. } => true,
+        }
+    }
+
+    /// The run it is about, and what it does to it.
+    const fn done_to_a_run(&self) -> Option<(&RunKey, Done)> {
+        match self {
+            Self::Start { .. } => None,
+            Self::Stop { run } => Some((run, Done::Ended)),
+            Self::Resume { run } => Some((run, Done::Resumed)),
+            Self::BringInBase { run }
+            | Self::Publish { run }
+            | Self::Retarget { run, .. }
+            | Self::GoOnFrom { run, .. } => Some((run, Done::Changed)),
         }
     }
 }
@@ -306,42 +381,40 @@ impl RunOrder {
 
     /// Whether this order goes when its member asks for `new`: one that asked the same goes once it
     /// is no longer open, and one that waits to have a run go on goes for a stop of that run. A run
-    /// goes on as well when its base is brought in, so a resume that waits goes for that too.
+    /// goes on as well when it is to work at its pull request, so a resume that waits goes for that too.
     ///
     /// # Errors
-    /// [`OrderRefusal::Open`] when it stands against `new`: it asks the same and is open, or it is
-    /// an open stop of the run that is to go on.
+    /// [`OrderRefusal::Open`] when it stands against `new`: it is open and asks the same, or is a stop of
+    /// the run that is to go on, or both have the run work at its pull request, which it does for one
+    /// order at a time.
     pub fn gives_way_to(&self, new: &Wanted, now: OffsetDateTime) -> Result<bool, OrderRefusal> {
-        let same = match (&self.wanted, new) {
-            (Wanted::Start { item: kept, .. }, Wanted::Start { item: new, .. }) => kept == new,
-            (Wanted::Stop { run: kept }, Wanted::Stop { run: new })
-            | (Wanted::Resume { run: kept }, Wanted::Resume { run: new })
-            | (Wanted::BringInBase { run: kept }, Wanted::BringInBase { run: new }) => kept == new,
-            (
-                Wanted::Resume { run: kept },
-                Wanted::Stop { run: new } | Wanted::BringInBase { run: new },
-            )
-            | (Wanted::BringInBase { run: kept }, Wanted::Stop { run: new }) => {
-                return Ok(kept == new && self.state == OrderState::Waiting);
+        let unless_open = |goes: bool| {
+            if self.is_open(now) {
+                Err(OrderRefusal::Open)
+            } else {
+                Ok(goes)
             }
-            (
-                Wanted::Stop { run: kept },
-                Wanted::Resume { run: new } | Wanted::BringInBase { run: new },
-            ) => {
-                return if kept == new && self.is_open(now) {
-                    Err(OrderRefusal::Open)
-                } else {
-                    Ok(false)
-                };
-            }
-            (Wanted::BringInBase { .. }, Wanted::Resume { .. })
-            | (Wanted::Start { .. }, _)
-            | (_, Wanted::Start { .. }) => false,
         };
-        if same && self.is_open(now) {
-            return Err(OrderRefusal::Open);
+        let (kept, asked) = match (&self.wanted, new) {
+            (Wanted::Start { item: kept, .. }, Wanted::Start { item: new, .. }) if kept == new => {
+                return unless_open(true);
+            }
+            (kept, new) => match (kept.done_to_a_run(), new.done_to_a_run()) {
+                (Some((kept_run, kept)), Some((run, asked))) if kept_run == run => (kept, asked),
+                (Some(_) | None, Some(_) | None) => return Ok(false),
+            },
+        };
+        match (kept, asked) {
+            (Done::Ended, Done::Ended) | (Done::Resumed, Done::Resumed) => unless_open(true),
+            (Done::Changed, Done::Changed) => {
+                unless_open(discriminant(&self.wanted) == discriminant(new))
+            }
+            (Done::Ended, Done::Resumed | Done::Changed) => unless_open(false),
+            (Done::Resumed, Done::Ended | Done::Changed) | (Done::Changed, Done::Ended) => {
+                Ok(self.state == OrderState::Waiting)
+            }
+            (Done::Changed, Done::Resumed) => Ok(false),
         }
-        Ok(same)
     }
 
     fn is_for(&self, by: &CheckoutToken) -> Result<(), OrderRefusal> {

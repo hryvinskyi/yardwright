@@ -7,11 +7,14 @@ use super::order::{
     ItemDigest, OrderRefusal, OrderStanding, OrderState, RunOrder, StartRefused, Wanted,
     decide_start,
 };
+use super::start_point::{NewBranchName, OpensAs, StartsFrom};
 use super::{
     KeptRun, KeptSteps, RunItem, RunItems, RunKey, RunReason, RunReport, RunStanding, RunState,
 };
 use crate::claim::Claim;
+use crate::commit::CommitSha;
 use crate::ids::{ItemId, MemberId, RunOrderId};
+use crate::radar::BranchName;
 use crate::repo::RepoId;
 use crate::report::MachineId;
 use crate::session::{CheckoutToken, HostName};
@@ -49,6 +52,9 @@ fn start(item: u64) -> Wanted {
         base: None,
         profile: None,
         pipeline: None,
+        from: None,
+        branch: None,
+        opens: None,
     }
 }
 
@@ -63,6 +69,28 @@ fn resume(run: &str) -> Wanted {
 fn bring_in(run: &str) -> Wanted {
     Wanted::BringInBase { run: key(run) }
 }
+
+fn publish(run: &str) -> Wanted {
+    Wanted::Publish { run: key(run) }
+}
+
+fn retarget(run: &str) -> Wanted {
+    Wanted::Retarget {
+        run: key(run),
+        base: BranchName::parse("release").unwrap(),
+        moved: false,
+    }
+}
+
+fn go_on_from(run: &str) -> Wanted {
+    Wanted::GoOnFrom {
+        run: key(run),
+        head: CommitSha::parse(&"c".repeat(40)).unwrap(),
+    }
+}
+
+/// What works on the pull request of a run or on the branch it is to have.
+const CHANGES: [fn(&str) -> Wanted; 4] = [bring_in, publish, retarget, go_on_from];
 
 fn order(wanted: Wanted, state: OrderState) -> RunOrder {
     RunOrder {
@@ -207,6 +235,7 @@ fn listener(digit: &str, id: u128) -> RunListener {
         shows_setup: false,
         takes_commands: false,
         names_files: false,
+        begins_from: false,
         seen_at: PLACED,
     }
 }
@@ -305,16 +334,79 @@ fn an_open_order_stands_against_the_same_one_and_a_stop_against_a_resume() {
         (resume(KEY), OrderState::Waiting, stop(OTHER_KEY), Ok(false)),
         (stop(KEY), OrderState::Waiting, resume(KEY), open),
         (stop(KEY), refused(), resume(KEY), Ok(false)),
-        (bring_in(KEY), taken(None), bring_in(KEY), open),
-        (bring_in(KEY), OrderState::Waiting, stop(KEY), Ok(true)),
-        (bring_in(KEY), OrderState::Waiting, resume(KEY), Ok(false)),
-        (resume(KEY), OrderState::Waiting, bring_in(KEY), Ok(true)),
-        (resume(KEY), taken(None), bring_in(KEY), Ok(false)),
-        (stop(KEY), OrderState::Waiting, bring_in(KEY), open),
     ] {
         let kept = order(kept, state);
         let answer = kept.gives_way_to(&new, now);
         assert_eq!(answer, gives_way, "{kept:?} for {new:?}");
+    }
+}
+
+#[test]
+fn what_works_on_a_pull_request_stands_against_all_that_does_and_gives_way_to_a_stop() {
+    let now = PLACED + Duration::minutes(9);
+    let open = Err(OrderRefusal::Open);
+    let waiting = || OrderState::Waiting;
+    for (index, change) in CHANGES.into_iter().enumerate() {
+        for (kept, state, new, gives_way) in [
+            (change(KEY), waiting(), stop(KEY), Ok(true)),
+            (change(KEY), taken(None), stop(KEY), Ok(false)),
+            (change(KEY), waiting(), resume(KEY), Ok(false)),
+            (resume(KEY), waiting(), change(KEY), Ok(true)),
+            (resume(KEY), taken(None), change(KEY), Ok(false)),
+            (stop(KEY), waiting(), change(KEY), open),
+            (stop(KEY), refused(), change(KEY), Ok(false)),
+        ] {
+            let kept = order(kept, state);
+            let answer = kept.gives_way_to(&new, now);
+            assert_eq!(answer, gives_way, "{kept:?} for {new:?}");
+        }
+        for (other_index, other) in CHANGES.into_iter().enumerate() {
+            let is_same = index == other_index;
+            for (state, run, gives_way) in [
+                (taken(None), KEY, open),
+                (refused(), KEY, Ok(is_same)),
+                (waiting(), OTHER_KEY, Ok(false)),
+            ] {
+                let kept = order(change(KEY), state);
+                let answer = kept.gives_way_to(&other(run), now);
+                assert_eq!(answer, gives_way, "{kept:?} for {:?}", other(run));
+            }
+        }
+    }
+}
+
+#[test]
+fn only_a_newer_yw_carries_out_a_start_from_elsewhere_and_the_changes_of_a_pull_request() {
+    type Point = (Option<StartsFrom>, Option<NewBranchName>, Option<OpensAs>);
+    let began = |(from_that, called, opened): Point| {
+        let mut wanted = start(42);
+        if let Wanted::Start {
+            base,
+            from,
+            branch,
+            opens,
+            ..
+        } = &mut wanted
+        {
+            *base = Some(BranchName::parse("release").unwrap());
+            (*from, *branch, *opens) = (from_that, called, opened);
+        }
+        wanted
+    };
+    let name = NewBranchName::parse("alice/42-round").unwrap();
+    for (wanted, is_newer) in [
+        (began((None, None, None)), false),
+        (began((Some(StartsFrom::Run(key(KEY))), None, None)), true),
+        (began((None, Some(name), None)), true),
+        (began((None, None, Some(OpensAs::Ready))), true),
+        (stop(KEY), false),
+        (resume(KEY), false),
+        (bring_in(KEY), false),
+        (publish(KEY), true),
+        (retarget(KEY), true),
+        (go_on_from(KEY), true),
+    ] {
+        assert_eq!(wanted.needs_begins_from(), is_newer, "{wanted:?}");
     }
 }
 
@@ -343,6 +435,7 @@ fn run(member: MemberId, state: RunState, claimed: Option<i64>) -> KeptRun {
             story: None,
             pipeline: None,
             sessions: None,
+            began: None,
         },
         started_at: PLACED,
         reported_at: PLACED,
