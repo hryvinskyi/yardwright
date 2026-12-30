@@ -1145,6 +1145,14 @@ start here with the agents of `[run]` or of any profile, and otherwise says why 
   `--profile` and `--usual-agent` of [`yw run tell`](#follow-stop-and-pick-up-runs). Other agents are offered while the
   run's machine listens. The button is there once an agent of the run began its work, when the yw that runs it can do
   this. When the machine cannot do what you ask, your words wait and the page says why: *Change it* or *Take it back*.
+- **Type `/`** at the very beginning of the field for the agent to see what you can do with the run. `/new` and `/agent`
+  open the choices of the point above, at the new session or at the agents, and choose nothing by themselves. `/back`
+  lets you go back to an earlier answer, and `/review` opens the form of *Ask for a review…*. The list holds only what
+  can be done at that moment, and there is none when nothing can. More letters narrow it, `Enter` takes an action, and
+  `Escape` puts the list away. The rest of your words stays in the field. An action happens only when you take it from
+  the list. What you send with the sign still in it goes to the agent as words: `/usr/bin is missing`, and
+  `/new fix the tests` too. The commands of the agent's own program, such as `/compact`, are not in the list: your words
+  reach the agent as text inside a message that yw writes, not as a command to its program.
 - **Show the agent a picture** with your words: paste it, drop it on the field, or press *Add a picture*. What a picture can be
   is the same as for [`yw run tell`](#follow-stop-and-pick-up-runs). Pictures do not go without words. *Change it* also
   adds pictures to what waits and takes them away. Pictures you chose and did not send are gone after a reload, and the

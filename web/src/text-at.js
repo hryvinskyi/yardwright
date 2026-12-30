@@ -1,9 +1,9 @@
 // @ts-check
 /**
- * The saved text a person calls by its name while they write: `@` and the first letters of the name, which
- * can go on as a path does. What of a field is such a name, which texts it can mean and whether they fit in
- * the field, what a key does to their list, and where the list stands. Pure, so a test reaches it without a
- * page.
+ * What a person calls by its name while they write: a sign and the first letters of the name. After `@`,
+ * where a saved text or a file is called, it can go on as a path does. What of a field is such a name, which
+ * texts it can mean and whether they fit in the field, what a key does to their list, and where the list
+ * stands. Pure, so a test reaches it without a page.
  */
 
 import { isComposing } from './key-name.js';

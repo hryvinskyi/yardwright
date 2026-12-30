@@ -622,7 +622,7 @@ write. How far it can read differs:
    `crates/cli/src/hosts.rs`. It carries out three kinds of `Work`: `Implement` changes the tree, `Answer` reads it in
    the implementer's session, and `Review` reads it in a session of its own. `steps` returns what reads the steps of a
    run out of what the program prints; without it the browser shows none of the agent's. `optional` names the options
-   that older versions of the program do not have. Three things are told only when the program tells them, and are never
+   that older versions of the program do not have. Four things are told only when the program tells them, and are never
    guessed:
    - **How large the session is.** `context` of the `Answer`: the tokens the session holds and those its model can hold.
      Without it the page says *not told by its program*.
@@ -631,6 +631,9 @@ write. How far it can read differs:
    - **Why a call was refused.** `refused` of the step that answers the call: `CanAllow` when the person can allow it
      beforehand, `Never` when no setting can, `Unknown` when the program refused it and does not say why. Without it the
      page shows the call as one that failed.
+   - **Which model worked.** `reported_model`: the name the program gives the model, 128 characters at most. Without it
+     the form of the agents offers for this program only
+     [the models that `run.toml` names](operations.md#change-how-runs-work-from-the-browser).
 
    The program has to go on with a session under another model and another reasoning effort. A person can have
    [another agent](../README.md#follow-stop-and-pick-up-runs) of the same program go on with a run, and the order then

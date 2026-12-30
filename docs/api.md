@@ -1940,7 +1940,8 @@ The answer to `read` and `change` is `{ "answer": … }` with one of three. `sta
       "branch_prefix": "agents",
       "pull_request": { "describe": true, "draft": false, "template": "own", "own_template": { "text": "## Why" } } },
     "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-    "programs": [{ "id": "some-agent", "name": "Some Agent", "efforts": ["low", "high"], "is_explicit": false }],
+    "programs": [{ "id": "some-agent", "name": "Some Agent", "efforts": ["low", "high"],
+                   "models": ["example-model"], "is_explicit": false }],
     "pipelines": { "feature": { "fit": "Work, the required checks and a review" },
                    "plan-first": { "fit": "A plan you approve first" },
                    "implement": { "fit": "Implement and review" }, "bug": "unfit" },
@@ -1958,6 +1959,11 @@ SHA-256, 64 lowercase hexadecimal digits, of the setup, the time limits of its a
 `"unknown"`. Of the variables and the tool servers it tells no more than `has_variables` and `has_tool_servers` do: it
 stays the same when another variable or another tool server takes the place of one. `is_explicit` of a program is `true`
 when a run works in it only where it is named, and `false` when the machine can choose it for an agent that names none.
+`models` of a program names the models that the machine knows for it, those to offer first at the beginning. The program
+can work with others too. Leave it out when there are none. Each name is a text. The server leaves out one that is not 1
+to 200 letters `A` to `Z` and `a` to `z`, digits and `-._/:` with a letter or a digit first, and one that is there
+already. It keeps the first 20 of the rest, and takes the answer all the same. `digest` does not cover `models`: a list
+that changed does not stand in the way of a `change`.
 `described` names the runs that wait with an open pull request which has a description. They do not go on while
 `describe` is off. `made` lists the `key` of each of the last 16 changes that the machine made, the newest at the end. A
 page that got no answer to its change learns from it whether that one was made: the setup does not tell, as it does not

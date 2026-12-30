@@ -1055,10 +1055,11 @@ to the machine.
   (see [Change how runs work from the browser](#change-how-runs-work-from-the-browser)). The answer holds, for `[run]`
   and every profile, the program, the model and the reasoning effort of both roles, whether a time limit is set, and
   whether the agent has variables and tool servers of its own. It holds the pipeline, the base, `branch_prefix`,
-  `describe`, `[run.pull_request]` and the text of `pull_request.md`. It also names the programs yw can run there and
-  the runs whose open pull request has a description. A program the file names and yw does not know is told only as
-  unknown, and a base that is no branch only as set in the file. The names and values of variables, the tool servers,
-  the checks, the commands, the views and the limits are not in the answer.
+  `describe`, `[run.pull_request]` and the text of `pull_request.md`. It also names the programs yw can run there, each
+  with the [models known for it](#change-how-runs-work-from-the-browser), and the runs whose open pull request has a
+  description. A program the file names and yw does not know is told only as unknown, and a base that is no branch only
+  as set in the file. The names and values of variables, the tool servers, the checks, the commands, the views and the
+  limits are not in the answer.
 - **What it tells and changes with its code.** Started with `--commands-from-browser`, the listener also shows and
   changes the commands that runs execute, the variables and tool servers of agents, and the pool of worktrees, for
   whoever types the code of its terminal into the web *Settings* (see [Change the commands of runs from the
@@ -1137,6 +1138,17 @@ pool](#change-the-worktree-pool-from-the-browser). Everything else is changed in
   and never what they are.
 - **A program that takes no variables or no tool servers** is refused for an agent that has some. Take them out first,
   in `run.toml` or in *Agent tools…*, or name another program.
+- **The names that *Model* offers** are a help, not a limit. They are the models that the machine knows for the agent's
+  program, 20 at most: first those that `run.toml` gives to agents in that program, then those that the program reported
+  in runs of this repository, the latest first. yw looks for the reported ones in the project's 50 runs written last
+  on the machine, and those in other repositories of the project count towards the 50. A program that does not report
+  its model adds none. You can type any other name of up to 200 letters, digits and `-._/:` that begins with a letter or
+  a digit. yw does not check that the program has such a model.
+  - An agent of a profile that names no program is offered the models of the program that `[run]` names for its role.
+  - When `[run]` names none for that role either, only the names are offered that all the programs share which yw can
+    choose by itself. The same holds for an agent of `[run]` that names no program, and for any agent whose program yw
+    does not know. Name the program to see its own.
+  - Where there is nothing to offer, *Model* is a plain field.
 - **Another program for `[run]`.** A profile that names a model and no program would ask the new program for that model.
   The form refuses the change at the model of the profile: name its program or another model there first.
 - **For which runs.** Those that begin next, also the ones you start in a terminal. A run at work and an interrupted one
