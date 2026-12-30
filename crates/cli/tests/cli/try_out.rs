@@ -128,10 +128,7 @@ fn a_try_keeps_its_address_and_its_data_from_one_start_to_the_next() {
     assert_eq!(status(&desk.run(&["whoami"])), 0);
 
     // Somebody tidied the containers up, and the data is still there.
-    for kind in ["containers", "running", "published"] {
-        let name = first["container"].as_str().unwrap();
-        fs::remove_file(desk.engine.join(kind).join(name)).unwrap();
-    }
+    desk.tidy_up(first["container"].as_str().unwrap());
     assert_eq!(running(&desk), first);
     assert_eq!(status(&desk.run(&["whoami"])), 0);
     let made = desk.asked().matches("volume create").count();

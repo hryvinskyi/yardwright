@@ -166,6 +166,21 @@ impl Desk {
         traces.push((noted > 0).then(|| noted.to_string()));
         traces
     }
+
+    /// Takes the container `name` away without yw, and comes back once its port is closed.
+    pub fn tidy_up(&self, name: &str) {
+        for kind in ["containers", "running", "published"] {
+            fs::remove_file(self.engine.join(kind).join(name)).unwrap();
+        }
+        let is_open = || self.engine.join(OPEN).exists();
+        for _ in 0..2000 {
+            if !is_open() {
+                return;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        panic!("the port of {name} stays open");
+    }
 }
 
 impl Drop for Desk {
@@ -183,6 +198,9 @@ fn program(at: &Path, script: &str) {
 pub fn said(out: &Output) -> String {
     format!("{}{}", text(&out.stdout), text(&out.stderr))
 }
+
+/// The file that is there while the port of the container is open.
+const OPEN: &str = "open";
 
 /// Passes connections on to the test server at the port of the container that runs, while one does.
 struct Door {
@@ -202,7 +220,13 @@ impl Door {
                 taken.extend(take_a_port(&engine));
                 let port = published(&engine);
                 if open.as_ref().map(|(port, _)| port) != port.as_ref() {
+                    if open.take().is_some() {
+                        fs::remove_file(engine.join(OPEN)).unwrap();
+                    }
                     open = port.and_then(|port| Some((port.clone(), listen(&port)?)));
+                    if open.is_some() {
+                        fs::write(engine.join(OPEN), "").unwrap();
+                    }
                 }
                 if let Some((_, listener)) = &open {
                     while let Ok((client, _)) = listener.accept() {

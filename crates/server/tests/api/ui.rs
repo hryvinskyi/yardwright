@@ -75,7 +75,7 @@ async fn a_bad_or_an_integrations_token_shows_the_form_again_with_one_sentence()
     let bad = post_sign_in(&world, "yw_not-a-token-anyone-was-ever-given-xyz").await;
     assert_eq!(bad.status, StatusCode::OK);
     assert!(
-        bad.text.contains("That token wasn't recognised"),
+        bad.text.contains("That token wasn&#39;t recognised"),
         "{}",
         bad.text
     );
@@ -96,7 +96,7 @@ async fn a_person_who_signs_in_comes_back_to_the_page_they_asked_for() {
     let form = "/ui/login?next=%2Fui%2Fkanban%2Fitems%2F7%3Fview%3Dlist";
     assert_eq!(sent.location(), form);
     let mistyped = post_sign_in_at(&world, form, "yw_not-a-token-anyone-was-ever-given-xyz").await;
-    assert!(mistyped.text.contains("That token wasn't recognised"));
+    assert!(mistyped.text.contains("That token wasn&#39;t recognised"));
     assert!(
         !mistyped.text.contains("action="),
         "the form is posted where it stands: {}",
