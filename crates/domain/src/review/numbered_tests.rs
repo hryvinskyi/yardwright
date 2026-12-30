@@ -55,6 +55,7 @@ fn named_among(
         repo: &TrackerRepo::parse("acme/api").unwrap(),
         branch: &BranchName::parse(branch).unwrap(),
         title: title.as_ref(),
+        default: Some(&BranchName::parse("main").unwrap()),
     };
     let naming = claim_named_by(&claimed, &pull, &two_repo_settings())?;
     let open: Vec<(ItemId, Option<ExternalRef>)> = open
@@ -125,9 +126,9 @@ fn a_pull_request_is_for_the_only_claim_its_numbers_fit_when_its_author_holds_it
     };
     let issue = |member| on(7, member, Some("gh:acme/api#42"));
     let both = || on(42, BOB, Some("gh:acme/api#42"));
-    let elsewhere = |repo| {
+    let bobs_on = |repo, branch| {
         let (claim, reference) = bobs();
-        (works_on(repo, "bob/totals", claim), reference)
+        (works_on(repo, branch, claim), reference)
     };
     for (claims, item, why) in [
         (vec![bobs(), on(8, ALICE, None)], Some(42), "it alone fits"),
@@ -137,11 +138,20 @@ fn a_pull_request_is_for_the_only_claim_its_numbers_fit_when_its_author_holds_it
         (vec![bobs(), issue(ALICE)], None, "bob's or alice's"),
         (vec![of_a_run()], None, "the run records its own"),
         (
-            vec![elsewhere("api")],
+            vec![bobs_on("api", "bob/totals")],
             None,
             "its work is on another branch",
         ),
-        (vec![elsewhere("web")], Some(42), "it has no branch here"),
+        (
+            vec![bobs_on("web", "bob/totals")],
+            Some(42),
+            "it has no branch here",
+        ),
+        (
+            vec![bobs_on("api", "main")],
+            Some(42),
+            "it has no branch of its own yet",
+        ),
     ] {
         let title = Some("Rates (#42)");
         assert_eq!(named(&claims, "bob/42-rates", title), item, "{why}");

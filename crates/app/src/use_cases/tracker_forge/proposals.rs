@@ -98,6 +98,7 @@ impl<'a> ProposalsStep<'a> {
                 reference: references.get(&claim.item),
             })
             .collect();
+        let default = read.forge_default_branch(run.project, repo).await?;
         let mut proposals = Vec::new();
         let mut open: Option<Vec<ItemRecord>> = None;
         for seen in waiting {
@@ -127,6 +128,7 @@ impl<'a> ProposalsStep<'a> {
                 repo,
                 branch: &branch,
                 title: seen.pull.title.as_ref(),
+                default: default.as_ref().map(|default| &default.name),
             };
             let mut items: Vec<ItemId> = claims_proposed_by(&live, author, &spec.id, &branch)
                 .into_iter()
@@ -432,6 +434,16 @@ mod tests {
             .await;
             assert!(!is_recorded(&env, item).await, "{branch}, dropped");
         }
+    }
+
+    #[tokio::test]
+    async fn a_claim_made_on_the_default_branch_gets_the_pull_request_that_names_its_item() {
+        let env = project().await;
+        let item = claimed_on(&env, 42, "main").await;
+        read(&env, |pull| pull.head_ref = "bob/42-rates".to_owned()).await;
+        // The pass that meets the claim first asks which branch is the default one.
+        pass(&env).await;
+        assert!(is_recorded(&env, item).await);
     }
 
     #[tokio::test]

@@ -80,13 +80,16 @@ pub struct NamingPull<'a> {
     pub branch: &'a BranchName,
     /// Its title, when it is known.
     pub title: Option<&'a ForeignLine>,
+    /// The default branch of its repository, when it is known.
+    pub default: Option<&'a BranchName>,
 }
 
 /// The claim that `pull` names by a number, when no claim among `claims`, the live ones of the
 /// project, is on its branch: the only one a number of it fits, if its author holds it and no run
 /// does. None when the numbers fit several claims, whoever holds them, since nothing tells which is
-/// meant. No number fits a claim that is on another branch of that repository: its work is there. Whether
-/// the claim is meant depends on the items nobody claimed as well: [`Naming::is_meant_among`].
+/// meant. No number fits a claim that is on another branch of that repository, since its work is there;
+/// one on the default branch has no branch of its own yet. Whether the claim is meant depends on the
+/// items nobody claimed as well: [`Naming::is_meant_among`].
 ///
 /// A number stands at the start of the branch or of a part of it, before a `-`, a `_` or its end
 /// (`42-rates`, `bob/42-rates`): that of an item, or of the issue an item has in any repository. In
@@ -128,7 +131,10 @@ pub fn claim_named_by<'a>(
     };
     let mut fitting = claims
         .iter()
-        .filter(|claimed| claimed.claim.branch(pull.listed).is_none())
+        .filter(|claimed| {
+            let on = claimed.claim.branch(pull.listed);
+            on.is_none() || on == pull.default
+        })
         .map(naming)
         .filter(|naming| naming.in_title || !naming.in_branch.is_empty());
     let (only, None) = (fitting.next()?, fitting.next()) else {
