@@ -252,6 +252,32 @@ fn a_program_decides_what_the_code_leaves_open_and_only_when_it_is_asked() {
 }
 
 #[test]
+fn no_program_is_asked_about_a_method_that_the_text_only_implies() {
+    let text = "class Stamp:\n    def __call__(self): pass\n\
+                class Seal:\n    def __call__(self): pass\n\
+                def run(stamp: Stamp | Seal):\n    stamp()\n";
+    let checkout = Checkout::of(&[("app.py", text)]);
+    let root = checkout.root.clone();
+    // At the bracket of the call it speaks of the name before it.
+    let play = Play {
+        locates: Arc::new(move |_, _| Ok(at(vec![named(&root, "app.py", "run", 0)]))),
+        ..Play::default()
+    };
+    let server = Program {
+        languages: BTreeSet::from([Language::parse("python").unwrap()]),
+        ..program("server", &[Operation::Definition])
+    };
+    let (graph, log) = hosted(&checkout, &[server], &play);
+    let answer = verified(&graph, &View::Working, "app.py#Stamp::__call__");
+    assert_eq!(
+        uses(&answer),
+        ["app.py#run may call app.py#Stamp::__call__"]
+    );
+    let log = log.lock().unwrap();
+    assert!(!log.iter().any(|line| line.starts_with("definition")));
+}
+
+#[test]
 fn what_was_said_of_local_files_ends_with_the_first_change_and_of_a_commit_never() {
     let checkout = undecided();
     let asks = program("server", &[Operation::Definition]);
@@ -403,25 +429,35 @@ fn a_word_that_is_not_about_exactly_this_code_proves_nothing() {
 
 #[test]
 fn nothing_is_kept_of_an_answer_when_a_file_changed_while_it_was_given() {
-    let checkout = undecided();
-    let root = checkout.root.clone();
-    let right = leads_to_one(&checkout).locates;
-    let play = Play {
-        locates: Arc::new(move |operation, asked| {
-            fs::write(root.join("late.php"), "<?php\n").unwrap();
-            right(operation, asked)
-        }),
-        ..Play::default()
-    };
-    let asks = program("server", &[Operation::Definition]);
-    let (graph, _) = hosted(&checkout, &[asks], &play);
-    let answer = verified(&graph, &View::Working, "one.php#send");
-    assert_eq!(words(&answer)[0].0, Confidence::Possible);
-    let [(reason, detail)] = faults(&answer).try_into().unwrap();
-    assert_eq!(reason, GapReason::AdapterFailed);
-    assert!(detail.contains("changed"), "{detail}");
-    let later = graph.explore(&View::Working, "one.php#send", &Asking::default());
-    assert_eq!(words(&later.unwrap())[0].0, Confidence::Possible);
+    // A new file that no question is about, and the one that holds the place asked about next.
+    for changed in ["late.php", "user.php"] {
+        let checkout = undecided();
+        checkout.write("user.php", "<?php\nfunction ask() { send(); }\n");
+        let root = checkout.root.clone();
+        let right = leads_to_one(&checkout).locates;
+        let play = Play {
+            locates: Arc::new(move |operation, asked| {
+                fs::write(root.join(changed), "<?php\n").unwrap();
+                right(operation, asked)
+            }),
+            ..Play::default()
+        };
+        let asks = program("server", &[Operation::Definition]);
+        let (graph, _) = hosted(&checkout, &[asks], &play);
+        let asking = Asking {
+            verify: Some(&Forever),
+            ..Asking::default()
+        };
+        let answer = graph.explore(&View::Working, "one.php#send", &asking);
+        let answer = answer.unwrap_or_else(|error| panic!("{changed}: {error}"));
+        let told: Vec<_> = words(&answer).into_iter().map(|(sure, _)| sure).collect();
+        assert_eq!(told, [Confidence::Possible; 2], "{changed}");
+        let [(reason, detail)] = faults(&answer).try_into().unwrap();
+        assert_eq!(reason, GapReason::AdapterFailed);
+        assert!(detail.contains("changed"), "{detail}");
+        let later = graph.explore(&View::Working, "one.php#send", &Asking::default());
+        assert_eq!(words(&later.unwrap())[0].0, Confidence::Possible);
+    }
 }
 
 #[test]

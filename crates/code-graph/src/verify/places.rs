@@ -7,7 +7,7 @@ use yw_code_engine::EngineError;
 use yw_code_model::adapter::{StatedLocation, StatedPlace};
 use yw_code_model::answer::Location;
 use yw_code_model::digest::Digest;
-use yw_code_model::facts::{DeclarationKind, FileFacts, LocalId};
+use yw_code_model::facts::{DeclarationKind, FileFacts, LocalId, Target};
 use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::names::{AdapterId, RelativePath};
 use yw_code_model::place::{Lines, Site, Span};
@@ -95,7 +95,10 @@ impl<'a, 'g> Texts<'a, 'g> {
         }
     }
 
-    /// The text of a file with this digest; none when it is another one by now or no UTF-8.
+    /// The text of a file with this digest; none when the file is of another one or no UTF-8.
+    ///
+    /// # Errors
+    /// [`Error::Moved`](crate::error::Error::Moved) when the file changed since the view was listed.
     pub(super) fn get(&mut self, path: &RelativePath, content: Digest) -> Result<Option<Rc<str>>> {
         if let Some(known) = self.known.get(path) {
             return Ok(known.clone());
@@ -208,7 +211,8 @@ impl<'a, 'g> Texts<'a, 'g> {
         Ok(Ok((row, references)))
     }
 
-    /// The references whose bytes are exactly these.
+    /// The references whose bytes are exactly these. A member that the text only implies, as the one that
+    /// a call of a value uses, is left out: at its bracket a program answers for the word beside it.
     pub(super) fn references_at(
         &self,
         reader: &Reader,
@@ -216,7 +220,20 @@ impl<'a, 'g> Texts<'a, 'g> {
         site: Site,
     ) -> Result<Vec<Reference>> {
         let facts = reader.facts(row.file.id).map_err(EngineError::from)?;
-        Ok(facts.map_or_else(Vec::new, |facts| of_site(row, &facts, site)))
+        let Some(facts) = facts else {
+            return Ok(Vec::new());
+        };
+        let length = usize::try_from(site.span.len()).unwrap_or(usize::MAX);
+        let is_implied = facts.references.iter().any(|one| {
+            let is_longer =
+                matches!(&one.target, Target::Member { name, .. } if name.len() > length);
+            one.site == site && is_longer
+        });
+        Ok(if is_implied {
+            Vec::new()
+        } else {
+            of_site(row, &facts, site)
+        })
     }
 
     /// A place that is only told, by the lines of the text.

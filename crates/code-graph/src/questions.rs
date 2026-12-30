@@ -9,6 +9,7 @@ use yw_code_model::answer::{
     Address, Answer, Continuation, Exploration, Found, Impact, Node, Requested, TypeAnswer,
     ViewSide,
 };
+use yw_code_model::gaps::Gap;
 use yw_code_model::names::RelativePath;
 use yw_code_model::place::Place;
 use yw_code_model::reader::{Budget, GraphReader};
@@ -124,7 +125,8 @@ impl Graph {
         let renamed = self.repo.renamed(&base, &new)?;
         let compared = |budget| {
             let more = asking.more;
-            self.compared((&old, &new), &files, &renamed, &limits, more, budget)
+            let files = (&files_before, &files);
+            self.compared((&old, &new), files, &renamed, &limits, more, budget)
         };
         let mut answer = compared(asking.budget)?;
         if let Some(budget) = asking.verifying() {
@@ -156,7 +158,7 @@ impl Graph {
     fn compared(
         &self,
         (old, new): (&Fixed, &Fixed),
-        files: &Files<'_>,
+        (files_before, files): (&Files<'_>, &Files<'_>),
         renamed: &[(RelativePath, RelativePath)],
         limits: &EngineLimits,
         more: Option<&Continuation>,
@@ -164,6 +166,7 @@ impl Graph {
     ) -> Result<Answer<Impact>> {
         let (before, after) = (self.reader(old)?, self.reader(new)?);
         let mut delta = Delta::between(&before, &after)?;
+        let unread = set_unread_apart(&mut delta, files_before, files);
         for (old, new) in renamed {
             delta = delta.with_renamed(old, new);
         }
@@ -192,10 +195,45 @@ impl Graph {
         let uses = consumers.iter().filter(|one| one.side == ViewSide::After);
         let uses = uses.map(|one| &one.link);
         choosing::tell(&engine, &known.1, nodes, uses, implementations)?;
+        let untold = unread.into_iter();
+        let untold: Vec<_> = untold.filter(|gap| !answer.gaps().contains(gap)).collect();
+        answer.add_gaps(untold);
         end(before);
         end(after);
         Ok(answer)
     }
+}
+
+/// Takes out of what changed all that comes from a file which both states have and only one of them could
+/// read, as one that grew over the limit. What such a file says is neither gone nor new. Gives the gap of
+/// each.
+fn set_unread_apart(delta: &mut Delta, before: &Files<'_>, after: &Files<'_>) -> BTreeSet<Gap> {
+    let (before, after) = (before.selection(), after.selection());
+    let mut gaps = BTreeSet::new();
+    let mut is_known = |gap: Option<Gap>| {
+        let is_known = gap.is_none();
+        gaps.extend(gap);
+        is_known
+    };
+    delta.files.retain(|file| {
+        is_known(match (&file.before, &file.after) {
+            (Some(gone), None) => after.gap_of(gone),
+            (None, Some(new)) => before.gap_of(new),
+            (Some(_), Some(_)) | (None, None) => None,
+        })
+    });
+    let of_manifest = |path: &RelativePath| {
+        let unread = [after, before].into_iter();
+        let mut unread = unread.filter(|selection| !selection.files.contains_key(path));
+        unread.find_map(|selection| selection.gap_of(path))
+    };
+    delta
+        .dependencies
+        .retain(|(manifest, _)| is_known(of_manifest(manifest)));
+    delta
+        .configuration
+        .retain(|manifest| is_known(of_manifest(manifest)));
+    gaps
 }
 
 /// The definitions at these addresses, as the answer describes them.

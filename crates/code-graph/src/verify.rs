@@ -21,7 +21,7 @@ use yw_code_model::snapshot::Revision;
 use yw_code_store::{BoundPair, Reader, StoreError};
 
 use crate::asking::Asking;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::graph::Graph;
 use crate::ports::{AskedAt, Program, Sees};
 use crate::programs::{Seen, nobody};
@@ -229,7 +229,11 @@ impl Graph {
             unverified: BTreeMap::new(),
             said: Vec::new(),
         };
-        let (words, mut heard) = round.ask(open)?;
+        let (words, mut heard) = match round.ask(open) {
+            // A file that holds the next place is another one by now.
+            Err(Error::Moved) => return Ok(moved()),
+            asked => asked?,
+        };
         // A store in memory cannot be written while it is read.
         drop(reader);
         // A file that changed while a program answered may be what it answered from.

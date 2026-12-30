@@ -1,5 +1,6 @@
-//! What Git says of a checkout. No filter of the checkout is run, no link is followed and nothing is
-//! written.
+//! What Git says of a checkout. No link is followed and nothing is written. No filter of the checkout is
+//! run either, but for one question: whether the working tree is what a commit has. To answer that, Git
+//! runs the clean filters that the person configured on each file whose time changed.
 
 mod disk;
 mod history;
@@ -107,6 +108,8 @@ impl Repo {
     /// Whether the working tree and the staging area are what the commit has: nothing is changed, and
     /// nothing is new that Git does not ignore. A file that Git was told not to look at may be changed
     /// without a word, so that a tree with one is not taken for the commit.
+    ///
+    /// Git runs the configured clean filters here, as every `git status` does.
     pub(crate) fn is_clean(&self) -> Result<bool> {
         let changed = output(
             &self.root,

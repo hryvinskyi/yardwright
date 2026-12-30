@@ -1,7 +1,5 @@
 //! Where a graph is kept between two questions.
 
-use std::fs;
-use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -10,13 +8,6 @@ use yw_code_store::{Purpose, Store, StoreError};
 use crate::error::{Error, Result};
 
 const FILE: &str = "graph.sqlite3";
-
-/// The files in which earlier versions kept a graph. Nothing reads them.
-const EARLIER: [&str; 3] = [
-    "graph-v3.sqlite3",
-    "graph-v3.sqlite3-wal",
-    "graph-v3.sqlite3-shm",
-];
 
 /// The store of a checkout, which is opened when it is needed first.
 #[derive(Debug)]
@@ -61,20 +52,6 @@ impl Cache {
         } else {
             Ok(None)
         }
-    }
-
-    /// Deletes what earlier versions left in the directory.
-    pub(crate) fn delete_earlier(&self) -> Result<()> {
-        let Some(directory) = &self.directory else {
-            return Ok(());
-        };
-        for name in EARLIER {
-            match fs::remove_file(directory.join(name)) {
-                Err(error) if error.kind() != ErrorKind::NotFound => return Err(error.into()),
-                Ok(()) | Err(_) => {}
-            }
-        }
-        Ok(())
     }
 
     /// What a failure of the store means to the person who asked.

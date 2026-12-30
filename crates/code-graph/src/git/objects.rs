@@ -1,5 +1,9 @@
 //! The texts of objects, read through processes of Git that stay for as long as they are needed.
 
+#[cfg(test)]
+#[path = "objects_tests.rs"]
+mod tests;
+
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Stdio};
@@ -73,17 +77,18 @@ impl Objects {
         let mut batch = Batch::new(&self.root, "--batch-check")?;
         let Batch { input, output, .. } = &mut batch;
         std::thread::scope(|scope| {
-            // Git answers while it is asked. Were the answers read only after the last question, both
-            // sides would wait for the other as soon as a pipe is full.
+            // Git answers while it is asked, and every answer is read, also behind one that is an error.
+            // Were one left in the pipe, both sides would wait for the other as soon as it is full.
             let asking = scope.spawn(move || {
                 for object in objects {
                     writeln!(input, "{object}")?;
                 }
                 input.flush()
             });
-            let sizes = objects.iter().map(|object| size(output, object)).collect();
+            let sizes = objects.iter().map(|object| size(output, object));
+            let sizes: Vec<_> = sizes.collect();
             asking.join().map_err(|_| Error::Git)??;
-            sizes
+            sizes.into_iter().collect()
         })
     }
 }

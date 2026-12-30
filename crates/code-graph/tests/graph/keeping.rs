@@ -1,10 +1,9 @@
 //! What is kept between two questions, and what is given up.
 
-use std::fs;
-
 use yw_code_graph::View;
 use yw_code_model::answer::Found;
 
+use crate::builds::{Build, DEFINITION, UTF8, document, occurrence};
 use crate::support::{Checkout, roots, uses};
 
 #[test]
@@ -42,24 +41,12 @@ fn only_what_changed_is_parsed_and_callers_follow_it() {
 }
 
 #[test]
-fn pruning_keeps_one_view_and_removes_the_cache_of_earlier_versions() {
+fn pruning_keeps_one_view() {
     let checkout = Checkout::of(&[("code.php", "<?php\nfunction send() {}\n")]);
     let revision = View::Revision(checkout.commit());
-    // An earlier version left its files here. They are neither read nor touched by a question.
-    fs::create_dir(checkout.cache()).unwrap();
-    let old = [
-        "graph-v3.sqlite3",
-        "graph-v3.sqlite3-wal",
-        "graph-v3.sqlite3-shm",
-    ]
-    .map(|name| checkout.cache().join(name));
-    for file in &old {
-        fs::write(file, "an earlier layout").unwrap();
-    }
     for view in [&View::Working, &View::Staged, &revision] {
         checkout.graph.synchronise(view).unwrap();
     }
-    assert!(old.iter().all(|file| file.exists()));
 
     let left = checkout.graph.prune(&revision).unwrap().kept;
     assert_eq!(left.files, 1);
@@ -68,8 +55,53 @@ fn pruning_keeps_one_view_and_removes_the_cache_of_earlier_versions() {
         [&revision, &View::Working, &View::Staged].map(kept),
         [true, false, false]
     );
-    assert!(!old.iter().any(|file| file.exists()));
     assert_eq!(roots(&checkout.explore("send()")), ["code.php#send"]);
+}
+
+#[test]
+fn of_the_commits_the_last_eight_are_kept_and_the_one_that_a_build_spoke_of_under_the_files() {
+    let (api, client) = (
+        "<?php\nfunction send() {}\n",
+        "<?php\nfunction run() { deliver(); }\n",
+    );
+    let checkout = Checkout::of(&[("api.php", api), ("client.php", client)]);
+    let commits: Vec<_> = (0..10)
+        .map(|round| {
+            checkout.write("round.txt", &round.to_string());
+            checkout.commit()
+        })
+        .collect();
+    let ask = |commit: &String| {
+        let answer = checkout.explore_in(&View::Revision(commit.clone()), "send()");
+        assert_eq!(roots(&answer), ["api.php#send"]);
+    };
+    let (under, earlier) = commits.split_last().unwrap();
+    let send = occurrence(api, "send", 0, UTF8, "api/send", DEFINITION);
+    let call = occurrence(client, "deliver", 0, UTF8, "api/send", 0);
+    let documents = [
+        document("api.php", UTF8, vec![send]),
+        document("client.php", UTF8, vec![call]),
+    ];
+    let build = Build::new(&checkout, "debug", under, &documents);
+    build.import(&checkout).unwrap();
+    let (last, first) = earlier.split_last().unwrap();
+    for commit in first {
+        ask(commit);
+    }
+    // The first one is asked about once more, so that the second is now the one asked longest ago.
+    ask(&first[0]);
+    ask(last);
+
+    let is_kept = |commit: &String| {
+        let status = checkout.graph.status(&View::Revision(commit.clone()));
+        status.unwrap().kept.is_some()
+    };
+    let kept: Vec<_> = commits.iter().map(is_kept).collect();
+    let mut expected = [true; 10];
+    expected[1] = false;
+    assert_eq!(kept, expected);
+    let local = checkout.explore("send()");
+    assert_eq!(uses(&local), ["client.php#run calls api.php#send"]);
 }
 
 #[test]

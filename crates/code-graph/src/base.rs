@@ -139,5 +139,7 @@ fn unheld(before: &Files<'_>, now: &Files<'_>) -> Result<Unheld> {
             unheld.files.push(path.clone());
         }
     }
+    // What stands in one that may not be opened is not known to be the same.
+    unheld.files.extend(new.closed().cloned());
     Ok(unheld)
 }

@@ -75,6 +75,77 @@ fn a_build_joins_two_languages_and_is_seen_from_both_ends() {
     assert_eq!(bound(&answer), 1);
 }
 
+#[test]
+fn a_place_is_counted_once_however_often_the_index_names_it() {
+    let send = "<?php\nfunction send() {}\n";
+    let client = "<?php\nfunction run() { send(); pack(); lost(); }\n";
+    let page = "<button on:press={deliver}>\n";
+    let checkout = Checkout::of(&[
+        ("one.php", send),
+        ("two.php", send),
+        ("client.php", client),
+        ("page.tmpl", page),
+    ]);
+    let revision = checkout.commit();
+    let declared = |path: &str| {
+        let send = occurrence(send, "send", 0, UTF8, "a/send", DEFINITION);
+        document(path, UTF8, vec![send])
+    };
+    let twice = |path: &str, text: &str, of: &[(&str, &str)]| {
+        let of = of.iter().chain(of);
+        let of = of.map(|(word, symbol)| occurrence(text, word, 0, UTF8, symbol, 0));
+        document(path, UTF8, of.collect())
+    };
+    let of_client = [
+        ("send", "a/send"),
+        ("pack", "tool cargo core 1.99.1 pack()."),
+        ("lost", "of another scheme"),
+    ];
+    let documents = [
+        declared("one.php"),
+        declared("two.php"),
+        twice("client.php", client, &of_client),
+        twice("page.tmpl", page, &[("deliver", "a/send")]),
+    ];
+    let build = Build::new(&checkout, "debug", &revision, &documents);
+    let taken = build.import(&checkout).unwrap();
+    // Nothing explains the last call, and nothing the file that no adapter reads.
+    assert_eq!(
+        (taken.bindings, taken.outside, taken.unexplained),
+        (1, 1, 2)
+    );
+}
+
+#[test]
+fn a_document_of_a_file_that_is_left_out_is_passed_over_and_counted() {
+    let (send, inside) = ("pub fn send() {}\n", "pub fn inside() { deliver(); }\n");
+    let library = "mod coverage;\npub fn run() { deliver(); }\n";
+    let checkout = Checkout::of(&[
+        ("src/api.rs", send),
+        ("src/lib.rs", library),
+        ("src/coverage/mod.rs", inside),
+    ]);
+    let revision = checkout.commit();
+    let call = |path: &str, text: &str| {
+        let call = occurrence(text, "deliver", 0, UTF8, "a/send", 0);
+        document(path, UTF8, vec![call])
+    };
+    let declared = occurrence(send, "send", 0, UTF8, "a/send", DEFINITION);
+    let documents = [
+        document("src/api.rs", UTF8, vec![declared]),
+        call("src/lib.rs", library),
+        call("src/coverage/mod.rs", inside),
+    ];
+    let build = Build::new(&checkout, "debug", &revision, &documents);
+    let taken = build.import(&checkout);
+    let taken = taken.unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!((taken.documents, taken.bindings), (2, 1));
+    let told = serde_json::to_value(&taken).unwrap();
+    assert_eq!(told["left_out"], json!(1), "{told}");
+    let answer = checkout.explore_in(&View::Revision(revision), "src/api.rs#send");
+    assert_eq!(links(&answer), ["src/lib.rs#run calls src/api.rs#send"]);
+}
+
 /// An index in which one file declares `send` and `seal`, and another calls them by names that nobody
 /// declares, behind letters that no two encodings count alike.
 fn renamed_calls(checkout: &Checkout, encoding: i32) -> Vec<WireDocument> {

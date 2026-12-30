@@ -8,7 +8,7 @@ use yw_code_graph::{Graph, Limits as AskedLimits, View};
 use yw_code_languages::{Described, InterfaceReader, InterfaceReport, Languages};
 use yw_code_model::digest::Digest;
 use yw_code_model::evidence::{Confidence, Evidence, InterfaceDocument};
-use yw_code_model::gaps::StopReason;
+use yw_code_model::gaps::{GapReason, StopReason};
 use yw_code_model::interfaces::{InterfaceFact, Protocol, Side};
 use yw_code_model::names::{RelativePath, RepositoryId};
 use yw_code_model::place::{Place, Site, Span};
@@ -256,6 +256,38 @@ fn a_document_that_a_link_took_the_place_of_is_not_told_as_gone() {
         open.contains(&"OperationsUnread openapi.yaml".to_owned()),
         "{open:?}"
     );
+    let census = checkout.graph.census(&View::Working).unwrap();
+    let [gap] = census.gaps.as_slice() else {
+        panic!("one gap: {:?}", census.gaps);
+    };
+    let detail = gap.detail.as_deref().unwrap_or_default();
+    assert!(detail.contains("a link"), "{gap:?}");
+}
+
+#[test]
+fn how_a_changed_document_is_read_is_told_in_one_way_however_little_of_it_is_known() {
+    let document = |paths: &str| format!("openapi: 3.0.0\ninfo: {{version: 1}}\npaths: {paths}\n");
+    let checkout = Checkout::of(&[(
+        "openapi.yaml",
+        &document("{/widgets: {get: {operationId: list}}}"),
+    )]);
+    checkout.commit();
+    for (what, paths) in [
+        ("broken", "{/widgets: {get: {operationId: list}"),
+        ("elsewhere", "{/widgets: {$ref: 'other.yaml#/widgets'}}"),
+        ("without an operation", "{}"),
+    ] {
+        checkout.write("openapi.yaml", &document(paths));
+        let answer = checkout.impact("HEAD", &View::Working, AskedLimits::default());
+        let gaps = answer.gaps().iter();
+        let told = gaps.filter(|gap| gap.reason == GapReason::UnknownLanguage);
+        let told: Vec<_> = told.filter_map(|gap| gap.detail.as_deref()).collect();
+        assert_eq!(
+            told,
+            ["of this document only the operations are read"],
+            "{what}"
+        );
+    }
 }
 
 /// Reads each document as one operation that is called by its text, and counts how often it reads.

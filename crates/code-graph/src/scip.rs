@@ -15,7 +15,7 @@ use yw_code_engine::EngineError;
 use yw_code_model::digest::Digest;
 use yw_code_model::names::{BuildId, RelativePath};
 use yw_code_model::place::Lines;
-use yw_code_model::reader::{BindingSource, BindingTarget, GraphReader};
+use yw_code_model::reader::{BindingSource, GraphReader};
 use yw_code_store::{CoveredFile, Reader};
 
 use crate::error::Result;
@@ -37,16 +37,20 @@ pub struct Artifact {
     pub indexer: String,
     /// The digest of the index.
     pub digest: Digest,
-    /// How many files the index is of.
+    /// How many files the index says something of that was taken in.
     pub documents: u64,
+    /// How many of its files the commit has and the graph does not read as code, by the rules of what
+    /// is read. Nothing is kept of these.
+    pub left_out: u64,
     /// How many places it says something of.
     pub occurrences: u64,
-    /// How many references it leads to a declaration of the repository.
+    /// How many places of references it leads to a declaration of the repository. A place counts once,
+    /// however many declarations it leads to and however often the index names it.
     pub bindings: u64,
-    /// How many references it leads into another package.
+    /// How many places of references it leads into another package.
     pub outside: u64,
-    /// How many references have a symbol of which it is not known what it stands for. Nothing is kept
-    /// of these. A reference in a file that no adapter reads is one of them, whatever its symbol.
+    /// How many places of references have a symbol of which it is not known what it stands for. Nothing
+    /// is kept of these. A place in a file that no adapter reads is one of them, whatever its symbol.
     pub unexplained: u64,
     /// The files that the index before this one of the same build was of and this one is not.
     pub lost: Vec<RelativePath>,
@@ -61,6 +65,7 @@ struct Reading<'g> {
     seen: BTreeSet<RelativePath>,
     pairs: Pairs,
     occurrences: u64,
+    left_out: u64,
 }
 
 impl Graph {
@@ -87,6 +92,7 @@ impl Graph {
             seen: BTreeSet::new(),
             pairs: Pairs::default(),
             occurrences: 0,
+            left_out: 0,
         };
         reading.read(index)?;
         let packages = reading.reader.packages().map_err(EngineError::from)?;
@@ -96,6 +102,7 @@ impl Graph {
             covered,
             pairs,
             occurrences,
+            left_out,
             ..
         } = reading;
         // A store in memory cannot be written while it is read.
@@ -118,22 +125,16 @@ impl Graph {
                 &joined.pairs,
             )
             .map_err(|error| self.cache().failed(error))?;
-        let leads_here = |here: bool| {
-            let mut count = 0;
-            for pair in &joined.pairs {
-                count += u64::from(matches!(pair.target, BindingTarget::Here(_)) == here);
-            }
-            count
-        };
         Ok(Artifact {
             build,
             indexer: format!("{} {}", manifest.indexer, manifest.version),
             digest: manifest.sha256,
             documents: number(covered.len()),
+            left_out,
             occurrences,
-            bindings: leads_here(true),
-            outside: leads_here(false),
-            unexplained: joined.unexplained,
+            bindings: number(joined.here.len()),
+            outside: number(joined.outside.len()),
+            unexplained: number(joined.unexplained.len()),
             lost: bound.lost,
         })
     }
@@ -182,7 +183,13 @@ impl Reading<'_> {
         };
         let no_file = || Mismatch::NoFile(path.clone());
         let row = self.reader.file(&path).map_err(EngineError::from)?;
-        let row = row.ok_or_else(no_file)?;
+        let Some(row) = row else {
+            if self.files.selection().leaves(&path) {
+                self.left_out += 1;
+                return Ok(());
+            }
+            return Err(no_file().into());
+        };
         let facts = self.reader.facts(row.file.id).map_err(EngineError::from)?;
         let facts = facts.ok_or_else(no_file)?;
         let text = self.files.text(&path)?;

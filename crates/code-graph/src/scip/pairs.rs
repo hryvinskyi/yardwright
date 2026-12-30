@@ -1,6 +1,6 @@
 //! Which references an index leads to which declarations.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use yw_code_model::facts::{FileFacts, LocalId};
 use yw_code_model::names::Language;
@@ -19,9 +19,19 @@ pub(super) struct Pairs {
     /// The number of each symbol. One that is local to a document has the number of the document too.
     symbols: HashMap<(Option<usize>, String), usize>,
     known: Vec<Known>,
-    references: Vec<(FactsEnd, usize)>,
-    /// How many references stand in files that no adapter reads.
-    unread: u64,
+    references: Vec<Referred>,
+    /// The places of references in files that no adapter reads.
+    unread: BTreeSet<At>,
+}
+
+/// Where a reference stands: the number of the document and the bytes in it.
+type At = (usize, Span);
+
+/// A reference, with the number of the symbol that the index gives it.
+struct Referred {
+    at: At,
+    reference: FactsEnd,
+    symbol: usize,
 }
 
 /// What an index says of one symbol.
@@ -44,10 +54,15 @@ pub(super) struct Places<'f> {
     is_read: bool,
 }
 
-/// The pairs, and how many places have a symbol that nothing explains.
+/// The pairs, and the places of references by where they lead.
 pub(super) struct Joined {
     pub(super) pairs: Vec<BoundPair>,
-    pub(super) unexplained: u64,
+    /// Those that lead to a declaration of the repository.
+    pub(super) here: BTreeSet<At>,
+    /// Those that lead into another package.
+    pub(super) outside: BTreeSet<At>,
+    /// Those with a symbol that nothing explains.
+    pub(super) unexplained: BTreeSet<At>,
 }
 
 impl<'f> Places<'f> {
@@ -101,8 +116,11 @@ impl Pairs {
             &places.references
         };
         let ends = found.get(&span).map_or(&[][..], Vec::as_slice);
+        let at = (places.document, span);
         if ends.is_empty() && !is_definition {
-            self.unread += u64::from(!places.is_read);
+            if !places.is_read {
+                self.unread.insert(at);
+            }
             return;
         }
         let document = is_local(&symbol).then_some(places.document);
@@ -113,7 +131,11 @@ impl Pairs {
         }
         if !is_definition {
             let ends = ends.iter().cloned();
-            self.references.extend(ends.map(|end| (end, number)));
+            self.references.extend(ends.map(|reference| Referred {
+                at,
+                reference,
+                symbol: number,
+            }));
         } else if let Some(known) = self.known.get_mut(number) {
             known.is_defined = true;
             known.declarations.extend_from_slice(ends);
@@ -142,17 +164,25 @@ impl Pairs {
         }
         let mut joined = Joined {
             pairs: Vec::new(),
+            here: BTreeSet::new(),
+            outside: BTreeSet::new(),
             unexplained: self.unread,
         };
-        for (reference, number) in self.references {
-            let targets = targets.get(number).map_or(&[][..], Vec::as_slice);
+        for one in self.references {
+            let targets = targets.get(one.symbol).map_or(&[][..], Vec::as_slice);
             if targets.is_empty() {
-                joined.unexplained += 1;
+                joined.unexplained.insert(one.at);
             }
-            joined.pairs.extend(targets.iter().map(|target| BoundPair {
-                reference: reference.clone(),
-                target: target.clone(),
-            }));
+            for target in targets {
+                match target {
+                    BindingTarget::Here(_) => joined.here.insert(one.at),
+                    BindingTarget::Outside(_) => joined.outside.insert(one.at),
+                };
+                joined.pairs.push(BoundPair {
+                    reference: one.reference.clone(),
+                    target: target.clone(),
+                });
+            }
         }
         joined
     }

@@ -167,8 +167,8 @@ impl<'g> Files<'g> {
                 documents.take(path, report, MOST_BYTES);
             }
         }
-        for path in self.selection.unread_documents(self.languages) {
-            documents.leave(path);
+        for (path, why) in self.selection.unread_documents(self.languages) {
+            documents.leave(path, why);
         }
         self.documents.get_or_init(|| documents);
         Ok(read)

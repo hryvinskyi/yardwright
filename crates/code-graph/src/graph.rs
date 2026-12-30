@@ -33,6 +33,9 @@ use crate::view::{Fixed, View};
 /// team it belongs to is not known here.
 const LOCAL: &str = "local";
 
+/// How many commits are kept of those that were asked about, beside the one at `HEAD`.
+const MOST_COMMITS: usize = 8;
+
 /// The code of one checkout: its files as Git tells of them, what was learned of them before, and the
 /// questions to it. Clones share what is kept.
 #[derive(Clone)]
@@ -163,6 +166,7 @@ impl Graph {
     /// Those of [`Graph::synchronise`].
     pub fn rebuild(&self, view: &View) -> Result<Synchronised> {
         let view = self.fix(view)?;
+        let is_new = self.is_new(&view)?;
         let (files, did) = self.with_programs(|| {
             let files = self.files(&view)?;
             let _turn = self.programs.look_at(&files);
@@ -176,6 +180,7 @@ impl Graph {
             Ok((files, did.map_err(|error| self.cache.failed(error))?))
         })?;
         self.take_documents(&view, &files)?;
+        self.forget_for(is_new)?;
         self.told(&view, &files, did, &Requirements::default())
     }
 
@@ -241,7 +246,7 @@ impl Graph {
     }
 
     /// Brings a view up to date and deletes every other one but the restored snapshot that it lies on,
-    /// with what builds said of them, and what earlier versions of this program kept.
+    /// with what builds said of them.
     ///
     /// # Errors
     /// Those of [`Graph::synchronise`].
@@ -255,7 +260,6 @@ impl Graph {
             .store()?
             .prune(&kept)
             .map_err(|error| self.cache.failed(error))?;
-        self.cache.delete_earlier()?;
         self.told(&view, &files, did, &Requirements::default())
     }
 
@@ -280,11 +284,37 @@ impl Graph {
 
     /// The files that a view has now, once the kept view holds them.
     pub(crate) fn brought<'g>(&'g self, view: &'g Fixed) -> Result<(Files<'g>, SyncReport)> {
-        self.with_programs(|| {
+        let is_new = self.is_new(view)?;
+        let brought = self.with_programs(|| {
             let files = self.files(view)?;
             let did = self.take_in(view, &files)?;
             Ok((files, did))
-        })
+        })?;
+        self.forget_for(is_new)?;
+        Ok(brought)
+    }
+
+    /// Whether a view is a commit of which nothing is kept yet.
+    fn is_new(&self, view: &Fixed) -> Result<bool> {
+        match view {
+            Fixed::Working | Fixed::Staged => Ok(false),
+            Fixed::Revision(_) => Ok(self.kept_reader(view)?.is_none()),
+        }
+    }
+
+    /// Once a new commit was brought in, gives up the one that was asked about longest ago. The commit
+    /// at `HEAD` stays whenever that was: local files take from it what builds and reports said.
+    fn forget_for(&self, is_new: bool) -> Result<()> {
+        if !is_new {
+            return Ok(());
+        }
+        let head = self.key(&Fixed::Revision(self.repo.head()?));
+        let store = self.cache.store()?;
+        match store.forget_revisions(&self.shelf, MOST_COMMITS, &[head]) {
+            // The next new commit takes it along.
+            Ok(_) | Err(StoreError::Busy) => Ok(()),
+            Err(error) => Err(self.cache.failed(error)),
+        }
     }
 
     pub(crate) fn files<'g>(&'g self, view: &'g Fixed) -> Result<Files<'g>> {

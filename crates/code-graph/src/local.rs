@@ -92,7 +92,7 @@ impl<'a> WorkingTree<'a> {
     fn read(&self, path: &RelativePath, shown: Digest) -> Result<Standing> {
         let (stamp, size) = match self.disk.look(path)? {
             None => return Ok(Standing::Nothing),
-            Some(OnDisk::Other) => return Ok(Standing::Unread),
+            Some(OnDisk::Other | OnDisk::Closed) => return Ok(Standing::Unread),
             Some(OnDisk::File { stamp, size }) => (stamp, size),
         };
         let is_large = usize::try_from(size).map_or(true, |size| size > MOST_FILE_BYTES);

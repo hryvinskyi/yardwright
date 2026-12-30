@@ -66,6 +66,8 @@ pub(crate) enum Left {
     Excluded(Exclusion),
     /// Nothing reads it, and it is known to hold no code.
     WithoutCode,
+    /// It is there, and may not be opened.
+    Closed,
     TooLarge(Limit),
 }
 
@@ -175,6 +177,14 @@ impl Selection {
                         selection.decide(path, named, Text::Stamp(stamp), size, texts)?;
                     }
                     Some(OnDisk::Other) => selection.leave_link(path),
+                    Some(OnDisk::Closed) => {
+                        let left = if named.is_read() {
+                            Left::Closed
+                        } else {
+                            Left::WithoutCode
+                        };
+                        selection.left.insert(path, left);
+                    }
                     // It was deleted, and the staging area does not know that yet.
                     None => {}
                 },
@@ -267,14 +277,30 @@ impl Selection {
 
     /// What is not known because a file is not read.
     pub(crate) fn gaps(&self) -> impl Iterator<Item = Gap> {
-        self.left.iter().filter_map(|(path, left)| {
-            let (reason, detail) = left.gap()?;
-            Some(Gap {
-                path: Some(path.clone()),
-                detail: detail.map(str::to_owned),
-                ..Gap::new(reason)
-            })
+        self.left.keys().filter_map(|path| self.gap_of(path))
+    }
+
+    /// What is not known because this file is there and is not read; none when it is read, was left out
+    /// on purpose or is known to hold no code.
+    pub(crate) fn gap_of(&self, path: &RelativePath) -> Option<Gap> {
+        let (reason, detail) = self.left.get(path)?.gap()?;
+        Some(Gap {
+            path: Some(path.clone()),
+            detail: detail.map(str::to_owned),
+            ..Gap::new(reason)
         })
+    }
+
+    /// Whether the view has a file at this path that is not read as code or as text.
+    pub(crate) fn leaves(&self, path: &RelativePath) -> bool {
+        let chosen = self.files.get(path);
+        self.left.contains_key(path) || chosen.is_some_and(|chosen| chosen.language.is_none())
+    }
+
+    /// The files that may not be opened.
+    pub(crate) fn closed(&self) -> impl Iterator<Item = &RelativePath> {
+        let closed = self.left.iter().filter(|(_, left)| **left == Left::Closed);
+        closed.map(|(path, _)| path)
     }
 
     /// How many files are left out, by the reason.
@@ -300,20 +326,31 @@ impl Selection {
             .chain(texts.map(|(path, _)| path))
     }
 
-    /// The documents of interfaces that are there and are not opened: those over the limit, and the
-    /// links to them.
+    /// The documents of interfaces that are there and are not read, each with the reason when no gap of
+    /// the file tells it.
     pub(crate) fn unread_documents<'s>(
         &'s self,
         languages: &'s Languages,
-    ) -> impl Iterator<Item = &'s RelativePath> {
+    ) -> impl Iterator<Item = (&'s RelativePath, Option<&'static str>)> {
         let large = self.large.iter();
         let large = large.filter(|(_, large)| large.limit == Limit::Document);
-        let links = self.left.iter().filter(|(path, left)| {
-            **left == Left::Excluded(Exclusion::NotAFile) && languages.interfaces_of(path).is_some()
+        let left = self.left.iter().filter_map(|(path, left)| {
+            let why = match left {
+                Left::Excluded(Exclusion::NotAFile) => {
+                    Some("it is a link or stands behind one, and no link is followed")
+                }
+                Left::Excluded(Exclusion::Secret) => {
+                    Some("it has a name that secrets are kept under, and is never read")
+                }
+                Left::Closed => None,
+                Left::Excluded(Exclusion::Directory | Exclusion::Name)
+                | Left::WithoutCode
+                | Left::TooLarge(_) => return None,
+            };
+            languages.interfaces_of(path)?;
+            Some((path, why))
         });
-        large
-            .map(|(path, _)| path)
-            .chain(links.map(|(path, _)| path))
+        large.map(|(path, _)| (path, None)).chain(left)
     }
 
     /// How many files give no facts though they were not left out on purpose.
@@ -338,13 +375,17 @@ impl Left {
     const fn is_excluded(self) -> bool {
         match self {
             Self::Excluded(_) => true,
-            Self::WithoutCode | Self::TooLarge(_) => false,
+            Self::WithoutCode | Self::Closed | Self::TooLarge(_) => false,
         }
     }
 
     const fn gap(self) -> Option<(GapReason, Option<&'static str>)> {
         match self {
             Self::Excluded(_) | Self::WithoutCode => None,
+            Self::Closed => Some((
+                GapReason::GrammarError,
+                Some("the file was not opened, because its permissions do not allow it"),
+            )),
             Self::TooLarge(Limit::Source) => Some((
                 GapReason::FileTooLarge,
                 Some("a source file is read up to a size of 2 MiB"),

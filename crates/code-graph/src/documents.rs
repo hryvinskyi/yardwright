@@ -108,14 +108,16 @@ impl Documents {
             });
         }
         if has_more || !is_kept {
-            self.leave(document);
+            self.leave(document, None);
         }
     }
 
-    /// Says that a document may describe operations which are not among these.
-    pub(crate) fn leave(&mut self, document: &RelativePath) {
+    /// Says that a document may describe operations which are not among these, and why that is when no
+    /// other gap of the document tells it.
+    pub(crate) fn leave(&mut self, document: &RelativePath, why: Option<&str>) {
         self.gaps.push(Gap {
             path: Some(document.clone()),
+            detail: why.map(str::to_owned),
             ..Gap::new(GapReason::OperationsUnread)
         });
     }

@@ -1,9 +1,13 @@
 //! Files of the working tree, read so that a change during the work is noticed.
 
+#[cfg(all(test, target_os = "macos"))]
+#[path = "disk_tests.rs"]
+mod tests;
+
 use std::collections::HashMap;
 use std::fs::{self, File, Metadata};
 use std::io::{ErrorKind, Read};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{PoisonError, RwLock};
 
 use yw_code_model::names::{Directory, RelativePath};
@@ -18,6 +22,8 @@ pub(crate) enum OnDisk {
     File { stamp: String, size: u64 },
     /// A link, a directory, or something that is reached through a link.
     Other,
+    /// A file that may not be opened, or one in a directory that may not be entered.
+    Closed,
 }
 
 /// The files of the working tree. What is known of the directories holds for as long as this does: a
@@ -37,6 +43,15 @@ impl<'r> Disk<'r> {
 
     /// What stands at a path; none when nothing does.
     pub(crate) fn look(&self, path: &RelativePath) -> Result<Option<OnDisk>> {
+        match self.standing(path) {
+            Err(Error::Io(error)) if error.kind() == ErrorKind::PermissionDenied => {
+                Ok(Some(OnDisk::Closed))
+            }
+            told => told,
+        }
+    }
+
+    fn standing(&self, path: &RelativePath) -> Result<Option<OnDisk>> {
         let absolute = self.root.join(path.as_str());
         let known = match fs::symlink_metadata(&absolute) {
             Ok(known) => known,
@@ -49,6 +64,9 @@ impl<'r> Disk<'r> {
         };
         if !known.is_file() || !self.is_own(path.directory())? {
             return Ok(Some(OnDisk::Other));
+        }
+        if !is_open_to_all(&known) {
+            File::open(&absolute)?;
         }
         Ok(Some(OnDisk::File {
             stamp: stamp(&known, &absolute)?,
@@ -83,7 +101,8 @@ impl<'r> Disk<'r> {
         Ok(bytes)
     }
 
-    /// Whether a directory is one of the working tree and not reached through a link.
+    /// Whether a directory is one of the working tree and not reached through a link. Its kind tells
+    /// that and not its name: a disk may spell a name in another way than Git lists it.
     fn is_own(&self, directory: Directory) -> Result<bool> {
         let known = self.directories.read();
         let known = known.unwrap_or_else(PoisonError::into_inner);
@@ -91,17 +110,31 @@ impl<'r> Disk<'r> {
             return Ok(*own);
         }
         drop(known);
-        let absolute: PathBuf = match directory.path() {
-            Some(path) => self.root.join(path.as_str()),
-            None => self.root.to_owned(),
+        let own = match directory.path() {
+            Some(path) => {
+                self.is_own(path.directory())?
+                    && fs::symlink_metadata(self.root.join(path.as_str()))?.is_dir()
+            }
+            None => true,
         };
-        let own = absolute.canonicalize()? == absolute;
         let known = self.directories.write();
         known
             .unwrap_or_else(PoisonError::into_inner)
             .insert(directory, own);
         Ok(own)
     }
+}
+
+/// Whether everybody may read a file, so that it need not be opened to know it.
+#[cfg(unix)]
+fn is_open_to_all(known: &Metadata) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    known.permissions().mode() & 0o444 == 0o444
+}
+
+#[cfg(not(unix))]
+fn is_open_to_all(_known: &Metadata) -> bool {
+    false
 }
 
 /// The system changes the last of these with every write, whatever a program sets the time to.

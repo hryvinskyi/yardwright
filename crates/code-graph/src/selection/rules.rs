@@ -6,7 +6,7 @@ use yw_code_model::snapshot::SelectionVersion;
 
 /// The version of these rules and of the limits of size. The number is raised with every change by which
 /// another file would be read: a graph that was made by other rules is made anew.
-pub(crate) const RULES: SelectionVersion = SelectionVersion(3);
+pub(crate) const RULES: SelectionVersion = SelectionVersion(4);
 
 /// The directories that hold what a tool put there: dependencies, and what was built.
 const NOT_WRITTEN_HERE: [&str; 9] = [
@@ -30,6 +30,26 @@ const WITHOUT_CODE: [&str; 52] = [
     "woff2", "ttf", "otf", "eot", "mp3", "mp4", "wav", "ogg", "webm", "mov", "zip", "gz", "tar",
     "bz2", "xz",
 ];
+
+/// The endings of files in which keys and passwords are kept, whole stores of them among these.
+const OF_SECRETS: [&str; 13] = [
+    ".pem",
+    ".key",
+    ".p8",
+    ".p12",
+    ".pfx",
+    ".jks",
+    ".keystore",
+    ".kdbx",
+    ".ppk",
+    ".env",
+    ".tfvars",
+    ".tfstate",
+    ".tfstate.backup",
+];
+
+/// The beginnings of such names that source code has too, as `id_map.rs`.
+const OF_SECRETS_OR_CODE: [&str; 3] = ["id_", "credentials", "secret"];
 
 /// The names of documents that have no ending, or one that says whose they are.
 const DOCUMENTS: [&str; 8] = [
@@ -85,17 +105,14 @@ pub(crate) fn exclusion(path: &RelativePath, is_source: bool) -> Option<Exclusio
     (is_hidden || above.any(is_apart)).then_some(Exclusion::Directory)
 }
 
-/// Whether keys or passwords are kept under this name. The last two are names that source code has
-/// too, as `id_map.rs`.
+/// Whether keys or passwords are kept under this name.
 fn is_secret(name: &str, is_source: bool) -> bool {
     let name = name.to_ascii_lowercase();
-    let is_key = [".pem", ".key", ".p12"]
-        .iter()
-        .any(|ending| name.ends_with(ending));
-    is_key
+    let begins = |beginning: &&str| name.starts_with(*beginning);
+    OF_SECRETS.iter().any(|ending| name.ends_with(ending))
         || name.starts_with(".env")
         || name == "auth.json"
-        || !is_source && (name.starts_with("id_") || name.starts_with("credentials"))
+        || !is_source && OF_SECRETS_OR_CODE.iter().any(begins)
 }
 
 /// Whether a file that nothing reads is known to hold no code, so that not even its names are told.

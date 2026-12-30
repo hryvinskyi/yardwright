@@ -3,12 +3,12 @@
 use std::collections::BTreeMap;
 use std::fs::File;
 
-use yw_code_graph::{Exclusion, View};
+use yw_code_graph::{Asking, Exclusion, Limits, View};
 use yw_code_model::answer::Found;
 use yw_code_model::gaps::GapReason;
 use yw_code_model::names::Language;
 
-use crate::support::{Checkout, gaps, path, roots};
+use crate::support::{Checkout, changes, gaps, path, roots};
 
 const MANY_BYTES: usize = 2 * 1024 * 1024 + 1;
 
@@ -93,13 +93,105 @@ fn a_census_tells_what_would_be_read_and_writes_nothing() {
 #[cfg(unix)]
 #[test]
 fn a_file_is_not_read_through_a_link_that_took_the_place_of_its_directory() {
-    let checkout = Checkout::of(&[("mail/own.rs", "pub fn send() {}\n")]);
+    let checkout = Checkout::of(&[
+        ("mail/own.rs", "pub fn send() {}\n"),
+        ("mail/below/own.rs", "pub fn seal() {}\n"),
+    ]);
     checkout.commit();
     assert_eq!(roots(&checkout.explore("send()")), ["mail/own.rs#send"]);
+    assert_eq!(
+        roots(&checkout.explore("seal()")),
+        ["mail/below/own.rs#seal"]
+    );
     let outside = checkout.temp.path().join("outside");
     std::fs::rename(checkout.root.join("mail"), &outside).unwrap();
     std::os::unix::fs::symlink(&outside, checkout.root.join("mail")).unwrap();
     assert_eq!(roots(&checkout.explore("send()")), [""; 0]);
+    assert_eq!(roots(&checkout.explore("seal()")), [""; 0]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_may_not_be_opened_is_a_gap_and_the_others_are_read() {
+    use std::fs::{Permissions, set_permissions};
+    use std::os::unix::fs::PermissionsExt;
+
+    let closed = ["app.conf", "closed", "lost.py", "package.json"];
+    let checkout = Checkout::of(&[
+        ("src/a.py", "def alpha():\n    pass\n"),
+        ("app.conf", "listen 80\n"),
+        ("closed/own.py", "def lost():\n    pass\n"),
+        ("lost.py", "def lost():\n    pass\n"),
+        ("package.json", r#"{"name": "acme-web"}"#),
+    ]);
+    checkout.git(&["add", "."]);
+    let set = |mode| {
+        for name in closed {
+            set_permissions(checkout.root.join(name), Permissions::from_mode(mode)).unwrap();
+        }
+    };
+    set(0o000);
+    let asking = Asking::default();
+    let ask = |question| checkout.graph.explore(&View::Working, question, &asking);
+    let (known, lost) = (ask("alpha()"), ask("lost()"));
+    let census = checkout.graph.census(&View::Working);
+    // A directory that nobody may open could not be deleted after the test.
+    set(0o755);
+
+    assert_eq!(roots(&known.unwrap()), ["src/a.py#alpha"]);
+    let lost = lost.unwrap();
+    assert_eq!(lost.found(), Found::Incomplete);
+    let named = ["app.conf", "closed/own.py", "lost.py", "package.json"];
+    assert_eq!(
+        gaps(&lost),
+        named.map(|path| format!("GrammarError {path}"))
+    );
+    let census = census.unwrap();
+    let told = census.gaps.iter().filter_map(|gap| gap.path.clone());
+    assert_eq!(told.collect::<Vec<_>>(), named.map(path));
+    // As soon as they may be opened they are read.
+    assert_eq!(
+        roots(&checkout.explore("lost()")),
+        ["closed/own.py#lost", "lost.py#lost"]
+    );
+}
+
+#[test]
+fn what_a_file_holds_that_only_one_state_could_read_is_neither_gone_nor_new() {
+    let small = "export function send() {}\n";
+    let large = format!("{small}{}", " ".repeat(MANY_BYTES));
+    let changed = |before: &str, after: &str| {
+        let checkout = Checkout::of(&[("code.ts", before)]);
+        checkout.commit();
+        checkout.write("code.ts", after);
+        let answer = checkout.impact("HEAD", &View::Working, Limits::default());
+        (answer.found(), changes(&answer), gaps(&answer))
+    };
+    let unread = || {
+        (
+            Found::Incomplete,
+            Vec::<String>::new(),
+            vec!["FileTooLarge code.ts".to_owned()],
+        )
+    };
+    assert_eq!(changed(small, &large), unread());
+    assert_eq!(changed(&large, small), unread());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_manifest_that_may_not_be_opened_has_not_lost_its_dependencies() {
+    use std::fs::{Permissions, set_permissions};
+    use std::os::unix::fs::PermissionsExt;
+
+    let manifest = r#"{"name": "acme-web", "dependencies": {"left-pad": "^1.3.0"}}"#;
+    let checkout = Checkout::of(&[("package.json", manifest)]);
+    checkout.commit();
+    let file = checkout.root.join("package.json");
+    set_permissions(&file, Permissions::from_mode(0o000)).unwrap();
+    let answer = checkout.impact("HEAD", &View::Working, Limits::default());
+    assert_eq!(changes(&answer), [""; 0]);
+    assert_eq!(gaps(&answer), ["GrammarError package.json"]);
 }
 
 #[test]

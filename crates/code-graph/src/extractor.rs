@@ -92,6 +92,7 @@ pub(crate) fn unread_part(facts: &FileFacts) -> Option<&'static str> {
             | GapReason::TextUnavailable
             | GapReason::Restricted
             | GapReason::OperationsUnread
+            | GapReason::NamesUnread
             | GapReason::Other => {}
         }
     }

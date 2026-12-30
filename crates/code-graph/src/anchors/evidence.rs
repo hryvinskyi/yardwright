@@ -101,6 +101,7 @@ fn read(
     match left.get(path) {
         Some(Left::Excluded(_)) => return uncertain("excluded_file"),
         Some(Left::TooLarge(_)) => return uncertain("too_large"),
+        Some(Left::Closed) => return uncertain("closed_file"),
         Some(Left::WithoutCode) => return uncertain("unsupported_language"),
         None => {}
     }
