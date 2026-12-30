@@ -10,7 +10,7 @@ use yw_domain::project::{ProjectLook, ProjectSlug};
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
-use crate::error::{AppError, Duplicate};
+use crate::error::{AppError, Duplicate, ProjectRefused};
 use crate::ports::{Clock, IdGen, Store, TokenHasher};
 use crate::records::{MemberRecord, ProjectRecord};
 use crate::token::{SecretToken, TokenHash};
@@ -67,9 +67,10 @@ impl NewProject {
     /// the project, replaces the token they never read with a new one, and makes no second project.
     ///
     /// # Errors
-    /// [`AppError::Forbidden`] for anybody but an admin, for an admin who is none any more, and on a
-    /// server where only the operator makes projects; [`AppError::Duplicate`] when a project of the slug
-    /// exists; [`AppError::Store`] when the store fails.
+    /// [`ProjectRefused::LeftToOperator`] on a server where only the operator makes projects;
+    /// [`AppError::Forbidden`] for anybody but an admin, and for an admin who is none any more;
+    /// [`AppError::Duplicate`] when a project of the slug exists; [`AppError::Store`] when the store
+    /// fails.
     pub async fn execute(
         &self,
         actor: &Actor,
@@ -77,7 +78,7 @@ impl NewProject {
         input: NewProjectInput,
     ) -> Result<InitializedProject, AppError> {
         match allowed {
-            NewProjects::Operator => return Err(AppError::Forbidden),
+            NewProjects::Operator => return Err(ProjectRefused::LeftToOperator.into()),
             NewProjects::Admins => {}
         }
         let now = self.clock.now();

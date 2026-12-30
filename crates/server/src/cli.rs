@@ -33,7 +33,7 @@ pub struct Cli {
 pub enum Command {
     /// Serve the API and the pages until SIGTERM or Ctrl-C (the default).
     Serve,
-    /// Create projects, add members, rotate tokens, move projects between servers and take
+    /// Create and delete projects, add members, rotate tokens, move projects between servers and take
     /// snapshots.
     #[command(subcommand)]
     Admin(AdminCommand),
@@ -57,7 +57,7 @@ pub enum AdminCommand {
     /// Delete a conversation at once.
     #[command(subcommand)]
     Thread(ThreadCommand),
-    /// Move a project to another server.
+    /// Change how a project looks, delete it, or move it to another server.
     #[command(subcommand)]
     Project(ProjectCommand),
     /// Write one snapshot into YW_SNAPSHOT_DIR now and delete those past YW_SNAPSHOT_KEEP.

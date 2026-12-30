@@ -137,17 +137,20 @@ yw claim gh:acme/widgets#42 --area billing
 yw check packages/billing/rounding.rs
 ```
 
-Add a teammate with `yw admin member add bob --name "Bob Example" --github bob-gh`, which prints their token once;
-hand it over through a password manager, never chat or email. When someone leaves, `yw admin member remove bob`
-revokes their tokens and releases everything they held at once. With the Claude Code plugin, step 5 happens by itself before every edit (see
-[Agent hosts](#agent-hosts)).
+Add a teammate with `yw admin invite`, which prints a link that works once, for 7 days. They open it, choose their
+handle and see their token, which nobody else does (see [Members joining and
+leaving](docs/operations.md#members-joining-and-leaving)). When someone leaves, `yw admin member remove bob` revokes
+their tokens and releases everything they held at once. With the Claude Code plugin, step 5 happens by itself before
+every edit (see [Agent hosts](#agent-hosts)).
 
 ## Concepts
 
-- **Project.** One team's workspace on a server. It has members, settings, work items and a log of events. A token
-  belongs to one member of one project and sees nothing outside it.
-- **Member.** A person with a handle (`alice`) and a role: `admin` (also manages members, tokens and settings),
-  `member`, or `importer`, a bot that feeds items in from an outside tracker and takes part in nothing else.
+- **Project.** One team's workspace on a server. It has members, settings, work items and a log of events, and a slug
+  (`widgets`) that never changes. An admin can give it a name and a colour. A token belongs to one member of one
+  project and sees nothing outside it. A server holds as many projects as you make on it.
+- **Member.** A person with a handle (`alice`) and a role: `admin` (also manages members, tokens, settings and
+  the project itself), `member`, or `importer`, a bot that feeds items in from an outside tracker and takes part in
+  nothing else.
 - **Work item.** A unit of work: a title, a summary, a priority (0 is soonest, 4 latest), a severity (`S1` to `S4`),
   and a module, an environment and a work type from the lists the project's settings name. The summary describes the
   work in up to 8,000 characters. The web pages call it *Description* and draw the [marks](#web-ui) in it. An item is
@@ -306,6 +309,7 @@ older name, `DIBS_` in place of `YW_` ([Configuration](docs/operations.md#config
 | `YW_LOG` | `info` | Log level. |
 | `YW_SNAPSHOT_DIR`, `YW_SNAPSHOT_EVERY`, `YW_SNAPSHOT_KEEP` | off; `6h`; `28` | Where snapshots go, how often, how many are kept. |
 | `YW_PUBLIC_URL` | none; required with a channel | The address members open yw at; notifications link below it. |
+| `YW_NEW_PROJECTS` | `operator` | Who makes projects: the operator alone, or with `admins` the admins of any project here too. |
 | `YW_SLACK_BOT_TOKEN` | off | The Slack bot members are told through. |
 | `YW_TELEGRAM_BOT_TOKEN`, `YW_TELEGRAM_BOT_NAME` | off | The Telegram bot members are told through; it must have no webhook. |
 | `YW_EMBED_MODEL_DIR`, `YW_EMBED_THREADS` | none (the image sets the first); half the cores | The embedding model's files, and the threads its work takes, for matching items by meaning. |
@@ -314,8 +318,9 @@ older name, `DIBS_` in place of `YW_` ([Configuration](docs/operations.md#config
 | `YW_SMTP_HOST`, `YW_SMTP_PORT`, `YW_SMTP_SECURITY`, `YW_SMTP_USERNAME`, `YW_SMTP_PASSWORD`, `YW_SMTP_FROM` | off; `587`; `starttls` | The mail account members are told through. |
 
 The commands: `yw-server serve` (the default), `admin init | member add | token rotate | snapshot`,
-`admin project export | import | reopen`, `restore <snapshot> --to <database>` and `migrate`. A project moves from one
-server to another with its history and its members' tokens: [Moving a project to another
+`admin project set | delete | keep | export | import | reopen`, `restore <snapshot> --to <database>` and `migrate`.
+[Projects](docs/operations.md#projects) covers making, naming and deleting one. A project moves from one server to
+another with its history and its members' tokens: [Moving a project to another
 server](docs/operations.md#moving-a-project-to-another-server). Probe `GET /health` for liveness.
 
 ## Configuring a client
@@ -1504,6 +1509,7 @@ yw login [--server <url>] [--keychain]          # sign in; the token comes from 
 yw whoami                                       # who the stored token signs in as, and where
 yw status                                       # live and stale claims, the areas held, the wide claims
 yw items [--mine] [--holder bob] [--status open|claimed|done|dropped] [--stage open,claimed] [--published|--unpublished] [--parent 40] [--label bug,none] [--limit 20] [--cursor C]
+yw items --all --csv > items.csv                # every item of the project, done and dropped ones too, as a table
 yw item 12                                      # one item as an agent reads it: fields, summary, claim, holds, parent and subtasks, links, files, evidence, newest notes
 yw edit 12 --reason "triage" --severity S2 --module billing [--title … --priority 1 --environment production --work-type code --summary …]   # `none` takes a severity, module, environment or work type away
 yw edit 12 --reason "one piece of the refund work" --parent 40   # 12 is part of 40; --parent none takes it out again
@@ -1607,10 +1613,15 @@ yw tracker token status [--all]                 # whether it works; --all is the
 yw tracker token clear                          # delete it
 yw tracker status                               # the writes to GitHub by state, the passes, your token's writes this hour
 yw tracker retry 17                             # queue a blocked or failed write of yours again (admins: anyone's); `cancel 17` drops it
+yw admin invite [--role admin] [--email bob@example.com]   # a link one person joins by; `invite list`, `invite withdraw 31`
 yw admin member add bob --name "Bob Example" [--github bob-gh] [--role admin|member|importer]
+yw admin member role bob admin                  # make bob an admin; `member` makes him a member again
 yw admin member remove bob                      # revoke bob's tokens, release his claims and slots; his messages stay
 yw admin token rotate bob                       # revoke bob's tokens and print a new one (alone, into a pipe)
 yw admin thread delete 31                       # delete a conversation at once (a secret pasted by mistake)
+yw admin project set --name "Widgets shop" --colour green   # how the project is shown to its members
+yw admin project new globex --name "Globex"     # another project on the server, when it lets admins make them
+yw admin project keep                           # keep the project after all, when somebody had it deleted
 yw admin settings apply settings.toml
 yw admin force-release 12                       # end anyone's claim on item 12
 yw admin slot force-release deploy:prod --reason "the release is cancelled"
@@ -1675,12 +1686,13 @@ The server also serves pages for people at `/ui`, where you sign in with your to
 a link a teammate sent, or the page you were on when your session ended, 12 hours after you last used it. Every page is
 drawn in one frame:
 
-- **The rail**: the project, one search (`⌘K`, `Ctrl+K` or `/`), the screens with their counts and *Settings*, the
-  people with their claims and how many of them are silent, the slots and the worktrees held. Each slot is marked free,
-  held, queued, stalled (its run stopped sending heartbeats) or offered, with its holder, and opens to show the hold's
-  purpose, when its holder was last seen and until when it lasts, who it is offered to, who waits for it, its note and
-  how long a hold may last. Each worktree held shows its holder, the host it is held on, its purpose and its ticket. On
-  a wide screen the button beside the project's name folds the rail, on every page and until you unfold it.
+- **The rail**: the project, whose name leads to its own page, one search (`⌘K`, `Ctrl+K` or `/`), the screens with
+  their counts and *Settings*, the people with their claims and how many of them are silent, the slots and the worktrees
+  held. Each slot is marked free, held, queued, stalled (its run stopped sending heartbeats) or offered, with its
+  holder, and opens to show the hold's purpose, when its holder was last seen and until when it lasts, who it is offered
+  to, who waits for it, its note and how long a hold may last. Each worktree held shows its holder, the host it is held
+  on, its purpose and its ticket. On a wide screen the button beside the project's name folds the rail, on every page
+  and until you unfold it.
 - **The list and the inspector**: the screen's list, and beside it, on four screens, an inspector for the object you
   select, with *Copy link*. A click on a row opens it in place; `Escape` closes it.
 - **Now** (`/ui/`): what waits for a person's look, as cards that show only while they have something: unread
@@ -1839,6 +1851,11 @@ drawn in one frame:
     listen for one repository, and an item with areas in several only while they listen for one of those.
 
   [What a machine tells of its files](docs/operations.md#runs-asked-for-in-the-browser) are their names alone.
+- **Project** (`/ui/project`): the project's name and colour, its people with their roles, its integrations, and all of
+  its items to download as a table (CSV) or a document (JSON). An admin [invites people and changes their
+  roles](docs/operations.md#members-joining-and-leaving) here, gives them new tokens and removes them, names the
+  project, [has it deleted](docs/operations.md#delete-a-project) and, where the server allows it, makes another one. A
+  notice on every page says when a project is to be deleted, and an admin keeps it from there.
 - **Settings** (`/ui/settings`): who you are for the project (your name, handle, role and GitHub login, and since when
   you are a member) and how you get a new token; light or dark colours or those of the system, whether the rail is
   folded, whether `Enter` or `⌘Enter` (`Ctrl+Enter` elsewhere) sends a comment, an answer or a message, the editor
@@ -1864,17 +1881,20 @@ drawn in one frame:
   in the browser, asks you to sign in even while your session lasts: the browser does not send the session along.
   Signing in with the same token keeps that session, so the pages you have open go on working.
 - **What can be changed**: work items on the Kanban screen, your own runs through a machine of yours that listens, and
-  your saved texts and the project's labels in Settings. The other screens are for watching and finding, and keep the take-over of a silent
+  your saved texts and the project's labels in Settings, and by an admin the project itself on its page. The other
+  screens are for watching and finding, and keep the take-over of a silent
   claim, replying in a conversation, acknowledging a message, marking news and the conversations of a list as read,
   answering a run's question, turning question alerts on or off, and signing out.
 - **Live**: the screens follow the event stream and read themselves again, rail included, on every event that changes
-  something they show: claims, their branches, pull requests and grants, tickets, slots, worktrees, where runs stand
+  something they show: the project and its people, claims, their branches, pull requests and grants, tickets, slots,
+  worktrees, where runs stand
   (on Kanban and Agents), and conversations
   started, answered, acknowledged or deleted; a form you are writing in is kept, and a banner offers a reload
   instead. An open conversation shows new messages as they arrive, those posted while it was opening included.
 
-The pages are rendered on the server and enhanced by a few scripts of its own, so every page but Kanban, Agents and
-Settings also works without them; those three are drawn by their scripts, and say so when they are off. Light and dark
+The pages are rendered on the server and enhanced by a few scripts of its own, so every page but Kanban, Agents,
+Project, Settings and the one an invitation opens also works without them; those are drawn by their scripts, and say so
+when they are off. Light and dark
 follow the system until you choose one in *Settings*. The fonts, IBM Plex Sans and Mono, are served by the server itself
 under the SIL Open Font License 1.1 (`web/fonts/LICENSE.txt`). The session cookie is `Secure`, so use the pages over
 HTTPS (or on `localhost`). [`docs/design/prototype.html`](docs/design/prototype.html) is a static copy of their design
@@ -1882,10 +1902,17 @@ over made-up data, to open from a checkout; the server's pages are the source of
 
 ## Security
 
-- **Tokens.** Every member has their own token, shown once when it is issued; the server stores only a hash. Hand a
-  token over through a password manager, never chat or email. Rotate on events (a token leaks, a laptop is lost) with
-  `yw admin token rotate`; when someone leaves, `yw admin member remove` revokes every token of theirs and releases
-  what they held. A token has no expiry.
+- **Tokens.** Every member has their own token, shown once when it is issued; the server stores only a hash. A person
+  who joins with an invitation sees theirs alone. Hand any other token over through a password manager, never chat or
+  email. Rotate on events (a token leaks, a laptop is lost) with `yw admin token rotate`; when someone leaves,
+  `yw admin member remove` revokes every token of theirs and releases what they held. A token has no expiry.
+- **Invitations.** Whoever opens the link of an invitation first can join, as an admin if it says so: once, within 7
+  days. The secret stands behind the `#` of the link, so the browser sends it to no server with the address, and the
+  server keeps its hash alone. When an admin loses that role, or their token is rotated or
+  revoked, their open invitations are withdrawn.
+- **A deleted project** can only be read for 7 days and is then erased. Snapshots taken before still hold it: see
+  [Delete a project](docs/operations.md#delete-a-project). No `yw` command and no route of the API begins this, as
+  agents can read the token of the admin they work for.
 - **Members' GitHub tokens.** A member who lets yw act on GitHub in their name stores their own GitHub token. The server
   encrypts it under a key file only its operator holds (`YW_TOKEN_KEY_FILE`) and never prints it; a snapshot holds only
   the ciphertext. A GitHub App is not supported. See [operations](docs/operations.md#github-tokens-of-members).
@@ -1902,7 +1929,7 @@ over made-up data, to open from a checkout; the server's pages are the source of
 - **TLS** is the proxy's job. The server speaks plain HTTP, and the client refuses a plain `http` server address that
   is not a loopback address, so a token never crosses a network unencrypted. The pages' cookie is `HttpOnly`, `Secure`
   and `SameSite=Strict`, and their content security policy allows only the server's own scripts, styles, images, fonts and connections.
-- **Logs** name the method and the path of a request and never a header.
+- **Logs** say of a request how it was answered and how long that took, and name neither its path nor a header.
 - **What the edit hook can and cannot see.** The hook of an agent host sees the file edits the host's own tools make,
   before they are written. It does not see edits made through a shell command (`sed -i`, a redirect, a formatter), a
   rename or a move, a file a code generator writes, or the changes a merge, rebase or checkout brings in. It is a

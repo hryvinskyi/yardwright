@@ -30,6 +30,9 @@ pub enum ProjectRefused {
         /// Its slug.
         slug: ProjectSlug,
     },
+    /// An admin asked for another one on a server that leaves this to its operator.
+    #[error("only the operator of this server makes projects on it")]
+    LeftToOperator,
 }
 
 impl ProjectRefused {
@@ -40,6 +43,7 @@ impl ProjectRefused {
             Self::SlugDiffers { .. } => "slug_differs",
             Self::BeingErased { .. } => "project_being_erased",
             Self::InUse { .. } => "project_in_use",
+            Self::LeftToOperator => "forbidden",
         }
     }
 }

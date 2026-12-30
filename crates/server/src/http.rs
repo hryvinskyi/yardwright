@@ -6,7 +6,8 @@
 //! the configured timeout or refused with `timeout` — for the event stream, the time until its
 //! answer starts, not the stream that follows. The routes that carry a file's content stand apart:
 //! they read as much as one file holds and have a longer time of their own ([`FileTrafficOptions`]).
-//! The request log names the method and the path only, never a header.
+//! The log line of a request says how it was answered and how long that took. The method and the path are
+//! on its span, which the log does not print; no header is in either.
 
 use std::fmt;
 use std::sync::Arc;

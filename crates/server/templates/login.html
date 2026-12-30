@@ -19,7 +19,7 @@
     <div class="field">
       <label for="token">Paste your token</label>
       <input class="input mono" id="token" name="token" type="password" autocomplete="off" spellcheck="false" required{% if problem.is_some() %} aria-invalid="true"{% endif %} aria-describedby="token-hint">
-      <p class="hint" id="token-hint">An admin of your project gives you one. If it is lost, they replace it with <code>yw admin token rotate</code> and your handle.</p>
+      <p class="hint" id="token-hint">You got it when you joined, or from an admin of your project. If it is lost, an admin makes a new one for you on the page of the project.</p>
     </div>
     <button class="btn btn--pri" type="submit">Sign in</button>
   </form>

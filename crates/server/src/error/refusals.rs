@@ -81,6 +81,7 @@ pub(super) fn status_of(error: &AppError) -> StatusCode {
     match error {
         AppError::Unauthorized => StatusCode::UNAUTHORIZED,
         AppError::Forbidden
+        | AppError::Project(ProjectRefused::LeftToOperator)
         | AppError::HolderOnly(Refusal {
             reason: HolderOnly::NotHolder { .. },
             ..
@@ -556,7 +557,8 @@ pub(super) fn details_of(error: &AppError) -> Map<String, Value> {
         | AppError::Project(
             ProjectRefused::SlugDiffers { .. }
             | ProjectRefused::BeingErased { .. }
-            | ProjectRefused::InUse { .. },
+            | ProjectRefused::InUse { .. }
+            | ProjectRefused::LeftToOperator,
         )
         | AppError::SelfRemoval
         | AppError::ChannelUnavailable

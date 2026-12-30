@@ -68,13 +68,16 @@ async fn a_project_is_made_only_where_admins_may_and_only_by_who_is_one_now() {
     };
     let change = ChangeRole::new(&env.deps);
     change.execute(&env.alice.actor, no_admin).await.unwrap();
-    for (who, allowed) in [
-        (&env.alice.actor, NewProjects::Operator),
-        (&env.bob.actor, NewProjects::Admins),
-        (&demoted, NewProjects::Admins),
+    for (who, allowed, stands_in_the_way) in [
+        (&env.alice.actor, NewProjects::Operator, "only the operator"),
+        (&env.bob.actor, NewProjects::Admins, "your role"),
+        (&demoted, NewProjects::Admins, "your role"),
     ] {
         let refused = new.execute(who, allowed, gadgets('1')).await;
-        assert_eq!(refused.unwrap_err().code(), "forbidden", "{who:?}");
+        let refused = refused.unwrap_err();
+        assert_eq!(refused.code(), "forbidden", "{who:?}");
+        let said = refused.to_string();
+        assert!(said.contains(stands_in_the_way), "{who:?}: {said}");
     }
     assert_eq!(projects(&env).await, 1);
 }
