@@ -605,8 +605,12 @@ minutes under the same reader's token, allowance and hold rules. For each reposi
   again. A pull request recorded on a claim after its merge or close was recorded is read without the tag,
   so that this pass settles the claim.
 - **`proposals <repo>`** records an open pull request on the claims whose work it proposes, so that nobody has to run `yw
-  claim review`: the claims its author holds, by their GitHub login, on the very branch it is opened from. A draft is
-  recorded once it is ready for review. It is done once while the pull request stays open, so a holder who takes it back
+  claim review`: the claims its author holds, by their GitHub login, on the very branch it is opened from. When no claim
+  is on that branch, a number can say which one is meant: that of an item or its issue at the start of the branch or of a
+  part of it (`42-rates`, `bob/42-rates`), or that of an issue of the same repository in the title (`#42`). Nothing is
+  recorded by a number that fits several claims, by one in a branch that another open item goes by as well, and on a claim
+  that a run owns or whose work is on another branch of the repository than the default one. A draft is recorded once it is
+  ready for review. It is done once while the pull request stays open, so a holder who takes it back
   is left alone. A pull request from a fork, from the repository's default branch or from one of its protected branches is
   not recorded: it may hold the work of many. While GitHub does not say which branch is the default one, nothing is
   recorded, and the next pass asks again. The next pass also records what this one could not, as when the claim changed
@@ -767,8 +771,9 @@ all of this in one transaction, so it happens whole or not at all:
   to the next member waiting (`slot_force_released`, cause `member_removed`);
 - each hold of their worktree pools ends (`worktree_released`, cause `member_removed`);
 - what their managed runs did, step by step, what was said to those runs, with the pictures, what they changed, what they
-  took, the sessions of their agents, and each story of a change that only the member could read, with its pictures, is
-  deleted: nobody else may read it. Where each run stood, why it stopped and on which machine it was stay;
+  took, the sessions of their agents, what they were started with, how their open pull requests differed from what they
+  knew, and each story of a change that only the member could read, with its pictures, is deleted: nobody else may read
+  it. Where each run stood, why it stopped and on which machine it was stay;
 - what they asked of their machines in the browser is deleted, and their machines no longer count as listening;
 - the texts they saved for themself, the notes they wrote about their runs and the names they gave to sessions of those
   runs are deleted; the names they gave their runs stay, as every member read them;
@@ -820,7 +825,7 @@ checkpointed.
 | A member's note about a run of theirs, and the names they gave to its sessions | until they delete them or are removed. A snapshot taken before still holds it |
 | The story of a managed run's change: why it was made and what it brings | for good when every member may read it (`describe = true`); otherwise until its member is removed |
 | A picture that such a story shows | until the run tells a story without it; otherwise as long as what the run did step by step, below. The window then says that it is no longer kept |
-| What a managed run took, and the sessions of its agent | until its member is removed |
+| What a managed run took and was started with, the sessions of its agent, and how its open pull request differed from what it knew | until its member is removed |
 | A picture a member sent to the agent of their run | once the agent has it, as long as what the run did, in the next row; before that, until the member takes the words back or replaces its picture; 24 to 48 hours when no words came for it |
 | What a managed run did, step by step, and what it changed | 30 days after the run ended; 90 days after its last report when it never said that it ended; until its member is removed, when that comes first. In a project that moved to another server too |
 | What a member asked of their machine in the browser | until it is carried out or its member puts it away; when it came to nothing, 7 days after it was refused or could no longer be taken or answered for. In a project that moved to another server too |
@@ -2712,7 +2717,7 @@ and in the terminal once the process of the run ends:
 | *the run settings here name no such profile* | `run.toml` of the checkout the run works for has no profile of this name. | Add the profile there, or ask for another agent. For a return, that is the agent of the turn: choose another turn. |
 | *the agent it takes cannot work here now; yw run preflight may say what it lacks* | For example, the program of the agent or of the reviewer is not installed. | Use `yw run preflight` in that checkout and put right what it names. When it names nothing, read the reason under *Which agent goes on* in the window of the run while `yw run listen` runs there. For a review, `yw run resume <run>` ends with the reason. Or ask for another agent or reviewer. |
 | *the run has as many sessions as a run can have* | It has 100. | Do not ask for a new one. An agent in the same program goes on in the last session. For a return, choose the last turn of a session: the agent goes on in that one. |
-| *its work here and what its pull request shows went apart, and the run has to work on before a review or a return* | For a review or a return. The run left commits on this machine that the pull request does not show, and the base was merged into the pull request on the forge since. `yw run resume` refuses with `run_branches_apart`. | Have the agent work first: say what to do with `yw run tell <run> "<words>" --instead --as-now`, then use `yw run resume <run>`. That brings the two together. Then ask for the review or the return again. |
+| *its work here and what its pull request shows went apart, and the run has to work on before a review or a return* | For a review or a return. The run left commits on this machine that the pull request does not show, and the base was merged into the pull request on the forge since. `yw run resume` refuses with `run_branches_apart`. | Have the agent work first: say what to do with `yw run tell <run> "<words>" --instead --as-now`, then use `yw run resume <run>`. That brings the two together. Then ask for the review or the return again. When the message says that the run is still to go back, this does not help: go on by hand, or start a new run. |
 | *a file that git does not keep lies where one of the files goes that you want back* | For a return with files. The file is untracked or ignored, or `copy` puts one there. It is in the way also when it holds the same. | Move the file away. When `copy` puts it there, go back without the files. |
 | *a submodule was at another commit then or holds changes of its own, and git does not take its files back* | For a return with files. It can also be a repository that is new in the worktree. | Go back without the files. |
 | *the commit that held the files you want back is gone* | For a return with files. The repository on this machine does not have the commit any more. | Go back without the files. |
@@ -3314,8 +3319,8 @@ given. The numbers of items, members and conversations stay the same, so a comme
 numbers of events and of tracker actions change.
 
 **What does not:** browser sessions, the members' notification channels with what was sent on them, what the managed
-runs did step by step, what they changed, what they took, the sessions of their agents, what their
-members said to them with the pictures, and why they stopped, which only the member who ran them may read, the stories of
+runs did step by step, what they changed, what they took, the sessions of their agents, what they were started with, how
+their open pull requests differed from what they knew, what their members said to them with the pictures, and why they stopped, which only the member who ran them may read, the stories of
 their changes with the pictures, what members asked of their machines in the browser, and the search index, which the
 other server makes again within seconds of the import. A run still at work tells the other server its story with its next
 report. The story of a run that is over does not come back.
