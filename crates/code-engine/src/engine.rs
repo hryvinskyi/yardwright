@@ -1,6 +1,7 @@
 //! The questions, and the forms of their answers.
 
 use yw_code_model::answer::{Answer, Exploration, TypeAnswer};
+use yw_code_model::digest::Digest;
 use yw_code_model::evidence::{Confidence, Evidence, Relation};
 use yw_code_model::gaps::{Gap, StopReason};
 use yw_code_model::names::RelativePath;
@@ -15,6 +16,7 @@ use crate::evaluation::Evaluation;
 pub struct Engine<'a, R: GraphReader + ?Sized> {
     reader: &'a R,
     budget: &'a dyn Budget,
+    scope: Digest,
 }
 
 /// A definition that may run in place of another one.
@@ -84,7 +86,17 @@ pub struct Hidden {
 impl<'a, R: GraphReader + ?Sized> Engine<'a, R> {
     /// Answers over a snapshot for as long as the budget allows.
     pub const fn new(reader: &'a R, budget: &'a dyn Budget) -> Self {
-        Self { reader, budget }
+        Self {
+            reader,
+            budget,
+            scope: Digest::from_bytes([0; 32]),
+        }
+    }
+
+    /// Says by a digest what the one who asks may see. An answer goes on only for the same one.
+    #[must_use]
+    pub const fn seen_by(self, scope: Digest) -> Self {
+        Self { scope, ..self }
     }
 
     /// Where a reference leads.
@@ -157,6 +169,18 @@ impl<'a, R: GraphReader + ?Sized> Engine<'a, R> {
     /// [`EngineError`] when there is no such definition, or the question could not be answered.
     pub fn implementations_of(&self, symbol: SymbolId) -> Result<Vec<Implementation>, EngineError> {
         self.replacements(symbol)
+    }
+
+    pub(crate) const fn reader(&self) -> &'a R {
+        self.reader
+    }
+
+    pub(crate) const fn budget(&self) -> &'a dyn Budget {
+        self.budget
+    }
+
+    pub(crate) const fn scope(&self) -> Digest {
+        self.scope
     }
 
     /// A question that knows nothing yet.

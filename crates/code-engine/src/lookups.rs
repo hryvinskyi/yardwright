@@ -5,13 +5,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use yw_code_model::facts::{Declaration, FileFacts, FileModule, Import, Local};
-use yw_code_model::gaps::GapReason;
+use yw_code_model::gaps::{Gap, GapReason};
+use yw_code_model::interfaces::InterfaceFact;
 use yw_code_model::names::RelativePath;
 use yw_code_model::packages::Package;
 use yw_code_model::place::{LineStarts, Site, Span};
 use yw_code_model::reader::{
-    Binding, Budget, DeclarationRow, FileRow, GapScope, GraphReader, ImportRow, ModuleDigest, Page,
-    ReferenceId, ReferenceRow, Resolution, SourceFile, SymbolAddressDigest, SymbolId, Used,
+    Binding, Budget, DeclarationRow, FileRow, GapScope, GraphReader, ImportRow, ModuleDigest,
+    Observation, Page, ReferenceId, ReferenceRow, Resolution, SourceFile, SymbolAddressDigest,
+    SymbolId, Used,
 };
 use yw_code_model::snapshot::Version;
 
@@ -23,6 +25,15 @@ pub(crate) const MOST_NAMESAKES: usize = 500;
 
 /// The most gaps of one file or one declaration that are looked at.
 const MOST_GAPS: usize = 1000;
+
+/// The most gaps of a whole graph that are looked at.
+const MOST_GAPS_OF_ALL: usize = 20_000;
+
+/// How many files are read at once where all of them are.
+const FILES_AT_ONCE: usize = 1000;
+
+/// How many references of one declaration are read at once.
+const REFERENCES_AT_ONCE: usize = 1000;
 
 /// Reads a graph for one question, writes down everything the question rests on, and ends it when
 /// its budget does.
@@ -154,6 +165,74 @@ impl<'a, R: GraphReader + ?Sized> Lookups<'a, R> {
         })
     }
 
+    /// Up to `most` declarations of a name, or of the names that begin so, and whether there are
+    /// more.
+    pub fn all_named(
+        &self,
+        name: &str,
+        is_beginning: bool,
+        most: usize,
+    ) -> Result<Namesakes, EngineError> {
+        let reader = self.ask([Used::Name(name.to_owned())])?;
+        let page = if is_beginning {
+            reader.declarations_starting(name, most)?
+        } else {
+            reader.declarations_named(name, most)?
+        };
+        Ok(Namesakes {
+            rows: self.saw_all(page.rows, |_| true),
+            cut: page.more,
+        })
+    }
+
+    /// The declarations whose names hold some of the words, each with its weight.
+    pub fn search(
+        &self,
+        words: &[String],
+        most: usize,
+    ) -> Result<Vec<(DeclarationRow, f64)>, EngineError> {
+        Ok(self.ask([])?.search(words, most)?)
+    }
+
+    /// Every file, in the order of the paths.
+    pub fn files(&self) -> Result<Vec<FileRow>, EngineError> {
+        let mut all: Vec<FileRow> = Vec::new();
+        loop {
+            let after = all.last().map(|row| row.file.path.clone());
+            let page = self.ask([])?.files(after.as_ref(), FILES_AT_ONCE)?;
+            let is_last = !page.more || page.rows.is_empty();
+            all.extend(page.rows);
+            if is_last {
+                return Ok(all);
+            }
+        }
+    }
+
+    /// Everything that a file declares.
+    pub fn declared_in(
+        &self,
+        file: &Arc<SourceFile>,
+    ) -> Result<Vec<Arc<DeclarationRow>>, EngineError> {
+        let Some(facts) = self.facts(file)? else {
+            return Ok(Vec::new());
+        };
+        Ok(facts
+            .declarations
+            .iter()
+            .filter_map(|declaration| {
+                Some(Arc::new(DeclarationRow {
+                    file: Arc::clone(file),
+                    qualified: facts.qualified(declaration.id)?,
+                    declaration: declaration.clone(),
+                }))
+            })
+            .collect())
+    }
+
+    pub fn interfaces(&self) -> Result<Arc<[InterfaceFact]>, EngineError> {
+        Ok(self.ask([])?.interfaces()?)
+    }
+
     pub fn declaration(&self, id: SymbolId) -> Result<Option<Arc<DeclarationRow>>, EngineError> {
         let row = self.ask([])?.declaration(id)?;
         Ok(row.map(|row| {
@@ -223,6 +302,33 @@ impl<'a, R: GraphReader + ?Sized> Lookups<'a, R> {
         Ok(self.ask([used])?.references_named(name, after, most)?)
     }
 
+    /// The references in a declaration, in the order of their places.
+    pub fn references_from(&self, source: SymbolId) -> Result<Vec<ReferenceRow>, EngineError> {
+        let mut all: Vec<ReferenceRow> = Vec::new();
+        loop {
+            let after = all.last().map(ReferenceRow::id);
+            let page = self
+                .ask([])?
+                .references_from(source, after, REFERENCES_AT_ONCE)?;
+            let is_last = !page.more || page.rows.is_empty();
+            all.extend(page.rows);
+            if is_last {
+                break;
+            }
+        }
+        all.sort_by_key(|row| (row.reference.site, row.reference.id));
+        Ok(all)
+    }
+
+    /// The runs of a declaration that reports saw, at most `most` of them.
+    pub fn observations(
+        &self,
+        target: SymbolId,
+        most: usize,
+    ) -> Result<Vec<Observation>, EngineError> {
+        Ok(self.ask([])?.observations(target, most)?)
+    }
+
     pub fn mentions(&self, name: &str, most: usize) -> Result<Page<RelativePath>, EngineError> {
         let used = Used::Name(name.to_owned());
         Ok(self.ask([used])?.mentions(name, most)?)
@@ -275,15 +381,7 @@ impl<'a, R: GraphReader + ?Sized> Lookups<'a, R> {
         let scope = GapScope::File(file.path.clone());
         let used = Used::File(file.path.clone());
         let gaps = self.ask([used])?.gaps(scope, MOST_GAPS)?;
-        let hides = gaps.iter().map(|gap| gap.reason).find(|reason| {
-            matches!(
-                reason,
-                GapReason::GrammarError
-                    | GapReason::UnknownLanguage
-                    | GapReason::FileTooLarge
-                    | GapReason::TooManyFacts
-            )
-        });
+        let hides = gaps.iter().map(|gap| gap.reason).find(hides);
         // One of these may stand behind the gaps that were looked at.
         Ok(hides.or((gaps.len() >= MOST_GAPS).then_some(GapReason::TooManyFacts)))
     }
@@ -297,4 +395,42 @@ impl<'a, R: GraphReader + ?Sized> Lookups<'a, R> {
             .iter()
             .any(|gap| gap.reason == GapReason::DynamicRegistration))
     }
+
+    /// What is not known inside a declaration.
+    pub fn gaps_in(&self, row: &DeclarationRow) -> Result<Vec<Gap>, EngineError> {
+        let scope = GapScope::Declaration(row.id());
+        let used = Used::File(row.file.path.clone());
+        Ok(self.ask([used])?.gaps(scope, MOST_GAPS)?)
+    }
+
+    /// Why declarations may be missing from a file, or from any file at all.
+    pub fn hiding_gaps(&self, file: Option<&RelativePath>) -> Result<Vec<Gap>, EngineError> {
+        let (scope, most) = match file {
+            Some(path) => (GapScope::File(path.clone()), MOST_GAPS),
+            None => (GapScope::Everything, MOST_GAPS_OF_ALL),
+        };
+        let mut gaps = self.ask([])?.gaps(scope, most)?;
+        let is_cut = gaps.len() >= most;
+        gaps.retain(|gap| hides(&gap.reason));
+        gaps.sort();
+        if is_cut {
+            gaps.push(Gap {
+                path: file.cloned(),
+                detail: Some(format!("only {most} of what is not known were looked at")),
+                ..Gap::new(GapReason::TooManyFacts)
+            });
+        }
+        Ok(gaps)
+    }
+}
+
+/// Whether a file with such a gap may declare more than is known of it.
+const fn hides(reason: &GapReason) -> bool {
+    matches!(
+        reason,
+        GapReason::GrammarError
+            | GapReason::UnknownLanguage
+            | GapReason::FileTooLarge
+            | GapReason::TooManyFacts
+    )
 }

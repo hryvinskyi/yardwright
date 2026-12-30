@@ -29,9 +29,9 @@ struct Replaceable {
 }
 
 /// A type that stands under another one.
-struct Below {
+pub(crate) struct Below {
     /// The type; none when a block gives its members to every type that fits it.
-    row: Option<Arc<DeclarationRow>>,
+    pub row: Option<Arc<DeclarationRow>>,
     /// The block that fulfils the contract for it.
     block: Option<Arc<DeclarationRow>>,
     /// The way up to the other one.
@@ -106,7 +106,12 @@ impl<R: GraphReader + ?Sized> Engine<'_, R> {
             .into_values()
             .map(|choice| choice.told(&own))
             .collect();
-        all.sort_by_key(|one| (one.test, one.declaration.id()));
+        all.sort_by(|one, other| {
+            let place = |one: &Implementation| one.declaration.declaration.site.span.start;
+            let files = (&one.declaration.file.path, &other.declaration.file.path);
+            let by_test = one.test.cmp(&other.test).then(files.0.cmp(files.1));
+            by_test.then(place(one).cmp(&place(other)))
+        });
         Ok(all)
     }
 }
@@ -146,7 +151,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     }
 
     /// The types that name a type as one they stand under, or for which a block fulfils it.
-    fn directly_below(&self, above: &DeclarationRow) -> Result<Vec<Below>, EngineError> {
+    pub fn directly_below(&self, above: &DeclarationRow) -> Result<Vec<Below>, EngineError> {
         let mut all = Vec::new();
         for name in self.names_of(above)? {
             for row in self.lookups.subtypes(&name)? {

@@ -1,6 +1,8 @@
 //! Why a question has no answer.
 
 use thiserror::Error;
+use yw_code_model::answer::ContinuationRefused;
+use yw_code_model::digest::EncodeError;
 use yw_code_model::gaps::StopReason;
 use yw_code_model::names::RelativePath;
 use yw_code_model::reader::ReadError;
@@ -31,4 +33,35 @@ pub enum EngineError {
         /// The offset that was asked for.
         offset: u32,
     },
+    /// The question is longer than what is read.
+    #[error("a question has at most {most} characters")]
+    QuestionTooLong {
+        /// The most characters.
+        most: usize,
+    },
+    /// The question names more than is looked for.
+    #[error("a question has at most {most} names")]
+    TooManyNames {
+        /// The most names.
+        most: usize,
+    },
+    /// The question holds no word.
+    #[error("the question names nothing")]
+    EmptyQuestion,
+    /// A limit is none that is admitted.
+    #[error("the {what} is from {least} to {most}")]
+    OutOfBounds {
+        /// The limit.
+        what: &'static str,
+        /// Its least value.
+        least: u32,
+        /// Its greatest value.
+        most: u32,
+    },
+    /// The answer cannot be gone on with.
+    #[error(transparent)]
+    Continuation(#[from] ContinuationRefused),
+    /// The question could not be written in the form its digest is taken of.
+    #[error(transparent)]
+    Encode(#[from] EncodeError),
 }

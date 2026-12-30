@@ -116,14 +116,18 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
 
     /// Whether a file stands where only tests are.
     pub fn is_for_tests(&self, path: &RelativePath) -> Result<bool, EngineError> {
-        let packages = self.lookups.packages()?;
-        let root = own_packages(&packages, path)
-            .into_iter()
-            .flat_map(|package| &package.roots)
-            .filter(|root| root.directory.holds(path))
-            .max_by_key(|root| depth(&root.directory));
-        Ok(root.is_some_and(|root| root.test))
+        Ok(stands_among_tests(&self.lookups.packages()?, path))
     }
+}
+
+/// Whether a file stands where only tests are.
+pub(crate) fn stands_among_tests(packages: &[Package], path: &RelativePath) -> bool {
+    own_packages(packages, path)
+        .into_iter()
+        .flat_map(|package| &package.roots)
+        .filter(|root| root.directory.holds(path))
+        .max_by_key(|root| depth(&root.directory))
+        .is_some_and(|root| root.test)
 }
 
 /// The packages a file is of: in each ecosystem the innermost one that holds it.

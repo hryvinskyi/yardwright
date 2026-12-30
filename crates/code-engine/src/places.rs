@@ -21,7 +21,7 @@ use yw_code_model::terms::Origin;
 use crate::error::EngineError;
 use crate::evaluation::{Evaluation, Spot};
 use crate::modules::{declared_here, innermost};
-use crate::packages::{name_of, package_of};
+use crate::packages::{name_of, package_of, stands_among_tests};
 use crate::proof::{conditions_of, confidence, each_once};
 use crate::trail::{Lead, Trail};
 use crate::types::Using;
@@ -36,7 +36,7 @@ struct Seen {
 }
 
 impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
-    fn answer<T>(&self, result: T, found: Found) -> Answer<T> {
+    pub fn answer<T>(&self, result: T, found: Found) -> Answer<T> {
         let version = self.lookups.version().clone();
         Answer::new(Requested::Version(version.clone()), version, found, result)
     }
@@ -381,7 +381,8 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         })
     }
 
-    fn node(&self, row: &DeclarationRow, packages: &[Package]) -> Node {
+    /// A definition as an answer shows it. What stands among tests is there for tests only.
+    pub fn node(&self, row: &DeclarationRow, packages: &[Package]) -> Node {
         let address = self.address(row);
         let conditions: BTreeSet<Condition> = row
             .declaration
@@ -394,7 +395,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             key: address.key(),
             address,
             kind: row.declaration.kind,
-            test: row.declaration.test,
+            test: row.declaration.test || stands_among_tests(packages, &row.file.path),
             conditions: conditions.into_iter().collect(),
             signature: row.declaration.signature,
             body: row.declaration.body,
@@ -466,7 +467,7 @@ fn is_disputed(resolution: &Resolution) -> bool {
 }
 
 /// Why an answer has nothing to show of a name of which it is known that it leads outside.
-fn leads_out(resolution: &Resolution, at: &Spot) -> Option<Gap> {
+pub(crate) fn leads_out(resolution: &Resolution, at: &Spot) -> Option<Gap> {
     if !resolution.targets.is_empty() || !resolution.gaps.is_empty() {
         return None;
     }
@@ -482,7 +483,7 @@ fn how_many(rows: usize) -> Found {
     }
 }
 
-fn nothing_stands(spot: &Spot) -> Gap {
+pub(crate) fn nothing_stands(spot: &Spot) -> Gap {
     let detail = "no name of a definition or of a variable stands here".to_owned();
     spot.gap(GapReason::UnresolvedName, Some(detail))
 }

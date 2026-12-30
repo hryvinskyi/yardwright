@@ -393,7 +393,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     }
 
     /// The blocks that may give a type its members, with a contract that they fulfil or without.
-    fn blocks_of(
+    pub fn blocks_of(
         &self,
         row: &DeclarationRow,
         fulfils: bool,

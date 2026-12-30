@@ -59,8 +59,16 @@ impl Trail {
     }
 
     /// How little the way says; the least of two says more.
-    pub fn weakness(&self) -> (bool, usize, usize) {
-        (!self.is_firm(), self.conditions.len(), self.steps.len())
+    ///
+    /// The steps themselves decide between two that say as much, so that no order in which a graph
+    /// gives its rows does.
+    pub fn weakness(&self) -> (bool, usize, usize, &[Step]) {
+        (
+            !self.is_firm(),
+            self.conditions.len(),
+            self.steps.len(),
+            &self.steps,
+        )
     }
 
     /// The conditions of the way that a place does not stand under itself.

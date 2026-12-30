@@ -15,26 +15,44 @@
     )
 )]
 
+mod chains;
+mod changes;
+mod contracts;
+mod delta;
 mod engine;
 mod error;
 mod evaluation;
+mod explore;
+mod impact;
 mod implementations;
+mod limits;
 mod lookups;
 mod members;
 mod modules;
 mod names;
 mod narrow;
 mod packages;
+mod pairing;
 mod places;
 mod proof;
+mod question;
+mod roots;
+mod route;
+mod telling;
 mod trail;
 mod types;
 mod uses;
 mod values;
+mod view;
+mod walk;
 mod wanted;
 
 #[cfg(test)]
 mod tests;
 
+pub use delta::{Delta, FileChange};
 pub use engine::{Engine, Hidden, Implementation, Unresolved, Use, Uses};
 pub use error::EngineError;
+pub use impact::impact;
+pub use limits::Limits;
+pub use question::Question;

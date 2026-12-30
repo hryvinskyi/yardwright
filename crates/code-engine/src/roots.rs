@@ -1,0 +1,316 @@
+//! From which definitions the answer to a question starts.
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use yw_code_model::answer::{Address, Found, FoundBy};
+use yw_code_model::facts::DeclarationKind;
+use yw_code_model::gaps::{Gap, GapReason};
+use yw_code_model::reader::{DeclarationRow, GraphReader, SymbolId};
+
+use crate::error::EngineError;
+use crate::evaluation::Evaluation;
+use crate::modules::segments;
+use crate::question::{Name, Question, Term};
+use crate::wanted::Wanted;
+
+/// The most definitions of one name, or of the names that begin alike, that are looked at.
+const MOST_NAMED: usize = 20_000;
+
+/// How many definitions a search by words is asked for, so that among those that fit equally well
+/// the choice does not follow the order in which a graph keeps them.
+const MOST_SEARCHED: usize = 1000;
+
+/// How many definitions that were found by words are told.
+const MOST_BY_WORDS: usize = 10;
+
+/// How many of the files that may hide a definition are told.
+const MOST_HIDING: usize = 20;
+
+/// Where an answer starts.
+pub(crate) struct Start {
+    pub row: Arc<DeclarationRow>,
+    pub found_by: FoundBy,
+    /// Whether it is what the question means. Of several that a name fits none is.
+    pub is_meant: bool,
+    /// Whether it is the only one that a name means, so that ways to it are looked for.
+    pub is_alone: bool,
+}
+
+pub(crate) struct Starts {
+    pub all: Vec<Start>,
+    pub found: Found,
+    pub gaps: Vec<Gap>,
+    /// Whether there are more than were looked at.
+    pub is_cut: bool,
+}
+
+struct Finds {
+    rows: Vec<Arc<DeclarationRow>>,
+    is_cut: bool,
+}
+
+impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
+    /// The definitions that a question names, those that a caller adds behind them. What can only be
+    /// a name is looked for first, then each word as a name, then the words in names.
+    pub fn starts(
+        &self,
+        question: &Question,
+        more: &[(SymbolId, FoundBy)],
+    ) -> Result<Starts, EngineError> {
+        let mut starts = Starts {
+            all: Vec::new(),
+            found: Found::No,
+            gaps: Vec::new(),
+            is_cut: false,
+        };
+        let mut lacking = Vec::new();
+        let mut is_choice = false;
+        for term in &question.terms {
+            let finds = self.meant_by(term)?;
+            if finds.rows.is_empty() {
+                lacking.push(term);
+            }
+            let all_are_meant = matches!(term, Term::Name(name) if name.is_beginning);
+            is_choice |= finds.rows.len() > 1 && !all_are_meant;
+            let found_by = match term {
+                Term::Place { .. } | Term::Definition { .. } => FoundBy::Address,
+                Term::Name(_) => FoundBy::Name,
+            };
+            starts.add(finds, found_by, all_are_meant);
+        }
+        if starts.all.is_empty() {
+            for word in &question.words {
+                let finds = self.with_name(&Name::plain(word))?;
+                is_choice |= finds.rows.len() > 1;
+                starts.add(finds, FoundBy::Name, false);
+            }
+        }
+        if starts.all.is_empty() && !question.words.is_empty() {
+            let finds = self.by_words(&question.words)?;
+            starts.add(finds, FoundBy::Words, false);
+        }
+        for (symbol, found_by) in more {
+            let row = self.lookups.declaration(*symbol)?;
+            let finds = Finds {
+                rows: vec![row.ok_or(EngineError::NoSuchDeclaration)?],
+                is_cut: false,
+            };
+            starts.add(finds, *found_by, false);
+        }
+        // Likeness of words or of meaning says for none of several that it is meant.
+        let is_like = |start: &Start| !is_named(start.found_by);
+        let likely = starts.all.iter().filter(|start| is_like(start)).count();
+        let is_only_likeness = likely == starts.all.len();
+        for start in &mut starts.all {
+            if !is_named(start.found_by) {
+                let is_meant = is_only_likeness && likely == 1;
+                start.is_meant = is_meant;
+                start.is_alone = is_meant;
+            }
+        }
+        starts.found = if starts.all.is_empty() {
+            Found::No
+        } else if is_choice || (is_only_likeness && likely > 1) {
+            Found::Ambiguous
+        } else {
+            Found::Yes
+        };
+        starts.gaps = if starts.all.is_empty() {
+            self.what_may_hide(&lacking)?
+        } else {
+            lacking.iter().map(|term| nothing_named(term)).collect()
+        };
+        Ok(starts)
+    }
+
+    fn meant_by(&self, term: &Term) -> Result<Finds, EngineError> {
+        let rows = match term {
+            Term::Name(name) => return self.with_name(name),
+            Term::Place { path, place } => {
+                let Some(file) = self.lookups.file(path)? else {
+                    return Ok(Finds::of(Vec::new()));
+                };
+                let Some(offset) = file.lines.offset(*place) else {
+                    return Ok(Finds::of(Vec::new()));
+                };
+                if let Some(row) = self.lookups.declaration_at(path, offset)? {
+                    vec![row]
+                } else if let Some(reference) = self.lookups.reference_at(path, offset)? {
+                    let mut rows = Vec::new();
+                    for target in self.resolve(&reference)?.targets {
+                        rows.extend(self.lookups.declaration(target.symbol)?);
+                    }
+                    rows
+                } else {
+                    Vec::new()
+                }
+            }
+            Term::Definition {
+                path,
+                qualified,
+                is_called,
+            } => {
+                let Some(file) = self.lookups.file(path)? else {
+                    return Ok(Finds::of(Vec::new()));
+                };
+                let mut rows = self.lookups.declared_in(&file.file)?;
+                rows.retain(|row| row.qualified == *qualified && admits(row, *is_called));
+                // A block has the name of its type, and is meant only where no type is.
+                let is_block = |row: &Arc<DeclarationRow>| {
+                    row.declaration.kind == DeclarationKind::Implementation
+                };
+                if !rows.iter().all(is_block) {
+                    rows.retain(|row| !is_block(row));
+                }
+                rows
+            }
+        };
+        Ok(Finds::of(self.by_address(rows)))
+    }
+
+    /// The definitions of a name. What stands before the name is held to the containers and the
+    /// modules of each, and the ones that fit the longest part of it are meant.
+    fn with_name(&self, name: &Name) -> Result<Finds, EngineError> {
+        let named = self
+            .lookups
+            .all_named(&name.name, name.is_beginning, MOST_NAMED)?;
+        let mut rows = named.rows;
+        rows.retain(|row| {
+            row.declaration.kind != DeclarationKind::Implementation && admits(row, name.is_called)
+        });
+        if !name.qualifier.is_empty() {
+            let mut fits = Vec::new();
+            for row in rows {
+                fits.push((self.fitting(&row, &name.qualifier)?, row));
+            }
+            let best = fits.iter().map(|(length, _)| *length).max().unwrap_or(0);
+            rows = fits
+                .into_iter()
+                .filter(|(length, _)| *length > 0 && *length == best)
+                .map(|(_, row)| row)
+                .collect();
+        }
+        Ok(Finds {
+            rows: self.by_address(rows),
+            is_cut: named.cut,
+        })
+    }
+
+    /// How many segments right before a name are those around a definition.
+    fn fitting(&self, row: &DeclarationRow, qualifier: &[String]) -> Result<usize, EngineError> {
+        let mut around: Vec<Vec<String>> = Vec::new();
+        let mut held = row.declaration.container;
+        while let Some(container) = held {
+            let id = SymbolId {
+                file: row.file.id,
+                local: container,
+            };
+            let Some(container) = self.lookups.declaration(id)? else {
+                break;
+            };
+            held = container.declaration.container;
+            let mut names = vec![container.declaration.name.clone()];
+            // `<Type as Trait>` stands there as one segment.
+            let label = container.qualified.rfind('<');
+            let label = label.and_then(|start| container.qualified.split_at_checked(start));
+            names.extend(label.map(|(_, label)| label.to_owned()));
+            around.push(names);
+        }
+        let modules = row.declaration.module.iter().rev();
+        let modules = modules.chain(segments(&row.file.module).iter().rev());
+        around.extend(modules.map(|segment| vec![segment.clone()]));
+        Ok(qualifier
+            .iter()
+            .rev()
+            .zip(around)
+            .take_while(|(wanted, names)| names.contains(wanted))
+            .count())
+    }
+
+    fn by_words(&self, words: &[String]) -> Result<Finds, EngineError> {
+        let mut found: Vec<(DeclarationRow, f64)> = self.lookups.search(words, MOST_SEARCHED)?;
+        found.retain(|(row, _)| row.declaration.kind != DeclarationKind::Implementation);
+        found.sort_by(|(one, weight), (other, than)| {
+            let addresses = || self.address(one).cmp(&self.address(other));
+            than.total_cmp(weight).then_with(addresses)
+        });
+        found.truncate(MOST_BY_WORDS);
+        Ok(Finds::of(
+            found.into_iter().map(|(row, _)| Arc::new(row)).collect(),
+        ))
+    }
+
+    fn by_address(&self, mut rows: Vec<Arc<DeclarationRow>>) -> Vec<Arc<DeclarationRow>> {
+        rows.sort_by_cached_key(|row| -> Address { self.address(row) });
+        rows
+    }
+
+    /// Where a definition could stand that was not found.
+    fn what_may_hide(&self, lacking: &[&Term]) -> Result<Vec<Gap>, EngineError> {
+        let mut gaps = Vec::new();
+        for name in lacking.iter().filter_map(|term| term.own_name()) {
+            let files = self.lookups.mentions(name, MOST_HIDING)?;
+            gaps.extend(files.rows.into_iter().map(|path| Gap {
+                path: Some(path),
+                detail: Some(format!("{name} stands here where no reference covers it")),
+                ..Gap::new(GapReason::UnresolvedName)
+            }));
+        }
+        let hiding = self.lookups.hiding_gaps(None)?;
+        let rest = hiding.len().saturating_sub(MOST_HIDING);
+        gaps.extend(hiding.into_iter().take(MOST_HIDING));
+        if rest > 0 {
+            gaps.push(Gap {
+                detail: Some(format!("{rest} more places were not read")),
+                ..Gap::new(GapReason::Other)
+            });
+        }
+        Ok(gaps)
+    }
+}
+
+impl Starts {
+    fn add(&mut self, finds: Finds, found_by: FoundBy, all_are_meant: bool) {
+        self.is_cut |= finds.is_cut;
+        let is_alone = finds.rows.len() == 1 && !finds.is_cut && !all_are_meant;
+        let mut known: BTreeSet<SymbolId> = self.all.iter().map(|start| start.row.id()).collect();
+        for row in finds.rows {
+            if known.insert(row.id()) {
+                self.all.push(Start {
+                    row,
+                    found_by,
+                    is_meant: is_alone || all_are_meant,
+                    is_alone,
+                });
+            }
+        }
+    }
+}
+
+impl Finds {
+    const fn of(rows: Vec<Arc<DeclarationRow>>) -> Self {
+        Self {
+            rows,
+            is_cut: false,
+        }
+    }
+}
+
+const fn is_named(found_by: FoundBy) -> bool {
+    match found_by {
+        FoundBy::Address | FoundBy::Name => true,
+        FoundBy::Words | FoundBy::Meaning | FoundBy::Other => false,
+    }
+}
+
+fn admits(row: &DeclarationRow, is_called: bool) -> bool {
+    !is_called || Wanted::CalledMember.admits(row.declaration.kind)
+}
+
+fn nothing_named(term: &Term) -> Gap {
+    Gap {
+        detail: Some(format!("nothing is declared as {}", term.told())),
+        ..Gap::new(GapReason::UnresolvedName)
+    }
+}

@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use yw_code_model::evidence::Confidence;
 use yw_code_model::gaps::GapReason;
+use yw_code_model::names::RelativePath;
 use yw_code_model::reader::{
     DeclarationRow, GraphReader, ReferenceId, ReferenceRow, Resolution, SymbolId,
 };
@@ -19,6 +20,9 @@ use crate::wanted::Wanted;
 /// The most files that are told of as holding a name where no reference covers it.
 const MOST_HIDDEN: usize = 100;
 
+/// How many places are read at once where all of them are.
+const AT_ONCE: usize = 1000;
+
 /// Places that may use a definition, in their order.
 #[derive(Default)]
 struct Places {
@@ -27,10 +31,18 @@ struct Places {
     horizon: Option<ReferenceId>,
 }
 
-struct Place {
+pub(crate) struct Place {
     row: ReferenceRow,
     /// Whether a build says that it leads to the definition.
     is_bound: bool,
+}
+
+/// What a place is to a definition that it may use.
+pub(crate) enum Judged {
+    Use(Use, Confidence),
+    /// It is not known where it leads.
+    Unknown(Unresolved),
+    Elsewhere,
 }
 
 impl<R: GraphReader + ?Sized> Engine<'_, R> {
@@ -53,21 +65,14 @@ impl<R: GraphReader + ?Sized> Engine<'_, R> {
         let places = self.places_of(&target, after, most)?;
         let mut rest = places.rows.len();
         for (id, place) in places.rows.into_iter().take(most) {
-            let resolution = if place.may_lead_to(&target) {
-                match self.target_of(id) {
-                    Ok(resolution) => Some(resolution),
-                    Err(EngineError::Stopped(reason)) => {
-                        uses.stopped = Some(reason);
-                        uses.next = uses.next.or(after);
-                        return Ok(uses);
-                    }
-                    Err(error) => return Err(error),
+            match self.judge(place, &target) {
+                Ok(judged) => uses.sort_in(judged),
+                Err(EngineError::Stopped(reason)) => {
+                    uses.stopped = Some(reason);
+                    uses.next = uses.next.or(after);
+                    return Ok(uses);
                 }
-            } else {
-                None
-            };
-            if let Some(resolution) = resolution {
-                uses.sort_in(place.row, resolution, &target);
+                Err(error) => return Err(error),
             }
             uses.next = Some(id);
             rest -= 1;
@@ -78,6 +83,57 @@ impl<R: GraphReader + ?Sized> Engine<'_, R> {
             uses.next = places.horizon;
         }
         Ok(uses)
+    }
+
+    /// Every place that may use a definition, in the order of the files and of the places in them.
+    pub(crate) fn all_places(
+        &self,
+        target: &Arc<DeclarationRow>,
+    ) -> Result<Vec<Place>, EngineError> {
+        let mut all: Vec<Place> = Vec::new();
+        let mut after = None;
+        loop {
+            let places = self.places_of(target, after, AT_ONCE)?;
+            all.extend(places.rows.into_values());
+            after = places.horizon;
+            if after.is_none() {
+                break;
+            }
+        }
+        all.retain(|place| place.may_lead_to(target));
+        all.sort_by(|one, other| one.position().cmp(&other.position()));
+        Ok(all)
+    }
+
+    /// What a place is to the definition that it may use.
+    pub(crate) fn judge(&self, place: Place, to: &DeclarationRow) -> Result<Judged, EngineError> {
+        if !place.may_lead_to(to) {
+            return Ok(Judged::Elsewhere);
+        }
+        let reference = place.row;
+        let resolution = self.target_of(reference.id())?;
+        let target = resolution
+            .targets
+            .iter()
+            .find(|target| target.symbol == to.id());
+        Ok(if let Some(target) = target {
+            Judged::Use(
+                Use {
+                    relation: relation(reference.reference.role, to, target.confidence),
+                    reference,
+                    evidence: target.evidence.clone(),
+                    gaps: resolution.gaps,
+                },
+                target.confidence,
+            )
+        } else if leaves_open(&resolution) {
+            Judged::Unknown(Unresolved {
+                reference,
+                gaps: resolution.gaps,
+            })
+        } else {
+            Judged::Elsewhere
+        })
     }
 
     /// The references that are written with a name of the definition, and those that builds bind to
@@ -158,7 +214,7 @@ impl<R: GraphReader + ?Sized> Engine<'_, R> {
         Ok(names)
     }
 
-    fn hidden(&self, target: &DeclarationRow) -> Result<Hidden, EngineError> {
+    pub(crate) fn hidden(&self, target: &DeclarationRow) -> Result<Hidden, EngineError> {
         let question = self.question();
         let page = question
             .lookups
@@ -188,6 +244,10 @@ impl Places {
 }
 
 impl Place {
+    fn position(&self) -> (&RelativePath, u32) {
+        (&self.row.file.path, self.row.reference.site.span.start)
+    }
+
     /// Whether the place can mean the definition at all: code of one language names nothing of
     /// another one, and a field is not what a call means.
     fn may_lead_to(&self, target: &DeclarationRow) -> bool {
@@ -200,27 +260,14 @@ impl Place {
 
 impl Uses {
     /// Puts a place where it belongs. One that leads elsewhere belongs nowhere.
-    fn sort_in(&mut self, reference: ReferenceRow, resolution: Resolution, to: &DeclarationRow) {
-        let target = resolution
-            .targets
-            .iter()
-            .find(|target| target.symbol == to.id());
-        if let Some(target) = target {
-            let one = Use {
-                relation: relation(reference.reference.role, to, target.confidence),
-                reference,
-                evidence: target.evidence.clone(),
-                gaps: resolution.gaps,
-            };
-            match target.confidence {
-                Confidence::Proven => self.proven.push(one),
-                Confidence::Observed | Confidence::Possible => self.possible.push(one),
+    fn sort_in(&mut self, judged: Judged) {
+        match judged {
+            Judged::Use(one, Confidence::Proven) => self.proven.push(one),
+            Judged::Use(one, Confidence::Observed | Confidence::Possible) => {
+                self.possible.push(one);
             }
-        } else if leaves_open(&resolution) {
-            self.unresolved.push(Unresolved {
-                reference,
-                gaps: resolution.gaps,
-            });
+            Judged::Unknown(one) => self.unresolved.push(one),
+            Judged::Elsewhere => {}
         }
     }
 }

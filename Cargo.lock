@@ -5334,6 +5334,8 @@ dependencies = [
 name = "yw-code-engine"
 version = "0.9.0"
 dependencies = [
+ "serde",
+ "serde_json",
  "thiserror 2.0.27",
  "yw-code-model",
 ]

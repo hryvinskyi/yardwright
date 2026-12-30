@@ -1,0 +1,351 @@
+//! What a change reaches.
+
+use std::cell::Cell;
+
+use yw_code_model::answer::{Answer, ChangeKind, Found, Impact, PairGround, RelatedTest};
+use yw_code_model::digest::Digest;
+use yw_code_model::evidence::TestResult;
+use yw_code_model::gaps::{Gap, GapReason, StopReason};
+use yw_code_model::reader::Observation;
+use yw_code_model::snapshot::Revision;
+
+use super::programs::{changes, consumers, limits, program, tests, wide, with_reader};
+use super::support::{Ends, Graph, path};
+use crate::{Delta, Engine, Limits, impact};
+
+fn reached(before: &Graph, after: &Graph, limits: Limits) -> Answer<Impact> {
+    let delta = Delta::between(&before.reader, &after.reader).unwrap();
+    impact(&before.engine(), &after.engine(), &delta, &limits, None).unwrap()
+}
+
+/// Enough tokens to know a body by.
+const LONG: &str = "1 2 3 4 5 6 7 8 9 1 2 3 4 5 6 7 8 9 1 2 3 4 5 6 7 8 9";
+
+#[test]
+fn a_method_that_was_renamed_and_moved_is_one_change_with_its_ground() {
+    let store =
+        |name: &str| format!("type Store\n  fn {name} {{ helper {LONG} }}\nend\nfn helper\n");
+    let before = program(&[
+        ("shop", &store("open")),
+        ("stock", "type Stock\nend"),
+        (
+            "use",
+            "fn asks { shop::Store.open }\ntest fn checks { asks }",
+        ),
+    ]);
+    let moved = format!("type Stock\n  fn unlock {{ helper {LONG} }}\nend");
+    let after = program(&[
+        ("shop", "type Store\nend\nfn helper"),
+        ("stock", &moved),
+        (
+            "use",
+            "fn asks { shop::Store.open }\ntest fn checks { asks }",
+        ),
+    ]);
+    let ran = |graph: &Graph, label: &str, test: &str| Observation {
+        target: graph.symbol(label),
+        report: Digest::of(b"report"),
+        test: Some(test.to_owned()),
+        result: TestResult::Passed,
+        revision: Revision::parse(&"a".repeat(40)).unwrap(),
+    };
+    let seen = ran(&before, "src/shop.rs#Store::open()", "suite::opens");
+    let before = with_reader(before, |reader| reader.with_observations(vec![seen]));
+
+    let answer = reached(&before, &after, wide());
+    let result = &answer.result;
+    assert_eq!(
+        changes(result),
+        [
+            "renamed shop#Store::open -> stock#Stock::unlock, the body is the same, the signature is the same"
+        ]
+    );
+    // The callers are those of the old name, and what was called is gone.
+    assert_eq!(
+        consumers(result),
+        [
+            "broken before 1 use#asks calls shop#Store::open",
+            "before 2 use#checks calls use#asks",
+        ]
+    );
+    // What was seen of the old name is told of the old name only.
+    let new = result.changes[0].after.as_ref().unwrap().key();
+    let of_new = |test: &RelatedTest| test.of == new;
+    assert!(!result.tests.iter().any(of_new));
+    assert_eq!(
+        tests(&result.nodes, &result.tests),
+        [
+            "suite::opens ran shop#Store::open",
+            "use#checks leads to shop#Store::open",
+        ]
+    );
+}
+
+#[test]
+fn a_consumer_three_calls_away_is_reached_step_by_step() {
+    let program_of = |body: &str| {
+        let text = format!(
+            "fn root {{ {body} }}\nfn one {{ root three }}\nfn two {{ one }}\nfn three {{ two }}"
+        );
+        program(&[("a", &text)])
+    };
+    let (before, after) = (program_of("1"), program_of("2"));
+    let answer = reached(&before, &after, wide());
+    assert_eq!(changes(&answer.result), ["body changed a#root -> a#root"]);
+    let told = consumers(&answer.result);
+    assert_eq!(
+        told,
+        [
+            "before 1 a#one calls a#root",
+            "before 2 a#two calls a#one",
+            "before 3 a#three calls a#two",
+            // Where the circle closes, nothing begins anew.
+            "before 4 a#one calls a#three",
+        ]
+    );
+    for one in &answer.result.consumers {
+        assert_eq!(one.link.path(), &path("src/a.rs"));
+        assert!(!one.link.evidence().is_empty());
+        assert!(one.link.at().place.line > 0);
+    }
+    assert_eq!((answer.stopped(), answer.found()), (None, Found::Yes));
+
+    let shallow = reached(&before, &after, limits(2, 200));
+    assert_eq!(consumers(&shallow.result), told[..2]);
+    assert_eq!(shallow.stopped(), Some(StopReason::Depth));
+    let few = reached(&before, &after, limits(8, 1));
+    assert_eq!(consumers(&few.result), told[..1]);
+    assert_eq!(few.stopped(), Some(StopReason::Nodes));
+    let small = reached(&before, &after, Limits::new(8, 200, 4_500).unwrap());
+    assert_eq!(small.stopped(), Some(StopReason::Size));
+
+    let delta = Delta::between(&before.reader, &after.reader).unwrap();
+    let budget = Ends(Cell::new(0));
+    let hasty = Engine::new(&before.reader, &budget);
+    let answer = impact(&hasty, &after.engine(), &delta, &wide(), None).unwrap();
+    assert_eq!(answer.stopped(), Some(StopReason::Time));
+    assert_eq!(answer.result.changes.len(), 1);
+
+    // Nobody uses it, and nothing ended the search.
+    let alone = |body: &str| program(&[("a", &format!("fn root {{ {body} }}"))]);
+    let answer = reached(&alone("1"), &alone("2"), wide());
+    assert!(answer.result.consumers.is_empty());
+    assert_eq!((answer.stopped(), answer.gaps().len()), (None, 0));
+}
+
+#[test]
+fn each_change_is_told_as_what_it_is_and_walked_in_the_state_that_knows_it() {
+    let before = program(&[
+        (
+            "a",
+            "
+            fn gone
+            fn header(one)
+            fn inside { 1 }
+            fn same { 1 }
+            ",
+        ),
+        (
+            "b",
+            "
+            fn b1 { a::gone }
+            fn b2 { a::header }
+            fn b3 { a::inside }
+            fn b4 { a::same }
+            fn b5 { a::fresh }
+            ",
+        ),
+    ]);
+    let after = program(&[
+        (
+            "a",
+            "
+            fn header(one, two)
+            fn same { 1 }
+            fn inside { 2 }
+            fn fresh { 3 }
+            ",
+        ),
+        (
+            "b",
+            "
+            fn b1 { a::gone }
+            fn b2 { a::header }
+            fn b3 { a::inside }
+            fn b4 { a::same }
+            fn b5 { a::fresh }
+            ",
+        ),
+    ]);
+    let answer = reached(&before, &after, wide());
+    let mut told = changes(&answer.result);
+    told.sort();
+    assert_eq!(
+        told,
+        [
+            "added a#fresh",
+            "body changed a#inside -> a#inside",
+            "removed a#gone",
+            "signature changed a#header -> a#header",
+        ]
+    );
+    assert_eq!(
+        consumers(&answer.result),
+        [
+            "broken before 1 b#b1 calls a#gone",
+            "before 1 b#b2 calls a#header",
+            "before 1 b#b3 calls a#inside",
+            "after 1 b#b5 calls a#fresh",
+        ]
+    );
+}
+
+#[test]
+fn a_use_is_broken_only_while_it_stands_and_leads_to_nothing() {
+    let user = "
+        fn stale { shop::send }
+        fn updated { shop::send }
+        fn mixed { shop::keep shop::send }
+        fn dropped { shop::send }
+        fn halved { shop::send shop::send }
+    ";
+    let before = program(&[("shop", "fn send\nfn keep"), ("use", user)]);
+    let after = program(&[
+        ("shop", "fn deliver { 1 }\nfn keep"),
+        (
+            "use",
+            "
+            fn added { shop::keep }
+            fn halved { shop::send shop::deliver }
+            fn mixed { shop::send shop::keep }
+            fn stale { shop::send }
+            fn updated { shop::deliver }
+            ",
+        ),
+    ]);
+    let answer = reached(&before, &after, wide());
+    let of_send = |line: &String| line.ends_with("shop#send");
+    let told: Vec<String> = consumers(&answer.result)
+        .into_iter()
+        .filter(of_send)
+        .collect();
+    assert_eq!(
+        told,
+        [
+            "broken before 1 use#stale calls shop#send",
+            "broken before 1 use#mixed calls shop#send",
+            "broken before 1 use#halved calls shop#send",
+            "before 1 use#updated calls shop#send",
+            "before 1 use#dropped calls shop#send",
+            "before 1 use#halved calls shop#send",
+        ]
+    );
+}
+
+#[test]
+fn a_changed_implementation_reaches_who_calls_its_contract() {
+    let text = |body: &str| {
+        format!(
+            "
+            trait Transport
+              fn send
+            end
+            type Client
+            end
+            type Other
+            end
+            block Client : Transport
+              fn send {{ {body} }}
+            end
+            block Other : Transport
+              fn send
+            end
+            fn run {{ Transport.send }}
+            "
+        )
+    };
+    let (before, after) = (program(&[("a", &text("1"))]), program(&[("a", &text("2"))]));
+    let answer = reached(&before, &after, wide());
+    assert_eq!(
+        consumers(&answer.result),
+        [
+            "before 1 a#<Client as Transport>::send implements a#Transport::send",
+            "before 2 a#run calls a#Transport::send",
+        ]
+    );
+    assert!(answer.result.implementations.is_empty());
+
+    // What fulfils a contract has to follow it.
+    let contract = |header: &str| {
+        let text = text("1").replacen("fn send", &format!("fn send({header})"), 1);
+        program(&[("a", &text)])
+    };
+    let answer = reached(&contract("one"), &contract("two"), wide());
+    assert_eq!(answer.result.implementations.len(), 2);
+}
+
+#[test]
+fn a_change_of_no_definition_is_told_by_its_file() {
+    let passes = |name: &str| {
+        super::support::Repository::default()
+            .file("lib/index.ts", "lib", "import", |file| {
+                let to = super::support::imported(super::support::tree("lib::send"), name);
+                file.import("import", Some("post"), to).exported = true;
+            })
+            .graph()
+    };
+    let answer = reached(&passes("send"), &passes("deliver"), wide());
+    assert_eq!(
+        changes(&answer.result),
+        ["configuration changed lib/index.ts"]
+    );
+
+    let runs = |word: &str| program(&[("a", &format!("fn send\nfn keep\ntop {word}"))]);
+    let answer = reached(&runs("send"), &runs("keep"), wide());
+    assert_eq!(changes(&answer.result), ["body changed src/a.rs"]);
+
+    let answer = reached(&runs("send"), &runs("send"), wide());
+    assert_eq!((answer.found(), answer.gaps().len()), (Found::No, 0));
+}
+
+#[test]
+fn a_changed_file_that_was_not_read_whole_leaves_the_answer_open() {
+    let broken = |content: &[u8]| {
+        let graph = program(&[("a", "fn send")]);
+        with_reader(graph, |reader| {
+            let at = path("src/a.rs");
+            let gap = Gap {
+                path: Some(at.clone()),
+                ..Gap::new(GapReason::GrammarError)
+            };
+            reader
+                .with_content(&at, Digest::of(content))
+                .with_gaps(vec![gap])
+        })
+    };
+    let answer = reached(&broken(b"one"), &broken(b"two"), wide());
+    assert_eq!(answer.found(), Found::Incomplete);
+    assert_eq!(answer.gaps()[0].reason, GapReason::GrammarError);
+}
+
+#[test]
+fn a_file_that_moved_unchanged_takes_its_definitions_along() {
+    let text = "type Store\n  fn open\nend\nfn helper";
+    let holding = |name: &str| {
+        let graph = program(&[(name, text), ("b", "fn asks { a::helper }")]);
+        let at = path(&format!("src/{name}.rs"));
+        with_reader(graph, |reader| reader.with_content(&at, Digest::of(b"one")))
+    };
+    let (before, after) = (holding("a"), holding("c"));
+    let answer = reached(&before, &after, wide());
+    // A member goes with its type and is no change of its own.
+    assert_eq!(answer.result.changes.len(), 2);
+    for change in &answer.result.changes {
+        assert_eq!(change.kind, ChangeKind::Moved);
+        assert!(change.grounds.contains(&PairGround::FileRenamed));
+    }
+    assert_eq!(
+        consumers(&answer.result),
+        ["broken before 1 b#asks calls a#helper"]
+    );
+}
