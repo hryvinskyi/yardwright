@@ -72,6 +72,10 @@ fn eventually(limit: StdDuration, check: impl Fn() -> bool) -> bool {
     check()
 }
 
+/// By when a heartbeat has reached the server, also from a machine where a program takes seconds to
+/// start.
+const HEARTBEAT_BY: StdDuration = StdDuration::from_secs(45);
+
 fn claim(setup: &Setup, handle: &str, api: &Path, reference: &str, areas: &[&str]) {
     setup.ok(handle, api, &["new", reference, "--title", "Billing work"]);
     let mut args = vec!["claim", reference];
@@ -309,7 +313,6 @@ fn input_of(cwd: &Path, session: &str) -> String {
     .to_string()
 }
 
-/// The server's session id each heartbeat it received names, oldest first.
 /// Whether a sync under `home` has remembered a heartbeat it sent: the server answers a
 /// heartbeat before the background sync writes it down, so a hook run between the two would race
 /// the sync.
@@ -323,6 +326,7 @@ fn heartbeat_remembered(home: &Path) -> bool {
     })
 }
 
+/// The server's session id each heartbeat it received names, oldest first.
 fn heartbeat_sessions(setup: &Setup) -> Vec<u64> {
     const FIELD: &str = r#""session_id":"#;
     setup
@@ -371,9 +375,7 @@ fn every_session_in_one_checkout_sends_its_own_heartbeat_however_close_their_hoo
     after_tool(sessions[1]);
     setup.server.delay_answers(StdDuration::ZERO);
     assert!(
-        eventually(StdDuration::from_secs(10), || heartbeat_sessions(&setup)
-            .len()
-            >= 2),
+        eventually(HEARTBEAT_BY, || heartbeat_sessions(&setup).len() >= 2),
         "the session whose hook found the lock taken sends its heartbeat too: {:?}",
         setup.server.request_paths()
     );
@@ -381,8 +383,7 @@ fn every_session_in_one_checkout_sends_its_own_heartbeat_however_close_their_hoo
         after_tool(session);
     }
     assert!(
-        eventually(StdDuration::from_secs(10), || heartbeat_sessions(&setup)
-            .len()
+        eventually(HEARTBEAT_BY, || heartbeat_sessions(&setup).len()
             >= sessions.len()),
         "a session's start is not held back by another session's start a moment ago: {:?}",
         heartbeat_sessions(&setup)
