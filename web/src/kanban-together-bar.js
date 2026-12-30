@@ -12,7 +12,7 @@ import { h } from './preact.js';
 /**
  * How many cards are marked is told in an element that stands there before the first one is: what comes
  * into the page together with its words is not read out.
- * @param {{ kanban: import('./kanban-store.js').Kanban, state: import('./kanban-store.js').KanbanState }} props
+ * @param {{ kanban: import('./kanban-store.js').Kanban, state: import('./kanban-state.js').KanbanState }} props
  */
 export function TogetherBar({ kanban, state }) {
   const cards = markedCards(state);

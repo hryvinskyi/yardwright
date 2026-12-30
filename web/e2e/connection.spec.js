@@ -128,6 +128,24 @@ test('a board whose events do not arrive works, and says that it does not follow
   await expect(strip(page)).toBeEmpty({ timeout: 40_000 });
 });
 
+test('the window of an item reads the whole page again when it is asked to, also what lies under the window', async ({ page, yw }) => {
+  const { review } = await seedWidgets(yw);
+  await signIn(page, yw.url, yw.memberToken);
+  await page.goto(`${yw.url}/ui/kanban/items/${review}`);
+  const window = page.getByRole('dialog', { name: 'Item widgets#2' });
+  await expect(window).toContainText(TITLES.review);
+
+  const frame = `**/ui/kanban/items/${review}`;
+  await page.route(frame, (route) => route.fulfill({ status: 500 }));
+  await importItems(yw.url, yw.adminToken, [{ ref: 'gh:acme/widgets#4', title: 'Export orders' }]);
+  const again = window.getByRole('button', { name: 'Read it again' });
+  await expect(again).toBeVisible(SOON);
+  await page.unroute(frame);
+  await again.click();
+  await expect(again).toHaveCount(0, SOON);
+  await expect(strip(page)).toBeEmpty();
+});
+
 test('a reply being written stays on the page when it is sent, or another conversation is opened, without the server', async ({ page, context, yw }) => {
   const { thread } = await seedWidgets(yw);
   await signIn(page, yw.url, yw.memberToken);

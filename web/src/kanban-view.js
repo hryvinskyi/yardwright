@@ -33,7 +33,7 @@ import { h, useEffect, useRef, useState } from './preact.js';
 /** @typedef {import('./kanban-columns-view.js').Drag} Drag */
 /** @typedef {import('./kanban-card-parts.js').OpenMenu} OpenMenu */
 /** @typedef {import('./kanban-store.js').Kanban} Kanban */
-/** @typedef {import('./kanban-store.js').KanbanState} KanbanState */
+/** @typedef {import('./kanban-state.js').KanbanState} KanbanState */
 
 /** @param {{ kanban: Kanban, writable: boolean }} props */
 const NoItems = ({ kanban, writable }) => h(

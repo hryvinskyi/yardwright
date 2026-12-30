@@ -89,7 +89,7 @@ function standing({ sending, said }) {
 /**
  * @param {{
  *   kanban: import('./kanban-store.js').Kanban,
- *   state: import('./kanban-store.js').KanbanState,
+ *   state: import('./kanban-state.js').KanbanState,
  *   board: import('./kanban-cards.js').Board,
  *   together: import('./kanban-together-sending.js').Together,
  * }} props

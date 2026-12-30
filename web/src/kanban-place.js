@@ -9,8 +9,8 @@ import { addressOf, placeOf } from './kanban-filter.js';
 
 /** @typedef {import('./kanban-paths.js').RunPart} RunPart */
 /** @typedef {import('./kanban-paths.js').Spot} Spot */
-/** @typedef {import('./kanban-store.js').KanbanState} KanbanState */
-/** @typedef {import('./kanban-store.js').Opened} Opened */
+/** @typedef {import('./kanban-state.js').KanbanState} KanbanState */
+/** @typedef {import('./kanban-state.js').Opened} Opened */
 
 /** The address of the page. @typedef {{ href(): string, push(path: string): void, replace(path: string): void }} Address */
 

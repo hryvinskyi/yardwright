@@ -9,19 +9,19 @@ import { createContext, h, useContext } from './preact.js';
 
 /** @typedef {import('./connection.js').Standing} Standing */
 
-/** What nobody said anything else of follows the work. @type {Standing} */
-const FOLLOWING = Object.freeze({ link: 'live', asOf: new Date(0) });
+/** What nobody said anything else of follows the work. @type {Standing & Pick<import('./page-connection.js').PageConnection, 'again'>} */
+const FOLLOWING = Object.freeze({ link: 'live', asOf: new Date(0), again: () => {} });
 
 const Connection = createContext(FOLLOWING);
 
 /**
  * `view`, drawn as the page stands with its server now.
- * @param {Pick<import('./page-connection.js').PageConnection, 'standing'>} connection
+ * @param {Pick<import('./page-connection.js').PageConnection, 'standing' | 'again'>} connection
  * @param {import('preact').ComponentChild} view
  */
-export const connected = (connection, view) => h(Connection.Provider, { value: connection.standing(), children: view });
+export const connected = (connection, view) => h(Connection.Provider, { value: { ...connection.standing(), again: connection.again }, children: view });
 
-/** How the page stands with its server. */
+/** How the page stands with its server, and the way to read all of it again. */
 export const useConnection = () => useContext(Connection);
 
 /**

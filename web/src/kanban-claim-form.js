@@ -12,12 +12,13 @@ import { Formatted } from './kanban-parts.js';
 import { isReferenced, plain } from './kanban-references.js';
 import { useBeginning, useStartFrom } from './kanban-start-from.js';
 import { goneFrom, settleLike } from './kanban-start-like.js';
-import { UNCHOSEN, claimOf, heldAlready, outOfReach, startOffer, startStops, takesOver } from './kanban-start.js';
+import { claimOf, heldAlready, outOfReach, startOffer, takesOver } from './kanban-start.js';
+import { UNCHOSEN, startStops } from './kanban-start-choice.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
 
 /** @typedef {import('./kanban-cards.js').TakenArea} TakenArea */
 /** @typedef {import('./kanban-start.js').Offer} Offer */
-/** @typedef {import('./kanban-start.js').Chosen} Chosen */
+/** @typedef {import('./kanban-start-choice.js').Chosen} Chosen */
 
 /**
  * What is said of an area the claim does not simply get.
@@ -75,7 +76,7 @@ function WhoWorks({ offer: { obstacle, known }, chosen, choose }) {
       now.focus();
     }
   }, [chosen.who]);
-  /** @param {{ who: import('./kanban-start.js').Who, title: string, note: string, disabled: boolean }} props */
+  /** @param {{ who: import('./kanban-start-choice.js').Who, title: string, note: string, disabled: boolean }} props */
   const mode = ({ who, title, note, disabled }) => h(
     'label',
     { class: 'choice', key: who },

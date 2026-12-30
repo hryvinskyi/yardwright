@@ -7,11 +7,11 @@
 import { ChoiceRows } from './kanban-choice-rows.js';
 import { isChoice, pairChoices, pairWords, titleOf } from './kanban-pairs.js';
 import { isPipelineChoice, pipelineChoices } from './kanban-pipelines.js';
-import { onMachine } from './kanban-start.js';
+import { onMachine } from './kanban-start-choice.js';
 import { h, useRef } from './preact.js';
 
 /** @typedef {import('./kanban-start.js').Offer} Offer */
-/** @typedef {import('./kanban-start.js').Chosen} Chosen */
+/** @typedef {import('./kanban-start-choice.js').Chosen} Chosen */
 
 /**
  * What to run on a machine so that it can be chosen, after the words that say why it cannot.

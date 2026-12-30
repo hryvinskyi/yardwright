@@ -95,7 +95,8 @@ export function createRemarkSending({ box, send, newKey, redraw }) {
      */
     async say(subject, run, { text, insteadOf }) {
       const remarks = box.of(run);
-      const going = box.going(run) ?? { key: newKey(), text, insteadOf };
+      const earlier = box.going(run);
+      const going = earlier ?? { key: newKey(), text, insteadOf };
       box.setGoing(run, going);
       refusals.delete(run);
       const filled = filledWith([['run', run], ['key', going.key], ['text', going.text], ['instead_of', going.insteadOf]]);
@@ -104,8 +105,8 @@ export function createRemarkSending({ box, send, newKey, redraw }) {
         box.drop(run, remarks);
         return;
       }
-      if (!answer.lost && box.of(run) === remarks) {
-        box.setGoing(run, null);
+      if (box.of(run) === remarks) {
+        box.setGoing(run, { refused: null, lost: going, unsent: earlier }[answer.end]);
       }
       refusals.set(run, { why: answer.why, remarks });
       redraw();

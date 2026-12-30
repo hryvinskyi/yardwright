@@ -3,7 +3,8 @@ import { test } from 'node:test';
 
 import { againPicked, goneFrom, likePicked, openedWith, pullPicked, settleLike, settledPoint } from '../src/kanban-start-like.js';
 import { AT_BASE } from '../src/kanban-start-point.js';
-import { UNCHOSEN, startOffer } from '../src/kanban-start.js';
+import { startOffer } from '../src/kanban-start.js';
+import { UNCHOSEN } from '../src/kanban-start-choice.js';
 import { NOT_ASKED } from '../src/kanban-starts.js';
 import { RUN, card, item, itemRun, known, machine, order, pair } from './kanban-sample.js';
 import { listed, offeredPull, offeredRun, toldOf } from './kanban-starts-sample.js';

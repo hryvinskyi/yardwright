@@ -18,7 +18,7 @@ import { h, useState } from './preact.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
 /** @typedef {import('./kanban-store.js').Kanban} Kanban */
-/** @typedef {import('./kanban-store.js').KanbanState} KanbanState */
+/** @typedef {import('./kanban-state.js').KanbanState} KanbanState */
 
 /** What stands for whose cards are shown when that is everybody's. */
 const ANYONE = 'Anyone';

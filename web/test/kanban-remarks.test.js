@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { hunksOf } from '../src/kanban-diff.js';
-import { isSamePlace, keptIn, lineOf, messageOf } from '../src/kanban-remarks.js';
+import { lineOf } from '../src/kanban-line-places.js';
+import { isSamePlace, keptIn, messageOf } from '../src/kanban-remarks.js';
 
 /** @typedef {import('../src/kanban-remarks.js').Remark} Remark */
 

@@ -5,7 +5,7 @@ import { inOrder } from './in-order.js';
 import { openBoardRead } from './kanban-board-read.js';
 import { createRunReads } from './kanban-run-reads.js';
 
-/** What the reads fill in. @typedef {Pick<import('./kanban-store.js').KanbanState, 'board' | 'failed' | 'opened'> & import('./kanban-run-reads.js').Shown} Shown */
+/** What the reads fill in. @typedef {Pick<import('./kanban-state.js').KanbanState, 'board' | 'failed' | 'opened'> & import('./kanban-run-reads.js').Shown} Shown */
 
 /**
  * @template H
@@ -15,7 +15,7 @@ import { createRunReads } from './kanban-run-reads.js';
  * @property {() => boolean} hidden whether nobody can see the page
  * @property {(machine: string | null) => boolean} opensFiles whether the person opens the files on a machine of
  *   that id in an editor from here
- * @property {() => string | null} remarkedOn the run whose story the person remarks on in the window
+ * @property {(run: string) => boolean} isRemarkedOn whether the person remarks on the story of a run
  * @property {(run: string, commit: string) => void} onCommit told the last commit that a run told of
  * @property {() => Pick<Shown, 'board' | 'opened'>} state
  * @property {(change: Partial<Shown>) => void} set
@@ -27,7 +27,7 @@ import { createRunReads } from './kanban-run-reads.js';
  * @template H
  * @param {ReadsDeps<H>} deps
  */
-export function createReads({ read, timer, hidden, opensFiles, remarkedOn, onCommit, state, set, onRead, onSignedOut }) {
+export function createReads({ read, timer, hidden, opensFiles, isRemarkedOn, onCommit, state, set, onRead, onSignedOut }) {
   const stopped = new AbortController();
   const order = inOrder();
   const board = openBoardRead({
@@ -44,7 +44,7 @@ export function createReads({ read, timer, hidden, opensFiles, remarkedOn, onCom
     },
     onSignedOut,
   });
-  const run = createRunReads({ read, timer, hidden, opensFiles, remarkedOn, onCommit, opened: () => state().opened, set, onSignedOut });
+  const run = createRunReads({ read, timer, hidden, opensFiles, isRemarkedOn, onCommit, opened: () => state().opened, set, onSignedOut });
 
   /** @param {number} id */
   const readItem = async (id) => {

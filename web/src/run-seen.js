@@ -11,7 +11,7 @@ import { isUnsent } from './server-door.js';
 
 /**
  * The run a window shows; `null` before its item is read, and where the item has no such run.
- * @param {Pick<import('./kanban-store.js').Opened, 'item' | 'part'>} opened
+ * @param {Pick<import('./kanban-state.js').Opened, 'item' | 'part'>} opened
  * @returns {import('./kanban-item.js').Run | null}
  */
 function runShown({ item, part }) {
@@ -31,7 +31,7 @@ export function createSeen({ send, hidden, onSignedOut }) {
   return {
     /**
      * Tells what the open window shows, unless that is told already or is nothing new to the viewer.
-     * @param {Pick<import('./kanban-store.js').KanbanState, 'opened' | 'board'>} state
+     * @param {Pick<import('./kanban-state.js').KanbanState, 'opened' | 'board'>} state
      */
     look({ opened, board }) {
       const shown = opened === null || board?.writable !== true || hidden() ? null : runShown(opened);

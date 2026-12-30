@@ -83,7 +83,7 @@ function Story({ story, pullRequests, open, remarking = null, children }) {
  * The newest story of the item, when its reader is told one.
  * @param {{
  *   kanban: import('./kanban-store.js').Kanban,
- *   state: import('./kanban-store.js').KanbanState,
+ *   state: import('./kanban-state.js').KanbanState,
  *   item: Item,
  *   card: import('./kanban-cards.js').Card | null,
  *   writable: boolean,

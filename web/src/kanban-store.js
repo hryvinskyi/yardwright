@@ -8,9 +8,7 @@
  */
 
 import { ASKS_MACHINE, OF_STEPS } from './kanban-asked.js';
-import { UNREAD, createBrief } from './kanban-brief.js';
-import { NOBODY_ASKED } from './kanban-ask-desk.js';
-import { NOTHING_READ } from './kanban-changes-feed.js';
+import { createBrief } from './kanban-brief.js';
 import { hasOwnRunAtWork } from './kanban-whose.js';
 import { withTending } from './kanban-control.js';
 import { openControlFeed } from './kanban-control-feed.js';
@@ -18,76 +16,23 @@ import { nameIn } from './kanban-find-item.js';
 import { createConflicts } from './kanban-conflicts.js';
 import { createDeletion } from './kanban-delete-work.js';
 import { machineAsker } from './kanban-machine.js';
-import { NO_MARKS, createMarks, kept } from './kanban-marks.js';
+import { createMarks, kept } from './kanban-marks.js';
 import { createOpenForm } from './kanban-open-form.js';
-import { NOTHING_HEARD } from './kanban-output-feed.js';
 import { ITEM_CHANGED } from './kanban-outcomes.js';
-import { createPlace, shownFirst } from './kanban-place.js';
+import { createPlace } from './kanban-place.js';
 import { createReads } from './kanban-reads.js';
 import { createRemarkBox } from './kanban-remark-box.js';
 import { createRemarkSending } from './kanban-remark-sending.js';
+import { runWays } from './kanban-run-ways.js';
 import { createSaid } from './kanban-said.js';
 import { createSending } from './kanban-sending.js';
-import { NOT_ASKED as NO_STARTS } from './kanban-starts.js';
 import { createStartsDesk } from './kanban-starts-desk.js';
-import { newestTold } from './kanban-story.js';
+import { firstState } from './kanban-state.js';
 import { createTogether } from './kanban-together-sending.js';
-import { NOT_ASKED } from './kanban-tree-feed.js';
 import { createUploads } from './kanban-uploads.js';
 import { createSeen } from './run-seen.js';
 
-/** @typedef {import('./kanban-paths.js').RunPart} RunPart */
-
-/**
- * The item whose window is open: being read, shown, not in this project, or not readable now.
- * @typedef {object} Opened
- * @property {number} id
- * @property {RunPart | null} part what of a run the window shows, or none
- * @property {'reading' | 'shown' | 'missing' | 'failed'} status
- * @property {import('./kanban-item.js').Item | null} item as last read
- */
-
-/**
- * A form a person asked for: about which item, and what they picked with it — where in the queue a
- * dragged card was dropped, which hold to lift, which run is meant, or what a new item is part of.
- * @typedef {{ ask: import('./kanban-requests.js').Ask, id: number | null, pick: string }} Asked
- */
-
-/**
- * A move that was refused.
- * @typedef {{ id: number, why: string, next: import('./kanban-moves.js').WayOn | null }} Refused
- */
-
-/**
- * @typedef {object} KanbanState
- * @property {import('./kanban-cards.js').Board | null} board `null` until it is read
- * @property {boolean} failed whether the last read of the board failed
- * @property {boolean} isOver whether the session has ended
- * @property {import('./kanban-filter.js').Filter} filter
- * @property {import('./kanban-list.js').Layout} layout
- * @property {import('./kanban-hidden-columns.js').Hidden} hidden the columns the person keeps off the board
- * @property {import('./kanban-hidden-parts.js').Hidden} hiddenParts what of the cards the person does without
- * @property {Opened | null} opened
- * @property {import('./kanban-feed.js').FeedState | null} feed the steps of the run in the window;
- *   `null` until the item says that the run is the viewer's
- * @property {import('./kanban-changes-feed.js').Latest<import('./kanban-changes.js').Changes>} changes what the run in the window changed
- * @property {import('./kanban-changes-feed.js').Latest<import('./kanban-reviewers.js').Reviewers>} reviewers what its reviewers said
- * @property {import('./kanban-output-feed.js').OutputsState} outputs what its programs printed
- * @property {import('./kanban-tree-feed.js').TreesState} trees where its work is on its machine
- * @property {import('./kanban-control.js').Known} control what the viewer's machines do for the board
- * @property {Asked | null} asked
- * @property {boolean} looked whether the machines were read since the form that is open asked for them
- * @property {import('./kanban-brief.js').Brief} brief what the item says that the last form of a claim or of a copy shows
- * @property {import('./kanban-starts.js').StartsKnown} starts what a machine says that a run of the open form can begin from
- * @property {ReturnType<ReturnType<typeof createConflicts>['known']>} conflicts which files of a run's pull request conflict, once somebody asked
- * @property {ReturnType<ReturnType<typeof createDeletion>['known']>} deletion the dialog that deletes the work of a run
- * @property {Refused | null} refused
- * @property {import('./kanban-marks.js').Marks} marks the cards a person marked to do one thing with
- * @property {import('./kanban-together-sending.js').Together | null} together the form of what is done with the marked cards
- * @property {string} said the last thing done, for a moment
- * @property {{ card: number, turn: number }} focus the card to give the focus to, once per turn; an
- *   open window keeps it
- */
+/** @typedef {import('./kanban-state.js').KanbanState} KanbanState */
 
 /**
  * @template H
@@ -124,32 +69,7 @@ export function createKanban({ gateway, address, timer, hidden, opensFiles, hidd
     onSignedOut: () => signedOut(),
   });
 
-  /** @type {KanbanState} */
-  let state = {
-    board: null,
-    failed: false,
-    isOver: false,
-    ...shownFirst(address.href()),
-    hidden: hiddenColumns(),
-    hiddenParts: hiddenParts(),
-    feed: null,
-    changes: NOTHING_READ,
-    reviewers: NOTHING_READ,
-    outputs: NOTHING_HEARD,
-    trees: NOT_ASKED,
-    control: control.state(),
-    asked: null,
-    looked: false,
-    brief: UNREAD,
-    starts: NO_STARTS,
-    conflicts: NOBODY_ASKED,
-    deletion: { of: null, told: NOBODY_ASKED },
-    refused: null,
-    marks: NO_MARKS,
-    together: null,
-    said: '',
-    focus: { card: 0, turn: 0 },
-  };
+  let state = firstState({ href: address.href(), hidden: hiddenColumns(), hiddenParts: hiddenParts(), control: control.state() });
   /** @type {Set<() => void>} */
   const listeners = new Set();
 
@@ -200,10 +120,7 @@ export function createKanban({ gateway, address, timer, hidden, opensFiles, hidd
     timer,
     hidden,
     opensFiles,
-    remarkedOn: () => {
-      const run = newestTold(state.opened?.item?.runs ?? []);
-      return run?.mine === true && remarks.isOnStory(run.run) ? run.run : null;
-    },
+    isRemarkedOn: (run) => remarks.isOnStory(run),
     onCommit: (run, commit) => remarks.date(run, commit),
     state: () => state,
     set,
@@ -339,68 +256,14 @@ export function createKanban({ gateway, address, timer, hidden, opensFiles, hidd
     ...form,
     ...marking,
     ...together,
+    ...runWays(reads.run),
 
     /** Ends with a session that the page found ended. */
     end: signedOut,
 
-    /** Reads the steps that come before the first one shown. */
-    readOlderSteps() {
-      reads.run.feed()?.readOlder();
-    },
-
-    /** Reads the steps that came since the last one shown, at once. */
-    readNewSteps() {
-      reads.run.feed()?.news();
-    },
-
-    /** Reads once more what the run in the window changed. */
-    readChanges() {
-      reads.run.changesAgain();
-    },
-
-    /** Reads once more what the reviewers of the run in the window said. */
-    readReviewers() {
-      reads.run.reviewersAgain();
-    },
-
-    /** Reads what was printed before what is shown of an output. */
-    readOlderOutput() {
-      reads.run.olderOutput();
-    },
-
-    /** The person reads above the end of what is shown of an output, or is at it again. @param {boolean} above */
-    readsAbove(above) {
-      reads.run.readsAbove(above);
-    },
-
-    /** The person chose another editor, or none. */
-    editorChosen() {
-      reads.run.watch();
-    },
-
     /** The person chose something else to keep off the board. */
     hidingChosen() {
       set({ hidden: hiddenColumns(), hiddenParts: hiddenParts() });
-    },
-
-    /** The person looks at where the work of the run in the window is from now on, or no more. @param {boolean} looks */
-    looksAtFiles(looks) {
-      reads.run.looksAtFiles(looks);
-    },
-
-    /** Has the machine of the run in the window tell once more where its work is. */
-    findTrees() {
-      reads.run.trees()?.look();
-    },
-
-    /** Has the work of the run in the window opened in a tree for the viewer. */
-    openTree() {
-      reads.run.trees()?.open();
-    },
-
-    /** Has the tree removed that was opened for the viewer. */
-    closeTree() {
-      reads.run.trees()?.close();
     },
 
     /** Asking a machine what a run can begin from there. */

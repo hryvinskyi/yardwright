@@ -21,7 +21,7 @@ import { ContractError, count, flag, instant, list, nullable, oneOf, record, tex
  * A conversation at a line.
  * @typedef {object} Talk
  * @property {string} path
- * @property {import('./kanban-remarks.js').Side} side
+ * @property {import('./kanban-line-places.js').Side} side
  * @property {number | null} line `null` for one about the whole file
  * @property {string} quote the text of the line when the conversation began
  * @property {boolean} settled

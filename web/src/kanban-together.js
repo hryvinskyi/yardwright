@@ -266,7 +266,7 @@ export function offered(state) {
     .filter(({ count }) => count > 0);
 }
 
-/** A board and which of its cards are marked. @typedef {Pick<import('./kanban-store.js').KanbanState, 'board' | 'marks'>} Marked */
+/** A board and which of its cards are marked. @typedef {Pick<import('./kanban-state.js').KanbanState, 'board' | 'marks'>} Marked */
 
 /**
  * The cards of a board that are marked, in the order of the board.

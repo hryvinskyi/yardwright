@@ -133,8 +133,7 @@ export function askInTurns({ ask, timer, hidden, onSignedOut }, run, { wanted, t
     };
   };
 
-  /** Asks at once, in place of what is asked now. */
-  const now = async () => {
+  const askNext = async () => {
     stop();
     if (hidden()) {
       later(SEEN_MS);
@@ -166,6 +165,11 @@ export function askInTurns({ ask, timer, hidden, onSignedOut }, run, { wanted, t
     if (!once && !LASTING.has(heard.kind)) {
       later(AGAIN_MS);
     }
+  };
+
+  /** Asks at once, in place of what is asked now. */
+  const now = () => {
+    askNext().catch((error) => console.error('yw: a machine could not be asked', error));
   };
 
   return { now, stop };

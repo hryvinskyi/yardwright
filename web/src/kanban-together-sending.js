@@ -16,7 +16,7 @@ import { isUnsent } from './server-door.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
 /** @typedef {import('./kanban-filled.js').Filled} Filled */
-/** @typedef {import('./kanban-store.js').KanbanState} KanbanState */
+/** @typedef {import('./kanban-state.js').KanbanState} KanbanState */
 /** @typedef {import('./kanban-together.js').Act} Act */
 /** @typedef {import('./kanban-together.js').LeftOut} LeftOut */
 

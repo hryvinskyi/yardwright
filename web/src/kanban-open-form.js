@@ -12,7 +12,7 @@ import { createdItem } from './kanban-outcomes.js';
 import { focusOn } from './kanban-place.js';
 
 /** @typedef {import('./kanban-requests.js').Ask} Ask */
-/** @typedef {import('./kanban-store.js').KanbanState} KanbanState */
+/** @typedef {import('./kanban-state.js').KanbanState} KanbanState */
 
 /**
  * @param {object} deps

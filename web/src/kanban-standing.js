@@ -10,7 +10,7 @@ import { Anchor, SignIn } from './kanban-parts.js';
 import { h } from './preact.js';
 
 /** @typedef {import('./kanban-store.js').Kanban} Kanban */
-/** @typedef {import('./kanban-store.js').KanbanState} KanbanState */
+/** @typedef {import('./kanban-state.js').KanbanState} KanbanState */
 
 /** A move that was refused, with the way on. @param {{ kanban: Kanban, state: KanbanState }} props */
 export function RefusedMove({ kanban, state: { refused } }) {
@@ -37,12 +37,13 @@ export function Standing({ kanban, state: { board, failed, isOver, opened }, now
   if (isOver) {
     return !inWindow ? null : h('div', { class: 'banner banner--danger refusal', role: 'alert' }, h('p', { class: 'banner__text' }, 'Your session ended.'), h(SignIn, { class: 'banner__action' }));
   }
-  const again = h('button', { type: 'button', class: 'banner__action', onClick: () => kanban.refresh() }, READ_AGAIN);
+  const readAgain = (/** @type {() => void} */ read) => h('button', { type: 'button', class: 'banner__action', onClick: read }, READ_AGAIN);
+  const again = readAgain(() => kanban.refresh());
   if (board === null) {
     return failed ? h('div', { class: 'banner banner--warn refusal', role: 'alert' }, h('p', { class: 'banner__text' }, 'The board could not be read.'), again) : null;
   }
   if (inWindow && connection.link !== 'live') {
-    return h('div', { class: 'banner banner--warn refusal' }, h('p', { class: 'banner__text' }, connectionWords(connection, now)), connection.link === 'quiet' ? again : null);
+    return h('div', { class: 'banner banner--warn refusal' }, h('p', { class: 'banner__text' }, connectionWords(connection, now)), connection.link === 'quiet' ? readAgain(connection.again) : null);
   }
   return opened?.status === 'failed' && opened.item !== null
     ? h('div', { class: 'banner banner--warn refusal', role: 'alert' }, h('p', { class: 'banner__text' }, 'The item could not be read again. What you see may be old.'), again)

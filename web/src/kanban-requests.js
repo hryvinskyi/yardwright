@@ -151,7 +151,7 @@ const given = (filled, name) => (filled.text(name) === '' ? {} : { [name]: fille
  * start a run, which claims the item itself, with the areas it names and those added, and works from
  * the place, with the agents and by the pipeline the person named, if any; the request names what the
  * item said to the person.
- * @type {Readonly<Record<import('./kanban-start.js').Who, (subject: Subject, filled: Filled) => Change>>}
+ * @type {Readonly<Record<import('./kanban-start-choice.js').Who, (subject: Subject, filled: Filled) => Change>>}
  */
 const CLAIMED_FOR = Object.freeze({
   agents: ({ id }, filled) => ({

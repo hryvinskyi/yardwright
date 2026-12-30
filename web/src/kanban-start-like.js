@@ -8,14 +8,14 @@ import { withSignsShown } from './hidden-signs.js';
 import { tooOld } from './kanban-control.js';
 import { fitsPipeline } from './kanban-pipelines.js';
 import { AT_BASE, pullAt } from './kanban-start-point.js';
-import { settle } from './kanban-start.js';
+import { settle } from './kanban-start-choice.js';
 
 /** @typedef {import('./kanban-began.js').Began} Began */
 /** @typedef {import('./kanban-control.js').Machine} Machine */
 /** @typedef {import('./kanban-control.js').Order} Order */
 /** @typedef {import('./kanban-item.js').Item} Item */
 /** @typedef {import('./kanban-item.js').Run} Run */
-/** @typedef {import('./kanban-start.js').Chosen} Chosen */
+/** @typedef {import('./kanban-start-choice.js').Chosen} Chosen */
 /** @typedef {import('./kanban-start.js').Offer} Offer */
 /** @typedef {import('./kanban-start-point.js').Point} Point */
 /** @typedef {import('./kanban-starts.js').StartsKnown} StartsKnown */

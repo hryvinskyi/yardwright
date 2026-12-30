@@ -102,7 +102,7 @@ const NOT_READ = Object.freeze({
  * What stands under a story that is remarked on.
  * @param {{
  *   kanban: import('./kanban-store.js').Kanban,
- *   state: import('./kanban-store.js').KanbanState,
+ *   state: import('./kanban-state.js').KanbanState,
  *   item: import('./kanban-item.js').Item,
  *   run: Told,
  *   claim: import('./kanban-whose.js').RunClaim,

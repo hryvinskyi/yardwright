@@ -5,7 +5,8 @@
  */
 
 import { cutText } from './kanban-entry-words.js';
-import { lineWords, placeWords, printed } from './kanban-remarks.js';
+import { lineWords } from './kanban-line-places.js';
+import { placeWords, printed } from './kanban-remarks.js';
 import { REVIEW_WAITS } from './kanban-review-request.js';
 import { isWithPeople } from './kanban-runs.js';
 import { startOf } from './kanban-words-form.js';

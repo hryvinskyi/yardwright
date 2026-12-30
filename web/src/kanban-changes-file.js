@@ -6,9 +6,10 @@
  */
 
 import { besidesSpaces, firstChanged, hunksOf, pairsOf } from './kanban-diff.js';
+import { placed, sideOf } from './kanban-line-places.js';
 import { Amount, Hidden, Icon } from './kanban-parts.js';
 import { RemarkView, shownOf } from './kanban-remark-view.js';
-import { isOnLine, isSamePlace, placeKey, placed, sideOf } from './kanban-remarks.js';
+import { isOnLine, isSamePlace, placeKey } from './kanban-remarks.js';
 import { toldOf } from './kanban-reviewers.js';
 import { TalkView, talkKey } from './kanban-reviewers-view.js';
 import { h, useLayoutEffect, useMemo, useRef } from './preact.js';

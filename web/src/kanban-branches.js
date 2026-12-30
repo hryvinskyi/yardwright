@@ -74,7 +74,7 @@ const Drifted = ({ drift }) => (drift === null ? null : [
  * @property {Item} item
  * @property {Card | null} card
  * @property {import('./kanban-control.js').Known} control
- * @property {import('./kanban-store.js').KanbanState['conflicts']} conflicts
+ * @property {import('./kanban-state.js').KanbanState['conflicts']} conflicts
  * @property {boolean} writable
  * @property {(text: string, said: string) => void} copy
  */

@@ -281,6 +281,34 @@ test('remarks go to the agent as one request, again as it was when no answer cam
   assert.deepEqual(kanban.remarks.of('r-1'), []);
 });
 
+const WHY = 'Cents got lost on long invoices.';
+
+/** A run of the viewer that waits for them and told of its change. @param {string} run */
+const told = (run) => itemRun({
+  run,
+  steps: 'kept',
+  machine: null,
+  story: {
+    title: 'Late fees are rounded once', why: WHY, changes: [], views: [], noViews: null, checks: [], moreChecks: 0, shared: true, pull: ticket(12),
+  },
+});
+
+test('a run that tells a story over the one remarked on is not read as if it were remarked on', async () => {
+  const { kanban, items, read } = await showing([card({ id: 1 })]);
+  kanban.open(1);
+  items[0]?.answer({ kind: 'ok', value: item({ id: 1, runs: [told('r-1')] }) });
+  await settle();
+  kanban.remarks.write('r-1', { kind: 'point', part: 'why', nth: null, quote: WHY, text: '', commit: null });
+  kanban.remarks.leave('r-1');
+  assert.notEqual(kanban.state().feed, null, 'what waits for its agent stays in sight');
+
+  kanban.refresh();
+  items[1]?.answer({ kind: 'ok', value: item({ id: 1, runs: [told('r-2'), told('r-1')] }) });
+  await settle();
+  assert.equal(kanban.state().feed, null);
+  assert.deepEqual(read, ['r-1']);
+});
+
 test('a window that turns to a run and back keeps the item it read', async () => {
   const { kanban, items, bar } = await showing([card({ id: 1 })]);
   kanban.open(1);

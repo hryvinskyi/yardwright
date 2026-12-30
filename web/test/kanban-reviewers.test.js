@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { hunksOf } from '../src/kanban-diff.js';
-import { placed } from '../src/kanban-remarks.js';
+import { placed } from '../src/kanban-line-places.js';
 import { parseReviewers, toldOf } from '../src/kanban-reviewers.js';
 import { ContractError } from '../src/shape.js';
 

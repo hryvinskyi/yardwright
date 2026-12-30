@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { UNREAD } from '../src/kanban-brief.js';
-import { UNCHOSEN, heldAlready, onMachine, settle, startOffer, startStops } from '../src/kanban-start.js';
+import { heldAlready, startOffer } from '../src/kanban-start.js';
+import { UNCHOSEN, onMachine, settle, startStops } from '../src/kanban-start-choice.js';
 import { alice, billing, bob, card, claim, item, known, machine, order, pair, pullOf, ticket } from './kanban-sample.js';
 
 const cart = { label: 'cart', full: 'web:cart', href: '/ui/areas/web:cart' };

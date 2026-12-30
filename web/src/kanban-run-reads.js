@@ -12,9 +12,10 @@ import { machineAsker } from './kanban-machine.js';
 import { NOTHING_HEARD, openOutputs } from './kanban-output-feed.js';
 import { whoseSteps } from './kanban-run-sessions.js';
 import { isAtWork } from './kanban-runs.js';
+import { newestTold } from './kanban-story.js';
 import { NOT_ASKED, openTrees } from './kanban-tree-feed.js';
 
-/** What the reads fill in. @typedef {Pick<import('./kanban-store.js').KanbanState, 'feed' | 'changes' | 'reviewers' | 'outputs' | 'trees'>} Shown */
+/** What the reads fill in. @typedef {Pick<import('./kanban-state.js').KanbanState, 'feed' | 'changes' | 'reviewers' | 'outputs' | 'trees'>} Shown */
 
 /**
  * @template H
@@ -24,8 +25,8 @@ import { NOT_ASKED, openTrees } from './kanban-tree-feed.js';
  * @property {() => boolean} hidden whether nobody can see the page
  * @property {(machine: string | null) => boolean} opensFiles whether the person opens the files on a machine of
  *   that id in an editor from here
- * @property {() => import('./kanban-store.js').KanbanState['opened']} opened what the window shows
- * @property {() => string | null} remarkedOn the run whose story the person remarks on in the window
+ * @property {() => import('./kanban-state.js').KanbanState['opened']} opened what the window shows
+ * @property {(run: string) => boolean} isRemarkedOn whether the person remarks on the story of a run
  * @property {(run: string, commit: string) => void} onCommit told the last commit that a run told of, as long
  *   as what it changed is read
  * @property {(change: Partial<Shown>) => void} set
@@ -36,7 +37,7 @@ import { NOT_ASKED, openTrees } from './kanban-tree-feed.js';
  * @template H
  * @param {RunReadsDeps<H>} deps
  */
-export function createRunReads({ read, timer, hidden, opensFiles, opened, remarkedOn, onCommit, set, onSignedOut }) {
+export function createRunReads({ read, timer, hidden, opensFiles, opened, isRemarkedOn, onCommit, set, onSignedOut }) {
   /** @type {import('./kanban-feed.js').Feed | null} */
   let feed = null;
   /** What the run changed and what its reviewers said. @type {{ changes: import('./kanban-changes-feed.js').LatestFeed<import('./kanban-changes.js').Changes>, reviewers: import('./kanban-changes-feed.js').LatestFeed } | null} */
@@ -45,7 +46,11 @@ export function createRunReads({ read, timer, hidden, opensFiles, opened, remark
   /** What the machine of the run tells: what its programs printed, and where its work is. @type {{ outputs: ReturnType<typeof openOutputs>, trees: ReturnType<typeof openTrees>, state: string, opensFiles: boolean, looksAtFiles: boolean } | null} */
   let machine = null;
   const ask = machineAsker({ gateway: read, timer, hidden });
-  /** The run whose story is remarked on, with its item: it is read for as long as its person stays with that. @type {{ item: number, run: string } | null} */
+  /**
+   * The run whose story is remarked on. It is read for as long as its person stays with the item and no later
+   * run tells a story there.
+   * @type {string | null}
+   */
   let remarked = null;
 
   /** The run to read, as a part of the window. @returns {Pick<import('./kanban-paths.js').RunPart, 'run' | 'session' | 'helper'> | null} */
@@ -55,13 +60,9 @@ export function createRunReads({ read, timer, hidden, opensFiles, opened, remark
       remarked = null;
       return window?.part ?? null;
     }
-    const run = remarkedOn();
-    if (run !== null) {
-      remarked = { item: window.id, run };
-    } else if (remarked?.item !== window.id) {
-      remarked = null;
-    }
-    return remarked === null ? null : { run: remarked.run, helper: null };
+    const told = newestTold(window.item?.runs ?? []);
+    remarked = told?.mine === true && (told.run === remarked || isRemarkedOn(told.run)) ? told.run : null;
+    return remarked === null ? null : { run: remarked, helper: null };
   };
 
   const watchSteps = () => {

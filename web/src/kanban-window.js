@@ -19,8 +19,8 @@ import { h, useLayoutEffect, useRef, useState } from './preact.js';
 /**
  * @typedef {object} WindowProps
  * @property {import('./kanban-store.js').Kanban} kanban
- * @property {import('./kanban-store.js').KanbanState} state
- * @property {import('./kanban-store.js').Opened} opened
+ * @property {import('./kanban-state.js').KanbanState} state
+ * @property {import('./kanban-state.js').Opened} opened
  * @property {import('./kanban-menu.js').MenuActions} actions
  * @property {import('./kanban-session.js').Desk} desk
  * @property {import('./kanban-card-parts.js').OpenMenu | null} menu
