@@ -1,0 +1,28 @@
+[package]
+name = "yw-code-team"
+description = "Use cases of the code graphs that a team publishes and asks"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait = "0.1.92"
+thiserror = "2.0.27"
+time = "0.3.55"
+yw-app = { path = "../app" }
+yw-code-engine = { path = "../code-engine" }
+yw-code-model = { path = "../code-model" }
+yw-domain = { path = "../domain" }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+tokio = { version = "1.54.0", features = ["rt", "rt-multi-thread", "macros"] }
+yw-app = { path = "../app", features = ["fakes"] }
+yw-code-model = { path = "../code-model", features = ["fakes"] }
+yw-code-store = { path = "../code-store" }

@@ -1,0 +1,159 @@
+//! The answer to "what is this, who uses it and what does it rest on".
+
+use serde::{Deserialize, Serialize};
+
+use super::{Address, Found, Link, Node, NodeKey};
+use crate::evidence::Evidence;
+
+/// Definitions, what stands around them, and how they are joined.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Exploration {
+    /// The definitions that the question names.
+    pub roots: Vec<Root>,
+    /// Every definition that a part of this answer names.
+    pub nodes: Vec<Node>,
+    /// How they are joined.
+    pub links: Vec<Link>,
+    /// What may run where a contract is called.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub implementations: Vec<Implementation>,
+    /// The tests that have to do with the roots.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tests: Vec<RelatedTest>,
+    /// The ways between the roots, when there are several of them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paths: Vec<PathBetween>,
+    /// The texts of definitions.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fragments: Vec<Fragment>,
+    /// Whether definitions were looked for by meaning; none where that has no place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meaning: Option<Meaning>,
+}
+
+/// A definition that the question names.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Root {
+    /// Where it stands.
+    pub address: Address,
+    /// How the question led to it.
+    pub found_by: FoundBy,
+}
+
+/// How a question led to a definition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FoundBy {
+    /// The question gives its address.
+    Address,
+    /// The question gives its name.
+    Name,
+    /// Words of the question stand in its name.
+    Words,
+    /// Its name means something close to the question. Likeness is no relation.
+    Meaning,
+    /// A way this version does not know.
+    #[serde(other)]
+    Other,
+}
+
+impl FoundBy {
+    /// The way as a person reads it.
+    pub const fn words(self) -> &'static str {
+        match self {
+            Self::Address => "found by its address",
+            Self::Name => "found by its name",
+            Self::Words => "found by words",
+            Self::Meaning => "found by meaning",
+            Self::Other => "found in a way this version has no words for",
+        }
+    }
+}
+
+/// Whether definitions were looked for by meaning.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Meaning {
+    /// They were.
+    Used,
+    /// It is switched off.
+    Off,
+    /// It could not be used for this answer. A state this version does not know is read as this one.
+    #[serde(other)]
+    NotReady,
+}
+
+/// A definition that may run where a contract, or a method that others replace, is called.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Implementation {
+    /// What is called.
+    pub contract: NodeKey,
+    /// What may run in its place.
+    pub implementation: NodeKey,
+    /// What decides which one runs; none when the graph does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chosen_by: Option<String>,
+    /// What says that it fulfils the contract.
+    pub evidence: Vec<Evidence>,
+}
+
+/// A test that has to do with a definition.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RelatedTest {
+    /// The definition.
+    pub of: NodeKey,
+    /// The definition of the test, when the graph holds it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub test: Option<NodeKey>,
+    /// The name of the test in a report of coverage. With none, and no definition either, the report
+    /// saw a run and does not say of which test.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Whether a report saw the test run the definition. Otherwise calls lead from the test to it,
+    /// and the test is only recommended.
+    pub observed: bool,
+    /// The calls that lead from the test to the definition, or the report.
+    pub evidence: Vec<Evidence>,
+}
+
+/// The shortest way of relations between two definitions of the question.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PathBetween {
+    /// Where it starts.
+    pub from: NodeKey,
+    /// Where it ends.
+    pub to: NodeKey,
+    /// Whether there is one. A search that ended before it had seen everything is incomplete, which
+    /// is not the same as finding none.
+    pub found: Found,
+    /// The steps, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<Link>,
+}
+
+/// The text of a definition, or the word that there is none.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Fragment {
+    /// The definition.
+    pub address: Address,
+    /// Its text from the start of its extent. It may end before the extent does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// Where the text was taken from.
+    pub origin: TextOrigin,
+}
+
+/// Where a text was taken from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextOrigin {
+    /// The files of the checkout.
+    Checkout,
+    /// The object of the revision in Git.
+    Revision,
+    /// The published snapshot.
+    Archive,
+    /// Nowhere: there is no text. An origin this version does not know is read as this one.
+    #[serde(other)]
+    None,
+}

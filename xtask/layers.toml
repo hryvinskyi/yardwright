@@ -10,8 +10,15 @@ yw-run = ["yw-domain"]
 
 # Blocks that know nothing of yw.
 yw-code-graph = []
+yw-code-model = []
+yw-code-engine = ["yw-code-model"]
+yw-code-languages = ["yw-code-model"]
+yw-code-store = ["yw-code-model"]
 yw-ratchet = []
 yw-settings-text = []
+
+# What a team does with the code graphs its server keeps.
+yw-code-team = ["yw-app", "yw-code-engine", "yw-code-model", "yw-domain"]
 
 # What the server reaches the outside through.
 yw-embed-candle = ["yw-app"]

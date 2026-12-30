@@ -5331,6 +5331,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "yw-code-engine"
+version = "0.9.0"
+dependencies = [
+ "thiserror 2.0.27",
+ "yw-code-model",
+]
+
+[[package]]
 name = "yw-code-graph"
 version = "0.9.0"
 dependencies = [
@@ -5347,6 +5355,61 @@ dependencies = [
  "tree-sitter-python",
  "tree-sitter-rust",
  "tree-sitter-typescript",
+]
+
+[[package]]
+name = "yw-code-languages"
+version = "0.9.0"
+dependencies = [
+ "serde_json",
+ "thiserror 2.0.27",
+ "toml",
+ "tree-sitter",
+ "tree-sitter-javascript",
+ "tree-sitter-php",
+ "tree-sitter-python",
+ "tree-sitter-rust",
+ "tree-sitter-typescript",
+ "yw-code-model",
+]
+
+[[package]]
+name = "yw-code-model"
+version = "0.9.0"
+dependencies = [
+ "base64 0.23.1",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "thiserror 2.0.27",
+]
+
+[[package]]
+name = "yw-code-store"
+version = "0.9.0"
+dependencies = [
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.27",
+ "yw-code-model",
+]
+
+[[package]]
+name = "yw-code-team"
+version = "0.9.0"
+dependencies = [
+ "async-trait",
+ "tempfile",
+ "thiserror 2.0.27",
+ "time",
+ "tokio",
+ "yw-app",
+ "yw-code-engine",
+ "yw-code-model",
+ "yw-code-store",
+ "yw-domain",
 ]
 
 [[package]]

@@ -1,0 +1,129 @@
+use super::{FactsPart, FileEntry, MOST_PACK_BYTES, Pack, PackError, PackRows, PackSummary};
+use crate::digest::Digest;
+use crate::names::{Language, RelativePath};
+
+fn entry(path: &str) -> FileEntry {
+    FileEntry {
+        path: RelativePath::parse(path).unwrap(),
+        content: Digest::of(b"content"),
+        facts: Digest::of(b"facts"),
+        language: Language::rust(),
+        size: 7,
+    }
+}
+
+fn two_files() -> Pack {
+    Pack {
+        place: 3,
+        rows: PackRows::Files(vec![entry("src/a.rs"), entry("src/b.rs")]),
+    }
+}
+
+#[test]
+fn a_pack_is_read_back_from_its_text() {
+    let pack = two_files();
+    let sent = pack.encode().unwrap();
+    assert_eq!(sent.lines().count(), 3);
+    assert_eq!(
+        sent.lines().next(),
+        Some(r#"{"kind":"files","place":3,"rows":2}"#)
+    );
+    assert_eq!(Pack::decode(&sent), Ok(pack));
+}
+
+/// Every kind without a row, its word in the text, and whether the receiver asks for its rows.
+fn kinds() -> [(PackRows, &'static str, bool); 8] {
+    [
+        (PackRows::Files(Vec::new()), "files", false),
+        (PackRows::Facts(Vec::new()), "facts", true),
+        (PackRows::Packages(Vec::new()), "packages", false),
+        (PackRows::Interfaces(Vec::new()), "interfaces", false),
+        (PackRows::Bindings(Vec::new()), "bindings", false),
+        (PackRows::Observations(Vec::new()), "observations", false),
+        (PackRows::Gaps(Vec::new()), "gaps", false),
+        (PackRows::Texts(Vec::new()), "texts", true),
+    ]
+}
+
+#[test]
+fn a_pack_of_every_kind_is_read_as_that_kind() {
+    for (rows, kind, _) in kinds() {
+        let pack = Pack { place: 0, rows };
+        let sent = pack.encode().unwrap();
+        assert_eq!(
+            sent,
+            format!("{{\"kind\":\"{kind}\",\"place\":0,\"rows\":0}}\n")
+        );
+        assert_eq!(Pack::decode(&sent), Ok(pack));
+    }
+}
+
+#[test]
+fn only_packs_that_were_promised_have_a_place_in_a_list() {
+    for (rows, kind, asked_for) in kinds() {
+        assert_eq!(rows.kind().is_asked_for(), asked_for, "{kind}");
+        let pack = Pack { place: 1, rows };
+        let text = format!("{{\"kind\":\"{kind}\",\"place\":1,\"rows\":0}}\n");
+        if asked_for {
+            assert_eq!(pack.encode(), Err(PackError::Place), "{kind}");
+            assert_eq!(Pack::decode(&text), Err(PackError::Place), "{kind}");
+        } else {
+            assert_eq!(Pack::decode(&text), Ok(pack), "{kind}");
+        }
+    }
+}
+
+#[test]
+fn a_pack_that_is_not_what_a_publisher_would_write_is_refused() {
+    let sent = two_files().encode().unwrap();
+    let (head, rest) = sent.split_once('\n').unwrap();
+    let (first, second) = rest.split_once('\n').unwrap();
+    let second = second.trim_end();
+    for (text, refused) in [
+        (format!("{head}\n{first}\n"), PackError::Rows),
+        (format!("{head}\n{second}\n{first}\n"), PackError::Order),
+        (format!("{head}\n{first}\n{first}\n"), PackError::Order),
+        (
+            sent.replace(r#""size":7"#, r#""size": 7"#),
+            PackError::NotCanonical,
+        ),
+        (sent.replace("files", "parcels"), PackError::Unreadable),
+        (sent.replace("src/a.rs", "../a.rs"), PackError::Unreadable),
+        (String::new(), PackError::Unreadable),
+    ] {
+        assert_eq!(Pack::decode(&text), Err(refused), "{text}");
+    }
+}
+
+#[test]
+fn a_pack_over_the_limit_is_neither_written_nor_read() {
+    let row = |text: String| FactsPart {
+        facts: Digest::of(b"facts"),
+        part: 0,
+        parts: 1,
+        text,
+    };
+    let pack = Pack {
+        place: 0,
+        rows: PackRows::Facts(vec![row("a".repeat(MOST_PACK_BYTES))]),
+    };
+    assert_eq!(pack.encode(), Err(PackError::TooLarge));
+    assert_eq!(
+        Pack::decode(&" ".repeat(MOST_PACK_BYTES + 1)),
+        Err(PackError::TooLarge)
+    );
+}
+
+#[test]
+fn a_summary_tells_a_list_that_lacks_a_pack_or_has_them_in_another_order() {
+    let [a, b] = [Digest::of(b"a"), Digest::of(b"b")];
+    let whole = PackSummary::of([(a, 10), (b, 4)]);
+    assert_eq!((whole.packs, whole.rows), (2, 14));
+    for other in [
+        PackSummary::of([(a, 10)]),
+        PackSummary::of([(b, 4), (a, 10)]),
+        PackSummary::of([]),
+    ] {
+        assert_ne!(whole.digest, other.digest);
+    }
+}
