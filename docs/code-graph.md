@@ -187,6 +187,7 @@ yw --json impact --base main
 - `result.links[]` joins `from` and `to`, which are keys of `result.nodes[]`. The place in `at` and `path` belongs to
   `from`. `distance` counts steps from the start. `confidence` is `proven`, `observed` or `possible`, and `evidence`
   holds the steps.
+- `address.qualified` of a node is `<file>` for the code of a file that stands in no definition, such as an import.
 - `base` is the published commit that the files lie on, when one was [restored](#start-from-a-published-commit), and
   `restored` says how they differ: `head` is `same`, `after`, `before`, `apart` or `unknown`, `commits` counts what each
   side has alone, and `differing` counts the files.

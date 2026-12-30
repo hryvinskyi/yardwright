@@ -7,6 +7,7 @@
 import { plural } from './amount-text.js';
 import { byDirectory, filesLike, foldsWith, shortCommit } from './kanban-changes.js';
 import { FileChange, TalkApart } from './kanban-changes-file.js';
+import { Impact } from './kanban-impact-view.js';
 import { Amount } from './kanban-parts.js';
 import { RemarkBar } from './kanban-remark-bar.js';
 import { RemarkView, shownOf } from './kanban-remark-view.js';
@@ -242,6 +243,7 @@ function Read({ kanban, item, run, feed, changes, reviewers, status, claim, writ
       'div',
       { ref: files, class: 'changes__files' },
       at === null || asked !== null || status !== 'shown' ? null : h(NotAmong, { path: at, unnamed }),
+      h(Impact, { kanban, item, changes: changes.head }),
       h(ReviewersLine, { reviewers, again: kanban.readReviewers }),
       talksElsewhere.length === 0 ? null : h(
         'section',

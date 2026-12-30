@@ -3459,14 +3459,14 @@ and the [guide](code-graph.md) says how to read the answers.
 | Route | Query | Answer |
 |---|---|---|
 | `GET /v1/code/{repo}/explore` | `query`, and optionally `branch` or `revision`, `depth`, `limit`, `across`, `continue` | The definitions that the question names, who uses them, what they use, and the tests |
-| `GET /v1/code/{repo}/impact` | `branch`, and optionally `base`, `depth`, `limit`, `across`, `continue` | What the branch changes, who depends on that, and which live claims work on the same places |
+| `GET /v1/code/{repo}/impact` | `branch`, and optionally `revision`, `base`, `depth`, `limit`, `across`, `continue` | What the branch changes, who depends on that, and which live claims work on the same places |
 | `GET /v1/code/{repo}/type` | `at`, and optionally `branch` or `revision` | The types that a value may have at a place |
 
 | Field | Meaning |
 |---|---|
 | `query` | The question, at most 2000 characters, such as `Transport::send`. |
 | `branch` | A published branch, at what it names now. |
-| `revision` | The full name of a commit that is published on a branch. `explore` and `type` take a branch or a revision and not both. Without either they read the default branch, and `branch` of the answer names it with its `ground`. |
+| `revision` | The full name of a commit that is published on a branch. `explore` and `type` take a branch or a revision and not both. Without either they read the default branch, and `branch` of the answer names it with its `ground`. `impact` takes it beside `branch`, as one of the revisions published on that branch, and compares it with the base it was published with. |
 | `base` | The full name of the commit to compare the branch with. Without it, the one at which the branch left the default branch. |
 | `depth` | How many steps are followed, from 0 to 8; 2 when it is left out. |
 | `limit` | The most definitions of one part of an answer, from 1 to 200; 40 when it is left out. |

@@ -20,8 +20,8 @@ use yw_code_model::facts::{
     NameGround, ReferenceRole,
 };
 use yw_code_model::fakes::{FactsBuilder, leads_to, segments};
-use yw_code_model::names::{Language, RelativePath, RepositoryId};
-use yw_code_model::packages::Package;
+use yw_code_model::names::{Directory, Ecosystem, Language, RelativePath, RepositoryId};
+use yw_code_model::packages::{Dependency, Package, SourceRoot};
 use yw_code_model::publication::{
     Manifest, NewPublication, Pack, PackCursor, PackKind, PackRows, Pointer, Requirements, Target,
     TextPart,
@@ -42,6 +42,12 @@ pub const FILES: [(&str, &str); 3] = [
     ("src/cart.rs", "fn checkout"),
     ("src/total.rs", "fn total"),
 ];
+
+/// The code of the package `far`, which is `api`.
+pub const LIBRARY: [(&str, &str); 1] = [("src/lib.rs", "fn post { src/lib#own }\nfn own")];
+
+/// The code of `web`, which is built from `far`.
+pub const CONSUMER: [(&str, &str); 1] = [("src/app.rs", "fn ask { far::post }")];
 
 /// A commit that is read.
 struct Commit {
@@ -248,6 +254,54 @@ impl Machine {
     }
 }
 
+fn a_package(name: &str) -> Package {
+    Package {
+        name: name.to_owned(),
+        version: None,
+        ecosystem: Ecosystem::cargo(),
+        directory: Directory::default(),
+        manifest: RelativePath::parse("manifest").unwrap(),
+        roots: Vec::new(),
+        dependencies: Vec::new(),
+        features: Default::default(),
+    }
+}
+
+/// The graph of `api` with these files, as this version of `far`.
+pub fn library(digit: char, version: &str, files: &[(&str, &str)]) -> Machine {
+    let root = SourceRoot {
+        directory: Directory::of(RelativePath::parse("src/lib").unwrap()),
+        prefix: vec!["far".to_owned()],
+        each_file_alone: false,
+        test: false,
+    };
+    let far = Package {
+        version: Some(version.to_owned()),
+        roots: vec![root],
+        ..a_package("far")
+    };
+    Machine::reads_of("api", digit, files, vec![far])
+}
+
+/// The graph of `web` with these files, whose lock file holds `far` 1.2.0.
+pub fn consumer(digit: char, files: &[(&str, &str)]) -> Machine {
+    let far = Dependency {
+        name: "far".to_owned(),
+        imported_as: Vec::new(),
+        requirement: Some("^1".to_owned()),
+        locked: vec!["1.2.0".to_owned()],
+        local: None,
+        development: false,
+        site: None,
+        manifest: RelativePath::parse("manifest").unwrap(),
+    };
+    let app = Package {
+        dependencies: vec![far],
+        ..a_package("app")
+    };
+    Machine::reads_of("web", digit, files, vec![app])
+}
+
 /// The packs that `next` gives, each asked for with the place where the last one ended.
 fn packs(mut next: impl FnMut(Option<&str>) -> Option<Pack>) -> Vec<Pack> {
     let mut packs = Vec::new();
@@ -349,11 +403,22 @@ impl Publisher<'_> {
         self.publish_as(machine, new).await
     }
 
-    /// Publishes the graph of a machine on the branch of this name, which left `main` at `base`.
-    pub async fn publish_branch(&self, machine: &Machine, name: &str, base: Revision) {
+    /// Publishes the graph of a machine on a new branch of this name, which left `main` at `base`.
+    pub async fn publish_branch(&self, machine: &Machine, name: &str, base: Revision) -> Pointer {
+        self.move_branch(machine, name, base, None).await
+    }
+
+    /// Publishes the graph of a machine on the branch of this name, in place of what it pointed to.
+    pub async fn move_branch(
+        &self,
+        machine: &Machine,
+        name: &str,
+        base: Revision,
+        replaces: Option<Pointer>,
+    ) -> Pointer {
         let target = Target::Branch(name.to_owned());
-        let new = machine.announces_over(target, Some(base), None);
-        self.publish_as(machine, new).await.pointer();
+        let new = machine.announces_over(target, Some(base), replaces);
+        self.publish_as(machine, new).await.pointer()
     }
 
     async fn publish_as(&self, machine: &Machine, new: Value) -> Outcome {

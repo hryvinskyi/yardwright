@@ -8,73 +8,17 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 
 use yw_code_model::digest::Digest;
-use yw_code_model::names::{Directory, Ecosystem, RelativePath};
-use yw_code_model::packages::{Dependency, Package, SourceRoot};
 use yw_domain::member::Role;
 use yw_server::code_graphs::{CodeGraphs, GraphLimits, run_graph_sweep};
 use yw_server::percent::query_value;
 use yw_server::stream::Shutdown;
 
 use crate::captured::Captured;
-use crate::publisher::{FILES, Machine, Publisher, revision};
+use crate::publisher::{CONSUMER, FILES, LIBRARY, Machine, Publisher, consumer, library, revision};
 use crate::support::{Answer, PEER, Person, World, assert_error, two_repositories};
-
-/// The code of the package `far`, which is `api`.
-const LIBRARY: [(&str, &str); 1] = [("src/lib.rs", "fn post { src/lib#own }\nfn own")];
-
-/// The code of `web`, which is built from `far`.
-const CONSUMER: [(&str, &str); 1] = [("src/app.rs", "fn ask { far::post }")];
 
 /// The question who uses `post`, in every repository that the caller reads.
 const USERS: &str = "/v1/code/api/explore?query=post&across=all";
-
-fn a_package(name: &str) -> Package {
-    Package {
-        name: name.to_owned(),
-        version: None,
-        ecosystem: Ecosystem::cargo(),
-        directory: Directory::default(),
-        manifest: RelativePath::parse("manifest").unwrap(),
-        roots: Vec::new(),
-        dependencies: Vec::new(),
-        features: Default::default(),
-    }
-}
-
-/// The graph of `api` as this version of `far`.
-fn library(digit: char, version: &str) -> Machine {
-    let root = SourceRoot {
-        directory: Directory::of(RelativePath::parse("src/lib").unwrap()),
-        prefix: vec!["far".to_owned()],
-        each_file_alone: false,
-        test: false,
-    };
-    let far = Package {
-        version: Some(version.to_owned()),
-        roots: vec![root],
-        ..a_package("far")
-    };
-    Machine::reads_of("api", digit, &LIBRARY, vec![far])
-}
-
-/// The graph of `web` with these files, whose lock file holds `far` 1.2.0.
-fn consumer(digit: char, files: &[(&str, &str)]) -> Machine {
-    let far = Dependency {
-        name: "far".to_owned(),
-        imported_as: Vec::new(),
-        requirement: Some("^1".to_owned()),
-        locked: vec!["1.2.0".to_owned()],
-        local: None,
-        development: false,
-        site: None,
-        manifest: RelativePath::parse("manifest").unwrap(),
-    };
-    let app = Package {
-        dependencies: vec![far],
-        ..a_package("app")
-    };
-    Machine::reads_of("web", digit, files, vec![app])
-}
 
 /// The graph of `api` with this definition of `total`, which two others use.
 fn totals(digit: char, total: &str) -> Machine {
@@ -119,7 +63,7 @@ impl Team {
     /// Publishes a library and what is built from it.
     async fn publish_both(&self) {
         let publisher = self.publisher();
-        for machine in [library('a', "1.2.0"), consumer('c', &CONSUMER)] {
+        for machine in [library('a', "1.2.0", &LIBRARY), consumer('c', &CONSUMER)] {
             publisher.publish(&machine, None).await.pointer();
         }
     }
@@ -278,11 +222,13 @@ async fn a_closed_repository_answers_every_question_as_one_that_is_not_there() {
 async fn a_use_of_a_library_is_proven_for_the_version_it_locks_and_possible_for_another() {
     let team = Team::new().await;
     let publisher = team.publisher();
-    let main = publisher.publish(&library('a', "1.2.0"), None).await;
-    publisher
-        .publish_branch(&library('b', "2.0.0"), "next", revision('a'))
+    let main = publisher
+        .publish(&library('a', "1.2.0", &LIBRARY), None)
         .await;
-    let newest = library('e', "3.0.0");
+    publisher
+        .publish_branch(&library('b', "2.0.0", &LIBRARY), "next", revision('a'))
+        .await;
+    let newest = library('e', "3.0.0", &LIBRARY);
     publisher.publish(&newest, Some(main.pointer())).await;
     let main = publisher.publish(&consumer('c', &CONSUMER), None).await;
     let idle = consumer('d', &[("src/app.rs", "fn rest")]);
@@ -489,7 +435,9 @@ async fn no_word_of_a_question_reaches_the_log_or_a_refusal() {
     let team = Team::new().await;
     captured.begin();
     let publisher = team.publisher();
-    publisher.publish(&library('a', "1.2.0"), None).await;
+    publisher
+        .publish(&library('a', "1.2.0", &LIBRARY), None)
+        .await;
     let word = "madeUpSecret";
     let long = query_value(&format!("{word} é").repeat(200));
     for (question, status) in [

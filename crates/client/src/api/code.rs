@@ -280,7 +280,8 @@ pub struct MissingBase {
     pub revision: Option<Revision>,
     /// What is not known.
     pub gap: Gap,
-    /// The command that publishes the branch with its base; none when the caller chose the revision.
+    /// The command that publishes the branch with its base; none when the caller chose the base, or a
+    /// state that the branch does not name any more.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
 }

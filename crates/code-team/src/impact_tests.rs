@@ -28,6 +28,7 @@ fn of(name: &str) -> ImpactAsk {
     ImpactAsk {
         repository: repo("widgets"),
         branch: named(name),
+        revision: None,
         base: None,
         across: None,
         depth: 2,
@@ -119,6 +120,49 @@ async fn a_branch_is_compared_with_the_revision_it_names_wherever_that_was_publi
     );
     let unknown = impact(&team, bob, of("nothing")).await.unwrap_err();
     assert_eq!(unknown.code(), "no_snapshot");
+}
+
+#[tokio::test]
+async fn an_older_revision_of_a_branch_is_compared_with_the_base_it_was_published_with() {
+    let team = Team::with(OPEN).await;
+    let bob = &team.bob;
+    let at = |digit| ImpactAsk {
+        revision: Some(commit(digit)),
+        ..of("feature")
+    };
+    let first = team.put("widgets", "main", 'a', BEFORE);
+    team.put("widgets", "main", 'b', AFTER);
+    let older = team.put_over("feature", 'e', 'a', AFTER);
+    let newer = team.put_over("feature", 'f', 'b', BEFORE);
+    team.put_over("other", 'd', 'a', AFTER);
+
+    let told = impact(&team, bob, at('e')).await.unwrap();
+    assert_eq!((told.actual.snapshot, compared(&told)), (older, first));
+    let told = impact(&team, bob, of("feature")).await.unwrap();
+    assert_eq!(told.actual.snapshot, newer);
+
+    // What is published on another branch is no revision of this one.
+    let elsewhere = impact(&team, bob, at('d')).await.unwrap_err();
+    assert!(matches!(elsewhere, CodeError::NoRevision(revision) if revision == commit('d')));
+
+    // Publishing the branch again would not publish the base of a revision it has left behind.
+    team.put_over("behind", 'e', 'c', AFTER);
+    team.put_over("behind", 'f', 'c', AFTER);
+    let command = |told: BranchImpact| match told.before {
+        Before::Missing(missing) => missing.command,
+        Before::Compared { version } => panic!("compared with {version:?}"),
+    };
+    let behind = |digit| ImpactAsk {
+        revision: Some(commit(digit)),
+        ..of("behind")
+    };
+    let old = impact(&team, bob, behind('e')).await.unwrap();
+    let new = impact(&team, bob, behind('f')).await.unwrap();
+    assert_eq!(command(old), None);
+    assert_eq!(
+        command(new).as_deref(),
+        Some("yw code publish --target behind")
+    );
 }
 
 #[tokio::test]

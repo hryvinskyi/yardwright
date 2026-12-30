@@ -118,6 +118,8 @@ mod ui_claims;
 #[cfg(test)]
 mod ui_files;
 #[cfg(test)]
+mod ui_impact;
+#[cfg(test)]
 mod ui_inbox;
 #[cfg(test)]
 mod ui_item;

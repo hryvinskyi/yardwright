@@ -17,6 +17,7 @@ import { ContractError, isRecord } from './shape.js';
 import { parseBoard } from './kanban-cards.js';
 import { parseChanges } from './kanban-changes.js';
 import { parseReviewers } from './kanban-reviewers.js';
+import { parseImpact } from './kanban-impact.js';
 import { parseControl } from './kanban-control.js';
 import { parseItem } from './kanban-item.js';
 import { parseLabels } from './kanban-labels.js';
@@ -70,6 +71,8 @@ const MEMBER_HEADER = 'x-page-member';
  *   what a run changed; `null` when nothing is kept of it
  * @property {(run: string, signal: AbortSignal) => Promise<ReadOutcome<import('./kanban-reviewers.js').Reviewers>>} reviewers
  *   what the reviewers of a run's pull request said at its lines
+ * @property {(item: number, revisions: readonly string[], signal: AbortSignal) => Promise<ReadOutcome<import('./kanban-impact.js').Impact>>} impact
+ *   what the branches of an item affect, each at its newest published revision or at the one of `revisions` that is its own
  * @property {(signal: AbortSignal) => Promise<ReadOutcome<import('./kanban-control.js').Control>>} control the
  *   viewer's machines, and what was asked of them
  * @property {(run: string, ask: number, signal: AbortSignal) => Promise<ReadOutcome<import('./kanban-machine-answer.js').MachineAnswer | null>>} answer
@@ -218,6 +221,10 @@ export function kanbanGateway({ base, token, member, fetchImpl = fetch, timeoutM
     },
     changes: (run, signal) => read(`/runs/${encodeURIComponent(run)}/changes`, parseChanges, signal),
     reviewers: (run, signal) => read(`/runs/${encodeURIComponent(run)}/reviewers`, parseReviewers, signal),
+    impact: (item, revisions, signal) => {
+      const query = revisions.length === 0 ? '' : `?${new URLSearchParams({ revision: revisions.join(',') })}`;
+      return read(`/kanban/items/${item}/impact${query}`, parseImpact, signal);
+    },
     control: (signal) => read('/run-control', parseControl, signal),
     answer: (run, ask, signal) => read(`/runs/${encodeURIComponent(run)}/asks/${ask}`, parseAnswer, signal),
     setup: (listener, ask, signal) => read(`/run-listeners/${encodeURIComponent(listener)}/asks/${ask}`, parseSetupAnswer, signal),

@@ -386,6 +386,20 @@ export function createKanban({ gateway, address, timer, hidden, opensFiles, hidd
     attaching: requests.attaching,
 
     /**
+     * What the branches of an item affect, each at one of `revisions` or at its newest published one.
+     * @param {number} item
+     * @param {readonly string[]} revisions
+     * @param {AbortSignal} signal
+     */
+    async readImpact(item, revisions, signal) {
+      const answer = await gateway.impact(item, revisions, signal);
+      if (answer.kind === 'signed-out') {
+        signedOut();
+      }
+      return answer;
+    },
+
+    /**
      * What a text file holds; nothing once `signal` gives the read up.
      * @param {string} href
      * @param {AbortSignal} signal

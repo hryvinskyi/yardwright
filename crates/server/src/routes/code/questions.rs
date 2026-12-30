@@ -26,10 +26,10 @@ use crate::fields::{parse, parse_required, required};
 use crate::http::AppState;
 
 /// How many steps links are followed when a question does not say.
-const USUAL_DEPTH: u32 = 2;
+pub const USUAL_DEPTH: u32 = 2;
 
 /// The most definitions of one part of an answer when a question does not say.
-const USUAL_LIMIT: usize = 40;
+pub const USUAL_LIMIT: usize = 40;
 
 /// The query of `GET /v1/code/{repo}/explore`. Every field is taken as a text, so that a refusal can name
 /// the field and does not repeat what stood in it.
@@ -52,6 +52,8 @@ pub struct ExploreQuery {
 #[derive(Deserialize)]
 pub struct ImpactQuery {
     branch: Option<String>,
+    /// Which of the revisions published on the branch.
+    revision: Option<String>,
     /// The revision to compare with.
     base: Option<String>,
     depth: Option<String>,
@@ -115,10 +117,14 @@ pub async fn impact(
     let graphs = state.code.graphs()?;
     let Path(repo) = path?;
     let Query(query) = query?;
+    let revision = query.revision.as_deref();
     let base = query.base.as_deref();
     let ask = ImpactAsk {
         repository: repository(&repo)?,
         branch: parse_required("branch", query.branch.as_deref(), BranchName::parse)?,
+        revision: revision
+            .map(|revision| parse("revision", revision, Revision::parse))
+            .transpose()?,
         base: base
             .map(|base| parse("base", base, Revision::parse))
             .transpose()?,

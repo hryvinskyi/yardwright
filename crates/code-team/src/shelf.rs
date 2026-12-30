@@ -20,6 +20,17 @@ pub(crate) fn of_revision<'s>(
     on_branches(states, default).find_map(|state| at(state, revision))
 }
 
+/// A generation of a revision on one branch, and on no other.
+pub(crate) fn on_branch<'s>(
+    states: &'s [TargetState],
+    branch: &BranchName,
+    revision: &Revision,
+) -> Option<&'s Generation> {
+    let branch = Target::Branch(branch.to_string());
+    let state = states.iter().find(|state| state.target == branch)?;
+    at(state, revision)
+}
+
 /// The state that a branch is compared with: a generation of the revision on the default branch, as
 /// the base of this very branch, or on another branch.
 pub(crate) fn of_base<'s>(

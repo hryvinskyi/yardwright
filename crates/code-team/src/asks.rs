@@ -67,6 +67,8 @@ pub struct ImpactAsk {
     pub repository: RepoId,
     /// The branch.
     pub branch: BranchName,
+    /// Which of the revisions published on this branch; none for the one that it names now.
+    pub revision: Option<Revision>,
     /// The revision to compare with; none for the one that the branch was published with as its base.
     pub base: Option<Revision>,
     /// The other repositories; none to stay in this one.

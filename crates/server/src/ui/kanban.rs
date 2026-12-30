@@ -12,6 +12,7 @@
 mod areas;
 mod cards;
 mod forms;
+mod impact;
 mod runs;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -51,6 +52,8 @@ use crate::ui::session::{PageSession, UiSession};
 use crate::ui::shell::{self, Here, ShellView};
 use crate::ui::signed_page;
 use crate::views::reply;
+
+pub use impact::impact;
 
 /// How far back the board lists what was completed.
 const HISTORY: Duration = Duration::days(14);

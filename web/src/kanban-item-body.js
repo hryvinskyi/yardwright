@@ -9,6 +9,7 @@ import { Branches } from './kanban-branches.js';
 import { claimPage } from './kanban-card-work.js';
 import { Comments } from './kanban-comments.js';
 import { Files } from './kanban-files.js';
+import { Impact } from './kanban-impact-view.js';
 import { Evidence, Facts, History, Pulls } from './kanban-item-facts.js';
 import { EditForm } from './kanban-item-forms.js';
 import { CardMenu } from './kanban-menu.js';
@@ -112,6 +113,7 @@ export function ItemBody(props) {
       h(Pulls, { kanban, item, records: writable && card !== null && recordsPulls(card) }),
       h(Branches, { kanban, item, card, control: state.control, writable }),
       h(Evidence, { item, open: kanban.open }),
+      h(Impact, { kanban, item }),
     ),
     h(
       'div',

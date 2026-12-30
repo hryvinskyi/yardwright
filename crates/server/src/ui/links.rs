@@ -18,6 +18,7 @@ use serde::Serialize;
 
 use yw_app::use_cases::StatusView;
 use yw_domain::area::QualifiedArea;
+use yw_domain::commit::CommitSha;
 use yw_domain::forge::{Forge, ForgeRegistry, Revision};
 use yw_domain::handle::Handle;
 use yw_domain::ids::{ItemId, ThreadId};
@@ -153,6 +154,22 @@ impl LinkContext {
         let remote = self.settings.repo(repo)?.remote.as_ref()?;
         let forge = self.forges.of(remote)?;
         Link::outside(page(forge, remote))
+    }
+
+    /// The forge's page of a file at a commit, at the first and the last of these lines when they are
+    /// known; none where no page shows it.
+    pub fn at_commit(
+        &self,
+        repo: &RepoId,
+        commit: &CommitSha,
+        path: &str,
+        lines: Option<(u32, u32)>,
+    ) -> Option<Link> {
+        let at = Revision::Commit(commit);
+        self.forge_page(repo, |forge, remote| match lines {
+            Some((first, last)) => forge.lines(remote, at, path, first, last),
+            None => forge.file(remote, at, path),
+        })
     }
 
     /// The repository a reference names, when its scheme names one.
@@ -1012,6 +1029,10 @@ mod tests {
         }
 
         fn file(&self, _: &RemoteUrl, _: Revision<'_>, _: &str) -> String {
+            "javascript:alert(1)".to_owned()
+        }
+
+        fn lines(&self, _: &RemoteUrl, _: Revision<'_>, _: &str, _: u32, _: u32) -> String {
             "javascript:alert(1)".to_owned()
         }
 

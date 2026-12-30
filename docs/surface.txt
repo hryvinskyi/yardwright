@@ -263,6 +263,7 @@ GET /v1/code/{repo}/impact ?branch
 GET /v1/code/{repo}/impact ?continue
 GET /v1/code/{repo}/impact ?depth
 GET /v1/code/{repo}/impact ?limit
+GET /v1/code/{repo}/impact ?revision
 GET /v1/code/{repo}/publications/{id}/missing ?after
 GET /v1/code/{repo}/publications/{id}/missing ?kind = facts | texts (required)
 GET /v1/code/{repo}/snapshots/{digest}/packs/{kind} ?after

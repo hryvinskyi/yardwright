@@ -5,6 +5,8 @@
  * next is there.
  */
 
+import { latestRead } from './latest-read.js';
+
 /**
  * @template T
  * @typedef {object} Latest
@@ -44,7 +46,7 @@ export function openLatest({ read, onChange, onSignedOut }, run) {
   let state = NOTHING_READ;
   /** @type {number | null} */
   let asked = null;
-  let reading = new AbortController();
+  const reads = latestRead('what is shown of a run');
 
   /** @param {Partial<Latest<T>>} change */
   const set = (change) => {
@@ -53,28 +55,17 @@ export function openLatest({ read, onChange, onSignedOut }, run) {
   };
 
   const ask = async () => {
-    reading.abort();
-    reading = new AbortController();
-    const { signal } = reading;
     const told = asked;
     set({ status: 'reading' });
-    try {
-      const answer = await read(run, signal);
-      if (signal.aborted) {
-        return;
-      }
-      if (answer.kind === 'signed-out') {
-        onSignedOut();
-        return;
-      }
-      set(answer.kind === 'ok' ? { status: 'shown', value: answer.value, told } : { status: 'failed' });
-    } catch (error) {
-      // A read that was given up says nothing.
-      if (!signal.aborted) {
-        console.error('yw: what is shown of a run could not be read', error);
-        set({ status: 'failed' });
-      }
+    const answer = await reads.ask((signal) => read(run, signal));
+    if (answer === null) {
+      return;
     }
+    if (answer.kind === 'signed-out') {
+      onSignedOut();
+      return;
+    }
+    set(answer.kind === 'ok' ? { status: 'shown', value: answer.value, told } : { status: 'failed' });
   };
 
   return {
@@ -88,6 +79,6 @@ export function openLatest({ read, onChange, onSignedOut }, run) {
     again: () => {
       ask();
     },
-    stop: () => reading.abort(),
+    stop: reads.stop,
   };
 }

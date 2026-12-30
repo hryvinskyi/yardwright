@@ -59,7 +59,8 @@ pub struct MissingBase {
     pub revision: Option<Revision>,
     /// What is not known.
     pub gap: Gap,
-    /// The command that publishes the branch with its base; none when the caller chose the revision.
+    /// The command that publishes the branch with its base; none when the caller chose the base, or a
+    /// state that the branch does not name any more.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
 }
@@ -79,7 +80,8 @@ impl ImpactOfBranches {
     ///
     /// # Errors
     /// [`CodeError::NoRepository`] for a repository that the member may not read as for one that is not
-    /// there; [`CodeError::NoBranch`] when the branch is not published; [`CodeError::ViewExpired`],
+    /// there; [`CodeError::NoBranch`] when the branch is not published, and [`CodeError::NoRevision`]
+    /// when the revision is not published on it; [`CodeError::ViewExpired`],
     /// [`CodeError::ScopeChanged`] and [`CodeError::Continuation`] when the answer cannot be gone on
     /// with; others when the question cannot be answered.
     pub async fn execute(&self, actor: &Actor, ask: ImpactAsk) -> Result<BranchImpact, CodeError> {
@@ -105,24 +107,34 @@ struct Compared {
 
 fn impact(asking: &Asking, ask: &ImpactAsk) -> Result<BranchImpact, CodeError> {
     let base = ask.base.as_ref().map_or("", Revision::as_str);
+    let revision = ask.revision.as_ref().map_or("", Revision::as_str);
     let across = ask.across.as_ref();
     let bond = Bond {
         scope: asking.scope.digest(),
-        asked: place(&asking.repo, &["impact", ask.branch.as_str(), base], across),
+        asked: place(
+            &asking.repo,
+            &["impact", ask.branch.as_str(), revision, base],
+            across,
+        ),
     };
     let compared = match &ask.more {
         Some(more) => go_on(asking, ask, bond.open(more)?)?,
         None => {
             let states = asking.states()?;
             let of_branch = Target::Branch(ask.branch.to_string());
-            let after = shelf::newest(&states, &of_branch)
+            let newest = shelf::newest(&states, &of_branch)
                 .ok_or_else(|| CodeError::NoBranch(ask.branch.clone()))?;
+            let after = match &ask.revision {
+                Some(revision) => shelf::on_branch(&states, &ask.branch, revision)
+                    .ok_or_else(|| CodeError::NoRevision(revision.clone()))?,
+                None => newest,
+            };
             let default = asking.view.default_branch(&asking.repo)?.name;
             let revision = ask.base.as_ref().or(after.base.as_ref());
             let before =
                 revision.and_then(|base| shelf::of_base(&states, &default, &ask.branch, base));
             let Some(before) = before else {
-                return without_base(asking, ask, after);
+                return without_base(asking, ask, after, after.number == newest.number);
             };
             Compared {
                 before: asking.snapshot(before),
@@ -200,19 +212,18 @@ fn compare(
     })
 }
 
-/// The answer for a branch whose base is not published.
+/// The answer for a branch whose base is not published. `is_newest` says whether the branch names this
+/// state now.
 fn without_base(
     asking: &Asking,
     ask: &ImpactAsk,
     after: &Generation,
+    is_newest: bool,
 ) -> Result<BranchImpact, CodeError> {
     let graph = asking.open(&asking.snapshot(after))?;
     let revision = ask.base.as_ref().or(after.base.as_ref());
-    // Publishing the branch publishes the revision at which it left its base, and no other one.
-    let command = ask
-        .base
-        .is_none()
-        .then(|| format!("yw code publish --target {}", quoted(ask.branch.as_str())));
+    // Publishing the branch publishes the revision at which it leaves its base now, and no other one.
+    let command = (ask.base.is_none() && is_newest).then(|| publish_command(&ask.branch));
     Ok(BranchImpact {
         branch: ask.branch.clone(),
         actual: graph.version().clone(),
@@ -227,6 +238,11 @@ fn without_base(
         impact: None,
         related: None,
     })
+}
+
+/// The command that publishes a branch, with the revision at which it left its base.
+pub fn publish_command(branch: &BranchName) -> String {
+    format!("yw code publish --target {}", quoted(branch.as_str()))
 }
 
 /// A word as a shell reads it back.

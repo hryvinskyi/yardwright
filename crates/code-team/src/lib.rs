@@ -44,7 +44,7 @@ pub use dependencies::Dependencies;
 pub use error::CodeError;
 pub use explore::{ExploreTeam, TypeInTeam};
 pub use going_back::GoBack;
-pub use impact::{Before, BranchImpact, ImpactOfBranches, MissingBase};
+pub use impact::{Before, BranchImpact, ImpactOfBranches, MissingBase, publish_command};
 pub use publishing::{Abandon, BeginPublication, MissingFacts, PublicationView, SendPack};
 pub use related::{Ground, RelatedItem, RelatedWork, Shared};
 pub use restore::RestorePacks;
