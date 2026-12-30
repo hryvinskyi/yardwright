@@ -131,7 +131,7 @@ cause of an internal failure and answers `internal`.
 | `403` | `forbidden`, `not_holder` (details: `holder`; for a slot and a review too), `not_grantor`, `not_a_recipient` (an acknowledgement or a delivery for somebody a message did not reach), `not_author` |
 | `404` | `not_found` (also: a record of another project, and a conversation the caller may not read), `unknown_slot` (`slot`), `nothing_to_confirm`, `hold_not_found` |
 | `405` | `method_not_allowed` |
-| `409` | `picture_not_named`, `run_note_changed`, `run_review_changed`, `nobody_listens`, `run_setup_unsupported` (the checkout listens with a yw that does not tell how its runs work), `files_unsupported` (the checkout listens with a yw that does not name its files), `run_profile_unknown`, `run_pipeline_unknown`, `run_order_open`, `run_order_taken`, `run_order_gone`, `run_over`, `run_not_over`, `run_asks`, `run_words_wait`, `run_words_heard`, `run_words_not_understood`, `run_not_waiting`, `too_many_sessions`, `run_session_unknown`, `too_many_pictures` (`limit`), `picture_gone` (`pictures`, their keys), `run_item_held`, `run_at_work`, `run_item_changed`, `held` (details: `holder`, `since`, `last_seen`), `stale` (`holder`, `last_seen`), `area_held` (`area`, `holder`, `item`, `item_ref`; for an area another claim waits for also `waiting`, `own`), `kind_fixed` (`kind`), `not_stale` (`holder`, `last_seen`), `nothing_to_take`, `own_claim`, `no_claim`, `item_closed` (`status`), `grantee_has_no_claim`, `handle_taken`, `project_exists`, `dependency_cycle`, `parent_cycle`, `link_stays`, `ack_not_required`, `holds_other_slot` (`held`), `slot_not_held`, `not_waiting`, `own_hold`, `not_stalled` (`holder`, `last_seen`), `run_ended`, `taken_over` (`holder`), `delivered` (`session_id`, `at`), `reserved` (`until`), `offer_gone`, `no_arbiters`, `already_escalated` (`thread_id`), `self_removal`, `claim_stale`, `pr_recorded` (`item`, `item_ref`, `holder`), `pr_not_recorded` (`pr`), `worktree_not_held`, `channel_unavailable`, `claimed_item_cannot_be_dropped`, `item_not_open`, `invalid_stage_move`, `evidence_not_accepted`, `qa_not_accepted` (`status`), `similar_items_need_answers` (`similar`), `tracker_off`, `tracker_owns_items`, `tracker_owns_forge`, `tracker_action_state` (`action`, `state`), `token_login_taken` (`login`), `token_login_mismatch` (`login`), `tracker_token_missing` (`member`), `not_publishable` (`ref` for an item whose reference names an issue elsewhere), `comment_key_taken` (`key`), `hold_already_met`, `note_stays`, `note_edited_meanwhile`, `item_edited_meanwhile`, `too_many_files` (`limit`), `files_full` (`limit`, `used`, in bytes), `file_gone` (`files`), `text_name_taken`, `texts_full` (`limit`), `label_name_taken`, `labels_full` (`limit`), `project_moved` (`moved_to` when the address is known) |
+| `409` | `picture_not_named`, `run_note_changed`, `run_review_changed`, `nobody_listens`, `run_setup_unsupported` (the checkout listens with a yw that does not tell how its runs work), `files_unsupported` (the checkout listens with a yw that does not name its files), `run_profile_unknown`, `run_pipeline_unknown`, `run_order_open`, `run_order_taken`, `run_order_gone`, `run_over`, `run_not_over`, `run_asks`, `run_words_wait`, `run_words_heard`, `run_words_not_understood`, `run_not_waiting`, `too_many_sessions`, `run_turn_unknown`, `run_files_moved`, `run_session_unknown`, `too_many_pictures` (`limit`), `picture_gone` (`pictures`, their keys), `run_item_held`, `run_at_work`, `run_item_changed`, `held` (details: `holder`, `since`, `last_seen`), `stale` (`holder`, `last_seen`), `area_held` (`area`, `holder`, `item`, `item_ref`; for an area another claim waits for also `waiting`, `own`), `kind_fixed` (`kind`), `not_stale` (`holder`, `last_seen`), `nothing_to_take`, `own_claim`, `no_claim`, `item_closed` (`status`), `grantee_has_no_claim`, `handle_taken`, `project_exists`, `dependency_cycle`, `parent_cycle`, `link_stays`, `ack_not_required`, `holds_other_slot` (`held`), `slot_not_held`, `not_waiting`, `own_hold`, `not_stalled` (`holder`, `last_seen`), `run_ended`, `taken_over` (`holder`), `delivered` (`session_id`, `at`), `reserved` (`until`), `offer_gone`, `no_arbiters`, `already_escalated` (`thread_id`), `self_removal`, `claim_stale`, `pr_recorded` (`item`, `item_ref`, `holder`), `pr_not_recorded` (`pr`), `worktree_not_held`, `channel_unavailable`, `claimed_item_cannot_be_dropped`, `item_not_open`, `invalid_stage_move`, `evidence_not_accepted`, `qa_not_accepted` (`status`), `similar_items_need_answers` (`similar`), `tracker_off`, `tracker_owns_items`, `tracker_owns_forge`, `tracker_action_state` (`action`, `state`), `token_login_taken` (`login`), `token_login_mismatch` (`login`), `tracker_token_missing` (`member`), `not_publishable` (`ref` for an item whose reference names an issue elsewhere), `comment_key_taken` (`key`), `hold_already_met`, `note_stays`, `note_edited_meanwhile`, `item_edited_meanwhile`, `too_many_files` (`limit`), `files_full` (`limit`, `used`, in bytes), `file_gone` (`files`), `text_name_taken`, `texts_full` (`limit`), `label_name_taken`, `labels_full` (`limit`), `project_moved` (`moved_to` when the address is known) |
 | `410` | `cursor_expired` (details: `pruned_through`) |
 | `413` | `body_too_large`, `file_too_large` (`limit`, in bytes) |
 | `415` | `unsupported_media_type` |
@@ -1502,10 +1502,18 @@ lowercase hexadecimal digits:
     "list": [
       { "number": 1, "agents": "fast", "program": "Agent One", "model": "one-large", "began_at": "2026-03-01T10:00:00Z",
         "context": { "used": 410000, "window": 1000000 }, "shortened": 1 },
-      { "number": 2, "program": "Agent One", "began_at": "2026-03-01T11:30:00Z" }
+      { "number": 2, "agents": "fast", "program": "Agent One", "model": "one-large", "began_at": "2026-03-01T11:30:00Z" }
     ],
-    "takes": ["new_session", "agents", "review"],
-    "put_off": { "key": "w-7", "why": "not_ready" }
+    "takes": ["new_session", "agents", "review", "back"],
+    "put_off": { "key": "w-7", "why": "not_ready" },
+    "turns": [
+      { "number": 1, "session": 1, "at": "2026-03-01T10:40:00Z", "files": "can" },
+      { "number": 2, "session": 1, "at": "2026-03-01T11:20:00Z", "files": "can", "left_talk": true, "left_work": true },
+      { "number": 3, "session": 2, "at": "2026-03-01T11:50:00Z", "files": "can" }
+    ],
+    "returns": [
+      { "number": 1, "at": "2026-03-01T11:30:00Z", "to": { "turn": 1 }, "files": true, "files_before": "can" }
+    ]
   }
 }
 ```
@@ -1523,7 +1531,22 @@ lowercase hexadecimal digits:
 | `spending` | What the run took so far: `time_ms`, the time of its work in milliseconds; `cost_micros`, the cost of its agents in millionths of a US dollar; `tokens`, those the agents read and wrote; `fixes`, how many times the work went back to the agent. All four are required in it. Each has `taken`, a whole number, `partial`, `true` when part of it is not known (`false` by default), and `limit`, left out when there is none. A number above 9007199254740991 is kept as that one. `yw` adds what an agent takes when that agent is done. Leave `spending` out or `null` when it is not known. Only the member who runs it can read it back. |
 | `story` | What the change is about, once it is on a pull request. `title`, at most 200 characters, may be empty. `why`, the reason for the change, has at most 400. `changes` are at most 5 things a person who uses the project gets, of at most 200 characters each. `checks` name at most 6 of the checks that passed, of at most 100 characters each, and `more_checks` counts the others (0 by default). `title`, `changes`, `checks` and `pull`, the pull request as `<owner>/<name>#<number>`, are required in it, and so is a `why` or at least one of the `changes`. `views` show what the change looks like, at most 6, each with a `name` of its own, 1 to 40 lowercase letters, digits and `-`, and a `caption` of at most 120 characters. `before` is the picture from before the change, left out or `null` when there is none. It has either `after`, the picture of the change, or `missing`, why there is none, in at most 120 characters. A picture is a PNG file: its `sha256` in 64 lowercase hexadecimal digits, `width` and `height` in pixels, 1 to 20,000 each, `size` in bytes, 5 MiB at most, and `commit`, the one it was taken of. `no_views` says in at most 200 characters why there is nothing to see. Leave both out when nobody said. Each text is one line of plain text and holds no character that a reader is not shown. With `shared` every member of the project can read the story; without it (`false` by default) only the member who runs it can. Leave `story` out or `null` when there is none: each report replaces the story of the one before. |
 | `pipeline` | Where the run stands in its pipeline, the order of steps it goes through: `name`, what the pipeline is called; `step`, what the step is called; `number`, which step it is, counted from 1; `of`, how many steps there are, at most 12. All four are required in it. A name is 1 to 40 lowercase letters, digits and `-`, and begins with a letter or a digit. Leave `pipeline` out or `null` for a run that follows the usual order: each report replaces the place of the one before. Every member of the project can read it, so everybody sees the names that the owner of the machine gave the pipeline and its steps. |
-| `sessions` | The sessions of the run's own agent, the one that does the work: `current`, the number of the one it works in, and `list`, 1 to 100 of them, numbered from 1 with none missing. Each has its `number`, its `program` (one line of 1 to 40 characters) and `began_at`. Left out when they are not known are `agents`, the profile that the agents of the session are from (1 to 40 lowercase letters, digits, `-` and `_`), and the `model` and the `effort` (1 to 200 letters, digits and `-._/:` each). `context` says how large the session is, in tokens: `used`, and `window`, how many the model can hold, 1 at least. Leave it out when the program does not tell. `shortened` counts how many times the program made the session shorter to make room, and is left out at 0. When another agent of the same program goes on in a session, the session tells of that agent. `takes` lists what the `wish` of words to the run can ask for: `new_session`, `agents` and `review`. Left out, the run takes no words with a `wish`. A name that the server does not know is passed over. `put_off` names words that the machine leaves waiting because it cannot do what they ask for: their `key`, and `why`, which is `no_agents` (it has no such profile), `not_ready` (that agent or reviewer cannot work there now), `too_many_sessions` or `branches_apart` (a review is asked for, and the work on the machine and what the pull request shows went apart). The server reads any other `why` as `other`. Left out, there are no such words. Leave `sessions` out or `null` when nothing is known: each report replaces those of the one before. Only the member who runs it can read them back. |
+| `sessions` | The sessions of the run's own agent, the one that does the work: `current`, the number of the one it works in, and `list`, 1 to 100 of them, numbered from 1 with none missing. Each has its `number`, its `program` (one line of 1 to 40 characters) and `began_at`. Left out when they are not known are `agents`, the profile that the agents of the session are from (1 to 40 lowercase letters, digits, `-` and `_`), and the `model` and the `effort` (1 to 200 letters, digits and `-._/:` each). `context` says how large the session is, in tokens: `used`, and `window`, how many the model can hold, 1 at least. Leave it out when the program does not tell. `shortened` counts how many times the program made the session shorter to make room, and is left out at 0. When another agent of the same program goes on in a session, the session tells of that agent. `takes` lists what the `wish` of words to the run can ask for: `new_session`, `agents`, `review` and `back`. Left out, the run takes no words with a `wish`. A name that the server does not know is passed over. `put_off` names words that the machine leaves waiting because it cannot do what they ask for: their `key`, and `why`, which is `no_agents` (it has no such profile), `not_ready` (that agent or reviewer cannot work there now), `too_many_sessions`, `branches_apart` (a review or a return is asked for, and the work on the machine and what the pull request shows went apart), or one of a return with files: `file_in_the_way` (git does not hold a file that stands where one would come back), `submodule_moved` (a submodule is not as it was then), `commit_gone` (the machine does not have the commit of that turn any more) and `others_came_in` (work of others came into the branch since, and would be undone). The server reads any other `why` as `other`. Left out, there are no such words. `turns` and `returns` are told below the table. Leave `sessions` out or `null` when nothing is known: each report replaces those of the one before. Only the member who runs it can read them back. |
+
+`turns` in `sessions` are the turns of the run's agent that it can go back to: the work up to an answer that ends it.
+Each has its `number`, from 1 over all sessions, its `session`, and `at`, when it ended. `files` says whether its files
+can come back: `can`, or `others_came_in` when work of others came into the branch since. The server reads any other
+value as `others_came_in`. `left_talk` is `true` when the agent goes on without what was said in the turn, `left_work`
+when the files are without its work; each is left out when it is not so.
+
+`returns` are the times that the run went back. Each has its `number`, from 1, and `at`. `to` is where it went:
+`{ "turn": 1 }`, the end of that turn, or `{ "return": 1 }`, where the run was before that return. `files` says whether
+the files were to come back with it. `files_before` says of the files from before the return what `files` says of those
+of a turn.
+
+In both lists the numbers go up. A return leads to a turn no later than the last one in the list, or to a return before
+it. A report that breaks this is `invalid_request`. The server keeps the last 50 of each list. Leave a list out when it
+is empty.
 
 The first report makes the run the caller's. The answer is `{ "seq": 7, "taken": true }`: the number of the report the
 server keeps, and whether that is the one just sent. When the story names pictures the server does not have, `wanted`
@@ -1576,7 +1599,9 @@ of them. `full` is `true` once it turned a step away for that: it takes no more.
 
 Every step has `seq`, from 1 and one more each time, `at`, and `agent`, the helper that did it or `null` for the run's
 own agent. `session` is the number of the session it belongs to, one of `sessions` in the report. Left out, it is the
-first. `kind` says what else a step holds:
+first. `turn` is the number of the turn that ended with this step, as `turns` in the report has it: on what the agent
+`said` last in it, or on the `entered` after it when the agent said nothing. It is left out on every other step. `kind`
+says what else a step holds:
 
 | `kind` | Holds |
 |---|---|
@@ -1592,6 +1617,7 @@ first. `kind` says what else a step holds:
 | `checked` | `name`; `passed`, whether the command ended as it had to; `had_to_fail`, left out when it had to succeed; `output`; and `whole`, the number of the output on the machine that holds all of it, left out when there is none |
 | `asked` | `text` |
 | `told` | `text`: what the member who runs it said to the agent; `pictures`, those that went with it, each with its `key`, `name`, `kind` and `size`, left out when there are none; and `wish`, what they asked for with it, left out when nothing. With `"to": "reviewer"` in the `wish`, they said it to a reviewer |
+| `went_back` | `return`, its number in `returns` of the report; `to`, as there; `files`: `brought` by a commit, `same` when they were so already, or `kept` as they were before it. The server reads any other as `kept`. And `reply`, how the answer began that the run went back to, left out when that is not kept. The step stands after the `told` with the words that asked for it |
 | `not_reviewed` | `why` a review that the member asked for ended without a decision: `stopped`, `limit` (one of the run, or the reviewer's own time), `work_changed` (the reviewer changed the work, so its answer does not count) or `failed`. The server reads any other `why` as `failed` |
 | `cut_off` | nothing: the agent ended before its answer, and the run starts it again |
 | `lost` | nothing: steps before this one were not written down |
@@ -1657,7 +1683,8 @@ lists the keys of the pictures that go with the words, sent as under *Pictures f
 Left out, the pictures of the words that `instead_of` names stay; `[]` takes them away.
 `DELETE /v1/runs/{run}/words?key=<key>` takes it back, and answers the same when nothing waits. Both answer `{}`.
 
-`wish` asks for something together with the words: a new session, another agent, or both; or else a review.
+`wish` asks for something together with the words: a new session, another agent, or both; or else a review; or else a
+return to an earlier turn.
 
 ```json
 { "key": "8a1d90c4e7b2", "text": "Try it without a cache.",
@@ -1677,12 +1704,22 @@ on the run's machine, or with `"profile": null` to the usual one there.
 out, it is the run's own, or the usual one when the pipeline of the run has no review. The run reports `preparing` and
 `reviewing` during the review, and then `waiting_for_person` again.
 
+```json
+{ "key": "e07b4d2c91fa", "text": "Try it by hand.",
+  "wish": { "back": { "turn": 4, "files": true } } }
+```
+
+`back` has the run go back before its agent hears the words: to the end of the `turn`, or with
+`{ "return": 2, "files": false }` to where it was before that return. Both numbers are those of `sessions` in the last
+report. `files` is required, and says whether the files are to be again what they were there. Nothing else goes with
+`back`.
+
 What each means for the run is under [Follow, stop and pick up runs](../README.md#follow-stop-and-pick-up-runs). Leave
-out what you do not ask for: `wish` holds at least one of `new_session`, `agents` and `to`, and nothing else. `to` and
-`"new_session": true` do not go together. Any other `wish` is `invalid_request`, with `wish` in `details.field`. Left
-out, the `wish` of the words that `instead_of` names stays; `null` takes it away. A server that does not know `wish`
-keeps the words without it and says nothing. So ask `GET /v1/runs/capabilities` first, and send a `wish` only when
-`sessions` is `true`.
+out what you do not ask for: `wish` holds at least one of `new_session`, `agents`, `to` and `back`, and nothing else.
+`to` and `"new_session": true` do not go together. Any other `wish` is `invalid_request`, with `wish` in
+`details.field`. Left out, the `wish` of the words that `instead_of` names stays; `null` takes it away. A server that
+does not know `wish` keeps the words without it and says nothing. So ask `GET /v1/runs/capabilities` first, and send a
+`wish` only when `sessions` is `true`.
 
 | Refusal | When | `PUT` | `DELETE` |
 |---|---|---|---|
@@ -1693,6 +1730,8 @@ keeps the words without it and says nothing. So ask `GET /v1/runs/capabilities` 
 | `run_words_not_understood` | `takes` in the last report of the run does not list all that the `wish` asks for, or the report has no `sessions`. | yes | no |
 | `run_not_waiting` | The `wish` asks for a review, and the last report of the run has another `state` than `waiting_for_person`. | yes | no |
 | `too_many_sessions` | The `wish` asks for a new session, and the run has had 100. | yes | no |
+| `run_turn_unknown` | The `turn` or the `return` in `back` is not among those that the last report of the run tells of. | yes | no |
+| `run_files_moved` | `back` asks for the files, and the last report says of that place that they cannot come back. Ask with `"files": false`. | yes | no |
 | `picture_gone` | A picture in `pictures` is not there, or went with words the run was given. `details.pictures` lists the keys of all such. Nothing changes. | yes | no |
 
 Words that a run was given and never wrote down can be taken back once it ended. While its pull request waits for people,
@@ -1713,9 +1752,10 @@ Add `?pictures=true` to both the `GET` and the `take` when you hand the agent th
              "pictures": [{ "key": "p-1", "name": "cart total.png", "kind": "png", "size": 204800 }] } }
 ```
 
-Add `wishes=new_session,agents,review` to both when you do what a `wish` asks for. Name what you do, separated by
+Add `wishes=new_session,agents,review,back` to both when you do what a `wish` asks for. Name what you do, separated by
 commas; a name that the server does not know is passed over. The words then have their `wish`, left out when there is
-none. Do not give the agent words that ask for a review: leave them until the member has the run go on.
+none. Do not give the agent words that ask for a review: leave them until the member has the run go on. Before you give
+it words that ask for a return, have the run go back, and tell of that with a `went_back` step.
 
 Words with a picture are answered as `{ "words": null }` without `pictures=true`, and so are words whose `wish` asks for
 something that `wishes` does not name. They go on waiting and can be changed, and the page tells the member that the yw

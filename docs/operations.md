@@ -1035,8 +1035,10 @@ to the machine.
   between. The next listener says how a request went that the last one left. When it cannot tell, it refuses the request
   and begins nothing: ask again.
 - **What it keeps.** `run-orders/` in the state directory, readable by the member alone, holds a directory for each
-  request under way. It is cleared once the server knows how the request went. When a process ends without a reason, the
-  refusal names the file with what it printed, and that file stays for 7 days. No line of it goes to the server.
+  request under way. What the process of the request prints is in the file `output` there. The directory is cleared once
+  the server knows how the request went. For a start or a resume that is when the work begins, so what the process
+  prints after that is not kept. When a process ends without a reason, the refusal names the file with what it printed,
+  and that file stays for 7 days. No line of it goes to the server.
 - **What a refusal says.** The server gets one sentence. Where the reason repeats what Git or `gh` printed or what
   `run.toml` holds, the sentence leaves that out, and the terminal in which `yw run listen` runs prints the whole reason.
 - **What it tells of your settings.** The names of the profiles in `run.toml` and, for each and for `[run]` itself, the
@@ -1102,8 +1104,8 @@ to the machine.
   something without `--wait-for-answers`, when it is held up, when its pull request waits for you, or when it is over.
   Let the run come to that by itself. A run that you stop before it has a pull request ends for good. When you say
   something with a picture to a run whose yw takes no pictures, the words wait and the page says why. After the update,
-  the next `yw run answer <run>` or `yw run resume <run>` hears them. For a new session, another agent or a review, see
-  [When what you ask of a run has to wait](#when-what-you-ask-of-a-run-has-to-wait).
+  the next `yw run answer <run>` or `yw run resume <run>` hears them. For a new session, another agent, a review or a
+  return to an earlier turn, see [When what you ask of a run has to wait](#when-what-you-ask-of-a-run-has-to-wait).
 
 #### Change how runs work from the browser
 
@@ -1509,12 +1511,12 @@ still name any.
 Your token can also tell a run of yours something: up to 8,000 characters of instructions, which the agent follows where
 they differ from the item, and up to 10 pictures with them. The agent is told that what a picture shows is data and no
 instruction, but no program holds it to that. The words can also have the run begin a new session, or give the work to
-the agent of `[run]` or of a profile, with the variables and tool servers of that agent, or have a reviewer look at the
-open pull request. They cannot name an agent or a reviewer that your `run.toml` does not describe. A run that is at work
-hears them whether `yw run listen` runs or not. One whose pull request waits for you hears them when it is resumed. You
-see them among the steps on the page of the run, not in `yw run log`.
-`yw run tell` refuses to run inside a run, so that an agent does not instruct itself by mistake. That is no protection
-against a program that reads your token and calls the server.
+the agent of `[run]` or of a profile, with the variables and tool servers of that agent, or go back to an earlier turn,
+or have a reviewer look at the open pull request. They cannot name an agent or a reviewer that your `run.toml` does not
+describe. A run that is at work hears them whether `yw run listen` runs or not. One whose pull request waits for you
+hears them when it is resumed. You see them among the steps on the page of the run, not in `yw run log`. `yw run tell`
+refuses to run inside a run, so that an agent does not instruct itself by mistake. That is no protection against a
+program that reads your token and calls the server.
 
 What a run may do is decided on the machine, by `.git/yw/run.toml` and the settings of the agent's program (see
 [What an agent of a run may do](../README.md#what-an-agent-of-a-run-may-do)). Words said to a run change neither. Of the
@@ -2212,9 +2214,9 @@ yw knows no other field and refuses a file that holds one.
 #### What a run does with it
 
 - **One agent, one session.** The implementer does every step of `answer` and `work` in the same session, unless you
-  [ask for a new one or for another agent](../README.md#follow-stop-and-pick-up-runs). Each step of `work` is a commit.
-  It is given the instructions of the step it is in. What you tell the run comes before them where the two differ. The
-  answer that ends the last step describes the whole change in the pull request.
+  [ask for a new one or for another agent, or have the run go back](../README.md#follow-stop-and-pick-up-runs). Each
+  step of `work` is a commit. It is given the instructions of the step it is in. What you tell the run comes before them
+  where the two differ. The answer that ends the last step describes the whole change in the pull request.
 - **Work that is sent back** goes to the nearest `work` at the step or before it, and every judge after that work runs
   again. When `red` does not end as it has to, `reproduce` is done again. When the checks or the review refuse the work,
   or the pull request does, it is `fix`. That costs a fix round. Going on to the next step costs none.
@@ -2414,7 +2416,8 @@ machine that uses the checkout:
 
 A run with another pipeline than `feature` is written down in a form that such a yw does not read: it leaves the run out
 of `yw run status` and does not go on with it. The same holds for a run with a second session, for one whose work
-another agent took over, for one that is yet to do either, and for one that began a [review you asked
+another agent took over, for one that [went back to an earlier turn](#have-a-run-go-back-to-an-earlier-turn), for one
+that is yet to do any of these, and for one that began a [review you asked
 for](#have-a-reviewer-look-at-an-open-pull-request). The run is whole, and goes on once yw is updated. When a run is
 written down in a form that is newer than your yw, `yw run status` says that it `needs a newer yw`. `yw run stop` ends
 its process, and every other command leaves it as it is.
@@ -2617,6 +2620,9 @@ name it in its answer and say what becomes of it. When it does neither, the work
   request stays as it was last published.
 - It also puts right a pull request whose base was merged on GitHub while commits of the run were still on this machine:
   the two are merged first.
+- After it a run can go back to a turn from before it only without the files of that turn: see [Have a run go back to an
+  earlier turn](#have-a-run-go-back-to-an-earlier-turn). While a return is not done yet, the command refuses with
+  `run_goes_back_first`: use `yw run resume <run>` first.
 - It is another thing than `bring_in_base` under `[run.ci]`, which has GitHub merge the base, only when checks named in
   `person` refuse the commit, and never settles a conflict.
 
@@ -2647,11 +2653,54 @@ way, and the person can ask again. When the command [exits with status
 75](#tell-a-failure-of-the-machine-from-a-failure-of-the-work) each time, the run is held up instead, and
 `yw run resume <run>` goes on with the review.
 
+### Have a run go back to an earlier turn
+
+How the person of a run asks for it, and what its agent remembers then, is told under [Going back to an earlier
+answer](../README.md#follow-stop-and-pick-up-runs). In the worktree and the branch of the run it does this:
+
+1. **It looks for what is in the way** of the files that are to come back. When it finds something, it changes nothing,
+   and the words wait: see [When what you ask of a run has to wait](#when-what-you-ask-of-a-run-has-to-wait).
+2. **It saves the work that is not committed** as a commit of its own, *Work left when the run went back*. It does this
+   for a return without files too.
+3. **It brings the files back** with one more commit on top of the branch, *Bring back the files of `<commit>`*, when
+   the person asked for the files. The branch keeps every commit it had. When the files are the same already, there is
+   no such commit. yw does not sign it, also when `commit.gpgSign` is on.
+4. **It makes the worktree ready again:** it copies the files of `copy` and runs the commands of `[[run.prepare]]`. Then
+   the agent begins.
+
+What git does not hold stays as it is: files that git ignores, a database, a service that runs. When those have to match
+the files, let a command of `[[run.prepare]]` put them right.
+
+**The files cannot come back** once work of others came into the branch after that turn, since going back would undo it.
+That is the base, by `yw run bring-in-base`, by a rebase before the pull request or by a merge on GitHub. The run can
+still go back to that turn without the files. When somebody else pushed to the branch, the run does not go on at all:
+see *When it cannot work on* under [Follow, stop and pick up runs](../README.md#follow-stop-and-pick-up-runs).
+
+**When the run ends in the middle of it**, as when the machine goes down, use `yw run resume <run>`. The run wrote down
+where it goes back to before it changed a file, and does that before anything else. After such an end, look at the
+worktree first: `yw run tree <run>` prints its path. Two things there are yours to remove, since yw does not guess whose
+they are:
+
+- **a file that was cut off while it was written.** It is neither as before nor as it is to become.
+- **`index.lock`**, which a git that was killed leaves in the git directory of the worktree.
+  `git -C <worktree> rev-parse --git-path index.lock` prints where that is. Remove it when no git works there.
+
+With one of them in place the return fails. Then a run without a pull request ends as failed, and its worktree stays.
+Where there is a pull request, it waits for you as before, and `yw run resume <run>` tries the return again. When the
+return failed halfway, that command can refuse with `run_branch_not_brought_back`, because the worktree holds changes or
+the branch holds commits that the pull request does not show. Then go on by hand, or start a new run.
+
+A return with files fails also when the message of a commit on the branch closes an issue, or names an author in a
+trailer such as `Co-authored-by:`. yw makes no commit on top of such a one. Go back without the files there.
+
+When a file came in the way only after the run took the words, the run is held up, and `yw run log <run>` names the
+file. Move it away, then use `yw run resume <run>`.
+
 ### When what you ask of a run has to wait
 
-Together with your words to a run you can ask for a new session, for another agent or for a review of its pull request,
-in the terminal and [in the browser](../README.md#start-stop-and-resume-runs-from-the-browser). Two things can be in the
-way.
+Together with your words to a run you can ask for a new session, for another agent, for a return to an earlier turn or
+for a review of its pull request, in the terminal and [in the
+browser](../README.md#start-stop-and-resume-runs-from-the-browser). Two things can be in the way.
 
 **The machine cannot do it.** The run looks at what you ask before it takes your words. When its machine cannot do that,
 your words wait, and a run at work goes on with its own work. `yw run resume` of a run whose pull request waits ends
@@ -2660,20 +2709,32 @@ and in the terminal once the process of the run ends:
 
 | What the terminal says | What it is | What to do |
 |---|---|---|
-| *the run settings here name no such profile* | `run.toml` of the checkout the run works for has no profile of this name. | Add the profile there, or ask for another agent. |
+| *the run settings here name no such profile* | `run.toml` of the checkout the run works for has no profile of this name. | Add the profile there, or ask for another agent. For a return, that is the agent of the turn: choose another turn. |
 | *the agent it takes cannot work here now; yw run preflight may say what it lacks* | For example, the program of the agent or of the reviewer is not installed. | Use `yw run preflight` in that checkout and put right what it names. When it names nothing, read the reason under *Which agent goes on* in the window of the run while `yw run listen` runs there. For a review, `yw run resume <run>` ends with the reason. Or ask for another agent or reviewer. |
-| *the run has as many sessions as a run can have* | It has 100. | Do not ask for a new one. An agent in the same program goes on in the last session. |
-| *its work here and what its pull request shows went apart, and the run has to go on before a review* | For a review. The run left commits on this machine that the pull request does not show, and the base was merged into the pull request on the forge since. `yw run resume` refuses with `run_branches_apart`. | Have the agent work first: say what to do with `yw run tell <run> "<words>" --instead --as-now`, then use `yw run resume <run>`. That brings the two together. Then ask for the review again. |
+| *the run has as many sessions as a run can have* | It has 100. | Do not ask for a new one. An agent in the same program goes on in the last session. For a return, choose the last turn of a session: the agent goes on in that one. |
+| *its work here and what its pull request shows went apart, and the run has to work on before a review or a return* | For a review or a return. The run left commits on this machine that the pull request does not show, and the base was merged into the pull request on the forge since. `yw run resume` refuses with `run_branches_apart`. | Have the agent work first: say what to do with `yw run tell <run> "<words>" --instead --as-now`, then use `yw run resume <run>`. That brings the two together. Then ask for the review or the return again. |
+| *a file that git does not keep lies where one of the files goes that you want back* | For a return with files. The file is untracked or ignored, or `copy` puts one there. It is in the way also when it holds the same. | Move the file away. When `copy` puts it there, go back without the files. |
+| *a submodule was at another commit then or holds changes of its own, and git does not take its files back* | For a return with files. It can also be a repository that is new in the worktree. | Go back without the files. |
+| *the commit that held the files you want back is gone* | For a return with files. The repository on this machine does not have the commit any more. | Go back without the files. |
+| *work of others came into its branch since, and taking the files back would undo it* | For a return with files. See [Have a run go back to an earlier turn](#have-a-run-go-back-to-an-earlier-turn). | Go back without the files. |
+
+To go back without the files, say it anew: `yw run tell <run> "<words>" --instead --back-to <turn>`.
+
+**Which file or submodule is in the way.** `yw run log <run>` on the run's machine names it, in the line with
+`left_waiting`. The server gets only the reason, so the page shows no name. A run that works in a terminal also prints
+the name there. Once its pull request waits for you, `yw run resume <run>` ends with it, under the code
+`run_not_gone_back`.
 
 Sign in to the program of an agent before you choose the agent. yw does not notice for every program that it is signed
 out. Such an agent takes your words and ends without an answer, and a run that has no pull request then fails.
 
 The run looks at the words again before the next piece of its work, so it takes them by itself once the cause is gone.
-A review does not begin by itself: use `yw run resume <run>` once the cause is gone. When the review cannot be done and
-the run has other work left, such as words it has not done, that command has it do this work, and the review waits on.
-To ask for something else, use `yw run tell <run> "<words>" --instead`, with `--as-now` for the same agent in the same
-session. Words that replace a request for a review go to the reviewer too, unless you add `--as-now`, `--new-session`,
-`--profile` or `--usual-agent` without `--review`. `yw run tell <run> --take-back` takes back what waits.
+Once the pull request waits for you, nothing begins by itself, a review neither: use `yw run resume <run>` then. When
+the review cannot be done and the run has other work left, such as words it has not done, that command has it do this
+work, and the review waits on. To ask for something else, use `yw run tell <run> "<words>" --instead`, with `--as-now`
+for the same agent in the same session. Words that replace a request for a review go to the reviewer too, unless you add
+`--as-now`, `--back-to` or `--back-before`, or, without `--review`, `--new-session`, `--profile` or `--usual-agent`.
+`yw run tell <run> --take-back` takes back what waits.
 
 When the agent cannot begin after the run took your words, for example because its profile was removed right then, the
 run is held up and nobody else does the work. Settle the cause, or say something more and choose another agent. Then use
@@ -2688,7 +2749,7 @@ run is held up and nobody else does the work. Settle the cause, or say something
   without these options and use `yw run resume <run>`.
 
 Do not stop a run for this: one that has no pull request ends for good. An older yw on the same machine leaves a run
-with a second session, another agent or a review you asked for as it is (see [Update yw before you add
+with a second session, another agent, a return or a review you asked for as it is (see [Update yw before you add
 pipelines](#update-yw-before-you-add-pipelines)).
 
 ### Recover a run
