@@ -4,11 +4,11 @@ use std::sync::Arc;
 
 use yw_domain::invitation::Invitation;
 use yw_domain::member::PersonRole;
-use yw_domain::notify::MailAddress;
+use yw_domain::notify::{MailAddress, SendFailureKind};
 
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, utc_minute};
-use crate::ports::{FailureReason, Letter, Mailer, StoreError};
+use crate::ports::{Letter, Mailer, StoreError};
 use crate::public_url::PublicUrl;
 use crate::token::SecretToken;
 use crate::work::Work;
@@ -85,7 +85,7 @@ impl Post {
             Ok(()) => Mailing::Sent,
             Err(failure) => {
                 tracing::warn!(reason = %failure.reason, "the mail of an invitation was not sent");
-                Mailing::NotSent(NotMailed::because(failure.reason))
+                Mailing::NotSent(NotMailed::because(failure.kind))
             }
         }
     }
@@ -93,17 +93,11 @@ impl Post {
 
 impl NotMailed {
     /// What the person who invites is told of the mail server's answer.
-    const fn because(reason: FailureReason) -> Self {
-        match reason {
-            FailureReason::UnknownAddress => Self::UnknownAddress,
-            FailureReason::Smtp5xx
-            | FailureReason::Http4xx
-            | FailureReason::Refused
-            | FailureReason::Credentials => Self::Refused,
-            FailureReason::Smtp4xx
-            | FailureReason::Http429
-            | FailureReason::Http5xx
-            | FailureReason::Timeout => Self::Unavailable,
+    const fn because(kind: SendFailureKind) -> Self {
+        match kind {
+            SendFailureKind::AddressGone => Self::UnknownAddress,
+            SendFailureKind::Permanent => Self::Refused,
+            SendFailureKind::Transient => Self::Unavailable,
         }
     }
 }

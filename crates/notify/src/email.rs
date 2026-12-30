@@ -1,4 +1,5 @@
-//! The email channel: a plain-text mail through the server's SMTP account.
+//! Plain-text mails through the server's SMTP account: the email channel, and the letters yw writes to
+//! an address that is no member's channel.
 //!
 //! The exchange is driven command by command, so a refusal is told by the command it answered: a
 //! recipient the server does not know breaks the member's channel, while a refusal of the
@@ -17,7 +18,7 @@ use lettre::transport::smtp::client::{AsyncSmtpConnection, TlsParameters};
 use lettre::transport::smtp::commands::{Data, Mail, Rcpt};
 use lettre::transport::smtp::extension::ClientId;
 
-use yw_app::ports::{ChannelSender, FailureReason, Outgoing, SendFailure};
+use yw_app::ports::{ChannelSender, FailureReason, Letter, Mailer, Outgoing, SendFailure};
 use yw_app::public_url::PublicUrl;
 use yw_domain::notify::{ChannelAddress, ChannelKind, NoticeText};
 
@@ -119,23 +120,20 @@ impl EmailSender {
         })
     }
 
-    /// The mail that carries `what` to `to`.
-    fn mail(&self, to: &ChannelAddress, what: &Outgoing) -> Result<Message, SendFailure> {
-        let (subject, body) = match what {
-            Outgoing::Notice { text, base } => (one_line(&text.title), notice_body(text, base)),
-            Outgoing::Plain(text) => (PLAIN_SUBJECT.to_owned(), text.clone()),
-        };
-        let to: Mailbox = to
-            .as_str()
-            .parse()
-            .map_err(|_| permanent(FailureReason::Refused))?;
-        Message::builder()
+    /// Mails `body` to `to`, under one line of `subject`.
+    async fn mail(&self, to: &str, subject: &str, body: String) -> Result<(), SendFailure> {
+        let to: Mailbox = to.parse().map_err(|_| permanent(FailureReason::Refused))?;
+        let mail = Message::builder()
             .from(self.from.clone())
             .to(to)
-            .subject(subject)
+            .subject(one_line(subject))
             .header(ContentType::TEXT_PLAIN)
             .body(body)
-            .map_err(|_| permanent(FailureReason::Refused))
+            .map_err(|_| permanent(FailureReason::Refused))?;
+        let data = mail.formatted();
+        tokio::time::timeout(TOTAL_TIMEOUT, self.deliver(mail.envelope(), &data))
+            .await
+            .unwrap_or(Err(transient(FailureReason::Timeout)))
     }
 
     /// Opens a connection, protected as configured, and logs in when an account is set.
@@ -231,11 +229,19 @@ impl ChannelSender for EmailSender {
     }
 
     async fn send(&self, to: &ChannelAddress, what: &Outgoing) -> Result<(), SendFailure> {
-        let mail = self.mail(to, what)?;
-        let data = mail.formatted();
-        tokio::time::timeout(TOTAL_TIMEOUT, self.deliver(mail.envelope(), &data))
-            .await
-            .unwrap_or(Err(transient(FailureReason::Timeout)))
+        let (subject, body) = match what {
+            Outgoing::Notice { text, base } => (text.title.as_str(), notice_body(text, base)),
+            Outgoing::Plain(text) => (PLAIN_SUBJECT, text.clone()),
+        };
+        self.mail(to.as_str(), subject, body).await
+    }
+}
+
+#[async_trait]
+impl Mailer for EmailSender {
+    async fn send(&self, letter: &Letter) -> Result<(), SendFailure> {
+        let body = letter.body.clone();
+        self.mail(letter.to.as_str(), &letter.subject, body).await
     }
 }
 

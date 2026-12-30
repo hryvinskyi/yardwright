@@ -374,11 +374,23 @@ pub fn router(
         .route("/v1/admin/members", post(routes::admin::add_member))
         .route(
             "/v1/admin/members/{handle}",
-            delete(routes::admin::remove_member),
+            patch(routes::admin::change_role).delete(routes::admin::remove_member),
+        )
+        .route(
+            "/v1/admin/members/{handle}/holdings",
+            get(routes::admin::holdings),
         )
         .route(
             "/v1/admin/members/{handle}/tokens",
             post(routes::admin::rotate_token),
+        )
+        .route(
+            "/v1/admin/invitations",
+            get(routes::invitations::list).post(routes::invitations::make),
+        )
+        .route(
+            "/v1/admin/invitations/{id}",
+            delete(routes::invitations::withdraw),
         )
         .route(
             "/v1/admin/threads/{id}",

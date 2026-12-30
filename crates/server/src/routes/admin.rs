@@ -1,5 +1,6 @@
-//! `POST /v1/admin/members`, `DELETE /v1/admin/members/{handle}`,
-//! `POST /v1/admin/members/{handle}/tokens`, `DELETE /v1/admin/tokens/{prefix}`,
+//! `POST /v1/admin/members`, `PATCH` and `DELETE /v1/admin/members/{handle}`,
+//! `GET /v1/admin/members/{handle}/holdings`, `POST /v1/admin/members/{handle}/tokens`,
+//! `DELETE /v1/admin/tokens/{prefix}`,
 //! `DELETE /v1/admin/threads/{id}`, `PUT /v1/admin/settings` and
 //! `POST /v1/admin/items/{id}/force-release`: managing a project. Every route refuses a caller who
 //! is no admin before it reads the request, so the refusal is the same whatever was sent.
@@ -12,14 +13,17 @@ use axum::response::Response;
 use serde::{Deserialize, Serialize};
 
 use yw_app::token::{SecretToken, TokenPrefix};
-use yw_app::use_cases::{CreateMemberInput, NewMember};
+use yw_app::use_cases::{ChangeRoleInput, CreateMemberInput};
 use yw_domain::handle::Handle;
-use yw_domain::member::{DisplayName, ExternalLogin, Role};
+use yw_domain::member::Role;
 use yw_domain::settings::{ProjectSettings, SettingsDocument};
 
 use crate::auth::Authed;
 use crate::error::ApiError;
-use crate::fields::{item_in_path, parse, parse_required, thread_in_path};
+use crate::fields::{
+    NewMemberFields, item_in_path, parse, parse_person_role, parse_required, parse_role,
+    thread_in_path,
+};
 use crate::http::AppState;
 use crate::views::{ClaimView, ItemNameView, MemberView, TokenView, reply};
 use time::OffsetDateTime;
@@ -65,20 +69,13 @@ pub async fn add_member(
 ) -> Result<Response, ApiError> {
     actor.require_admin()?;
     let Json(body) = body?;
+    let member = NewMemberFields {
+        handle: body.handle.as_deref(),
+        display_name: body.display_name.as_deref(),
+        external_login: body.external_login.as_deref(),
+    };
     let input = CreateMemberInput {
-        member: NewMember {
-            handle: parse_required("handle", body.handle.as_deref(), Handle::parse)?,
-            display_name: parse_required(
-                "display_name",
-                body.display_name.as_deref(),
-                DisplayName::parse,
-            )?,
-            external_login: body
-                .external_login
-                .as_deref()
-                .map(|text| parse("external_login", text, ExternalLogin::parse))
-                .transpose()?,
-        },
+        member: member.read()?,
         role: body
             .role
             .as_deref()
@@ -93,14 +90,88 @@ pub async fn add_member(
     ))
 }
 
-/// A role by the name it has in every answer.
-fn parse_role(text: &str) -> Result<Role, &'static str> {
-    match text {
-        "admin" => Ok(Role::Admin),
-        "member" => Ok(Role::Member),
-        "importer" => Ok(Role::Importer),
-        _ => Err("a role is admin, member or importer"),
-    }
+/// The body of `PATCH /v1/admin/members/{handle}`.
+#[derive(Deserialize)]
+pub struct RoleBody {
+    role: Option<String>,
+    was: Option<String>,
+}
+
+#[derive(Serialize)]
+struct RoleAnswer {
+    member: MemberView,
+    /// How many of their open invitations were withdrawn, because only an admin invites.
+    invitations_withdrawn: u64,
+}
+
+/// Gives the person with this handle `role`, `admin` or `member`, and answers them as they are then.
+/// `was` is the role the caller saw them have.
+///
+/// # Errors
+/// `forbidden` unless the caller is an admin; `invalid_request` for a missing or invalid field;
+/// `not_found` for a handle the project has no member of; `role_fixed` for an integration,
+/// `role_changed_meanwhile` when `was` is no longer their role, and `last_admin` for the only admin
+/// (`409`).
+pub async fn change_role(
+    State(state): State<AppState>,
+    Authed(actor): Authed,
+    path: Result<Path<String>, PathRejection>,
+    body: Result<Json<RoleBody>, JsonRejection>,
+) -> Result<Response, ApiError> {
+    actor.require_admin()?;
+    let Path(text) = path?;
+    let Json(body) = body?;
+    let input = ChangeRoleInput {
+        member: Handle::parse(&text).map_err(|_| no_member(&text))?,
+        was: parse_required("was", body.was.as_deref(), parse_role)?,
+        to: parse_required("role", body.role.as_deref(), parse_person_role)?,
+    };
+    let changed = state.app.change_role.execute(&actor, input).await?;
+    Ok(reply(
+        StatusCode::OK,
+        &RoleAnswer {
+            member: MemberView::of(&changed.member),
+            invitations_withdrawn: changed.invitations_withdrawn,
+        },
+    ))
+}
+
+#[derive(Serialize)]
+struct HoldingsAnswer {
+    items: usize,
+    slots: Vec<SlotName>,
+    /// How many worktrees of their pools are taken.
+    worktrees: usize,
+    runs_at_work: usize,
+    saved_texts: usize,
+    /// How many of their invitations are open.
+    invitations: usize,
+}
+
+/// Answers what the member with this handle holds, which their removal releases, stops or deletes.
+///
+/// # Errors
+/// `forbidden` unless the caller is an admin; `not_found` for a handle the project has no member of.
+pub async fn holdings(
+    State(state): State<AppState>,
+    Authed(actor): Authed,
+    path: Result<Path<String>, PathRejection>,
+) -> Result<Response, ApiError> {
+    actor.require_admin()?;
+    let Path(text) = path?;
+    let handle = Handle::parse(&text).map_err(|_| no_member(&text))?;
+    let held = state.app.member_holdings.execute(&actor, &handle).await?;
+    Ok(reply(
+        StatusCode::OK,
+        &HoldingsAnswer {
+            items: held.items,
+            slots: held.slots,
+            worktrees: held.worktrees,
+            runs_at_work: held.runs_at_work,
+            saved_texts: held.saved_texts,
+            invitations: held.invitations,
+        },
+    ))
 }
 
 /// Revokes every token of the member with this handle and issues a new one, answered `201` with

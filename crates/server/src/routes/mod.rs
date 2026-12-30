@@ -10,6 +10,7 @@ pub mod escalations;
 pub mod events;
 pub mod files;
 pub mod grants;
+pub mod invitations;
 pub mod item_batches;
 pub mod item_qa;
 pub mod item_work;

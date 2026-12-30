@@ -672,6 +672,7 @@ impl Wiring<'_> {
             notifier: self.notifier.clone(),
             channels: notify.channels,
             link_inbox: notify.link_inbox,
+            mailer: notify.mailer,
             public_url: notify.public_url,
             tokens: self.tokens,
             tracker_tokens: self.tracker.clone(),

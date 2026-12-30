@@ -26,11 +26,15 @@ mod grants;
 #[cfg(test)]
 mod handover;
 #[cfg(test)]
+mod invitations;
+#[cfg(test)]
 mod item_contract;
 #[cfg(test)]
 mod item_qa;
 #[cfg(test)]
 mod items;
+#[cfg(test)]
+mod join;
 #[cfg(test)]
 mod labels;
 #[cfg(test)]

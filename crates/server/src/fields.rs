@@ -12,12 +12,14 @@ use time::format_description::well_known::Rfc3339;
 
 use yw_app::AppError;
 use yw_app::error::Missing;
-use yw_app::use_cases::EventCursor;
+use yw_app::use_cases::{EventCursor, NewMember};
+use yw_domain::handle::Handle;
 use yw_domain::ids::{
-    ActionId, EventId, FileId, GrantId, HoldId, ItemId, MessageId, NoteId, RunAskId, RunOrderId,
-    SessionId, SetupAskId, ThreadId,
+    ActionId, EventId, FileId, GrantId, HoldId, InvitationId, ItemId, MessageId, NoteId, RunAskId,
+    RunOrderId, SessionId, SetupAskId, ThreadId,
 };
 use yw_domain::label::LabelName;
+use yw_domain::member::{DisplayName, ExternalLogin, PersonRole, Role};
 use yw_domain::report::MachineId;
 use yw_domain::run::RunKey;
 use yw_domain::run::listener::RunMachine;
@@ -125,6 +127,66 @@ fn record_in_path<T>(text: &str, record: fn(u64) -> T, what: &str) -> Result<T, 
         let missing = format!("there is no {what} '{text}'");
         ApiError::new(axum::http::StatusCode::NOT_FOUND, "not_found", &missing)
     })
+}
+
+/// A role by the name it has in every answer.
+///
+/// # Errors
+/// The rule a text that is no role breaks.
+pub fn parse_role(text: &str) -> Result<Role, &'static str> {
+    match text {
+        "admin" => Ok(Role::Admin),
+        "member" => Ok(Role::Member),
+        "importer" => Ok(Role::Importer),
+        _ => Err("a role is admin, member or importer"),
+    }
+}
+
+/// A role of a person by the name it has in every answer.
+///
+/// # Errors
+/// The rule a text that is no role of a person breaks.
+pub fn parse_person_role(text: &str) -> Result<PersonRole, &'static str> {
+    match text {
+        "admin" => Ok(PersonRole::Admin),
+        "member" => Ok(PersonRole::Member),
+        _ => Err("the role of a person is admin or member"),
+    }
+}
+
+/// The fields of a body that say who becomes a member.
+pub struct NewMemberFields<'a> {
+    /// `handle`.
+    pub handle: Option<&'a str>,
+    /// `display_name`.
+    pub display_name: Option<&'a str>,
+    /// `external_login`, which may be absent.
+    pub external_login: Option<&'a str>,
+}
+
+impl NewMemberFields<'_> {
+    /// The member they describe.
+    ///
+    /// # Errors
+    /// The refusal naming the first field that is missing or invalid.
+    pub fn read(&self) -> Result<NewMember, ApiError> {
+        Ok(NewMember {
+            handle: parse_required("handle", self.handle, Handle::parse)?,
+            display_name: parse_required("display_name", self.display_name, DisplayName::parse)?,
+            external_login: self
+                .external_login
+                .map(|text| parse("external_login", text, ExternalLogin::parse))
+                .transpose()?,
+        })
+    }
+}
+
+/// The invitation a path segment names. Text that is not an id names no invitation.
+///
+/// # Errors
+/// The not-found refusal for text that is not an id.
+pub fn invitation_in_path(text: &str) -> Result<InvitationId, ApiError> {
+    record_in_path(text, InvitationId, "invitation")
 }
 
 /// The item a path segment names. Text that is not an id names no item.

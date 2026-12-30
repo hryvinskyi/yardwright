@@ -6,11 +6,12 @@ use yw_domain::event::{EventKind, InvitationMade, InvitationWithdrawn};
 use yw_domain::handle::Handle;
 use yw_domain::invitation::InvitationEnd;
 use yw_domain::member::Role;
+use yw_domain::notify::SendFailureKind;
 
 use super::*;
 use crate::actor::Actor;
 use crate::fakes::FakeMailer;
-use crate::ports::FailureReason;
+use crate::ports::{FailureReason, SendFailure};
 use crate::public_url::PublicUrl;
 use crate::use_cases::testing::Env;
 use crate::use_cases::{
@@ -84,32 +85,31 @@ async fn an_invitation_stands_whatever_became_of_its_mail() {
     let (env, deps, mailer) = with_mail().await;
     let alice = &env.alice.actor;
     let invitations = Invitations::new(&deps);
-    for (reason, why) in [
-        (FailureReason::UnknownAddress, NotMailed::UnknownAddress),
-        (FailureReason::Smtp5xx, NotMailed::Refused),
-        (FailureReason::Credentials, NotMailed::Refused),
-        (FailureReason::Smtp4xx, NotMailed::Unavailable),
-        (FailureReason::Timeout, NotMailed::Unavailable),
+    for (kind, why) in [
+        (SendFailureKind::AddressGone, NotMailed::UnknownAddress),
+        (SendFailureKind::Permanent, NotMailed::Refused),
+        (SendFailureKind::Transient, NotMailed::Unavailable),
     ] {
-        mailer.refuse(Some(reason));
+        let reason = FailureReason::Refused;
+        mailer.refuse(Some(SendFailure { kind, reason }));
         let made = invitations
             .make(alice, invite(Some("carol@example.com")))
             .await
             .unwrap();
-        assert_eq!(made.mail, Some(Mailing::NotSent(why)), "{reason}");
+        assert_eq!(made.mail, Some(Mailing::NotSent(why)), "{kind:?}");
         let join = JoinProject::new(&deps);
         join.look(made.secret.expose()).await.unwrap();
     }
+}
 
-    let made = Invitations::new(&env.deps)
-        .make(alice, invite(Some("carol@example.com")))
-        .await
-        .unwrap();
-    assert_eq!(made.mail, Some(Mailing::NotSent(NotMailed::NoMail)));
-    assert_eq!(
-        made.invitation.record.mailed, None,
-        "a server that sends no mail keeps no address"
-    );
+#[tokio::test]
+async fn a_server_that_sends_no_mail_makes_an_invitation_for_no_address_only() {
+    let env = Env::new().await;
+    let alice = &env.alice.actor;
+    let invitations = Invitations::new(&env.deps);
+    let addressed = invitations.make(alice, invite(Some("carol@example.com")));
+    assert_eq!(addressed.await.unwrap_err().code(), "mail_off");
+    assert_eq!(invitations.list(alice).await.unwrap(), []);
     let unaddressed = invitations.make(alice, invite(None)).await.unwrap();
     assert_eq!(unaddressed.mail, None);
 }

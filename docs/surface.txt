@@ -110,9 +110,12 @@ title (required)
 
 [the routes of the API]
 /health GET
+/v1/admin/invitations GET POST
+/v1/admin/invitations/{id} DELETE
 /v1/admin/items/{id}/force-release POST
 /v1/admin/members POST
-/v1/admin/members/{handle} DELETE
+/v1/admin/members/{handle} DELETE PATCH
+/v1/admin/members/{handle}/holdings GET
 /v1/admin/members/{handle}/tokens POST
 /v1/admin/settings PUT
 /v1/admin/slots/{name}/force-release POST
@@ -277,6 +280,8 @@ GET /v1/stats ?from
 GET /v1/stats ?to
 GET /v1/threads ?item
 GET /v1/worktrees ?machine
+PATCH /v1/admin/members/{handle} role
+PATCH /v1/admin/members/{handle} was
 PATCH /v1/items/{id} add_labels[]
 PATCH /v1/items/{id} environment
 PATCH /v1/items/{id} module
@@ -292,6 +297,8 @@ PATCH /v1/items/{id} title
 PATCH /v1/items/{id} work_type
 PATCH /v1/items/{id}/notes/{note} only_from
 PATCH /v1/items/{id}/notes/{note} text
+POST /v1/admin/invitations email
+POST /v1/admin/invitations role
 POST /v1/admin/members display_name
 POST /v1/admin/members external_login
 POST /v1/admin/members handle
@@ -809,6 +816,12 @@ admin::DeletedAnswer.messages
 admin::DeletedAnswer.thread_id
 admin::EnrolledAnswer.member: views::MemberView
 admin::EnrolledAnswer.token
+admin::HoldingsAnswer.invitations
+admin::HoldingsAnswer.items
+admin::HoldingsAnswer.runs_at_work
+admin::HoldingsAnswer.saved_texts
+admin::HoldingsAnswer.slots[]
+admin::HoldingsAnswer.worktrees
 admin::LeftSlots.held[]
 admin::LeftSlots.offered[]
 admin::LeftSlots.waited[]
@@ -821,6 +834,8 @@ admin::RemovedAnswer.slots: admin::LeftSlots
 admin::RemovedAnswer.tokens_revoked
 admin::RemovedAnswer.ui_sessions_ended
 admin::RemovedAnswer.worktrees
+admin::RoleAnswer.invitations_withdrawn
+admin::RoleAnswer.member: views::MemberView
 admin::SettingsAnswer.changed
 admin::SettingsAnswer.settings: document::SettingsDocument
 admin::SettingsAnswer.warnings[]
@@ -1498,6 +1513,22 @@ hold::UntilCommit.environment
 hold::UntilCommit.repo
 hold::UntilItem.item
 hold::UntilItem.reaches
+invitations::InvitationAnswer.invitation: invitations::InvitationView
+invitations::InvitationView.by (may be null)
+invitations::InvitationView.ended_at (may be null)
+invitations::InvitationView.expires_at
+invitations::InvitationView.id
+invitations::InvitationView.made_at
+invitations::InvitationView.mailed_to (may be null)
+invitations::InvitationView.role = admin | member
+invitations::InvitationView.state = open | used | withdrawn | expired
+invitations::InvitationView.used_by (may be null)
+invitations::InvitationsAnswer.invitations[]: invitations::InvitationView
+invitations::InvitedAnswer.invitation: invitations::InvitationView
+invitations::InvitedAnswer.mail: invitations::MailView (may be null)
+invitations::InvitedAnswer.secret
+invitations::MailView.not_sent
+invitations::MailView.sent
 item_batches::DroppedHintView.area
 item_batches::DroppedHintView.reason = malformed | undeclared | ambiguous
 item_batches::RefusalView.code
@@ -2538,6 +2569,7 @@ last_admin
 link_stays
 link_to_itself
 login_taken
+mail_off
 method_not_allowed
 no_arbiters
 no_claim
@@ -2613,6 +2645,7 @@ run_worktree_required
 self_dependency
 self_grant
 self_removal
+signed_in_already
 similar_items_need_answers
 slot_not_held
 slug_differs

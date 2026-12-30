@@ -19,9 +19,11 @@
 //! - What a member keeps of their runs (`/ui/api/runs`, `/ui/api/runs/{run}`,
 //!   `/ui/api/runs/{run}/seen`). An agent could rename its run, put it away or say it was seen.
 //!
-//! The door opens only what a person does with a work item and its runs, with the project's labels,
-//! with the news of the items they follow, with the texts they save for themself and with the project's
-//! items as one file. The routes of an admin, of the tokens and of the integrations are not behind it.
+//! The door opens what a person does with a work item and its runs, with the project's labels, with
+//! the news of the items they follow, with the texts they save for themself and with the project's items
+//! as one file, and under `/ui/api/project` what an admin does with the people of the project and its
+//! invitations. The project's settings, its tracker and what only an integration calls are not behind
+//! it.
 
 use axum::Router;
 use axum::extract::{DefaultBodyLimit, Request};
@@ -36,8 +38,8 @@ use crate::http::AppState;
 use crate::incoming::let_go_by;
 use crate::routes::files;
 use crate::routes::{
-    claims, dependencies, item_work, items, labels, news, notes, review, run_asks, run_changes,
-    run_reviewers, run_setups, run_words, texts,
+    admin, claims, dependencies, invitations, item_work, items, labels, news, notes, review,
+    run_asks, run_changes, run_reviewers, run_setups, run_words, texts,
 };
 use crate::ui::kanban;
 use crate::ui::run_control;
@@ -123,6 +125,27 @@ pub fn routes(state: AppState) -> Router<AppState> {
         .route(
             "/ui/api/labels",
             get(labels::list).put(labels::save).delete(labels::delete),
+        )
+        .route("/ui/api/project/members", post(admin::add_member))
+        .route(
+            "/ui/api/project/members/{handle}",
+            patch(admin::change_role).delete(admin::remove_member),
+        )
+        .route(
+            "/ui/api/project/members/{handle}/holdings",
+            get(admin::holdings),
+        )
+        .route(
+            "/ui/api/project/members/{handle}/tokens",
+            post(admin::rotate_token),
+        )
+        .route(
+            "/ui/api/project/invitations",
+            get(invitations::list).post(invitations::make),
+        )
+        .route(
+            "/ui/api/project/invitations/{id}",
+            delete(invitations::withdraw),
         )
         .route("/ui/api/texts", get(texts::list))
         .route(

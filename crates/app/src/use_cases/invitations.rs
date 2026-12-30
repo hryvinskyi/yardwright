@@ -57,8 +57,6 @@ pub enum Mailing {
 /// Why a mail was not sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NotMailed {
-    /// This server sends no mail.
-    NoMail,
     /// The mail server knows no such address.
     UnknownAddress,
     /// The mail server refused the mail, or refused to send for this server.
@@ -98,8 +96,8 @@ impl Invitations {
     ///
     /// # Errors
     /// [`AppError::Forbidden`] unless `by` may administer the project; [`AppError::Membership`] when it
-    /// has as many open invitations as it may, or sent as many by mail; [`AppError::Store`] when the
-    /// store fails.
+    /// has as many open invitations as it may, or sent as many by mail, and for an address on a server
+    /// that sends no mail; [`AppError::Store`] when the store fails.
     pub async fn make(
         &self,
         by: &impl AdminAuthority,
@@ -108,8 +106,11 @@ impl Invitations {
         let now = self.clock.now();
         let mut work = Work::begin_administering(&*self.store, by).await?;
         let project = work.project_id();
-        let addressed = input.mail_to.is_some();
-        let post = self.post.as_ref().zip(input.mail_to);
+        let post = match (&self.post, input.mail_to) {
+            (Some(post), Some(to)) => Some((post, to)),
+            (None, Some(_)) => return Err(MembershipRefused::MailOff.into()),
+            (Some(_) | None, None) => None,
+        };
         let open = work.open_invitations(project, now).await?;
         let mailed = work.mailed_invitations_since(project, now - HOUR).await?;
         may_invite(open, mailed, post.is_some()).map_err(MembershipRefused::from)?;
@@ -141,7 +142,7 @@ impl Invitations {
 
         let mail = match letter {
             Some((post, letter)) => Some(post.send(&letter).await),
-            None => addressed.then_some(Mailing::NotSent(NotMailed::NoMail)),
+            None => None,
         };
         Ok(MadeInvitation {
             invitation,
