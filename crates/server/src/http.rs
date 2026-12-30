@@ -414,6 +414,11 @@ pub fn router(
     let files = Router::new()
         .route("/v1/items/{id}/files", post(routes::files::attach))
         .route("/v1/items/{id}/files/{file}", get(routes::files::open))
+        .route("/v1/project/items.csv", get(routes::project_items::table))
+        .route(
+            "/v1/project/items.json",
+            get(routes::project_items::document),
+        )
         .route(
             "/v1/runs/{run}/pictures/{sha256}",
             put(routes::run_pictures::send),

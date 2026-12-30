@@ -87,11 +87,11 @@ use crate::ports::{
 use crate::records::{
     AskedGrantRecord, BotMessage, ChannelRecord, ChannelState, ClaimThread, CompletionRecord,
     DueSend, EscalationRecord, GivenEvidence, GivenReaction, GrantRecord, InProject, ItemFilter,
-    ItemRecord, KeptQa, MemberRecord, MessageRecord, Moved, NotificationRecord, NotificationState,
-    ProjectRecord, PrunedEvents, QueueFilter, QueuePosition, QueuedItem, RaisedMessage, ReadMark,
-    RunQuestionDelivery, SendGroup, SendRecord, SendState, SessionRecord, SourceKey, StoredNote,
-    ThreadActivity, ThreadRecord, ThreadSummary, TokenRecord, UiSessionRecord, WideAskRecord,
-    WrittenBy,
+    ItemRecord, ItemTimes, KeptQa, MemberRecord, MessageRecord, Moved, NotificationRecord,
+    NotificationState, ProjectRecord, PrunedEvents, QueueFilter, QueuePosition, QueuedItem,
+    RaisedMessage, ReadMark, RunQuestionDelivery, SendGroup, SendRecord, SendState, SessionRecord,
+    SourceKey, StoredNote, ThreadActivity, ThreadRecord, ThreadSummary, TokenRecord,
+    UiSessionRecord, WideAskRecord, WrittenBy,
 };
 use crate::token::{TokenHash, TokenPrefix};
 use yw_domain::project::{Ends, ProjectLook, ProjectSlug};
@@ -1273,6 +1273,18 @@ impl ItemRows for MemoryTx {
             })
             .cloned()
             .collect())
+    }
+
+    async fn item_ids_after(
+        &mut self,
+        project: ProjectId,
+        after: Option<ItemId>,
+        limit: usize,
+    ) -> StoreResult<Vec<ItemId>> {
+        let theirs = self.work.items.keys().filter(|(of, _)| *of == project);
+        let ids = theirs.map(|(_, id)| *id);
+        let next = ids.filter(|id| after.is_none_or(|after| *id > after));
+        Ok(next.take(limit).collect())
     }
 
     async fn count_items(&mut self, project: ProjectId) -> StoreResult<u64> {
@@ -3903,6 +3915,30 @@ impl EventRows for MemoryTx {
 
     async fn events_pruned_through(&mut self, project: ProjectId) -> StoreResult<Option<EventId>> {
         Ok(self.work.pruned_through.get(&project).copied())
+    }
+
+    async fn item_times(
+        &mut self,
+        project: ProjectId,
+        items: &BTreeSet<ItemId>,
+    ) -> StoreResult<BTreeMap<ItemId, ItemTimes>> {
+        let mut times: BTreeMap<ItemId, ItemTimes> = BTreeMap::new();
+        let events = self.work.events.iter();
+        for event in events.filter(|e| e.project == project && e.kind.kept()) {
+            let completed = event.kind.completion().map(|_| event.at);
+            for item in event.kind.items() {
+                if !items.contains(&item) {
+                    continue;
+                }
+                let last = times.entry(item).or_insert(ItemTimes {
+                    changed_at: event.at,
+                    completed_at: None,
+                });
+                last.changed_at = last.changed_at.max(event.at);
+                last.completed_at = last.completed_at.max(completed);
+            }
+        }
+        Ok(times)
     }
 
     async fn completions_since(

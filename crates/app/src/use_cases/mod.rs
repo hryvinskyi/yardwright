@@ -32,6 +32,7 @@ mod end_project;
 mod ending_facts;
 mod erase_ended;
 mod escalate;
+mod export_items;
 mod export_project;
 mod follow_events;
 mod follow_item;
@@ -198,6 +199,7 @@ pub use end_project::EndProject;
 pub use ending_facts::{AtStake, EndingFacts};
 pub use erase_ended::{EraseEnded, EraseReport};
 pub use escalate::{Escalate, EscalateInput, Escalation, OpenEscalation};
+pub use export_items::{ExportItems, ExportedItem, ItemsExport, ItemsPart};
 pub use export_project::{ExportError, ExportProject, Exported};
 pub use follow_events::{FollowEvents, FollowPage, FollowedEvent};
 pub use follow_item::FollowItem;
@@ -364,6 +366,8 @@ pub struct UseCases {
     pub list_completed: ListCompleted,
     /// See [`GetItem`].
     pub get_item: GetItem,
+    /// See [`ExportItems`].
+    pub export_items: ExportItems,
     /// See [`GetItemContext`].
     pub item_context: GetItemContext,
     /// See [`ItemHistory`].
@@ -663,6 +667,7 @@ impl UseCases {
             list_items: ListItems::new(deps),
             list_completed: ListCompleted::new(deps),
             get_item: GetItem::new(deps),
+            export_items: ExportItems::new(deps),
             item_context: GetItemContext::new(deps),
             item_history: ItemHistory::new(deps),
             upsert_items: UpsertItems::new(deps),

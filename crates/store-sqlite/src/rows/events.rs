@@ -3,20 +3,23 @@
 //! An event is stored as its kind's name and its fields: the two halves of the form the domain's
 //! serde derive writes (`{"kind": …, "payload": …}`), put back together when it is read.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use async_trait::async_trait;
 use serde_json::{Map, Value};
 use sqlx::sqlite::SqliteRow;
 use time::OffsetDateTime;
 
 use yw_app::ports::{EventRows, StoreError, StoreResult};
-use yw_app::records::{CompletionRecord, PrunedEvents};
+use yw_app::records::{CompletionRecord, ItemTimes, PrunedEvents};
 use yw_domain::event::{Event, EventKind};
-use yw_domain::ids::{EventId, ProjectId};
+use yw_domain::ids::{EventId, ItemId, ProjectId};
 use yw_domain::item::ItemStatus;
 
 use crate::SqliteTx;
 use crate::codec::{Fields, int, json, name, nanos};
 use crate::error::unstorable;
+use crate::rows::item_facts::item_ids;
 
 const KIND: &str = "kind";
 const PAYLOAD: &str = "payload";
@@ -152,6 +155,36 @@ impl EventRows for SqliteTx {
             .as_ref()
             .map(|row| Ok(EventId(Fields::of(row, "events_pruned").number("through")?)))
             .transpose()
+    }
+
+    async fn item_times(
+        &mut self,
+        project: ProjectId,
+        items: &BTreeSet<ItemId>,
+    ) -> StoreResult<BTreeMap<ItemId, ItemTimes>> {
+        let statement = sqlx::query(
+            "SELECT n.item_id, max(e.at) AS changed_at, \
+              max(CASE WHEN e.kind IN (?3, ?4, ?5) THEN e.at END) AS completed_at \
+             FROM event_items n JOIN events e ON e.id = n.event_id \
+             WHERE n.project_id = ?1 AND n.item_id IN (SELECT value FROM json_each(?2)) \
+              AND e.kept = 1 \
+             GROUP BY n.item_id",
+        )
+        .bind(int(project.get())?)
+        .bind(item_ids(items)?)
+        .bind(EventKind::COMPLETION_NAMES[0])
+        .bind(EventKind::COMPLETION_NAMES[1])
+        .bind(EventKind::COMPLETION_NAMES[2]);
+        let rows = self.all(statement).await?;
+        let times = rows.iter().map(|row| {
+            let f = Fields::of(row, "events");
+            let last = ItemTimes {
+                changed_at: f.time("changed_at")?,
+                completed_at: f.opt_time("completed_at")?,
+            };
+            Ok((ItemId(f.number("item_id")?), last))
+        });
+        times.collect()
     }
 
     async fn completions_since(

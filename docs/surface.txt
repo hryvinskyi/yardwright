@@ -178,6 +178,8 @@ title (required)
 /v1/news GET
 /v1/news/read POST
 /v1/pr-status GET
+/v1/project/items.csv GET
+/v1/project/items.json GET
 /v1/prs/closed POST
 /v1/prs/merged POST
 /v1/prs/state POST
@@ -1761,6 +1763,11 @@ people::ProjectEnding.by (may be null)
 people::ProjectKept.by (may be null)
 place::FieldRefused.field
 place::FieldRefused.why
+project_items::ItemOf has the keys of items::ItemAnswer
+project_items::ItemOf.changed_at (may be null)
+project_items::ItemOf.completed_at (may be null)
+project_items::ProjectOf.name (may be null)
+project_items::ProjectOf.slug
 radar::ClaimsAnswer.claims[]: radar::LiveClaimView
 radar::FootprintAnswer.changed (may be absent)
 radar::FootprintAnswer.reason (may be absent)

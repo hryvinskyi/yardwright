@@ -14,7 +14,7 @@ mod contract {
     use yw_app::ports::{Store, StoreError};
     use yw_app::records::{
         AskedGrantRecord, ChannelRecord, ChannelState, ClaimThread, CompletionRecord, DueSend,
-        EscalationRecord, GrantRecord, InProject, ItemFilter, ItemRecord, MemberRecord,
+        EscalationRecord, GrantRecord, InProject, ItemFilter, ItemRecord, ItemTimes, MemberRecord,
         MessageRecord, NotificationRecord, NotificationState, ProjectRecord, PrunedEvents,
         RaisedMessage, ReadMark, SendGroup, SendRecord, SendState, SessionRecord, SourceKey,
         ThreadActivity, ThreadRecord, TokenRecord, UiSessionRecord, WideAskRecord,
@@ -159,6 +159,7 @@ mod contract {
         events_only_increase_and_page_by_cursor,
         events_keep_every_field,
         completions_are_read_from_a_time_newest_first,
+        the_last_times_of_items_come_from_the_events_kept_for_good,
         settings_are_replaced_whole,
         browser_sessions_are_found_by_hash_and_swept_when_ended,
         a_reference_to_a_missing_record_fails_the_commit_and_writes_nothing,
@@ -713,6 +714,16 @@ mod contract {
         assert_eq!(ids(tx.items(B, &all).await.unwrap()), [GADGET]);
         assert_eq!(tx.count_items(A).await.unwrap(), 3);
         assert_eq!(tx.count_items(B).await.unwrap(), 1);
+        for (after, limit, expected) in [
+            (None, 9, vec![FIRST, SECOND, THIRD]),
+            (None, 2, vec![FIRST, SECOND]),
+            (Some(SECOND), 9, vec![THIRD]),
+            (Some(ItemId(FIRST.get() - 1)), 1, vec![FIRST]),
+            (Some(THIRD), 9, vec![]),
+        ] {
+            let ids = tx.item_ids_after(A, after, limit).await.unwrap();
+            assert_eq!(ids, expected, "{limit} after {after:?}");
+        }
         let open = ItemFilter {
             status: Some(ItemStatus::Open),
             ..ItemFilter::default()
@@ -2248,6 +2259,58 @@ mod contract {
             tx.events_after(ProjectId(9), None, 100).await.unwrap(),
             Vec::new()
         );
+    }
+
+    async fn the_last_times_of_items_come_from_the_events_kept_for_good(store: Arc<dyn Store>) {
+        seed(&store).await;
+        let created = |item: ItemId| {
+            EventKind::ItemCreated(ItemCreated {
+                item,
+                external_ref: None,
+                title: Title::parse("Fix the invoice totals").unwrap(),
+                by: ALICE,
+                similar_unchecked: None,
+                parent: None,
+            })
+        };
+        let done = |item: ItemId| {
+            EventKind::Completed(Completed {
+                item,
+                member: ALICE,
+            })
+        };
+        let renewed = EventKind::Renewed(yw_domain::event::Renewed {
+            item: SECOND,
+            member: ALICE,
+            session: ALICE_LAPTOP,
+            host: HostName::parse("laptop").unwrap(),
+            areas: BTreeSet::new(),
+        });
+        let mut tx = store.begin().await.unwrap();
+        for (project, seconds, kind) in [
+            (A, 10, created(FIRST)),
+            (A, 20, done(FIRST)),
+            (A, 30, created(FIRST)),
+            (A, 11, created(SECOND)),
+            (A, 40, renewed),
+            (A, 12, done(GADGET)),
+            (B, 50, done(FIRST)),
+        ] {
+            tx.append_event(project, at(seconds), &kind).await.unwrap();
+        }
+        tx.commit().await.unwrap();
+        let mut tx = store.begin().await.unwrap();
+        let asked = BTreeSet::from([FIRST, SECOND, THIRD]);
+        let times = |changed: i64, completed: Option<i64>| ItemTimes {
+            changed_at: at(changed),
+            completed_at: completed.map(at),
+        };
+        assert_eq!(
+            tx.item_times(A, &asked).await.unwrap(),
+            BTreeMap::from([(FIRST, times(30, Some(20))), (SECOND, times(11, None))])
+        );
+        let none = tx.item_times(A, &BTreeSet::new()).await.unwrap();
+        assert_eq!(none, BTreeMap::new());
     }
 
     async fn completions_are_read_from_a_time_newest_first(store: Arc<dyn Store>) {

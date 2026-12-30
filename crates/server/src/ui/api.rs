@@ -20,8 +20,8 @@
 //!   `/ui/api/runs/{run}/seen`). An agent could rename its run, put it away or say it was seen.
 //!
 //! The door opens only what a person does with a work item and its runs, with the project's labels,
-//! with the news of the items they follow and with the texts they save for themself. The routes of an
-//! admin, of the tokens and of the integrations are not behind it.
+//! with the news of the items they follow, with the texts they save for themself and with the project's
+//! items as one file. The routes of an admin, of the tokens and of the integrations are not behind it.
 
 use axum::Router;
 use axum::extract::{DefaultBodyLimit, Request};

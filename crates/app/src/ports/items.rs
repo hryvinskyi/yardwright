@@ -43,6 +43,13 @@ pub trait ItemRows: Send {
         project: ProjectId,
         filter: &ItemFilter,
     ) -> StoreResult<Vec<ItemRecord>>;
+    /// The ids of up to `limit` items after `after`, or of the first ones without it, in order.
+    async fn item_ids_after(
+        &mut self,
+        project: ProjectId,
+        after: Option<ItemId>,
+        limit: usize,
+    ) -> StoreResult<Vec<ItemId>>;
     /// How many items the project has, whatever their status.
     async fn count_items(&mut self, project: ProjectId) -> StoreResult<u64>;
     /// Sets an item's status.

@@ -650,6 +650,15 @@ impl WrittenBy {
     }
 }
 
+/// The last times the history of an item tells of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ItemTimes {
+    /// When something of it last changed.
+    pub changed_at: OffsetDateTime,
+    /// When it was last completed, also when somebody opened it again since.
+    pub completed_at: Option<OffsetDateTime>,
+}
+
 /// An item completed, as the log records it: the item, the member who held it, and when.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompletionRecord {
