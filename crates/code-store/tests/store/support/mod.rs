@@ -1,9 +1,11 @@
 //! A checkout that a test makes up, and what reads it.
 
 mod checkout;
+mod publisher;
 mod statements;
 
 pub use checkout::{Checkout, Reading};
+pub use publisher::{Archive, Endless, Machine, branch, main_branch, publisher, shelf};
 pub use statements::facts_of;
 
 use yw_code_model::names::{RelativePath, RepositoryId};
@@ -63,7 +65,7 @@ impl Kept {
 }
 
 /// Where the declarations of a name stand, as `path#qualified name`.
-pub fn places(reader: &impl GraphReader, name: &str) -> Vec<String> {
+pub fn places(reader: &(impl GraphReader + ?Sized), name: &str) -> Vec<String> {
     let page = reader.declarations_named(name, 100).unwrap();
     page.rows
         .iter()

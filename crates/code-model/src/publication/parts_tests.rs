@@ -1,4 +1,4 @@
-use super::{MOST_PART_BYTES, TextPart};
+use super::{MOST_PART_BYTES, Pack, PackRows, TextPart};
 use crate::digest::Digest;
 
 #[test]
@@ -18,4 +18,15 @@ fn an_empty_text_travels_too() {
     let parts = TextPart::cut("");
     assert_eq!(parts.len(), 1);
     assert_eq!(TextPart::join(&parts), Ok((Digest::of(b""), String::new())));
+}
+
+#[test]
+fn a_part_fits_into_a_pack_whatever_its_letters_are() {
+    // JSON writes this letter with six.
+    let parts = TextPart::cut(&"\u{1}".repeat(MOST_PART_BYTES));
+    let pack = Pack {
+        place: 0,
+        rows: PackRows::Texts(parts),
+    };
+    assert!(pack.encode().is_ok());
 }

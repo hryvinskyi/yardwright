@@ -5,8 +5,12 @@ use thiserror::Error;
 
 use crate::digest::Digest;
 
-/// The longest text of one part, in bytes.
-pub const MOST_PART_BYTES: usize = 1024 * 1024;
+/// The longest text of one part, in bytes. A pack holds it even when JSON writes each byte of it with
+/// six.
+pub const MOST_PART_BYTES: usize = 512 * 1024;
+
+/// The most parts of one text. The longest facts that are kept have fewer.
+pub const MOST_PARTS: u32 = 160;
 
 /// A part of the canonical text of one file's facts.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

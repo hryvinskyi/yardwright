@@ -12,20 +12,20 @@ use crate::codec::{Hash, Json, digest, json, text};
 use crate::conditions::Parents;
 
 /// A file as the view holds it.
-pub(super) struct Member {
-    pub(super) id: u64,
-    pub(super) stamp: String,
-    pub(super) content: Digest,
-    pub(super) size: u64,
-    pub(super) language: Language,
-    pub(super) facts: i64,
+pub(crate) struct Member {
+    pub(crate) id: u64,
+    pub(crate) stamp: String,
+    pub(crate) content: Digest,
+    pub(crate) size: u64,
+    pub(crate) language: Language,
+    pub(crate) facts: i64,
     /// Whether the facts are the word of a base.
-    pub(super) lent: bool,
-    pub(super) conditions: Vec<Condition>,
+    pub(crate) lent: bool,
+    pub(crate) conditions: Vec<Condition>,
 }
 
 impl Member {
-    pub(super) fn write(
+    pub(crate) fn write(
         &self,
         db: &Connection,
         view: i64,
@@ -51,7 +51,7 @@ impl Member {
 }
 
 /// The files that a view holds.
-pub(super) fn members(
+pub(crate) fn members(
     db: &Connection,
     view: i64,
 ) -> rusqlite::Result<BTreeMap<RelativePath, Member>> {
@@ -77,7 +77,7 @@ pub(super) fn members(
 
 /// Works out anew under which conditions each file of the view stands, and gives each file with its
 /// facts and its conditions.
-pub(super) fn settle_conditions(
+pub(crate) fn settle_conditions(
     db: &Connection,
     view: i64,
 ) -> rusqlite::Result<Vec<(u64, i64, Vec<Condition>)>> {

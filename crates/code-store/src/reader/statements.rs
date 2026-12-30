@@ -218,13 +218,6 @@ pub(super) const GAPS_OF_VIEW: &str = "SELECT gap FROM view_gaps
         AND (?4 IS NULL OR (start >= ?4 AND end <= ?5))
     ORDER BY place LIMIT ?7";
 
-/// How many files of each language are covered by a build (2), read whole (1) or read in part (0).
-pub(super) const COVERAGE: &str = "SELECT f.language, CASE
-        WHEN EXISTS (SELECT 1 FROM bound_files b JOIN covered c ON c.file = b.id
-            WHERE b.view = f.view AND b.file = f.id) THEN 2
-        ELSE o.whole END AS level, count(*)
-    FROM files f JOIN outlines o ON o.facts = f.facts WHERE f.view = ?1 GROUP BY 1, 2";
-
 /// The name of a declaration counts for more than the names of what holds it, and its shelf for nothing.
 pub(super) const SEARCH: &str = concat!(
     "WITH page AS MATERIALIZED (

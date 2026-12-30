@@ -3,7 +3,8 @@
 -- What is asked of a file as a whole, beside its text and much shorter.
 CREATE TABLE outlines (
     facts INTEGER PRIMARY KEY REFERENCES facts ON DELETE CASCADE, shelf INTEGER NOT NULL,
-    module TEXT NOT NULL, whole INTEGER NOT NULL, children TEXT, lines TEXT NOT NULL
+    module TEXT NOT NULL, whole INTEGER NOT NULL, children TEXT, lines TEXT NOT NULL,
+    language TEXT NOT NULL, grammar TEXT NOT NULL
 );
 CREATE INDEX outlines_by_module ON outlines (shelf, module);
 

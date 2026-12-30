@@ -73,6 +73,14 @@ pub enum StateRefused {
 }
 
 impl PublicationState {
+    /// Whether it has not ended.
+    pub const fn is_open(self) -> bool {
+        match self {
+            Self::Receiving | Self::Checking => true,
+            Self::Published { .. } | Self::Refused { .. } | Self::Abandoned | Self::Other => false,
+        }
+    }
+
     /// Takes a pack.
     ///
     /// # Errors

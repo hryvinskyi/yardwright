@@ -136,20 +136,41 @@ pub(crate) fn make_all_rows(db: &Connection) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// Deletes the facts that no view holds but for the last `most` of them, and says how many went.
+/// The condition that nothing needs the facts `x`: no view holds them, and no view that is on its way
+/// names them.
+macro_rules! nobody_needs_them {
+    () => {
+        "NOT EXISTS (SELECT 1 FROM files f WHERE f.facts = x.id)
+            AND NOT EXISTS (SELECT 1 FROM named n JOIN views v ON v.id = n.view
+                WHERE n.digest = x.digest AND n.kind = 'facts' AND v.shelf = x.shelf)"
+    };
+}
+
+/// Deletes the facts that nothing needs but for the last `most` of them, and says how many went.
 pub(crate) fn sweep(db: &Connection, most: u32) -> rusqlite::Result<u64> {
-    let mut unused = db.prepare_cached(
-        "SELECT x.id FROM facts x WHERE NOT EXISTS (SELECT 1 FROM files f WHERE f.facts = x.id)
-            ORDER BY x.id DESC LIMIT -1 OFFSET ?1",
-    )?;
-    let unused = unused
-        .query_map([most], |row| row.get(0))?
-        .collect::<rusqlite::Result<Vec<i64>>>()?;
-    let mut delete = db.prepare_cached("DELETE FROM facts WHERE id = ?1")?;
+    delete_unused(db, &unused(db, most)?)
+}
+
+/// The facts that nothing needs, but for the last `most` of them.
+pub(crate) fn unused(db: &Connection, most: u32) -> rusqlite::Result<Vec<i64>> {
+    db.prepare_cached(concat!(
+        "SELECT x.id FROM facts x WHERE ",
+        nobody_needs_them!(),
+        " ORDER BY x.id DESC LIMIT -1 OFFSET ?1"
+    ))?
+    .query_map([most], |row| row.get(0))?
+    .collect()
+}
+
+/// Deletes those of these facts that nothing needs by now, and says how many went.
+pub(crate) fn delete_unused(db: &Connection, unused: &[i64]) -> rusqlite::Result<u64> {
+    let mut delete = db.prepare_cached(concat!(
+        "DELETE FROM facts AS x WHERE x.id = ?1 AND ",
+        nobody_needs_them!()
+    ))?;
     let mut deleted = 0;
     for id in unused {
-        delete.execute([id])?;
-        deleted += 1;
+        deleted += u64::from(delete.execute([id])? > 0);
     }
     Ok(deleted)
 }

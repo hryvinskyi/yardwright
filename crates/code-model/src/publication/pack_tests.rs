@@ -1,10 +1,12 @@
 use super::{
-    BindingRow, FactsEnd, FactsPart, FileEntry, MOST_PACK_BYTES, Pack, PackError, PackRows,
-    PackSummary,
+    BindingRow, CoveredEntry, FactsEnd, FactsPart, FileEntry, Fill, MOST_PACK_BYTES,
+    MOST_PART_BYTES, MOST_PARTS, Pack, PackError, PackRows, PackSummary, TextPart,
+    USUAL_PACK_BYTES, WitnessRow,
 };
 use crate::digest::Digest;
 use crate::facts::LocalId;
-use crate::names::{AdapterId, Ecosystem, Language, RelativePath};
+use crate::gaps::{Gap, GapReason};
+use crate::names::{AdapterId, Ecosystem, Language, RelativePath, RepositoryId};
 use crate::reader::{BindingSource, BindingTarget, OutsideTarget};
 use crate::snapshot::Revision;
 
@@ -79,12 +81,13 @@ fn a_binding_that_leads_outside_arrives_as_one_and_with_no_more_than_was_known()
 }
 
 /// Every kind without a row, its word in the text, and whether the receiver asks for its rows.
-fn kinds() -> [(PackRows, &'static str, bool); 8] {
+fn kinds() -> [(PackRows, &'static str, bool); 9] {
     [
         (PackRows::Files(Vec::new()), "files", false),
         (PackRows::Facts(Vec::new()), "facts", true),
         (PackRows::Packages(Vec::new()), "packages", false),
         (PackRows::Interfaces(Vec::new()), "interfaces", false),
+        (PackRows::Witnesses(Vec::new()), "witnesses", false),
         (PackRows::Bindings(Vec::new()), "bindings", false),
         (PackRows::Observations(Vec::new()), "observations", false),
         (PackRows::Gaps(Vec::new()), "gaps", false),
@@ -173,4 +176,114 @@ fn a_summary_tells_a_list_that_lacks_a_pack_or_has_them_in_another_order() {
     ] {
         assert_ne!(whole.digest, other.digest);
     }
+}
+
+#[test]
+fn a_pack_is_taken_only_under_the_digest_of_its_text() {
+    let sent = two_files().encode().unwrap();
+    let digest = Digest::of(sent.as_bytes());
+    assert_eq!(Pack::open(&digest, &sent), Ok(two_files()));
+    let other = Digest::of(b"other");
+    assert_eq!(Pack::open(&other, &sent), Err(PackError::Digest));
+}
+
+#[test]
+fn rows_that_no_publisher_would_send_are_refused() {
+    let part = |part, parts, text: &str| {
+        PackRows::Texts(vec![TextPart {
+            content: Digest::of(text.as_bytes()),
+            part,
+            parts,
+            text: text.to_owned(),
+        }])
+    };
+    let facts = PackRows::Facts(vec![FactsPart {
+        facts: Digest::of(b"facts"),
+        part: 1,
+        parts: 1,
+        text: String::new(),
+    }]);
+    let gap = Gap {
+        repository: Some(RepositoryId::made_up()),
+        ..Gap::new(GapReason::AdapterMissing)
+    };
+    let detail = Gap {
+        detail: Some("a".repeat(16 * 1024)),
+        ..Gap::new(GapReason::AdapterMissing)
+    };
+    let large = FileEntry {
+        size: u64::from(u32::MAX) + 1,
+        ..entry("src/a.rs")
+    };
+    for (what, rows, refused) in [
+        ("no part at all", part(0, 0, "a"), PackError::Part),
+        ("a part behind the last", part(2, 2, "a"), PackError::Part),
+        (
+            "too many parts",
+            part(0, MOST_PARTS + 1, "a"),
+            PackError::Part,
+        ),
+        (
+            "a part over the limit",
+            part(0, 1, &"a".repeat(MOST_PART_BYTES + 1)),
+            PackError::Part,
+        ),
+        ("the same of facts", facts, PackError::Part),
+        (
+            "a gap of a repository",
+            PackRows::Gaps(vec![gap]),
+            PackError::Elsewhere,
+        ),
+        ("a long row", PackRows::Gaps(vec![detail]), PackError::Row),
+        (
+            "a file larger than a text",
+            PackRows::Files(vec![large]),
+            PackError::Size,
+        ),
+        (
+            "files in no order",
+            PackRows::Files(vec![entry("src/b.rs"), entry("src/a.rs")]),
+            PackError::Order,
+        ),
+    ] {
+        let pack = Pack { place: 0, rows };
+        assert_eq!(pack.check(), Err(refused), "{what}");
+        let sent = pack.encode().unwrap();
+        assert_eq!(Pack::decode(&sent), Err(refused), "{what}");
+    }
+}
+
+#[test]
+fn a_program_that_covered_no_file_is_told_too() {
+    let row = |files| WitnessRow {
+        source: BindingSource::Adapter {
+            id: AdapterId::parse("indexer").unwrap(),
+            version: "1".into(),
+        },
+        revision: Revision::zero(),
+        files,
+    };
+    let covered = CoveredEntry {
+        path: RelativePath::parse("src/a.rs").unwrap(),
+        facts: Digest::of(b"facts"),
+    };
+    let pack = Pack {
+        place: 0,
+        rows: PackRows::Witnesses(vec![row(Vec::new()), row(vec![covered])]),
+    };
+    assert_eq!(Pack::decode(&pack.encode().unwrap()), Ok(pack));
+}
+
+#[test]
+fn a_pack_is_filled_to_its_usual_length_and_always_takes_one_row() {
+    let text = |length| "a".repeat(length);
+    let mut fill = Fill::default();
+    assert!(fill.takes(&text(USUAL_PACK_BYTES * 2)).unwrap());
+    assert!(!fill.takes(&text(1)).unwrap());
+
+    let mut fill = Fill::default();
+    // The quotes and the end of the line count as well.
+    assert!(fill.takes(&text(USUAL_PACK_BYTES - 6)).unwrap());
+    assert!(fill.takes(&text(0)).unwrap());
+    assert!(!fill.takes(&text(0)).unwrap());
 }

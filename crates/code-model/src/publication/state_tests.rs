@@ -1,7 +1,7 @@
 use super::PublicationState::{self, Abandoned, Checking, Published, Receiving, Refused};
-use super::{Coverage, CoverageLevel, Refusal, Requirements};
+use super::{Refusal, Requirements};
 use crate::names::Language;
-use crate::reader::LanguageCoverage;
+use crate::reader::{Coverage, CoverageLevel, LanguageCoverage};
 
 #[test]
 fn a_publication_moves_only_forward_and_an_ended_one_not_at_all() {

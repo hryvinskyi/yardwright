@@ -47,6 +47,8 @@ pub(crate) struct Rows {
     whole: bool,
     children: Option<String>,
     lines: String,
+    language: String,
+    grammar: String,
     declarations: Vec<DeclarationRow>,
     references: Vec<ReferenceRow>,
     /// In the order in which they stand in the file.
@@ -119,6 +121,8 @@ impl Rows {
                 .all(|gap| gap.reason != GapReason::GrammarError),
             children,
             lines: serde_json::to_string(&facts.lines)?,
+            language: facts.language.as_str().to_owned(),
+            grammar: facts.grammar.0.clone(),
             declarations,
             references: references.collect::<serde_json::Result<_>>()?,
             imports: imports(facts, &mut leads)?,
@@ -133,14 +137,16 @@ impl Rows {
 
     /// Writes them for the facts of an id.
     pub(crate) fn write(&self, db: &Connection, id: i64, shelf: i64) -> rusqlite::Result<()> {
-        db.prepare_cached("INSERT INTO outlines VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?
+        db.prepare_cached("INSERT INTO outlines VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")?
             .execute(params![
                 id,
                 shelf,
                 self.module,
                 self.whole,
                 self.children,
-                self.lines
+                self.lines,
+                self.language,
+                self.grammar
             ])?;
         self.write_declarations(db, id, shelf)?;
         let mut insert = db.prepare_cached(

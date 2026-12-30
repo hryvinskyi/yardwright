@@ -32,6 +32,8 @@ pub struct Checkout {
     pub moving: Option<String>,
     /// The files are others as soon as more than so many were read.
     pub moves_after: Option<usize>,
+    /// The digit that the commit is made of; `a` when none is said.
+    pub commit: Option<char>,
 }
 
 impl Checkout {
@@ -109,7 +111,7 @@ impl ViewSource for Checkout {
             })
             .collect();
         Ok(Listing {
-            revision: revision('a'),
+            revision: revision(self.commit.unwrap_or('a')),
             layer: Layer::Working,
             at: None,
             selection: SelectionVersion(self.selection),
@@ -155,7 +157,7 @@ pub struct Reading {
 impl Default for Reading {
     fn default() -> Self {
         Self {
-            facts: 1,
+            facts: FactsVersion::CURRENT.0,
             rust: "1",
             failing: |_| false,
             panicking: |_| false,

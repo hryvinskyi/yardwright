@@ -5,6 +5,7 @@ use std::io::Write;
 use flate2::Compression;
 use flate2::write::DeflateEncoder;
 use rusqlite::{Connection, params};
+use yw_code_model::facts::FactsVersion;
 use yw_code_model::reader::GraphReader;
 use yw_code_store::{Purpose, Reanalysis, Reason, Store, StoreError};
 
@@ -25,7 +26,7 @@ fn facts_of_other_rules_are_made_anew_and_the_status_says_why() {
         ..checkout()
     };
     let facts = Reading {
-        facts: 2,
+        facts: FactsVersion::CURRENT.0 + 1,
         ..Reading::default()
     };
     let grammar = Reading {
@@ -159,9 +160,10 @@ fn tables_of_an_older_layout_are_brought_up_to_date_and_nothing_is_parsed_for_it
         .execute_batch(&format!(
             "INSERT INTO shelves VALUES (1, 'local', 'widgets');
             INSERT INTO views VALUES (1, 1, 'working', 1, '{}', '{{\"kind\":\"working\"}}', zeroblob(32),
-                NULL, 1, '{{\"python\":\"1\",\"rust\":\"1\"}}', 0, 1, '[]', '[]', 0,
+                NULL, {}, '{{\"python\":\"1\",\"rust\":\"1\"}}', 0, 1, '[]', '[]', 0,
                 '{{\"parsed\":3,\"reused\":0,\"from_base\":0,\"removed\":0,\"reanalysed\":[]}}');",
-            "a".repeat(40)
+            "a".repeat(40),
+            FactsVersion::CURRENT.0
         ))
         .unwrap();
     let listed = yw_code_store::ViewSource::list(&checkout).unwrap().files;

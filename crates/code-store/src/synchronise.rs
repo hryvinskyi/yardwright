@@ -1,6 +1,6 @@
 //! Making a view hold the files that its source lists.
 
-mod files;
+pub(crate) mod files;
 mod preparing;
 mod writing;
 

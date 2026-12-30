@@ -20,7 +20,7 @@ use crate::report::{Bound, Pruned, SyncReport, ViewStatus};
 use crate::source::{Extractor, ViewSource};
 use crate::synchronise::{Order, synchronise};
 use crate::view::{self, View};
-use crate::{facts, kept, layout};
+use crate::{facts, kept, layout, texts};
 
 /// Kept graphs: views of code, each of which is read and written as one whole.
 ///
@@ -52,12 +52,17 @@ impl Store {
         Ok(Self { place })
     }
 
+    /// Another connection, for one call.
+    pub(crate) fn connect(&self) -> Result<Connection, StoreError> {
+        self.place.connect()
+    }
+
     /// The version of the tables.
     ///
     /// # Errors
     /// [`StoreError`] when the store cannot be read.
     pub fn layout_version(&self) -> Result<u32, StoreError> {
-        layout::version(&self.place.connect()?)
+        layout::version(&self.connect()?)
     }
 
     /// Makes a view hold the files that its source lists. The view is made when there is none. Only
@@ -90,7 +95,7 @@ impl Store {
             extractor,
             requested: false,
         };
-        synchronise(&mut self.place.connect()?, &order)
+        synchronise(&mut self.connect()?, &order)
     }
 
     /// Does the same, but parses every file, whatever is known of it.
@@ -110,7 +115,7 @@ impl Store {
             extractor,
             requested: true,
         };
-        synchronise(&mut self.place.connect()?, &order)
+        synchronise(&mut self.connect()?, &order)
     }
 
     /// Replaces everything that a build or a program outside said of the view, and says what of it holds.
@@ -175,7 +180,7 @@ impl Store {
         key: &ViewKey,
         write: impl FnOnce(&Transaction<'_>, i64) -> rusqlite::Result<T>,
     ) -> Result<T, StoreError> {
-        let mut db = self.place.connect()?;
+        let mut db = self.connect()?;
         let writing = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let view = View::get(&writing, key)?;
         let written = write(&writing, view.id)?;
@@ -189,7 +194,7 @@ impl Store {
     /// # Errors
     /// [`StoreError`] when the store cannot be read.
     pub fn status(&self, key: &ViewKey) -> Result<Option<ViewStatus>, StoreError> {
-        let mut db = self.place.connect()?;
+        let mut db = self.connect()?;
         let reading = db.transaction()?;
         Ok(match View::find(&reading, key)? {
             Some(view) => Some(view.status(&reading)?),
@@ -202,16 +207,16 @@ impl Store {
     /// # Errors
     /// [`StoreError::NoView`] when there is no such view, and others when it cannot be read.
     pub fn reader(&self, key: &ViewKey) -> Result<Reader, StoreError> {
-        Reader::open(self.place.connect()?, key)
+        Reader::open(self.connect()?, key)
     }
 
     /// Deletes all views but these, and the facts that none of these holds, and gives the space back.
-    /// The space waits for the next time when somebody reads or writes meanwhile.
+    /// What was published stays, and what is on its way. The space waits for the next time when somebody reads or writes meanwhile.
     ///
     /// # Errors
     /// [`StoreError`] when the store cannot be written; nothing is deleted then.
     pub fn prune(&self, keep: &[ViewKey]) -> Result<Pruned, StoreError> {
-        let mut db = self.place.connect()?;
+        let mut db = self.connect()?;
         let pruned = delete_all_but(&mut db, keep)?;
         match give_space_back(&db) {
             Ok(()) | Err(StoreError::Busy) => Ok(pruned),
@@ -227,7 +232,10 @@ fn delete_all_but(db: &mut Connection, keep: &[ViewKey]) -> Result<Pruned, Store
         kept.extend(View::find(&writing, key)?.map(|view| view.id));
     }
     let all = writing
-        .prepare("SELECT id FROM views")?
+        .prepare(
+            "SELECT id FROM views v WHERE NOT EXISTS (SELECT 1 FROM generations WHERE view = v.id)
+                AND NOT EXISTS (SELECT 1 FROM publications WHERE view = v.id)",
+        )?
         .query_map([], |row| row.get(0))?
         .collect::<rusqlite::Result<BTreeSet<i64>>>()?;
     let mut pruned = Pruned::default();
@@ -236,8 +244,10 @@ fn delete_all_but(db: &mut Connection, keep: &[ViewKey]) -> Result<Pruned, Store
         pruned.views += 1;
     }
     pruned.facts = facts::sweep(&writing, 0)?;
+    texts::delete_unused(&writing, &texts::unused(&writing)?)?;
     writing.execute(
-        "DELETE FROM shelves WHERE NOT EXISTS (SELECT 1 FROM views WHERE shelf = shelves.id)",
+        "DELETE FROM shelves WHERE NOT EXISTS (SELECT 1 FROM views WHERE shelf = shelves.id)
+            AND NOT EXISTS (SELECT 1 FROM publications WHERE shelf = shelves.id)",
         [],
     )?;
     writing.commit()?;

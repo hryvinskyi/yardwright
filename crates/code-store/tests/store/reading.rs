@@ -17,7 +17,7 @@ use yw_code_model::reader::{
     Binding, BindingSource, BindingTarget, FileId, GapScope, GraphReader, Observation,
     OutsideTarget, Page, ReferenceId, SymbolId,
 };
-use yw_code_store::{BoundPair, ObservedRun};
+use yw_code_store::{BoundPair, ObservedRun, ViewKey};
 
 use crate::support::{Checkout, Kept, Reading, path, revision, working};
 
@@ -76,10 +76,12 @@ const NAMES: [&str; 19] = [
     "absent",
 ];
 
-struct Both {
-    memory: MemoryGraph,
-    kept: Kept,
-    paths: Vec<RelativePath>,
+/// A graph in memory and a kept one that are to answer alike.
+pub struct Both {
+    pub memory: MemoryGraph,
+    pub kept: Kept,
+    pub key: ViewKey,
+    pub paths: Vec<RelativePath>,
 }
 
 impl Both {
@@ -89,7 +91,7 @@ impl Both {
         question: &str,
         answer: impl Fn(&dyn GraphReader) -> T,
     ) -> T {
-        let reader = self.kept.store.reader(&working()).unwrap();
+        let reader = self.kept.store.reader(&self.key).unwrap();
         let expected = answer(&self.memory);
         assert_eq!(answer(&reader), expected, "{question}");
         expected
@@ -135,7 +137,7 @@ fn imported(row: yw_code_model::reader::ImportRow) -> impl PartialEq + Debug {
     (row.file.path.clone(), row.import)
 }
 
-fn both() -> Both {
+pub fn both() -> Both {
     let packages = vec![Package {
         name: "widgets".into(),
         version: Some("1.2.0".into()),
@@ -296,13 +298,18 @@ fn both() -> Both {
     Both {
         memory,
         kept,
+        key: working(),
         paths,
     }
 }
 
 #[test]
 fn a_kept_graph_answers_as_one_in_memory() {
-    let both = both();
+    ask_everything(&both());
+}
+
+/// Puts every question to both graphs.
+pub fn ask_everything(both: &Both) {
     both.ask("coverage", |graph| graph.coverage().unwrap());
     both.ask("packages", |graph| graph.packages().unwrap());
     both.ask("interfaces", |graph| graph.interfaces().unwrap());
@@ -333,14 +340,14 @@ fn a_kept_graph_answers_as_one_in_memory() {
         });
     }
     for name in NAMES {
-        names(&both, name);
+        names(both, name);
     }
     let texts = Checkout::of(&FILES).facts();
     for (file, (path, facts)) in texts.iter().enumerate() {
-        ids(&both, file, facts);
-        offsets(&both, path, facts.lines.length());
+        ids(both, file, facts);
+        offsets(both, path, facts.lines.length());
     }
-    scopes(&both);
+    scopes(both);
 }
 
 /// The questions that take a name.

@@ -7,14 +7,15 @@ use yw_code_model::digest::{Digest, EncodeError, digest_of_rows};
 use yw_code_model::facts::{FactsVersion, GrammarVersion};
 use yw_code_model::gaps::Gap;
 use yw_code_model::interfaces::InterfaceFact;
-use yw_code_model::names::{Language, RelativePath, RepositoryId};
+use yw_code_model::names::{BuildId, Language, RelativePath, RepositoryId};
 use yw_code_model::packages::Package;
-use yw_code_model::publication::FileEntry;
+use yw_code_model::publication::{FileEntry, Manifest};
+use yw_code_model::reader::Coverage;
 use yw_code_model::snapshot::{
-    ResolverVersion, Revision, SelectionVersion, Shelf, SnapshotInputs, Version,
+    Layer, ResolverVersion, Revision, SelectionVersion, Shelf, SnapshotInputs, Version,
 };
 
-use crate::codec::{Hash, Json, digest, json, text};
+use crate::codec::{Hash, Json, Text, digest, json, text};
 use crate::error::StoreError;
 use crate::evidence;
 use crate::key::ViewKey;
@@ -90,11 +91,7 @@ impl View {
         key: &ViewKey,
         listing: &Listing,
     ) -> rusqlite::Result<(i64, i64)> {
-        db.execute(
-            "INSERT OR IGNORE INTO shelves (project, repository) VALUES (?1, ?2)",
-            params![key.shelf.project, key.shelf.repository.as_str()],
-        )?;
-        let shelf = shelf(db, &key.shelf)?.ok_or(rusqlite::Error::QueryReturnedNoRows)?;
+        let shelf = make_shelf(db, &key.shelf)?;
         db.execute(
             "INSERT INTO views (shelf, name, change, revision, layer, snapshot, facts_version,
                     grammars, selection, resolver, packages, interfaces, unread, last)
@@ -145,7 +142,46 @@ impl View {
     }
 }
 
-/// The id of a shelf; none while no view stands on it.
+/// The id of a shelf, which is made when there is none.
+pub(crate) fn make_shelf(db: &Connection, of: &Shelf) -> rusqlite::Result<i64> {
+    db.execute(
+        "INSERT OR IGNORE INTO shelves (project, repository) VALUES (?1, ?2)",
+        params![of.project, of.repository.as_str()],
+    )?;
+    shelf(db, of)?.ok_or(rusqlite::Error::QueryReturnedNoRows)
+}
+
+/// Makes a view that packs are to fill, and gives its id. It has a name that no key gives.
+pub(crate) fn make_arriving(
+    db: &Connection,
+    shelf: i64,
+    manifest: &Manifest,
+) -> rusqlite::Result<i64> {
+    let inputs = &manifest.inputs;
+    db.execute(
+        "INSERT INTO views (shelf, name, change, revision, layer, snapshot, built_at,
+                facts_version, grammars, selection, resolver, packages, interfaces, unread, last,
+                build)
+            SELECT ?1, 'arriving:' || (coalesce(max(id), 0) + 1), 0, ?2, ?3, x'', ?4, ?5, ?6, ?7,
+                ?8, '[]', '[]', ?9, ?10, ?11 FROM views",
+        params![
+            shelf,
+            inputs.revision.as_str(),
+            Json(Layer::Revision),
+            manifest.built_at,
+            inputs.facts.0,
+            Json(&inputs.grammars),
+            inputs.selection.0,
+            inputs.resolver.0,
+            manifest.unread,
+            Json(SyncReport::default()),
+            inputs.build.as_ref().map(BuildId::as_str)
+        ],
+    )?;
+    Ok(db.last_insert_rowid())
+}
+
+/// The id of a shelf; none while nothing stands on it.
 pub(crate) fn shelf(db: &Connection, shelf: &Shelf) -> rusqlite::Result<Option<i64>> {
     db.prepare_cached("SELECT id FROM shelves WHERE project = ?1 AND repository = ?2")?
         .query_row(params![shelf.project, shelf.repository.as_str()], |row| {
@@ -166,7 +202,8 @@ pub(crate) fn interfaces(db: &Connection, view: i64) -> rusqlite::Result<Vec<Int
         .query_row([view], |row| json(row, 0))
 }
 
-fn gaps(db: &Connection, view: i64) -> rusqlite::Result<Vec<Gap>> {
+/// What is not known of a view and stands in the facts of no file.
+pub(crate) fn gaps(db: &Connection, view: i64) -> rusqlite::Result<Vec<Gap>> {
     db.prepare_cached("SELECT gap FROM view_gaps WHERE view = ?1 ORDER BY place")?
         .query_map([view], |row| json(row, 0))?
         .collect()
@@ -182,7 +219,8 @@ pub(crate) fn write_listing(
 ) -> rusqlite::Result<()> {
     db.execute(
         "UPDATE views SET revision = ?2, layer = ?3, built_at = ?4, facts_version = ?5,
-                grammars = ?6, selection = ?7, resolver = ?8, packages = ?9, unread = ?10, last = ?11
+                grammars = ?6, selection = ?7, resolver = ?8, packages = ?9, unread = ?10, last = ?11,
+                build = NULL
             WHERE id = ?1",
         params![
             view,
@@ -199,12 +237,35 @@ pub(crate) fn write_listing(
         ],
     )?;
     db.execute("DELETE FROM view_gaps WHERE view = ?1", [view])?;
+    add_gaps(db, view, &listing.gaps)
+}
+
+/// Writes gaps behind those that a view has.
+pub(crate) fn add_gaps(db: &Connection, view: i64, gaps: &[Gap]) -> rusqlite::Result<()> {
+    let first: u64 = db.query_row(
+        "SELECT coalesce(max(place) + 1, 0) FROM view_gaps WHERE view = ?1",
+        [view],
+        |row| row.get(0),
+    )?;
     let mut insert = db.prepare_cached("INSERT INTO view_gaps VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
-    for (place, gap) in (0_u32..).zip(&listing.gaps) {
+    for (place, gap) in (first..).zip(gaps) {
         let (start, end) = ends(gap);
         let path = gap.path.as_ref().map(RelativePath::as_str);
         insert.execute(params![view, place, path, start, end, Json(gap)])?;
     }
+    Ok(())
+}
+
+/// Writes the packages.
+pub(crate) fn write_packages(
+    db: &Connection,
+    view: i64,
+    packages: &[Package],
+) -> rusqlite::Result<()> {
+    db.execute(
+        "UPDATE views SET packages = ?2 WHERE id = ?1",
+        params![view, Json(packages)],
+    )?;
     Ok(())
 }
 
@@ -231,15 +292,46 @@ pub(crate) fn seal(db: &Connection, view: i64, repository: &RepositoryId) -> rus
     Ok(())
 }
 
+/// How well the files of a view are covered.
+pub(crate) fn coverage(db: &Connection, view: i64) -> rusqlite::Result<Coverage> {
+    let mut coverage = Coverage {
+        unread: db.query_row("SELECT unread FROM views WHERE id = ?1", [view], |row| {
+            row.get(0)
+        })?,
+        ..Coverage::default()
+    };
+    let mut statement = db.prepare_cached(COVERAGE)?;
+    let mut rows = statement.query([view])?;
+    while let Some(row) = rows.next()? {
+        let of = coverage.languages.entry(text(row, 0)?).or_default();
+        let files: u64 = row.get(2)?;
+        match row.get(1)? {
+            0_u32 => of.syntax += files,
+            1 => of.declared += files,
+            _ => of.semantic += files,
+        }
+    }
+    Ok(coverage)
+}
+
+/// How many files of each language are covered by a build (2), read whole (1) or read in part (0).
+const COVERAGE: &str = "SELECT f.language, CASE
+        WHEN EXISTS (SELECT 1 FROM bound_files b JOIN covered c ON c.file = b.id
+            WHERE b.view = f.view AND b.file = f.id) THEN 2
+        ELSE o.whole END AS level, count(*)
+    FROM files f JOIN outlines o ON o.facts = f.facts WHERE f.view = ?1 GROUP BY 1, 2";
+
 /// Everything that the snapshot of a view depends on.
-fn inputs(
+pub(crate) fn inputs(
     db: &Connection,
     view: i64,
     repository: &RepositoryId,
 ) -> rusqlite::Result<SnapshotInputs> {
-    type Rules = (Revision, u32, u32, BTreeMap<Language, GrammarVersion>, u32);
-    let (revision, selection, facts, grammars, resolver): Rules = db.query_row(
-        "SELECT revision, selection, facts_version, grammars, resolver FROM views WHERE id = ?1",
+    type Grammars = BTreeMap<Language, GrammarVersion>;
+    type Rules = (Revision, u32, u32, Grammars, u32, Option<BuildId>);
+    let (revision, selection, facts, grammars, resolver, build): Rules = db.query_row(
+        "SELECT revision, selection, facts_version, grammars, resolver, build
+            FROM views WHERE id = ?1",
         [view],
         |row| {
             Ok((
@@ -248,6 +340,7 @@ fn inputs(
                 row.get(2)?,
                 json(row, 3)?,
                 row.get(4)?,
+                row.get::<_, Option<Text<_>>>(5)?.map(|Text(build)| build),
             ))
         },
     )?;
@@ -255,7 +348,7 @@ fn inputs(
     Ok(SnapshotInputs {
         repository: repository.clone(),
         revision,
-        build: None,
+        build,
         selection: SelectionVersion(selection),
         facts: FactsVersion(facts),
         grammars,

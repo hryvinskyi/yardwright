@@ -4,22 +4,30 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use super::{FactsPart, TextPart};
+use super::{
+    BindingRow, FactsPart, FileEntry, MOST_PART_BYTES, MOST_PARTS, ObservationRow, TextPart,
+    WitnessRow,
+};
 use crate::digest::{Digest, Digester};
-use crate::evidence::TestResult;
-use crate::facts::LocalId;
 use crate::gaps::Gap;
 use crate::interfaces::InterfaceFact;
-use crate::names::{Language, RelativePath};
 use crate::packages::Package;
-use crate::reader::{BindingSource, BindingTarget};
-use crate::snapshot::Revision;
 
 /// The longest text of a pack, in bytes.
 pub const MOST_PACK_BYTES: usize = 4 * 1024 * 1024;
 
 /// The most bytes that a pack may have when it is sent compressed.
 pub const MOST_SENT_BYTES: usize = 2 * 1024 * 1024;
+
+/// How long the text of a pack is made while another one can follow, in bytes.
+pub const USUAL_PACK_BYTES: usize = 1024 * 1024;
+
+/// The longest row, in bytes, of a kind whose rows are short by their nature.
+const MOST_ROW_BYTES: usize = 16 * 1024;
+
+/// The size of the largest file that a snapshot may name, in bytes. A place in a file is counted by a
+/// number that ends there.
+const MOST_FILE_BYTES: u64 = 0xffff_ffff;
 
 /// What the rows of a pack are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -33,7 +41,9 @@ pub enum PackKind {
     Packages,
     /// What documents say of interfaces.
     Interfaces,
-    /// What builds and programs outside bound.
+    /// The builds and the programs outside that spoke, with the files each of them looked at.
+    Witnesses,
+    /// What they bound.
     Bindings,
     /// What reports of coverage saw.
     Observations,
@@ -41,61 +51,6 @@ pub enum PackKind {
     Gaps,
     /// The texts of files.
     Texts,
-}
-
-/// A file of a snapshot, by what was read and what was concluded from it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FileEntry {
-    /// The path.
-    pub path: RelativePath,
-    /// The digest of the bytes.
-    pub content: Digest,
-    /// The digest of the facts.
-    pub facts: Digest,
-    /// The language it was read as.
-    pub language: Language,
-    /// How many bytes it has.
-    pub size: u64,
-}
-
-/// A declaration or a reference of a snapshot, named so that it is found again in another store.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FactsEnd {
-    /// The file.
-    pub path: RelativePath,
-    /// The digest of the facts in which the id has its meaning.
-    pub facts: Digest,
-    /// The id in those facts.
-    pub local: LocalId,
-}
-
-/// The word of a build or of a program outside where a reference leads.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BindingRow {
-    /// The reference.
-    pub reference: FactsEnd,
-    /// What it leads to.
-    pub target: BindingTarget<FactsEnd>,
-    /// Whose word it is.
-    pub source: BindingSource,
-    /// The revision it was said of.
-    pub revision: Revision,
-}
-
-/// A run of a declaration that a report of coverage saw.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ObservationRow {
-    /// The declaration.
-    pub target: FactsEnd,
-    /// The digest of the report.
-    pub report: Digest,
-    /// The test; none when the report does not tell its tests apart.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub test: Option<String>,
-    /// How the test ended.
-    pub result: TestResult,
-    /// The revision the test ran on.
-    pub revision: Revision,
 }
 
 /// Some rows of one kind.
@@ -122,6 +77,8 @@ pub enum PackRows {
     Packages(Vec<Package>),
     /// What documents say of interfaces.
     Interfaces(Vec<InterfaceFact>),
+    /// Builds and programs outside.
+    Witnesses(Vec<WitnessRow>),
     /// Bindings.
     Bindings(Vec<BindingRow>),
     /// Observations.
@@ -150,6 +107,21 @@ pub enum PackError {
     /// Its files are not in the order of their paths, or one is there twice.
     #[error("the files of the pack are not in the order of their paths")]
     Order,
+    /// A part has a number that no text of facts or of a file has, or is longer than a part may be.
+    #[error("a part of the pack has a number or a length that no part has")]
+    Part,
+    /// A gap names a repository. A pack is of one, and says so nowhere.
+    #[error("a gap of the pack is of a repository of its own")]
+    Elsewhere,
+    /// A row is longer than one of its kind may be.
+    #[error("a row of the pack is too long")]
+    Row,
+    /// A file is larger than any that is read.
+    #[error("a file of the pack is larger than any that is read")]
+    Size,
+    /// Its text has another digest than it was sent under.
+    #[error("the pack is not the one that its digest names")]
+    Digest,
     /// The same rows have another text than this one.
     #[error("the pack is not written as it has to be")]
     NotCanonical,
@@ -176,6 +148,33 @@ struct Head {
 }
 
 impl PackKind {
+    /// The kinds of which a [`PackSummary`] says how much is sent, in the order in which they are
+    /// checked: what comes later names what comes before.
+    pub const PROMISED: [Self; 7] = [
+        Self::Files,
+        Self::Packages,
+        Self::Interfaces,
+        Self::Gaps,
+        Self::Witnesses,
+        Self::Bindings,
+        Self::Observations,
+    ];
+
+    /// The name of the kind, as it stands in JSON.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Files => "files",
+            Self::Facts => "facts",
+            Self::Packages => "packages",
+            Self::Interfaces => "interfaces",
+            Self::Witnesses => "witnesses",
+            Self::Bindings => "bindings",
+            Self::Observations => "observations",
+            Self::Gaps => "gaps",
+            Self::Texts => "texts",
+        }
+    }
+
     /// Whether the receiver asks for its rows by their digests. How many packs of such a kind are
     /// sent depends on what the receiver has, so no [`PackSummary`] promises them.
     pub const fn is_asked_for(self) -> bool {
@@ -184,6 +183,7 @@ impl PackKind {
             Self::Files
             | Self::Packages
             | Self::Interfaces
+            | Self::Witnesses
             | Self::Bindings
             | Self::Observations
             | Self::Gaps => false,
@@ -199,11 +199,32 @@ impl PackRows {
             Self::Facts(_) => PackKind::Facts,
             Self::Packages(_) => PackKind::Packages,
             Self::Interfaces(_) => PackKind::Interfaces,
+            Self::Witnesses(_) => PackKind::Witnesses,
             Self::Bindings(_) => PackKind::Bindings,
             Self::Observations(_) => PackKind::Observations,
             Self::Gaps(_) => PackKind::Gaps,
             Self::Texts(_) => PackKind::Texts,
         }
+    }
+
+    /// How many there are.
+    pub const fn len(&self) -> usize {
+        match self {
+            Self::Files(rows) => rows.len(),
+            Self::Facts(rows) => rows.len(),
+            Self::Packages(rows) => rows.len(),
+            Self::Interfaces(rows) => rows.len(),
+            Self::Witnesses(rows) => rows.len(),
+            Self::Bindings(rows) => rows.len(),
+            Self::Observations(rows) => rows.len(),
+            Self::Gaps(rows) => rows.len(),
+            Self::Texts(rows) => rows.len(),
+        }
+    }
+
+    /// Whether there are none.
+    pub const fn is_empty(&self) -> bool {
+        self.len() == 0
     }
 }
 
@@ -224,6 +245,7 @@ impl Pack {
             PackRows::Facts(rows) => self.written(rows),
             PackRows::Packages(rows) => self.written(rows),
             PackRows::Interfaces(rows) => self.written(rows),
+            PackRows::Witnesses(rows) => self.written(rows),
             PackRows::Bindings(rows) => self.written(rows),
             PackRows::Observations(rows) => self.written(rows),
             PackRows::Gaps(rows) => self.written(rows),
@@ -249,24 +271,73 @@ impl Pack {
             PackKind::Facts => PackRows::Facts(read(rows)?),
             PackKind::Packages => PackRows::Packages(read(rows)?),
             PackKind::Interfaces => PackRows::Interfaces(read(rows)?),
+            PackKind::Witnesses => PackRows::Witnesses(read(rows)?),
             PackKind::Bindings => PackRows::Bindings(read(rows)?),
             PackKind::Observations => PackRows::Observations(read(rows)?),
             PackKind::Gaps => PackRows::Gaps(read(rows)?),
             PackKind::Texts => PackRows::Texts(read(rows)?),
         };
-        if let PackRows::Files(files) = &rows
-            && !files.is_sorted_by(|one, next| one.path < next.path)
-        {
-            return Err(PackError::Order);
-        }
         let pack = Self {
             place: head.place,
             rows,
         };
+        pack.check()?;
         if pack.encode()? != text {
             return Err(PackError::NotCanonical);
         }
         Ok(pack)
+    }
+
+    /// Reads a pack that was sent under a digest.
+    ///
+    /// # Errors
+    /// [`PackError::Digest`] when the text is another one, and else as [`Pack::decode`].
+    pub fn open(digest: &Digest, text: &str) -> Result<Self, PackError> {
+        if text.len() > MOST_PACK_BYTES {
+            return Err(PackError::TooLarge);
+        }
+        if Digest::of(text.as_bytes()) != *digest {
+            return Err(PackError::Digest);
+        }
+        Self::decode(text)
+    }
+
+    /// Whether each row is one that a pack may have. What the rows name need not be there.
+    ///
+    /// # Errors
+    /// [`PackError`] with what is wrong with the first row that is not.
+    pub fn check(&self) -> Result<(), PackError> {
+        if self.place != 0 && self.kind().is_asked_for() {
+            return Err(PackError::Place);
+        }
+        match &self.rows {
+            PackRows::Files(files) => {
+                if !files.is_sorted_by(|one, next| one.path < next.path) {
+                    return Err(PackError::Order);
+                }
+                if files.iter().any(|file| file.size > MOST_FILE_BYTES) {
+                    return Err(PackError::Size);
+                }
+                are_short(files)
+            }
+            PackRows::Facts(parts) => {
+                are_parts(parts.iter().map(|part| (part.part, part.parts, &part.text)))
+            }
+            PackRows::Texts(parts) => {
+                are_parts(parts.iter().map(|part| (part.part, part.parts, &part.text)))
+            }
+            // These two hold lists, and the length of the pack is their limit.
+            PackRows::Packages(_) | PackRows::Witnesses(_) => Ok(()),
+            PackRows::Interfaces(rows) => are_short(rows),
+            PackRows::Bindings(rows) => are_short(rows),
+            PackRows::Observations(rows) => are_short(rows),
+            PackRows::Gaps(rows) => {
+                if rows.iter().any(|gap| gap.repository.is_some()) {
+                    return Err(PackError::Elsewhere);
+                }
+                are_short(rows)
+            }
+        }
     }
 
     fn written<T: Serialize>(&self, rows: &[T]) -> Result<String, PackError> {
@@ -295,6 +366,26 @@ fn line(value: &impl Serialize) -> Result<String, PackError> {
     Ok(line)
 }
 
+fn are_short(rows: &[impl Serialize]) -> Result<(), PackError> {
+    for row in rows {
+        if line(row)?.len() > MOST_ROW_BYTES {
+            return Err(PackError::Row);
+        }
+    }
+    Ok(())
+}
+
+fn are_parts<'a>(mut parts: impl Iterator<Item = (u32, u32, &'a String)>) -> Result<(), PackError> {
+    let is_part = |(part, parts, text): (u32, u32, &String)| {
+        part < parts && parts <= MOST_PARTS && text.len() <= MOST_PART_BYTES
+    };
+    if parts.all(is_part) {
+        Ok(())
+    } else {
+        Err(PackError::Part)
+    }
+}
+
 fn read<T: DeserializeOwned>(rows: &str) -> Result<Vec<T>, PackError> {
     rows.lines()
         .map(|row| serde_json::from_str(row).map_err(|_| PackError::Unreadable))
@@ -316,5 +407,28 @@ impl PackSummary {
             rows,
             digest: digester.finish(),
         }
+    }
+}
+
+/// Says when a pack that is being made is full.
+#[derive(Debug, Clone, Default)]
+pub struct Fill {
+    rows: usize,
+    bytes: usize,
+}
+
+impl Fill {
+    /// Whether the pack takes this row too, and counts it if so. It always takes one.
+    ///
+    /// # Errors
+    /// [`PackError::Unreadable`] when the row cannot be written.
+    pub fn takes(&mut self, row: &impl Serialize) -> Result<bool, PackError> {
+        let bytes = self.bytes.saturating_add(line(row)?.len());
+        if self.rows > 0 && bytes > USUAL_PACK_BYTES {
+            return Ok(false);
+        }
+        self.rows += 1;
+        self.bytes = bytes;
+        Ok(true)
     }
 }

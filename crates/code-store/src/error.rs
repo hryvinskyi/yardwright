@@ -4,6 +4,7 @@ use rusqlite::ErrorCode;
 use thiserror::Error;
 use yw_code_model::facts::FactsError;
 use yw_code_model::names::{Language, RelativePath};
+use yw_code_model::publication::PackError;
 use yw_code_model::reader::ReadError;
 
 use crate::source::{ExtractError, SourceError};
@@ -69,6 +70,12 @@ pub enum StoreError {
         #[source]
         cause: FactsError,
     },
+    /// The text says of no pack that it came before the next one.
+    #[error("the packs cannot be gone on with from there")]
+    Cursor,
+    /// A row of the view fits into no pack.
+    #[error("the view cannot be sent")]
+    Pack(#[from] PackError),
 }
 
 impl From<SourceError> for StoreError {
@@ -120,7 +127,9 @@ impl From<StoreError> for ReadError {
             | StoreError::Source(_)
             | StoreError::Language(_)
             | StoreError::Extract { .. }
-            | StoreError::Facts { .. }) => Self::Unavailable(Box::new(other)),
+            | StoreError::Facts { .. }
+            | StoreError::Cursor
+            | StoreError::Pack(_)) => Self::Unavailable(Box::new(other)),
         }
     }
 }

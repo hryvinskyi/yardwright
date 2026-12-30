@@ -331,22 +331,7 @@ impl GraphReader for Reader {
     }
 
     fn coverage(&self) -> Answer<Coverage> {
-        let rows = self.all(statements::COVERAGE, [self.view.id], |row| {
-            Ok((text(row, 0)?, row.get::<_, u32>(1)?, row.get::<_, u64>(2)?))
-        })?;
-        let mut coverage = Coverage {
-            unread: self.view.unread,
-            ..Coverage::default()
-        };
-        for (language, level, files) in rows {
-            let of = coverage.languages.entry(language).or_default();
-            match level {
-                0 => of.syntax += files,
-                1 => of.declared += files,
-                _ => of.semantic += files,
-            }
-        }
-        Ok(coverage)
+        view::coverage(&self.db, self.view.id).map_err(unread)
     }
 
     fn packages(&self) -> Answer<Arc<[Package]>> {

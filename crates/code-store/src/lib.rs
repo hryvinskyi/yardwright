@@ -14,6 +14,7 @@
     )
 )]
 
+mod archive;
 mod codec;
 mod conditions;
 mod connect;
@@ -27,15 +28,18 @@ mod lean;
 mod packed;
 #[cfg(test)]
 mod packed_tests;
+mod packs;
 mod positions;
 #[cfg(test)]
 mod positions_tests;
 mod reader;
 mod report;
+mod restore;
 mod rows;
 mod source;
 mod store;
 mod synchronise;
+mod texts;
 mod touched;
 #[cfg(test)]
 mod touched_tests;

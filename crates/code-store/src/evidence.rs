@@ -4,6 +4,12 @@
 //! view has other facts of the file, or none, nothing said of it holds; it holds again when the file
 //! comes back.
 
+mod arriving;
+
+pub(crate) use arriving::{
+    Looked, Writing, bindings, observations, witnesses as arriving_witnesses,
+};
+
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use rusqlite::{Connection, OptionalExtension, params};
@@ -163,7 +169,10 @@ pub(crate) fn replace_bindings(
     for path in lost {
         insert.execute(params![witness, path])?;
     }
-    write_pairs(db, view, witness, &mut files, pairs)?;
+    let of_witness = pairs
+        .iter()
+        .map(|pair| (witness, &pair.reference, &pair.target));
+    write_pairs(db, view, &mut files, of_witness)?;
     settle(db, view)?;
     let every = match &before {
         Some((_, before)) => is_joined_otherwise(db, view, before, source)?,
@@ -182,12 +191,12 @@ pub(crate) fn replace_bindings(
     })
 }
 
+/// Writes pairs, each with the id of the witness whose word it is.
 fn write_pairs<'a>(
     db: &'a Connection,
     view: i64,
-    witness: i64,
     files: &mut BoundFiles<'a>,
-    pairs: &'a [BoundPair],
+    pairs: impl Iterator<Item = (i64, &'a FactsEnd, &'a BindingTarget<FactsEnd>)>,
 ) -> rusqlite::Result<()> {
     let mut here =
         db.prepare_cached("INSERT OR IGNORE INTO bindings VALUES (?1, ?2, ?3, ?4, ?5)")?;
@@ -196,7 +205,7 @@ fn write_pairs<'a>(
         "INSERT OR IGNORE INTO bindings_outside
             SELECT ?1, ?2, ?3, id FROM outsides WHERE view = ?4 AND target = ?5",
     )?;
-    for BoundPair { reference, target } in pairs {
+    for (witness, reference, target) in pairs {
         let file = files.id(&reference.path, reference.facts)?;
         let local = reference.local.0;
         match target {
@@ -349,20 +358,7 @@ pub(crate) fn settle(
     db: &Connection,
     view: i64,
 ) -> rusqlite::Result<Option<BTreeSet<RelativePath>>> {
-    let turned = db
-        .prepare_cached(
-            "WITH now AS (
-                SELECT b.id, f.id AS file FROM bound_files b
-                    LEFT JOIN facts x ON x.digest = b.facts
-                        AND x.shelf = (SELECT shelf FROM views WHERE id = ?1)
-                    LEFT JOIN files f ON f.view = b.view AND f.path = b.path AND f.facts = x.id
-                    WHERE b.view = ?1)
-            UPDATE bound_files SET file = now.file FROM now
-                WHERE bound_files.id = now.id AND bound_files.file IS NOT now.file
-                RETURNING bound_files.id",
-        )?
-        .query_map([view], |row| row.get(0))?
-        .collect::<rusqlite::Result<Vec<i64>>>()?;
+    let turned = settle_files(db, view)?;
     if turned.is_empty() {
         return Ok(None);
     }
@@ -377,6 +373,24 @@ pub(crate) fn settle(
         }
     }
     Ok(Some(files))
+}
+
+/// Finds anew which files of the view have the facts that evidence speaks of, and gives the rows of
+/// those for which that changed.
+pub(crate) fn settle_files(db: &Connection, view: i64) -> rusqlite::Result<Vec<i64>> {
+    db.prepare_cached(
+        "WITH now AS (
+                SELECT b.id, f.id AS file FROM bound_files b
+                    LEFT JOIN facts x ON x.digest = b.facts
+                        AND x.shelf = (SELECT shelf FROM views WHERE id = ?1)
+                    LEFT JOIN files f ON f.view = b.view AND f.path = b.path AND f.facts = x.id
+                    WHERE b.view = ?1)
+            UPDATE bound_files SET file = now.file FROM now
+                WHERE bound_files.id = now.id AND bound_files.file IS NOT now.file
+                RETURNING bound_files.id",
+    )?
+    .query_map([view], |row| row.get(0))?
+    .collect()
 }
 
 /// What the present word of each witness of a view is as evidence, by the name of the witness.
