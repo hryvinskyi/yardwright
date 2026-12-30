@@ -213,6 +213,17 @@ test('a request without an answer has the server asked at once, and again before
   assert.equal(page.asOf(), 1000, 'nobody knows what a stream told that only seemed open');
 });
 
+test('a stream that opens while the server is asked for a request without an answer does not end the question', async () => {
+  const page = held();
+  page.link.opening();
+  page.link.unanswered();
+  page.link.follows();
+  await page.answer(false);
+  page.pass(PATIENCE_MS);
+  await page.answer(false);
+  assert.equal(page.linkNow(), 'lost');
+});
+
 test('a page out of sight asks nothing, and has the whole patience again once it shows', async () => {
   const page = broken();
   page.pass(PATIENCE_MS - 1);

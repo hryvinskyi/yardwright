@@ -56,6 +56,8 @@ export function connection({ ask, now, timer, random, onReopen, onReread, onChan
   /** Whether the stream is away for longer than one waits for it. */
   let isAway = false;
   let isLost = false;
+  /** Whether a request got no answer and the server has not said since that it is there. */
+  let isDoubted = false;
   /** Whether the page is out of sight and follows nothing. */
   let isResting = false;
   let isOver = false;
@@ -125,6 +127,7 @@ export function connection({ ask, now, timer, random, onReopen, onReread, onChan
       }
       stopFollowing(since ?? now());
       isLost = true;
+      isDoubted = false;
       settle();
       askLater();
     });
@@ -178,6 +181,7 @@ export function connection({ ask, now, timer, random, onReopen, onReread, onChan
   /** The server is there, whether or not it lets the page follow the work. */
   const answered = () => {
     question = null;
+    isDoubted = false;
     rest();
     if (isLost) {
       comeBack(false);
@@ -208,7 +212,11 @@ export function connection({ ask, now, timer, random, onReopen, onReread, onChan
       }
     },
 
-    /** The stream is open: the server is there, and the page follows the work. */
+    /**
+     * The stream is open: the server is there, and the page follows the work. One that opens while the server is
+     * asked for a request without an answer may have been let through before the server went, and the question
+     * goes on.
+     */
     follows() {
       if (isOver) {
         return;
@@ -217,13 +225,15 @@ export function connection({ ask, now, timer, random, onReopen, onReread, onChan
       if (returning !== null) {
         return;
       }
-      question = null;
-      rest();
+      if (!isDoubted) {
+        question = null;
+        rest();
+        since = null;
+      }
       if (isLost) {
         comeBack(true);
         return;
       }
-      since = null;
       tries = 0;
       isAway = false;
       if (isStale) {
@@ -262,6 +272,7 @@ export function connection({ ask, now, timer, random, onReopen, onReread, onChan
         askLater();
       } else if (!isLost && question === null) {
         since ??= now();
+        isDoubted = true;
         put();
       }
     },
@@ -302,6 +313,7 @@ export function connection({ ask, now, timer, random, onReopen, onReread, onChan
       stopFollowing(now());
       since = null;
       question = null;
+      isDoubted = false;
       returning = null;
       rest();
     },
