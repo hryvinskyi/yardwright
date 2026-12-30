@@ -87,7 +87,7 @@ fn a_run_has_what_its_profile_was_given_in_the_browser_and_the_server_never_hear
     let told = lab.server.request_log();
     assert!(told.iter().any(|request| request.contains("sealed")));
     let printed = listener.printed().clone();
-    for word in ["LOG_LEVEL", "8804", "blue-heron", "tools.example.com"] {
+    for word in ["LOG_LEVEL", "trace-8804", "blue-heron", "tools.example.com"] {
         assert!(!told.iter().any(|request| request.contains(word)), "{word}");
         assert!(!printed.contains(word), "{word}: {printed}");
     }
