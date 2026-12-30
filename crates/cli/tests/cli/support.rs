@@ -79,6 +79,12 @@ impl Setup {
         self.yw_as(&who.handle, cwd)
     }
 
+    /// What `yw <args>` came to, run as the person with this handle outside every checkout.
+    pub fn run(&self, handle: &str, args: &[&str]) -> Output {
+        let mut yw = self.yw_as(handle, &self.elsewhere());
+        yw.args(args).output().unwrap()
+    }
+
     /// `yw` run as the person with this handle.
     pub fn yw_as(&self, handle: &str, cwd: &Path) -> Command {
         let home = self.home_of(handle);

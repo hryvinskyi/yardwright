@@ -12,6 +12,7 @@ use yw_client::branch::top_branch;
 use yw_client::state::BeatBy;
 use yw_client::{Client, ClientError, ClientOptions};
 
+use super::super::closed::Closed;
 use super::super::journal::Journal;
 use super::{Lease, holds, local_state};
 use crate::commands::worktree::pool::Pool;
@@ -29,12 +30,14 @@ pub(in super::super) const UNHEARD_LIMIT: Duration = Duration::from_secs(30 * 60
 const BEAT_LIMIT: Duration = Duration::from_secs(5);
 
 /// Why a beat did not confirm the hold.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Missed {
     /// The server gave no answer of its own, which says nothing of the hold.
     Unheard(&'static str),
     /// The worktree may not be this run's any more.
     Lost(&'static str),
+    /// The project takes no changes, and so no beat.
+    Closed(Closed),
 }
 
 impl Lease {
@@ -61,10 +64,14 @@ impl Lease {
                 let note = |text: &str| journal.note(text);
                 let watched =
                     lease.watch_until_done(&client, &pool, &stop, &done_rx, unheard_limit, &note);
-                if let Err(reason) = watched
-                    && !stop.swap(true, Ordering::AcqRel)
-                {
-                    journal.note(&format!("stop_lease {reason}"));
+                match watched {
+                    Ok(()) => {}
+                    Err(Missed::Closed(closed)) => closed.stops(&stop, &journal),
+                    Err(Missed::Unheard(reason) | Missed::Lost(reason)) => {
+                        if !stop.swap(true, Ordering::AcqRel) {
+                            journal.note(&format!("stop_lease {reason}"));
+                        }
+                    }
                 }
             })
             .map_err(local_state)?;
@@ -82,11 +89,11 @@ impl Lease {
         done: &Receiver<()>,
         unheard_limit: Duration,
         note: &dyn Fn(&str),
-    ) -> Result<(), &'static str> {
+    ) -> Result<(), Missed> {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
-            .map_err(|_| "heartbeat_runtime_failed")?;
+            .map_err(|_| Missed::Lost("heartbeat_runtime_failed"))?;
         let mut unheard_since = None;
         while !stop.load(Ordering::Acquire) && done.try_recv().is_err() {
             let beat = runtime
@@ -99,13 +106,13 @@ impl Lease {
                     }
                     BEAT_EVERY
                 }
-                Err(Missed::Lost(reason)) => return Err(reason),
+                Err(missed @ (Missed::Lost(_) | Missed::Closed(_))) => return Err(missed),
                 Err(Missed::Unheard(reason)) => {
                     if unheard_since.is_none() {
                         note(&format!("lease_unheard {reason}"));
                     }
                     if unheard_since.get_or_insert_with(Instant::now).elapsed() >= unheard_limit {
-                        return Err(reason);
+                        return Err(Missed::Unheard(reason));
                     }
                     BEAT_AGAIN
                 }
@@ -166,6 +173,9 @@ impl Lease {
 
 // Do not put remote messages, URLs or local paths into the activity log.
 fn heartbeat_error(error: &ClientError, fallback: &'static str) -> Missed {
+    if let Some(closed) = Closed::of(error) {
+        return Missed::Closed(closed);
+    }
     match error {
         ClientError::Timeout { .. } => Missed::Unheard("heartbeat_timeout"),
         ClientError::Network { .. } => Missed::Unheard("heartbeat_network"),

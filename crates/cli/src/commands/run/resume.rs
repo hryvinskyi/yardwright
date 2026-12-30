@@ -52,7 +52,7 @@ pub async fn resume(
     check_recorded_worktree(key, ctx)?;
     let connection = ctx.connect().await?;
     let journal = Journal::of(connection.state.runs(), key, principal(ctx));
-    let _driving = lock_run(&connection, &journal, key).await?;
+    let driving = lock_run(&connection, &journal, key).await?;
     let mut record = read(&journal, key)?;
     agent_copies::clear(&journal, &record);
     require_recorded_worktree(&record)?;
@@ -81,6 +81,7 @@ pub async fn resume(
             checkpoint(&journal, &record)?;
         }
         let (stop, _signals) = stop_on_signals(&journal);
+        driving.stops_by(&stop);
         let caller = Caller { stop, order };
         let with = Taking {
             connection: &connection,
@@ -172,6 +173,7 @@ pub async fn resume(
     claim_held_up(&connection, &journal, &mut record, ctx).await?;
     journal.note("resumed");
     let (stop, _signals) = stop_on_signals(&journal);
+    driving.stops_by(&stop);
     let caller = Caller { stop, order };
     let team = gone_on_with(Team::new(settings, crew), &journal, &mut record, ctx)?;
     drive(&connection, &journal, record, team, ctx, &caller).await

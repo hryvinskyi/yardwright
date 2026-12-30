@@ -9,7 +9,7 @@ use super::diagnostics::{pool_files, prepared_slot, settings};
 use super::*;
 
 /// The request by which a run says that it still works in its worktree of the pool.
-const BEAT: &str = "/v1/worktrees/beat";
+pub(super) const BEAT: &str = "/v1/worktrees/beat";
 
 /// Has `command`, called `name`, clean up after every tree.
 fn cleans_up(lab: &Lab, name: &str, command: &str) {
@@ -24,16 +24,16 @@ fn cleanup(lab: &Lab) -> String {
     told[0]["cleanup"].as_str().unwrap().to_owned()
 }
 
-fn log(lab: &Lab, key: &str) -> String {
+pub(super) fn log(lab: &Lab, key: &str) -> String {
     text(&lab.yw(&["run", "log", key]).stdout)
 }
 
 /// A run of `item` at its work, and its key.
-fn begun(lab: &Lab, item: &str) -> (Child, String) {
+pub(super) fn begun(lab: &Lab, item: &str) -> (Child, String) {
     let mut running = lab
         .process(&["run", item])
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()
         .unwrap();
     let mut first = String::new();
@@ -45,7 +45,7 @@ fn begun(lab: &Lab, item: &str) -> (Child, String) {
 }
 
 /// Waits for what the process at its work has to come to.
-fn wait_until(running: &mut Child, what: &str, mut is_so: impl FnMut() -> bool) {
+pub(super) fn wait_until(running: &mut Child, what: &str, mut is_so: impl FnMut() -> bool) {
     let waited = Instant::now();
     while !is_so() {
         assert!(running.try_wait().unwrap().is_none(), "over before: {what}");
@@ -54,7 +54,7 @@ fn wait_until(running: &mut Child, what: &str, mut is_so: impl FnMut() -> bool) 
     }
 }
 
-fn wait_until_over(running: &mut Child) {
+pub(super) fn wait_until_over(running: &mut Child) {
     let waited = Instant::now();
     while running.try_wait().unwrap().is_none() {
         assert!(waited.elapsed() < Duration::from_secs(60), "it goes on");

@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
 use yw_domain::handle::Handle;
-use yw_domain::member::{DisplayName, ExternalLogin, Role};
+use yw_domain::member::{DisplayName, ExternalLogin, PersonRole, Role};
 use yw_domain::slot::SlotName;
 
 use crate::api::ItemName;
@@ -44,6 +44,24 @@ pub struct Enrolled {
     pub member: Member,
     /// Their new token.
     pub token: Token,
+}
+
+/// `PATCH /v1/admin/members/{handle}`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct ChangeRole {
+    /// The role they get.
+    pub role: PersonRole,
+    /// The role the caller saw them have.
+    pub was: Role,
+}
+
+/// `PATCH /v1/admin/members/{handle}`'s answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoleChanged {
+    /// The member as they are then.
+    pub member: Member,
+    /// How many of their open invitations were withdrawn, because only an admin invites.
+    pub invitations_withdrawn: u64,
 }
 
 /// What removing a member took from them among the slots.

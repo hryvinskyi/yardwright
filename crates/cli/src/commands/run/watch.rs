@@ -237,11 +237,12 @@ async fn continue_answer(
 ) -> Result<bool, Failure> {
     let original = &observed.progress.run;
     let key = original.key();
-    let Some(_driving) =
+    let Some(driving) =
         ReportedWork::take(connection, journal).map_err(|error| unwritable(key, &error))?
     else {
         return Ok(false);
     };
+    driving.stops_by(stop);
     let mut record = read(journal, key)?;
     let run = &record.progress.run;
     if run.key() != key

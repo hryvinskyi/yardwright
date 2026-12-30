@@ -3,6 +3,8 @@
 //! server has the latest.
 
 use std::io;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use yw_run_local::{Agents, Stage, StageResult};
@@ -220,6 +222,14 @@ impl ReportedWork {
         let drive = async |patience| journal.drive_within(patience).await;
         let driving = in_turn(journal, || settling(journal), drive).await?;
         Ok(driving.map(|driving| Self::new(connection, journal, driving)))
+    }
+
+    /// Has the work that heeds `stop` end once the server takes nothing of the run any more because of its
+    /// project.
+    pub(super) fn stops_by(&self, stop: &Arc<AtomicBool>) {
+        if let Some(teller) = &self.teller {
+            teller.stops_by(stop);
+        }
     }
 
     /// Frees the run once the server heard the last of it, or `patience` is over. What is left of

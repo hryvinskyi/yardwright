@@ -192,6 +192,7 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
     journal.note(&format!("started for #{item}{agents}{by}"));
     println!("Run {key} of #{item} started{by}; yw run log {key} shows what it does.");
     let (stop, _signals) = stop_on_signals(&journal);
+    driving.stops_by(&stop);
     let caller = Caller {
         stop: Arc::clone(&stop),
         order,

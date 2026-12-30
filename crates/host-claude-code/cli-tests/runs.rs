@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use yw_test_server::{START, two_repositories};
 
 #[path = "../../cli/tests/runs/lab.rs"]
@@ -20,6 +20,8 @@ mod checks;
 mod ci;
 #[path = "clean_up.rs"]
 mod clean_up;
+#[path = "closed_project.rs"]
+mod closed_project;
 #[path = "copied_files.rs"]
 mod copied_files;
 #[path = "diagnostics.rs"]

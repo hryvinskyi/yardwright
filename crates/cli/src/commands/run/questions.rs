@@ -54,9 +54,10 @@ pub async fn answer(key: &RunKey, answer: String, ctx: &Context) -> Result<(), F
     };
     let connection = ctx.connect().await?;
     let journal = Journal::of(connection.state.runs(), key, principal(ctx));
-    let _driving = lock_run(&connection, &journal, key).await?;
+    let driving = lock_run(&connection, &journal, key).await?;
     let record = read(&journal, key)?;
     let (stop, _signals) = stop_on_signals(&journal);
+    driving.stops_by(&stop);
     let caller = Caller { stop, order: None };
     answer_record(&connection, &journal, record, answer, ctx, &caller).await
 }

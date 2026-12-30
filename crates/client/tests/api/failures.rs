@@ -8,8 +8,8 @@ use serde_json::json;
 
 use yw_client::api::{
     ChangeNoteRequest, CreateOutcome, EditRequest, HistoryEvent, HoldRecorded, HoldRequest,
-    HoldUntil, ItemFile, ItemFilter, ItemsQuery, NewFile, NewItem, NoteRequest, PageRequest,
-    PostMessage, Recipients, SaveLabelRequest, StartThread, UnlinkRequest,
+    HoldUntil, ItemFile, ItemFilter, ItemsQuery, NewFile, NewItem, NewProject, NoteRequest,
+    PageRequest, PostMessage, Recipients, SaveLabelRequest, StartThread, UnlinkRequest,
 };
 use yw_client::server_url::ServerUrl;
 use yw_client::token::Token;
@@ -155,6 +155,38 @@ fn what_a_repeat_would_find_there_already_is_not_sent_again_after_a_reset() {
         "it would be answered as a dependency that changed nothing: {error:?}"
     );
     assert_eq!(world.server.requests_to("/v1/items/1/holds"), 0);
+}
+
+#[test]
+fn a_project_whose_answer_was_lost_is_made_once_and_the_token_that_came_signs_in() {
+    let world = World::new();
+    let losing = yw_test_server::losing_first_answer(&world.server.url()).unwrap();
+    let new = |key: u8| NewProject {
+        slug: "globex".parse().unwrap(),
+        name: None,
+        colour: None,
+        key: Token::from_random([key; 32]),
+    };
+    run(async {
+        let alice = person_client(&losing, &world.alice.token);
+        let made = alice.make_project(&new(1)).await.unwrap();
+        let there = client(&world.server.url(), made.token.expose());
+        assert_eq!(there.me().await.unwrap().project.slug.as_str(), "globex");
+        assert_eq!(world.server.requests_to("/v1/projects"), 2);
+        let another = alice.make_project(&new(2)).await.unwrap_err();
+        assert_eq!(another.code(), "project_exists");
+    });
+}
+
+#[test]
+fn a_page_in_place_of_the_table_of_a_projects_items_is_no_table() {
+    let page = HttpAnswer::new(200, "<p>Sign in to the network first.</p>");
+    let server = FakeHttp::start(page).unwrap();
+    let error = run(client(&server.url(), "yw_token").items_table()).unwrap_err();
+    assert!(
+        matches!(error, ClientError::Unexpected { status: 200, .. }),
+        "{error:?}"
+    );
 }
 
 #[test]

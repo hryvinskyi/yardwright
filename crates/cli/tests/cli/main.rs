@@ -23,6 +23,8 @@ mod files;
 #[cfg(test)]
 mod hook;
 #[cfg(test)]
+mod invitations;
+#[cfg(test)]
 mod labels;
 #[cfg(test)]
 mod login;
@@ -42,6 +44,8 @@ mod older_name;
 #[cfg(test)]
 #[cfg(unix)]
 mod pipelines;
+#[cfg(test)]
+mod project;
 #[cfg(test)]
 mod push;
 #[cfg(test)]

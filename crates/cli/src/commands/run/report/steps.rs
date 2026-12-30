@@ -113,6 +113,7 @@ impl ToldSteps {
                     Deaf::ToThisMachine => {
                         self.no_more_steps(journal, "steps_unsupported", &error.code())
                     }
+                    Deaf::Closed(closed) => Told::Closed(closed),
                 };
             }
         };

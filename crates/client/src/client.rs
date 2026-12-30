@@ -20,12 +20,14 @@ mod event_stream;
 mod events;
 mod files;
 mod grants;
+mod invitations;
 mod items;
 mod labels;
 mod members;
 mod news;
 mod notes;
 mod notify;
+mod project;
 mod repeat;
 mod run_asks;
 mod run_changes;
@@ -59,6 +61,7 @@ use crate::token::Token;
 use time::OffsetDateTime;
 
 pub use event_stream::Followed;
+pub use project::ItemsTable;
 use repeat::{Again, Repeat, again, lost};
 
 /// The `User-Agent` of every request.

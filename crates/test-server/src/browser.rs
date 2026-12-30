@@ -5,9 +5,9 @@ use std::io::{Read as _, Write as _};
 use std::net::{SocketAddr, TcpStream};
 use std::time::Duration;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
-use yw_server::ui::{FORM_TOKEN_HEADER, LOGIN_COOKIE, SESSION_COOKIE};
+use yw_server::ui::{FORM_TOKEN_HEADER, JOIN_COOKIE, LOGIN_COOKIE, SESSION_COOKIE};
 
 use crate::{Person, Setup, SetupError, TestServer, failed};
 
@@ -65,6 +65,35 @@ impl TestServer {
             cookie,
             form_token,
         })
+    }
+
+    /// Opens the link of an invitation and joins by it as `handle`, as its page does.
+    ///
+    /// # Errors
+    /// When the link leads to no such page, or the server lets nobody join by it.
+    pub fn join(&self, link: &str, handle: &str) -> Setup<Person> {
+        let (page, secret) = link
+            .split_once('#')
+            .ok_or_else(|| SetupError(format!("{link} carries no secret")))?;
+        let path = page
+            .strip_prefix(&self.url())
+            .ok_or_else(|| SetupError(format!("{page} is not on this server")))?;
+        let shown = request(self.address, "GET", path, &Sent::default())?;
+        accepted(&shown)?;
+        let form_token = shown.set_cookie(JOIN_COOKIE)?;
+        let page = Browser {
+            address: self.address,
+            cookie: format!("{JOIN_COOKIE}={form_token}"),
+            form_token,
+        };
+        // The same key again would be the same person joining once more.
+        let key = format!("yw_{handle:k<43}");
+        let joined = page.change(
+            "/ui/api/join",
+            &json!({"secret": secret, "handle": handle, "display_name": handle, "key": key}),
+        )?;
+        let token = joined["token"].as_str().unwrap_or_default();
+        self.sign_in(handle, token)
     }
 }
 
