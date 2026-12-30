@@ -6,7 +6,6 @@ use std::sync::atomic::Ordering;
 
 use yw_domain::run::wishes::WordsWish;
 use yw_domain::run::words::SaidToRun;
-use yw_run::sessions::PutOff;
 use yw_run::{Bringing, ReviewRequest, State, Step, TakenUp};
 use yw_run_local::{Standing, Trees};
 
@@ -82,7 +81,7 @@ pub(super) async fn take_up(
                 since.filter(|said| said.wish.as_ref().and_then(WordsWish::review).is_none())
             }
             Asked::Waits(left) => {
-                leave(journal, record, Some(&left.put_off))?;
+                leave(journal, record, Some(&left))?;
                 if !has_more {
                     return Err(left.into_failure(record.progress.run.key()));
                 }
@@ -141,7 +140,7 @@ async fn work_on(
             Ok(is_for_the_agent) => is_for_the_agent.then_some(said),
             Err(_) if has_more => None,
             Err(left) => {
-                leave(journal, record, Some(&left.put_off))?;
+                leave(journal, record, Some(&left))?;
                 return Err(left.into_failure(&key));
             }
         },
@@ -196,7 +195,7 @@ async fn work_on(
             with.give_tree_back(&trees, record).await;
             return match not_taken? {
                 (_, Some(left)) => {
-                    leave(journal, record, Some(&left.put_off))?;
+                    leave(journal, record, Some(&left))?;
                     Err(left.into_failure(&key))
                 }
                 (_, None) => Ok(None),
@@ -219,7 +218,7 @@ async fn work_on(
     record.standing = record.publication.take();
     record.told = false;
     record.progress.run = settle(&record.progress.run, Step::TakenUp(Box::new(up)));
-    record.progress.puts_off(left.map(|left| left.put_off));
+    puts_off(journal, record, left.as_ref());
     checkpoint(journal, record)?;
     if let Some(sending) = sending {
         let_go(connection, &key, &sending).await;
@@ -229,13 +228,29 @@ async fn work_on(
 }
 
 /// Writes down which words of its person the run leaves waiting, when that is news.
-fn leave(journal: &Journal, record: &mut Record, put_off: Option<&PutOff>) -> Result<(), Failure> {
+fn leave(
+    journal: &Journal,
+    record: &mut Record,
+    left: Option<&LeftWaiting>,
+) -> Result<(), Failure> {
+    if puts_off(journal, record, left) {
+        checkpoint(journal, record)?;
+    }
+    Ok(())
+}
+
+/// Has the `record` say which words the run leaves waiting, and the `journal` why. Whether that is news.
+fn puts_off(journal: &Journal, record: &mut Record, left: Option<&LeftWaiting>) -> bool {
+    let put_off = left.map(|left| &left.put_off);
     let sessions = record.progress.sessions.as_ref();
     if sessions.is_none_or(|sessions| sessions.put_off() == put_off) {
-        return Ok(());
+        return false;
+    }
+    if let Some(left) = left {
+        left.note_in(journal);
     }
     record.progress.puts_off(put_off.cloned());
-    checkpoint(journal, record)
+    true
 }
 
 /// Whether what comes into the branch is, at the last, what the base got and the pull request does not

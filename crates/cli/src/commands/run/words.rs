@@ -397,6 +397,8 @@ pub(super) struct SaidOnServer<'a> {
     thread: Option<JoinHandle<()>>,
     /// Holds true once the run ends without what is still on its way.
     leaves: watch::Sender<bool>,
+    /// Keeps on this machine why words wait.
+    journal: &'a Journal,
     /// Tells whether this machine can do what is asked for together with words.
     takeovers: &'a Takeovers<'a>,
     /// Those the run works in one of.
@@ -437,7 +439,7 @@ impl<'a> SaidOnServer<'a> {
     /// its way. When it cannot be asked for at all, the run goes on without it.
     pub(super) fn to(
         connection: &Connection,
-        journal: &Journal,
+        journal: &'a Journal,
         run: &Run,
         takeovers: &'a Takeovers<'a>,
         trees: &'a Trees,
@@ -474,6 +476,7 @@ impl<'a> SaidOnServer<'a> {
             questions,
             thread,
             leaves,
+            journal,
             takeovers,
             trees,
         }
@@ -508,6 +511,9 @@ impl Words for SaidOnServer<'_> {
                     Err(left) => {
                         let put_off = left.put_off.clone();
                         let is_news = sessions.is_some_and(|told| told.put_off() != Some(&put_off));
+                        if is_news {
+                            left.note_in(self.journal);
+                        }
                         // Others are told the reason alone; the names of files are for whoever sits here.
                         if is_news && request_in(&said).is_some() {
                             println!("{}", left.into_failure(run.key()).message);

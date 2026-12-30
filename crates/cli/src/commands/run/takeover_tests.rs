@@ -17,7 +17,7 @@ use yw_domain::run::turns::{GoBack, GoBackTo, TurnNumber};
 use yw_domain::run::wishes::WordsWish;
 use yw_domain::run::words::{RunWords, WordPictures};
 use yw_run::Run;
-use yw_run_local::RunFile;
+use yw_run_local::{Obstacle, RunFile};
 
 use super::*;
 use crate::commands::run::sample::{after_turns, record, request, said};
@@ -142,6 +142,29 @@ fn words_are_put_off_with_the_reason_that_this_machine_cannot_do_what_is_asked_f
     }
     machine.says("[run");
     assert_eq!(why(false, Some(agents(None)), 1), unready);
+}
+
+#[test]
+fn what_stands_in_the_way_of_a_return_is_named_on_this_machine_and_nowhere_else() {
+    let mine = vec!["config/local.toml".to_owned()];
+    let run = at_work();
+    for (obstacle, why) in [
+        (Obstacle::NotInGit(mine.clone()), WhyPutOff::FileInTheWay),
+        (Obstacle::Copied(mine.clone()), WhyPutOff::FileInTheWay),
+        (Obstacle::Submodules(mine), WhyPutOff::SubmoduleMoved),
+    ] {
+        let error = NoWayBack::InTheWay(vec![obstacle]);
+        let left = Refused::no_way_back(why, &error).leaves(&SendingKey::parse("w-1").unwrap());
+        assert!(left.why().contains("config/local.toml"), "{}", left.why());
+        let failure = left.into_failure(run.key());
+        assert!(failure.message.contains("config/local.toml"));
+        let told = failure.told.unwrap();
+        assert!(!told.contains("local.toml"), "{told}");
+        assert!(told.contains("something stands in the way"), "{told}");
+        for said in [&failure.message, &told] {
+            assert!(said.contains("--instead --back-to <turn>"), "{said}");
+        }
+    }
 }
 
 #[test]

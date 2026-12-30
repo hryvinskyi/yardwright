@@ -163,6 +163,9 @@ pub enum TreeError {
     RemoteStopped,
 }
 
+/// That there are obstacles, without the names in them.
+pub(crate) const IN_THE_WAY: &str = "something stands in the way of the files that would come back";
+
 impl TreeError {
     /// A summary that does not repeat command output or private paths. The files that the settings of
     /// the runs name are none.
@@ -180,7 +183,7 @@ impl TreeError {
             }
             Self::NotBeside(NotBeside::NoBranch(_)) => "there is no branch by that name",
             Self::Conflict(_) => "the work conflicts with the base",
-            Self::InTheWay(_) => "something stands in the way of the files that would come back",
+            Self::InTheWay(_) => IN_THE_WAY,
             Self::NotAsCommitted(_) => "the files did not come back as their commit has them",
             Self::NotUndone { .. } => {
                 "the files came back in part, and those from before could not be put back"

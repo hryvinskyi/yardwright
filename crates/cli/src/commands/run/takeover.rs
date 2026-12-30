@@ -19,6 +19,7 @@ use yw_run_local::{
 };
 
 use super::agents::{Proofs, environments, reviewer_environment};
+use super::journal::Journal;
 use super::journal::record::{Policy, Record};
 use super::settings::{run_file, unknown_profile};
 use crate::context::Context;
@@ -92,10 +93,12 @@ impl Refused {
 
     /// That the run does not go back, for the reason `error` gives.
     pub(super) fn no_way_back(why: WhyPutOff, error: &NoWayBack) -> Self {
-        let cannot = format!("The run cannot go back as you ask: {error}.");
+        let cannot = |why: &str| format!("The run cannot go back as you ask: {why}.");
+        let here = cannot(&error.to_string());
         Self {
             why,
-            failure: Failure::refused("run_not_gone_back", cannot),
+            failure: Failure::refused("run_not_gone_back", here)
+                .telling(cannot(&error.diagnostic())),
         }
     }
 
@@ -128,21 +131,41 @@ pub(super) struct LeftWaiting {
 }
 
 impl LeftWaiting {
+    /// Why they wait, as whoever is at this machine reads it.
+    pub(super) fn why(&self) -> &str {
+        &self.failure.message
+    }
+
+    /// Notes why in the `journal` of the run, which stays on this machine.
+    pub(super) fn note_in(&self, journal: &Journal) {
+        journal.note(&format!("left_waiting {}", self.why()));
+    }
+
     /// The failure of a command that was to have run `key` go on with them.
     pub(super) fn into_failure(self, key: &RunKey) -> Failure {
-        let mut failure = self.failure;
-        let waiting = still_waiting(key);
-        failure.message = format!("{} {waiting}", failure.message);
-        failure.told = failure.told.map(|told| format!("{told} {waiting}"));
-        failure
+        self.failure
+            .followed_by(&still_waiting(key, self.put_off.why))
     }
 }
 
-/// What a person can do with words that run `key` does not take. Words said in their place would ask for the
-/// same again, unless they say that they do not.
-fn still_waiting(key: &RunKey) -> String {
+/// What a person can do with words that run `key` does not take for the reason `why`. Words said in their
+/// place would ask for the same again, unless they say that they do not.
+fn still_waiting(key: &RunKey, why: WhyPutOff) -> String {
+    let without_files = match why {
+        WhyPutOff::FileInTheWay
+        | WhyPutOff::SubmoduleMoved
+        | WhyPutOff::CommitGone
+        | WhyPutOff::OthersCameIn => format!(
+            " To have it go back without the files, use yw run tell {key} \"<words>\" --instead --back-to <turn>."
+        ),
+        WhyPutOff::NoAgents
+        | WhyPutOff::NotReady
+        | WhyPutOff::TooManySessions
+        | WhyPutOff::BranchesApart
+        | WhyPutOff::Other => String::new(),
+    };
     format!(
-        "What you said waits on. To have the agent go on as it is, use yw run tell {key} \"<words>\" --instead --as-now. To take back what you said, use yw run tell {key} --take-back."
+        "What you said waits on.{without_files} To have the agent go on as it is, use yw run tell {key} \"<words>\" --instead --as-now. To take back what you said, use yw run tell {key} --take-back."
     )
 }
 
@@ -161,7 +184,7 @@ pub(super) fn left_waiting(key: &RunKey, put_off: &PutOff) -> String {
             "a file that git does not keep lies where one of the files goes that you want back"
         }
         WhyPutOff::SubmoduleMoved => {
-            "a submodule was at another commit then, and git does not take its files back"
+            "a submodule was at another commit then or holds changes of its own, and git does not take its files back"
         }
         WhyPutOff::CommitGone => "the commit that held the files you want back is gone",
         WhyPutOff::OthersCameIn => {
@@ -171,7 +194,7 @@ pub(super) fn left_waiting(key: &RunKey, put_off: &PutOff) -> String {
     };
     format!(
         "The run did not take what you said last: {why}. {}",
-        still_waiting(key)
+        still_waiting(key, put_off.why)
     )
 }
 

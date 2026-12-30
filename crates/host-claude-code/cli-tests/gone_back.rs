@@ -128,6 +128,9 @@ fn a_run_between_two_pieces_of_its_work_goes_back_once_the_file_in_the_way_that_
     until("put off", &|| why() == Some(WhyPutOff::FileInTheWay));
     assert_eq!(fs::read_to_string(&mine).unwrap(), "mine\n");
     assert_eq!(lab.calls("implement"), 2);
+    let log = text(&lab.yw(&["run", "log", &key]).stdout);
+    let named = |line: &&str| line.contains(" left_waiting ") && line.contains("note.rs");
+    assert_eq!(log.lines().filter(named).count(), 1, "{log}");
 
     fs::remove_file(&mine).unwrap();
     until("gone back", &|| lab.calls("implement") == 3);

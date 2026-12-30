@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use yw_run::State;
 use yw_run::sessions::RunSessions;
-use yw_run_local::{RunSettings, Trees};
+use yw_run_local::{RunSettings, Trees, in_the_way};
 
 use super::super::agent_copies;
 use super::super::agents::programs;
@@ -189,12 +189,17 @@ async fn drive_once(
     // A picture on its way would be written after the copies are gone.
     drop(words);
     agent_copies::clear(journal, &record);
-    print_where_it_stands(&record);
+    let names = in_the_way(trees, &record.progress.run).map(|obstacles| obstacles.to_string());
+    if let Some(names) = &names {
+        journal.note(&format!("held_up {names}"));
+    }
+    print_where_it_stands(&record, names.as_deref());
     Ok(Driven::Over)
 }
 
-/// Prints where the run stands now, and what its person can do about it.
-fn print_where_it_stands(record: &Record) {
+/// Prints where the run stands now, and what its person can do about it. What stands `in_the_way` of a run
+/// that is held up is told here by name.
+fn print_where_it_stands(record: &Record, in_the_way: Option<&str>) {
     println!("{}", line(record));
     let more = if *record.progress.run.state() == State::Answered {
         said_beside(record)
@@ -207,6 +212,9 @@ fn print_where_it_stands(record: &Record) {
     let sessions = sessions.filter(|_| !record.known_state().is_over());
     if let Some(put_off) = sessions.and_then(RunSessions::put_off) {
         println!("{}", left_waiting(key, put_off));
+    }
+    if let Some(names) = in_the_way {
+        println!("In its way: {names}.");
     }
     if record.progress.run.held_up().is_some() {
         println!("Settle what held it up, then go on by yw run resume {key}.");

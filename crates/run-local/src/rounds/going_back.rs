@@ -102,7 +102,7 @@ impl Rounds<'_> {
             Err(error) => {
                 // With something in the way nothing is changed, and its person can clear it.
                 let step = if matches!(error, TreeError::InTheWay(_)) {
-                    Step::HeldUp(error.to_string())
+                    Step::HeldUp(error.diagnostic().into_owned())
                 } else {
                     tree_failure(error)
                 };

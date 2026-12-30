@@ -1,5 +1,7 @@
 //! Whether a run can go back to an earlier place, and what it writes down before it does.
 
+use std::borrow::Cow;
+
 use thiserror::Error;
 
 use yw_domain::commit::CommitSha;
@@ -9,7 +11,7 @@ use yw_run::{
     BackRequest, FilesOf, GoingBack, PutBack, Run, Spent, Step, Workplace, commit_message,
 };
 
-use crate::trees::{Obstacle, TreeError, Trees};
+use crate::trees::{IN_THE_WAY, Obstacle, TreeError, Trees};
 
 /// Why a run does not go back as its person asks. The words that ask for it wait on.
 #[derive(Debug, Error)]
@@ -35,6 +37,17 @@ pub enum NoWayBack {
 }
 
 impl NoWayBack {
+    /// The reason as it may leave this machine: without the names of files, and without what git printed.
+    pub fn diagnostic(&self) -> Cow<'static, str> {
+        match self {
+            Self::NotNow | Self::TooManySessions | Self::OthersCameIn | Self::CommitGone(_) => {
+                self.to_string().into()
+            }
+            Self::InTheWay(_) => IN_THE_WAY.into(),
+            Self::Unknown(error) => error.diagnostic(),
+        }
+    }
+
     /// What others are told of it, without the names of files; `None` for what passes by itself.
     pub fn why(&self) -> Option<WhyPutOff> {
         match self {
@@ -48,6 +61,15 @@ impl NoWayBack {
             }),
         }
     }
+}
+
+/// What stands in the way of the return that holds the `run` up, by name; `None` when nothing does any more,
+/// or something else holds it up.
+pub fn in_the_way(trees: &Trees, run: &Run) -> Option<NoWayBack> {
+    run.held_up()?;
+    let back = run.going_back()?.put_back.as_ref()?;
+    let obstacles = trees.obstacles_to(run.workplace()?, &back.to).ok()?;
+    (!obstacles.is_empty()).then_some(NoWayBack::InTheWay(obstacles))
 }
 
 /// The commit whose files come back when `run`, which has these `sessions`, goes back from its work as

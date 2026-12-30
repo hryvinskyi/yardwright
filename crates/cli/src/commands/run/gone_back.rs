@@ -48,11 +48,8 @@ impl InATree<'_> {
             return Ok(None);
         };
         let request = &going.request;
-        way_back_at(self.trees, self.place, run, self.sessions(), request).map_err(|error| {
-            let mut failure = refused(&error);
-            failure.message = format!("{} {}", failure.message, another(run.key()));
-            failure
-        })?;
+        way_back_at(self.trees, self.place, run, self.sessions(), request)
+            .map_err(|error| refused(&error).followed_by(&another(run.key())))?;
         let again = going_on_back(self.trees, self.place, going).map_err(not_brought_back)?;
         Ok(Some(again).filter(|again| again != going))
     }

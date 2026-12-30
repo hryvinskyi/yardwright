@@ -132,7 +132,8 @@ pub enum RunAction {
         #[arg(long, hide = true)]
         order: Option<PathBuf>,
     },
-    /// Show why and what a run changed, what it did, step by step, and what its programs printed.
+    /// Show why and what a run changed, what it did, step by step, what its programs printed, and the turns
+    /// and returns of its agent.
     Log {
         /// The run's key.
         #[arg(value_parser = RunKey::parse)]

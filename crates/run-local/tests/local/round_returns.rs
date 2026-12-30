@@ -6,6 +6,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use yw_domain::run::turns::{GoBack, GoBackTo, ReturnNumber, TurnNumber};
 use yw_domain::run::wishes::WordsWish;
 use yw_run::{Bringing, Does};
+use yw_run_local::in_the_way;
 
 use super::round_answers::{answers, says};
 use super::round_merges::base_gets;
@@ -371,8 +372,14 @@ fn a_file_that_comes_in_the_way_of_a_return_that_began_holds_the_run_up_until_it
             }
         },
     );
-    let why = held_up.run.held_up().unwrap();
-    assert!(why.contains("stands in the place of files"), "{why}");
+    // The server hears it too, and is told the name of no file.
+    let why = "something stands in the way of the files that would come back";
+    assert_eq!(held_up.run.held_up(), Some(why));
+    let named = in_the_way(&factory.bench.trees, &held_up.run).unwrap();
+    assert!(
+        named.to_string().ends_with("come back: first.rs"),
+        "{named}"
+    );
     assert_eq!(read(&mine), "mine");
     assert_eq!(factory.implementer.calls(), 2);
 

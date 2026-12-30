@@ -104,6 +104,14 @@ impl Failure {
         self
     }
 
+    /// The same failure with a `sentence` more, which may leave this machine.
+    #[must_use]
+    pub fn followed_by(mut self, sentence: &str) -> Self {
+        self.message = format!("{} {sentence}", self.message);
+        self.told = self.told.map(|told| format!("{told} {sentence}"));
+        self
+    }
+
     /// The exit status of the class.
     pub fn exit_code(&self) -> ExitCode {
         ExitCode::from(match self.kind {

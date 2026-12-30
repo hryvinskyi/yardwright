@@ -86,6 +86,6 @@ pub use trees::{
 };
 pub use verification::{LabelFacts, VerificationError, run_label_verifier, verify_label_proof};
 pub use views::{Pictures, Side, ViewFiles};
-pub use way_back::{NoWayBack, going_back, going_on_back, way_back, way_back_at};
+pub use way_back::{NoWayBack, going_back, going_on_back, in_the_way, way_back, way_back_at};
 pub use word_pictures::WordPictureFiles;
 pub use words::{Heard, Words};
