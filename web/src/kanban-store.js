@@ -96,7 +96,8 @@ import { createSeen } from './run-seen.js';
  * @property {import('./kanban-place.js').Address} address
  * @property {import('./coalesce.js').Timer<H>} timer
  * @property {() => boolean} hidden whether nobody can see the page
- * @property {() => boolean} opensFiles whether the person opens files in an editor from here
+ * @property {(machine: string | null) => boolean} opensFiles whether the person opens the files on a machine of
+ *   that id in an editor from here
  * @property {() => import('./kanban-hidden-columns.js').Hidden} hiddenColumns the columns the person keeps off the board
  * @property {() => import('./kanban-hidden-parts.js').Hidden} hiddenParts what of the cards the person does without
  * @property {() => string} newKey a name nobody else gives to a sending

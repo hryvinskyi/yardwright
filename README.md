@@ -1290,11 +1290,16 @@ start here with the agents of `[run]` or of any profile, and otherwise says why 
   `yw run log <run>`, which tells them all, when the run's machine does not listen.
 - **Open the work in your editor** with *Files on* and the name of the machine. It shows the path of the worktree the
   run works in, or opens one for you as `yw run tree` does (*Open the work here*). Choose your editor once in
-  *Settings*: VS Code, Cursor, Windsurf, Zed, PhpStorm or IntelliJ IDEA. *Open in* and its name then opens the worktree,
+  *Settings*: VS Code, Cursor, Windsurf, Zed, PhpStorm, IntelliJ IDEA, or another one that you describe by the address
+  it opens a file with, like `myeditor://open?file={path}&line={line}`. *Open in* and its name then opens the worktree,
   and under *Changes* a single file at its first changed line, unless the worktree opened for you is at another commit
-  than the changes on the page. The link opens the path on the computer your browser is on, so it works only where the
-  run's machine is that computer; *Copy path* works everywhere. *Remove it* removes the worktree, once its commands have
-  ended when they still run. When it holds changes, the page says so and does not offer that.
+  than the changes on the page. *Remove it* removes the worktree, once its commands have ended when they still run. When
+  it holds changes, the page says so and does not offer that.
+- **Open the work on another computer.** The link opens the path on the computer your browser is on. When the run's
+  machine is another one, press *Where it is…* at that machine in *Settings*, and give the name you reach it by over
+  SSH, like `alice@build.example.com`. VS Code, Cursor and Zed then open the worktree and the files there; with a port
+  in the name only Zed does, so give the computer a name in `~/.ssh/config` for the others. For any other editor the
+  page shows the `ssh` command beside the path. Your browser keeps that name, once for all checkouts of the machine.
 - **Questions.** Answers you give on **Questions** are picked up without `--wait-for-answers`. A question a run could not
   put on its item, as when the server was away, is put there by the listener. The listener also tells the server how a run
   ended when the server could not be told at that moment.
@@ -1927,10 +1932,10 @@ drawn in one frame:
   answer or a message, the editor that opens the files of a run, the browser alerts, your saved texts, the project's
   labels, and what your machines that [listen](#start-stop-and-resume-runs-from-the-browser) say of themselves: how many
   more runs each takes, and with which agents. A choice acts at once; a text and a label are kept on the server once you
-  press *Save*, and a label changes for the whole project. Your browser keeps the colours, the rail, the key and the
-  editor for all its tabs, and the alerts for one tab; *Forget it…* names all that it keeps and has it forgotten, while
-  you stay signed in. *Report a problem with Yardwright…* shows a text with the release and your browser, and leads to a
-  new issue on GitHub or to the page that `YW_SUPPORT_URL` names. *Change…* at a machine
+  press *Save*, and a label changes for the whole project. Your browser keeps the colours, the rail, the key, the editor
+  and where your machines are for all its tabs, and the alerts for one tab; *Forget it…* names all that it keeps and has
+  it forgotten, while you stay signed in. *Report a problem with Yardwright…* shows a text with the release and your
+  browser, and leads to a new issue on GitHub or to the page that `YW_SUPPORT_URL` names. *Change…* at a machine
   [changes how runs work there](docs/operations.md#change-how-runs-work-from-the-browser), in its `.git/yw/run.toml`,
   and with a code from the machine's terminal *Commands…*
   [what they execute](docs/operations.md#change-the-commands-of-runs-from-the-browser), *Worktrees…*

@@ -17,6 +17,7 @@ import { browserKept } from './kept-all.js';
 import { labelDesk } from './label-desk.js';
 import { machineCodes } from './machine-codes.js';
 import { commandsDesk } from './machine-commands-desk.js';
+import { machinePlaces } from './machine-places.js';
 import { poolDesk } from './machine-pool-desk.js';
 import { sealing } from './machine-seal.js';
 import { setupDesk } from './machine-setup-desk.js';
@@ -96,8 +97,9 @@ export function mountSettings(root, app, { window, subscribe, connection, door, 
   const tools = toolsDesk(ofSealed);
   const firstSteps = firstStepsCard(window);
   const kept = browserKept(window, { look, alerts });
+  const places = machinePlaces(window);
   const report = problemReport({ release: releases.release, browser: window.navigator.userAgent, support: root.dataset.support });
-  const ports = { look, firstSteps, sends, editors, alerts, kept, report, texts, labels, setups, commands, pools, tools, releases, showHelp };
+  const ports = { look, firstSteps, sends, editors, places, alerts, kept, report, texts, labels, setups, commands, pools, tools, releases, showHelp };
   /** An answer can come after the teardown: it draws nothing then. */
   const draw = () => {
     if (stands) {
@@ -146,6 +148,7 @@ export function mountSettings(root, app, { window, subscribe, connection, door, 
   const leaveReleases = releases.subscribe(draw);
   const leaveSends = sends.subscribe(draw);
   const leaveEditors = editors.subscribe(draw);
+  const leavePlaces = places.subscribe(draw);
   const leaveAlerts = alerts.subscribe(draw);
   document.addEventListener('visibilitychange', seen);
 
@@ -161,6 +164,7 @@ export function mountSettings(root, app, { window, subscribe, connection, door, 
     leaveReleases();
     leaveSends();
     leaveEditors();
+    leavePlaces();
     leaveAlerts();
     machines.stop();
     setups.stop();

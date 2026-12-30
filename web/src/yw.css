@@ -1271,6 +1271,9 @@ button.ln:focus-visible { outline-offset: -2px; }
 .settings__one h3 { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 .settings__words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
 .settings__one .acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.settings__form > .hint:empty { position: absolute; }
+.settings__place { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.settings__place .settings__one { margin: 4px 0; padding: 12px 0 0; border-width: 1px 0 0; border-radius: 0; background: none; }
 .settings__one--short { grid-template-columns: minmax(0, auto) auto minmax(max-content, 1fr); align-items: center; gap: 8px 12px; padding-block: 8px; }
 .settings__one--short .acts { justify-self: end; }
 .colours { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }

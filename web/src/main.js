@@ -30,6 +30,7 @@ import { mountInspector } from './inspector.js';
 import { mountKeyLabels } from './key-labels.js';
 import { localizeTimes, rememberZone } from './local-times.js';
 import { pageLook } from './look.js';
+import { machinePlaces } from './machine-places.js';
 import { namedFiles } from './named-files.js';
 import { newsReadNotice } from './news-read-notice.js';
 import { mountNewsReading } from './news-reading.js';
@@ -262,7 +263,7 @@ function startScreen(app, look) {
   const releases = releaseNews(window, required(app.dataset, 'release'));
   /** What draws and refreshes itself, by the element it is drawn in. @type {Readonly<Record<string, (element: HTMLElement) => void>>} */
   const ownScreens = {
-    '[data-kanban]': (board) => startBoard(board, app, { ...ofPage, subscribe, alerts, editors: editorChoice(window), keyHelp, commands, offerActions: actions.offer }),
+    '[data-kanban]': (board) => startBoard(board, app, { ...ofPage, subscribe, alerts, editors: editorChoice(window), places: machinePlaces(window), keyHelp, commands, offerActions: actions.offer }),
     '[data-agents]': (office) => startOffice(office, app, { ...ofPage, subscribe, look }),
     '[data-settings]': (settings) => startSettings(settings, app, { ...ofPage, subscribe, look, releases, sends, editors: editorChoice(window), alerts, showHelp }),
     '[data-project-page]': (project) => startProject(project, app, { ...ofPage, subscribe }),

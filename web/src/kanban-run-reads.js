@@ -22,7 +22,8 @@ import { NOT_ASKED, openTrees } from './kanban-tree-feed.js';
  * @property {Pick<import('./kanban-gateway.js').KanbanGateway, 'steps' | 'changes' | 'reviewers' | 'send' | 'answer'>} read
  * @property {import('./coalesce.js').Timer<H>} timer
  * @property {() => boolean} hidden whether nobody can see the page
- * @property {() => boolean} opensFiles whether the person opens files in an editor from here
+ * @property {(machine: string | null) => boolean} opensFiles whether the person opens the files on a machine of
+ *   that id in an editor from here
  * @property {() => import('./kanban-store.js').KanbanState['opened']} opened what the window shows
  * @property {() => string | null} remarkedOn the run whose story the person remarks on in the window
  * @property {(run: string, commit: string) => void} onCommit told the last commit that a run told of, as long
@@ -169,7 +170,7 @@ export function createRunReads({ read, timer, hidden, opensFiles, opened, remark
     };
     const hasMoved = machine.state !== run.standing.state;
     machine.state = run.standing.state;
-    const opens = part?.shows === 'changes' && opensFiles();
+    const opens = part?.shows === 'changes' && opensFiles(run.machine?.id ?? null);
     const comes = opens && !machine.opensFiles;
     machine.opensFiles = opens;
     if (comes) {

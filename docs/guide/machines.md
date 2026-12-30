@@ -49,9 +49,30 @@ All of it is in **Settings**, and acts at once:
 
 - **Appearance**: light or dark colours, or those of your system.
 - **Keys**: whether **Enter** sends what you write or makes a new line.
-- **Editor**: the program that opens the files of a run.
+- **Editor**: the program that opens the files of a run. For one that is not listed, choose **Another one**, write its
+  **Name** and its **Address**, and press **Save**. The documentation of the editor names the address. Write `{path}`
+  where the file goes, and `{line}` where the number of the line goes.
 - **Alerts**: what calls you, in this tab.
-- **What this browser keeps**: has all of these forgotten, with what you typed and did not send.
+- **What this browser keeps**: has all of these forgotten, with where your machines are and what you typed and did not
+  send.
+
+## Open files that are on another computer
+
+A link to your editor opens files on the computer you sit at. When the agents work on another one that you reach over
+SSH, say so once in each browser:
+
+1. In **Settings**, under **My machines**, press **Where it is…** at that machine. It has to listen.
+2. Choose **On another computer, over SSH**.
+3. Under **Its name for SSH**, write the host, with your user before `@` where it needs one, like
+   `alice@build.example.com`. A port goes after `:`.
+4. Press **Save**.
+
+VS Code, Cursor and Zed then open the files there. With a port, only Zed does. For the other two, give the computer a
+name in `~/.ssh/config` on the computer you sit at, and write that name here.
+
+Any other editor gets no link. Open the item, press **What the agent did**, and then **Files on** and the name of the
+machine: it shows the path and the command that reaches the computer. When it shows **Open the work here** instead,
+press that first.
 
 ## Save what you write often
 

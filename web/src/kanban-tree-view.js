@@ -6,6 +6,7 @@
 
 import { SendButton } from './connection-view.js';
 import { shortCommit } from './kanban-changes.js';
+import { ToRun } from './kanban-claim-agents.js';
 import { Unanswered, named } from './kanban-machine-view.js';
 import { h, useLayoutEffect } from './preact.js';
 
@@ -16,7 +17,7 @@ import { h, useLayoutEffect } from './preact.js';
 /**
  * What a tree is shown with.
  * @typedef {object} Ways
- * @property {import('./editors.js').Editor | null} editor the one the person chose
+ * @property {import('./files-way.js').FilesWay} way how the person opens what is on the machine
  * @property {(text: string, said: string) => void} copy
  * @property {() => void} look has the machine tell once more how the tree stands
  * @property {() => void} open has a tree made, or prepared once more
@@ -25,8 +26,8 @@ import { h, useLayoutEffect } from './preact.js';
  * @property {boolean} isAsking whether the machine is asked now
  */
 
-/** The page's settings, where the editor is chosen. */
-const SETTINGS = '/ui/settings#settings-editor';
+/** Where the person chooses the editor, and says which machine is another computer. */
+const CHOICES = Object.freeze({ editor: '/ui/settings#settings-editor', machine: '/ui/settings#settings-machines' });
 
 /** @param {{ words: string, run: () => void, disabled: boolean }} props */
 const Do = ({ words, run, disabled }) => h(SendButton, { type: 'button', class: 'btn', onClick: run, disabled }, words);
@@ -35,18 +36,26 @@ const Do = ({ words, run, disabled }) => h(SendButton, { type: 'button', class: 
  * A tree that is there: where, what is to know of it, and the ways into it.
  * @param {{ path: string, ways: Ways, children: Children, acts?: Children }} props
  */
-const Tree = ({ path, ways: { editor, copy }, children, acts = null }) => h(
+const Tree = ({ path, ways: { way: { chosen, editor, command }, copy }, children, acts = null }) => h(
   'div',
   { class: 'files-on__tree' },
   h('p', { class: 'mono files-on__path' }, path),
   children,
+  editor !== null || command === null ? null : h(
+    'p',
+    {},
+    chosen === null ? 'It is on another computer.' : `It is on another computer, and no link leads ${chosen} there.`,
+    h(ToRun, { remedy: { words: 'In a terminal:', command } }),
+  ),
   h(
     'div',
     { class: 'acts' },
     editor === null ? null : h('a', { class: 'btn btn--pri', href: editor.linkTo(path, null) }, `Open in ${editor.name}`),
     h('button', { type: 'button', class: 'btn', onClick: () => copy(path, 'Path copied.') }, 'Copy path'),
+    editor !== null || command === null ? null : h('button', { type: 'button', class: 'btn', onClick: () => copy(command, 'Command copied.') }, 'Copy command'),
     acts,
-    editor === null ? h('a', { class: 'mini', href: SETTINGS }, 'Choose your editor') : null,
+    chosen === null ? h('a', { class: 'mini', href: CHOICES.editor }, 'Choose your editor') : null,
+    chosen === null || command !== null ? null : h('a', { class: 'mini', href: CHOICES.machine }, 'Not on this computer?'),
   ),
 );
 

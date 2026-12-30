@@ -13,7 +13,8 @@ import { createRunReads } from './kanban-run-reads.js';
  * @property {import('./kanban-run-reads.js').RunReadsDeps<H>['read'] & Pick<import('./kanban-gateway.js').KanbanGateway, 'board' | 'item'>} read
  * @property {import('./coalesce.js').Timer<H>} timer
  * @property {() => boolean} hidden whether nobody can see the page
- * @property {() => boolean} opensFiles whether the person opens files in an editor from here
+ * @property {(machine: string | null) => boolean} opensFiles whether the person opens the files on a machine of
+ *   that id in an editor from here
  * @property {() => string | null} remarkedOn the run whose story the person remarks on in the window
  * @property {(run: string, commit: string) => void} onCommit told the last commit that a run told of
  * @property {() => Pick<Shown, 'board' | 'opened'>} state

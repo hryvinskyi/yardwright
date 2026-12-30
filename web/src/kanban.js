@@ -8,7 +8,7 @@
 import { CALLED, arrivals } from './alerts.js';
 import { isRelevant } from './change-following.js';
 import { connected } from './connection-view.js';
-import { editorOf } from './editors.js';
+import { filesWay } from './files-way.js';
 import { refuseDrops } from './kanban-attach-view.js';
 import { openFirstForm } from './kanban-first-form.js';
 import { kanbanGateway } from './kanban-gateway.js';
@@ -39,7 +39,8 @@ const AGES_MS = 60_000;
  * @property {import('./server-door.js').DoorOptions} door
  * @property {Window} window
  * @property {import('./browser-alerts.js').BrowserAlerts} alerts
- * @property {import('./editors.js').EditorChoice} editors
+ * @property {Pick<import('./editors.js').EditorChoice, 'editor' | 'subscribe'>} editors
+ * @property {Pick<import('./machine-places.js').MachinePlaces, 'at' | 'subscribe'>} places
  * @property {import('./offers.js').Offers<import('./key-help-view.js').KeyGroup>} keyHelp
  * @property {import('./offers.js').Offers<import('./palette-commands.js').Command>} commands
  * @property {import('./command-offer.js').FieldCommands['offer']} offerActions
@@ -54,11 +55,12 @@ const AGES_MS = 60_000;
  * @returns {() => void}
  * @throws {import('./shape.js').ContractError} when the page lacks the board's configuration
  */
-export function mountKanban(root, app, { clock, subscribe, connection, door, window, alerts, editors, keyHelp, commands, offerActions, onSignedOut }) {
+export function mountKanban(root, app, { clock, subscribe, connection, door, window, alerts, editors, places, keyHelp, commands, offerActions, onSignedOut }) {
   const { stream, kinds } = parseScreenConfig(app.dataset);
   const { document, history, location, navigator } = window;
   const columns = hiddenColumns(window);
   const parts = hiddenParts(window);
+  const wayTo = filesWay(editors, places);
   /** @type {import('./kanban-place.js').Address} */
   const address = {
     href: () => location.href,
@@ -70,7 +72,7 @@ export function mountKanban(root, app, { clock, subscribe, connection, door, win
     address,
     timer: PAGE_TIMER,
     hidden: () => document.hidden,
-    opensFiles: () => editorOf(editors.chosen()) !== null,
+    opensFiles: (machine) => wayTo(machine).editor !== null,
     hiddenColumns: columns.hidden,
     hiddenParts: parts.hidden,
     newKey: newKeyOf(window),
@@ -91,7 +93,7 @@ export function mountKanban(root, app, { clock, subscribe, connection, door, win
       }
     },
     origin: location.origin,
-    editor: () => editorOf(editors.chosen()),
+    wayTo,
     now: () => clock.now(),
     alerts,
     hideColumns: columns.hide,
@@ -141,10 +143,10 @@ export function mountKanban(root, app, { clock, subscribe, connection, door, win
   kanban.subscribe(draw);
   kanban.subscribe(call);
   const leaveAlerts = alerts.subscribe(onAlerts);
-  const leaveEditors = editors.subscribe(() => {
+  const leaveWays = [editors, places].map(({ subscribe }) => subscribe(() => {
     kanban.editorChosen();
     draw();
-  });
+  }));
   const leaveHiding = [columns, parts].map(({ subscribe }) => subscribe(kanban.hidingChosen));
   const leaveConnection = connection.subscribe(draw);
   draw();
@@ -175,7 +177,7 @@ export function mountKanban(root, app, { clock, subscribe, connection, door, win
     controller.abort();
     clearInterval(ages);
     leaveAlerts();
-    leaveEditors();
+    leaveWays.forEach((leave) => leave());
     leaveHiding.forEach((leave) => leave());
     leaveConnection();
     part.leave();

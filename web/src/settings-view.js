@@ -11,10 +11,11 @@
  */
 
 import { accountRows, newToken } from './account.js';
-import { EDITORS } from './editors.js';
 import { ToRun } from './kanban-claim-agents.js';
 import { h, useState } from './preact.js';
 import { Browser } from './settings-browser.js';
+import { NotKept, oneOf } from './settings-choices.js';
+import { Editor } from './settings-editor.js';
 import { Labels } from './settings-labels.js';
 import { Machines } from './settings-machines.js';
 import { Part } from './settings-part.js';
@@ -29,7 +30,8 @@ import { SavedTexts } from './settings-texts.js';
  * @property {Pick<import('./look.js').PageLook, 'chosen' | 'choose' | 'foldRail'>} look
  * @property {Pick<import('./first-steps-kept.js').CardChoice, 'chosen' | 'choose'>} firstSteps
  * @property {Pick<import('./send-key.js').SendKey, 'chosen' | 'choose'>} sends
- * @property {Pick<import('./editors.js').EditorChoice, 'chosen' | 'choose'>} editors
+ * @property {import('./settings-editor.js').Editors} editors
+ * @property {import('./settings-machine-place.js').Places} places
  * @property {Pick<import('./browser-alerts.js').BrowserAlerts, 'state' | 'toggle' | 'toggleSound'>} alerts
  * @property {import('./settings-browser.js').Kept} kept
  * @property {import('./problem-report.js').ProblemReport} report
@@ -56,23 +58,6 @@ const senders = (commandKey) => /** @type {const} */ ([
   { value: 'plain', label: 'Enter', says: `Shift Enter makes a new line. ${commandKey} Enter sends too.` },
 ]);
 
-/**
- * One of a few.
- * @template {string} T
- * @param {{ legend: string, name: string, value: T, options: readonly { value: T, label: string, says?: string }[], pick: (value: T) => void }} props
- */
-const oneOf = ({ legend, name, value, options, pick }) => h(
-  'fieldset',
-  { class: 'choices' },
-  h('legend', {}, legend),
-  options.map((option) => h(
-    'label',
-    { class: 'choice', key: option.value },
-    h('input', { type: 'radio', name, value: option.value, checked: option.value === value, onChange: () => pick(option.value) }),
-    h('span', {}, h('b', {}, option.label), option.says === undefined ? null : h('small', {}, option.says)),
-  )),
-);
-
 /** @param {{ label: string, checked: boolean, disabled?: boolean, turn: () => void }} props */
 const Switch = ({ label, checked, disabled = false, turn }) => h(
   'label',
@@ -80,9 +65,6 @@ const Switch = ({ label, checked, disabled = false, turn }) => h(
   h('input', { type: 'checkbox', checked, disabled, onChange: turn }),
   label,
 );
-
-/** What is said when the browser refused to keep a choice. */
-const NotKept = () => h('p', { class: 'field-error', role: 'alert' }, 'This browser keeps nothing for yw, so the choice was not made.');
 
 /** @param {{ account: import('./account.js').Account }} props */
 const You = ({ account }) => h(
@@ -108,27 +90,6 @@ function Appearance({ look, firstSteps }) {
       checked: isLed,
       turn: () => setUnkept(!firstSteps.choose(isLed ? 'hidden' : 'shown')),
     }),
-    unkept ? h(NotKept, {}) : null,
-  );
-}
-
-/** @type {readonly { value: import('./editors.js').EditorId, label: string }[]} */
-const EDITOR_CHOICES = Object.freeze([
-  { value: 'none', label: 'None' },
-  ...(/** @type {(keyof typeof EDITORS)[]} */ (Object.keys(EDITORS))).map((value) => ({ value, label: EDITORS[value].name })),
-]);
-
-/** @param {{ editors: SettingsPorts['editors'] }} props */
-function Editor({ editors }) {
-  const [unkept, setUnkept] = useState(false);
-  return h(
-    Part,
-    {
-      id: 'settings-editor',
-      title: 'Editor',
-      says: 'Kept in this browser, for all its tabs. The files of a run are opened on the computer this browser is on, so choose one if your runs work here too.',
-    },
-    oneOf({ legend: 'What opens the files of a run', name: 'editor', value: editors.chosen(), options: EDITOR_CHOICES, pick: (picked) => setUnkept(!editors.choose(picked)) }),
     unkept ? h(NotKept, {}) : null,
   );
 }
@@ -192,6 +153,6 @@ export const SettingsView = ({ ports, account, known, commandKey }) => [
     h(Problems, { report: ports.report }),
     h(SavedTexts, { desk: ports.texts }),
     h(Labels, { desk: ports.labels }),
-    h(Machines, { known, desks: ports }),
+    h(Machines, { known, desks: ports, places: ports.places }),
   ),
 ];

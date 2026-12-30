@@ -42,7 +42,7 @@ import { h, useRef, useState } from './preact.js';
 /**
  * What the window does beside the board.
  * @typedef {object} Desk
- * @property {import('./editors.js').Editor | null} editor
+ * @property {ReturnType<typeof import('./files-way.js').filesWay>} wayTo
  * @property {(text: string, said: string) => void} copy
  * @property {import('./command-offer.js').FieldCommands['offer']} offerActions
  */
@@ -127,6 +127,7 @@ export function RunPartView({ kanban, state, item, part, desk, clock, now }) {
   const host = run.machine?.host ?? null;
   const head = read?.head ?? null;
   const tree = treeAt(state.trees.trees, head);
+  const way = desk.wayTo(run.machine?.id ?? null);
   /** @param {Partial<typeof view>} change */
   const lay = (change) => setView((before) => ({ ...before, ...change }));
   const files = read !== null && told === feed?.changed ? read.tally.files : (onCard?.run === run.run ? onCard.changed?.files ?? null : null);
@@ -180,8 +181,8 @@ export function RunPartView({ kanban, state, item, part, desk, clock, now }) {
       view,
       at: part.file ?? null,
       lay,
-      desk: desk.editor === null || tree.path === null ? null : { tree: tree.path, editor: desk.editor },
-      elsewhere: desk.editor === null ? null : tree.elsewhere,
+      desk: way.editor === null || tree.path === null ? null : { tree: tree.path, editor: way.editor },
+      elsewhere: way.editor === null ? null : tree.elsewhere,
       now,
     }),
     output: () => h(OutputView, {
@@ -231,7 +232,7 @@ export function RunPartView({ kanban, state, item, part, desk, clock, now }) {
         host,
         head,
         state: state.trees,
-        ways: { ...desk, look: kanban.findTrees, open: kanban.openTree, close: kanban.closeTree, looksAtFiles: kanban.looksAtFiles },
+        ways: { way, copy: desk.copy, look: kanban.findTrees, open: kanban.openTree, close: kanban.closeTree, looksAtFiles: kanban.looksAtFiles },
       }) : null,
       run.mine && feed !== null && part.shows === undefined ? h(Crew, { kanban, item: item.id, name: nameOn(state.board?.cards ?? [], { id: item.id, title: plain(item.title), ticket: item.ticket }), run, part, feed, working, now }) : null,
     ),

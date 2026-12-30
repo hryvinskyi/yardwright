@@ -13,7 +13,7 @@ const Question = ({ kept, onForgotten, onCancel }) => [
   h(
     'ul',
     { key: 'list', class: 'settings__goes' },
-    h('li', {}, 'the colours, the left panel, the key that sends and the editor'),
+    h('li', {}, 'the colours, the left panel, the key that sends, the editor and where your machines are'),
     h('li', {}, 'what you hid on the board, and the hints you closed'),
     h('li', {}, 'the alerts of this tab and their sound'),
     kept.hasUnsent() ? h('li', {}, h('b', {}, 'what was typed in this tab and not sent. Nobody can bring it back.')) : null,

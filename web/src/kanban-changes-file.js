@@ -187,12 +187,12 @@ const became = ({ kind, from }) => {
   return { added: 'new file', deleted: 'deleted', changed: '' }[kind];
 };
 
-/** Where the files of a run are on this computer, and the editor to open them in. @typedef {{ tree: string, editor: import('./editors.js').Editor }} Desk */
+/** Where the files of a run are on its machine, and the editor that opens them there. @typedef {{ tree: string, editor: import('./editors.js').Editor }} Desk */
 
 /** The way into the editor, at the first line that changed. @param {{ file: ChangedFile, desk: Desk }} props */
 function ToEditor({ file: { path, patch }, desk: { tree, editor } }) {
   const line = useMemo(() => (patch.kind === 'text' ? firstChanged(hunksOf(patch.text)) : null), [patch]);
-  return h('a', { class: 'mini dfile__editor', href: editor.linkTo(`${tree}/${path}`, line) }, 'Open', h(Hidden, { children: ` ${path}` }), ` in ${editor.name}`);
+  return h('a', { class: 'mini dfile__editor', href: editor.linkTo(`${tree}/${path}`, line ?? 1) }, 'Open', h(Hidden, { children: ` ${path}` }), ` in ${editor.name}`);
 }
 
 /**
