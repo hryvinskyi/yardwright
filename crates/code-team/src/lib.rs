@@ -49,6 +49,7 @@ pub use publishing::{Abandon, BeginPublication, MissingFacts, PublicationView, S
 pub use related::{Ground, RelatedItem, RelatedWork, Shared};
 pub use restore::RestorePacks;
 pub use sweep::{BRANCH_KEPT, SweepSnapshots};
+pub use yw_code_engine::EngineError;
 
 #[cfg(test)]
 mod access_tests;

@@ -3,10 +3,10 @@
 use std::collections::BTreeSet;
 
 use syn::visit::{self, Visit};
-use syn::{Arm, Block, Expr, ExprCall, ItemImpl, Pat, Stmt, Type, TypePath};
+use syn::{Arm, Block, Expr, ExprCall, FnArg, ItemImpl, Pat, Stmt, Type, TypePath};
 
 use super::SurfaceError;
-use super::source::{Kind, Source, is_for, text};
+use super::source::{Kind, Source, is_for, name_of, text};
 
 /// The method that answers the code of a refusal.
 const CODE: &str = "code";
@@ -76,7 +76,39 @@ impl Refusal<'_> {
         {
             return self.held_in(arm);
         }
+        if let Expr::Call(call) = answer {
+            return self.function(call);
+        }
         Err(self.unread())
+    }
+
+    /// Reads the codes that a function beside the refusal answers for something the refusal holds.
+    fn function(&mut self, call: &ExprCall) -> Result<(), SurfaceError> {
+        let Expr::Path(called) = &*call.func else {
+            return Err(self.unread());
+        };
+        let refusal = self.source.declared(&self.name, None)?;
+        let function = refusal.and_then(|refusal| {
+            let name = called.path.get_ident()?.to_string();
+            self.source.function_beside(refusal.place, &name)
+        });
+        let function = function.ok_or_else(|| self.unread())?;
+        let of = function.sig.inputs.first().and_then(|input| {
+            let FnArg::Typed(input) = input else {
+                return None;
+            };
+            let Type::Reference(borrowed) = &*input.ty else {
+                return name_of(&input.ty);
+            };
+            name_of(&borrowed.elem)
+        });
+        let mut held = Refusal {
+            source: self.source,
+            name: of.ok_or_else(|| self.unread())?,
+            codes: self.codes,
+            left_to: self.left_to,
+        };
+        held.block(&function.block, None)
     }
 
     /// Leaves the code to what the variants of `arm` hold.
@@ -132,8 +164,7 @@ struct Names(Vec<String>);
 
 impl<'ast> Visit<'ast> for Names {
     fn visit_type_path(&mut self, path: &'ast TypePath) {
-        self.0
-            .extend(super::source::name_of(&Type::Path(path.clone())));
+        self.0.extend(name_of(&Type::Path(path.clone())));
         visit::visit_type_path(self, path);
     }
 }
@@ -205,7 +236,7 @@ mod tests {
     #[test]
     fn a_refusal_has_its_own_codes_and_those_of_what_it_leaves_the_code_to() {
         let text = r#"
-            enum Refused { Gone, Label(#[from] Box<LabelRefused>), Held(HeldBy), Store(StoreError), After { refusal: Box<Refused>, at: Time } }
+            enum Refused { Gone, Label(#[from] Box<LabelRefused>), Held(HeldBy), Store(StoreError), After { refusal: Box<Refused>, at: Time }, Sent(SendError) }
             impl Refused {
                 fn code(&self) -> &'static str {
                     match self {
@@ -214,8 +245,12 @@ mod tests {
                         Self::Held(by) => match by { HeldBy::Me => "own", HeldBy::Other => { "held" } },
                         Self::Store(_) => "internal",
                         Self::After { refusal, .. } => refusal.code(),
+                        Self::Sent(error) => of_sending(error),
                     }
                 }
+            }
+            fn of_sending(error: &SendError) -> &'static str {
+                match error { SendError::Late | SendError::Lost => "not_sent" }
             }
             impl LabelRefused { fn code(&self) -> &'static str { match self { Self::Full => "full" } } }
             impl StoreError { fn code(&self) -> &'static str { "never_told" } }
@@ -224,7 +259,10 @@ mod tests {
             .unwrap()
             .into_iter()
             .collect();
-        assert_eq!(found, ["full", "gone", "held", "internal", "own"]);
+        assert_eq!(
+            found,
+            ["full", "gone", "held", "internal", "not_sent", "own"]
+        );
     }
 
     #[test]

@@ -6,6 +6,7 @@
 //! the configured timeout or refused with `timeout` — for the event stream, the time until its
 //! answer starts, not the stream that follows. The routes that carry a file's content stand apart:
 //! they read as much as one file holds and have a longer time of their own ([`FileTrafficOptions`]).
+//! So does the route that takes the packs of a code graph ([`PACK_TIMEOUT`]).
 //! The request log names the method and the path only, never a header.
 
 use std::fmt;
@@ -35,6 +36,7 @@ use yw_search::SearchItems;
 
 use crate::adapters::{OsTokens, SystemClock};
 use crate::client_ip::ClientIpPolicy;
+use crate::code_graphs::{CodeGraphs, PACK_TIMEOUT};
 use crate::error::ApiError;
 use crate::file_traffic::{FileTraffic, FileTrafficOptions};
 use crate::rate_limit::{AuthLimiter, LimitPolicy};
@@ -78,6 +80,8 @@ pub struct HttpOptions {
     /// The forges whose pages the pages link a repository's issues, branches, files and commits
     /// to.
     pub forges: Arc<ForgeRegistry>,
+    /// The graphs of code that the team shares.
+    pub code: CodeGraphs,
 }
 
 impl Default for HttpOptions {
@@ -92,6 +96,7 @@ impl Default for HttpOptions {
             versions: ClientVersions::default(),
             ref_schemes: Arc::new(RefSchemeRegistry::standard()),
             forges: Arc::new(ForgeRegistry::standard()),
+            code: CodeGraphs::default(),
         }
     }
 }
@@ -133,6 +138,8 @@ pub struct AppState {
     pub(crate) forges: Arc<ForgeRegistry>,
     /// The files on their way in and out.
     pub(crate) files: Arc<FileTraffic>,
+    /// The graphs of code that the team shares.
+    pub(crate) code: CodeGraphs,
 }
 
 /// The router over these use cases and this search, its event streams woken and ended through
@@ -156,6 +163,7 @@ pub fn router(
         ref_schemes: options.ref_schemes,
         forges: options.forges,
         files: Arc::new(FileTraffic::new(options.files)),
+        code: options.code,
     };
     let api = Router::new()
         .route("/health", get(routes::health))
@@ -401,6 +409,32 @@ pub fn router(
             "/v1/admin/worktrees/force-release",
             post(routes::worktrees::force_release),
         )
+        .route("/v1/code", get(routes::code::catalogue))
+        .route(
+            "/v1/code/{repo}/publications",
+            post(routes::code::publications::begin),
+        )
+        .route(
+            "/v1/code/{repo}/publications/{id}",
+            delete(routes::code::publications::abandon),
+        )
+        .route(
+            "/v1/code/{repo}/publications/{id}/missing",
+            get(routes::code::publications::missing),
+        )
+        .route(
+            "/v1/code/{repo}/publications/{id}/publish",
+            post(routes::code::publications::publish),
+        )
+        .route("/v1/code/{repo}/targets/back", post(routes::code::go_back))
+        .route(
+            "/v1/code/{repo}/snapshots/{digest}",
+            get(routes::code::packs::manifest),
+        )
+        .route(
+            "/v1/code/{repo}/snapshots/{digest}/packs/{kind}",
+            get(routes::code::packs::give),
+        )
         .merge(ui::routes(state.clone()))
         .layer(DefaultBodyLimit::max(BODY_LIMIT));
     let files = Router::new()
@@ -417,8 +451,13 @@ pub fn router(
                 .delete(routes::word_pictures::remove),
         )
         .merge(ui::files::routes(state.clone()));
+    let packs = Router::new().route(
+        "/v1/code/{repo}/publications/{id}/packs/{digest}",
+        put(routes::code::packs::take),
+    );
     within(options.timeout, api)
         .merge(within(options.files.timeout, files))
+        .merge(within(PACK_TIMEOUT, packs))
         .fallback(no_route)
         .method_not_allowed_fallback(method_not_allowed)
         .with_state(state)

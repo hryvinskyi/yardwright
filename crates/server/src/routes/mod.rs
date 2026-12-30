@@ -4,6 +4,7 @@
 
 pub mod admin;
 pub mod claims;
+pub mod code;
 pub mod dependencies;
 pub mod edit_check;
 pub mod escalations;

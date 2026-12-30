@@ -3,7 +3,7 @@
 The server is one process on one SQLite file. It speaks plain HTTP on port 8080 and expects a proxy in front of it to
 terminate TLS. This page covers the image, the compose example behind Caddy in both TLS modes, running behind a CDN,
 configuration, notifications through Slack, Telegram and email, the GitHub tokens of members, turning the tracker on and
-what it writes and reads, members joining and leaving, how long records are kept, snapshots and restore, moving a
+what it writes and reads, members joining and leaving, how long records are kept, code graphs, snapshots and restore, moving a
 project to another server, matching by meaning, upgrades, upgrading from dibs, the lock file and the GHCR package.
 
 ## The image
@@ -130,6 +130,7 @@ variable, or remove it.
 | Variable | Default | Meaning |
 |---|---|---|
 | `YW_DATABASE` | none; required | The path of the SQLite database file. Created by `admin init` when it does not exist. When it names a `yw.db` that does not exist and a `dibs.db` sits beside it, every command but `restore` opens that `dibs.db`, logs at start-up that it does, and never renames it. |
+| `YW_CODE_DATABASE` | the path in `YW_DATABASE` with `.code` added | The file of the [code graphs](#code-graphs) members share, or `off` to keep none. Refused when it is the database, its lock file or the snapshot directory. |
 | `YW_LISTEN` | `0.0.0.0:8080` | The address and port to listen on. |
 | `YW_TRUST_PROXY` | `0` | `1` to take the client's address from a proxy; needs `YW_TRUSTED_PROXIES`. |
 | `YW_TRUSTED_PROXIES` | none | The proxies' addresses, comma-separated, each an IP or a CIDR block (`172.31.250.0/24`). |
@@ -873,6 +874,26 @@ another server therefore take them along, and nothing else has to be copied.
   files of `deploy/` set neither limit. When a proxy cuts a file off, the page says that no answer came.
 - **What a browser does with a file.** It shows a picture and saves everything else. A file runs no script, whatever it
   is called. yw does not scan files for malware, and hands a photo over with whatever data the camera wrote into it.
+
+## Code graphs
+
+Members publish the [code graphs](code-graph.md) of the project's repositories, and the server keeps them in a file of
+their own beside the database: `/data/yw.db.code` in the image. It is created when the server starts. `YW_CODE_DATABASE`
+names another file, and `off` keeps no graphs at all.
+
+- **It is no store of record.** Everything in it is made from the code, and the next publications fill an empty file
+  again. No snapshot holds it, a move to another server leaves it behind, and it needs no backup.
+- **Room.** The settings of a repository say how many generations of each branch are kept (`keep`, 5 by default). A
+  generation shares with the others what did not change. Once an hour the server deletes what no generation needs any
+  more: older generations, publications that ended, branches that nobody published to for 30 days and no live claim
+  records, and the graphs of projects and repositories that are gone. The file does not shrink; new data takes the room.
+- **One server.** The server holds `<file>.lock` as it holds that of the database (see [The lock file](#the-lock-file)).
+  A second server with the same file serves everything but the graphs.
+- **When the file cannot be used**, the server starts and serves everything else, and the routes under `/v1/code` answer
+  `503 code_graph_unavailable`. The log says why, in a line with *the file named by YW_CODE_DATABASE cannot be used*. For
+  a damaged file, or one that a newer release wrote: stop the server, move the file away with its `-wal` and `-shm`
+  files, and start the server. For a file that another process holds, give this server one of its own.
+- **A proxy of your own** in front of the server has to let a body of 2 MiB through and wait 30 seconds for it.
 
 ## Snapshots
 
@@ -3125,6 +3146,11 @@ The snapshot is copied under a hidden name beside the target, opened there and b
 only then renamed to the target, so the target appears whole and migrated or not at all. The snapshot is never written
 to. To keep the old database in place instead, restore to another path and point `YW_DATABASE` at it in `.env`.
 
+The [code graphs](#code-graphs) are not in a snapshot. A server that finds no file of them begins with an empty one, and
+the next publication of each branch fills it. The commands above move the file aside with the database, since its name
+begins with `yw.db` too. When `YW_CODE_DATABASE` names another file, move that one aside as well: it is of a later state
+than the database.
+
 ## Moving a project to another server
 
 One command writes a project to a file on the server it leaves, and one reads that file on the server it comes to. A
@@ -3753,7 +3779,8 @@ file. `restore` and `migrate` take the same lock while they run, so they refuse 
 second server refuses it too: *another process holds the database*. A restore into `yw.db` or `dibs.db` also takes the
 lock of the other name beside it (`/data/dibs.db.lock`), creating that lock file when it is not there. The operating
 system releases the lock when the process ends, however it ends, so a crashed server leaves nothing to clean up. The
-lock file itself stays and is reused; do not delete it while a process runs. The `admin` commands only read and write
+lock file itself stays and is reused; do not delete it while a process runs. The file of the [code graphs](#code-graphs)
+has a lock of its own beside it (`/data/yw.db.code.lock`). The `admin` commands only read and write
 rows through SQLite and do not take it, which is why they work against a running server.
 
 Keep the database on a local disk. Locks and SQLite's write-ahead log are unreliable on network filesystems.
@@ -3780,6 +3807,7 @@ the repository.
 | A client reports `503` with `too_many_streams` | A member holds 8 event streams open, or the server 128. |
 | A member reads that the project's files hold as much as they may (`files_full`) | Files were removed too seldom, or the limit is too low: remove some, or raise `YW_FILES_LIMIT` and restart the server (see [Files](#files)). |
 | Under a field in which a person types `@`, the page says *No files: … could not list them* | Git did not list the files of that checkout within 5 seconds, or failed. Run `git status` there: it names what is wrong, or shows that Git is slow in this repository. |
+| A client is answered `503` with `code_graph_unavailable` | The server keeps no code graphs (`YW_CODE_DATABASE=off`), or it cannot use their file: the log says why (see [Code graphs](#code-graphs)). |
 | A file never arrives, and the page or `yw file add` says that no answer came | A proxy in front of the server refuses a body of 10 MB, or closes a request that takes longer than it allows (see [Files](#files)). |
 | Now shows an *Integration* card, *The pull request integration has been silent since …* | Claims wait in review, or pull requests get a status, and no `importer` token has called for 15 minutes: the worker is down, its token was revoked, or it cannot reach the server. Merges complete no claims until it calls again. |
 | An integration reports `410` with `cursor_expired` | It was off for longer than the log keeps most events (90 days; an item's history stays); it reads the state again and follows the log from `after=0`. |

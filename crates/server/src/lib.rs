@@ -19,6 +19,7 @@ pub mod adapters;
 pub mod auth;
 pub mod cli;
 pub mod client_ip;
+pub mod code_graphs;
 pub mod commands;
 pub mod config;
 pub mod database_file;
@@ -26,6 +27,9 @@ pub mod error;
 pub mod fields;
 pub mod file_answer;
 pub mod file_traffic;
+pub mod gzip;
+#[cfg(test)]
+mod gzip_tests;
 pub mod hold;
 pub mod http;
 pub mod incoming;

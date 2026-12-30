@@ -159,7 +159,7 @@ fn has_it(asked: &HeaderMap, served: &Served) -> bool {
 /// The content as the body of an answer, handed over as fast as it is taken. The file keeps its
 /// `place` until then; one not taken whole within `limit` is broken off, so that a reader who
 /// stopped reading holds neither.
-fn file_body(content: Vec<u8>, place: Place, limit: Duration) -> Body {
+pub fn file_body(content: Vec<u8>, place: Place, limit: Duration) -> Body {
     let (sender, receiver) = mpsc::channel::<Bytes>(1);
     let until = Instant::now() + limit;
     tokio::spawn(async move {

@@ -76,6 +76,7 @@ use yw_fake_endpoints::{FakeHttp, FakeSmtp, HttpAnswer};
 use yw_notify::{Secret, SmtpSecurity, SmtpSettings};
 use yw_search::{SearchItems, StoredSimilarity};
 use yw_server::adapters::BroadcastNotifier;
+use yw_server::code_graphs::{CodeGraphs, GraphLimits};
 use yw_server::config::{NotifyConfig, SlackConfig, TelegramConfig};
 use yw_server::http::{HttpOptions, router};
 use yw_server::notify::notify_parts;
@@ -216,8 +217,8 @@ impl Traffic {
     }
 }
 
-/// The most of a request body the log keeps.
-const LOGGED_BODY: usize = 1024 * 1024;
+/// The most of a request body that is read: more than the largest pack of a code graph.
+const LOGGED_BODY: usize = 4 * 1024 * 1024;
 
 /// Logs the request's path, and the whole of it — method, path, query, headers and body — waits
 /// the delay, then lets the router answer.
@@ -301,6 +302,7 @@ pub struct TestServer {
     search: Arc<SearchItems>,
     notifier: Arc<BroadcastNotifier>,
     versions: ClientVersions,
+    code: CodeGraphs,
     shutdown: Mutex<Arc<Shutdown>>,
     address: SocketAddr,
     traffic: Arc<Traffic>,
@@ -309,12 +311,25 @@ pub struct TestServer {
     _dir: TempDir,
 }
 
+/// How a server is started.
+#[derive(Default)]
+struct Setting {
+    versions: ClientVersions,
+    /// The stand-ins its members are told through.
+    endpoints: Option<Endpoints>,
+    /// The stand-in for GitHub that checks the members' tracker tokens.
+    verifier: Option<Arc<ScriptedVerifier>>,
+    /// Whether it keeps graphs of code.
+    keeps_graphs: bool,
+}
+
 /// What one listener serves: the router over the use cases, with its own shutdown.
 struct Listening {
     app: Arc<UseCases>,
     search: Arc<SearchItems>,
     notifier: Arc<BroadcastNotifier>,
     versions: ClientVersions,
+    code: CodeGraphs,
     fakes: Fakes,
     traffic: Arc<Traffic>,
 }
@@ -335,6 +350,7 @@ impl Listening {
             clock: self.fakes.clock.clone(),
             tokens: self.fakes.tokens.clone(),
             versions: self.versions,
+            code: self.code,
             ..HttpOptions::default()
         };
         let service = router(self.app, self.search, streams, options)
@@ -356,7 +372,7 @@ impl TestServer {
     /// # Errors
     /// When the runtime, the database or the port cannot be set up.
     pub fn start() -> Setup<Self> {
-        Self::serving(ClientVersions::default(), None, None)
+        Self::serving(Setting::default())
     }
 
     /// Starts a server, as [`start`](Self::start) does, whose members can be told through Slack,
@@ -369,7 +385,22 @@ impl TestServer {
     /// # Errors
     /// When a stand-in, the runtime, the database or the port cannot be set up.
     pub fn with_channels() -> Setup<Self> {
-        Self::serving(ClientVersions::default(), Some(Endpoints::start()?), None)
+        Self::serving(Setting {
+            endpoints: Some(Endpoints::start()?),
+            ..Setting::default()
+        })
+    }
+
+    /// Starts a server, as [`start`](Self::start) does, that keeps the graphs of code its members
+    /// publish, in a file beside its database. It sweeps them on no schedule.
+    ///
+    /// # Errors
+    /// When the runtime, one of the files or the port cannot be set up.
+    pub fn with_code_graphs() -> Setup<Self> {
+        Self::serving(Setting {
+            keeps_graphs: true,
+            ..Setting::default()
+        })
     }
 
     /// Starts a server that serves `yw` clients from `min` on and recommends `latest`, each a
@@ -385,7 +416,10 @@ impl TestServer {
         };
         let versions = ClientVersions::new(parse(min)?, parse(latest)?)
             .map_err(failed("the client versions"))?;
-        Self::serving(versions, None, None)
+        Self::serving(Setting {
+            versions,
+            ..Setting::default()
+        })
     }
 
     /// Starts a server, as [`start`](Self::start) does, that keeps its members' tracker tokens,
@@ -395,11 +429,10 @@ impl TestServer {
     /// # Errors
     /// When the runtime, the database or the port cannot be set up.
     pub fn with_tracker() -> Setup<Self> {
-        Self::serving(
-            ClientVersions::default(),
-            None,
-            Some(Arc::new(ScriptedVerifier::default())),
-        )
+        Self::serving(Setting {
+            verifier: Some(Arc::new(ScriptedVerifier::default())),
+            ..Setting::default()
+        })
     }
 
     /// Has the stand-in for GitHub accept `token` as signing in as `login` with these `scopes`
@@ -427,11 +460,13 @@ impl TestServer {
         self.fakes.tracker.signs_in(token, login);
     }
 
-    fn serving(
-        versions: ClientVersions,
-        endpoints: Option<Endpoints>,
-        verifier: Option<Arc<ScriptedVerifier>>,
-    ) -> Setup<Self> {
+    fn serving(setting: Setting) -> Setup<Self> {
+        let Setting {
+            versions,
+            endpoints,
+            verifier,
+            keeps_graphs,
+        } = setting;
         let config = endpoints.as_ref().map(Endpoints::config).transpose()?;
         let tracker_tokens = match &verifier {
             Some(verifier) => TrackerTokens::On(TokenTools {
@@ -451,9 +486,10 @@ impl TestServer {
         let dir = tempfile::tempdir().map_err(failed("a directory for the database"))?;
         let fakes = Fakes::new(START);
         let path = dir.path().join("yw.db");
+        let graphs = dir.path().join("code.db");
         let traffic = Arc::new(Traffic::default());
         let logged = traffic.clone();
-        let (app, search, notifier, shutdown, address) = runtime.block_on(async {
+        let (app, search, notifier, code, shutdown, address) = runtime.block_on(async {
             let result: Setup<_> = async {
                 let store = Arc::new(
                     SqliteStore::open(&path)
@@ -475,6 +511,14 @@ impl TestServer {
                     ..fakes.dependencies()
                 };
                 let app = Arc::new(UseCases::new(&deps));
+                let code = if keeps_graphs {
+                    CodeGraphs::open(&deps, &graphs, GraphLimits::default())
+                } else {
+                    CodeGraphs::Off
+                };
+                if matches!(code, CodeGraphs::Unusable) {
+                    return Err(SetupError("the file of the code graphs opens".to_owned()));
+                }
                 let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
                     .await
                     .map_err(failed("an ephemeral port"))?;
@@ -484,11 +528,12 @@ impl TestServer {
                     search: search.clone(),
                     notifier: notifier.clone(),
                     versions: versions.clone(),
+                    code: code.clone(),
                     fakes: fakes.clone(),
                     traffic: logged,
                 }
                 .serve(listener);
-                Ok((app, search, notifier, shutdown, address))
+                Ok((app, search, notifier, code, shutdown, address))
             }
             .await;
             result
@@ -500,6 +545,7 @@ impl TestServer {
             search,
             notifier,
             versions,
+            code,
             shutdown: Mutex::new(shutdown),
             address,
             traffic,
@@ -713,6 +759,7 @@ impl TestServer {
             search: self.search.clone(),
             notifier: self.notifier.clone(),
             versions: self.versions.clone(),
+            code: self.code.clone(),
             fakes: self.fakes.clone(),
             traffic: self.traffic.clone(),
         }

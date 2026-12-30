@@ -256,7 +256,8 @@ impl<'s> Agreed<'s> {
                     let mut contracts = changed.contracts.iter();
                     contracts.any(|contract| contract.covers(path))
                 });
-            is_changed_too || self.is_relied_on(changed, footprint)
+            is_changed_too
+                || footprint.relies_on(&changed.contracts, changed.area.as_ref(), self.settings)
         });
         met.map(|changed| Shared {
             ground: Ground::Contract,
@@ -266,23 +267,5 @@ impl<'s> Agreed<'s> {
             },
         })
         .collect()
-    }
-
-    /// Whether the branch of a footprint changes work of another area that relies on the contracts of
-    /// a path: an area that depends on the path's own, or a consumer that a contract names.
-    fn is_relied_on(&self, changed: &AgreedPath<'_>, footprint: &Footprint) -> bool {
-        let own = changed.area.as_ref();
-        let consumers = || {
-            let contracts = changed.contracts.iter();
-            contracts.flat_map(|contract| &contract.consumers)
-        };
-        let mut areas = footprint.digest.areas.iter();
-        let by_area = areas.any(|area| {
-            own != Some(area)
-                && (own.is_some_and(|own| self.settings.depends(area, own))
-                    || consumers().any(|consumer| consumer.covers_area(area)))
-        });
-        let is_unzoned = footprint.digest.unzoned;
-        by_area || (is_unzoned && consumers().any(|one| one.covers_unzoned(&footprint.repo)))
     }
 }

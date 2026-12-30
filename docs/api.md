@@ -14,8 +14,8 @@ members `alice` and `bob`.
   names are case-insensitive: `gh:Acme/Widgets#42` and `gh:acme/widgets#42` are one reference, and a `gh` value of
   another shape is refused (`invalid_request`). A reference of another scheme is kept as written.
 - **Caching.** Every answer carries `Cache-Control: no-store` unless its route sets its own.
-- **Limits.** A request body is at most 128 KiB; an import batch (`PUT /v1/items`) at most 2 MiB and 500 items, the steps of a run (`POST /v1/runs/{run}/steps`) at most 2 MiB and 100 steps, what a run changed (`PUT /v1/runs/{run}/changes`) at most 2 MiB, a picture of a run's story (`PUT /v1/runs/{run}/pictures/{sha256}`) 5 MiB, and a [file](#files-of-an-item) or a picture for the words to a run (`PUT /v1/runs/{run}/words/pictures/{key}`) 10 MB. A request is answered within 10 seconds or refused with `timeout`
-  (the event stream is bounded only until its answer starts, and a file or a picture has 2 minutes to arrive). A message body is at most 16 KiB.
+- **Limits.** A request body is at most 128 KiB; an import batch (`PUT /v1/items`) at most 2 MiB and 500 items, the steps of a run (`POST /v1/runs/{run}/steps`) at most 2 MiB and 100 steps, what a run changed (`PUT /v1/runs/{run}/changes`) at most 2 MiB, a picture of a run's story (`PUT /v1/runs/{run}/pictures/{sha256}`) 5 MiB, and a [file](#files-of-an-item) or a picture for the words to a run (`PUT /v1/runs/{run}/words/pictures/{key}`) 10 MB, and a pack of a [code graph](#code-graphs) 2 MiB. A request is answered within 10 seconds or refused with `timeout`
+  (the event stream is bounded only until its answer starts, a file or a picture has 2 minutes to arrive, and a pack of a code graph 30 seconds). A message body is at most 16 KiB.
 - **Client versions.** The `yw` client sends `User-Agent: yw/<version>`. When the server sets `YW_MIN_CLIENT`
   (see [operations](operations.md#client-versions)), a client older than it is answered
   `426 client_too_old` on every `/v1` route but `GET /v1/version`, with a sentence saying how to update and
@@ -94,7 +94,7 @@ integration holds no claim, receives no message and reads no conversation. Its t
 `GET /v1/worktrees`, `GET /v1/labels`, `GET /v1/search`, `GET /v1/items/{id}/history`, `GET /v1/items/{id}/files`,
 `GET /v1/items/{id}/files/{file}`, `GET /v1/tracker/status`,
 `POST /v1/prs/merged`, `POST /v1/prs/closed`, `POST /v1/prs/state`, `GET /v1/review-claims`, `GET /v1/claims`,
-`GET /v1/pr-status` and `PUT /v1/items/{id}/footprint` — and every other route
+`GET /v1/pr-status`, `PUT /v1/items/{id}/footprint` and the routes under `/v1/code` — and every other route
 answers it `403 forbidden`. An integration's calls are recorded, at most one a minute: every call of an importer's
 token, and an admin's calls to the routes an integration's job makes (`PUT /v1/items`, `PUT /v1/items/{id}/footprint`,
 `POST /v1/prs/merged`, `POST /v1/prs/closed`, `POST /v1/prs/state`, `POST /v1/slots/{name}/run-finished`,
@@ -126,20 +126,20 @@ cause of an internal failure and answers `internal`.
 
 | Status | Codes |
 |---|---|
-| `400` | `invalid_json` (the body is not JSON of the shape the route expects), `invalid_query`, `invalid_token_body` |
+| `400` | `invalid_json` (the body is not JSON of the shape the route expects), `invalid_query`, `invalid_continuation` (the place to go on from is damaged or of another question), `invalid_token_body` |
 | `401` | `unauthorized` |
 | `403` | `forbidden`, `not_holder` (details: `holder`; for a slot and a review too), `not_grantor`, `not_a_recipient` (an acknowledgement or a delivery for somebody a message did not reach), `not_author` |
-| `404` | `not_found` (also: a record of another project, and a conversation the caller may not read), `unknown_slot` (`slot`), `nothing_to_confirm`, `hold_not_found` |
+| `404` | `not_found` (also: a record of another project, a conversation the caller may not read, and a repository whose code graph is closed to the caller), `no_snapshot` (nothing is published of the branch or the revision), `unknown_slot` (`slot`), `nothing_to_confirm`, `hold_not_found` |
 | `405` | `method_not_allowed` |
-| `409` | `picture_not_named`, `run_note_changed`, `run_review_changed`, `nobody_listens`, `run_setup_unsupported` (the checkout listens with a yw that does not tell how its runs work), `files_unsupported` (the checkout listens with a yw that does not name its files), `run_profile_unknown`, `run_pipeline_unknown`, `run_order_open`, `run_order_taken`, `run_order_gone`, `run_over`, `run_not_over`, `run_asks`, `run_words_wait`, `run_words_heard`, `too_many_pictures` (`limit`), `picture_gone` (`pictures`, their keys), `run_item_held`, `run_at_work`, `run_item_changed`, `held` (details: `holder`, `since`, `last_seen`), `stale` (`holder`, `last_seen`), `area_held` (`area`, `holder`, `item`, `item_ref`; for an area another claim waits for also `waiting`, `own`), `kind_fixed` (`kind`), `not_stale` (`holder`, `last_seen`), `nothing_to_take`, `own_claim`, `no_claim`, `item_closed` (`status`), `grantee_has_no_claim`, `handle_taken`, `project_exists`, `dependency_cycle`, `parent_cycle`, `link_stays`, `ack_not_required`, `holds_other_slot` (`held`), `slot_not_held`, `not_waiting`, `own_hold`, `not_stalled` (`holder`, `last_seen`), `run_ended`, `taken_over` (`holder`), `delivered` (`session_id`, `at`), `reserved` (`until`), `offer_gone`, `no_arbiters`, `already_escalated` (`thread_id`), `self_removal`, `claim_stale`, `pr_recorded` (`item`, `item_ref`, `holder`), `pr_not_recorded` (`pr`), `worktree_not_held`, `channel_unavailable`, `claimed_item_cannot_be_dropped`, `item_not_open`, `invalid_stage_move`, `evidence_not_accepted`, `qa_not_accepted` (`status`), `similar_items_need_answers` (`similar`), `tracker_off`, `tracker_owns_items`, `tracker_owns_forge`, `tracker_action_state` (`action`, `state`), `token_login_taken` (`login`), `token_login_mismatch` (`login`), `tracker_token_missing` (`member`), `not_publishable` (`ref` for an item whose reference names an issue elsewhere), `comment_key_taken` (`key`), `hold_already_met`, `note_stays`, `note_edited_meanwhile`, `item_edited_meanwhile`, `too_many_files` (`limit`), `files_full` (`limit`, `used`, in bytes), `file_gone` (`files`), `text_name_taken`, `texts_full` (`limit`), `label_name_taken`, `labels_full` (`limit`), `project_moved` (`moved_to` when the address is known) |
-| `410` | `cursor_expired` (details: `pruned_through`) |
-| `413` | `body_too_large`, `file_too_large` (`limit`, in bytes) |
+| `409` | `target_moved` (`now`, the pointer), `publication_state`, `pack_taken`, `texts_off`, `scope_changed` (what the caller may read changed while a long answer was read), `picture_not_named`, `run_note_changed`, `run_review_changed`, `nobody_listens`, `run_setup_unsupported` (the checkout listens with a yw that does not tell how its runs work), `files_unsupported` (the checkout listens with a yw that does not name its files), `run_profile_unknown`, `run_pipeline_unknown`, `run_order_open`, `run_order_taken`, `run_order_gone`, `run_over`, `run_not_over`, `run_asks`, `run_words_wait`, `run_words_heard`, `too_many_pictures` (`limit`), `picture_gone` (`pictures`, their keys), `run_item_held`, `run_at_work`, `run_item_changed`, `held` (details: `holder`, `since`, `last_seen`), `stale` (`holder`, `last_seen`), `area_held` (`area`, `holder`, `item`, `item_ref`; for an area another claim waits for also `waiting`, `own`), `kind_fixed` (`kind`), `not_stale` (`holder`, `last_seen`), `nothing_to_take`, `own_claim`, `no_claim`, `item_closed` (`status`), `grantee_has_no_claim`, `handle_taken`, `project_exists`, `dependency_cycle`, `parent_cycle`, `link_stays`, `ack_not_required`, `holds_other_slot` (`held`), `slot_not_held`, `not_waiting`, `own_hold`, `not_stalled` (`holder`, `last_seen`), `run_ended`, `taken_over` (`holder`), `delivered` (`session_id`, `at`), `reserved` (`until`), `offer_gone`, `no_arbiters`, `already_escalated` (`thread_id`), `self_removal`, `claim_stale`, `pr_recorded` (`item`, `item_ref`, `holder`), `pr_not_recorded` (`pr`), `worktree_not_held`, `channel_unavailable`, `claimed_item_cannot_be_dropped`, `item_not_open`, `invalid_stage_move`, `evidence_not_accepted`, `qa_not_accepted` (`status`), `similar_items_need_answers` (`similar`), `tracker_off`, `tracker_owns_items`, `tracker_owns_forge`, `tracker_action_state` (`action`, `state`), `token_login_taken` (`login`), `token_login_mismatch` (`login`), `tracker_token_missing` (`member`), `not_publishable` (`ref` for an item whose reference names an issue elsewhere), `comment_key_taken` (`key`), `hold_already_met`, `note_stays`, `note_edited_meanwhile`, `item_edited_meanwhile`, `too_many_files` (`limit`), `files_full` (`limit`, `used`, in bytes), `file_gone` (`files`), `text_name_taken`, `texts_full` (`limit`), `label_name_taken`, `labels_full` (`limit`), `project_moved` (`moved_to` when the address is known) |
+| `410` | `cursor_expired` (details: `pruned_through`), `view_expired` (a snapshot of a code graph that is not kept) |
+| `413` | `body_too_large`, `file_too_large` (`limit`, in bytes), `pack_too_large` (`limit`, in bytes), `publication_too_large` |
 | `415` | `unsupported_media_type` |
-| `422` | `invalid_request` (details: `field`; `why` too for a field of a wanted setup), `unknown_area` (`area`), `invalid_area`, `ambiguous_area` (`candidates`), `unknown_repo` (`repo`), `unlisted_repository` (`remote`; `pr` for a review; `repo` for a claim's `branches`), `self_grant`, `not_a_recipient`, `no_recipients`, `invalid_settings`, `self_dependency`, `own_parent`, `batch_too_large` (`max`), `invalid_batch`, `duplicate_ref` (`ref`), `worktree_names_invalid` (`worktree`, for a name given twice), `channel_address_invalid`, `channel_unreachable`, `confirm_wrong` (`left`), `confirm_expired`, `confirm_exhausted`, `unknown_module`, `unknown_environment`, `unknown_work_type` (each message names the names the project's settings list), `unknown_label` (`label`, `labels`), `link_to_itself`, `repository_differs_from_ref` (`repo`), `run_answer_incomplete`, `invalid_severity`, `invalid_name`, `invalid_summary`, `invalid_note`, `invalid_reason`, `invalid_evidence`, `invalid_environment`, `invalid_hold_text`, `invalid_milestone`, `invalid_link_kind`, `invalid_answer`, `invalid_stage`, `invalid_rank`, `ranks_out_of_order`, `picture_mismatch`, `not_a_picture`, `token_refused`, `token_scope_missing` (`missing`), `unknown_board_option` (`kind`, `name`, `options`; `field` for a value), `repo_unreadable` (`repo`) |
+| `422` | `invalid_request` (details: `field`; `why` too for a field of a wanted setup), `unknown_area` (`area`), `invalid_area`, `ambiguous_area` (`candidates`), `unknown_repo` (`repo`), `unlisted_repository` (`remote`; `pr` for a review; `repo` for a claim's `branches`), `self_grant`, `not_a_recipient`, `no_recipients`, `invalid_settings`, `self_dependency`, `own_parent`, `batch_too_large` (`max`), `invalid_batch`, `duplicate_ref` (`ref`), `worktree_names_invalid` (`worktree`, for a name given twice), `channel_address_invalid`, `channel_unreachable`, `confirm_wrong` (`left`), `confirm_expired`, `confirm_exhausted`, `unknown_module`, `unknown_environment`, `unknown_work_type` (each message names the names the project's settings list), `unknown_label` (`label`, `labels`), `link_to_itself`, `repository_differs_from_ref` (`repo`), `run_answer_incomplete`, `invalid_severity`, `invalid_name`, `invalid_summary`, `invalid_note`, `invalid_reason`, `invalid_evidence`, `invalid_environment`, `invalid_hold_text`, `invalid_milestone`, `invalid_link_kind`, `invalid_answer`, `invalid_stage`, `invalid_rank`, `ranks_out_of_order`, `picture_mismatch`, `not_a_picture`, `token_refused`, `token_scope_missing` (`missing`), `unknown_board_option` (`kind`, `name`, `options`; `field` for a value), `repo_unreadable` (`repo`), `invalid_publication`, `invalid_pack`, `invalid_question` (a question about code that is empty or too long), `no_such_place` (a question about code names a declaration, a file or a place that is not in it) |
 | `426` | `client_too_old` (details: `min_client`) |
-| `429` | `too_many_attempts` (details: `retry_after`), `importance_limited` (`limit`, `frees_at`), `code_too_soon` (`retry_at`) |
+| `429` | `too_many_attempts` (details: `retry_after`), `importance_limited` (`limit`, `frees_at`), `code_too_soon` (`retry_at`), `code_graph_busy` (`retry_after`), `too_many_publications` |
 | `500` | `internal`, `stage_mismatch` (an item whose stage and status disagree in the store) |
-| `503` | `store_busy` (another change held the database for 5 seconds, and the change asked for was not made: send it again), `timeout`, `too_many_streams`, `too_many_uploads`, `too_many_downloads`, `tracker_unavailable` (`until` while the caller's token is paused) |
+| `503` | `store_busy` (another change held the database for 5 seconds, and the change asked for was not made: send it again), `timeout`, `too_many_streams`, `too_many_uploads`, `too_many_downloads`, `tracker_unavailable` (`until` while the caller's token is paused), `code_graph_unavailable`, `question_stopped` (a question about code took longer than one may) |
 
 ## Routes
 
@@ -276,6 +276,15 @@ cause of an internal failure and answers `internal`.
 | `POST /v1/worktrees/beat` | people | The signs of life of the holders of your pool. |
 | `GET /v1/events` | any | A page of the project's event log. |
 | `GET /v1/events/stream` | people | The event log as server-sent events. |
+| `GET /v1/code` | any | The code graphs that are published, as far as you read or publish them. |
+| `POST /v1/code/{repo}/publications` | any | Announce the snapshot of a commit, or find the same announcement again. |
+| `PUT /v1/code/{repo}/publications/{id}/packs/{digest}` | any | Send a pack of your publication. |
+| `GET /v1/code/{repo}/publications/{id}/missing` | any | The facts or texts your publication names and the server does not have. |
+| `POST /v1/code/{repo}/publications/{id}/publish` | any | Check what arrived and publish it. |
+| `DELETE /v1/code/{repo}/publications/{id}` | any | Give your publication up. |
+| `POST /v1/code/{repo}/targets/back` | any | Make a branch stand at an earlier generation. |
+| `GET /v1/code/{repo}/snapshots/{digest}` | any | What a published snapshot consists of. |
+| `GET /v1/code/{repo}/snapshots/{digest}/packs/{kind}` | any | A pack of a published snapshot. |
 | `POST /v1/admin/members` | admin | Add a member. |
 | `DELETE /v1/admin/members/{handle}` | admin | Remove a member, releasing everything they held. |
 | `POST /v1/admin/members/{handle}/tokens` | admin | Rotate a member's token. |
@@ -3274,6 +3283,170 @@ data: {"id":5,"at":"…","kind":"message_posted","payload":{…},"members":{…}
 - **End.** The stream ends when the server shuts down, when the token stops working, or when the store fails. A client
   reconnects with `Last-Event-ID` and misses nothing.
 
+### Code graphs
+
+A project shares the [code graphs](code-graph.md) of its repositories through the server. A publisher sends the
+snapshot of a commit, and the server checks it whole before anyone reads it. What was published before is read until
+then.
+
+A **target** is what a snapshot is published as: `{ "branch": "main" }`, or `{ "base_of": "feat/refunds" }` for the
+commit at which a branch left the default one. Each publication of a target is a **generation**, with a number of its
+own. The target's **pointer** says which generation it stands at:
+
+```json
+{ "generation": 4, "moved": 5, "revision": "4b825dc642cb6eb9a060e54bf8d69288fbee4904" }
+```
+
+`moved` counts how often the pointer moved, going back included. `{repo}` in a path is the repository's id in the
+settings.
+
+**Rights.** Who reads the graph of a repository stands in the settings (`readers`, see [Settings](#settings)). An admin
+and the importer publish every target. A member publishes the branches that their live claims record, with the bases of
+these branches. A repository that is closed to the caller is answered exactly as one that does not exist: `not_found`
+(`404`). Who reads it and may not publish the target is answered `forbidden` (`403`).
+
+**When the graphs cannot be used.** Every route of this section answers `503 code_graph_unavailable` on a server that
+keeps no graphs, and on one whose file of graphs cannot be used. The message says which. Everything else of the server
+works meanwhile. Whoever runs the server finds what to do in [operations](operations.md#code-graphs).
+
+**When the server has no room.** Four questions are answered at once and one part of a publication is written at a
+time. A member has at most 4 packs on their way in each direction, and all members together 8. A request that found no
+room within 3 seconds is answered `429 code_graph_busy` with `Retry-After` and `details.retry_after`. Send it again
+after that many seconds.
+
+#### What is published
+
+`GET /v1/code` answers the repositories that the caller reads or publishes something of:
+
+```json
+{
+  "repositories": [
+    {
+      "repository": "api",
+      "readable": true,
+      "texts": false,
+      "branch": { "name": "main", "ground": "settings" },
+      "targets": [
+        {
+          "target": { "branch": "main" },
+          "pointer": { "generation": 1, "moved": 1, "revision": "4b825dc642cb6eb9a060e54bf8d69288fbee4904" },
+          "generations": [
+            { "number": 1, "snapshot": "<64 hexadecimal digits>",
+              "revision": "4b825dc642cb6eb9a060e54bf8d69288fbee4904", "base": null,
+              "built_at": "2026-03-02T09:00:00Z", "files": 3, "bytes": 1024,
+              "coverage": { "languages": { "rust": { "syntax": 0, "declared": 3, "semantic": 0 } }, "unread": 0 },
+              "texts": false }
+          ],
+          "moves": [
+            { "moved": 1, "generation": 1, "by": "alice", "at": 1772442000, "out_of_order": false, "back": false }
+          ]
+        }
+      ]
+    }
+  ]
+}
+```
+
+- `texts` of a repository says whether the settings let the server keep texts of its source.
+- `ground` says what names the default branch: the `settings`, the `forge`, or `assumed` when neither does.
+- `generations` lists those that are kept, the newest first, and `moves` the moves of the pointer to them, the last
+  first. `at` is when the pointer moved, in seconds since the beginning of 1970, so the age of what is read is the time
+  since the first of them. `replaced` is the revision the target stood at before. `by` is left out when the member is
+  no longer known.
+- `coverage` counts the files of each language by how much is known of them: only names and places (`syntax`), imports
+  and stated types too (`declared`), or what a build bound (`semantic`). `unread` files were not read.
+- `publications` lists those that have not ended, each as the next section answers it. It is left out when there is none.
+- Of a repository that the caller publishes to and does not read, `readable` is `false`, and only the pointers of the
+  targets they may publish are told.
+
+#### Publish a snapshot
+
+`yw` makes the snapshots and the packs. A publication is five steps, and each of them can be sent again:
+
+1. **Announce it.** `POST /v1/code/{repo}/publications` takes the `target`, the `manifest` (what the snapshot consists
+   of) and, when the target stands somewhere already, its pointer as `replaces`. Optional are `base` (the commit at which
+   the revision left the default branch), `out_of_order` (`true` when the revision is to replace one it does not come
+   after) and `requirements` (`{ "languages": { "rust": "declared" } }`: the level every file of a language has to
+   reach). The answer is the publication:
+
+   ```json
+   { "id": "<64 hexadecimal digits>", "by": "alice", "target": { "branch": "main" },
+     "revision": "4b825dc642cb6eb9a060e54bf8d69288fbee4904", "state": { "state": "receiving" },
+     "faults": { "first": [], "count": 0 }, "begun": 1772442000, "touched": 1772442000 }
+   ```
+
+   The same announcement by the same member finds the same publication again, with everything that arrived. A
+   publication that broke off goes on so, after a restart of the server too.
+2. **Send the packs that the manifest promises.** `PUT /v1/code/{repo}/publications/{id}/packs/{digest}` takes one pack
+   as `application/gzip`: one gzip member with nothing behind it. `{digest}` is the SHA-256 of the unpacked text. The
+   answer `{ "was_there": true }` says that the server had everything in it. A pack is at most 2 MiB as it is sent and
+   4 MiB unpacked, and has 30 seconds to arrive.
+3. **Ask which facts are missing.** `GET /v1/code/{repo}/publications/{id}/missing?kind=facts` answers
+   `{ "rows": [digest, …], "more": false }`, at most 1000 digests at once. While `more` is `true`, ask again with
+   `after=<the last digest>`. Facts that any earlier publication of the repository brought are not asked for. When the
+   manifest says that the snapshot has texts, ask for `kind=texts` too.
+4. **Send these** in the same way as the packs of step 2.
+5. **Publish.** `POST /v1/code/{repo}/publications/{id}/publish`, with no body, checks the snapshot and moves the
+   target's pointer to it:
+
+   | Answer | Meaning |
+   |---|---|
+   | `202 { "state": "checking" }` | The check goes on. Send the same request again after a second. |
+   | `200 { "state": "published", "generation": 4, "pointer": pointer, "was_there": false }` | It is published. `was_there` is `true` when the target had this snapshot already; no generation was added then. |
+   | `200 { "state": "refused", "reason": "incomplete", "faults": { "first": [fault, …], "count": 3 } }` | It was turned down for good. `faults` tells the first 20 of `count` faults. |
+
+   The reasons are `incomplete` (something the snapshot names was not sent), `damaged` (what was sent is not what was
+   announced), `coverage` (less is covered than `requirements` ask for) and `moved` (another publication of the target
+   was faster).
+
+`DELETE /v1/code/{repo}/publications/{id}` gives a publication up and answers `{}`. The server gives up one that nobody
+touched for 24 hours.
+
+Refusals:
+
+- `invalid_publication` (`422`): the announcement cannot be published. The message says why.
+- `too_many_publications` (`429`): the member has 2 publications of the repository open. Finish one or give it up.
+- `pack_too_large` (`413`; details: `limit`, in bytes).
+- `invalid_pack` (`422`): the body is not one gzip member, not the pack that its digest names, or one that the
+  publication has no use for.
+- `pack_taken` (`409`): another pack arrived for the same place before.
+- `publication_too_large` (`413`): all packs together are more than one publication may hold, 2 GiB.
+- `publication_state` (`409`): the publication is being checked, or has ended.
+- `target_moved` (`409`; details: `now`, the pointer, when the target stands anywhere): the target was published again
+  meanwhile. Compare the two revisions, then announce with this pointer as `replaces`.
+- `texts_off` (`409`): the settings keep no texts of the repository.
+- `not_found` (`404`): the caller has no such publication. One of another member is answered so too.
+
+#### Go back to an earlier generation
+
+`POST /v1/code/{repo}/targets/back` makes a target stand at a generation that is still kept, and answers its new pointer.
+`expected` is the pointer as the caller saw it:
+
+```json
+{ "target": { "branch": "main" },
+  "expected": { "generation": 4, "moved": 5, "revision": "4b825dc642cb6eb9a060e54bf8d69288fbee4904" },
+  "to": 3 }
+```
+
+The rights are those of publishing. Refusals: `target_moved` (`409`; details: `now`) when the target stands elsewhere,
+`not_found` for a generation that is not kept.
+
+#### Fetch a snapshot
+
+These two routes give a snapshot out, so that a machine need not read the whole repository itself. `{digest}` is the
+`snapshot` of a generation of a branch in `GET /v1/code`.
+
+`GET /v1/code/{repo}/snapshots/{digest}` answers its manifest. `GET /v1/code/{repo}/snapshots/{digest}/packs/{kind}`
+answers the first pack of a kind as `application/gzip`, and `204` when there is none. The kinds are `files`, `facts`,
+`packages`, `interfaces`, `witnesses`, `bindings`, `observations`, `gaps` and `texts`.
+
+`?after=` asks for the pack behind the last one. It takes the place where that one ended, which `yw` works out from its
+last row: base64url without padding of a JSON object such as `{"place":1,"passed":{"files":"src/total.rs"}}`.
+
+Refusals: `view_expired` (`410`) for a snapshot that no branch has any more; read the catalogue again. `texts_off`
+(`409`) for `texts` while the settings keep none, whatever was published before. `invalid_pack` (`422`) for an `after`
+that is no such place.
+
 ### Settings
 
 `PUT /v1/admin/settings` takes the settings document as JSON (`yw admin settings apply <file>` reads the same
@@ -3442,7 +3615,7 @@ out:
 | Field | Meaning |
 |---|---|
 | `readers` | The handles of the members who read the graph. Without it every member does; an empty list is nobody. An admin who is not in it does not read the graph either. A handle named for the first time must be a member's (`404 not_found`); one who leaves the project may stay in the list and reads nothing. |
-| `texts` | Whether the server keeps texts of the source and shows them beside the graph: default `false`. Set back to `false`, it shows none from then on. |
+| `texts` | Whether the server keeps texts of the source and shows them beside the graph: default `false`. Set back to `false`, it shows none from then on. Texts sent before stay in the server's file until the generation they came with goes. |
 | `keep` | How many generations of each branch are kept: 1 to 50; default 5. |
 | `branch` | The default branch, which a question that names none is about. Without it, the one the forge names, and else `main`. |
 

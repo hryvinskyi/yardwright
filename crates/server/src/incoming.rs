@@ -64,9 +64,21 @@ impl Incoming {
     /// # Errors
     /// `file_too_large` for a longer one; `invalid_request` naming `body` for one that broke off.
     pub async fn read(&mut self, most: u64) -> Result<Vec<u8>, ApiError> {
+        self.read_or(most, ApiError::file_too_large).await
+    }
+
+    /// Reads it whole as [`Incoming::read`] does, and refuses a longer one as `too_large` says.
+    ///
+    /// # Errors
+    /// What `too_large` makes of `most`; `invalid_request` naming `body` for one that broke off.
+    pub async fn read_or(
+        &mut self,
+        most: u64,
+        too_large: fn(u64) -> ApiError,
+    ) -> Result<Vec<u8>, ApiError> {
         let expected = self.declared.unwrap_or(0);
         if expected > most {
-            return Err(ApiError::file_too_large(most));
+            return Err(too_large(most));
         }
         let mut content = Vec::with_capacity(usize::try_from(expected).unwrap_or(0));
         while let Some(chunk) = self.next().await {
@@ -75,7 +87,7 @@ impl Incoming {
                 ApiError::invalid_field("body", &"it broke off before the whole file came")
             })?;
             if self.came > most {
-                return Err(ApiError::file_too_large(most));
+                return Err(too_large(most));
             }
             content.extend_from_slice(&chunk);
         }

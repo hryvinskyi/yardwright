@@ -1,22 +1,25 @@
 //! The keys of what the API answers.
+//!
+//! An answer is a type that a route declares, or one of another crate that a handler gives back in
+//! `Json`.
 
 use std::collections::BTreeSet;
 
 use syn::ext::IdentExt as _;
 use syn::visit::{self, Visit};
-use syn::{Field, Fields, ItemEnum, Macro, Type};
+use syn::{Field, Fields, Item, ItemEnum, Macro, ReturnType, Type, TypePath};
 
 use super::SurfaceError;
-use super::keys::{peeled, words_of};
+use super::keys::{last_argument, peeled, words_of};
 use super::said::{Said, Way};
 use super::source::{Declared, Kind, Place, Source, name_of};
 
-/// A line for each key of the types that the modules `within` write as JSON, and of those they hold.
-/// Such a type is called by its module and its name.
+/// A line for each key of the types that the modules `within` write as JSON or give back in `Json`, and of
+/// those they hold. Such a type is called by its module and its name.
 ///
 /// # Errors
-/// [`SurfaceError`] when a type is written in a way that is not read here, or a module writes JSON that no
-/// type describes.
+/// [`SurfaceError`] when a type is not found or is written in a way that is not read here, or a module
+/// writes JSON that no type describes.
 pub fn answers(source: &Source, within: &[&[&str]]) -> Result<BTreeSet<String>, SurfaceError> {
     let mut told = Told {
         source,
@@ -35,6 +38,15 @@ pub fn answers(source: &Source, within: &[&[&str]]) -> Result<BTreeSet<String>, 
         }
         for found in source.types_within(module) {
             told.table_of(found)?;
+        }
+        for (place, item) in source.placed_within(module) {
+            if let Item::Fn(handler) = item
+                && let ReturnType::Type(_, given) = &handler.sig.output
+            {
+                let mut answered = Answered::default();
+                answered.visit_type(given);
+                told.answered(&answered, place)?;
+            }
         }
     }
     while let Some(next) = told.unread.pop() {
@@ -56,6 +68,36 @@ impl<'ast> Visit<'ast> for Loose {
     }
 }
 
+/// The types that a handler gives back in `Json`.
+#[derive(Default)]
+struct Answered {
+    /// The names of the types themselves.
+    whole: Vec<String>,
+    /// The names of the types they are written with.
+    within: Vec<String>,
+    is_json: bool,
+}
+
+impl<'ast> Visit<'ast> for Answered {
+    fn visit_type_path(&mut self, path: &'ast TypePath) {
+        let ty = Type::Path(path.clone());
+        let name = name_of(&ty).unwrap_or_default();
+        if self.is_json {
+            self.within.push(name);
+            visit::visit_type_path(self, path);
+        } else if name == "Json" {
+            let (whole, _) =
+                last_argument(&ty).map_or((&ty, false), |ty| peeled(ty, &mut String::new()));
+            self.whole.extend(name_of(whole));
+            self.is_json = true;
+            visit::visit_type_path(self, path);
+            self.is_json = false;
+        } else {
+            visit::visit_type_path(self, path);
+        }
+    }
+}
+
 struct Told<'a> {
     source: &'a Source,
     lines: BTreeSet<String>,
@@ -64,6 +106,23 @@ struct Told<'a> {
 }
 
 impl<'a> Told<'a> {
+    /// Reads what a handler in the file `place` gives back. What such a type is written with is read too:
+    /// the type itself does not name what it was given to hold.
+    fn answered(&mut self, answered: &Answered, place: Place) -> Result<(), SurfaceError> {
+        for name in &answered.whole {
+            let missing = || SurfaceError::Missing(format!("type {name}"));
+            self.source
+                .declared(name, Some(place))?
+                .ok_or_else(missing)?;
+        }
+        for name in &answered.within {
+            if let Some(found) = self.source.declared(name, Some(place))? {
+                self.table_of(found)?;
+            }
+        }
+        Ok(())
+    }
+
     fn table(&mut self, of: Declared<'a>) -> Result<(), SurfaceError> {
         let at = self.name(of);
         match of.kind {
@@ -248,6 +307,40 @@ mod tests {
                 "slots::Work.kind = stop",
             ]
         );
+    }
+
+    #[test]
+    fn an_answer_that_a_handler_gives_back_is_read_where_the_handler_imports_it_from() {
+        let source = Source::of_files(&[
+            (
+                ROUTES,
+                "use yw_code_model::publication::{Page, Target};
+                fn list() -> Result<(StatusCode, Json<Page<Target>>), ApiError> {}
+                fn take(body: Json<Never>) -> StatusCode {}",
+            ),
+            (
+                "crates/code-model/src/publication/target.rs",
+                "#[derive(Serialize)] struct Target { branch: String }
+                #[derive(Serialize)] struct Page<T> { rows: Vec<T>, more: bool }",
+            ),
+            (
+                "crates/code-model/src/facts/reference.rs",
+                "#[derive(Serialize)] struct Target { never: u8 }",
+            ),
+        ]);
+        let found: Vec<String> = answers(&source, WITHIN).unwrap().into_iter().collect();
+        assert_eq!(
+            found,
+            [
+                "target::Page.more",
+                "target::Page.rows[]",
+                "target::Target.branch"
+            ]
+        );
+
+        let nowhere = "use yw_code_model::Lost; fn find() -> Json<Lost> {}";
+        let refused = answers(&Source::of_files(&[(ROUTES, nowhere)]), WITHIN);
+        assert!(matches!(refused, Err(SurfaceError::Missing(_))));
     }
 
     #[test]

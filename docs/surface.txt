@@ -122,6 +122,15 @@ title (required)
 /v1/admin/tracker/actions/{id}/retry POST
 /v1/admin/worktrees/force-release POST
 /v1/claims GET
+/v1/code GET
+/v1/code/{repo}/publications POST
+/v1/code/{repo}/publications/{id} DELETE
+/v1/code/{repo}/publications/{id}/missing GET
+/v1/code/{repo}/publications/{id}/packs/{digest} PUT
+/v1/code/{repo}/publications/{id}/publish POST
+/v1/code/{repo}/snapshots/{digest} GET
+/v1/code/{repo}/snapshots/{digest}/packs/{kind} GET
+/v1/code/{repo}/targets/back POST
 /v1/edit-check POST
 /v1/escalations POST
 /v1/events GET
@@ -238,6 +247,9 @@ DELETE /v1/items/{id}/links ?reason
 DELETE /v1/items/{id}/links ?to
 DELETE /v1/labels ?name
 DELETE /v1/runs/{run}/words ?key
+GET /v1/code/{repo}/publications/{id}/missing ?after
+GET /v1/code/{repo}/publications/{id}/missing ?kind = facts | texts (required)
+GET /v1/code/{repo}/snapshots/{digest}/packs/{kind} ?after
 GET /v1/events ?after
 GET /v1/events ?limit
 GET /v1/events/stream ?after
@@ -299,6 +311,46 @@ POST /v1/admin/worktrees/force-release member
 POST /v1/admin/worktrees/force-release reason
 POST /v1/admin/worktrees/force-release session_id
 POST /v1/admin/worktrees/force-release worktree
+POST /v1/code/{repo}/publications base
+POST /v1/code/{repo}/publications manifest (required)
+POST /v1/code/{repo}/publications manifest.built_at
+POST /v1/code/{repo}/publications manifest.inputs (required)
+POST /v1/code/{repo}/publications manifest.inputs.adapters.<name>
+POST /v1/code/{repo}/publications manifest.inputs.artifacts.<name>
+POST /v1/code/{repo}/publications manifest.inputs.build
+POST /v1/code/{repo}/publications manifest.inputs.facts (required)
+POST /v1/code/{repo}/publications manifest.inputs.files (required)
+POST /v1/code/{repo}/publications manifest.inputs.grammars.<name>
+POST /v1/code/{repo}/publications manifest.inputs.interfaces (required)
+POST /v1/code/{repo}/publications manifest.inputs.packages (required)
+POST /v1/code/{repo}/publications manifest.inputs.repository (required)
+POST /v1/code/{repo}/publications manifest.inputs.resolver (required)
+POST /v1/code/{repo}/publications manifest.inputs.revision (required)
+POST /v1/code/{repo}/publications manifest.inputs.selection (required)
+POST /v1/code/{repo}/publications manifest.packs.<name> (required)
+POST /v1/code/{repo}/publications manifest.packs.<name>.digest (required)
+POST /v1/code/{repo}/publications manifest.packs.<name>.packs (required)
+POST /v1/code/{repo}/publications manifest.packs.<name>.rows (required)
+POST /v1/code/{repo}/publications manifest.texts
+POST /v1/code/{repo}/publications manifest.unread
+POST /v1/code/{repo}/publications out_of_order
+POST /v1/code/{repo}/publications replaces
+POST /v1/code/{repo}/publications replaces.generation (required)
+POST /v1/code/{repo}/publications replaces.moved (required)
+POST /v1/code/{repo}/publications replaces.revision (required)
+POST /v1/code/{repo}/publications requirements
+POST /v1/code/{repo}/publications requirements.languages.<name> = syntax | declared | semantic
+POST /v1/code/{repo}/publications target (required)
+POST /v1/code/{repo}/publications target.base_of
+POST /v1/code/{repo}/publications target.branch
+POST /v1/code/{repo}/targets/back expected (required)
+POST /v1/code/{repo}/targets/back expected.generation (required)
+POST /v1/code/{repo}/targets/back expected.moved (required)
+POST /v1/code/{repo}/targets/back expected.revision (required)
+POST /v1/code/{repo}/targets/back target (required)
+POST /v1/code/{repo}/targets/back target.base_of
+POST /v1/code/{repo}/targets/back target.branch
+POST /v1/code/{repo}/targets/back to (required)
 POST /v1/edit-check branch
 POST /v1/edit-check checkout
 POST /v1/edit-check paths[]
@@ -697,6 +749,7 @@ PUT /v1/admin/settings tracker.publish.when
 PUT /v1/admin/settings tracker.reader (required)
 PUT /v1/admin/settings tracker.repos[]
 PUT /v1/admin/settings yield_escalates_after
+PUT /v1/code/{repo}/publications/{id}/packs/{digest} (bytes)
 PUT /v1/items complete
 PUT /v1/items items[]
 PUT /v1/items items[].areas_hint[]
@@ -817,6 +870,45 @@ ask::RunWant.want = files
 ask::RunWant.want = open_tree
 ask::RunWant.want = outputs
 ask::RunWant.want = trees
+branches::DefaultBranch.ground = settings | forge | assumed
+branches::DefaultBranch.name
+catalogue::Catalogue.repositories[]: catalogue::RepositoryEntry
+catalogue::Generation.base (may be null)
+catalogue::Generation.built_at (may be null)
+catalogue::Generation.bytes
+catalogue::Generation.coverage: rows::Coverage
+catalogue::Generation.files
+catalogue::Generation.number
+catalogue::Generation.revision
+catalogue::Generation.snapshot
+catalogue::Generation.texts
+catalogue::MoveEntry.at
+catalogue::MoveEntry.back
+catalogue::MoveEntry.by (may be absent)
+catalogue::MoveEntry.generation
+catalogue::MoveEntry.moved
+catalogue::MoveEntry.out_of_order
+catalogue::MoveEntry.replaced (may be absent)
+catalogue::Receipt.was_there
+catalogue::RepositoryEntry.branch: branches::DefaultBranch (may be absent)
+catalogue::RepositoryEntry.publications[]: publishing::PublicationView (may be absent)
+catalogue::RepositoryEntry.readable
+catalogue::RepositoryEntry.repository
+catalogue::RepositoryEntry.targets[]: catalogue::TargetEntry
+catalogue::RepositoryEntry.texts
+catalogue::TargetEntry.generations[]: catalogue::Generation (may be absent)
+catalogue::TargetEntry.moves[]: catalogue::MoveEntry (may be absent)
+catalogue::TargetEntry.pointer: target::Pointer
+catalogue::TargetEntry.target: target::Target
+checking::PublishState(checking)
+checking::PublishState(published).generation
+checking::PublishState(published).pointer: target::Pointer
+checking::PublishState(published).was_there
+checking::PublishState(refused).faults: fault::Faults
+checking::PublishState(refused).reason = incomplete | damaged | coverage | moved | other
+checking::PublishState.state = checking
+checking::PublishState.state = published
+checking::PublishState.state = refused
 claims::AnnouncedView.acked_by_dibs = holder | untouched | in_review | idle | waited (may be null)
 claims::AnnouncedView.areas[]
 claims::AnnouncedView.message_id
@@ -1379,6 +1471,38 @@ event::YieldUnescalated.reason = no_arbiters
 event::YieldUnescalated.to
 events::EventsAnswer.events[]: views::EventView
 events::EventsAnswer.next (may be null)
+fault::Fault(coverage).files
+fault::Fault(coverage).language
+fault::Fault(covered).path
+fault::Fault(declaration).end: rows::FactsEnd
+fault::Fault(facts).facts
+fault::Fault(facts).path
+fault::Fault(inputs)
+fault::Fault(order).path
+fault::Fault(pack).kind = files | facts | packages | interfaces | witnesses | bindings | observations | gaps | texts
+fault::Fault(pack).place
+fault::Fault(packs).kind = files | facts | packages | interfaces | witnesses | bindings | observations | gaps | texts
+fault::Fault(reference).end: rows::FactsEnd
+fault::Fault(report).report
+fault::Fault(rules).path
+fault::Fault(text).content
+fault::Fault(text).path
+fault::Fault(witness).source: rows::BindingSource
+fault::Fault.fault = coverage
+fault::Fault.fault = covered
+fault::Fault.fault = declaration
+fault::Fault.fault = facts
+fault::Fault.fault = inputs
+fault::Fault.fault = order
+fault::Fault.fault = pack
+fault::Fault.fault = packs
+fault::Fault.fault = reference
+fault::Fault.fault = report
+fault::Fault.fault = rules
+fault::Fault.fault = text
+fault::Fault.fault = witness
+fault::Faults.count
+fault::Faults.first[]: fault::Fault
 files::AttachedAnswer.existing
 files::AttachedAnswer.file: files::FileView
 files::FileView.at
@@ -1619,6 +1743,11 @@ labels::LabelView.colour = gray | red | orange | green | teal | blue | violet | 
 labels::LabelView.items
 labels::LabelView.name
 labels::LabelsAnswer.labels[]: labels::LabelView
+manifest::Manifest.built_at (may be absent)
+manifest::Manifest.inputs: snapshot::SnapshotInputs
+manifest::Manifest.packs.<name>: pack::PackSummary
+manifest::Manifest.texts
+manifest::Manifest.unread
 me::MeAnswer.member: views::MemberView
 me::MeAnswer.project: me::ProjectView
 me::MeAnswer.repos[]: me::RepoView
@@ -1676,8 +1805,19 @@ output::OutputPlace.before
 output::OutputPlace.end
 output::WantedOutput.number
 output::WantedOutput.place: output::OutputPlace
+pack::PackSummary.digest
+pack::PackSummary.packs
+pack::PackSummary.rows
 place::FieldRefused.field
 place::FieldRefused.why
+publishing::PublicationView.begun
+publishing::PublicationView.by (may be absent)
+publishing::PublicationView.faults: fault::Faults
+publishing::PublicationView.id
+publishing::PublicationView.revision
+publishing::PublicationView.state: state::PublicationState
+publishing::PublicationView.target: target::Target
+publishing::PublicationView.touched
 radar::ClaimsAnswer.claims[]: radar::LiveClaimView
 radar::FootprintAnswer.changed (may be absent)
 radar::FootprintAnswer.reason (may be absent)
@@ -1771,6 +1911,22 @@ review::SettledAnswer.completed
 review::SettledView.claim
 review::SettledView.item
 routes::HealthAnswer.ok
+rows::BindingSource.adapter.id
+rows::BindingSource.adapter.version
+rows::BindingSource.build.artifact
+rows::BindingSource.build.build
+rows::BindingSource.build.indexer
+rows::BindingSource.build.version
+rows::Coverage.languages.<name>: rows::LanguageCoverage
+rows::Coverage.unread
+rows::FactsEnd.facts
+rows::FactsEnd.local
+rows::FactsEnd.path
+rows::LanguageCoverage.declared
+rows::LanguageCoverage.semantic
+rows::LanguageCoverage.syntax
+rows::Page.more
+rows::Page.rows[]
 run_asks::Asked.ask
 run_asks::Read.answer: ask::MachineAnswer (may be null)
 run_changes::ChangesAnswer.changes (may be null)
@@ -1950,6 +2106,18 @@ slots::WaiterView.member
 slots::WaiterView.purpose
 slots::WaiterView.since
 slots::WaiterView.slot
+snapshot::SnapshotInputs.adapters.<name>
+snapshot::SnapshotInputs.artifacts.<name>
+snapshot::SnapshotInputs.build (may be absent)
+snapshot::SnapshotInputs.facts
+snapshot::SnapshotInputs.files
+snapshot::SnapshotInputs.grammars.<name>
+snapshot::SnapshotInputs.interfaces
+snapshot::SnapshotInputs.packages
+snapshot::SnapshotInputs.repository
+snapshot::SnapshotInputs.resolver
+snapshot::SnapshotInputs.revision
+snapshot::SnapshotInputs.selection
 state::Liveness(run).run
 state::Liveness(session)
 state::Liveness(until_run).sha
@@ -1957,6 +2125,18 @@ state::Liveness(until_run).workflow
 state::Liveness.mode = run
 state::Liveness.mode = session
 state::Liveness.mode = until_run
+state::PublicationState(abandoned)
+state::PublicationState(checking)
+state::PublicationState(other)
+state::PublicationState(published).generation
+state::PublicationState(receiving)
+state::PublicationState(refused).reason = incomplete | damaged | coverage | moved | other
+state::PublicationState.state = abandoned
+state::PublicationState.state = checking
+state::PublicationState.state = other
+state::PublicationState.state = published
+state::PublicationState.state = receiving
+state::PublicationState.state = refused
 state::RunExit.code
 state::RunExit.conclusion
 state::RunExit.signal
@@ -1987,6 +2167,11 @@ status::WideAreaView.item (may be null)
 status::WideAreaView.state
 status::WideClaimView has the keys of views::HeldItemView
 status::WideClaimView.areas[]: status::WideAreaView
+target::Pointer.generation
+target::Pointer.moved
+target::Pointer.revision
+target::Target.base_of
+target::Target.branch
 texts::TextView.name
 texts::TextView.words
 texts::TextsAnswer.texts[]: texts::TextView
@@ -2329,6 +2514,8 @@ channel_unreachable
 claim_stale
 claimed_item_cannot_be_dropped
 client_too_old
+code_graph_busy
+code_graph_unavailable
 code_too_soon
 comment_key_taken
 confirm_exhausted
@@ -2357,6 +2544,7 @@ internal
 invalid_answer
 invalid_area
 invalid_batch
+invalid_continuation
 invalid_environment
 invalid_evidence
 invalid_file_kind
@@ -2367,9 +2555,12 @@ invalid_link_kind
 invalid_milestone
 invalid_name
 invalid_note
+invalid_pack
+invalid_publication
 invalid_qa_result
 invalid_qa_summary
 invalid_query
+invalid_question
 invalid_rank
 invalid_reaction
 invalid_reason
@@ -2394,6 +2585,8 @@ method_not_allowed
 no_arbiters
 no_claim
 no_recipients
+no_snapshot
+no_such_place
 nobody_listens
 not_a_picture
 not_a_recipient
@@ -2413,6 +2606,8 @@ offer_gone
 own_claim
 own_hold
 own_parent
+pack_taken
+pack_too_large
 parent_cycle
 picture_gone
 picture_mismatch
@@ -2421,7 +2616,10 @@ pr_not_recorded
 pr_recorded
 project_exists
 project_moved
+publication_state
+publication_too_large
 qa_not_accepted
+question_stopped
 ranks_out_of_order
 repo_unreadable
 repository_differs_from_ref
@@ -2450,6 +2648,7 @@ run_words_heard
 run_words_not_understood
 run_words_wait
 run_worktree_required
+scope_changed
 self_dependency
 self_grant
 self_removal
@@ -2459,8 +2658,10 @@ stage_mismatch
 stale
 store_busy
 taken_over
+target_moved
 text_name_taken
 texts_full
+texts_off
 timeout
 token_login_mismatch
 token_login_taken
@@ -2470,6 +2671,7 @@ too_many_attempts
 too_many_downloads
 too_many_files
 too_many_pictures
+too_many_publications
 too_many_sessions
 too_many_streams
 too_many_uploads
@@ -2492,6 +2694,7 @@ unknown_slot
 unknown_work_type
 unlisted_repository
 unsupported_media_type
+view_expired
 wide_and_held
 wide_overlap
 worktree_names_invalid

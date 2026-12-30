@@ -1,0 +1,319 @@
+//! A machine that reads a commit into a graph of its own and publishes it by requests, as a client
+//! does: it announces the snapshot, sends the packs it promised and then only the facts that the server
+//! asks for.
+
+use std::collections::BTreeMap;
+use std::io::{Read, Write};
+
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode, header};
+use flate2::Compression;
+use flate2::read::GzDecoder;
+use flate2::write::GzEncoder;
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+use yw_code_model::digest::Digest;
+use yw_code_model::facts::{DeclarationKind, FactsVersion, FileFacts, FileModule, GrammarVersion};
+use yw_code_model::fakes::{FactsBuilder, segments};
+use yw_code_model::names::{Language, RelativePath, RepositoryId};
+use yw_code_model::publication::{
+    Manifest, NewPublication, Pack, PackCursor, PackKind, Pointer, Requirements, Target,
+};
+use yw_code_model::reader::Page;
+use yw_code_model::snapshot::{Layer, Revision, SelectionVersion, Shelf};
+use yw_code_store::{
+    ExtractError, Extractor, ListedFile, Listing, Purpose, SourceError, Store, Versions, ViewKey,
+    ViewName, ViewSource,
+};
+
+use crate::support::{Answer, PEER, Person, World};
+
+/// The files of a commit: each line of one declares the function that is its second word.
+pub const FILES: [(&str, &str); 3] = [
+    ("src/bill.rs", "fn bill"),
+    ("src/cart.rs", "fn checkout"),
+    ("src/total.rs", "fn total"),
+];
+
+/// A commit that is read.
+struct Commit {
+    revision: Revision,
+    files: BTreeMap<String, String>,
+}
+
+impl ViewSource for Commit {
+    fn list(&self) -> Result<Listing, SourceError> {
+        let files = self.files.iter().map(|(path, text)| ListedFile {
+            path: RelativePath::parse(path).unwrap(),
+            stamp: text.clone(),
+            language: Language::rust(),
+        });
+        Ok(Listing {
+            revision: self.revision.clone(),
+            layer: Layer::Revision,
+            at: None,
+            selection: SelectionVersion(1),
+            files: files.collect(),
+            packages: Vec::new(),
+            gaps: Vec::new(),
+            unread: 0,
+        })
+    }
+
+    fn read(&self, file: &ListedFile) -> Result<Vec<u8>, SourceError> {
+        Ok(self.files[file.path.as_str()].clone().into_bytes())
+    }
+
+    fn is_still(&self, _: &Listing) -> Result<bool, SourceError> {
+        Ok(true)
+    }
+}
+
+struct Lines;
+
+impl Extractor for Lines {
+    fn versions(&self) -> Versions {
+        // The one that the builder of the facts names.
+        let grammar = GrammarVersion("fake".to_owned());
+        Versions {
+            facts: FactsVersion::CURRENT,
+            grammars: BTreeMap::from([(Language::rust(), grammar)]),
+        }
+    }
+
+    fn extract(
+        &self,
+        path: &RelativePath,
+        _: &Language,
+        bytes: &[u8],
+    ) -> Result<FileFacts, ExtractError> {
+        let module: Vec<&str> = path.as_str().trim_end_matches(".rs").split('/').collect();
+        let text = std::str::from_utf8(bytes)?;
+        let own = FileModule::Tree(segments(&module));
+        let mut facts = FactsBuilder::new(Language::rust(), own, text);
+        for line in text.lines() {
+            let name = line.split(' ').nth(1).unwrap();
+            facts.declare(DeclarationKind::Function, line, name);
+        }
+        Ok(facts.build().unwrap())
+    }
+}
+
+/// The graph of one commit on the machine of its publisher.
+pub struct Machine {
+    store: Store,
+    key: ViewKey,
+    _directory: TempDir,
+}
+
+/// The revision whose name is this digit forty times.
+pub fn revision(digit: char) -> Revision {
+    Revision::parse(&digit.to_string().repeat(40)).unwrap()
+}
+
+/// The branch `main`.
+pub fn main_branch() -> Target {
+    Target::Branch("main".to_owned())
+}
+
+impl Machine {
+    /// Reads the commit [`revision`] of [`FILES`], with `changed` in place of those of these paths.
+    pub fn reads(digit: char, changed: &[(&str, &str)]) -> Self {
+        let files = FILES.iter().chain(changed);
+        let files = files.map(|(path, text)| ((*path).to_owned(), (*text).to_owned()));
+        let commit = Commit {
+            revision: revision(digit),
+            files: files.collect(),
+        };
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::open(&directory.path().join("graph.db"), Purpose::Machine).unwrap();
+        let key = ViewKey {
+            shelf: Shelf {
+                project: "local".to_owned(),
+                repository: RepositoryId::parse("api").unwrap(),
+            },
+            name: ViewName::Revision(commit.revision.clone()),
+        };
+        store.synchronise(&key, None, &commit, &Lines).unwrap();
+        Self {
+            store,
+            key,
+            _directory: directory,
+        }
+    }
+
+    /// What the snapshot consists of.
+    pub fn manifest(&self) -> Manifest {
+        self.store.manifest(&self.key).unwrap()
+    }
+
+    /// The announcement of the snapshot as `target`.
+    pub fn announces(&self, target: Target, replaces: Option<Pointer>) -> Value {
+        let new = NewPublication {
+            target,
+            base: None,
+            replaces,
+            out_of_order: false,
+            requirements: Requirements::default(),
+            manifest: self.manifest(),
+        };
+        serde_json::to_value(new).unwrap()
+    }
+
+    /// The packs that the announcement promises.
+    pub fn promised(&self) -> Vec<Pack> {
+        let kinds = PackKind::PROMISED.into_iter();
+        kinds.flat_map(|kind| self.packs_of(kind)).collect()
+    }
+
+    /// Every pack of a kind.
+    pub fn packs_of(&self, kind: PackKind) -> Vec<Pack> {
+        packs(|after| self.store.packs_of(&self.key, kind, after).unwrap())
+    }
+
+    /// The facts of these digests.
+    pub fn facts(&self, digests: &[Digest]) -> Vec<Pack> {
+        self.store.facts_for(&self.key, digests).unwrap()
+    }
+}
+
+/// The packs that `next` gives, each asked for with the place where the last one ended.
+fn packs(mut next: impl FnMut(Option<&str>) -> Option<Pack>) -> Vec<Pack> {
+    let mut packs = Vec::new();
+    let mut after: Option<PackCursor> = None;
+    while let Some(pack) = next(after.as_ref().map(ToString::to_string).as_deref()) {
+        after = PackCursor::behind(after.as_ref(), &pack);
+        packs.push(pack);
+        assert!(packs.len() < 99, "the packs have no end");
+    }
+    packs
+}
+
+/// The bytes as one gzip member.
+pub fn gzip(content: &[u8]) -> Vec<u8> {
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
+    encoder.write_all(content).unwrap();
+    encoder.finish().unwrap()
+}
+
+/// What a publication came to.
+pub struct Outcome {
+    /// The facts of how many files the server asked for.
+    pub asked: usize,
+    /// The last answer.
+    pub answer: Answer,
+}
+
+impl Outcome {
+    /// Where the target stands now that the snapshot is published.
+    pub fn pointer(&self) -> Pointer {
+        assert_eq!(self.answer.status, StatusCode::OK, "{}", self.answer.body);
+        assert_eq!(self.answer.body["state"], "published");
+        serde_json::from_value(self.answer.body["pointer"].clone()).unwrap()
+    }
+}
+
+/// Somebody who publishes the graphs of the repository `api`.
+pub struct Publisher<'a> {
+    pub world: &'a World,
+    pub who: &'a Person,
+}
+
+impl Publisher<'_> {
+    /// Announces the snapshot and answers the path of the publication.
+    pub async fn announce(&self, body: Value) -> String {
+        let begun = self
+            .world
+            .post(self.who, "/v1/code/api/publications", body)
+            .await;
+        assert_eq!(begun.status, StatusCode::OK, "{}", begun.body);
+        let id = begun.body["id"].as_str().unwrap();
+        format!("/v1/code/api/publications/{id}")
+    }
+
+    /// Sends these bytes as the pack of this digest.
+    pub async fn put(&self, publication: &str, digest: &Digest, sent: Vec<u8>) -> Answer {
+        let request = Request::builder()
+            .method(Method::PUT)
+            .uri(format!("{publication}/packs/{digest}"))
+            .header(header::AUTHORIZATION, format!("Bearer {}", self.who.token))
+            .header(header::CONTENT_TYPE, "application/gzip")
+            .header(header::CONTENT_LENGTH, sent.len())
+            .body(Body::from(sent))
+            .unwrap();
+        self.world.send(request, PEER).await
+    }
+
+    /// Sends a pack, and answers whether the server had all of it.
+    pub async fn send(&self, publication: &str, pack: &Pack) -> bool {
+        let text = pack.encode().unwrap();
+        let digest = Digest::of(text.as_bytes());
+        let taken = self.put(publication, &digest, gzip(text.as_bytes())).await;
+        assert_eq!(taken.status, StatusCode::OK, "{}", taken.body);
+        taken.body["was_there"].as_bool().unwrap()
+    }
+
+    /// The facts that the server still asks for.
+    pub async fn missing(&self, publication: &str) -> Vec<Digest> {
+        let path = format!("{publication}/missing?kind=facts");
+        let missing = self.world.get(self.who, &path).await;
+        assert_eq!(missing.status, StatusCode::OK, "{}", missing.body);
+        let page: Page<Digest> = serde_json::from_value(missing.body).unwrap();
+        assert!(!page.more);
+        page.rows
+    }
+
+    /// Asks for the snapshot to be published.
+    pub async fn finish(&self, publication: &str) -> Answer {
+        let path = format!("{publication}/publish");
+        self.world.post(self.who, &path, json!({})).await
+    }
+
+    /// Publishes the graph of a machine on `main`.
+    pub async fn publish(&self, machine: &Machine, replaces: Option<Pointer>) -> Outcome {
+        let new = machine.announces(main_branch(), replaces);
+        let publication = self.announce(new).await;
+        for pack in machine.promised() {
+            self.send(&publication, &pack).await;
+        }
+        let missing = self.missing(&publication).await;
+        for pack in machine.facts(&missing) {
+            self.send(&publication, &pack).await;
+        }
+        Outcome {
+            asked: missing.len(),
+            answer: self.finish(&publication).await,
+        }
+    }
+
+    /// Every pack of a kind that the server gives out of a snapshot.
+    pub async fn restore(&self, snapshot: &str, kind: PackKind) -> Vec<Pack> {
+        let mut found = Vec::new();
+        let mut after: Option<PackCursor> = None;
+        loop {
+            let from = after.as_ref().map(ToString::to_string);
+            let query = from.map_or(String::new(), |from| format!("?after={from}"));
+            let path = format!("{snapshot}/packs/{}{query}", kind.name());
+            let request = Request::builder()
+                .uri(path)
+                .header(header::AUTHORIZATION, format!("Bearer {}", self.who.token))
+                .body(Body::empty())
+                .unwrap();
+            let answer = self.world.open(request).await;
+            if answer.status() == StatusCode::NO_CONTENT {
+                return found;
+            }
+            assert_eq!(answer.status(), StatusCode::OK);
+            assert_eq!(answer.headers()[header::CONTENT_TYPE], "application/gzip");
+            let sent = answer.into_body().collect().await.unwrap().to_bytes();
+            let mut text = String::new();
+            GzDecoder::new(&*sent).read_to_string(&mut text).unwrap();
+            let pack = Pack::decode(&text).unwrap();
+            after = PackCursor::behind(after.as_ref(), &pack);
+            found.push(pack);
+            assert!(found.len() < 99, "the packs have no end");
+        }
+    }
+}

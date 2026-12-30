@@ -17,8 +17,12 @@ use yw_domain::item::AttachedFile;
 use crate::client_ip::{Cidr, ProxyTrust};
 use crate::versions::ClientVersions;
 
+mod code;
 mod embed;
 mod notify;
+
+#[cfg(test)]
+mod code_tests;
 
 #[cfg(test)]
 mod embed_tests;
@@ -61,6 +65,9 @@ pub const MAX_SNAPSHOT_KEEP: usize = 10_000;
 pub struct Config {
     /// The SQLite database file (`YW_DATABASE`).
     pub database: PathBuf,
+    /// The SQLite file of the graphs of code that the team shares, when the server keeps them
+    /// (`YW_CODE_DATABASE`).
+    pub code_database: Option<PathBuf>,
     /// The address to listen on (`YW_LISTEN`).
     pub listen: SocketAddr,
     /// The reverse proxies whose word on the client's address is taken, when there are any
@@ -214,6 +221,13 @@ impl Config {
                 })?,
         };
         let snapshots = parse_snapshots(&get)?;
+        let code_database = code::parse_code_database(
+            &get,
+            &code::Taken {
+                database: &database,
+                snapshots: snapshots.as_ref().map(|snapshots| &*snapshots.dir),
+            },
+        )?;
         let versions = parse_versions(&get)?;
         let notify = notify::parse_notify(&get)?;
         let embed = embed::parse_embed(&get)?;
@@ -225,6 +239,7 @@ impl Config {
         };
         Ok(Self {
             database,
+            code_database,
             listen,
             proxy,
             log,

@@ -34,6 +34,7 @@ use yw_fake_endpoints::{FakeGitHub, FakeHttp, FakeSmtp, HttpAnswer};
 use yw_notify::{Secret, SmtpSecurity, SmtpSettings};
 use yw_search::{Indexer, SearchItems, StoredSimilarity};
 use yw_server::adapters::BroadcastNotifier;
+use yw_server::code_graphs::{CodeGraphs, GraphLimits};
 use yw_server::config::{NotifyConfig, SlackConfig, TelegramConfig};
 use yw_server::http::{HttpOptions, router};
 use yw_server::notify::notify_parts;
@@ -193,6 +194,8 @@ pub struct World {
     pub meaning: Meaning,
     /// The tracker tokens the use cases read.
     pub credentials: Arc<dyn TrackerCredentials>,
+    /// The graphs of code that the router serves; off unless the world is told to keep them.
+    pub graphs: CodeGraphs,
     notifier: Arc<BroadcastNotifier>,
     dir: Arc<TempDir>,
 }
@@ -322,8 +325,32 @@ impl World {
             shutdown: self.shutdown.clone(),
             meaning: self.meaning.clone(),
             credentials,
+            graphs: CodeGraphs::Off,
             notifier: self.notifier.clone(),
             dir: self.dir.clone(),
+        }
+    }
+
+    /// The same database, clock and ids, served by a server that keeps the graphs of code in the file
+    /// `code.db` beside the database: one that was started again, when this one kept them already.
+    pub fn keeping_graphs(mut self, limits: GraphLimits) -> Self {
+        // The file is kept by one server at a time.
+        self.router = Router::new();
+        self.graphs = CodeGraphs::Off;
+        let deps = Dependencies {
+            store: self.store.clone(),
+            ..self.fakes.dependencies()
+        };
+        self.graphs = CodeGraphs::open(&deps, &self.path("code.db"), limits);
+        let tracker = TrackerTokens::Off(TrackerOff::NoKey);
+        let mut wiring = self.wiring(&tracker, true);
+        wiring.options.code = self.graphs.clone();
+        let (app, credentials, router) = wiring.wire();
+        Self {
+            app,
+            credentials,
+            router,
+            ..self
         }
     }
 
@@ -431,6 +458,7 @@ impl World {
             shutdown,
             meaning,
             credentials,
+            graphs: CodeGraphs::Off,
             notifier,
             dir: Arc::new(dir),
         }
