@@ -249,6 +249,27 @@ pub enum RunAction {
         #[arg(long, hide = true)]
         in_turn: bool,
     },
+    /// Print whether the work of a run conflicts with the branch its pull request goes into, and in which
+    /// files. Changes no branch and no worktree.
+    Conflicts {
+        /// The run's key.
+        #[arg(value_parser = RunKey::parse)]
+        run: RunKey,
+    },
+    /// Delete the work that a run left on this machine once it is over: its worktrees, what its programs
+    /// printed and its local branch. The run itself stays written down, and nothing changes on the forge.
+    /// Nothing is deleted while its pull request is open, or something would be lost.
+    Delete {
+        /// The run's key.
+        #[arg(value_parser = RunKey::parse)]
+        run: RunKey,
+        /// Delete the commits too that are nowhere else, when the branch is at this one: its full name.
+        #[arg(long, value_name = "COMMIT", value_parser = CommitSha::parse_full)]
+        with_commits: Option<CommitSha>,
+        /// Write down what came of it, for `yw run listen`, which began it.
+        #[arg(long, hide = true)]
+        noted: bool,
+    },
     /// Wait for web answers to this run's questions and continue on this machine.
     Watch {
         /// The run's key.

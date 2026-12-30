@@ -119,3 +119,21 @@ fn what_a_run_left_goes_only_once_nothing_in_its_tree_is_unsaved() {
     assert_eq!(trees.let_go(&branch(), Some(&tip)).unwrap(), LetGo::Gone);
     assert!(!place.tree.exists());
 }
+
+#[test]
+fn a_branch_is_found_open_in_a_tree_that_does_not_go_with_it() {
+    let bench = Bench::new();
+    let trees = &bench.trees;
+    let own = trees.make(&key("r-1"), &branch(), "origin/main").unwrap();
+    let own = own.tree;
+    let elsewhere = || trees.open_elsewhere(&branch(), &[own.as_path()]).unwrap();
+    assert_eq!(elsewhere(), None);
+
+    let other = bench.dir.path().join("by-hand");
+    let add = ["worktree", "add", "-q", "--force"];
+    let place = [other.to_str().unwrap(), branch().as_str()].map(str::to_owned);
+    let place = place.each_ref().map(String::as_str);
+    git(&bench.checkout, &[&add[..], &place].concat());
+    let found = elsewhere().unwrap();
+    assert_eq!(found.canonicalize().unwrap(), other.canonicalize().unwrap());
+}

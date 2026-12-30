@@ -5,6 +5,7 @@
 mod attendants;
 mod crews;
 mod decide;
+mod deletions;
 mod desk;
 mod equipment;
 mod heard;
@@ -258,6 +259,9 @@ impl Listener<'_> {
         self.desk.tidy();
         for (run, news) in self.desk.tree_news() {
             self.say_tree_news(&run, &news);
+        }
+        for (run, news) in self.desk.deletion_news() {
+            self.say_deletion_news(&run, &news);
         }
         if let Some(news) = self.desk.pool_news() {
             println!("{news}");

@@ -15,7 +15,12 @@ impl Command {
         if let Self::Run(args) = self {
             return !matches!(
                 args.action,
-                Some(RunAction::Preflight | RunAction::Pipelines | RunAction::Log { .. })
+                Some(
+                    RunAction::Preflight
+                        | RunAction::Pipelines
+                        | RunAction::Log { .. }
+                        | RunAction::Conflicts { .. }
+                )
             );
         }
         if let Self::Check(args) = self {

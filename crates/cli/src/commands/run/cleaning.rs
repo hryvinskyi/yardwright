@@ -34,30 +34,18 @@ pub(super) async fn clean_up_after(
     record: &Record,
     ctx: &Context,
 ) {
-    let settings = record.policy.as_ref().map(|policy| &policy.settings);
-    let Some(settings) = settings.filter(|settings| !settings.clean_up.is_empty()) else {
+    let Some(settings) = cleans_up(record) else {
         return;
     };
     if !may_change(connection, record, ctx).await {
         journal.note("nothing cleaned up: the run may not hold its worktree of the pool any more");
         return;
     }
-    let saved = match trees.saved_at(tree) {
-        Ok(Some(saved)) => saved,
-        Ok(None) => {
-            journal.note("nothing cleaned up: the tree holds changes that no commit has");
-            return;
-        }
-        Err(error) => {
-            tracing::debug!(%error, "whether the tree can be cleaned up after is not known");
-            journal.note("nothing cleaned up: git could not tell what the tree holds");
-            return;
-        }
+    let Some(saved) = saved_in(tree, trees, journal) else {
+        return;
     };
     let key = record.progress.run.key();
-    ctx.printer.note(&format!(
-        "run {key} cleans up after its tree. Ctrl-C ends that, and the tree goes all the same."
-    ));
+    say_it_cleans_up(key, ctx);
     // The signal that ended the run may not end these, and the next one does.
     let (stop, _heard) = stop_on_signals(journal);
     // Nobody else may get the worktree while they run.
@@ -88,6 +76,61 @@ pub(super) async fn clean_up_after(
         journal.note(
             "the tree stays as it is: the run may not hold its worktree of the pool any more",
         );
+    }
+}
+
+/// The same for a tree that the run has for itself alone and nobody else can get. Which commands did not
+/// clean up.
+pub(super) fn clean_up_alone(
+    tree: &Path,
+    trees: &Trees,
+    journal: &Journal,
+    record: &Record,
+    ctx: &Context,
+) -> Vec<NotCleaned> {
+    let Some(settings) = cleans_up(record) else {
+        return Vec::new();
+    };
+    let Some(saved) = saved_in(tree, trees, journal) else {
+        return Vec::new();
+    };
+    let key = record.progress.run.key();
+    say_it_cleans_up(key, ctx);
+    let (stop, _heard) = stop_on_signals(journal);
+    let records = cleaning_records(&journal.records(), &record.progress.run);
+    let uncleaned = run_commands_after(key, tree, settings, records, stop, ctx);
+    for uncleaned in &uncleaned {
+        journal.note(&uncleaned.to_string());
+    }
+    take_back(tree, trees, &saved, journal);
+    uncleaned
+}
+
+/// The settings the run began by, when commands of theirs clean up after a tree.
+fn cleans_up(record: &Record) -> Option<&RunSettings> {
+    let settings = record.policy.as_ref().map(|policy| &policy.settings);
+    settings.filter(|settings| !settings.clean_up.is_empty())
+}
+
+fn say_it_cleans_up(key: &RunKey, ctx: &Context) {
+    ctx.printer.note(&format!(
+        "run {key} cleans up after its tree. Ctrl-C ends that, and the tree goes all the same."
+    ));
+}
+
+/// Where `tree` stands, when commands may run in it: all its work is in a commit.
+fn saved_in(tree: &Path, trees: &Trees, journal: &Journal) -> Option<Saved> {
+    match trees.saved_at(tree) {
+        Ok(Some(saved)) => Some(saved),
+        Ok(None) => {
+            journal.note("nothing cleaned up: the tree holds changes that no commit has");
+            None
+        }
+        Err(error) => {
+            tracing::debug!(%error, "whether the tree can be cleaned up after is not known");
+            journal.note("nothing cleaned up: git could not tell what the tree holds");
+            None
+        }
     }
 }
 

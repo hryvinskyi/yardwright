@@ -153,6 +153,12 @@ pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
             once_over: true,
             in_turn,
         }) => work::opened::close_once_over(&run, in_turn, ctx).await,
+        Some(RunAction::Conflicts { run }) => work::conflicts::conflicts(&run, ctx),
+        Some(RunAction::Delete {
+            run,
+            with_commits,
+            noted,
+        }) => work::deleted::delete(&run, with_commits.as_ref(), noted, ctx).await,
         Some(RunAction::Watch { run, once }) => {
             let patience = if once {
                 work::Patience::Once

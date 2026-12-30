@@ -5,7 +5,7 @@ use yw_domain::run::tree_files::TreeFiles;
 
 use super::names::{cut, offered};
 use super::remade_merges::{Made, merging_in_a_tree, remakes_merges};
-use super::{TreeError, Trees};
+use super::{TreeError, Trees, has_commit};
 
 /// What becomes of work when its base is merged into it.
 #[derive(Debug, PartialEq, Eq)]
@@ -21,6 +21,14 @@ pub enum Conflicts {
 }
 
 impl Trees {
+    /// Whether the checkout has `commit`.
+    ///
+    /// # Errors
+    /// [`TreeError`] when git could not be run.
+    pub fn knows(&self, commit: &CommitSha) -> Result<bool, TreeError> {
+        Ok(has_commit(self.checkout(), commit)?)
+    }
+
     /// What becomes of the work at the commit `own` when `base`, brought up to date first when it is a
     /// remote's, is merged into it in a run's tree. No tree and no branch of the checkout changes.
     ///

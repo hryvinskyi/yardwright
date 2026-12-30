@@ -134,10 +134,21 @@ impl Trees {
         self.would_lose(Checkout::of(tree)?, at)
     }
 
+    /// Whether something would be gone with `tree`, the tree of a run whose work is at the commit `at`:
+    /// what [`Self::holds_changes`] counts, but for what [was copied](Self::saved_at) into it.
+    ///
+    /// # Errors
+    /// [`TreeError`] when git cannot say.
+    pub fn holds_work(&self, tree: &Path, at: &CommitSha) -> Result<bool, TreeError> {
+        Ok(self.saved_at(tree)?.is_none() || self.would_lose_commits(Checkout::of(tree)?, at)?)
+    }
+
     fn would_lose(&self, tree: Checkout, at: &CommitSha) -> Result<bool, TreeError> {
-        if !tree.is_clean()? {
-            return Ok(true);
-        }
+        Ok(!tree.is_clean()? || self.would_lose_commits(tree, at)?)
+    }
+
+    /// Whether a commit would be gone with `tree`, or a file that was changed in a submodule of it.
+    fn would_lose_commits(&self, tree: Checkout, at: &CommitSha) -> Result<bool, TreeError> {
         let head = tree.git(&["rev-parse", "HEAD"])?;
         if head != at.as_str() {
             let named = git(

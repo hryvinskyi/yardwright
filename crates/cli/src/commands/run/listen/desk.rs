@@ -15,6 +15,7 @@ use super::super::order::{Wanted, Word, clear_old};
 use super::super::setup::Lender;
 use super::attendants::{Aim, Attendants, News};
 use super::decide::{Here, RunHere, Stage, Standing};
+use super::deletions::{DeletionNews, Deletions};
 use super::openers::Openers;
 use super::preparing::Preparing;
 use super::runs::{Runs, standing, written};
@@ -24,6 +25,7 @@ use crate::release;
 
 mod asks;
 mod begin;
+mod conflicts;
 mod files;
 mod orders;
 mod pools;
@@ -34,6 +36,7 @@ mod setups;
 mod tidying;
 
 use begin::begins;
+use conflicts::Reckonings;
 use orders::Orders;
 use reports::{Due, Reports};
 use said_once::SaidOnce;
@@ -62,6 +65,8 @@ pub(super) struct Desk {
     orders: Orders,
     attendants: Attendants,
     openers: Openers,
+    deletions: Deletions,
+    reckonings: Reckonings,
     preparing: Preparing,
     /// Why the pool cannot be shown, as the terminal said it.
     pool_closed: SaidOnce,
@@ -98,6 +103,8 @@ impl Desk {
         Self {
             attendants: Attendants::new(place.orders.clone()),
             openers: Openers::new(place.orders.clone()),
+            deletions: Deletions::new(place.orders.clone()),
+            reckonings: Reckonings::default(),
             preparing: Preparing::new(lender, prepared),
             pool_closed: SaidOnce::default(),
             tools_closed: SaidOnce::default(),
@@ -182,6 +189,11 @@ impl Desk {
     /// What became of the runs that asked since this was last asked.
     pub fn news(&mut self) -> Vec<(RunKey, News)> {
         self.attendants.news(&self.runs)
+    }
+
+    /// What became of the deletions members asked for since this was last asked.
+    pub fn deletion_news(&mut self) -> Vec<(RunKey, DeletionNews)> {
+        self.deletions.news(&self.runs)
     }
 
     /// The answers of `here`'s runs that a process began to go on with and did not come to: the

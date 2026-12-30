@@ -24,6 +24,8 @@ use self::envelope::{NewerRun, Unread, Written};
 use self::record::Record;
 use super::steps::StepLog;
 
+#[path = "deletion.rs"]
+mod deletion;
 #[path = "driving.rs"]
 pub(super) mod driving;
 #[path = "envelope.rs"]
@@ -34,6 +36,7 @@ mod opened_tree;
 pub(super) mod record;
 #[path = "review_look.rs"]
 mod review_look;
+pub(super) use deletion::Deletion;
 pub(super) use opened_tree::{Opened, OpenedHold, OpenedStage, Removal};
 
 /// The latest report of the run this machine made for the server.

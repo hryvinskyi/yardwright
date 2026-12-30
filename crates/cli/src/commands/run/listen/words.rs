@@ -1,6 +1,7 @@
 //! What a listener says on its terminal of the runs and orders it takes care of.
 
 use super::attendants::{Aim, News};
+use super::deletions::DeletionNews;
 use super::openers::{TreeAim, TreeNews};
 use yw_client::api::RunOrderWork;
 use yw_domain::ids::ItemId;
@@ -48,6 +49,18 @@ impl Listener<'_> {
             }
             (TreeAim::Close | TreeAim::Clear, Some(why)) => format!("keeps your tree: {why}"),
         };
+        println!("{}run {run} {went}", of_item(self.desk.item(run)));
+    }
+
+    pub(super) fn say_deletion_news(&self, run: &RunKey, news: &DeletionNews) {
+        let DeletionNews { failed, uncleaned } = news;
+        let mut went = match failed {
+            None => "has its work deleted.".to_owned(),
+            Some(why) => format!("keeps its work: {why}"),
+        };
+        if let Some(why) = uncleaned {
+            went.push_str(&format!(" {why}"));
+        }
         println!("{}run {run} {went}", of_item(self.desk.item(run)));
     }
 

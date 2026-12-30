@@ -1,12 +1,15 @@
 //! The branch that a run left on this machine, deleted without losing a commit that nobody agreed to
 //! lose.
 
+use std::path::{Path, PathBuf};
+
 use yw_domain::commit::CommitSha;
 use yw_domain::radar::BranchName;
 use yw_domain::run::deletion::LostCommit;
 use yw_domain::run::foreign_line::ForeignLine;
 
 use super::brought_back::branch_at;
+use super::started::is_same_place;
 use super::{TreeError, Trees, git};
 
 /// The commits that one branch of the checkout holds and no other branch, no branch of a remote as that
@@ -49,6 +52,20 @@ impl Trees {
             Some(tip) => self.only_at(branch, tip),
             None => Ok(None),
         }
+    }
+
+    /// Where `branch` is checked out beside the `trees` that go with it.
+    ///
+    /// # Errors
+    /// [`TreeError`] when git cannot say.
+    pub fn open_elsewhere(
+        &self,
+        branch: &BranchName,
+        trees: &[&Path],
+    ) -> Result<Option<PathBuf>, TreeError> {
+        let goes = |open: &PathBuf| trees.iter().any(|tree| is_same_place(open, tree));
+        let mut open = self.all_open_in(branch)?.into_iter();
+        Ok(open.find(|open| !goes(open)))
     }
 
     /// Deletes `branch` from the checkout, and nowhere else. Where commits would be lost with it, that

@@ -648,3 +648,224 @@ fn a_run_at_work_has_its_own_tree_and_needs_no_other() {
         trees(&browser(&lab), &key, "trees")["opened"] == json!({"standing": "none", "why": null})
     });
 }
+
+/// All that the run `key` has on its machine beside its record: the trees and the branches of the checkout,
+/// and whether what its first program printed is there.
+fn left_here(lab: &Lab, key: &str) -> (String, String, bool) {
+    let printed = lab.yw(&["run", "log", key, "--output", "1"]);
+    (
+        git(&lab.api, &["worktree", "list"]),
+        git(&lab.api, &["for-each-ref", "refs/heads"]),
+        printed.status.success(),
+    )
+}
+
+/// The same of a run of which nothing is left, in a checkout with no other tree and no other branch.
+fn is_all_gone(lab: &Lab, key: &str) {
+    let (trees, branches, printed) = left_here(lab, key);
+    assert_eq!(trees.lines().count(), 1, "{trees}");
+    assert!(branches.trim_end().ends_with("refs/heads/main"));
+    assert_eq!(branches.lines().count(), 1, "{branches}");
+    assert!(!printed, "what its programs printed is there");
+}
+
+/// Asks to delete what the run left, with these `options`: what is said once that is done.
+fn deleted(lab: &Lab, key: &str, options: &[&str]) -> String {
+    let gone = lab.yw(&[&["run", "delete", key][..], options].concat());
+    assert!(gone.status.success(), "{}", text(&gone.stderr));
+    text(&gone.stdout)
+}
+
+#[test]
+fn what_a_run_left_goes_only_once_nothing_keeps_it_and_stays_on_the_forge() {
+    let lab = lab(true);
+    let item = lab.item(247, "Skip refunds of zero");
+    let key = Lab::key(&lab.yw(&["run", &item]));
+    let branch = format!("refs/heads/{}", lab.branch(&item));
+    let tree = opened(&lab, &key);
+    let whole = left_here(&lab, &key);
+    assert!(whole.2, "a program printed something");
+    let stays = |options: &[&str], because: &str| {
+        let before = left_here(&lab, &key);
+        let kept = lab.yw(&[&["run", "delete", &key][..], options].concat());
+        assert_eq!(kept.status.code(), Some(1), "{kept:?}");
+        let why = text(&kept.stderr);
+        assert!(why.contains(because), "{why}");
+        assert_eq!(left_here(&lab, &key), before, "{because}");
+        why
+    };
+    stays(&[], "is not over");
+
+    let state = lab.bin.join("state");
+    fs::write(&state, "CLOSED").unwrap();
+    let settled = lab.yw(&["run", "status"]);
+    assert!(settled.status.success(), "{}", text(&settled.stderr));
+    // Somebody opens it again and gives it another base.
+    fs::remove_file(&state).unwrap();
+    fs::write(lab.bin.join("retargeted"), "release/2").unwrap();
+    stays(&[], "acme/api#7 is open");
+    fs::write(&state, "CLOSED").unwrap();
+    let (gh, away) = (lab.bin.join("gh"), lab.bin.join("gh-of-lab"));
+    fs::rename(&gh, &away).unwrap();
+    fs::write(&gh, "#!/bin/sh\nexit 1\n").unwrap();
+    fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+    stays(&[], "whether acme/api#7 is closed");
+    fs::rename(&away, &gh).unwrap();
+    let tried = tree.join("tried.rs");
+    fs::write(&tried, "fn tried() {}\n").unwrap();
+    stays(&[], "holds changes");
+    fs::remove_file(tried).unwrap();
+    // Nobody can say any more whose that tree is.
+    let written = lab.journal(&key).with_file_name("opened.json");
+    let lost = written.with_extension("lost");
+    fs::rename(&written, &lost).unwrap();
+    stays(&[], "is not known here");
+    fs::rename(&lost, &written).unwrap();
+    git(&lab.api, &["checkout", "-q", &lab.branch(&item)]);
+    stays(&[], "is open in");
+    git(&lab.api, &["checkout", "-q", "main"]);
+
+    let commits = ["Keep the half cent", "Round the bill"].map(|title| {
+        let commit = ["commit-tree", "main^{tree}", "-p", &branch, "-m", title];
+        let commit = git(&lab.api, &commit).trim().to_owned();
+        git(&lab.api, &["update-ref", &branch, &commit]);
+        commit
+    });
+    for options in [&[][..], &["--with-commits", &commits[0]]] {
+        let why = stays(options, "Keep the half cent");
+        let goes_with_them = format!("yw run delete {key} --with-commits {}", commits[1]);
+        assert!(why.contains("Round the bill"), "{why}");
+        assert!(why.contains(&goes_with_them), "{why}");
+    }
+
+    let said = deleted(&lab, &key, &["--with-commits", &commits[1]]);
+    is_all_gone(&lab, &key);
+    git(&lab.remote(), &["rev-parse", "--verify", &branch]);
+    assert!(lab.journal(&key).is_file());
+    assert_eq!(deleted(&lab, &key, &[]), said);
+}
+
+#[test]
+fn a_deletion_that_was_cut_off_goes_on_with_what_is_left() {
+    let lab = lab(true);
+    let key = waiting(&lab, 248);
+    let opened = opened(&lab, &key);
+    fs::write(lab.bin.join("state"), "MERGED").unwrap();
+    super::super::report_merge(&lab);
+    let settled = lab.yw(&["run", "status"]);
+    assert!(settled.status.success(), "{}", text(&settled.stderr));
+    // As one that git did not let go of when the run ended.
+    let own = tree(&lab, &key);
+    let branch = git(
+        &lab.api,
+        &[
+            "for-each-ref",
+            "--format=%(refname:short)",
+            "refs/heads/alice",
+        ],
+    );
+    let place = own.to_str().unwrap();
+    git(&lab.api, &["worktree", "add", "-q", place, branch.trim()]);
+    // The process that deletes ends once that tree left its place for good, before its files are deleted.
+    let cut_off = lab.bin.join("cut-off");
+    fs::write(&cut_off, "").unwrap();
+    let ends = format!(
+        "if ! ls -d '{place}' '{place}-closing' 2>/dev/null | grep -q . && rm '{}' 2>/dev/null; then\n\
+         kill -KILL $PPID; exit 1; fi\n",
+        cut_off.display()
+    );
+    before_git(&lab, &ends);
+    let cut = lab.yw(&["run", "delete", &key]);
+    assert_eq!(cut.status.code(), None, "{cut:?}");
+    let (_, branches, printed) = left_here(&lab, &key);
+    assert!(!own.exists() && !printed);
+    assert!(opened.is_dir(), "the other tree goes after it");
+    assert_eq!(branches.lines().count(), 2, "the branch goes last");
+
+    for _ in 0..2 {
+        deleted(&lab, &key, &[]);
+        is_all_gone(&lab, &key);
+        let files = fs::read_dir(own.parent().unwrap()).unwrap();
+        assert_eq!(files.count(), 0, "files of a tree are left");
+    }
+}
+
+#[test]
+fn the_own_tree_of_a_run_that_was_stopped_goes_once_its_work_may_be_lost() {
+    let lab = lab(true);
+    let _ends = Ends(&lab);
+    let cleaned = lab.bin.join("cleaned");
+    let clean = format!(
+        "echo cleaned; echo >> {}; touch left.txt",
+        cleaned.display()
+    );
+    cleans_up(&lab, &clean);
+    let (item, _) = new_item(&lab, 249);
+    let key = at_work(&lab, &item);
+    let own = tree(&lab, &key);
+    let place = own.to_str().unwrap();
+    git(&lab.api, &["worktree", "lock", place]);
+    lab.yw(&["run", "stop", &key]);
+    until("it is stopped", || state_of(&lab, &key) == "stopped");
+    assert!(own.is_dir(), "git keeps a tree that somebody locked");
+    let before = left_here(&lab, &key);
+    let kept = text(&lab.yw(&["run", "delete", &key]).stderr);
+    assert!(kept.contains("is locked"), "{kept}");
+    git(&lab.api, &["worktree", "unlock", place]);
+    let kept = text(&lab.yw(&["run", "delete", &key]).stderr);
+    assert!(kept.contains("Work left when the run ended"), "{kept}");
+    assert_eq!(left_here(&lab, &key).1, before.1);
+
+    let tip = git(&own, &["rev-parse", "HEAD"]);
+    let times = || fs::read_to_string(&cleaned).map_or(0, |lines| lines.lines().count());
+    let cleaned_before = times();
+    deleted(&lab, &key, &["--with-commits", tip.trim()]);
+    is_all_gone(&lab, &key);
+    assert!(!own.exists());
+    assert_eq!(times(), cleaned_before + 1);
+}
+
+#[test]
+fn commits_that_are_nowhere_else_go_only_with_the_word_of_who_was_told_of_them() {
+    let lab = lab(true);
+    let _ends = Ends(&lab);
+    let (item, id) = new_item(&lab, 248);
+    let key = at_work(&lab, &item);
+    let stopped = lab.yw(&["run", "stop", &key]);
+    assert!(stopped.status.success(), "{}", text(&stopped.stderr));
+    let branch = lab.branch(&item);
+    let files = format!("{branch}^{{tree}}");
+    let more = ["commit-tree", &files, "-p", &branch, "-m", "Round halves"];
+    let tip = git(&lab.api, &more).trim().to_owned();
+    git(&lab.api, &["branch", "--force", &branch, &tip]);
+
+    let mut listener = Listener::start(&lab, &[]);
+    let browser = browser(&lab);
+    let asked = |listener: &Listener, ask: &Value| {
+        let asked = AskedAsAble {
+            lab: &lab,
+            listener,
+            browser: &browser,
+            item: id,
+            key: &key,
+        };
+        asked.comes_to(ask, "deletion", "deleting")
+    };
+    let before = left_here(&lab, &key);
+    assert!(before.2, "the agent's program printed something");
+    let without = json!({"want": "delete_work"});
+    let told = asked(&listener, &without);
+    assert_eq!(told["standing"], "only_here", "{told}");
+    let commits = told["commits"].as_array().unwrap().iter();
+    let titles: Vec<_> = commits.map(|commit| commit["title"].clone()).collect();
+    assert_eq!(titles, ["Round halves", "Work left when the run ended"]);
+    assert_eq!((&told["tip"], &told["more"]), (&json!(tip), &json!(0)));
+    assert_eq!(left_here(&lab, &key), before);
+
+    let agreed = json!({"want": "delete_work", "loses": tip});
+    let deleted = json!({"standing": "deleted"});
+    assert_eq!(asked(&listener, &agreed), deleted);
+    is_all_gone(&lab, &key);
+    assert_eq!(asked(&listener, &without), deleted);
+    listener.says("has its work deleted");
+}

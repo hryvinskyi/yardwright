@@ -346,21 +346,32 @@ impl Trees {
 
     /// The worktree that has `branch` checked out, if one has.
     pub(super) fn open_in(&self, branch: &BranchName) -> Result<Option<PathBuf>, TreeError> {
+        Ok(self.all_open_in(branch)?.into_iter().next())
+    }
+
+    /// Every worktree that has `branch` checked out: git gives it to a second one that is forced to have
+    /// it. One whose directory is gone is among them for as long as git knows it.
+    pub(super) fn all_open_in(&self, branch: &BranchName) -> Result<Vec<PathBuf>, TreeError> {
         let listed = git(&self.checkout, ["worktree", "list", "--porcelain", "-z"])?;
         let its_branch = format!("branch refs/heads/{branch}");
         let mut tree = None;
+        let mut open = Vec::new();
         for line in listed.split('\0') {
             if let Some(path) = line.strip_prefix("worktree ") {
                 tree = Some(PathBuf::from(path));
             } else if line == its_branch {
-                return Ok(tree);
+                open.extend(tree.take());
             }
         }
-        Ok(None)
+        Ok(open)
     }
 }
 
-fn is_same_place(one: &Path, other: &Path) -> bool {
-    one == other
-        || matches!((one.canonicalize(), other.canonicalize()), (Ok(one), Ok(other)) if one == other)
+pub(super) fn is_same_place(one: &Path, other: &Path) -> bool {
+    // A directory that is gone is known by the one it was in.
+    let found = |path: &Path| {
+        let gone = || Some(path.parent()?.canonicalize().ok()?.join(path.file_name()?));
+        path.canonicalize().ok().or_else(gone)
+    };
+    one == other || matches!((found(one), found(other)), (Some(one), Some(other)) if one == other)
 }

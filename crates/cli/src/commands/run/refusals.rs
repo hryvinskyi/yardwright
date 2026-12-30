@@ -10,6 +10,14 @@ const AT_WORK: &str = "run_at_work";
 
 /// Another process holds the run in `journal`.
 pub(super) fn held(journal: &Journal) -> Failure {
+    if journal.is_being_deleted() {
+        return being_deleted(journal.key());
+    }
+    worked_on(journal)
+}
+
+/// The same for the process that may delete the run's work, when that waits for another one.
+pub(super) fn worked_on(journal: &Journal) -> Failure {
     let (key, process) = (journal.key(), journal.driver());
     // Its work is done then, and to stop it would only cut the clean-up short.
     if is_cleaning_up(journal) {
@@ -20,6 +28,14 @@ pub(super) fn held(journal: &Journal) -> Failure {
         );
     }
     driven(key, process)
+}
+
+/// Another process deletes the work of the run.
+pub(super) fn being_deleted(key: &RunKey) -> Failure {
+    Failure::refused(
+        "run_being_deleted",
+        format!("Another process deletes the work of run {key}; ask again when that is done."),
+    )
 }
 
 pub(super) fn driven(key: &RunKey, process: Option<u32>) -> Failure {

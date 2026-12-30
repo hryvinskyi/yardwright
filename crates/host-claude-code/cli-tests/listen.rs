@@ -7,12 +7,18 @@ use std::thread;
 
 use nix::pty::openpty;
 use serde_json::json;
+use yw_client::api::{ListenRequest, RunOrdersGiven};
 use yw_client::checkout::Checkout;
 use yw_client::credentials::CredentialKey;
 use yw_client::private_file::{self, Principal};
+use yw_client::server_url::ServerUrl;
 use yw_client::state::StateDir;
+use yw_client::token::Token;
+use yw_client::{Client, ClientOptions};
 use yw_domain::member::Role;
 use yw_domain::run::RunState;
+use yw_domain::run::listener::{RestingRuns, RunMachine};
+use yw_domain::session::CheckoutToken;
 use yw_test_server::Browser;
 
 use super::checks::append;
@@ -224,6 +230,12 @@ impl Listener {
         line.split_whitespace().nth(2).unwrap().to_owned()
     }
 
+    fn signal(&self, name: &str) {
+        let pid = self.child.id().to_string();
+        let sent = Command::new("kill").args([name, &pid]).status();
+        assert!(sent.unwrap().success());
+    }
+
     /// Ends it as a crash or a power cut would.
     fn crash(mut self) {
         self.child.kill().unwrap();
@@ -285,6 +297,90 @@ fn asked_of(browser: &Browser, key: &str, ask: &Value) -> Value {
         !answer.is_null()
     });
     answer
+}
+
+/// Says to the server that the one checkout that listens does so on `machine`, as every program can that has
+/// the token of its member. What there is to do for it.
+fn said_to_listen(
+    lab: &Lab,
+    browser: &Browser,
+    machine: RunMachine,
+    begins_from: bool,
+) -> RunOrdersGiven {
+    let client = Client::new(
+        ServerUrl::parse(&lab.server.url()).unwrap(),
+        Token::parse(&lab.alice.token).unwrap(),
+        ClientOptions::default(),
+    )
+    .unwrap();
+    let listening = ListenRequest {
+        machine,
+        repository: "api".parse().unwrap(),
+        room: 0,
+        resting: RestingRuns::new([].into()).unwrap(),
+        lacks: [].into(),
+        agents: None,
+        pipelines: None,
+        shows_setup: true,
+        takes_commands: true,
+        names_files: true,
+        begins_from,
+    };
+    let checkout = control(browser)["listeners"][0]["listener"].clone();
+    let checkout = CheckoutToken::parse(checkout.as_str().unwrap()).unwrap();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let given = runtime.block_on(client.listen_for_runs(&checkout, &listening));
+    given.unwrap()
+}
+
+/// A run asked about what the server asks only of a machine that begins runs from elsewhere than their
+/// base. A listener does not say that of itself, so it is said for its checkout while the listener is still.
+struct AskedAsAble<'a> {
+    lab: &'a Lab,
+    listener: &'a Listener,
+    browser: &'a Browser,
+    item: u64,
+    key: &'a str,
+}
+
+impl AskedAsAble<'_> {
+    /// What the listener answers.
+    fn answer(&self, ask: &Value) -> Value {
+        let run = self
+            .lab
+            .server
+            .reported_run(&self.lab.alice, self.item, self.key);
+        let machine = run.unwrap().machine.unwrap();
+        let path = format!("/ui/api/runs/{}/asks", self.key);
+        let mut asked = Value::Null;
+        until("the ask is taken", || {
+            self.listener.signal("-STOP");
+            said_to_listen(self.lab, self.browser, machine.clone(), true);
+            let placed = self.browser.change(&path, ask);
+            self.listener.signal("-CONT");
+            placed.map(|placed| asked = placed).is_ok()
+        });
+        let path = format!("{path}/{}", asked["ask"]);
+        let mut answer = Value::Null;
+        until("the machine answers", || {
+            answer = self.browser.read(&path).unwrap()["answer"].clone();
+            !answer.is_null()
+        });
+        answer
+    }
+
+    /// The first answer about `of` that is not that it is `under_way`.
+    fn comes_to(&self, ask: &Value, of: &str, under_way: &str) -> Value {
+        let mut answer = Value::Null;
+        until("the machine is done", || {
+            answer = self.answer(ask)[of].clone();
+            answer["standing"] != under_way
+        });
+        answer
+    }
 }
 
 fn control(browser: &Browser) -> Value {
@@ -1207,6 +1303,58 @@ fn a_run_that_meets_a_claim_made_meanwhile_ends_and_leaves_that_claim_alone() {
     assert_eq!(left["claim"]["state"], "working", "{left}");
     assert_eq!(left["claim"]["run"], Value::Null, "{left}");
     assert_eq!(lab.calls("implement"), 0);
+}
+
+/// Its pull request was given another base on the forge. With the one it began with nothing conflicts.
+#[test]
+fn the_files_in_which_a_run_conflicts_with_where_it_goes_are_told_and_nothing_changes() {
+    let lab = lab(true);
+    let _ends = Ends(&lab);
+    let refund = "fn refund() { skip_zero() }\n";
+    let work = format!("printf '{refund}' > refund.rs; echo ours > 'облік сум.rs'\n");
+    fs::write(lab.bin.join("does-1"), work).unwrap();
+    let (item, id) = new_item(&lab, 251);
+    let ran = lab.yw(&["run", &item]);
+    let key = Lab::key(&ran);
+    git(&lab.api, &["checkout", "-q", "-b", "release/2"]);
+    write(&lab.api, "refund.rs", "fn refund() { log() }\n");
+    write(&lab.api, "облік сум.rs", "theirs\n");
+    git(&lab.api, &["add", "-A"]);
+    git(&lab.api, &["commit", "-q", "-m", "Another way"]);
+    git(&lab.api, &["push", "-q", "origin", "release/2"]);
+    fs::write(lab.bin.join("retargeted"), "release/2").unwrap();
+    let looked = lab.yw(&["run", "status"]);
+    assert!(looked.status.success(), "{}", text(&looked.stderr));
+
+    let standing = || {
+        let look = [
+            &["for-each-ref"][..],
+            &["status", "--porcelain", "--branch"],
+            &["worktree", "list"],
+        ];
+        look.map(|look| git(&lab.api, look))
+    };
+    let before = standing();
+    let listener = Listener::start(&lab, &[]);
+    let asked = AskedAsAble {
+        lab: &lab,
+        listener: &listener,
+        browser: &browser(&lab),
+        item: id,
+        key: &key,
+    };
+    let ask = json!({"want": "conflicts"});
+    let first = asked.answer(&ask);
+    assert_eq!(first, json!({"conflicts": {"standing": "reckoning"}}));
+    let files = json!({"names": ["refund.rs", "облік сум.rs"], "whole": true});
+    let told = asked.comes_to(&ask, "conflicts", "reckoning");
+    assert_eq!(told, json!({"standing": "in_files", "files": files}));
+
+    let printed = lab.yw(&["run", "conflicts", &key, "--json"]);
+    assert!(printed.status.success(), "{}", text(&printed.stderr));
+    let printed: Value = serde_json::from_slice(&printed.stdout).unwrap();
+    assert_eq!(printed, told);
+    assert_eq!(standing(), before);
 }
 
 #[test]

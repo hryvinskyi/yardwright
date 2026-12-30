@@ -3,15 +3,9 @@
 
 use ring::rand::SystemRandom;
 
-use yw_client::api::ListenRequest;
 use yw_client::sealing::{AskNumber, Code, Seal};
-use yw_client::server_url::ServerUrl;
-use yw_client::token::Token;
-use yw_client::{Client, ClientOptions};
 use yw_domain::report::MachineId;
-use yw_domain::run::listener::{RestingRuns, RunMachine};
 use yw_domain::run::setup::SetupWant;
-use yw_domain::session::CheckoutToken;
 
 use super::*;
 
@@ -225,41 +219,6 @@ fn a_machine_whose_terminal_nobody_sees_takes_no_commands_and_does_not_begin_to_
     assert_eq!(lab.server.requests(), before);
 }
 
-/// Says to the server that the checkout of the page listens, as every program can that has the token
-/// of its member. What the member asks of it.
-fn given_to_another(lab: &Lab, checkout: &str) -> Vec<SetupWant> {
-    let client = Client::new(
-        ServerUrl::parse(&lab.server.url()).unwrap(),
-        Token::parse(&lab.alice.token).unwrap(),
-        ClientOptions::default(),
-    )
-    .unwrap();
-    let listening = ListenRequest {
-        machine: RunMachine {
-            id: MachineId::from_bits(7),
-            host: "elsewhere".parse().unwrap(),
-        },
-        repository: "api".parse().unwrap(),
-        room: 0,
-        resting: RestingRuns::new([].into()).unwrap(),
-        lacks: [].into(),
-        agents: None,
-        pipelines: None,
-        shows_setup: true,
-        takes_commands: true,
-        names_files: true,
-        begins_from: false,
-    };
-    let checkout = CheckoutToken::parse(checkout).unwrap();
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    let given = runtime.block_on(client.listen_for_runs(&checkout, &listening));
-    let asks = given.unwrap().setup_asks.into_iter();
-    asks.map(|ask| ask.want).collect()
-}
-
 #[test]
 fn a_program_with_the_token_of_a_member_and_no_code_gets_neither_the_code_nor_a_command() {
     let lab = lab(true);
@@ -269,18 +228,17 @@ fn a_program_with_the_token_of_a_member_and_no_code_gets_neither_the_code_nor_a_
     let page = Page::typed(&browser, &code);
     let (number, ask) = page.sealed(r#"{"about":"commands","want":"read"}"#);
     let path = asks(&browser);
-    let checkout = path.split('/').nth(4).unwrap().to_owned();
-    let signal = |name: &str| {
-        let pid = listener.child.id().to_string();
-        let sent = Command::new("kill").args([name, &pid]).status();
-        assert!(sent.unwrap().success());
+    let elsewhere = RunMachine {
+        id: MachineId::from_bits(7),
+        host: "elsewhere".parse().unwrap(),
     };
 
     // The machine answers nothing while the other program asks what there is to do for it.
-    signal("-STOP");
+    listener.signal("-STOP");
     let asked = browser.change(&path, &ask).unwrap();
-    let given = given_to_another(&lab, &checkout);
-    signal("-CONT");
+    let given = said_to_listen(&lab, &browser, elsewhere, false).setup_asks;
+    listener.signal("-CONT");
+    let given: Vec<_> = given.into_iter().map(|ask| ask.want).collect();
     let [SetupWant::Sealed { sealed }] = given.as_slice() else {
         panic!("{given:?}");
     };

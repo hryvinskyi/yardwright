@@ -1,5 +1,5 @@
-//! What members ask of the runs on this machine beside orders: their outputs, their trees and the names
-//! of their files.
+//! What members ask of the runs on this machine beside orders: their outputs, their trees, the names of
+//! their files, what conflicts with their base, and that the work they left is deleted.
 
 use std::io;
 
@@ -19,7 +19,7 @@ impl Desk {
     /// read is told as one that is not there.
     ///
     /// # Errors
-    /// The list of the run's outputs cannot be read, or this machine does not do what is asked.
+    /// The list of the run's outputs cannot be read.
     pub async fn answer(
         &mut self,
         ask: &GivenRunAsk,
@@ -35,9 +35,13 @@ impl Desk {
                 let files = self.files_of(run, sought.clone()).await;
                 return Ok((MachineAnswer::Files { files }, None));
             }
-            // Asked only of a machine that says it begins runs from elsewhere than their base.
-            RunWant::Conflicts | RunWant::DeleteWork { .. } => {
-                return Err(io::ErrorKind::Unsupported.into());
+            RunWant::Conflicts => {
+                let conflicts = self.conflicts_of(run);
+                return Ok((MachineAnswer::Conflicts { conflicts }, None));
+            }
+            RunWant::DeleteWork { loses } => {
+                let deletion = self.deletions.asked(run, loses.as_ref(), &self.runs);
+                return Ok((MachineAnswer::Deletion { deletion }, None));
             }
         };
         let trees = self.openers.trees(run, &self.runs);

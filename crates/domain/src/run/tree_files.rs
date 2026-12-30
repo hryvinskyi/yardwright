@@ -64,6 +64,16 @@ impl TreeFiles {
         Ok(Self { names, whole })
     }
 
+    /// The names, in the order the machine offers them.
+    pub fn names(&self) -> &[RelPath] {
+        &self.names
+    }
+
+    /// Whether these are all the files that fit what was asked.
+    pub const fn is_whole(&self) -> bool {
+        self.whole
+    }
+
     /// What is told of files that cannot be listed: no name, and that this is not all.
     pub const fn unlisted() -> Self {
         Self {
