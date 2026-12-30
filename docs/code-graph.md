@@ -26,49 +26,99 @@ current branch alone.
 
 Paths start at the Git root. Lines and columns start at 1. A column counts UTF-8 bytes from the beginning of the line.
 The JSON `start` and `end` fields count bytes from the beginning of the file, starting at 0 and excluding the end.
-The `span` of a definition includes its body. A node ID identifies a declaration inside one answer. Use the revision,
-snapshot, file and range to identify the code again.
+The `extent` of a definition includes its body, and `site` is its name. The key of a node stays the same in every answer
+while its file does not change.
 
 When a name matches several definitions, use a position to choose one. Add `()` to select a callable, for example
 `yw explore 'Catalog::items()'` where the class also has an `items` property. Questions work by looking up names
 in the text. Include the spelling in the source. A trailing asterisk selects a prefix, as in
 `yw explore 'Transport::se*'`. Quote the pattern to keep the shell from expanding it.
 
-## Read the evidence
+Several names in one question, as in `yw explore 'Queue::run' 'Transport::send'`, are answered together with the ways
+between them.
 
-`yw explore` walks back from declarations to their possible consumers and shows the immediate outgoing references
-of each root. `yw impact` compares declarations by file, owner, kind, name and occurrence order. It follows
-consumers of removed symbols in the old view and consumers of new symbols in the new view. Renames appear as
-removal and addition. A file with edits outside declarations may appear as `<file>`. A changed body can be a
-formatting change. An edit that only changes dependency resolution can affect an unchanged consumer.
+## Read the answer
 
-Use `--depth 0` for just the matching declarations. Traversals default to two hops and 40 edges. `--depth` accepts
-0 through 8 and `--limit` accepts 1 through 200. The limit applies separately to roots and edges in each view.
-The walk checks a three-second budget between steps. `truncated` signals a cut within the requested walk.
-An empty result can mean a missing declaration, unsupported code or an unresolved reference.
+`yw explore` prints these parts, each only when there is something in it:
+
+| Part | What it holds |
+|---|---|
+| Found | The definitions that the question names |
+| Proven uses | Who uses them and what they use, where every step is stated by the code or by a build |
+| Possible uses | Uses that fit and are not proven, each with the reason |
+| Ways between them | The shortest way of uses from one name of the question to another |
+| What may run in its place | The implementations of a contract, and what chooses among them |
+| What may run in its place, for tests only | Implementations that only tests have |
+| Tests | Tests from which calls lead to the definition, or which a report saw run it |
+| Code | The first lines of the definitions |
+| Not known | What the graph could not settle, with the place |
+
+What chooses an implementation is the type of a value. The answer names up to three callers and where each takes that
+value from: a field, a variable or parameter, or the result of a call, with its place. When the code does not tell,
+the answer says that the graph does not name the value.
+
+The graph does not follow what a caller passes on. So for a variable or a parameter the answer adds up to four fields
+and constants that keep values of the type, and how many more there are. It says that it does not know which of them
+reaches the caller.
+
+`yw impact` prints what changed, the uses that lead nowhere now, who else depends on the change, and the same parts
+for implementations, tests and code.
+
+An empty answer has two forms. "There is no such definition" means that everything was looked at. "No such definition
+was found, and not everything is known" means that a part named under "Not known" may hide one. Neither is a failure:
+the exit status is 0.
+
+A test in the answer is a candidate for review. Unless a report of coverage saw it run, nothing shows that it covers
+the change. The graph never changes a work item, claim or required check.
+
+### Get more or less
+
+| Option | Effect |
+|---|---|
+| `--depth <0-8>` | How many steps away from the start are shown. The default is 2 |
+| `--limit <1-200>` | How many definitions one part of the answer holds. The default is 40 |
+| `--time <1-600>` | How many seconds the question is worked on. The default is 3. Reading changed files is not counted |
+| `--continue <text>` | Go on where the answer ended. Repeat the question and its other options with the text that the answer gave |
+| `--no-text` | Leave out the code |
+
+The answer says which limit ended it. A continuation holds for the same question over the same files. After a change
+of either, yw refuses it: ask the question again.
+
+The code of up to eight definitions is shown, 12 lines and 2,000 bytes of each at most. It comes from the checkout, or
+from Git for a commit or the staging area. When the file is no longer the one that was read, the answer has no text.
+
+With `--rev` or `--staged`, the answer compares each shown definition with the working tree. When the working tree has
+another text, both are shown. When the file or the definition is not there, or could not be compared, the answer says
+so. It does not look for a definition that moved to another file. Nothing is said when both texts are the same.
+
+### Find a type
+
+```sh
+yw code type src/lib.rs:32:9
+```
+
+This prints the types that the value at that place may have, each with its declaration, and the steps that say so. It
+takes `--rev`, `--staged` and `--time`.
+
+### Read the answer in a program
 
 ```sh
 yw --json explore 'Transport::send' --depth 1 --limit 20
 yw --json impact --base main
 ```
 
-In JSON, follow `edges[].from` and `edges[].to` into `nodes`. The position on an edge belongs to its source.
-`distance` counts hops from a root. `before` and `after` in an impact report have independent node maps.
+- `found` is `yes`, `no`, `ambiguous` or `incomplete`.
+- `result.links[]` joins `from` and `to`, which are keys of `result.nodes[]`. The place in `at` and `path` belongs to
+  `from`. `distance` counts steps from the start. `confidence` is `proven`, `observed` or `possible`, and `evidence`
+  holds the steps.
+- `result.implementations[]` has `chosen_by`, and `result.fragments[]` the code. A fragment has `local` when the
+  working tree differs: its `state` is `changed`, `definition_missing`, `file_missing` or `not_compared`.
+- In an impact answer, `result.changes[]` holds what changed, and `result.consumers[]` the uses. `side` says whether a
+  use is of the state before or after the change, and `broken` that it leads nowhere now.
+- `gaps[]` holds what is not known, `stopped` the limit that ended the answer, and `more` the text for `--continue`.
 
-| Evidence | Meaning |
-|---|---|
-| `syntax` | A spelling and a compatible syntactic role |
-| `receiver_hint` | A possible target based on a type, receiver or declared implementation |
-| `unknown_receiver` | A member spelling with an unknown receiver type |
-| `ambiguous` | Several declarations or builds could supply the target |
-| `scip` | A matched occurrence and declaration from an imported build |
-
-A syntactic call is a `may_call`. A unique semantic binding at a call site gives `calls`. A function passed as a
-value is a reference. A spelling alone matches declarations in the same language. A verified SCIP binding can
-connect languages, for example a JavaScript caller and a TypeScript function. Dispatch at runtime, macros,
-package versions, conditional compilation and framework wiring can change the result. Test paths and attributes
-mark candidates for review. They do not prove that a test ran or covered that change. The graph never changes
-a work item, claim or required check.
+In the text form, control characters and characters that change the direction of text are written out, such as
+`⟨U+202E⟩`. In JSON they are escaped, and a program reads the text as it is in the file.
 
 ## Check code cited by a note
 
@@ -115,11 +165,14 @@ yw code index
 yw code prune --rev HEAD
 ```
 
-- `census` lists the root, languages, exclusions and file counts before any database is created.
+- `census` lists the languages, the packages with their manifests, the adapters with their versions and what they can
+  state, the files left out by reason, and how much will be known of each language. It writes nothing.
 - `sync` reuses unchanged per-file facts. A reference records a symbolic target once. Queries resolve it against
   the chosen set of files, so adding a second definition can make an old call ambiguous without reparsing its file.
-- `status` compares the requested view to the last complete view and shows the cache path, allocated size, counts
-  and a sample of incomplete files. `--json` includes the exact snapshot identifiers.
+- `status` names the requested commit and the indexed one and says whether the graph is current. It shows the coverage
+  of each language and why files were last read anew. It counts the places that a file does not tell by itself, by
+  reason. Where a name leads in other files is settled only when a question asks for it, so `status` does not count
+  those.
 - `index` forces a fresh parse. A rebuild invalidates imported bindings that use the rebuilt files. Reimport
   them after rebuilding. A failed parse pass or interrupted transaction leaves the previous complete view available.
 - `prune` refreshes the selected view and compacts SQLite, discarding other cached views and their imported
@@ -135,6 +188,10 @@ dependency and build directories listed by `census` and source files over 2 MiB 
 A file with invalid UTF-8, binary content, a syntax error or more than 60,000 facts is marked incomplete.
 The cache contains identifiers, paths, coordinates, fingerprints and relationships. Treat it as private even
 though it does not store full source files. Keep sensitive source outside any checkout you expose to a client.
+
+Files whose names keys and passwords are kept under, such as `.env`, `*.pem` and `credentials.yml`, are never read.
+Of a text file that no adapter reads, such as a YAML or a shell file, only the words are kept. An answer names such a
+file when it holds the name that was asked for.
 
 ## Add semantic bindings for a commit
 
@@ -173,7 +230,8 @@ syntax alone.
 
 Start `yw code mcp` with the checkout as its working directory and connect over standard input and output.
 This separate server exposes only `yw_explore` with a `query` string and `yw_impact` with no arguments.
-They inspect working files, including uncommitted changes. Impact compares them to HEAD. The tools refresh
-the private cache and return bounded JSON. They cannot select another repository, run a build or change source.
+They inspect working files, including uncommitted changes. Impact compares them to HEAD. Before each request the
+tools bring the private cache up to date. They return the same JSON as `yw --json explore` and `yw --json impact`, in
+smaller parts. They take no `--continue` text: use the command line for a longer answer. They cannot select another repository, run a build or change source.
 Keep the process scoped to one trusted session. Stop it before handing the worktree to another person.
 The usual coordination server started by `yw mcp` keeps its existing tool set.

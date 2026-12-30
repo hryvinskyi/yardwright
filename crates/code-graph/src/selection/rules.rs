@@ -1,0 +1,111 @@
+//! The rules by which the path of a file decides whether it is read.
+
+use serde::Serialize;
+use yw_code_model::names::RelativePath;
+use yw_code_model::snapshot::SelectionVersion;
+
+/// The version of these rules and of the limits of size. The number is raised with every change by which
+/// another file would be read: a graph that was made by other rules is made anew.
+pub(crate) const RULES: SelectionVersion = SelectionVersion(2);
+
+/// The directories that hold what a tool put there: dependencies, and what was built.
+const NOT_WRITTEN_HERE: [&str; 9] = [
+    "vendor",
+    "node_modules",
+    "target",
+    "dist",
+    "build",
+    "out",
+    "coverage",
+    "__pycache__",
+    "var",
+];
+
+/// The endings of files that hold no code: documents, data, pictures, fonts, sounds and archives. A
+/// language or a configuration that names classes is not among them, whether or not anything reads it.
+const WITHOUT_CODE: [&str; 52] = [
+    "md", "markdown", "txt", "text", "rst", "adoc", "pdf", "doc", "docx", "odt", "rtf", "log",
+    "json", "jsonl", "csv", "tsv", "lock", "map", "po", "mo", "pot", "xlf", "xliff", "png", "jpg",
+    "jpeg", "gif", "webp", "avif", "bmp", "ico", "icns", "svg", "tif", "tiff", "psd", "woff",
+    "woff2", "ttf", "otf", "eot", "mp3", "mp4", "wav", "ogg", "webm", "mov", "zip", "gz", "tar",
+    "bz2", "xz",
+];
+
+/// The names of documents that have no ending, or one that says whose they are.
+const DOCUMENTS: [&str; 8] = [
+    "license",
+    "licence",
+    "copying",
+    "notice",
+    "readme",
+    "changelog",
+    "authors",
+    "codeowners",
+];
+
+/// Why a file that Git knows is left out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Exclusion {
+    /// It stands below a directory for dependencies or for what is built, or its path has a part
+    /// that begins with a dot.
+    Directory,
+    /// Its name is one that keys and passwords are kept under.
+    Secret,
+    /// It is a link or another repository, or it is reached through a link.
+    NotAFile,
+    /// Its path cannot be written as the place of an answer.
+    Name,
+}
+
+impl Exclusion {
+    /// The reason as a person reads it.
+    pub const fn words(self) -> &'static str {
+        match self {
+            Self::Directory => "in a directory of dependencies, of built files or hidden",
+            Self::Secret => "may hold a secret",
+            Self::NotAFile => "a link or another repository",
+            Self::Name => "a path that no answer can name",
+        }
+    }
+}
+
+/// The rule by which the path of a file leaves it out, whatever the file is.
+pub(crate) fn exclusion(path: &RelativePath, is_source: bool) -> Option<Exclusion> {
+    if path.as_str().contains(['\\', ':']) {
+        return Some(Exclusion::Name);
+    }
+    if is_secret(path.file_name(), is_source) {
+        return Some(Exclusion::Secret);
+    }
+    let is_apart = |part: &str| part.starts_with('.') || NOT_WRITTEN_HERE.contains(&part);
+    let mut above = path.parts();
+    let name = above.next_back();
+    let is_hidden = name.is_some_and(|name| name.starts_with('.'));
+    (is_hidden || above.any(is_apart)).then_some(Exclusion::Directory)
+}
+
+/// Whether keys or passwords are kept under this name. The last two are names that source code has
+/// too, as `id_map.rs`.
+fn is_secret(name: &str, is_source: bool) -> bool {
+    let name = name.to_ascii_lowercase();
+    let is_key = [".pem", ".key", ".p12"]
+        .iter()
+        .any(|ending| name.ends_with(ending));
+    is_key
+        || name.starts_with(".env")
+        || name == "auth.json"
+        || !is_source && (name.starts_with("id_") || name.starts_with("credentials"))
+}
+
+/// Whether a file that nothing reads is known to hold no code, so that not even its names are told.
+pub(crate) fn is_without_code(path: &RelativePath) -> bool {
+    let name = path.file_name().to_ascii_lowercase();
+    let Some((stem, ending)) = name.rsplit_once('.') else {
+        let whose = name
+            .split_once('-')
+            .map_or(name.as_str(), |(document, _)| document);
+        return DOCUMENTS.contains(&whose);
+    };
+    !stem.is_empty() && WITHOUT_CODE.contains(&ending)
+}

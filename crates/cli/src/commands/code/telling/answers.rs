@@ -1,0 +1,339 @@
+//! What stands around a definition, and which type a value has.
+
+use std::collections::BTreeMap;
+
+use yw_code_model::answer::{
+    Answer, Exploration, Found, Fragment, Implementation, Link, LocalDifference, Node, NodeKey,
+    PathBetween, RelatedTest, TypeAnswer,
+};
+use yw_code_model::evidence::{Confidence, Evidence, Step};
+use yw_code_model::gaps::StopReason;
+use yw_code_model::place::Span;
+use yw_code_model::terms::Origin;
+use yw_secret::model::{shown, shown_lines};
+
+use super::{Parts, at, count, definition, gap, view};
+use crate::commands::work::quoted;
+
+/// The most gaps that are told one by one.
+const MOST_GAPS: usize = 20;
+
+/// The definitions of an answer by the names that its other parts have for them.
+pub(super) struct Nodes<'a>(BTreeMap<&'a NodeKey, &'a Node>);
+
+impl<'a> Nodes<'a> {
+    pub(super) fn of(nodes: &'a [Node]) -> Self {
+        Self(nodes.iter().map(|node| (&node.key, node)).collect())
+    }
+
+    /// The name of a definition; its key when the answer does not describe it.
+    fn name(&self, key: &NodeKey) -> String {
+        match self.0.get(key) {
+            Some(node) => shown(&node.address.qualified),
+            None => shown(key.as_str()),
+        }
+    }
+
+    /// The name and the place.
+    fn definition(&self, key: &NodeKey) -> String {
+        match self.0.get(key) {
+            Some(node) => definition(&node.address),
+            None => shown(key.as_str()),
+        }
+    }
+
+    fn is_test(&self, key: &NodeKey) -> bool {
+        self.0.get(key).is_some_and(|node| node.test)
+    }
+
+    /// One use, with the place that says so.
+    pub(super) fn link(&self, link: &Link) -> String {
+        let test = if self.is_test(link.from()) {
+            "[test] "
+        } else {
+            ""
+        };
+        let mut told = format!(
+            "{test}{}  {}  {}  {}",
+            self.name(link.from()),
+            link.relation().words(),
+            self.name(link.to()),
+            at(link.path(), link.at())
+        );
+        if link.distance() > 1 {
+            told = format!("{told}  ({} steps away)", link.distance());
+        }
+        match link.confidence() {
+            Confidence::Proven => told,
+            Confidence::Observed => format!("{told}  seen when it ran"),
+            Confidence::Possible => format!("{told}\n      {}", doubt(link)),
+        }
+    }
+}
+
+pub(in crate::commands::code) fn exploration(answer: &Answer<Exploration>) -> String {
+    let result = &answer.result;
+    let nodes = Nodes::of(&result.nodes);
+    let mut told = Parts::new(head(answer));
+    let first = result.roots.first();
+    match answer.found() {
+        Found::Yes => {}
+        Found::No => told.say("There is no such definition."),
+        Found::Ambiguous => {
+            let mut sentence = "Several definitions fit.".to_owned();
+            if let Some(address) = first.map(|root| &root.address) {
+                let place = address.site.place;
+                let place = format!("{}:{}:{}", address.path, place.line, place.column);
+                let place = shown(&quoted(&place));
+                sentence = format!("{sentence} Ask for one by its place: yw explore {place}");
+            }
+            told.say(&sentence);
+        }
+        Found::Incomplete => {
+            told.say("No such definition was found, and not everything is known.");
+        }
+    }
+    let roots = result.roots.iter();
+    told.add("Found", roots.map(|root| definition(&root.address)));
+    let is_sure = |link: &&Link| match link.confidence() {
+        Confidence::Proven | Confidence::Observed => true,
+        Confidence::Possible => false,
+    };
+    let (sure, possible): (Vec<_>, Vec<_>) = result.links.iter().partition(is_sure);
+    told.add("Proven uses", sure.into_iter().map(|one| nodes.link(one)));
+    told.add(
+        "Possible uses",
+        possible.into_iter().map(|one| nodes.link(one)),
+    );
+    let paths = result.paths.iter();
+    told.add("Ways between them", paths.map(|path| way(path, &nodes)));
+    surroundings(
+        &mut told,
+        &nodes,
+        &result.implementations,
+        &result.tests,
+        &result.fragments,
+    );
+    tail(&mut told, answer);
+    told.end()
+}
+
+pub(in crate::commands::code) fn types(answer: &Answer<TypeAnswer>) -> String {
+    let result = &answer.result;
+    let mut told = Parts::new(format!(
+        "{}\n{}",
+        head(answer),
+        at(&result.at.path, result.at.site)
+    ));
+    match answer.found() {
+        Found::Yes | Found::Ambiguous => {}
+        Found::No => told.say("Nothing with a type stands there."),
+        Found::Incomplete => told.say("The type is not known."),
+    }
+    let variants = result.variants.iter().map(|variant| {
+        let mut line = shown(&variant.name);
+        if let Some(address) = &variant.address {
+            line = format!("{line}  {}", at(&address.path, address.site));
+        }
+        line = format!("{line}  [{}]", variant.confidence.words());
+        for one in &variant.steps {
+            line = format!("{line}\n    {}", step(one));
+        }
+        line
+    });
+    told.add("Types", variants);
+    told.add("What says so", result.steps.iter().map(step));
+    tail(&mut told, answer);
+    told.end()
+}
+
+/// The state that answered.
+pub(super) fn head<T>(answer: &Answer<T>) -> String {
+    let version = &answer.actual;
+    let snapshot = version.snapshot.to_string();
+    let files = view(version.layer, &version.revision);
+    format!("{files} · snapshot {snapshot:.12}")
+}
+
+/// What may run in the place of a definition, the tests, and the code.
+pub(super) fn surroundings(
+    told: &mut Parts,
+    nodes: &Nodes<'_>,
+    implementations: &[Implementation],
+    tests: &[RelatedTest],
+    fragments: &[Fragment],
+) {
+    let all = implementations.iter();
+    let (for_tests, shipped): (Vec<_>, Vec<_>) =
+        all.partition(|one| nodes.is_test(&one.implementation));
+    let line = |one: &Implementation| {
+        let what = nodes.definition(&one.implementation);
+        format!("{what}  [{}]", one.confidence.words())
+    };
+    told.add(
+        "What may run in its place",
+        shipped.into_iter().map(|one| {
+            let chosen = one.chosen_by.as_deref().map(shown);
+            let chosen = chosen.unwrap_or_else(|| "something the graph does not name".to_owned());
+            format!("{}\n      chosen by {chosen}", line(one))
+        }),
+    );
+    let for_tests = for_tests.into_iter().map(line);
+    told.add("What may run in its place, for tests only", for_tests);
+    told.add("Tests", tests.iter().map(|one| test(one, nodes)));
+    told.add("Code", fragments.iter().map(fragment));
+}
+
+/// What is not known, and how to see more.
+pub(super) fn tail<T>(told: &mut Parts, answer: &Answer<T>) {
+    let gaps = answer.gaps();
+    let others = gaps.len().saturating_sub(MOST_GAPS);
+    let others = (others > 0).then(|| format!("and {others} more, which --json tells"));
+    let lines = gaps.iter().take(MOST_GAPS).map(gap);
+    told.add("Not known", lines.chain(others));
+    if let Some(reason) = answer.stopped() {
+        let way = match reason {
+            StopReason::Depth => "--depth takes it further.",
+            StopReason::Time => "--time gives it more seconds.",
+            StopReason::Nodes | StopReason::Size | StopReason::Other => {
+                "There is more than one part holds."
+            }
+        };
+        told.say(&format!("The answer ended at {}. {way}", reason.words()));
+    }
+    if let Some(more) = &answer.more {
+        let more = shown(more.as_str());
+        told.say(&format!(
+            "Ask the same question again to go on, with --continue {more}"
+        ));
+    }
+}
+
+/// Why a use is only possible: the first thing on the way that nothing states.
+fn doubt(link: &Link) -> String {
+    for evidence in link.evidence() {
+        match evidence {
+            Evidence::Declared { steps } => {
+                let is_weak = |step: &&Step| step.origin != Origin::Declared;
+                if let Some(weak) = steps.iter().find(is_weak) {
+                    let place = at(&weak.path, weak.site);
+                    return format!(
+                        "because its type is only {} at {place}",
+                        weak.origin.words()
+                    );
+                }
+            }
+            Evidence::Name => return "because only the name is the same".to_owned(),
+            Evidence::Build { .. }
+            | Evidence::Adapter { .. }
+            | Evidence::Manifest { .. }
+            | Evidence::Interface { .. }
+            | Evidence::Coverage { .. }
+            | Evidence::Other => {}
+        }
+    }
+    "because the code does not settle it".to_owned()
+}
+
+fn step(step: &Step) -> String {
+    let mut told = format!("{}  {}", at(&step.path, step.site), step.what.words());
+    if let Some(address) = &step.address {
+        told = format!("{told}  {}", shown(&address.qualified));
+    }
+    match step.origin {
+        Origin::Declared => told,
+        Origin::Inferred | Origin::Assumed => format!("{told}  [{}]", step.origin.words()),
+    }
+}
+
+fn way(path: &PathBetween, nodes: &Nodes<'_>) -> String {
+    let ends = || format!("{} and {}", nodes.name(&path.from), nodes.name(&path.to));
+    match path.found {
+        Found::Yes | Found::Ambiguous => {}
+        Found::No => return format!("none between {}", ends()),
+        Found::Incomplete => {
+            return format!("none found between {}, and not all was looked at", ends());
+        }
+    }
+    let mut told = nodes.name(&path.from);
+    let mut here = &path.from;
+    for link in &path.links {
+        let (arrow, next) = if link.from() == here {
+            ("→", link.to())
+        } else {
+            ("←", link.from())
+        };
+        told = format!("{told} {arrow} {}", nodes.name(next));
+        here = next;
+    }
+    told
+}
+
+fn test(test: &RelatedTest, nodes: &Nodes<'_>) -> String {
+    let of = nodes.name(&test.of);
+    let name = match (&test.test, &test.name) {
+        (Some(key), _) => nodes.definition(key),
+        (None, Some(name)) => shown(name),
+        (None, None) => "a test that the report does not name".to_owned(),
+    };
+    if !test.observed {
+        return format!("{name}  calls lead to {of}; nothing shows that it ran it");
+    }
+    let results = test.evidence.iter().filter_map(|evidence| match evidence {
+        Evidence::Coverage { result, .. } => Some(result.words()),
+        Evidence::Declared { .. }
+        | Evidence::Build { .. }
+        | Evidence::Adapter { .. }
+        | Evidence::Manifest { .. }
+        | Evidence::Interface { .. }
+        | Evidence::Name
+        | Evidence::Other => None,
+    });
+    let results: Vec<_> = results.collect();
+    format!("{name}  ran {of}: {}", results.join(", "))
+}
+
+/// The text of a definition, and what the working tree has instead.
+fn fragment(fragment: &Fragment) -> String {
+    let address = &fragment.address;
+    let told = definition(address);
+    let Some(text) = &fragment.text else {
+        return format!("{told}\n    the file is no longer the one that was read");
+    };
+    let told = format!("{told}{}", code(text, address.extent));
+    let local = match &fragment.local {
+        None => return told,
+        Some(LocalDifference::Changed { site, extent, text }) => {
+            let place = at(&address.path, *site);
+            format!(
+                "the working tree has another text, {place}{}",
+                code(text, *extent)
+            )
+        }
+        Some(LocalDifference::DefinitionMissing) => {
+            "the working tree has the file without this definition".to_owned()
+        }
+        Some(LocalDifference::FileMissing) => "the working tree does not have this file".to_owned(),
+        Some(LocalDifference::NotCompared) => {
+            "it is not known whether the working tree has the same".to_owned()
+        }
+    };
+    format!("{told}\n    {local}")
+}
+
+/// The beginning of a definition, each line behind a bar, so that nothing in it is taken for a line of
+/// the answer.
+fn code(text: &str, extent: Span) -> String {
+    let mut told = String::new();
+    for line in shown_lines(text).lines() {
+        // Each line begins with its number in the fragment and two spaces.
+        let code = line.split_once("  ").map_or("", |(_, code)| code);
+        told = format!("{told}\n    | {code}");
+    }
+    let length = u64::from(extent.end.saturating_sub(extent.start));
+    let left = length.saturating_sub(text.len().try_into().unwrap_or(u64::MAX));
+    if left > 1 {
+        told = format!("{told}\n    and {}", count(left, "more byte"));
+    }
+    told
+}

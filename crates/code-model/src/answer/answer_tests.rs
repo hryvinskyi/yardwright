@@ -1,4 +1,4 @@
-use super::{Answer, Found, Meaning, Requested, TextOrigin};
+use super::{Answer, Found, LocalDifference, Meaning, Requested, TextOrigin};
 use crate::digest::Digest;
 use crate::evidence::{Evidence, Relation, TestResult};
 use crate::gaps::{Gap, GapReason, StopReason};
@@ -89,6 +89,10 @@ fn an_answer_of_a_newer_version_is_read_and_claims_no_more_than_is_understood() 
     assert_eq!(
         serde_json::from_str::<TextOrigin>(unknown).unwrap(),
         TextOrigin::None
+    );
+    assert_eq!(
+        serde_json::from_str::<LocalDifference>(r#"{"state":"folded"}"#).unwrap(),
+        LocalDifference::NotCompared
     );
     assert_eq!(
         serde_json::from_str::<Meaning>(unknown).unwrap(),

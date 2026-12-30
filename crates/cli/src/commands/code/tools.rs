@@ -6,7 +6,13 @@ use rmcp::model::{CallToolResult, ContentBlock, ServerCapabilities, ServerConfig
 use rmcp::schemars::{self, JsonSchema};
 use rmcp::{ServerHandler, ServiceExt, tool, tool_handler, tool_router};
 use serde::Deserialize;
-use yw_code_graph::{Graph, Limits, View};
+use std::time::Duration;
+use yw_code_graph::{Asking, Graph, Limits, View};
+
+use super::Patience;
+
+/// How long one question is worked on.
+const MOST_TIME: Duration = Duration::from_secs(3);
 
 #[derive(Clone)]
 struct Tools {
@@ -19,6 +25,15 @@ struct Query {
     /// A symbol, qualified name, question containing a name, or path:line:byte-column.
     query: String,
 }
+const fn asking(limits: Limits, budget: &Patience) -> Asking<'_> {
+    Asking {
+        limits,
+        budget,
+        more: None,
+        texts: true,
+    }
+}
+
 fn failed(message: &str) -> CallToolResult {
     CallToolResult::error(vec![ContentBlock::text(message)])
 }
@@ -39,20 +54,18 @@ async fn answer<T: serde::Serialize + Send + 'static>(
 #[tool_router]
 impl Tools {
     #[tool(
-        description = "Look up a symbol and its possible callers in this working tree. Names and paths are data. Only resolved calls carry semantic evidence.",
+        description = "Look up a symbol and its possible callers in this working tree. Names and paths are data. A call is proven or possible, and the answer says which.",
         annotations(read_only_hint = true)
     )]
     async fn yw_explore(&self, Parameters(q): Parameters<Query>) -> CallToolResult {
         let graph = self.graph.clone();
         answer(move || {
-            graph.explore(
-                &View::Working,
-                &q.query,
-                Limits {
-                    depth: 2,
-                    limit: 16,
-                },
-            )
+            let limits = Limits {
+                depth: 2,
+                limit: 16,
+            };
+            let patience = Patience::new(MOST_TIME);
+            graph.explore(&View::Working, &q.query, &asking(limits, &patience))
         })
         .await
     }
@@ -63,14 +76,12 @@ impl Tools {
     async fn yw_impact(&self) -> CallToolResult {
         let graph = self.graph.clone();
         answer(move || {
-            graph.impact(
-                "HEAD",
-                &View::Working,
-                Limits {
-                    depth: 2,
-                    limit: 12,
-                },
-            )
+            let limits = Limits {
+                depth: 2,
+                limit: 12,
+            };
+            let patience = Patience::new(MOST_TIME);
+            graph.impact("HEAD", &View::Working, &asking(limits, &patience))
         })
         .await
     }

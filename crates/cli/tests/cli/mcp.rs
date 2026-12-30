@@ -251,7 +251,7 @@ fn local_code_tools_and_direct_commands_share_the_checkout_without_signing_in() 
     assert_eq!(json(&["code", "index"])["parsed"], 1);
     assert_eq!(json(&["code", "sync"])["reused"], 1);
     let direct = json(&["explore", "send"]);
-    assert_eq!(direct["result"]["edges"][0]["kind"], "may_call");
+    assert_eq!(direct["result"]["links"][0]["relation"], "calls");
     let mut serve = command();
     serve.arg("code");
     let mut mcp = Mcp::spawn(serve);
@@ -261,8 +261,11 @@ fn local_code_tools_and_direct_commands_share_the_checkout_without_signing_in() 
     assert_eq!(answer.ok()["result"], direct["result"]);
     crate::support::write(&repo, "lib.rs", "fn start(){send();} fn send(){return;}");
     let impact = mcp.tool("yw_impact", json!({}));
-    assert_eq!(impact.ok()["changes"][0]["kind"], "body");
-    assert_eq!(impact.ok()["changes"], json(&["impact"])["changes"]);
+    assert_eq!(impact.ok()["result"]["changes"][0]["kind"], "body");
+    assert_eq!(
+        impact.ok()["result"]["changes"],
+        json(&["impact"])["result"]["changes"]
+    );
     assert_eq!(mcp.finish(), Some(0));
     crate::support::write(
         &repo,

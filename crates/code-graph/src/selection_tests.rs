@@ -1,0 +1,66 @@
+use yw_code_model::names::RelativePath;
+
+use super::{Exclusion, exclusion, is_without_code};
+
+fn path(text: &str) -> RelativePath {
+    RelativePath::parse(text).unwrap()
+}
+
+#[test]
+fn a_file_is_left_out_for_the_first_rule_that_its_path_breaks() {
+    const SECRET: Option<Exclusion> = Some(Exclusion::Secret);
+    const DIRECTORY: Option<Exclusion> = Some(Exclusion::Directory);
+    const NAME: Option<Exclusion> = Some(Exclusion::Name);
+    for (text, is_source, expected) in [
+        ("src/lib.rs", true, None),
+        ("notes.zig", false, None),
+        // Each directory that holds what was not written here, wherever it stands.
+        ("vendor/a.rs", true, DIRECTORY),
+        ("web/node_modules/a.js", true, DIRECTORY),
+        ("target/a.rs", true, DIRECTORY),
+        ("dist/a.js", true, DIRECTORY),
+        ("build/a.rs", true, DIRECTORY),
+        ("out/a.js", true, DIRECTORY),
+        ("coverage/a.js", true, DIRECTORY),
+        ("src/__pycache__/a.py", true, DIRECTORY),
+        ("var/a.php", true, DIRECTORY),
+        (".github/a.js", true, DIRECTORY),
+        ("src/.hidden.rs", true, DIRECTORY),
+        ("src/build.rs", true, None),
+        // Each name that a secret has, in upper case too.
+        (".env", false, SECRET),
+        ("deploy/.env.production", false, SECRET),
+        (".env.local.php", true, SECRET),
+        ("server.pem", false, SECRET),
+        ("SERVER.KEY", false, SECRET),
+        ("id_ed25519", false, SECRET),
+        ("mail.p12", false, SECRET),
+        ("auth.json", false, SECRET),
+        ("credentials", false, SECRET),
+        ("credentials.yml", false, SECRET),
+        ("src/id_map.rs", true, None),
+        ("src/credentials.php", true, None),
+        ("environment.rs", true, None),
+        // A place in a file is written with these.
+        ("src/a:b.rs", true, NAME),
+        ("src\\a.rs", true, NAME),
+    ] {
+        assert_eq!(exclusion(&path(text), is_source), expected, "{text}");
+    }
+}
+
+#[test]
+fn what_may_hold_code_is_never_taken_for_a_document() {
+    for (text, expected) in [
+        ("docs/guide.MD", true),
+        ("LICENSE", true),
+        ("LICENSE-MIT", true),
+        ("web/logo.svg", true),
+        ("notes.zig", false),
+        ("config/services.yaml", false),
+        ("Makefile", false),
+        ("readme.zig", false),
+    ] {
+        assert_eq!(is_without_code(&path(text)), expected, "{text}");
+    }
+}

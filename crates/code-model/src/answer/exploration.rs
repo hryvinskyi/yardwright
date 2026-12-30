@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{Address, Found, Link, Node, NodeKey};
 use crate::evidence::{Confidence, Evidence};
+use crate::place::{Site, Span};
 
 /// Definitions, what stands around them, and how they are joined.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -143,6 +144,33 @@ pub struct Fragment {
     pub text: Option<String>,
     /// Where the text was taken from.
     pub origin: TextOrigin,
+    /// How the working tree differs from a text of a commit or of the staging area; none when it has
+    /// the same definition, and where there is no working tree to look at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local: Option<LocalDifference>,
+}
+
+/// What the working tree has instead of a definition.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum LocalDifference {
+    /// A definition of the same qualified name and kind in the same file, with another text.
+    Changed {
+        /// Where its name stands.
+        site: Site,
+        /// All of it.
+        extent: Span,
+        /// Its text from the start of its extent. It may end before the extent does.
+        text: String,
+    },
+    /// The file is there, and no such definition is in it.
+    DefinitionMissing,
+    /// The file is not there.
+    FileMissing,
+    /// It is not known: the file could not be read whole, or several definitions fit. A state this
+    /// version does not know is read as this one.
+    #[serde(other)]
+    NotCompared,
 }
 
 /// Where a text was taken from.

@@ -1,0 +1,29 @@
+//! The graph of real Git checkouts: Git, the adapters of the languages, the store and the engine
+//! joined.
+
+#[cfg(test)]
+mod anchors;
+#[cfg(test)]
+mod artifacts;
+#[cfg(test)]
+mod changes;
+#[cfg(test)]
+mod keeping;
+#[cfg(test)]
+mod languages;
+#[cfg(test)]
+mod members;
+#[cfg(test)]
+mod rebuilt;
+#[cfg(test)]
+mod selection;
+#[cfg(test)]
+mod support;
+#[cfg(test)]
+mod told;
+#[cfg(test)]
+mod unknown;
+#[cfg(test)]
+mod views;
+#[cfg(test)]
+mod walks;

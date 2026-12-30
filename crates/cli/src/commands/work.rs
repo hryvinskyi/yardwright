@@ -321,7 +321,7 @@ fn retry_command(args: &NewArgs, ids: &[String]) -> String {
 
 /// `text` as one word of a POSIX shell: in single quotes unless it holds only characters no shell
 /// reads specially.
-fn quoted(text: &str) -> String {
+pub(super) fn quoted(text: &str) -> String {
     let plain = !text.is_empty()
         && text
             .chars()

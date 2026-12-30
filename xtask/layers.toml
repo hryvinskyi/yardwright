@@ -9,7 +9,7 @@ yw-app = ["yw-domain"]
 yw-run = ["yw-domain"]
 
 # Blocks that know nothing of yw.
-yw-code-graph = []
+yw-code-graph = ["yw-code-engine", "yw-code-languages", "yw-code-model", "yw-code-store"]
 yw-code-model = []
 yw-code-engine = ["yw-code-model"]
 yw-code-languages = ["yw-code-model"]
@@ -45,6 +45,7 @@ yw = [
     "yw-agent-host",
     "yw-client",
     "yw-code-graph",
+    "yw-code-model",
     "yw-domain",
     "yw-host-claude-code",
     "yw-host-codex",

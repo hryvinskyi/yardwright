@@ -1,286 +1,154 @@
-//! Local code operations use the client's state directory and need no session.
+//! Questions to the code of one checkout. What is learned of it is kept in the state directory of the
+//! client, and no session is needed.
+
+mod telling;
 mod tools;
-use crate::cli::{CodeCommand, CodeOperation};
+
+use std::collections::HashMap;
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
+
+use yw_client::locations::Locations;
+use yw_code_graph::{Anchor, Asking, Error, Graph, Languages, Synchronised, View, worktree_key};
+use yw_code_model::answer::Continuation;
+use yw_code_model::gaps::StopReason;
+use yw_code_model::reader::Budget;
+use yw_secret::model::shown;
+
+use crate::cli::{CodeCommand, CodeOperation, Walk};
 use crate::failure::Failure;
 use crate::output::Printer;
-use std::collections::HashMap;
-use std::fmt::Write as _;
-use yw_client::locations::Locations;
-use yw_code_graph::{
-    Anchor, AnchorReport, Census, Error, Evidence, Graph, Impact, Index, Neighborhood, Part,
-    Symbol, Verdict,
-};
+
+/// A budget of time. It begins when it is first asked, so that reading the files of a large checkout
+/// before that takes nothing of it.
+struct Patience {
+    most: Duration,
+    began: OnceLock<Instant>,
+}
+
+impl Patience {
+    const fn new(most: Duration) -> Self {
+        Self {
+            most,
+            began: OnceLock::new(),
+        }
+    }
+}
+
+impl Budget for Patience {
+    fn stop(&self) -> Option<StopReason> {
+        let began = self.began.get_or_init(Instant::now);
+        (began.elapsed() >= self.most).then_some(StopReason::Time)
+    }
+}
 
 pub fn run(
-    op: CodeOperation,
+    operation: CodeOperation,
     env: &HashMap<String, String>,
     printer: Printer,
 ) -> Result<(), Failure> {
     let state = Locations::from_env(&|key| env.get(key).cloned())
-        .map_err(|e| Failure::config("no_directory", e.to_string()))?;
-    let cwd = std::env::current_dir().map_err(|_| failure(Error::Git))?;
-    let graph = Graph::open(&cwd, state.state_dir()).map_err(failure)?;
-    match op {
-        CodeOperation::Code(command) => match command {
-            CodeCommand::Census(src) => {
-                let census = graph.census(&src.view()).map_err(failure)?;
-                printer.show(&census, || describe(&census));
-            }
-            CodeCommand::Index(src) => index(&graph, src.view(), true, printer)?,
-            CodeCommand::Sync(src) => index(&graph, src.view(), false, printer)?,
-            CodeCommand::Prune(src) => {
-                let kept = graph.prune(&src.view()).map_err(failure)?;
-                printer.show(&kept, || summary(&kept));
-            }
-            CodeCommand::Status(src) => {
-                let status = graph.status(&src.view()).map_err(failure)?;
-                printer.show(&status, || {
-                    let what = match &status.indexed {
-                        None => "No local index. Run yw code sync.".into(),
-                        Some(idx) => format!(
-                            "{} · {}",
-                            if status.current {
-                                "Current"
-                            } else {
-                                "Stale. Run yw code sync."
-                            },
-                            summary(idx)
-                        ),
-                    };
-                    format!(
-                        "{}\n{what}\nCache {}",
-                        describe(&status.requested),
-                        status.cache.display()
-                    )
-                });
-            }
-            CodeCommand::CheckAnchors {
-                references,
-                base,
-                source,
-            } => {
-                let anchors = Anchor::read(&references).map_err(failure)?;
-                let report = graph
-                    .check_anchors(&base, &source.view(), &anchors)
-                    .map_err(failure)?;
-                printer.show(&report, || checks(&report));
-            }
-            CodeCommand::ImportScip { artifact, manifest } => {
-                let result = graph.import_scip(&artifact, &manifest).map_err(failure)?;
-                printer.show(&result, || {
-                    format!(
-                        "{} · {} · {} documents · {} occurrences · {} resolved references",
-                        result.build,
-                        result.indexer,
-                        result.documents,
-                        result.occurrences,
-                        result.bindings
-                    )
-                });
-            }
-            CodeCommand::Mcp => return tools::serve(graph),
-        },
+        .map_err(|error| Failure::config("no_directory", error.to_string()))?;
+    let directory = std::env::current_dir().map_err(|_| failure(Error::Git))?;
+    let key = worktree_key(&directory).map_err(failure)?;
+    let cache = state.state_dir().join("code").join(key);
+    let graph = Graph::open(&directory, Some(&cache), Languages::standard()).map_err(failure)?;
+    match operation {
+        CodeOperation::Code(command) => maintain(command, graph, printer),
         CodeOperation::Explore {
             query,
             source,
             walk,
         } => {
-            let answer = graph
-                .explore(&source.view(), &query, walk.limits())
-                .map_err(failure)?;
-            printer.show(&answer, || {
-                format!("{}\n{}", summary(&answer.index), show(&answer.result))
-            });
+            let (patience, more) = (Patience::new(walk.time.most()), walk.more());
+            let asking = asking(&walk, &patience, more.as_ref());
+            let answer = graph.explore(&source.view(), &query.join(" "), &asking);
+            let answer = answer.map_err(failure)?;
+            printer.show_foreign(&answer, || telling::exploration(&answer));
+            Ok(())
         }
         CodeOperation::Impact { base, source, walk } => {
-            let answer = graph
-                .impact(&base, &source.view(), walk.limits())
-                .map_err(failure)?;
-            printer.show(&answer, || impact(&answer));
+            let (patience, more) = (Patience::new(walk.time.most()), walk.more());
+            let asking = asking(&walk, &patience, more.as_ref());
+            let answer = graph.impact(&base, &source.view(), &asking);
+            let answer = answer.map_err(failure)?;
+            printer.show_foreign(&answer, || telling::impact(&answer));
+            Ok(())
         }
     }
-    Ok(())
 }
 
-fn checks(report: &AnchorReport) -> String {
-    let mut out = format!(
-        "Reviewed {}\nSelected {} · snapshot {:.12}\n",
-        report.base.revision, report.current.revision, report.current.snapshot
-    );
-    for check in &report.checks {
-        let label = match check.verdict {
-            Verdict::Unchanged => "unchanged",
-            Verdict::Changed => "changed",
-            Verdict::Missing => "missing",
-            Verdict::Uncertain => "uncertain",
-        };
-        let a = &check.reference;
-        let part = match a.part {
-            Part::Signature => "signature",
-            Part::Definition => "definition",
-        };
-        let detail = |e: &Evidence| match e {
-            Evidence::Matched { line, column, .. } => format!("{line}:{column}"),
-            Evidence::Missing { reason } | Evidence::Uncertain { reason } => reason.to_string(),
-        };
-        let _ = writeln!(
-            out,
-            "{label}  {}  {}  {}  {part}  {} → {}",
-            a.id,
-            a.path,
-            a.symbol,
-            detail(&check.before),
-            detail(&check.after)
-        );
+fn asking<'a>(walk: &Walk, budget: &'a Patience, more: Option<&'a Continuation>) -> Asking<'a> {
+    Asking {
+        limits: walk.limits(),
+        budget,
+        more,
+        texts: walk.has_texts(),
     }
-    out.push_str(
-        "This compares the cited syntax. Changes to other code can still affect behavior.",
-    );
-    out
 }
 
-fn index(
-    graph: &Graph,
-    view: yw_code_graph::View,
-    rebuild: bool,
-    printer: Printer,
-) -> Result<(), Failure> {
-    let idx = graph.index(&view, rebuild).map_err(failure)?;
-    printer.show(&idx, || summary(&idx));
+fn maintain(command: CodeCommand, graph: Graph, printer: Printer) -> Result<(), Failure> {
+    type Work = fn(&Graph, &View) -> yw_code_graph::Result<Synchronised>;
+    let synchronised = |work: Work, view: &View| -> Result<(), Failure> {
+        let done = work(&graph, view).map_err(failure)?;
+        printer.show_foreign(&done, || telling::synchronised(&done));
+        Ok(())
+    };
+    match command {
+        CodeCommand::Census(source) => {
+            let census = graph.census(&source.view()).map_err(failure)?;
+            printer.show_foreign(&census, || telling::census(&census));
+        }
+        CodeCommand::Index(source) => synchronised(Graph::rebuild, &source.view())?,
+        CodeCommand::Sync(source) => synchronised(Graph::synchronise, &source.view())?,
+        CodeCommand::Prune(source) => synchronised(Graph::prune, &source.view())?,
+        CodeCommand::Status(source) => {
+            let status = graph.status(&source.view()).map_err(failure)?;
+            printer.show_foreign(&status, || telling::status(&status));
+        }
+        CodeCommand::Type { source, time, at } => {
+            let patience = Patience::new(time.most());
+            let answer = graph.type_at(&source.view(), &at.path, at.place, &patience);
+            let answer = answer.map_err(failure)?;
+            printer.show_foreign(&answer, || telling::types(&answer));
+        }
+        CodeCommand::CheckAnchors {
+            references,
+            base,
+            source,
+        } => {
+            let anchors = Anchor::read(&references).map_err(failure)?;
+            let report = graph
+                .check_anchors(&base, &source.view(), &anchors)
+                .map_err(failure)?;
+            printer.show_foreign(&report, || telling::anchors(&report));
+        }
+        CodeCommand::ImportScip { artifact, manifest } => {
+            let imported = graph.import_scip(&artifact, &manifest).map_err(failure)?;
+            printer.show_foreign(&imported, || telling::artifact(&imported));
+        }
+        CodeCommand::Mcp => return tools::serve(graph),
+    }
     Ok(())
 }
 
 fn failure(error: Error) -> Failure {
     tracing::debug!(?error, "local code graph");
-    Failure::config("code_graph", error.to_string())
+    Failure::config("code_graph", shown(&error.to_string()))
 }
 
-fn describe(c: &Census) -> String {
-    let mut out = format!("{} · {}\n", c.root.display(), c.revision);
-    for (lang, count) in &c.languages {
-        let _ = writeln!(out, "  {lang}  {count} files");
-    }
-    let _ = write!(
-        out,
-        "{} excluded · {} other files · {} bytes per file at most\nSkip hidden paths, symlinks and {}.",
-        c.excluded,
-        c.unsupported,
-        c.max_file_bytes,
-        c.excluded_directories.join(", ")
-    );
-    out
-}
+#[cfg(test)]
+mod tests {
+    use std::thread::sleep;
 
-fn summary(idx: &Index) -> String {
-    let mut out = format!(
-        "{} · {} · snapshot {:.12}\n",
-        idx.generation, idx.revision, idx.snapshot
-    );
-    for (lang, c) in &idx.languages {
-        let _ = writeln!(
-            out,
-            "  {lang}  {} files · {} symbols · {} references · {} incomplete",
-            c.files, c.symbols, c.links, c.incomplete
-        );
-    }
-    for a in &idx.semantic {
-        let _ = writeln!(
-            out,
-            "  {} · {} · {} resolved references",
-            a.build, a.indexer, a.bindings
-        );
-    }
-    for (path, issue) in &idx.issues {
-        let _ = writeln!(out, "  {path}  {issue}");
-    }
-    let _ = write!(
-        out,
-        "{} parsed · {} reused · {} removed · {:.1} MiB in local cache",
-        idx.parsed,
-        idx.reused,
-        idx.removed,
-        idx.storage_bytes as f64 / 1048576.
-    );
-    out
-}
+    use super::*;
 
-fn address(s: &Symbol) -> String {
-    format!(
-        "{}{}  {}:{}:{}",
-        if s.test { "[test] " } else { "" },
-        s.qualified(),
-        s.path,
-        s.line,
-        s.column
-    )
-}
-
-fn show(graph: &Neighborhood) -> String {
-    let mut out = String::new();
-    if graph.roots.is_empty() {
-        return "No matching indexed declaration.".into();
+    #[test]
+    fn the_time_of_a_question_begins_with_the_work_on_it() {
+        let patience = Patience::new(Duration::from_millis(200));
+        sleep(Duration::from_millis(250));
+        assert_eq!(patience.stop(), None);
+        sleep(Duration::from_millis(250));
+        assert_eq!(patience.stop(), Some(StopReason::Time));
     }
-    if graph.ambiguous {
-        out.push_str("Several declarations match. Select one by path:line:byte-column.\n");
-    }
-    for id in &graph.roots {
-        let s = &graph.nodes[id];
-        let _ = writeln!(out, "{}  {}", s.kind, address(s));
-    }
-    for edge in &graph.edges {
-        let from = &graph.nodes[&edge.from];
-        let to = &graph.nodes[&edge.to];
-        let _ = writeln!(
-            out,
-            "  {}  {}{}  {} → {}  {}:{}:{}  [{}]",
-            edge.distance,
-            if from.test { "[test] " } else { "" },
-            from.qualified(),
-            edge.kind,
-            address(to),
-            from.path,
-            edge.line,
-            edge.column,
-            edge.evidence
-        );
-    }
-    if graph.unresolved != 0 {
-        let _ = writeln!(
-            out,
-            "{} outgoing references without a narrow target.",
-            graph.unresolved
-        );
-    }
-    if graph.truncated {
-        out.push_str("Result limited. Narrow the query or raise --limit.\n");
-    }
-    out.push_str("Syntax gives candidates. Test locations do not prove coverage.");
-    out
-}
-
-fn impact(result: &Impact) -> String {
-    let mut out = format!(
-        "Before  {}\nAfter  {}\n{} changed files\n",
-        summary(&result.base),
-        summary(&result.current),
-        result.changed_files
-    );
-    for change in &result.changes {
-        if let Some(symbol) = change
-            .after
-            .and_then(|id| result.after.nodes.get(&id))
-            .or_else(|| change.before.and_then(|id| result.before.nodes.get(&id)))
-        {
-            let _ = writeln!(out, "{}  {}", change.kind, address(symbol));
-        }
-    }
-    for (label, graph) in [("Before", &result.before), ("After", &result.after)] {
-        if !graph.roots.is_empty() {
-            let _ = writeln!(out, "\n{label}\n{}", show(graph));
-        }
-    }
-    if result.truncated {
-        out.push_str("Impact limited. Increase --limit for more changes.\n");
-    }
-    out
 }

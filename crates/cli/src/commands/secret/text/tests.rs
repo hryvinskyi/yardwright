@@ -4,6 +4,7 @@ use yw_secret::model::RunId;
 use yw_secret::wire::{ErrorCode, OutputBytes, ReturnedOutput, ReturnedStream, RunOutput};
 
 use super::*;
+use crate::output::escaped_json;
 
 const KEY: &str = "0202020202020202020202020202020202020202020202020202020202020202";
 const RUN: &str = "0101010101010101";
@@ -103,7 +104,7 @@ fn nothing_the_host_process_says_steers_the_terminal() {
 #[test]
 fn json_holds_every_text_as_it_is_and_no_character_that_steers_the_terminal() {
     let given = value!({"text": format!("{HOSTILE}\u{1f511} \u{e9}\n")});
-    let text = json(&given);
+    let text = escaped_json(&format!("{given:#}"));
     assert!(text.is_ascii() && is_plain(&text), "{text:?}");
     assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), given);
 }

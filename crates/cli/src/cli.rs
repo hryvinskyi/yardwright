@@ -29,7 +29,7 @@ pub use claims::{
     AskGrantArgs, CheckArgs, ClaimAction, ClaimArgs, GrantArgs, NarrowArgs, ReviewArgs,
     RevokeGrantArgs, TakeoverArgs,
 };
-pub use code::{CodeCommand, CodeOperation};
+pub use code::{CodeCommand, CodeOperation, Walk};
 pub use items::{
     DepArgs, DepCommand, HistoryArgs, ItemsArgs, KeyArgs, NewArgs, PageArgs, SearchArgs,
 };

@@ -1,0 +1,86 @@
+//! What a change reaches.
+
+use yw_code_model::answer::{Answer, Change, Consumer, DependencyChange, Impact, ViewSide};
+use yw_secret::model::shown;
+
+use super::answers::{Nodes, head, surroundings, tail};
+use super::{Parts, at, definition};
+
+pub(in crate::commands::code) fn impact(answer: &Answer<Impact>) -> String {
+    let result = &answer.result;
+    let nodes = Nodes::of(&result.nodes);
+    let mut told = Parts::new(format!(
+        "Before  {}\nAfter   {}",
+        result.before.revision,
+        head(answer)
+    ));
+    if result.changes.is_empty() {
+        told.say("Nothing changed that the graph knows of.");
+    }
+    told.add("Changed", result.changes.iter().map(change));
+    let (broken, others): (Vec<_>, Vec<_>) = result.consumers.iter().partition(|one| one.broken);
+    let line = |one: &Consumer| {
+        let side = match one.side {
+            ViewSide::Before => "  (before the change)",
+            ViewSide::After => "",
+        };
+        format!("{}{side}", nodes.link(&one.link))
+    };
+    let broken = broken.into_iter().map(|one| nodes.link(&one.link));
+    told.add("Uses that lead nowhere now", broken);
+    told.add("Who depends on it", others.into_iter().map(line));
+    surroundings(
+        &mut told,
+        &nodes,
+        &result.implementations,
+        &result.tests,
+        &result.fragments,
+    );
+    tail(&mut told, answer);
+    told.end()
+}
+
+fn change(change: &Change) -> String {
+    let mut told = change.kind.words().to_owned();
+    match (&change.before, &change.after) {
+        (Some(before), Some(after)) if !change.grounds.is_empty() => {
+            let grounds: Vec<_> = change.grounds.iter().map(|one| one.words()).collect();
+            let (before, after) = (definition(before), definition(after));
+            told = format!("{told}  {before} → {after}  {}", grounds.join(", "));
+        }
+        (_, Some(address)) | (Some(address), None) => {
+            told = format!("{told}  {}", definition(address));
+        }
+        (None, None) => {}
+    }
+    if let Some(needed) = &change.dependency {
+        told = format!("{told}  {}", dependency(needed));
+    }
+    if let Some(path) = &change.path {
+        told = format!("{told}  {}", shown(path.as_str()));
+    }
+    if let Some(detail) = &change.detail {
+        told = format!("{told}  ({})", shown(detail));
+    }
+    for partner in &change.partners {
+        let place = at(&partner.path, partner.site);
+        let name = shown(&partner.qualified);
+        told = format!("{told}\n      may be the same as {name}  {place}");
+    }
+    told
+}
+
+fn dependency(change: &DependencyChange) -> String {
+    let versions = |versions: &Option<Vec<String>>| match versions.as_deref() {
+        None => "not needed".to_owned(),
+        Some([]) => "no version stated".to_owned(),
+        Some(versions) => shown(&versions.join(", ")),
+    };
+    format!(
+        "{} {}: {} → {}",
+        change.ecosystem,
+        shown(&change.package),
+        versions(&change.before),
+        versions(&change.after)
+    )
+}

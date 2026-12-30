@@ -27,7 +27,7 @@ use yw_secret::wire::{
 use crate::cli::{SecretCommand, SecretLogArgs, SecretRulesCommand, SecretRunArgs, SecretUseArgs};
 use crate::failure::Failure;
 use crate::hosts;
-use crate::output::Printer;
+use crate::output::{Printer, escaped_json};
 use client::{Notice, Patience, Shut, Unanswered};
 use platform::SocketDoor;
 use text::GUIDE;
@@ -335,7 +335,7 @@ impl Secrets<'_> {
     /// Prints an answer: `data` with `--json`, and otherwise what `human` writes, if anything.
     fn show(&self, data: &Value, human: impl FnOnce() -> String) -> Result<(), Failure> {
         let mut text = if self.printer.is_json() {
-            text::json(data)
+            escaped_json(&format!("{data:#}"))
         } else {
             human()
         };
