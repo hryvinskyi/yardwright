@@ -13,6 +13,7 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use nix::pty::openpty;
+use serde_json::{Value, json};
 
 use crate::support::{Setup, git, text};
 
@@ -139,6 +140,34 @@ impl Desk {
 
     pub fn unset(&self, how: &str) {
         fs::remove_file(self.engine.join(how)).unwrap();
+    }
+
+    /// Has the noted try be one that was not made to its end, as after a `yw try` that was killed.
+    pub fn leave_unfinished(&self) {
+        let noted = self.setup.home_of(PERSON).join("state/tries");
+        let file = fs::read_dir(noted).unwrap().next().unwrap().unwrap().path();
+        let text = fs::read_to_string(&file).unwrap();
+        let mut record: Value = serde_json::from_str(&text).unwrap();
+        record["is_whole"] = json!(false);
+        fs::write(file, record.to_string()).unwrap();
+    }
+
+    /// The directory of what yw keeps of one `kind` for the server of the try.
+    pub fn kept(&self, kind: &str) -> PathBuf {
+        let state = self.setup.home_of(PERSON).join("state");
+        let scope = fs::read_dir(state.join("cache")).unwrap().next();
+        let dir = state.join(kind).join(scope.unwrap().unwrap().file_name());
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// Has a `yw run listen` work with the try until the answer is dropped.
+    pub fn listens(&self) -> File {
+        let lock = self.kept("cache").join("run-listen-0a1b.lock");
+        fs::write(&lock, "4711").unwrap();
+        let listener = File::open(lock).unwrap();
+        listener.lock().unwrap();
+        listener
     }
 
     /// The paths of the repository git lists as not committed.

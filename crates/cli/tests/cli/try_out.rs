@@ -159,28 +159,17 @@ fn removing_a_try_leaves_nothing_of_it_and_touches_nothing_of_anybody_else() {
     assert_eq!(status(&out), 1);
     assert_eq!(status(&desk.run(&["whoami"])), 0, "it is there still");
 
-    let state = desk.setup.home_of(PERSON).join("state");
-    let of_the_try = |kind: &str| {
-        let scope = fs::read_dir(state.join("cache")).unwrap().next();
-        let dir = state.join(kind).join(scope.unwrap().unwrap().file_name());
-        fs::create_dir_all(&dir).unwrap();
-        dir
-    };
-    let kept = ["runs", "run-orders", "worktrees"].map(of_the_try);
-    let listens = of_the_try("cache").join("run-listen-0a1b.lock");
-    fs::write(&listens, "4711").unwrap();
-    let listener = fs::File::open(&listens).unwrap();
-    listener.lock().unwrap();
+    let kept = ["runs", "run-orders", "worktrees", "cache"].map(|kind| desk.kept(kind));
+    let listener = desk.listens();
     let out = desk.run(&["try", "--remove", "--yes", "--json"]);
     assert_eq!(status(&out), 1);
     assert_eq!(json(&out)["error"]["code"], "state_in_use");
     assert_eq!(status(&desk.run(&["whoami"])), 0, "it is there still");
-    listener.unlock().unwrap();
+    drop(listener);
 
     let out = desk.answered(&["try", "--remove"], "yes");
     assert_eq!(status(&out), 0);
     assert!(said(&out).contains("for good"), "{}", said(&out));
-    assert!(!listens.exists());
     for dir in kept {
         assert!(!dir.exists(), "{}", dir.display());
     }
@@ -209,6 +198,49 @@ fn a_container_that_took_the_name_and_a_settings_file_that_was_changed_stay() {
     assert_eq!(desk.held("volumes").len(), 0);
     assert_eq!(fs::read_to_string(&settings).unwrap(), changed);
     assert_eq!(desk.listed_by_git().trim(), "?? .yw.toml");
+}
+
+#[test]
+fn a_settings_file_of_another_server_is_not_said_to_lead_nowhere() {
+    let desk = Desk::new();
+    running(&desk);
+    let settings = desk.folder.join(".yw.toml");
+    let another = "server = \"https://yw.example.com\"\nproject = \"api\"\n";
+    fs::write(&settings, another).unwrap();
+
+    let out = desk.run(&["try", "--remove", "--yes"]);
+    assert_eq!(status(&out), 0);
+    let said = said(&out);
+    assert!(said.contains("stays"), "{said}");
+    assert!(!said.contains("delete"), "{said}");
+    assert_eq!(fs::read_to_string(&settings).unwrap(), another);
+}
+
+#[test]
+fn a_try_whose_removal_took_nothing_away_goes_on() {
+    let desk = Desk::new();
+    let first = running(&desk);
+    desk.set("down");
+    let out = desk.run(&["try", "--remove", "--yes", "--json"]);
+    assert_eq!(json(&out)["error"]["code"], "engine_silent");
+    desk.unset("down");
+    assert_eq!(running(&desk), first);
+}
+
+#[test]
+fn a_try_that_was_not_made_to_its_end_stays_while_somebody_works_with_it() {
+    let desk = Desk::new();
+    let name = running(&desk)["container"].as_str().unwrap().to_owned();
+    desk.leave_unfinished();
+    let listener = desk.listens();
+    let out = desk.run(&["try", "--yes", "--json"]);
+    assert_eq!(status(&out), 1);
+    assert_eq!(json(&out)["error"]["code"], "state_in_use");
+    assert_eq!(desk.held("volumes"), [name.as_str()]);
+    assert_eq!(status(&desk.run(&["whoami"])), 0);
+
+    drop(listener);
+    assert_ne!(running(&desk)["container"], name.as_str());
 }
 
 #[test]

@@ -14,7 +14,7 @@ use serde::Serialize;
 
 use yw_client::credentials::{CredentialKey, TOKEN_VAR};
 use yw_client::server_url::ServerUrl;
-use yw_client::state::StateDir;
+use yw_client::state::{AllLocks, StateDir};
 use yw_domain::handle::Handle;
 use yw_domain::project::ProjectSlug;
 
@@ -114,29 +114,36 @@ impl Here<'_> {
                 ),
             ));
         }
-        let governed = self.ctx.checkout()?.map(|checkout| CredentialKey {
-            server: checkout.config().server.clone(),
-            project: checkout.config().project.clone(),
-        });
+        let governed = self.governed()?;
         match (self.record(governed.as_ref())?, governed) {
             (Some(record), Some(key)) if record.key != key => Err(set_up_already(
                 &key,
                 " The try that was made here earlier is still there; yw try --remove takes it away.",
             )),
             (Some(record), _) if record.is_whole => self.start_again(record).await,
-            (Some(record), _) => {
+            (Some(mut record), _) => {
                 self.ctx.printer.note(
                     "A try that was not made to its end, or not taken away to its end, left something here; taking that away first.",
                 );
-                let cleared = self.take_away(&record).await?;
+                let cleared = self.take_away(&mut record).await?;
                 if cleared.keeps_settings {
-                    return Err(Failure::refused("set_up_already", self.settings_stay()));
+                    let stays = self.settings_stay(&record);
+                    return Err(Failure::refused("set_up_already", stays));
                 }
                 self.begin().await
             }
             (None, Some(key)) => Err(set_up_already(&key, "")),
             (None, None) => self.begin().await,
         }
+    }
+
+    /// The server and the project that the settings file here leads to.
+    fn governed(&self) -> Result<Option<CredentialKey>, Failure> {
+        let checkout = self.ctx.checkout()?;
+        Ok(checkout.map(|checkout| CredentialKey {
+            server: checkout.config().server.clone(),
+            project: checkout.config().project.clone(),
+        }))
     }
 
     /// The try of this repository: the one made here, or the one whose settings file moved here with its
@@ -219,37 +226,43 @@ impl Here<'_> {
 
     async fn remove(&self) -> Result<(), Failure> {
         let mut record = self.known()?;
-        let state = StateDir::new(self.ctx.locations()?.state_dir(), &record.key);
-        drop(at_rest(&state, self.ctx)?);
+        drop(self.nobody_works(&record)?);
         let question = format!(
             "This removes the yw server of {} and everything in it for good: the project {}, its items, its messages and what yw noted of its runs. There is no way back. The branches and worktrees of the runs stay.",
             self.place.root().display(),
             record.key.project
         );
         agreed(&question, self.is_agreed, self.ctx)?;
-        let nobody_works = at_rest(&state, self.ctx)?;
-        // From here on the next try takes away what this leaves, and does not start it again.
-        record.is_whole = false;
-        keep(&record, &self.records)?;
-        let cleared = self.take_away(&record).await?;
-        drop(nobody_works);
+        let cleared = self.take_away(&mut record).await?;
         let answer = Answer::of(&record, State::Removed);
         self.ctx
             .printer
             .show(&answer, || "The try is removed.".to_owned());
         if cleared.keeps_settings {
-            self.ctx.printer.warn(&self.settings_stay());
+            self.ctx.printer.warn(&self.settings_stay(&record));
         }
         Ok(())
+    }
+
+    /// Makes sure that nobody works with the try, and that nobody begins to while the answer lives.
+    fn nobody_works(&self, record: &Record) -> Result<AllLocks, Failure> {
+        let state = StateDir::new(self.ctx.locations()?.state_dir(), &record.key);
+        at_rest(&state, self.ctx)
     }
 
     /// Takes away what is there of the try, and says so where its container program is gone.
     ///
     /// # Errors
-    /// `left_behind`, which names what stays.
-    async fn take_away(&self, record: &Record) -> Result<Cleared, Failure> {
+    /// With the try as it was: `state_in_use` while somebody works with it, and the [`Failure`] of a
+    /// container program that does not answer. `left_behind`, which names what stays.
+    async fn take_away(&self, record: &mut Record) -> Result<Cleared, Failure> {
         let engine = engine_of(record).await?;
+        let nobody_works = self.nobody_works(record)?;
+        // From here on the next try takes away what this leaves, and does not start it again.
+        record.is_whole = false;
+        keep(record, &self.records)?;
         let cleared = self.clear(record, engine.as_ref()).await;
+        drop(nobody_works);
         if engine.is_none() {
             self.ctx.printer.warn(&format!(
                 "The container program of this try is no longer here; what it kept of the server, under the name {}, was not removed.",
@@ -263,22 +276,24 @@ impl Here<'_> {
         }
     }
 
-    /// What there is to know of a settings file that was changed since a try wrote it.
-    fn settings_stay(&self) -> String {
-        format!(
-            "{} is not as yw try wrote it, so it stays. It leads to a server that is no longer there, and git lists it again: delete it before the next yw try.",
-            self.place.settings_file().display()
-        )
+    /// What there is to know of a settings file that was changed since the try, which is gone, wrote it.
+    fn settings_stay(&self, record: &Record) -> String {
+        let file = self.place.settings_file();
+        let file = file.display();
+        let leads_to = self.governed().ok().flatten();
+        if leads_to.as_ref() == Some(&record.key) {
+            format!(
+                "{file} is not as yw try wrote it, so it stays. It leads to a server that is no longer there, and git lists it again: delete it before the next yw try."
+            )
+        } else {
+            format!("{file} is another file than the one yw try wrote, so it stays as it is.")
+        }
     }
 
     /// The try that `--stop` or `--remove` is about.
     fn known(&self) -> Result<Record, Failure> {
-        let governed = self.ctx.checkout().ok().flatten();
-        let key = governed.map(|checkout| CredentialKey {
-            server: checkout.config().server.clone(),
-            project: checkout.config().project.clone(),
-        });
-        self.record(key.as_ref())?
+        let governed = self.governed().ok().flatten();
+        self.record(governed.as_ref())?
             .ok_or_else(|| Failure::refused("no_try", "No try of yw was made in this repository."))
     }
 

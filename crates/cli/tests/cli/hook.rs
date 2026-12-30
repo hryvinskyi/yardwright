@@ -326,11 +326,13 @@ fn heartbeat_remembered(home: &Path) -> bool {
     })
 }
 
-/// The lock that every sync of the one project under `home` holds while it works.
-fn sync_lock(home: &Path) -> PathBuf {
+/// What yw keeps under `home` of the one project that was synced there.
+fn synced_cache(home: &Path) -> PathBuf {
     let scopes = std::fs::read_dir(home.join("state").join("cache")).unwrap();
-    let mut locks = scopes.map(|scope| scope.unwrap().path().join("sync.lock"));
-    locks.find(|lock| lock.is_file()).unwrap()
+    let mut caches = scopes.map(|scope| scope.unwrap().path());
+    caches
+        .find(|cache| cache.join("sync.lock").is_file())
+        .unwrap()
 }
 
 /// The server's session id each heartbeat it received names, oldest first.
@@ -376,15 +378,23 @@ fn every_session_in_one_checkout_sends_its_own_heartbeat_however_close_their_hoo
         "the first session's sync asks the server: {:?}",
         setup.server.request_paths()
     );
+    let cache = synced_cache(&home);
     // Held here as another session's sync holds it for as long as a slow server answers.
-    let lock = File::open(sync_lock(&home)).unwrap();
+    let lock = File::open(cache.join("sync.lock")).unwrap();
     lock.lock().unwrap();
+    // On a machine under load a call of the first sync may have run out of its two seconds, and no sync asks
+    // for a minute after that.
+    let unreachable = cache.join("unreachable");
+    if unreachable.exists() {
+        std::fs::remove_file(&unreachable).unwrap();
+    }
     after_tool(sessions[1]);
     lock.unlock().unwrap();
     assert!(
         eventually(HEARTBEAT_BY, || heartbeat_sessions(&setup).len() >= 2),
-        "the session whose hook found the lock taken sends its heartbeat too: {:?}",
-        setup.server.request_paths()
+        "the session whose hook found the lock taken sends its heartbeat too: {:?}, called unreachable: {}",
+        setup.server.request_paths(),
+        unreachable.exists()
     );
     for session in &sessions[2..] {
         after_tool(session);
@@ -392,8 +402,9 @@ fn every_session_in_one_checkout_sends_its_own_heartbeat_however_close_their_hoo
     assert!(
         eventually(HEARTBEAT_BY, || heartbeat_sessions(&setup).len()
             >= sessions.len()),
-        "a session's start is not held back by another session's start a moment ago: {:?}",
-        heartbeat_sessions(&setup)
+        "a session's start is not held back by another session's start a moment ago: {:?}, called unreachable: {}",
+        heartbeat_sessions(&setup),
+        unreachable.exists()
     );
 
     for session in sessions {

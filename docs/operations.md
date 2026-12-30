@@ -56,12 +56,12 @@ The project has the folder's name, and one area, `all`, which covers every path.
   file again when that is gone. When the volume is gone, so is the data, and `yw try` says so and makes nothing.
 - **Stop it** with `yw try --stop`. **Remove it** with `yw try --remove`, which asks first, because the data goes with
   it, and so does what yw noted of its runs. The image stays, and so do the branches and worktrees of the runs. A
-  settings file that you changed stays too: the command says so, git lists the file again, and you delete it before the
-  next `yw try`. While `yw run listen` or a run works with the trial, nothing is removed (`state_in_use`, exit
-  status 1).
+  settings file that you changed stays too, and the command says so. When it still leads to the trial, git lists it
+  again, and you delete it before the next `yw try`. While `yw run listen` or a run works with the trial, nothing is
+  removed (`state_in_use`, exit status 1).
 - **When a step fails**, `yw try` takes back what it had made, and names what it could not take back. The next `yw try`,
   or `yw try --remove`, tries that again, and so it does after a removal that did not get to its end. It touches only
-  what carries its own label.
+  what carries its own label, and nothing while `yw run listen` or a run works with the trial.
 - **The address** is `http://127.0.0.1` with a port from 20000 to 29999, so no other computer reaches the server. Other
   users of the same computer do, and need a token to sign in, as anywhere.
 - **In a browser**, all yw servers at `127.0.0.1` share one sign-in, whatever their ports. Signing in to the trial ends
@@ -76,7 +76,7 @@ What it refuses, with nothing made:
 | `… does not answer` | Start Docker Desktop, the Docker service or the Podman machine. |
 | `… is connected to …, which may be another computer` | Connect it to this computer: unset `DOCKER_HOST` or `CONTAINER_HOST`, or choose another context or connection. Docker over SSH is refused even when the address is this computer's. |
 | `This repository works with the project … already` | Nothing: the repository has its server. `yw open` shows the board. |
-| `… is not as yw try wrote it` | An earlier trial is gone, and you had changed its settings file. Delete the file. |
+| `… is not as yw try wrote it` | An earlier trial is gone, and you had changed its settings file, which still leads to it. Delete the file. |
 | `YW_TOKEN is set` | Unset it. Every command would sign in with it in place of the trial's sign-in. |
 
 The image is built for x86-64. On another processor the server runs in emulation, more slowly; Docker Desktop and the
@@ -158,10 +158,13 @@ a proxy it trusts.
   publishes is forwarded to the container, not delivered to the host, so the rules a host firewall such as `ufw` keeps
   for incoming traffic never see it and a `ufw deny` does not close the port. Put the restriction in the `DOCKER-USER` chain, which Docker consults before its own
   rules, or bind the published port to an address a firewall in front of the host controls.
-- **Event stream.** The stream sends a comment line (`: keep-alive`) every 25 seconds and answers with
+- **Event streams.** An idle `/v1/events/stream` sends a comment line (`: keep-alive`) every 25 seconds. That of the
+  pages, `/ui/events/stream`, sends an event named `alive` as soon as it is open and every 10 seconds while it is idle;
+  a page that hears nothing for 15 seconds closes the stream and opens another. Both answer with
   `Cache-Control: no-cache, no-transform` and `X-Accel-Buffering: no`. The CDN must not buffer, cache or compress
-  `/v1/events/stream` or `/ui/events/stream`, and its idle timeout for a connection must exceed 25 seconds. Caddy is
-  configured with `flush_interval -1` and no `encode` directive for the same reason.
+  either of them, and its idle timeout for a connection must exceed 25 seconds. A proxy that holds the pages' stream
+  back leaves every page opening it again and again. Caddy is configured with `flush_interval -1` and no `encode`
+  directive for the same reason.
 - **Challenges.** A CDN's bot or WAF challenge answers non-browser clients with an HTML page. The `yw` command line,
   its hooks and the MCP server are non-browser clients; exempt `/v1/*` and `/health` from challenges, or the clients
   report a server that answers nonsense. The pages under `/ui` are for browsers and can stay challenged.
