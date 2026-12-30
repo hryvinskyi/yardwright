@@ -1543,9 +1543,10 @@ lowercase hexadecimal digits:
 
 `turns` in `sessions` are the turns of the run's agent that it can go back to: the work up to an answer that ends it.
 Each has its `number`, from 1 over all sessions, its `session`, and `at`, when it ended. `files` says whether its files
-can come back: `can`, or `others_came_in` when work of others came into the branch since, or its base was written anew.
-The server reads any other value as `others_came_in`. `left_talk` is `true` when the agent goes on without what was said
-in the turn, `left_work` when the files are without its work; each is left out when it is not so.
+can come back: `can`, or `others_came_in` when work of others came into the branch since, or its base was written anew
+and no longer holds the commit that the run works from. The server reads any other value as `others_came_in`.
+`left_talk` is `true` when the agent goes on without what was said in the turn, `left_work` when the files are without
+its work; each is left out when it is not so.
 
 `returns` are the times that the run went back. Each has its `number`, from 1, and `at`. `to` is where it went:
 `{ "turn": 1 }`, the end of that turn, or `{ "return": 1 }`, where the run was before that return. `files` says whether

@@ -151,18 +151,19 @@ impl Beginning {
         }
     }
 
-    /// The commit that the run begins from, where the code of a fork is known to be in that; none where it is in
-    /// the base of the run, or nowhere.
-    fn commit_with_fork_code(&self) -> Option<&CommitSha> {
+    /// The commit that the run begins from; none where it begins from its base.
+    pub fn commit(&self) -> Option<&CommitSha> {
         match self {
-            Self::Pull(then) => {
-                let has_it = then.from_fork || then.fork_run.is_some() && !then.in_its_base;
-                has_it.then_some(&then.asked.head)
-            }
-            Self::Run(then) => {
-                let from = then.from.as_ref().filter(|_| then.fork_code);
-                from.map(StartCommit::commit)
-            }
+            Self::Pull(then) => Some(&then.asked.head),
+            Self::Run(then) => then.from.as_ref().map(StartCommit::commit),
+        }
+    }
+
+    /// Whether the code of a fork is known to be in that commit.
+    const fn commit_has_fork_code(&self) -> bool {
+        match self {
+            Self::Pull(then) => then.from_fork || then.fork_run.is_some() && !then.in_its_base,
+            Self::Run(then) => then.fork_code,
         }
     }
 
@@ -218,11 +219,15 @@ impl Record {
         beginning.is_some_and(Beginning::has_fork_code) || self.agreed_fork_code.is_some()
     }
 
-    /// The commits below the work of the run with which it got the code of a fork: the one it began from, where
-    /// that has it, and the one of its base, which can have it then too. None for a run without such code.
+    /// The commits below the work of the run with which it got the code of a fork, or can have got it: the one of
+    /// its base, and the one it began from unless that code is known to be in the base alone. None for a run
+    /// without such code.
     pub fn got_fork_code_with(&self) -> impl Iterator<Item = &CommitSha> {
-        let beginning = self.beginning.as_ref();
-        let began = beginning.and_then(Beginning::commit_with_fork_code);
+        let agreed = self.agreed_fork_code.as_ref();
+        let nobody_knows_where = agreed.is_some_and(|agreed| agreed.run.is_none());
+        let has_it = |from: &&Beginning| nobody_knows_where || from.commit_has_fork_code();
+        let beginning = self.beginning.as_ref().filter(has_it);
+        let began = beginning.and_then(Beginning::commit);
         let base = self.place().map(|place| &place.base);
         let base = base.filter(|_| self.works_with_fork_code());
         [began, base].into_iter().flatten()

@@ -2983,10 +2983,10 @@ the files, let a command of `[[run.prepare]]` put them right.
 
 **The files cannot come back** once work of others came into the branch after that turn, since going back would undo it.
 That is the base, by `yw run bring-in-base`, by a rebase before the pull request or by a merge on GitHub. They cannot
-come back either once somebody wrote the base anew. The run can still go back to that turn without the files. When
-somebody else pushed to the branch, the run does not go back until you
-[agree to their commits](#go-on-from-commits-that-others-pushed). When the pull request goes into another base on
-GitHub, the run does not go back until you [settle that](#give-the-pull-request-another-base).
+come back either once somebody wrote the base anew and it no longer holds the commit that the run works from. The run
+can still go back to that turn without the files. When somebody else pushed to the branch, the run does not go back
+until you [agree to their commits](#go-on-from-commits-that-others-pushed). When the pull request goes into another base
+on GitHub, the run does not go back until you [settle that](#give-the-pull-request-another-base).
 
 **A return comes before everything else at the pull request.** While one that the run took up is not done yet,
 `yw run bring-in-base`, `yw run retarget`, `yw run go-on-from` and `yw run publish` refuse with `run_goes_back_first`.

@@ -85,13 +85,19 @@ fn a_run_works_with_fork_code_when_it_begins_from_a_fork_or_from_a_run_that_work
         let case = format!("{beginning:?}");
         let record = of(&begun_in_a_pull(), run, 7, Some(beginning));
         assert_eq!(record.works_with_fork_code(), does, "{case}");
-        let began = match record.beginning.as_ref().unwrap() {
-            Beginning::Pull(then) => &then.asked.head,
-            Beginning::Run(then) => then.from.as_ref().unwrap().commit(),
-        };
+        let began = record.beginning.as_ref().unwrap().commit().unwrap();
         assert_eq!(brought_by(&record, began), has_it, "{case}");
         let base = &record.place().unwrap().base;
         assert_eq!(brought_by(&record, base), does, "{case}");
+    }
+    // Where no journal tells of such code, it can be in what the run began from as well as in its base.
+    for (left_by, has_it) in [(None, true), (Some("r-00000000000b"), false)] {
+        let record = Record {
+            agreed_fork_code: agreed("main", left_by),
+            ..of(&begun_in_a_pull(), run, 7, Some(from_a_pull(|_| {})))
+        };
+        let began = record.beginning.as_ref().unwrap().commit().unwrap();
+        assert_eq!(brought_by(&record, began), has_it, "{left_by:?}");
     }
     let from_its_base = of(&begun_in_a_pull(), run, 7, None);
     assert!(!from_its_base.works_with_fork_code());
