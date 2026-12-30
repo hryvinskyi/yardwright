@@ -40,10 +40,10 @@ impl RunSetups {
     /// [`Self::read`] once the checkout gave it.
     ///
     /// # Errors
-    /// [`AppError::Forbidden`] for an integration; [`AppError::ProjectMoved`] when the project moved
-    /// to another server, which its machines listen to; [`AppError::RunOrder`] when no such checkout
-    /// of the caller's listens, and when its `yw` cannot answer; [`AppError::Store`] when the store
-    /// fails.
+    /// [`AppError::Forbidden`] for an integration; [`AppError::ProjectMoved`] or
+    /// [`AppError::ProjectEnds`] when the project takes no changes; [`AppError::RunOrder`] when no
+    /// such checkout of the caller's listens, and when its `yw` cannot answer; [`AppError::Store`]
+    /// when the store fails.
     pub async fn ask(
         &self,
         actor: &Actor,

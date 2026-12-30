@@ -63,7 +63,7 @@ impl OpenUiSession {
     ) -> Result<OpenedUiSession, AppError> {
         let now = self.clock.now();
         let mut tx = self.store.begin().await?;
-        let actor = authenticate_in(&mut *tx, &*self.hasher, token).await?;
+        let actor = authenticate_in(&mut *tx, &*self.hasher, token, now).await?;
         actor.require_person()?;
         let mut work = Work::adopt(tx, actor.project);
         work.delete_expired_ui_sessions(now).await?;

@@ -227,6 +227,7 @@ impl Advised for ExportError {
                 "export it again, or, only when no server imported any file of it, make it writable with yw-server admin project reopen {slug}"
             )),
             Self::NoProject(_)
+            | Self::Ends { .. }
             | Self::Unsent { .. }
             | Self::PassRunning { .. }
             | Self::Overtaken

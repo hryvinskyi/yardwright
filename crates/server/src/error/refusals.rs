@@ -5,7 +5,7 @@ mod tracker;
 
 use axum::http::StatusCode;
 use serde::Serialize;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
@@ -13,7 +13,7 @@ use yw_app::error::Duplicate;
 use yw_app::named::Refusal;
 use yw_app::ports::StoreError;
 use yw_app::{
-    AppError, LabelRefused, MembershipRefused, RunOrderRefused, RunPictureRefused,
+    AppError, LabelRefused, MembershipRefused, ProjectRefused, RunOrderRefused, RunPictureRefused,
     SavedTextRefused, TrackerTokenRefused, WordPictureRefused,
 };
 use yw_domain::claim::{ClaimRefused, ForceReleaseRefused, HolderOnly, TakeoverRefused};
@@ -32,6 +32,7 @@ use yw_domain::item::{
 use yw_domain::label::{LabellingRefused, MOST_LABELS};
 use yw_domain::member::RoleRefused;
 use yw_domain::message::{AckRefused, RecipientsError};
+use yw_domain::project::{LookChangedMeanwhile, ProjectName};
 use yw_domain::review::{DropRefused, ReviewRefused};
 use yw_domain::run::words::WordPictures;
 use yw_domain::saved_text::MOST_TEXTS;
@@ -184,6 +185,13 @@ pub(super) fn status_of(error: &AppError) -> StatusCode {
         | AppError::Parent(ParentRefused::Cycle)
         | AppError::Note(NoteRefused::Stays(_) | NoteRefused::EditedMeanwhile)
         | AppError::ProjectMoved { .. }
+        | AppError::ProjectEnds { .. }
+        | AppError::Project(
+            ProjectRefused::Look(_)
+            | ProjectRefused::SlugDiffers { .. }
+            | ProjectRefused::BeingErased { .. }
+            | ProjectRefused::InUse { .. },
+        )
         | AppError::Ack(AckRefused::NotRequired)
         | AppError::Slot(Refusal {
             reason:
@@ -286,6 +294,15 @@ pub(super) fn details_of(error: &AppError) -> Map<String, Value> {
         }
         AppError::Tracker(refused) => tracker_details(refused, &mut details),
         AppError::ProjectMoved { to: Some(to) } => details.put("moved_to", to.as_str()),
+        AppError::ProjectEnds { at, by } => {
+            details.time("at", *at);
+            details.put("by", by.as_ref().map(Handle::as_str));
+        }
+        AppError::Project(ProjectRefused::Look(LookChangedMeanwhile { now })) => {
+            let name = now.name.as_ref().map(ProjectName::as_str);
+            let look = json!({ "name": name, "colour": now.colour.as_str() });
+            details.put("now", look);
+        }
         AppError::SimilarItems { similar } => {
             let similar: Vec<SimilarItemView> =
                 similar.iter().cloned().map(SimilarItemView::of).collect();
@@ -535,6 +552,11 @@ pub(super) fn details_of(error: &AppError) -> Map<String, Value> {
         | AppError::Recipients(_)
         | AppError::Escalation(_)
         | AppError::ProjectMoved { to: None }
+        | AppError::Project(
+            ProjectRefused::SlugDiffers { .. }
+            | ProjectRefused::BeingErased { .. }
+            | ProjectRefused::InUse { .. },
+        )
         | AppError::SelfRemoval
         | AppError::ChannelUnavailable
         | AppError::ChannelUnreachable

@@ -1,5 +1,5 @@
 //! Steps several use cases share: finding the caller's session and an item, resolving the areas a
-//! person named, issuing a token, ending a claim.
+//! person named, opening a project, issuing a token, ending a claim.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -21,8 +21,11 @@ use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, Duplicate, Missing};
 use crate::ports::{IdGen, TokenGenerator, TokenHasher};
-use crate::records::{ItemRecord, MemberRecord, SessionRecord, StoredNote, TokenRecord};
+use crate::records::{
+    ItemRecord, MemberRecord, ProjectRecord, SessionRecord, StoredNote, TokenRecord,
+};
 use crate::token::{SecretToken, TokenHash};
+use crate::use_cases::InitializedProject;
 use crate::work::Work;
 use yw_domain::member::DisplayName;
 use yw_domain::member::ExternalLogin;
@@ -221,6 +224,51 @@ impl Enrolment {
         };
         work.insert_member(project, &member).await?;
         Ok(member)
+    }
+
+    /// Stores `project` with its first admin, and issues the admin's token as
+    /// [`Enrolment::issue_token`] does. The transaction acts in that project.
+    pub(crate) async fn open_project(
+        &self,
+        mut work: Work,
+        project: ProjectRecord,
+        admin: NewMember,
+        again_key: Option<TokenHash>,
+    ) -> Result<InitializedProject, AppError> {
+        let now = project.created_at;
+        work.insert_project(&project).await?;
+        let admin = self.add_member(&mut work, admin, Role::Admin, now).await?;
+        let token = self
+            .issue_token(&mut work, admin.id, again_key, now)
+            .await?;
+        work.commit_quietly().await?;
+        Ok(InitializedProject {
+            project,
+            admin,
+            token,
+        })
+    }
+
+    /// Replaces the token that `member` of the transaction's project was given for the request of this
+    /// key, and that whoever asked never read. `None`, changing nothing, when no token given for that
+    /// key works any more.
+    pub(crate) async fn replace_lost_token(
+        &self,
+        work: &mut Work,
+        member: MemberId,
+        key: TokenHash,
+        at: OffsetDateTime,
+    ) -> Result<Option<SecretToken>, AppError> {
+        let project = work.project_id();
+        let tokens = work.tokens_of(project, member).await?;
+        let of_this_request =
+            |token: &&TokenRecord| token.is_active() && token.again_key.as_ref() == Some(&key);
+        let Some(lost) = tokens.iter().find(of_this_request) else {
+            return Ok(None);
+        };
+        work.revoke_token(project, &lost.hash, at).await?;
+        let token = self.issue_token(work, member, Some(key), at).await?;
+        Ok(Some(token))
     }
 
     /// Issues a token for a member of the transaction's project and stores its hash, beside the hash

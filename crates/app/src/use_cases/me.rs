@@ -8,7 +8,7 @@ use yw_domain::settings::ProjectSettings;
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
-use crate::ports::{Store, StoreError};
+use crate::ports::Store;
 use crate::records::{MemberRecord, ProjectRecord};
 use crate::work::Work;
 
@@ -48,12 +48,7 @@ impl Me {
             .member(actor.project, actor.member)
             .await?
             .ok_or(AppError::Unauthorized)?;
-        let project = work
-            .project(actor.project)
-            .await?
-            .ok_or_else(|| StoreError::Corrupt {
-                what: format!("project {} of member {}", actor.project, actor.member),
-            })?;
+        let project = work.its_project().await?;
         let settings = work.project_settings(&self.hot_rules).await?;
         Ok(MeView {
             member,

@@ -7,13 +7,13 @@ use std::task::Poll;
 use async_trait::async_trait;
 use time::Duration;
 
-use yw_domain::ids::{ActionId, ItemId, ProjectId};
-use yw_domain::tracker::{Action, ActionOn, ActionPayload, NewAction, PASS_HOLD, TrackerPass};
+use yw_domain::ids::{ItemId, ProjectId};
+use yw_domain::tracker::{PASS_HOLD, TrackerPass};
 
 use super::*;
 use crate::fakes::{ArchiveCall, ArchiveStep, FakeArchives};
 use crate::ports::{StoreResult, Tx};
-use crate::use_cases::testing::{Env, START};
+use crate::use_cases::testing::{Env, START, file_write, writes_in};
 
 const NEW_HOME: &str = "https://yw.example.com";
 
@@ -74,35 +74,20 @@ impl Leaving {
     }
 }
 
-/// Files a write of the item's board row, as a change of the board does in its transaction.
-async fn file_write(tx: &mut dyn Tx, project: ProjectId, item: ItemId) -> ActionId {
-    let row = NewAction {
-        on: ActionOn::Item(item),
-        key: None,
-        author: None,
-        payload: ActionPayload::SetFields,
-        login: None,
-        held: false,
-        at: START,
-    };
-    tx.insert_tracker_action(project, &row).await.unwrap()
-}
-
-/// Leaves one write of the project in each of these states.
-async fn writes_in(env: &Env, states: &[ActionState]) {
-    let item = env.item("gh:acme/widgets#42").await;
-    let mut tx = env.deps.store.begin().await.unwrap();
-    for state in states {
-        let id = file_write(&mut *tx, env.project, item).await;
-        let filed = tx.tracker_action(env.project, id).await.unwrap().unwrap();
-        let moved = Action {
-            state: *state,
-            ..filed
-        };
-        let stored = tx.update_tracker_action(env.project, &moved, moved.version);
-        assert!(stored.await.unwrap());
-    }
-    tx.commit().await.unwrap();
+#[tokio::test]
+async fn a_project_to_be_deleted_is_kept_before_it_is_exported() {
+    let leaving = Leaving::new().await;
+    let env = &leaving.env;
+    let ends = env.ends(None).await;
+    let refused = leaving.export(None).await.unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "the project 'widgets' is to be deleted, and it is erased on 1970-01-08 00:00 UTC; take that \
+         back first, then export it"
+    );
+    assert_eq!(leaving.archives.files(), Vec::<PathBuf>::new());
+    let stored = env.stored().await;
+    assert_eq!((stored.moved, stored.ends), (None, Some(ends)));
 }
 
 /// What an export refused for one write in `state` calls it; `None` when it refuses nothing.

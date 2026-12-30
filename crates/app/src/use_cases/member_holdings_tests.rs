@@ -2,16 +2,16 @@ use yw_domain::handle::Handle;
 use yw_domain::ids::ItemId;
 use yw_domain::member::{PersonRole, Role};
 use yw_domain::report::MachineId;
-use yw_domain::run::{RunItem, RunItems, RunKey, RunReport, RunStanding, RunState};
+use yw_domain::run::RunState;
 use yw_domain::saved_text::{SavedText, SavedWords, TextName};
 use yw_domain::slot::Purpose;
 use yw_domain::worktree::{HoldItem, PoolId, WorktreeName};
 
 use super::*;
-use crate::use_cases::testing::{Env, Person};
+use crate::use_cases::testing::{Env, Person, runs};
 use crate::use_cases::{
-    ClaimItem, ClaimItemInput, HoldMode, Invitations, InviteInput, RemoveMember, ReportedRuns,
-    SavedTexts, TakeSlot, TakeSlotInput, TakeWorktree, TakeWorktreeInput,
+    ClaimItem, ClaimItemInput, HoldMode, Invitations, InviteInput, RemoveMember, SavedTexts,
+    TakeSlot, TakeSlotInput, TakeWorktree, TakeWorktreeInput,
 };
 
 const SETTINGS: &str = r#"{
@@ -61,35 +61,6 @@ async fn takes_everything(env: &Env, who: &Person, item: ItemId) {
     };
     let texts = SavedTexts::new(&env.deps);
     texts.save(&who.actor, &text, None).await.unwrap();
-}
-
-/// A run of `who` on the item is in this state.
-async fn runs(env: &Env, who: &Person, key: &str, item: ItemId, state: RunState) {
-    let report = RunReport {
-        seq: 1,
-        standing: RunStanding {
-            state,
-            held_up: false,
-            round: 1,
-            checks: None,
-        },
-        reason: None,
-        items: RunItems::new(vec![RunItem {
-            item,
-            claimed_at: None,
-        }])
-        .unwrap(),
-        machine: None,
-        spending: None,
-        story: None,
-        pipeline: None,
-        sessions: None,
-        began: None,
-        drift: None,
-    };
-    let reported = ReportedRuns::new(&env.deps);
-    let key = RunKey::parse(key).unwrap();
-    reported.report(&who.actor, key, report).await.unwrap();
 }
 
 #[tokio::test]

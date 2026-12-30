@@ -43,6 +43,8 @@ pub trait ItemRows: Send {
         project: ProjectId,
         filter: &ItemFilter,
     ) -> StoreResult<Vec<ItemRecord>>;
+    /// How many items the project has, whatever their status.
+    async fn count_items(&mut self, project: ProjectId) -> StoreResult<u64>;
     /// Sets an item's status.
     async fn set_item_status(
         &mut self,

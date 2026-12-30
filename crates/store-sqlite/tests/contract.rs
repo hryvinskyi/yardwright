@@ -711,6 +711,8 @@ mod contract {
             [FIRST, SECOND, THIRD]
         );
         assert_eq!(ids(tx.items(B, &all).await.unwrap()), [GADGET]);
+        assert_eq!(tx.count_items(A).await.unwrap(), 3);
+        assert_eq!(tx.count_items(B).await.unwrap(), 1);
         let open = ItemFilter {
             status: Some(ItemStatus::Open),
             ..ItemFilter::default()

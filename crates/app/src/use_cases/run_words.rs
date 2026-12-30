@@ -65,8 +65,8 @@ impl RunWordsKept {
     /// waits for an answer, has not heard what was said before, or has heard what was to be
     /// replaced, and when it cannot do what would be asked for, or not where it stands;
     /// [`AppError::WordPicture`] naming the pictures that are not there to go with these words;
-    /// [`AppError::ProjectMoved`] when the project moved to another server; [`AppError::Store`] when the
-    /// store fails.
+    /// [`AppError::ProjectMoved`] or [`AppError::ProjectEnds`] when the project takes no changes;
+    /// [`AppError::Store`] when the store fails.
     pub async fn say(&self, actor: &Actor, run: RunKey, saying: Saying) -> Result<(), AppError> {
         let Saying {
             key,
@@ -171,8 +171,9 @@ impl RunWordsKept {
     ///
     /// # Errors
     /// [`AppError::Forbidden`] for an integration; [`AppError::NotFound`] for a run nobody reported
-    /// and for another member's, in the same words; [`AppError::ProjectMoved`] when there is something
-    /// to give and the project moved to another server; [`AppError::Store`] when the store fails.
+    /// and for another member's, in the same words; [`AppError::ProjectMoved`] or
+    /// [`AppError::ProjectEnds`] when there is something to give and the project takes no changes;
+    /// [`AppError::Store`] when the store fails.
     pub async fn hand_over(
         &self,
         actor: &Actor,

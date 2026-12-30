@@ -91,6 +91,35 @@ impl ProjectLook {
     }
 }
 
+/// That a project looks otherwise than whoever changes it saw.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error(
+    "somebody changed the name or the colour of this project after you read them; look at them as they are now, and change them again if you still want to"
+)]
+pub struct LookChangedMeanwhile {
+    /// How it looks now.
+    pub now: ProjectLook,
+}
+
+/// What giving a project that looks as `is`, and was seen as `was`, the look `to` comes to: the look to
+/// store, none when it has that one.
+///
+/// # Errors
+/// [`LookChangedMeanwhile`] when it looks otherwise than it was seen.
+pub fn decide_look(
+    is: ProjectLook,
+    was: &ProjectLook,
+    to: ProjectLook,
+) -> Result<Option<ProjectLook>, LookChangedMeanwhile> {
+    if is == to {
+        return Ok(None);
+    }
+    if is != *was {
+        return Err(LookChangedMeanwhile { now: is });
+    }
+    Ok(Some(to))
+}
+
 /// That a project is to be deleted. It takes no changes from then on, and when its time runs out it
 /// is erased.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,6 +143,15 @@ impl Ends {
             at: now + Self::LASTS,
             by,
             erasing_since: None,
+        }
+    }
+
+    /// The same end, no later than `now`: for a project that is not to wait.
+    #[must_use]
+    pub fn cut_short(self, now: OffsetDateTime) -> Self {
+        Self {
+            at: self.at.min(now),
+            ..self
         }
     }
 
@@ -190,6 +228,27 @@ mod tests {
         };
         assert_eq!(named.shown(&slug), "The widgets shop");
         assert_eq!(ProjectLook::default().shown(&slug), "widgets");
+    }
+
+    #[test]
+    fn a_look_is_replaced_only_when_it_is_the_one_that_was_seen() {
+        let named = |name| ProjectLook {
+            name: Some(ProjectName::parse(name).unwrap()),
+            colour: Colour::Teal,
+        };
+        let (seen, theirs, mine) = (ProjectLook::default(), named("Shop"), named("Widgets"));
+        for (is, comes_to) in [
+            (&seen, Ok(Some(mine.clone()))),
+            (&mine, Ok(None)),
+            (
+                &theirs,
+                Err(LookChangedMeanwhile {
+                    now: theirs.clone(),
+                }),
+            ),
+        ] {
+            assert_eq!(decide_look(is.clone(), &seen, mine.clone()), comes_to);
+        }
     }
 
     #[test]

@@ -270,7 +270,7 @@ impl TakeChannelLinks {
             .confirm(Work::adopt(tx, project), found.record, update)
             .await
         {
-            Err(error) if error.is_project_moved() => Ok(Answer::Refused),
+            Err(error) if error.takes_no_changes() => Ok(Answer::Refused),
             confirmed => confirmed.map_err(|error| LinkFailed {
                 project: Some(project),
                 code: error.code(),

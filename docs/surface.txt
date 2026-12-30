@@ -2560,7 +2560,11 @@ picture_mismatch
 picture_not_named
 pr_not_recorded
 pr_recorded
+project_being_erased
+project_changed_meanwhile
+project_ends
 project_exists
+project_in_use
 project_moved
 qa_not_accepted
 ranks_out_of_order
@@ -2604,6 +2608,7 @@ self_grant
 self_removal
 similar_items_need_answers
 slot_not_held
+slug_differs
 stage_mismatch
 stale
 starts_unsupported

@@ -1275,6 +1275,11 @@ impl ItemRows for MemoryTx {
             .collect())
     }
 
+    async fn count_items(&mut self, project: ProjectId) -> StoreResult<u64> {
+        let theirs = self.work.items.keys().filter(|(of, _)| *of == project);
+        Ok(theirs.count() as u64)
+    }
+
     async fn set_item_status(
         &mut self,
         project: ProjectId,

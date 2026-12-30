@@ -14,9 +14,7 @@ use yw_domain::notify::{
 use super::facts::{Scene, subject_message, withdrawals};
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
-use crate::ports::{
-    ChannelRegistry, ChannelSender, Clock, IdGen, Outgoing, SendFailure, Store, StoreError,
-};
+use crate::ports::{ChannelRegistry, ChannelSender, Clock, IdGen, Outgoing, SendFailure, Store};
 use crate::public_url::PublicUrl;
 use crate::records::{
     ChannelRecord, ChannelState, NotificationState, SendGroup, SendRecord, SendState,
@@ -163,7 +161,7 @@ impl SendNotifications {
             report.groups += 1;
             match self.handle(group, &base, &mut report).await {
                 Ok(()) => {}
-                Err(error) if error.is_project_moved() => {}
+                Err(error) if error.takes_no_changes() => {}
                 Err(error) => report.failed.push((group.project, error)),
             }
         }
@@ -278,13 +276,7 @@ impl SendNotifications {
         if hold_until.is_some() {
             return Ok(Claim::Waiting);
         }
-        let slug = work
-            .project(project)
-            .await?
-            .ok_or_else(|| StoreError::Corrupt {
-                what: "the project of a due send is not stored".to_owned(),
-            })?
-            .slug;
+        let slug = work.its_project().await?.slug;
         Ok(Claim::Send(Claimed {
             sender,
             address,

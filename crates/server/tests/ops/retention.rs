@@ -55,6 +55,7 @@ impl Served {
         let deps = Dependencies {
             similarity: Arc::new(StoredSimilarity::new(store.clone(), Meaning::Off)),
             store: store.clone(),
+            erasing: store.clone(),
             clock: clock.clone(),
             ids: Arc::new(TimeIds::default()),
             tokens: Arc::new(OsTokens),

@@ -16,6 +16,7 @@ use crate::error::{AppError, MembershipRefused};
 use crate::ports::{Clock, EventNotifier, Store, TokenHasher, Tx};
 use crate::records::InProject;
 use crate::token::{SecretToken, TokenHash};
+use crate::use_cases::authenticate::is_there;
 use crate::use_cases::common::Enrolment;
 use crate::use_cases::{CreatedMember, NewMember};
 use crate::work::Work;
@@ -79,12 +80,13 @@ impl JoinProject {
     /// What the invitation of this secret leads into. Looking changes nothing.
     ///
     /// # Errors
-    /// [`AppError::Membership`] when nobody joins with the secret; [`AppError::ProjectMoved`] when the
-    /// project of an open invitation moved to another server; [`AppError::Store`] when the store fails.
+    /// [`AppError::Membership`] when nobody joins with the secret; [`AppError::ProjectMoved`] or
+    /// [`AppError::ProjectEnds`] when the project of an open invitation takes no changes;
+    /// [`AppError::Store`] when the store fails.
     pub async fn look(&self, secret: &str) -> Result<ShownInvitation, AppError> {
         let now = self.clock.now();
         let mut tx = self.store.read().await?;
-        let found = self.invitation(&mut *tx, secret).await?;
+        let found = self.invitation(&mut *tx, secret, now).await?;
         let invitation = found.record;
         if !invitation.is_open(now) {
             return Err(gone());
@@ -117,13 +119,13 @@ impl JoinProject {
     /// # Errors
     /// [`AppError::Membership`] when nobody joins with the secret; [`AppError::Duplicate`] when the
     /// handle or the login is taken in the project, which leaves the invitation open;
-    /// [`AppError::ProjectMoved`] when the project moved to another server; [`AppError::Store`] when the
-    /// store fails.
+    /// [`AppError::ProjectMoved`] or [`AppError::ProjectEnds`] when the project takes no changes;
+    /// [`AppError::Store`] when the store fails.
     pub async fn join(&self, secret: &str, input: JoinInput) -> Result<CreatedMember, AppError> {
         let now = self.clock.now();
         let key = self.hasher.hash(&input.key);
         let mut tx = self.store.begin().await?;
-        let found = self.invitation(&mut *tx, secret).await?;
+        let found = self.invitation(&mut *tx, secret, now).await?;
         let work = Work::adopt(tx, found.project);
         let invitation = found.record;
         match invitation.end {
@@ -139,15 +141,21 @@ impl JoinProject {
         }
     }
 
-    /// The invitation of this secret, open or not.
+    /// The invitation of this secret, open or not, into a project that is there at `now`.
     async fn invitation(
         &self,
         tx: &mut dyn Tx,
         secret: &str,
+        now: OffsetDateTime,
     ) -> Result<InProject<Invitation>, AppError> {
         let secret = SecretToken::parse(secret).map_err(|_| gone())?;
         let found = tx.invitation_by_secret(&self.hasher.hash(&secret)).await?;
-        found.ok_or_else(gone)
+        let found = found.ok_or_else(gone)?;
+        if is_there(tx, found.project, now).await? {
+            Ok(found)
+        } else {
+            Err(gone())
+        }
     }
 
     /// Makes `new` a member with the open invitation, which nobody joins with again.
@@ -191,17 +199,12 @@ impl JoinProject {
         now: OffsetDateTime,
     ) -> Result<CreatedMember, AppError> {
         let project = work.project_id();
-        let tokens = work.tokens_of(project, member).await?;
-        let lost = tokens
-            .iter()
-            .find(|token| token.is_active() && token.again_key.as_ref() == Some(&key))
-            .ok_or_else(gone)?;
         let member = work.member(project, member).await?.ok_or_else(gone)?;
-        work.revoke_token(project, &lost.hash, now).await?;
         let token = self
             .enrolment
-            .issue_token(&mut work, member.id, Some(key), now)
-            .await?;
+            .replace_lost_token(&mut work, member.id, key, now)
+            .await?
+            .ok_or_else(gone)?;
         work.commit_quietly().await?;
         Ok(CreatedMember { member, token })
     }

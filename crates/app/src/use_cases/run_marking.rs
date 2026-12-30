@@ -31,11 +31,11 @@ impl RunMarking {
     /// Changes what `change` names of the caller's marks on their run.
     ///
     /// # Errors
-    /// [`AppError::Forbidden`] for an integration; [`AppError::NotFound`] for a run nobody reported and
-    /// for another member's, in the same words; [`AppError::RunMarks`] when a run that goes on was to be
-    /// put away, or a session that the run does not name was to be called something;
-    /// [`AppError::ProjectMoved`] when the project moved to another server; [`AppError::Store`] when the
-    /// store fails.
+    /// [`AppError::Forbidden`] for an integration; [`AppError::NotFound`] for a run nobody reported
+    /// and for another member's, in the same words; [`AppError::RunMarks`] when a run that goes on
+    /// was to be put away, or a session that the run does not name was to be called something;
+    /// [`AppError::ProjectMoved`] or [`AppError::ProjectEnds`] when the project takes no changes;
+    /// [`AppError::Store`] when the store fails.
     pub async fn change(
         &self,
         actor: &Actor,

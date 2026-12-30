@@ -11,6 +11,7 @@ mod ask_grant;
 mod attach_file;
 mod authenticate;
 mod change_note;
+mod change_project;
 mod change_role;
 mod claim_ending;
 mod claim_footprints;
@@ -27,6 +28,9 @@ mod deliver;
 mod drop_item;
 mod edit_check;
 mod edit_item;
+mod end_project;
+mod ending_facts;
+mod erase_ended;
 mod escalate;
 mod export_project;
 mod follow_events;
@@ -63,6 +67,7 @@ mod mark_read_together;
 mod me;
 mod member_holdings;
 mod move_item;
+mod new_project;
 mod news;
 mod no_session;
 mod notify;
@@ -140,9 +145,9 @@ mod writing;
 #[cfg(test)]
 mod answered_items_tests;
 #[cfg(test)]
-mod files_tests;
+mod closed_mid_pass_tests;
 #[cfg(test)]
-mod moved_mid_pass_tests;
+mod files_tests;
 #[cfg(test)]
 mod run_orders_tests;
 #[cfg(test)]
@@ -169,6 +174,7 @@ pub use ask_grant::{AskGrant, AskGrantInput, AskGrantResult, GrantAsked, Granted
 pub use attach_file::{AttachFile, AttachFileInput, FileMade};
 pub use authenticate::Authenticate;
 pub use change_note::{ChangeNote, ChangeNoteInput, ChangedNote};
+pub use change_project::{ChangeProject, ChangeProjectInput};
 pub use change_role::{ChangeRole, ChangeRoleInput, ChangedRole};
 pub use claim_item::{
     ClaimItem, ClaimItemInput, ClaimMade, MOST_SIMILAR_CLOSED, PendingNote, SimilarClosed,
@@ -188,6 +194,9 @@ pub use deliver::{ClaimDelivery, DeliveryAsk};
 pub use drop_item::{DropItem, DropItemInput, DroppedItem};
 pub use edit_check::{EditCheck, EditCheckInput, EditVerdicts};
 pub use edit_item::{EditItem, EditItemInput, EditedItem};
+pub use end_project::EndProject;
+pub use ending_facts::{AtStake, EndingFacts};
+pub use erase_ended::{EraseEnded, EraseReport};
 pub use escalate::{Escalate, EscalateInput, Escalation, OpenEscalation};
 pub use export_project::{ExportError, ExportProject, Exported};
 pub use follow_events::{FollowEvents, FollowPage, FollowedEvent};
@@ -234,6 +243,7 @@ pub use mark_read_together::{MarkReadTogether, ReadTogether};
 pub use me::{Me, MeView};
 pub use member_holdings::{Holdings, MemberHoldings};
 pub use move_item::{MoveItem, MoveItemInput, MoveTo, MovedItem};
+pub use new_project::{NewProject, NewProjectInput, NewProjects};
 pub use news::{MOST_COUNTED, MOST_LISTED, News, NewsEntry, NewsList, UnreadNews};
 pub use no_session::{AT_WORK_WITHIN, NoSessionAtWork};
 pub use notify::{
@@ -534,6 +544,16 @@ pub struct UseCases {
     pub join_project: JoinProject,
     /// See [`MemberHoldings`].
     pub member_holdings: MemberHoldings,
+    /// See [`ChangeProject`].
+    pub change_project: ChangeProject,
+    /// See [`NewProject`].
+    pub new_project: NewProject,
+    /// See [`EndProject`].
+    pub end_project: EndProject,
+    /// See [`EndingFacts`].
+    pub ending_facts: EndingFacts,
+    /// See [`EraseEnded`].
+    pub erase_ended: EraseEnded,
     /// See [`RotateToken`].
     pub rotate_token: RotateToken,
     /// See [`RemoveMember`].
@@ -733,6 +753,11 @@ impl UseCases {
             invitations: Invitations::new(deps),
             join_project: JoinProject::new(deps),
             member_holdings: MemberHoldings::new(deps),
+            change_project: ChangeProject::new(deps),
+            new_project: NewProject::new(deps),
+            end_project: EndProject::new(deps),
+            ending_facts: EndingFacts::new(deps),
+            erase_ended: EraseEnded::new(deps),
             rotate_token: RotateToken::new(deps),
             remove_member: RemoveMember::new(deps),
             set_tracker_token: SetTrackerToken::new(deps),

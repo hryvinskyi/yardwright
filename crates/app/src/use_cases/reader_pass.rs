@@ -241,7 +241,7 @@ impl ReaderPasses {
                     report.projects += 1;
                     report.stopped += 1;
                 }
-                Err(error) if error.is_project_moved() => {}
+                Err(error) if error.takes_no_changes() => {}
                 Err(error) => report.failed.push((project, error)),
             }
         }
@@ -251,10 +251,10 @@ impl ReaderPasses {
     /// One run of `job` over `project`.
     ///
     /// # Errors
-    /// [`AppError`] when the store fails, or a step's findings cannot be stored; the hold is let
-    /// go all the same, and the next run starts from its first step. [`AppError::ProjectMoved`]
-    /// when the project moved to another server meanwhile: nothing more of it is stored, the hold
-    /// and the stop included.
+    /// [`AppError`] when the store fails, or a step's findings cannot be stored; the hold is let go
+    /// all the same, and the next run starts from its first step. [`AppError::ProjectMoved`] or
+    /// [`AppError::ProjectEnds`] when the project stopped taking changes meanwhile: nothing more of
+    /// it is stored, the hold and the stop included.
     pub(crate) async fn run(
         &self,
         job: &dyn ReadingPass,
@@ -386,8 +386,8 @@ impl ReaderPasses {
                 self.end(project, pass, &ending, &tracker).await?;
                 Ok(stop.map_or(PassEnd::Ran, PassEnd::Stopped))
             }
-            Err((error, step)) if error.is_project_moved() => {
-                tracing::debug!(project = %project, step, "the project moved while it was read");
+            Err((error, step)) if error.takes_no_changes() => {
+                tracing::debug!(project = %project, step, "the project stopped taking changes while it was read");
                 Err(error)
             }
             Err((error, step)) => {

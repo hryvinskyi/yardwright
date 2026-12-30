@@ -2,14 +2,12 @@
 
 use std::sync::Arc;
 
-use time::{OffsetDateTime, UtcOffset};
-
 use yw_domain::invitation::Invitation;
 use yw_domain::member::PersonRole;
 use yw_domain::notify::MailAddress;
 
 use crate::dependencies::Dependencies;
-use crate::error::AppError;
+use crate::error::{AppError, utc_minute};
 use crate::ports::{FailureReason, Letter, Mailer, StoreError};
 use crate::public_url::PublicUrl;
 use crate::token::SecretToken;
@@ -67,7 +65,7 @@ impl Post {
         };
         // The secret stands behind the #, which a browser sends to no server.
         let link = self.base.join(&format!("/ui/join#{}", secret.expose()));
-        let until = to_the_minute(invitation.expires_at);
+        let until = utc_minute(invitation.expires_at);
         Ok(Letter {
             to,
             subject,
@@ -108,10 +106,4 @@ impl NotMailed {
             | FailureReason::Timeout => Self::Unavailable,
         }
     }
-}
-
-/// The time in UTC as a person reads it: `2026-03-09 14:40 UTC`.
-fn to_the_minute(at: OffsetDateTime) -> String {
-    let at = at.to_offset(UtcOffset::UTC);
-    format!("{} {:02}:{:02} UTC", at.date(), at.hour(), at.minute())
 }

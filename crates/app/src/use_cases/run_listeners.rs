@@ -201,11 +201,11 @@ impl RunListeners {
     ///
     /// # Errors
     /// [`AppError::Forbidden`] for an integration; [`AppError::NotFound`] for an order there is not
-    /// and for another member's; [`AppError::RunOrder`] when it is not this checkout's to take or no
-    /// longer, when its `yw` is too old for the order, when `run` does not go with it, and for what
-    /// stands in the way of a start;
-    /// [`AppError::ItemClosed`] when its item closed; [`AppError::ProjectMoved`] when the project
-    /// moved to another server; [`AppError::Store`] when the store fails.
+    /// and for another member's; [`AppError::RunOrder`] when it is not this checkout's to take or
+    /// no longer, when its `yw` is too old for the order, when `run` does not go with it, and for
+    /// what stands in the way of a start; [`AppError::ItemClosed`] when its item closed;
+    /// [`AppError::ProjectMoved`] or [`AppError::ProjectEnds`] when the project takes no changes;
+    /// [`AppError::Store`] when the store fails.
     pub async fn take(
         &self,
         actor: &Actor,

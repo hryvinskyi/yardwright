@@ -22,6 +22,7 @@ mod notes;
 mod notify;
 mod notify_rows;
 mod outbox;
+mod pacer;
 mod projects;
 mod radar;
 mod reports;
@@ -77,6 +78,7 @@ pub use notify::{
 };
 pub use notify_rows::NotifyRows;
 pub use outbox::{PULLS_CURSOR, PassRecord, TrackerActionRows, TrackerStateRows};
+pub use pacer::Pacer;
 pub use projects::{ProjectRows, SettingsRows};
 pub use radar::RadarRows;
 pub use reports::ReportRows;
@@ -116,7 +118,7 @@ pub use tracker_reads::{
     TrackedIssue, TrackerIngest,
 };
 pub use tracker_writes::{
-    BoardCatalog, BoardField, BoardShape, IssueAt, NewIssue, Pacer, Tracker, TrackerError,
+    BoardCatalog, BoardField, BoardShape, IssueAt, NewIssue, Tracker, TrackerError,
 };
 pub use wide_asks::WideAskRows;
 pub use word_pictures::{KeptWordPicture, WordPictureRows};

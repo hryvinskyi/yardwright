@@ -144,6 +144,7 @@ pub fn use_cases_with(
     } = outside;
     let deps = Dependencies {
         similarity: Arc::new(StoredSimilarity::new(store.clone(), meaning)),
+        erasing: store.clone(),
         store,
         clock: Arc::new(SystemClock),
         ids: Arc::new(TimeIds::default()),

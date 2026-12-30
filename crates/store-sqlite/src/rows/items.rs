@@ -329,6 +329,12 @@ impl ItemRows for SqliteTx {
         self.all(statement).await?.iter().map(item).collect()
     }
 
+    async fn count_items(&mut self, project: ProjectId) -> StoreResult<u64> {
+        let statement = sqlx::query("SELECT COUNT(*) AS items FROM items WHERE project_id = ?1")
+            .bind(int(project.get())?);
+        Fields::of(&self.one(statement).await?, "items").number("items")
+    }
+
     async fn set_item_status(
         &mut self,
         project: ProjectId,

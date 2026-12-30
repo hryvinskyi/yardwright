@@ -3,6 +3,7 @@
 
 mod label;
 mod membership;
+mod project;
 mod run_orders;
 mod run_pictures;
 mod run_words;
@@ -12,6 +13,7 @@ mod tracker_token;
 mod word_pictures;
 
 use thiserror::Error;
+use time::{OffsetDateTime, UtcOffset};
 
 use yw_domain::claim::{ClaimRefused, ForceReleaseRefused, HolderOnly, TakeoverRefused};
 use yw_domain::delivery::DeliveryRefused;
@@ -53,6 +55,7 @@ use yw_domain::project::ProjectSlug;
 
 pub use label::LabelRefused;
 pub use membership::MembershipRefused;
+pub use project::ProjectRefused;
 pub use run_orders::RunOrderRefused;
 pub use run_pictures::RunPictureRefused;
 pub use run_words::RunWordsRefused;
@@ -351,6 +354,17 @@ pub enum AppError {
         /// The address it moved to; `None` when the move named none.
         to: Option<PublicUrl>,
     },
+    /// The project is to be deleted: until then it answers questions and takes no change.
+    #[error("{}", ending_sentence(*at, by.as_ref()))]
+    ProjectEnds {
+        /// When its time runs out.
+        at: OffsetDateTime,
+        /// The admin who asked for it; `None` for the operator of the service.
+        by: Option<Handle>,
+    },
+    /// What was asked of the project itself is not done.
+    #[error(transparent)]
+    Project(#[from] ProjectRefused),
     /// Nobody is invited, joins, or gets another role.
     #[error(transparent)]
     Membership(#[from] MembershipRefused),
@@ -399,7 +413,7 @@ pub enum AppError {
     )]
     CodeTooSoon {
         /// When a new code may be asked for.
-        retry_at: time::OffsetDateTime,
+        retry_at: OffsetDateTime,
     },
     /// The stored settings no longer parse with the rule kinds this deployment knows.
     #[error("the service could not complete the request; an admin needs to check the settings")]
@@ -427,11 +441,11 @@ pub enum AppError {
 }
 
 impl AppError {
-    /// Whether the change was refused because the project moved to another server. A pass that
-    /// meets it ends for that project: there is nothing left to do for it here, and no failure to
-    /// report.
-    pub const fn is_project_moved(&self) -> bool {
-        matches!(self, Self::ProjectMoved { .. })
+    /// Whether the change was refused because the project takes none: it moved to another server, or
+    /// is to be deleted. A pass that meets it ends for that project: there is nothing left to do for
+    /// it here, and no failure to report.
+    pub const fn takes_no_changes(&self) -> bool {
+        matches!(self, Self::ProjectMoved { .. } | Self::ProjectEnds { .. })
     }
 
     /// The cause in a stable `snake_case` form, for clients to act on.
@@ -587,6 +601,8 @@ impl AppError {
             Self::Escalation(EscalationRefused::NoArbiters) => "no_arbiters",
             Self::AlreadyEscalated { .. } => "already_escalated",
             Self::ProjectMoved { .. } => "project_moved",
+            Self::ProjectEnds { .. } => "project_ends",
+            Self::Project(refused) => refused.code(),
             Self::Membership(refused) => refused.code(),
             Self::SelfRemoval => "self_removal",
             Self::CursorExpired { .. } => "cursor_expired",
@@ -621,15 +637,21 @@ impl From<ConfirmRefused> for AppError {
     }
 }
 
+/// A moment to the minute as a person reads it: `2026-03-09 14:40 UTC`.
+pub(crate) fn utc_minute(at: OffsetDateTime) -> String {
+    let at = at.to_offset(UtcOffset::UTC);
+    format!("{} {:02}:{:02} UTC", at.date(), at.hour(), at.minute())
+}
+
 /// A time to the second as a sentence names it: `14:05:09 UTC`.
-pub(crate) fn utc_time(at: time::OffsetDateTime) -> String {
-    let at = at.to_offset(time::UtcOffset::UTC);
+pub(crate) fn utc_time(at: OffsetDateTime) -> String {
+    let at = at.to_offset(UtcOffset::UTC);
     format!("{:02}:{:02}:{:02} UTC", at.hour(), at.minute(), at.second())
 }
 
 /// A time as a sentence names it: `14:05 UTC`.
-fn utc_clock(at: time::OffsetDateTime) -> String {
-    let at = at.to_offset(time::UtcOffset::UTC);
+fn utc_clock(at: OffsetDateTime) -> String {
+    let at = at.to_offset(UtcOffset::UTC);
     format!("{:02}:{:02} UTC", at.hour(), at.minute())
 }
 
@@ -651,6 +673,15 @@ fn moved_sentence(to: Option<&PublicUrl>) -> String {
     }
 }
 
+/// The sentence of a change refused because the project is to be deleted `at` a time, as `by` asked.
+fn ending_sentence(at: OffsetDateTime, by: Option<&Handle>) -> String {
+    let who = by.map_or("the operator of this server", Handle::as_str);
+    format!(
+        "this project is to be deleted: {who} asked for it, and it is erased on {}; until then it can only be read, and an admin can still keep it",
+        utc_minute(at)
+    )
+}
+
 /// The sentence of a creation refused until `count` similar open items are answered.
 fn similar_sentence(count: usize) -> String {
     let items = if count == 1 {
@@ -669,7 +700,7 @@ mod tests {
 
     #[test]
     fn the_importance_limit_says_when_it_frees_up() {
-        let frees_at = time::OffsetDateTime::UNIX_EPOCH
+        let frees_at = OffsetDateTime::UNIX_EPOCH
             + time::Duration::hours(10)
             + time::Duration::seconds(42 * 60 + 7);
         let error = AppError::from(ImportanceLimited {

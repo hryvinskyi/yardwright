@@ -10,7 +10,7 @@ use yw_domain::ids::ProjectId;
 use yw_domain::project::ProjectSlug;
 use yw_domain::tracker::{ActionState, TrackerPass};
 
-use crate::error::utc_time;
+use crate::error::{utc_minute, utc_time};
 use crate::ports::{
     ArchiveError, Clock, DepartingProject, ProjectArchives, Store, StoreError, StoreResult, Tx,
 };
@@ -34,6 +34,18 @@ pub enum ExportError {
     /// No project has the slug.
     #[error("there is no project '{0}'")]
     NoProject(ProjectSlug),
+    /// The project is to be deleted. Its file would say so nowhere, and the project imported from it
+    /// would go on.
+    #[error(
+        "the project '{slug}' is to be deleted, and it is erased on {}; take that back first, then export it",
+        utc_minute(*at)
+    )]
+    Ends {
+        /// The project.
+        slug: ProjectSlug,
+        /// When it is erased.
+        at: OffsetDateTime,
+    },
     /// Writes to the outside tracker are not finished.
     #[error("{}", unsent_sentence(counts))]
     Unsent {
@@ -192,9 +204,9 @@ impl ExportProject {
         }
     }
 
-    /// Marks the project as moved, unless a write to the tracker is unfinished or a pass holds the
-    /// project. All of it is one writing transaction, so no write is filed and no pass takes its
-    /// hold between the look at them and the mark.
+    /// Marks the project as moved, unless it is to be deleted, a write to the tracker is unfinished or
+    /// a pass holds it. All of it is one writing transaction, so no write is filed and no pass takes
+    /// its hold between the look at them and the mark.
     async fn mark(
         &self,
         slug: &ProjectSlug,
@@ -206,6 +218,12 @@ impl ExportProject {
             .project_by_slug(slug)
             .await?
             .ok_or_else(|| ExportError::NoProject(slug.clone()))?;
+        if let Some(ends) = project.ends {
+            return Err(ExportError::Ends {
+                slug: project.slug,
+                at: ends.at,
+            });
+        }
         refuse_unsent(&mut *tx, project.id).await?;
         refuse_running_pass(&mut *tx, project.id, now).await?;
         let before = project.moved;

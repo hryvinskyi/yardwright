@@ -7,12 +7,14 @@
 //! the files that stand, writing none.
 
 mod archives;
+mod erasing;
 mod sealer;
 mod store;
 mod tracker;
 mod tracker_reads;
 
 pub use archives::{ArchiveCall, ArchiveStep, FakeArchives};
+pub use erasing::ScriptedErasing;
 pub use sealer::FakeSealer;
 pub use store::MemoryStore;
 pub use tracker::{FakeBoardCatalog, FakeIssue, FakeTracker, Gate, Scripted, TrackerCall};
@@ -547,7 +549,9 @@ pub struct Fakes {
     pub ingest: Arc<FakeIngest>,
     /// The stand-in for what the forge reads from the tracker.
     pub forge: Arc<FakeForge>,
-    /// The waits between writes under one token, which move the clock.
+    /// The erasing of projects, as the test scripts it.
+    pub erasing: Arc<ScriptedErasing>,
+    /// The waits between writes under one token, and between parts of an erasing, which move the clock.
     pub pacer: Arc<FakePacer>,
 }
 
@@ -557,6 +561,7 @@ impl Fakes {
         let clock = Arc::new(FixedClock::new(at));
         Self {
             store: Arc::new(MemoryStore::default()),
+            erasing: Arc::new(ScriptedErasing::default()),
             pacer: Arc::new(FakePacer::new(clock.clone())),
             clock,
             ids: Arc::new(SequentialIds::default()),
@@ -576,6 +581,7 @@ impl Fakes {
     pub fn dependencies(&self) -> Dependencies {
         Dependencies {
             store: self.store.clone(),
+            erasing: self.erasing.clone(),
             similarity: self.similarity.clone(),
             clock: self.clock.clone(),
             ids: self.ids.clone(),

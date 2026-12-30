@@ -16,8 +16,7 @@ use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::ports::{
-    ChannelRegistry, ChannelSender, Clock, LinkInbox, Outgoing, Store, StoreError, TokenGenerator,
-    TokenHasher,
+    ChannelRegistry, ChannelSender, Clock, LinkInbox, Outgoing, Store, TokenGenerator, TokenHasher,
 };
 use crate::records::{ChannelRecord, ChannelState};
 use crate::token::{TokenHash, confirm_code};
@@ -385,13 +384,7 @@ impl ManageChannels {
             .await?;
         work.delete_pending_sends_of(actor.project, actor.member, kind)
             .await?;
-        let project = work
-            .project(actor.project)
-            .await?
-            .ok_or_else(|| StoreError::Corrupt {
-                what: "the project of a member is not stored".to_owned(),
-            })?
-            .slug;
+        let project = work.its_project().await?.slug;
         work.commit_quietly().await?;
         let handed = strategy
             .hand_out(HandOut {
