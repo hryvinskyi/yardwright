@@ -1,9 +1,9 @@
 //! What a client older than a feature cannot read is left out of what it is served: the settings
 //! of `GET /v1/me` (protected tags, branch patterns, the settings by which the server ends claims,
-//! takes areas from them or grants edits in them on its own, the hot rules' recipes), the
-//! frozen refs of the slots in the answers of `GET /v1/status` and of the slot routes, and what an
-//! item's history says of its parent, of its labels, of the links taken back, of the notes changed or
-//! deleted, of its files and of the checks of its work.
+//! takes areas from them or grants edits in them on its own, the hot rules' recipes, the shared code
+//! graph), the frozen refs of the slots in the answers of `GET /v1/status` and of the slot routes, and
+//! what an item's history says of its parent, of its labels, of the links taken back, of the notes
+//! changed or deleted, of its files and of the checks of its work.
 
 use std::borrow::Cow;
 use std::convert::Infallible;
@@ -38,6 +38,10 @@ pub const CLAIM_ENDINGS_SINCE: Version = Version::new(0, 1, 11);
 /// files of a `regenerate` rule. An older one refuses settings that hold one, and then judges
 /// nothing.
 pub const RECIPES_SINCE: Version = Version::new(0, 1, 11);
+
+/// The first client that reads who reads a repository's published code graph and what is kept of it
+/// (`code`). An older one refuses settings that hold it, and then judges nothing.
+pub const CODE_SINCE: Version = Version::new(0, 10, 0);
 
 /// The first client that reads the lists of names an item's fields take (`lists`). An older one
 /// refuses settings that hold them, and then judges nothing.
@@ -76,6 +80,7 @@ pub struct ClientReads {
     branch_patterns: bool,
     claim_endings: bool,
     recipes: bool,
+    code: bool,
     lists: bool,
     pages: bool,
     subtasks: bool,
@@ -102,6 +107,7 @@ impl ClientReads {
             branch_patterns: since(&BRANCH_PATTERNS_SINCE),
             claim_endings: since(&CLAIM_ENDINGS_SINCE),
             recipes: since(&RECIPES_SINCE),
+            code: since(&CODE_SINCE),
             lists: since(&LISTS_SINCE),
             pages: release
                 .as_ref()
@@ -114,14 +120,19 @@ impl ClientReads {
         }
     }
 
-    /// The settings as this client can read them: for a `yw` client older than [`LISTS_SINCE`],
-    /// without the lists of names an item's fields take; older than [`RECIPES_SINCE`], without the hot rules' recipes; older than [`CLAIM_ENDINGS_SINCE`], with
-    /// the settings by which the server ends claims, takes areas from them or grants edits in them
-    /// on its own left at their defaults, so the document leaves them out; older than
-    /// [`BRANCH_PATTERNS_SINCE`] also without branch patterns, protected or frozen, and older than
-    /// [`PROTECTED_TAGS_SINCE`] also without protected tags; whole for any other caller.
+    /// The settings as this client can read them: for a `yw` client older than [`CODE_SINCE`],
+    /// without what they say of the code graphs; older than [`LISTS_SINCE`], without the lists of
+    /// names an item's fields take; older than [`RECIPES_SINCE`], without the hot rules' recipes;
+    /// older than [`CLAIM_ENDINGS_SINCE`], with the settings by which the server ends claims, takes
+    /// areas from them or grants edits in them on its own left at their defaults, so the document
+    /// leaves them out; older than [`BRANCH_PATTERNS_SINCE`] also without branch patterns, protected
+    /// or frozen, and older than [`PROTECTED_TAGS_SINCE`] also without protected tags; whole for any
+    /// other caller.
     pub fn settings(self, settings: &ProjectSettings) -> SettingsDocument {
         let mut readable = Cow::Borrowed(settings);
+        if !self.code {
+            readable = Cow::Owned(readable.without_code());
+        }
         if !self.recipes {
             readable = Cow::Owned(readable.without_recipes());
         }
@@ -368,6 +379,23 @@ mod tests {
             for agent in [Some("yw/0.8.0"), None] {
                 assert_eq!(read(agent), Some(event.clone()), "{agent:?}");
             }
+        }
+    }
+
+    #[test]
+    fn a_client_before_the_shared_code_graph_reads_the_settings_without_it() {
+        let document: SettingsDocument = serde_json::from_str(
+            r#"{"hot":[{"paths":["gen/**"],"kind":"free"}],"code":{"readers":["alice"]}}"#,
+        )
+        .unwrap();
+        let settings =
+            ProjectSettings::parse(&document, &yw_domain::hot_rule::HotRuleRegistry::standard())
+                .unwrap();
+        let read = |agent| ClientReads::of(agent).settings(&settings);
+        let older = read(Some("yw/0.9.1"));
+        assert_eq!((older.code, older.hot), (None, document.hot));
+        for agent in [Some("yw/0.10.0"), Some("curl/8.5.0"), None] {
+            assert_eq!(read(agent).code, document.code, "{agent:?}");
         }
     }
 

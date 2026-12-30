@@ -24,6 +24,7 @@ use crate::ports::{
 };
 use crate::publishing::from_credentials;
 use crate::records::{PublishedFilter, QueueFilter, QueuePosition};
+use crate::use_cases::common::present_member_by_handle;
 use crate::use_cases::radar::Radar;
 use crate::work::Work;
 
@@ -46,6 +47,10 @@ pub struct AppliedSettings {
 /// transaction, each recorded as ended by the admin. The contract and same-file overlaps are
 /// derived again under the new areas, contracts, area dependencies and hot-file rules: those no
 /// longer found end, and those that are new are announced.
+///
+/// A reader of a repository's code graph is a member of the project when the settings name them
+/// first. One who leaves later may stay named, so that their leaving stands in the way of no other
+/// change; nobody else takes their handle.
 ///
 /// A tracker table that is new or changed is checked against the tracker before anything is
 /// saved, with the applying admin's own token: the reader it names must be a member with a usable
@@ -89,7 +94,8 @@ impl ApplySettings {
     ///
     /// # Errors
     /// [`AppError::Forbidden`] unless the caller is an admin; [`AppError::Settings`] naming the
-    /// first setting at fault; [`TrackerRefused`] when a new or changed tracker table does not
+    /// first setting at fault; [`AppError::NotFound`] naming a reader of a code graph who is no
+    /// member; [`TrackerRefused`] when a new or changed tracker table does not
     /// hold against the tracker, or cannot be checked; [`AppError::Store`] when the store fails.
     pub async fn execute(
         &self,
@@ -101,9 +107,10 @@ impl ApplySettings {
         let normal = settings.to_document();
         if let Some(tracker) = settings.tracker() {
             let mut read = Work::begin_reading_for(&*self.store, actor).await?;
-            let stored = self.stored_tracker(&mut read).await?;
+            let stored = read.settings(actor.project).await?;
             drop(read);
-            if stored.as_ref() != Some(tracker) {
+            let stored = self.stored(stored.as_ref());
+            if stored.as_ref().and_then(ProjectSettings::tracker) != Some(tracker) {
                 self.check_board(actor, &settings, tracker).await?;
             }
         }
@@ -112,11 +119,12 @@ impl ApplySettings {
         let changed = before.as_ref() != Some(&normal);
         if changed {
             let now = self.clock.now();
-            let stored = self.stored_tracker(&mut work).await?;
+            let stored = self.stored(before.as_ref());
+            require_readers(&mut work, stored.as_ref(), &settings).await?;
+            let stored = stored.as_ref().and_then(ProjectSettings::tracker);
             if let Some(tracker) = settings.tracker() {
-                let rule_changed = stored
-                    .as_ref()
-                    .is_none_or(|stored| stored.publish() != tracker.publish());
+                let rule_changed =
+                    stored.is_none_or(|stored| stored.publish() != tracker.publish());
                 if rule_changed {
                     publish_waiting(&mut work, actor, tracker, now).await?;
                 }
@@ -148,15 +156,10 @@ impl ApplySettings {
         Ok(AppliedSettings { settings, changed })
     }
 
-    /// The tracker table of the settings stored in `work`; `None` when there is none, or the
-    /// stored settings no longer parse.
-    async fn stored_tracker(&self, work: &mut Work) -> Result<Option<TrackerSettings>, AppError> {
-        let project = work.project_id();
-        Ok(work
-            .settings(project)
-            .await?
-            .and_then(|document| ProjectSettings::parse(&document, &self.hot_rules).ok())
-            .and_then(|stored| stored.tracker().cloned()))
+    /// The settings of the document that is stored; `None` when there is none, or it no longer
+    /// parses.
+    fn stored(&self, document: Option<&SettingsDocument>) -> Option<ProjectSettings> {
+        document.and_then(|document| ProjectSettings::parse(document, &self.hot_rules).ok())
     }
 
     /// Checks `tracker` against the tracker with the admin's token, outside any transaction: the
@@ -267,6 +270,29 @@ impl ApplySettings {
             .await
             .map_err(from_credentials)
     }
+}
+
+/// Checks that every reader of a code graph whom `stored` does not name for the same repository is a
+/// member.
+///
+/// # Errors
+/// [`AppError::NotFound`] naming the first who is none; [`AppError::Store`] when the store fails.
+async fn require_readers(
+    work: &mut Work,
+    stored: Option<&ProjectSettings>,
+    settings: &ProjectSettings,
+) -> Result<(), AppError> {
+    for repo in settings.repos() {
+        let before = stored
+            .and_then(|stored| stored.repo(&repo.id))
+            .and_then(|stored| stored.code.readers.as_ref());
+        for reader in repo.code.readers.iter().flatten() {
+            if !before.is_some_and(|before| before.contains(reader)) {
+                present_member_by_handle(work, reader).await?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Files, in `work`, the opening of every open, unpublished item that `tracker`'s rule publishes,
@@ -409,6 +435,42 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(forbidden.code(), "forbidden");
+    }
+
+    #[tokio::test]
+    async fn a_reader_of_the_graph_is_a_member_when_named_and_may_leave_later() {
+        let env = Env::new().await;
+        let apply = ApplySettings::new(&env.deps);
+        let readers = |names: &str| document(&format!(r#"{{"code":{{"readers":[{names}]}}}}"#));
+        let unknown = apply
+            .execute(&env.alice.actor, readers(r#""alice","nobody""#))
+            .await
+            .unwrap_err();
+        assert_eq!(unknown.code(), "not_found");
+        assert_eq!(unknown.to_string(), "there is no member 'nobody'");
+
+        apply
+            .execute(&env.alice.actor, readers(r#""bob""#))
+            .await
+            .unwrap();
+        crate::use_cases::RemoveMember::new(&env.deps)
+            .execute(&env.alice.actor, &Handle::parse("bob").unwrap())
+            .await
+            .unwrap();
+        let changed = apply
+            .execute(&env.alice.actor, readers(r#""alice","bob""#))
+            .await
+            .unwrap();
+        assert!(changed.changed);
+        apply
+            .execute(&env.alice.actor, readers(r#""alice""#))
+            .await
+            .unwrap();
+        let named_again = apply
+            .execute(&env.alice.actor, readers(r#""alice","bob""#))
+            .await
+            .unwrap_err();
+        assert_eq!(named_again.code(), "not_found");
     }
 
     #[tokio::test]

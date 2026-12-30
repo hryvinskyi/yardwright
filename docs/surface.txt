@@ -599,6 +599,11 @@ PUT /v1/admin/settings area_deps.<name>[]
 PUT /v1/admin/settings areas[]
 PUT /v1/admin/settings areas[].name (required)
 PUT /v1/admin/settings areas[].paths[]
+PUT /v1/admin/settings code
+PUT /v1/admin/settings code.branch
+PUT /v1/admin/settings code.keep
+PUT /v1/admin/settings code.readers[]
+PUT /v1/admin/settings code.texts
 PUT /v1/admin/settings contracts[]
 PUT /v1/admin/settings contracts[].consumers[]
 PUT /v1/admin/settings contracts[].paths[]
@@ -631,6 +636,11 @@ PUT /v1/admin/settings repos[].area_deps.<name>[]
 PUT /v1/admin/settings repos[].areas[]
 PUT /v1/admin/settings repos[].areas[].name (required)
 PUT /v1/admin/settings repos[].areas[].paths[]
+PUT /v1/admin/settings repos[].code
+PUT /v1/admin/settings repos[].code.branch
+PUT /v1/admin/settings repos[].code.keep
+PUT /v1/admin/settings repos[].code.readers[]
+PUT /v1/admin/settings repos[].code.texts
 PUT /v1/admin/settings repos[].contracts[]
 PUT /v1/admin/settings repos[].contracts[].consumers[]
 PUT /v1/admin/settings repos[].contracts[].paths[]
@@ -856,6 +866,10 @@ document::BoardDocument.number
 document::BoardDocument.owner
 document::BoardDocument.owner_type
 document::CloseDocument.on (may be absent)
+document::CodeDocument.branch (may be absent)
+document::CodeDocument.keep (may be absent)
+document::CodeDocument.readers[] (may be absent)
+document::CodeDocument.texts (may be absent)
 document::ColumnsDocument.claimed (may be absent)
 document::ColumnsDocument.in_review (may be absent)
 document::ColumnsDocument.published (may be absent)
@@ -885,6 +899,7 @@ document::PublishDocument.min_severity (may be absent)
 document::PublishDocument.when (may be absent)
 document::RepoDocument.area_deps.<name>[] (may be absent)
 document::RepoDocument.areas[]: document::AreaDocument (may be absent)
+document::RepoDocument.code: document::CodeDocument (may be absent)
 document::RepoDocument.contracts[]: document::ContractDocument (may be absent)
 document::RepoDocument.hot[]: document::HotRuleDocument (may be absent)
 document::RepoDocument.id
@@ -894,6 +909,7 @@ document::RepoDocument.remote
 document::SettingsDocument.arbiters[] (may be absent)
 document::SettingsDocument.area_deps.<name>[] (may be absent)
 document::SettingsDocument.areas[]: document::AreaDocument (may be absent)
+document::SettingsDocument.code: document::CodeDocument (may be absent)
 document::SettingsDocument.contracts[]: document::ContractDocument (may be absent)
 document::SettingsDocument.edit_policy = require-claim | advise (may be absent)
 document::SettingsDocument.free_areas_at[] (may be absent)

@@ -11,3 +11,60 @@
         clippy::cast_sign_loss
     )
 )]
+
+mod access;
+mod asking;
+mod asks;
+mod blocking;
+mod branches;
+mod budget;
+mod catalogue;
+mod checking;
+mod continuing;
+mod dependencies;
+mod error;
+mod explore;
+mod fragments;
+mod going_back;
+mod impact;
+mod project;
+mod publishing;
+mod related;
+mod restore;
+mod shelf;
+mod sweep;
+
+pub use asking::LEASE;
+pub use asks::{Across, At, ExploreAsk, ImpactAsk, TeamAnswer, TypeAsk};
+pub use blocking::{Blocking, BlockingError, Job, Lane};
+pub use branches::{BranchGround, DefaultBranch};
+pub use catalogue::{Catalog, Catalogue, MoveEntry, RepositoryEntry, TargetEntry};
+pub use checking::{Publish, PublishState, ResumeChecks};
+pub use dependencies::Dependencies;
+pub use error::CodeError;
+pub use explore::{ExploreTeam, TypeInTeam};
+pub use going_back::GoBack;
+pub use impact::{Before, BranchImpact, ImpactOfBranches, MissingBase};
+pub use publishing::{Abandon, BeginPublication, MissingFacts, PublicationView, SendPack};
+pub use related::{Ground, RelatedItem, RelatedWork, Shared};
+pub use restore::RestorePacks;
+pub use sweep::{BRANCH_KEPT, SweepSnapshots};
+
+#[cfg(test)]
+mod access_tests;
+#[cfg(test)]
+mod catalogue_tests;
+#[cfg(test)]
+mod checking_tests;
+#[cfg(test)]
+mod explore_tests;
+#[cfg(test)]
+mod impact_tests;
+#[cfg(test)]
+mod publishing_tests;
+#[cfg(test)]
+mod restore_tests;
+#[cfg(test)]
+mod sweep_tests;
+#[cfg(test)]
+mod testing;

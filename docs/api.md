@@ -3301,7 +3301,8 @@ rule is `422 invalid_settings`, naming the setting at fault; a body that is no s
 | `pr_status` | For a project with one repository: whether and how its pull requests get a status; see below. |
 | `contracts` | For a project with one repository: its published contracts; see below. |
 | `area_deps` | For a project with one repository: which of its areas depend on which; see below. |
-| `repos` | For a project with several: `[{ "id", "remote", "areas", "hot", "protected_refs", "pr_status", "contracts", "area_deps" }]`. The two layouts are never mixed. |
+| `code` | For a project with one repository: who reads its published code graph and what is kept of it; see below. |
+| `repos` | For a project with several: `[{ "id", "remote", "areas", "hot", "protected_refs", "pr_status", "contracts", "area_deps", "code" }]`. The two layouts are never mixed. |
 | `slots` | The shared actions one member does at a time; see below. |
 | `arbiters` | The handles of the members who settle what agents do not agree on (`POST /v1/escalations`). A handle that is no person of the project, or a member removed since, settles nothing. |
 | `lists` | The names an item's module, environment and work type take: `{ "modules": […], "environments": […], "work_types": […] }`. |
@@ -3433,6 +3434,19 @@ repository, as `repo:area` in another; an area never depends on itself. A team m
 packages' manifests. A path's area is the first in declaration order that contains it. Both feed the radar's `contract`
 overlaps (see [Branches and overlaps](#branches-and-overlaps)). Refusals name the contract by its position or the area
 at fault.
+
+**The code graph.** `code: { "readers": ["alice", "bob"], "texts": false, "keep": 5, "branch": "main" }` says, per
+repository, who reads its published [code graph](code-graph.md) and what the server keeps of it. Every field may be left
+out:
+
+| Field | Meaning |
+|---|---|
+| `readers` | The handles of the members who read the graph. Without it every member does; an empty list is nobody. An admin who is not in it does not read the graph either. A handle named for the first time must be a member's (`404 not_found`); one who leaves the project may stay in the list and reads nothing. |
+| `texts` | Whether the server keeps texts of the source and shows them beside the graph: default `false`. Set back to `false`, it shows none from then on. |
+| `keep` | How many generations of each branch are kept: 1 to 50; default 5. |
+| `branch` | The default branch, which a question that names none is about. Without it, the one the forge names, and else `main`. |
+
+A client older than 0.10.0 refuses settings that hold `code`, so the server leaves it out of what it answers to one.
 
 **The tracker.** A `tracker` table makes yw write the project's items to a GitHub board (see
 [Publishing to the tracker](#publishing-to-the-tracker)); a worked example in the TOML `yw admin settings apply` reads
