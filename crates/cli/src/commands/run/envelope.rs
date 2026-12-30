@@ -96,7 +96,8 @@ impl<'a> Written<'a> {
 fn began_from_other_work(record: &Record) -> bool {
     let run = &record.progress.run;
     let being_made = record.preparing_tree.as_ref();
-    run.began_from_other_work()
+    record.beginning.is_some()
+        || run.began_from_other_work()
         || run.owes_its_item()
         || being_made.is_some_and(|place| place.from.is_some())
         || [&record.publication, &record.standing]

@@ -28,6 +28,8 @@ mod outputs;
 mod pipeline_orders;
 #[path = "setups.rs"]
 mod setups;
+#[path = "started_from_pull.rs"]
+mod started_from_pull;
 
 /// How long anything a test waits for may take.
 const PATIENCE: Duration = Duration::from_secs(90);
@@ -322,9 +324,14 @@ fn new_item(lab: &Lab, number: u32) -> (String, u64) {
 
 /// A run started in the terminal whose agent works on until it is ended: its key.
 fn at_work(lab: &Lab, item: &str) -> String {
+    at_work_by(lab, &["run", item])
+}
+
+/// The same of a run that the command of these arguments starts.
+fn at_work_by(lab: &Lab, args: &[&str]) -> String {
     fs::write(lab.bin.join("hang-implement"), "").unwrap();
     let mut run = lab
-        .process(&["run", item])
+        .process(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -1186,7 +1193,7 @@ fn a_run_that_meets_a_claim_made_meanwhile_ends_and_leaves_that_claim_alone() {
     assert_eq!(
         line,
         format!(
-            "#{id}: not started: You hold this item yourself, so no run was started on it; release it first."
+            "#{id}: not started: You hold this item yourself, so no run was started on it. Record your pull request on it and start a run in that, or release it first."
         )
     );
     let left = lab.item_json(&item);

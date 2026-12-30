@@ -33,10 +33,16 @@ impl Rounds<'_> {
         };
         let word_pictures = self.word_pictures_at_hand(run);
         let changed = self.files_to_hand_over(run, place);
+        let change_there = match self.change_there(place) {
+            Ok(change) => change,
+            Err(error) => return (tree_failure(error), Spent::default()),
+        };
+        let known = run.given();
         let given = Given {
             word_pictures: Some(&word_pictures),
             handing_over: progress.handing_over(changed.as_deref()),
-            ..run.given()
+            work_there: self.work_there(&known, change_there.as_deref()),
+            ..known
         };
         let prompt = implementer_prompt(item, assignment, &[], given);
         let prompt = if run.was_cut_off() {

@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 
 use yw_run::{ItemBrief, Spent, State, Step};
 use yw_run_local::{
-    Agent, Agents, Checker, Environment, GhForge, Publisher, Rounds, Stage, StageEvent,
+    Agent, Agents, Checker, Environment, GhForge, Publisher, PullSaid, Rounds, Stage, StageEvent,
     StageResult, WordPictureFiles,
 };
 
@@ -203,6 +203,9 @@ impl AtWork<'_> {
         let shown = publication::replaced(record);
         let began_at = kept.map(|kept| kept.head.clone()).or_else(|| shown.clone());
         let home = std::env::home_dir().unwrap_or_default();
+        let goes_on_in = record
+            .goes_on_in()
+            .map(|said| (said.title.to_owned(), said.text.to_owned()));
         let rounds = Rounds {
             agents: &agents,
             checker: &checker,
@@ -222,6 +225,9 @@ impl AtWork<'_> {
             words: self.words,
             began_at: began_at.as_ref(),
             shown: shown.as_ref(),
+            goes_on_in: goes_on_in
+                .as_ref()
+                .map(|(title, text)| PullSaid { title, text }),
             home: &home,
         };
         let files = if record.progress.run.goes_on() {

@@ -154,6 +154,10 @@ pub struct OpenPullRequests {
 pub struct NamedPullRequest {
     /// It.
     pub pull_request: PullRequest,
+    /// Its text; empty when it has none.
+    pub text: String,
+    /// Whether its branch is named as the default one of the repository it goes into.
+    pub is_of_default: bool,
     /// Where it stands.
     pub state: PrState,
     /// The account that asked.

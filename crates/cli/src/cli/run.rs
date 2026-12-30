@@ -55,6 +55,11 @@ pub struct RunArgs {
     /// name. It is a branch of the same remote.
     #[arg(long, value_parser = BranchName::parse)]
     pub base: Option<BranchName>,
+    /// Your open pull request to go on in, by its number or its address. The run works on top of what it
+    /// shows, on its branch and towards its base, and publishes there. It leaves the title and the text as
+    /// they are. The item is free, or yours with this pull request recorded on it.
+    #[arg(long, conflicts_with = "base")]
+    pub pull: Option<String>,
     /// The profile whose agents do the work, in place of those the run settings name for every run:
     /// a name under `run.profiles` in them. `yw run preflight` lists them.
     #[arg(long, value_parser = ProfileName::parse)]

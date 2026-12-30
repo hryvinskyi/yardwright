@@ -36,6 +36,7 @@ pub const API_REMOTE: &str = "https://github.com/acme/api.git";
 /// `advisories` refuses every commit that is not of the base while `ci-advisories-of-work` is there.
 /// What a pull request was opened against, and whether as a draft, is left in `opened`. `gh` is not
 /// signed in while a file `signed-out` is there.
+/// Alice opened every pull request, or whoever the file `author` names.
 /// A file `crash-base` ends the run's process once the forge has taken its request, once. The merge
 /// does not land while a file `base-waits` is there. An issue has the labels in the file
 /// `labels-<number>`, a line each, whatever repository it is of; GitHub knows none without that file.
@@ -67,7 +68,7 @@ echo "$method $endpoint" >> "$here/forge-calls"
 answer() { printf 'HTTP/2 %s\r\n\r\n%s' "$1" "$2"; }
 at_remote() { /usr/bin/git --git-dir="$(dirname "$here")/remote.git" "$@"; }
 reply() {
-  printf '{"number":%s,"state":"%s","merged_at":%s,"base":{"ref":"%s","repo":{"full_name":"acme/api"}},"head":{"ref":"%s","sha":"%s","repo":{"full_name":"acme/api"}},"title":"%s","body":"%s"}' "$n" "${state:-open}" "${merged:-null}" "${base:-main}" "${head:-work}" "${sha:-}" "$(cat "$here/title" 2>/dev/null)" "$(sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' "$here/body" 2>/dev/null | awk '{printf "%s\\n", $0}')"
+  printf '{"number":%s,"state":"%s","merged_at":%s,"user":{"login":"%s"},"base":{"ref":"%s","repo":{"full_name":"acme/api","default_branch":"main"}},"head":{"ref":"%s","sha":"%s","repo":{"full_name":"acme/api"}},"title":"%s","body":"%s"}' "$n" "${state:-open}" "${merged:-null}" "$(cat "$here/author" 2>/dev/null || echo alice)" "${base:-main}" "${head:-work}" "${sha:-}" "$(cat "$here/title" 2>/dev/null)" "$(sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' "$here/body" 2>/dev/null | awk '{printf "%s\\n", $0}')"
 }
 load_state() {
   case "$(cat "$here/state" 2>/dev/null)" in

@@ -65,6 +65,11 @@ impl Rounds<'_> {
                 .and_then(|head| self.pictures_at_hand(progress, head)),
         };
         let word_pictures = self.word_pictures_at_hand(run);
+        let change_there = match self.change_there(place) {
+            Ok(change) => change,
+            Err(error) => return (tree_failure(error), Spent::default()),
+        };
+        let given = run.given();
         let prompt = implementer_prompt(
             item,
             assignment,
@@ -75,7 +80,8 @@ impl Rounds<'_> {
                 pictures: pictures.as_ref(),
                 word_pictures: Some(&word_pictures),
                 handing_over,
-                ..run.given()
+                work_there: self.work_there(&given, change_there.as_deref()),
+                ..given
             },
         );
         if begins {

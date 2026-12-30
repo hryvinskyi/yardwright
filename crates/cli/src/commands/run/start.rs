@@ -10,14 +10,14 @@ use yw_domain::item::ItemKey;
 use yw_domain::radar::BranchName;
 use yw_domain::run::agents::ProfileName;
 use yw_domain::run::pipeline::PipelineName;
-use yw_run::{Run, RunKey};
+use yw_run::{Run, RunKey, State};
 use yw_run_local::AgentEnvironments;
 
 use super::super::item_files;
 use super::super::journal::Journal;
 use super::super::journal::envelope::Unread;
-use super::super::journal::record::LinkedClaim;
-use super::super::order::{Carrying, Refusal, may_begin, may_begin_beside, places};
+use super::super::journal::record::{Beginning, LinkedClaim};
+use super::super::order::{Carrying, Refusal, goes_on_in, may_begin, may_begin_beside, places};
 use super::super::settings::path_of_settings;
 use super::super::setup::SettingsTurn;
 use super::super::wording::why;
@@ -25,18 +25,23 @@ use super::caller::Caller;
 use super::crew::{Crew, Team};
 use super::drive::drive;
 use super::means::{Followed, Means};
+use super::passing::who_has;
 use super::policy::{policy, verify_unchanged};
 use super::refusals::unwritable;
 use super::saved::{lock_run, principal, read};
 use super::stepping::broken;
 use super::stop::stop_on_signals;
 use super::{end_here, watch};
+use crate::commands::check::Governed;
 use crate::context::{Connection, Context};
 use crate::failure::{Failure, sentence};
 
+#[path = "start/from_pull.rs"]
+pub(super) mod from_pull;
 #[path = "start/initial.rs"]
 mod initial;
 
+use from_pull::There;
 use initial::InitialRun;
 #[cfg(test)]
 pub(super) use initial::initial_journal;
@@ -51,6 +56,8 @@ pub struct Start {
     pub related: Vec<ItemKey>,
     /// The branch it works from; `None` for the one the settings name.
     pub base: Option<BranchName>,
+    /// The open pull request it goes on in, as its person named it; `None` for a run from its base.
+    pub pull: Option<String>,
     /// The profile whose agents do the work; `None` for those the settings name for every run.
     pub profile: Option<ProfileName>,
     /// The pipeline it follows; `None` for the one its labels and the settings lead to.
@@ -71,16 +78,16 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
         areas,
         related,
         base,
+        pull,
         profile,
         pipeline,
         wait_for_answers,
     } = start;
-    let Means {
-        checkout,
-        settings,
-        destination,
-        follows,
-    } = Means::here(ctx, base.as_ref(), profile.as_ref(), pipeline.as_ref())?;
+    // Whoever ordered the run saw a commit there, which the command does not name.
+    let from = order.and_then(Carrying::begins_from);
+    let seen = from.map(goes_on_in).transpose()?;
+    let pull = seen.map(|seen| seen.number.to_string()).or(pull);
+    let mut means = Means::here(ctx, base.as_ref(), profile.as_ref(), pipeline.as_ref())?;
     let connection = ctx.connect().await?;
     if wait_for_answers {
         watch::supported(&connection).await?;
@@ -94,6 +101,23 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
     if let Some(order) = order {
         order.unchanged(detail.digest.as_ref())?;
     }
+    let then = match pull {
+        None => None,
+        Some(named) => {
+            let governed = Governed::of(&connection, &connection.me)?;
+            let protects = |branch: &BranchName| governed.protects(branch);
+            let There { then, base } = from_pull::read(named, seen, &means, protects).await?;
+            means = means.onto(&base)?;
+            who_has(&connection, item, &then).await?;
+            Some(then)
+        }
+    };
+    let Means {
+        checkout,
+        settings,
+        destination,
+        follows,
+    } = means;
     let mut seen = BTreeSet::from([item]);
     let mut linked = Vec::new();
     let live = if related.is_empty() {
@@ -176,12 +200,15 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
         checkout,
         areas: declared.into_iter().collect(),
         run: Run::new(key.clone(), item, settings.limits).following(pipeline),
-        policy: policy(&settings, &programs, base.is_some()),
+        policy: policy(&settings, &programs, base.is_some() || then.is_some()),
         related: linked,
         destination,
+        beginning: then.map(Beginning::Pull),
+        profile: profile.clone(),
     };
     let journal = Journal::of(connection.state.runs(), &key, principal(ctx));
     let (turn, environments) = turn_to_begin(&initial, ctx).await?;
+    let goes_on = initial.beginning.is_some();
     let driving = lock_run(&connection, &journal, &key).await?;
     let record = initial
         .persist(|record| journal.write(record))
@@ -211,8 +238,17 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
     .await;
     if let Some(order) = order.filter(|order| !order.is_said()) {
         let failure = driven.as_ref().err();
-        let ended = end_unbegun(&connection, &journal, failure, order, ctx).await;
+        let ended = end_unbegun(&connection, &journal, failure, Some(order), ctx).await;
         return driven.and(ended);
+    }
+    if goes_on && let Err(failure) = &driven {
+        // The start is asked for again as a whole: the pull request may be another one by then.
+        let record = read(&journal, &key)?;
+        let run = &record.progress.run;
+        if *run.state() == State::Preparing && run.workplace().is_none() {
+            let ended = end_unbegun(&connection, &journal, Some(failure), None, ctx).await;
+            return driven.and(ended);
+        }
     }
     driven?;
     drop(driving);
@@ -262,20 +298,20 @@ pub(in crate::commands::run) fn new_key() -> Result<RunKey, Failure> {
     RunKey::parse(&key).map_err(|error| Failure::config("no_run_key", sentence(&error.to_string())))
 }
 
-/// Says why an ordered run did not begin. One that `failure` left as it was is ended, as it would
-/// otherwise stand in the way of the next one asked for.
+/// Says why a run did not begin, to whoever gave the `order` for it. One that `failure` left as it was is
+/// ended, as it would otherwise stand in the way of the next one asked for.
 async fn end_unbegun(
     connection: &Connection,
     journal: &Journal,
     failure: Option<&Failure>,
-    order: &Carrying,
+    order: Option<&Carrying>,
     ctx: &Context,
 ) -> Result<(), Failure> {
     let failure = failure.map(|failure| Refusal::of(failure, &places(ctx)));
-    let mut record = read(journal, order.run())?;
+    let mut record = read(journal, journal.key())?;
     // Read before the run is ended: what held it up is not told any more after that.
     let noted = order
-        .why()
+        .and_then(Carrying::why)
         .or(failure)
         .or_else(|| why(&record).map(|why| sentence(&why).into()));
     let ended = if record.progress.run.state().is_open() {
@@ -287,6 +323,8 @@ async fn end_unbegun(
     } else {
         Ok(())
     };
-    order.refused(noted.unwrap_or_else(|| "The run was stopped before it began.".into()));
+    if let Some(order) = order {
+        order.refused(noted.unwrap_or_else(|| "The run was stopped before it began.".into()));
+    }
     ended
 }

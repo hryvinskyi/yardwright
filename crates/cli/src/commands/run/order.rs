@@ -24,8 +24,11 @@ use yw_domain::run::RunReason;
 use yw_domain::run::agents::ProfileName;
 use yw_domain::run::order::ItemDigest;
 use yw_domain::run::pipeline::PipelineName;
+use yw_domain::run::start_point::{Agreed, FromPull, PullWay, StartsFrom};
 use yw_domain::session::CheckoutToken;
 use yw_run::RunKey;
+
+use crate::failure::Failure;
 
 pub(super) use begin::{may_begin, may_begin_beside};
 pub(super) use carrying::{Carrying, carry_out};
@@ -53,6 +56,9 @@ pub(super) enum Wanted {
         /// The pipeline it follows; `None` for the one the labels of the item or the settings lead to.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pipeline: Option<PipelineName>,
+        /// Where it begins; `None` for its base.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<StartsFrom>,
         /// The key it begins under.
         run: RunKey,
     },
@@ -83,6 +89,28 @@ impl Wanted {
             | Self::BringInBase { run } => run,
         }
     }
+}
+
+/// The pull request that a run is to go on in, as whoever asked for the run saw it.
+///
+/// # Errors
+/// The refusal of what this yw does not do: to begin from anything else, or in any other way.
+pub(super) fn goes_on_in(from: &StartsFrom) -> Result<&FromPull, Failure> {
+    match from {
+        StartsFrom::Pull(pull) if pull.agreed == Agreed::default() => match pull.way {
+            PullWay::GoOn => Ok(pull),
+            PullWay::Beside => Err(unknown()),
+        },
+        StartsFrom::Pull(_) | StartsFrom::Run(_) => Err(unknown()),
+    }
+}
+
+/// That an order asks for what this yw does not do.
+pub(super) fn unknown() -> Failure {
+    Failure::refused(
+        "run_order_unknown",
+        "This yw cannot do what the order asks: update it.",
+    )
 }
 
 /// An order as it is written down.

@@ -289,7 +289,7 @@ fn since(
     };
     match said {
         Some(said) if *said.base() == place.base && *said.head() == head => Ok(Some(said)),
-        None if head == place.base && !is_unheard => Ok(None),
+        None if head == *place.start() && !is_unheard => Ok(None),
         _ => {
             yw_run_local::changes(checkout, &place.base, &head).map(|changes| Some(changes.into()))
         }
@@ -433,6 +433,19 @@ pub(super) mod tests {
     /// What says that the work is over, with so much time left for the server.
     fn over_with(left: Duration) -> watch::Receiver<Option<Instant>> {
         watch::channel(Some(Instant::now() + left)).1
+    }
+
+    /// Its branch stands at the work of others, which is no change of the run.
+    #[test]
+    fn a_run_that_goes_on_in_a_pull_request_tells_nothing_before_its_first_commit() {
+        let mut repository = Repository::new();
+        repository.git(&["checkout", "-q", "-b", "alice/1-work"]);
+        repository.place.from = Some(repository.commit("Theirs"));
+        let since = || since(repository.dir.path(), &repository.place, None, false).unwrap();
+        assert_eq!(since(), None);
+        let own = repository.commit("Own");
+        let told = since().unwrap();
+        assert_eq!((told.base(), told.head()), (&repository.place.base, &own));
     }
 
     #[test]

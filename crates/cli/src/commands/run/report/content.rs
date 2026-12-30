@@ -39,7 +39,7 @@ pub(in crate::commands::run) fn is_unheard(journal: &Journal, record: &Record) -
 /// The next report of the run, when it says anything `last` did not. The server waits for the same
 /// pictures until it answers this one. What the run took goes with it and is no news alone; how
 /// large its session is changes once a turn of its agent, and is. The machine alone is no news of a
-/// run that is over: nobody asks anything more of it there.
+/// run that is over, as nobody asks anything more of it there, and neither is what it was started with.
 pub(super) fn news(
     last: Option<&LastReport>,
     record: &Record,
@@ -52,6 +52,7 @@ pub(super) fn news(
         said.spending = report.spending;
         if report.standing.state.is_over() {
             said.machine.clone_from(&report.machine);
+            said.began.clone_from(&report.began);
         }
         said == report
     });
@@ -103,7 +104,7 @@ pub(super) fn report(record: &Record, seq: u64, machine: Option<&RunMachine>) ->
         story: record.published_story(),
         pipeline: run.place_in_pipeline(),
         sessions: sessions(record),
-        began: None,
+        began: Some(record.began()),
         drift: None,
     })
 }
@@ -169,9 +170,11 @@ mod tests {
     use yw_domain::run::wishes::{WishKind, WishKinds};
     use yw_run::{Failure, Money, RunKey, Spent, Step};
 
+    use crate::commands::run::journal::record::Destination;
     use crate::commands::run::journal::record::tests::{attempt, found};
     use crate::commands::run::sample::{
-        after_turns, checked, in_session, record, to_go_back, went_back,
+        after_turns, asked_for_in_a_pull, checked, in_session, record, to_go_back, went_back,
+        with_settings,
     };
 
     use super::super::pictures::tests::{journal_in, showing, taken};
@@ -244,6 +247,39 @@ mod tests {
         assert!(story.is_some());
         let again = news(Some(&told), &record, None);
         assert_eq!(again.map(|news| news.report.story), Some(story));
+    }
+
+    /// The base of a run that goes on in a pull request is that of the pull request: nobody chose it.
+    #[test]
+    fn a_run_tells_what_was_chosen_for_it_when_it_started() {
+        let began = |record: &Record| {
+            let began = report(record, 1, None).unwrap().began;
+            serde_json::to_value(began).unwrap()
+        };
+        let mut record = with_settings(record(vec![], true), "");
+        record.destination = Some(Destination::new("acme/widgets", "release/2"));
+        assert_eq!(began(&record), json!({}), "the settings chose all of it");
+
+        record.policy.as_mut().unwrap().base_chosen = true;
+        record.profile = Some("quick".parse().unwrap());
+        let chosen = json!({"base": "release/2", "profile": "quick"});
+        assert_eq!(began(&record), chosen);
+
+        record.beginning = Some(asked_for_in_a_pull());
+        let from = json!({"pull": {"number": 7, "way": "go_on"}});
+        assert_eq!(began(&record), json!({"profile": "quick", "from": from}));
+    }
+
+    /// A yw that told of a run which is over now did not say this of it, and nobody waits for it.
+    #[test]
+    fn what_was_chosen_for_a_run_that_is_over_is_no_news() {
+        let broken = Step::Failed(Failure::Broken("the disk is full".to_owned()));
+        for (steps, is_news) in [(vec![], true), (vec![broken], false)] {
+            let record = record(steps, true);
+            let mut told = news(None, &record, None).unwrap();
+            assert!(told.report.began.take().is_some());
+            assert_eq!(news(Some(&told), &record, None).is_some(), is_news);
+        }
     }
 
     #[test]

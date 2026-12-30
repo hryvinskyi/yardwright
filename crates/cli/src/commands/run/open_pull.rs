@@ -15,14 +15,13 @@ use super::super::agents::programs;
 use super::super::journal::Journal;
 use super::super::journal::record::{KeptWork, Record};
 use super::super::wording::spent;
-use super::claims::verify_claims;
 use super::crew::{Crew, Team};
 use super::destination::GH;
 use super::layout::{checkout_of, run_trees, runs_root};
 use super::policy::{is_reviewed, pin_policy, saved_settings};
-use super::publication;
 use super::reviewed::reconcile_review;
 use super::tree::{missing_lease, pooled, release_tree, standalone_tree, take_slot};
+use super::{passing, publication};
 use crate::context::{Connection, Context};
 use crate::failure::{Failure, sentence};
 
@@ -51,8 +50,10 @@ pub(super) struct OpenPull {
 
 impl Taking<'_> {
     /// The pull request of the run in `record`, once its person has it; none when there is none, or when it
-    /// was merged or closed, which is written down.
+    /// was merged or closed, which is written down. What the run still has to give back to its person goes
+    /// back first.
     pub async fn open_pull(&self, record: &mut Record) -> Result<Option<OpenPull>, Failure> {
+        passing::give_back(self.connection, self.journal, record).await?;
         let Some((target, pull)) = record.in_a_pull() else {
             return Ok(None);
         };
@@ -93,7 +94,7 @@ impl Taking<'_> {
         pull: &OpenPull,
         so: &str,
     ) -> Result<(), Failure> {
-        verify_claims(self.connection, record).await?;
+        passing::verify_for_more(self.connection, record).await?;
         let OpenPull { target, head, .. } = pull;
         let is_the_runs = *head == target.head
             || match pull
@@ -117,8 +118,8 @@ impl Taking<'_> {
         ))
     }
 
-    /// The trees of the run's checkout, once the run gave up the tree it was still to give up and has the one
-    /// of the pool it is to work in.
+    /// The trees of the run's checkout, once the run gave up the tree it was still to give up, has the one
+    /// of the pool it is to work in, and holds its item again.
     pub async fn trees(&self, record: &mut Record, pull: &OpenPull) -> Result<Trees, Failure> {
         let trees = |record: &Record, deadline| {
             run_trees(record).with_budget(deadline, Arc::clone(self.stop))
@@ -132,7 +133,13 @@ impl Taking<'_> {
         if pooled(record) && record.lease.is_none() {
             take_slot(self.connection, self.ctx, self.journal, record, deadline).await?;
         }
-        Ok(trees(record, deadline))
+        let trees = trees(record, deadline);
+        // The server passes a claim to a run of the pool that has its tree.
+        if let Err(failure) = passing::take_again(self.connection, self.journal, record).await {
+            self.give_tree_back(&trees, record).await;
+            return Err(failure);
+        }
+        Ok(trees)
     }
 
     /// Checks the run's branch out again, in its slot of the pool or in the tree that was its own.
@@ -157,8 +164,9 @@ impl Taking<'_> {
             .map_err(not_brought_back)
     }
 
-    /// Lets go of the tree of a run that is not taken up after all.
+    /// Lets go of the tree of a run that is not taken up after all, and of the claim it took on for that.
     pub async fn give_tree_back(&self, trees: &Trees, record: &mut Record) {
+        passing::give_back_or_owe(self.connection, self.journal, record).await;
         let given_back = release_tree(self.connection, trees, self.journal, record, self.ctx);
         if let Err(kept) = given_back.await {
             tracing::debug!(code = kept.code, "the tree of a run not taken up is kept");

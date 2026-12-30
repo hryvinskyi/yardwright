@@ -185,4 +185,7 @@ impl PullBranch {
 #[derive(Deserialize)]
 pub(super) struct PullRepository {
     pub(super) full_name: String,
+    /// Left out where only the repository is named.
+    #[serde(default)]
+    pub(super) default_branch: Option<String>,
 }

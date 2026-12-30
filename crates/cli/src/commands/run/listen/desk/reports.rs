@@ -11,6 +11,7 @@ use yw_run::RunKey;
 use super::super::super::journal::Journal;
 use super::super::super::journal::record::Record;
 use super::super::super::report::{LastWord, ReportedWork, is_unheard};
+use super::super::super::work::{give_back_later, owes_it_back};
 use super::super::runs::Runs;
 use crate::context::Connection;
 
@@ -28,7 +29,7 @@ const LONGEST_PAUSE: Duration = Duration::from_secs(60 * 60);
 #[derive(Debug)]
 pub(super) struct Due {
     run: RunKey,
-    /// Whether there is anything to hear.
+    /// Whether there is anything to hear, or a claim that the run is still to give back.
     is_unheard: bool,
     /// The pictures it waits for.
     pictures: Vec<PictureDigest>,
@@ -39,7 +40,7 @@ impl Due {
     pub fn of(journal: &Journal, record: &Record) -> Option<Self> {
         let due = Self {
             run: journal.key().clone(),
-            is_unheard: is_unheard(journal, record),
+            is_unheard: is_unheard(journal, record) || owes_it_back(record),
             pictures: journal.wanted_pictures(),
         };
         (due.is_unheard || !due.pictures.is_empty()).then_some(due)
@@ -117,6 +118,12 @@ impl Reports {
         let journal = runs.journal(run);
         if !self.is_time_for(&journal.wanted_pictures(), run, Instant::now()) {
             self.told.insert(run.clone(), Instant::now());
+            if journal.read().is_ok_and(|record| owes_it_back(&record)) {
+                let returned = give_back_later(connection, &journal);
+                if tokio::time::timeout(patience, returned).await.is_err() {
+                    tracing::debug!(%run, "a claim is still to be given back");
+                }
+            }
             let Some(telling) = ReportedWork::to_tell(connection, &journal) else {
                 return;
             };

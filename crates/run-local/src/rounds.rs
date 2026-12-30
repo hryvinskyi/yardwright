@@ -35,6 +35,7 @@ mod records;
 mod required;
 mod reviewing;
 mod sessions;
+mod there;
 mod turning;
 
 use ends::{agent_commit, apply, limit, tree_failure};
@@ -47,6 +48,7 @@ use records::{records_of, step_place};
 use required::RequiredChecks;
 pub use required::before_publication;
 pub use sessions::{Worker, goes_on_in, wishes_done};
+pub use there::PullSaid;
 
 /// The file yw's hooks leave in a run's records once they ran for it: a program that skips them
 /// says nothing of it, so a run looks for the sign.
@@ -81,6 +83,8 @@ pub struct Rounds<'a> {
     pub began_at: Option<&'a CommitSha>,
     /// The commit that the run's open pull request held when the work began.
     pub shown: Option<&'a CommitSha>,
+    /// The pull request that the run goes on in, where that was open before it.
+    pub goes_on_in: Option<PullSaid<'a>>,
     /// The home directory of the person who runs it.
     pub home: &'a Path,
 }

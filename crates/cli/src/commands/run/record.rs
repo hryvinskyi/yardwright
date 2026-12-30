@@ -13,12 +13,16 @@ use yw_domain::ids::{HoldId, ItemId, SessionId};
 use yw_domain::item::ExternalRef;
 use yw_domain::review::PrRef;
 use yw_domain::run::RunState;
+use yw_domain::run::agents::ProfileName;
 use yw_domain::run::story::PublishedStory;
 use yw_run::{PublicationAttempt, PublicationTarget, State, StepAnswer, Workplace};
 use yw_run_local::{Progress, RunSettings, StageEvent, StageMetric, StageResult};
 
 use crate::commands::run::lease::Lease;
 
+#[path = "beginning.rs"]
+mod beginning;
+pub use beginning::{Beginning, ClaimStands, PullThen, TakenOn};
 #[path = "look.rs"]
 mod look;
 pub use look::Look;
@@ -40,6 +44,12 @@ pub struct Record {
     pub checkout: PathBuf,
     /// The areas its claim declares.
     pub areas: Vec<String>,
+    /// Where it was asked to begin; none for a run from its base.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beginning: Option<Beginning>,
+    /// The profile its person chose; none where they chose none, and in a journal that does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<ProfileName>,
     /// The run.
     pub progress: Progress,
     /// The tree successfully created before the run received its claim.
@@ -88,6 +98,9 @@ pub struct Record {
     /// The original claim on the primary item, after claiming.
     #[serde(default)]
     pub primary: Option<LinkedClaim>,
+    /// The claim of its member that the run asked for; none when it claimed the item itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taken_on: Option<TakenOn>,
     /// The run's session, recorded before requesting a claim.
     #[serde(default)]
     pub claim_session: Option<SessionId>,

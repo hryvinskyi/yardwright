@@ -177,6 +177,7 @@ pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
                 areas: args.areas,
                 related: args.related,
                 base: args.base,
+                pull: args.pull,
                 profile: args.profile,
                 pipeline: args.pipeline,
                 wait_for_answers: args.wait_for_answers,

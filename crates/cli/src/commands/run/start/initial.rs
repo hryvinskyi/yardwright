@@ -4,10 +4,11 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use yw_client::api::ItemFile;
+use yw_domain::run::agents::ProfileName;
 use yw_run::Run;
 use yw_run_local::Progress;
 
-use super::super::super::journal::record::{Destination, LinkedClaim, Policy, Record};
+use super::super::super::journal::record::{Beginning, Destination, LinkedClaim, Policy, Record};
 
 // A new run always has a destination. Only a journal from an older client can lack one.
 pub(in crate::commands::run::work) struct InitialRun {
@@ -20,6 +21,8 @@ pub(in crate::commands::run::work) struct InitialRun {
     pub(super) policy: Policy,
     pub(super) related: Vec<LinkedClaim>,
     pub(super) destination: Destination,
+    pub(super) beginning: Option<Beginning>,
+    pub(super) profile: Option<ProfileName>,
 }
 
 impl InitialRun {
@@ -33,6 +36,8 @@ impl InitialRun {
             files: self.files,
             checkout: self.checkout,
             areas: self.areas,
+            beginning: self.beginning,
+            profile: self.profile,
             progress: Progress::of(self.run),
             preparing_tree: None,
             lease: None,
@@ -47,6 +52,7 @@ impl InitialRun {
             remote_answer: None,
             related: self.related,
             primary: None,
+            taken_on: None,
             claim_session: None,
             claim_in_flight: false,
             primary_ownership: None,
@@ -74,6 +80,7 @@ impl InitialRun {
 
 #[cfg(test)]
 pub(in crate::commands::run::work) mod initial_journal {
+    use super::super::super::super::sample::asked_for_in_a_pull;
     use super::*;
     use yw_run::RunKey;
     use yw_run_local::RunFile;
@@ -101,13 +108,20 @@ pub(in crate::commands::run::work) mod initial_journal {
             },
             related: Vec::new(),
             destination: Destination::new("acme/api", "release"),
+            beginning: None,
+            profile: None,
         }
     }
 
     #[test]
-    fn the_first_write_includes_the_destination_even_if_startup_ends_there() {
+    fn the_first_write_includes_all_that_was_asked_even_if_startup_ends_there() {
         let mut first = Vec::new();
-        let result = initial().persist(|record| {
+        let asked = InitialRun {
+            beginning: Some(asked_for_in_a_pull()),
+            profile: Some("quick".parse().unwrap()),
+            ..initial()
+        };
+        let result = asked.persist(|record| {
             first = serde_json::to_vec(record).unwrap();
             Err(std::io::ErrorKind::Interrupted.into())
         });
@@ -117,6 +131,8 @@ pub(in crate::commands::run::work) mod initial_journal {
             saved.destination,
             Some(Destination::new("acme/api", "release"))
         );
+        assert_eq!(saved.beginning, Some(asked_for_in_a_pull()));
+        assert_eq!(saved.profile, Some("quick".parse().unwrap()));
         assert!(saved.stages.is_empty());
         assert!(saved.primary.is_none());
     }

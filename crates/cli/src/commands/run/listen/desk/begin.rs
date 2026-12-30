@@ -1,9 +1,10 @@
 //! What an order wants done, and the command of a person that does it.
 
 use yw_client::api::RunOrderWork;
+use yw_domain::run::start_point::StartsFrom;
 use yw_run::RunKey;
 
-use super::super::super::order::Wanted;
+use super::super::super::order::{Wanted, goes_on_in, unknown};
 use super::super::super::work::new_key;
 use crate::failure::Failure;
 
@@ -20,8 +21,8 @@ pub(super) fn begins(wanted: &Wanted) -> Option<&RunKey> {
 /// What an order wants, a run that is to begin named by a new key.
 ///
 /// # Errors
-/// A [`Failure`] for what only a machine is asked that says it begins runs from elsewhere than their
-/// base, which this one does not say; and when no key can be made.
+/// A [`Failure`] for a start that this yw does not do, and for what only a machine is asked that says it
+/// does it; and when no key can be made.
 pub(super) fn wanted(work: &RunOrderWork) -> Result<Wanted, Failure> {
     Ok(match work {
         RunOrderWork::Start {
@@ -31,11 +32,15 @@ pub(super) fn wanted(work: &RunOrderWork) -> Result<Wanted, Failure> {
             base,
             profile,
             pipeline,
-            from: None,
+            from,
             branch: None,
             opens: None,
             run: _,
         } => Wanted::Start {
+            from: from
+                .as_ref()
+                .map(|from| goes_on_in(from).map(|_| from.clone()))
+                .transpose()?,
             item: *item,
             areas: areas.clone(),
             seen: seen.clone(),
@@ -51,10 +56,7 @@ pub(super) fn wanted(work: &RunOrderWork) -> Result<Wanted, Failure> {
         | RunOrderWork::Publish { .. }
         | RunOrderWork::Retarget { .. }
         | RunOrderWork::GoOnFrom { .. } => {
-            return Err(Failure::refused(
-                "run_order_unknown",
-                "This yw cannot do what the order asks: update it.",
-            ));
+            return Err(unknown());
         }
     })
 }
@@ -69,15 +71,25 @@ pub(super) fn arguments(wanted: &Wanted) -> Vec<String> {
             base,
             profile,
             pipeline,
-            ..
+            from,
+            seen: _,
+            run: _,
         } => std::iter::once(item.to_string())
             .chain(areas.iter().map(|area| format!("--area={area}")))
             .chain(base.iter().map(|base| format!("--base={base}")))
             .chain(profile.iter().map(|name| format!("--profile={name}")))
             .chain(pipeline.iter().map(|name| format!("--pipeline={name}")))
+            .chain(from.iter().filter_map(|from| match from {
+                StartsFrom::Pull(pull) => Some(format!("--pull={}", pull.number)),
+                StartsFrom::Run(_) => None,
+            }))
             .collect(),
         Wanted::Stop { run } => vec!["stop".to_owned(), run.to_string()],
         Wanted::Resume { run } => vec!["resume".to_owned(), run.to_string()],
         Wanted::BringInBase { run } => vec!["bring-in-base".to_owned(), run.to_string()],
     }
 }
+
+#[cfg(test)]
+#[path = "begin_tests.rs"]
+mod tests;

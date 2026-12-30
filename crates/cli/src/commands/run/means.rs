@@ -99,18 +99,7 @@ impl Means {
         };
         let trees = Trees::new(&checkout, &runs_root(&checkout));
         if let Some(base) = base {
-            settings.base = trees.beside(&settings.base, base).map_err(|error| {
-                let why = sentence(&error.to_string());
-                let TreeError::NotBeside(not_beside) = &error else {
-                    let unreadable = Failure::config("unreadable_remotes", why);
-                    return unreadable.telling(sentence(&error.diagnostic()));
-                };
-                let code = match not_beside {
-                    NotBeside::OtherRemote { .. } => "base_of_another_remote",
-                    NotBeside::NoBranch(_) => "base_is_no_branch",
-                };
-                Failure::config(code, why)
-            })?;
+            settings.base = beside(&trees, &settings, base)?;
         }
         let destination = destination(&trees, &settings)?;
         Ok(Self {
@@ -120,6 +109,30 @@ impl Means {
             follows,
         })
     }
+
+    /// The same with the branch `base` as the one the run works towards.
+    pub(super) fn onto(mut self, base: &BranchName) -> Result<Self, Failure> {
+        let trees = Trees::new(&self.checkout, &runs_root(&self.checkout));
+        self.settings.base = beside(&trees, &self.settings, base)?;
+        self.destination = destination(&trees, &self.settings)?;
+        Ok(self)
+    }
+}
+
+/// How the settings would name the branch `base` of the remote that they name.
+fn beside(trees: &Trees, settings: &RunSettings, base: &BranchName) -> Result<String, Failure> {
+    trees.beside(&settings.base, base).map_err(|error| {
+        let why = sentence(&error.to_string());
+        let TreeError::NotBeside(not_beside) = &error else {
+            let unreadable = Failure::config("unreadable_remotes", why);
+            return unreadable.telling(sentence(&error.diagnostic()));
+        };
+        let code = match not_beside {
+            NotBeside::OtherRemote { .. } => "base_of_another_remote",
+            NotBeside::NoBranch(_) => "base_is_no_branch",
+        };
+        Failure::config(code, why)
+    })
 }
 
 impl Followed {

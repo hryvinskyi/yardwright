@@ -9,6 +9,7 @@ use yw_domain::item::SendingKey;
 use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
 use yw_domain::run::sessions::SessionNumber;
+use yw_domain::run::start_point::{Agreed, FromPull, PullWay};
 use yw_domain::run::turns::{FilesWentBack, GoBack};
 use yw_domain::run::wishes::{ChosenAgents, WordsWish};
 use yw_domain::run::words::{RunWords, SaidToRun, WordPictures};
@@ -18,7 +19,7 @@ use yw_run::{
 };
 use yw_run_local::{Landed, RunFile};
 
-use super::journal::record::{CiOutcome, CiRecord, Policy, Record};
+use super::journal::record::{Beginning, CiOutcome, CiRecord, Policy, PullThen, Record};
 
 /// The record of a run of item 1, with item 2 beside it, after `steps`.
 pub(super) fn record(steps: Vec<Step>, safe: bool) -> Record {
@@ -122,6 +123,22 @@ pub(super) fn begun_in_a_pull() -> Record {
     record.progress.run = steps.into_iter().fold(new_run(), ended);
     record.ci = None;
     record
+}
+
+/// The pull request of [`begun_in_a_pull`], as a run is asked to go on in it.
+pub(super) fn asked_for_in_a_pull() -> Beginning {
+    Beginning::Pull(PullThen {
+        asked: FromPull {
+            number: 7.try_into().unwrap(),
+            head: CommitSha::parse(&"b".repeat(40)).unwrap(),
+            way: PullWay::GoOn,
+            agreed: Agreed::default(),
+        },
+        pull: PrRef::parse("acme/widgets#7").unwrap(),
+        branch: BranchName::parse("alice/1-work").unwrap(),
+        title: "Round the rates".to_owned(),
+        text: "Half a cent is lost.".to_owned(),
+    })
 }
 
 /// The same `record` of a run that began by the settings of `file`.

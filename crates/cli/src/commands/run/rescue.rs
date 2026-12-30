@@ -39,7 +39,7 @@ pub(super) async fn rescue_work(
         owned_tree(record, &place.tree, ctx)?;
         let issues = if let Some(policy) = &record.policy
             && policy.settings.refs
-            && !trees.is_at(&place.tree, &place.base).unwrap_or_default()
+            && !trees.is_at(&place.tree, place.start()).unwrap_or_default()
         {
             rescue_issues(record)
         } else {

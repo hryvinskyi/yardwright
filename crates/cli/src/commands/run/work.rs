@@ -50,6 +50,8 @@ mod open_pull;
 pub(super) mod opened;
 #[path = "ordered.rs"]
 mod ordered;
+#[path = "passing.rs"]
+mod passing;
 #[path = "policy.rs"]
 mod policy;
 #[path = "prepare.rs"]
@@ -95,6 +97,8 @@ use layout::run_trees;
 pub(super) use layout::runs_root;
 pub(super) use means::{Ready, checkout_here, ready};
 pub(super) use ordered::{go_on_as_ordered, stop_as_ordered};
+use passing::give_back_or_owe;
+pub(super) use passing::{give_back_later, owes_it_back};
 pub(super) use policy::is_reviewed;
 pub(super) use questions::answer;
 use questions::{ask, lift_question};
@@ -151,6 +155,7 @@ async fn tell(
         }
         State::WaitingForPerson(pull_request) => {
             taken_up::leave_standing(connection, trees, journal, record, false, ctx).await?;
+            give_back_or_owe(connection, journal, record).await;
             if record.publication.is_some() {
                 return release_tree(connection, trees, journal, record, ctx).await;
             }
@@ -202,7 +207,11 @@ async fn tell_end(
     }
     if !record.told {
         lift_question(connection, journal, record, "ended").await?;
-        release_primary(connection, record).await?;
+        if record.taken_on.is_some() {
+            give_back_or_owe(connection, journal, record).await;
+        } else {
+            release_primary(connection, record).await?;
+        }
         record.claim_in_flight = false;
         record.told = true;
         checkpoint(journal, record)?;

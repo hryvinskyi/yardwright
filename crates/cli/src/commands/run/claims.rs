@@ -3,17 +3,22 @@
 use yw_client::api::{
     Claim, ClaimOutcome, ClaimRequest, Claimed, Issue, ItemDetail, OwnedClaim, RunReviewIdentity,
 };
+use yw_domain::handle::Handle;
 use yw_domain::ids::{ItemId, SessionId};
 use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
 
 use super::super::journal::Journal;
 use super::super::journal::record::{LinkedClaim, Record};
+use super::passing::hand_back;
 use super::saved::checkpoint;
 use super::tree::{confirm_slot, pooled};
 use crate::commands::work::branch::{self, NamedBranch};
 use crate::context::{Connection, Context};
 use crate::failure::Failure;
+
+/// Somebody has the item of a run that was to start.
+pub(super) const HELD: &str = "run_item_held";
 
 /// Whether nobody holds the item. To the server a second claim of one member is a renewal, so a run
 /// that nobody watches start asks before it claims.
@@ -29,20 +34,21 @@ pub(super) async fn unclaimed(connection: &Connection, item: ItemId) -> Result<(
     match detail.claim {
         None => Ok(()),
         Some(claim) if claim.holder == connection.me.member.handle => Err(held_already()),
-        Some(claim) => Err(Failure::refused(
-            "run_item_held",
-            format!(
-                "{} holds this item, so no run was started on it.",
-                claim.holder
-            ),
-        )),
+        Some(claim) => Err(held_by(&claim.holder)),
     }
+}
+
+pub(super) fn held_by(holder: &Handle) -> Failure {
+    Failure::refused(
+        HELD,
+        format!("{holder} holds this item, so no run was started on it."),
+    )
 }
 
 pub(super) fn held_already() -> Failure {
     Failure::refused(
-        "run_item_held",
-        "You hold this item yourself, so no run was started on it; release it first.",
+        HELD,
+        "You hold this item yourself, so no run was started on it. Record your pull request on it and start a run in that, or release it first.",
     )
 }
 
@@ -178,8 +184,11 @@ pub(super) fn linked(detail: ItemDetail, claim: Claim) -> LinkedClaim {
     }
 }
 
+/// The run as the server knows the owner of the claim on `item`; none for a claim that is its member's
+/// own.
 pub(super) fn managed_owner(record: &Record, item: ItemId) -> Option<&str> {
-    (item == record.item() && pooled(record)).then(|| record.progress.run.key().as_str())
+    let is_the_runs = item == record.item() && pooled(record) && !record.gave_its_claim_back();
+    is_the_runs.then(|| record.progress.run.key().as_str())
 }
 
 fn belongs_to(
@@ -260,6 +269,14 @@ pub(super) async fn release_primary(
     if let Some(owner) = &record.primary_ownership {
         match connection.client.release_owned(item, owner).await {
             Ok(_) => return Ok(()),
+            // One that waits in review already is not released: its member has it.
+            Err(error) if error.code() == "no_claim" && record.beginning.is_some() => {
+                return match hand_back(connection, record, owner.claimed_at).await {
+                    // Such a server gives no claim back, now or later.
+                    Err(failure) if failure.code == "server_too_old" => Ok(()),
+                    done => done,
+                };
+            }
             Err(error) if error.code() == "no_claim" => {}
             Err(error) => return Err(connection.failed(error)),
         }

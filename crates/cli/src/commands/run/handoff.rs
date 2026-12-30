@@ -153,7 +153,8 @@ pub(super) fn due_text(record: &Record) -> Option<&PublicationTarget> {
     is_due.then_some(&attempt.target)
 }
 
-async fn review_claim(
+/// Has the claim of `link`, which `run` owns when one is named, wait in review with `pull`.
+pub(super) async fn review_claim(
     connection: &Connection,
     link: &LinkedClaim,
     pull: &PrRef,

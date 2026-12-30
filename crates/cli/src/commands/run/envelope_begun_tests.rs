@@ -3,7 +3,7 @@
 use yw_run::{Run, Workplace};
 
 use super::*;
-use crate::commands::run::sample::{begun_in_a_pull, place, record_at};
+use crate::commands::run::sample::{asked_for_in_a_pull, begun_in_a_pull, place, record_at};
 
 /// What the yw before this contract makes of a journal: it knows contracts 1 and 2, and a run that stands
 /// alone.
@@ -50,6 +50,8 @@ fn a_run_that_began_from_other_work_is_left_alone_by_a_yw_that_knows_only_runs_f
     owes.progress.run = Run::new(run.key().clone(), run.item(), run.limits())
         .after(in_a_tree, Spent::default())
         .unwrap();
+    let mut asked_to = record(vec![], true);
+    asked_to.beginning = Some(asked_for_in_a_pull());
     for (what, record, refused) in [
         ("begun in a pull request", begun_in_a_pull(), true),
         ("from another run's work", from(), true),
@@ -58,6 +60,7 @@ fn a_run_that_began_from_other_work_is_left_alone_by_a_yw_that_knows_only_runs_f
         ("shown there", shown_there, true),
         ("behind its work", behind_its_work, true),
         ("owes its item", owes, true),
+        ("is only asked to", asked_to, true),
         ("from a base", record(vec![], true), false),
         ("from a base with a pipeline", followed(vec![]), false),
     ] {

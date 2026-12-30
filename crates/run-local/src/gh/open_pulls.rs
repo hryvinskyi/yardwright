@@ -47,7 +47,11 @@ impl PullRequests for GhForge {
             return Err(self.unreadable("it is about another pull request").into());
         }
         let state = self.standing(&shown.pull)?;
+        let text = shown.body.clone().unwrap_or_default();
+        let is_of_default = shown.is_of_default();
         Ok(NamedPullRequest {
+            text,
+            is_of_default,
             pull_request: self.told(shown, repo)?,
             state,
             signed_in: self.signed_in(budget)?,
@@ -153,6 +157,8 @@ struct Account {
 #[derive(Deserialize)]
 pub(super) struct ShownPull {
     title: String,
+    /// Nothing for one without a text.
+    body: Option<String>,
     /// Nobody once the account is deleted.
     user: Option<Account>,
     #[serde(flatten)]
@@ -160,6 +166,13 @@ pub(super) struct ShownPull {
 }
 
 impl ShownPull {
+    /// Whether its branch is named as the default one of the repository it goes into.
+    fn is_of_default(&self) -> bool {
+        let into = self.pull.base.repo.as_ref();
+        let default = into.and_then(|repo| repo.default_branch.as_ref());
+        default == Some(&self.pull.head.branch)
+    }
+
     /// It as one of `repo`; none when GitHub left out its commit or names it as nothing is named.
     pub(super) fn read(self, repo: &str) -> Option<PullRequest> {
         let head = self.pull.head;

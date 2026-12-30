@@ -69,7 +69,7 @@ pub use pipelines::{PipelineFileError, read_pipeline};
 pub use programs::{ProgramError, Programs, choose, choose_explicit, program_in};
 pub use publish::{Publication, PublishError, Publisher, PushEvidence};
 pub use rounds::{
-    CaptionedView, HOOKS_SEEN, Landed, Progress, Rounds, Worker, before_publication,
+    CaptionedView, HOOKS_SEEN, Landed, Progress, PullSaid, Rounds, Worker, before_publication,
     cleaning_records, goes_on_in, led_by_another, opening_records, wishes_done,
 };
 pub use run_text::ChangeRefused;

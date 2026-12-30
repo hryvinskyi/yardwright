@@ -19,7 +19,8 @@ pub(super) fn destination(trees: &Trees, settings: &RunSettings) -> Result<Desti
     Ok(Destination::new(repository, base))
 }
 
-fn checkout_forge(trees: &Trees, settings: &RunSettings) -> Result<GhForge, Failure> {
+/// The forge that the base of `settings` leads to.
+pub(super) fn checkout_forge(trees: &Trees, settings: &RunSettings) -> Result<GhForge, Failure> {
     GhForge::for_base(Path::new(GH), trees, &settings.base)
         .map_err(|error| Failure::config("forge_target", sentence(&error.to_string())))
 }

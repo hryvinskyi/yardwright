@@ -345,12 +345,13 @@ fn a_search_reads_on_and_says_whether_it_missed_any() {
 }
 
 #[test]
-fn a_named_pull_request_is_told_with_its_state_and_who_is_signed_in() {
+fn a_named_pull_request_is_told_with_its_text_its_state_and_who_is_signed_in() {
     let fake = Fake::new(r#"cat "${7##*/}""#);
     let mut told = pull(7);
     told["state"] = "closed".into();
     told["user"]["login"] = "bob".into();
     told["head"]["repo"] = serde_json::Value::Null;
+    told["body"] = "Half a cent is lost.".into();
     fake.keep("7", "200 OK", &told);
     fake.keep("user", "200 OK", &serde_json::json!({"login": "alice"}));
 
@@ -361,6 +362,7 @@ fn a_named_pull_request_is_told_with_its_state_and_who_is_signed_in() {
 
     assert_eq!(named.state, PrState::Closed);
     assert_eq!(named.signed_in.as_str(), "alice");
+    assert_eq!(named.text, "Half a cent is lost.");
     let pull = named.pull_request;
     assert_eq!(pull.reference, PrRef::parse("acme/widgets#7").unwrap());
     assert_eq!(pull.author.unwrap().as_str(), "bob");
@@ -369,6 +371,24 @@ fn a_named_pull_request_is_told_with_its_state_and_who_is_signed_in() {
         ForgeBranch::Named(BranchName::parse("alice/7-work").unwrap())
     );
     assert_eq!(pull.head_repository, HeadRepository::Gone);
+}
+
+/// GitHub leaves out the text of a pull request that has none.
+#[test]
+fn a_named_pull_request_is_of_the_default_branch_when_github_says_that_its_branch_is_that() {
+    for (default, is_of_default) in [("alice/7-work", true), ("main", false)] {
+        let fake = Fake::new(r#"cat "${7##*/}""#);
+        let mut told = pull(7);
+        told["base"]["repo"]["default_branch"] = default.into();
+        told["body"] = serde_json::Value::Null;
+        fake.keep("7", "200 OK", &told);
+        fake.keep("user", "200 OK", &serde_json::json!({"login": "alice"}));
+        let named = fake.of_widgets().named_pull_request("7").unwrap();
+        assert_eq!(
+            (named.is_of_default, named.text.as_str()),
+            (is_of_default, "")
+        );
+    }
 }
 
 #[test]
