@@ -64,14 +64,20 @@ impl<'a> Nodes<'a> {
             told = format!("{told}  ({} steps away)", link.distance());
         }
         match link.confidence() {
-            Confidence::Proven => told,
+            Confidence::Proven => match program(link) {
+                Some(program) => format!("{told}  as {program} says"),
+                None => told,
+            },
             Confidence::Observed => format!("{told}  seen when it ran"),
             Confidence::Possible => format!("{told}\n      {}", doubt(link)),
         }
     }
 }
 
-pub(in crate::commands::code) fn exploration(answer: &Answer<Exploration>) -> String {
+pub(in crate::commands::code) fn exploration(
+    answer: &Answer<Exploration>,
+    can_verify: bool,
+) -> String {
     let result = &answer.result;
     let nodes = Nodes::of(&result.nodes);
     let mut told = Parts::new(head(answer));
@@ -114,7 +120,9 @@ pub(in crate::commands::code) fn exploration(answer: &Answer<Exploration>) -> St
         &result.tests,
         &result.fragments,
     );
+    said(&mut told, answer);
     tail(&mut told, answer);
+    verify(&mut told, can_verify);
     told.end()
 }
 
@@ -184,6 +192,29 @@ pub(super) fn surroundings(
     told.add("Code", fragments.iter().map(fragment));
 }
 
+/// What programs outside said that is no part of the graph.
+pub(super) fn said<T>(told: &mut Parts, answer: &Answer<T>) {
+    let lines = answer.said.iter().flat_map(|one| {
+        let mut head = format!("{} {}", one.program, shown(&one.version));
+        head = format!("{head}  {}", one.operation.words());
+        if let Some(about) = &one.about {
+            head = format!("{head} of {}", definition(about));
+        }
+        let places = one.places.iter();
+        let places = places.map(|place| format!("  {}", at(&place.path, place.site)));
+        let text = one.text.as_deref().map(bars);
+        std::iter::once(head).chain(places).chain(text)
+    });
+    told.add("Said by programs outside, and not checked", lines);
+}
+
+/// The way to more, where a program may settle what is only possible.
+pub(super) fn verify(told: &mut Parts, can_verify: bool) {
+    if can_verify {
+        told.say("--verify asks the allowed programs about the uses that are only possible.");
+    }
+}
+
 /// What is not known, and how to see more.
 pub(super) fn tail<T>(told: &mut Parts, answer: &Answer<T>) {
     let gaps = answer.gaps();
@@ -207,6 +238,20 @@ pub(super) fn tail<T>(told: &mut Parts, answer: &Answer<T>) {
             "Ask the same question again to go on, with --continue {more}"
         ));
     }
+}
+
+/// The program outside whose word a proven use rests on.
+fn program(link: &Link) -> Option<String> {
+    link.evidence().iter().find_map(|evidence| match evidence {
+        Evidence::Adapter { id, version, .. } => Some(format!("{id} {}", shown(version))),
+        Evidence::Declared { .. }
+        | Evidence::Build { .. }
+        | Evidence::Manifest { .. }
+        | Evidence::Interface { .. }
+        | Evidence::Coverage { .. }
+        | Evidence::Name
+        | Evidence::Other => None,
+    })
 }
 
 /// Why a use is only possible: the first thing on the way that nothing states.
@@ -324,16 +369,26 @@ fn fragment(fragment: &Fragment) -> String {
 /// The beginning of a definition, each line behind a bar, so that nothing in it is taken for a line of
 /// the answer.
 fn code(text: &str, extent: Span) -> String {
-    let mut told = String::new();
-    for line in shown_lines(text).lines() {
-        // Each line begins with its number in the fragment and two spaces.
-        let code = line.split_once("  ").map_or("", |(_, code)| code);
-        told = format!("{told}\n    | {code}");
-    }
+    let mut told = if text.is_empty() {
+        String::new()
+    } else {
+        format!("\n{}", bars(text))
+    };
     let length = u64::from(extent.end.saturating_sub(extent.start));
     let left = length.saturating_sub(text.len().try_into().unwrap_or(u64::MAX));
     if left > 1 {
         told = format!("{told}\n    and {}", count(left, "more byte"));
     }
     told
+}
+
+/// The lines of a text that somebody else wrote, each behind a bar.
+fn bars(text: &str) -> String {
+    let shown = shown_lines(text);
+    let lines = shown.lines().map(|line| {
+        // Each line begins with its number in the text and two spaces.
+        let line = line.split_once("  ").map_or("", |(_, line)| line);
+        format!("    | {line}")
+    });
+    lines.collect::<Vec<_>>().join("\n")
 }

@@ -12,6 +12,8 @@ mod changes;
 #[cfg(test)]
 mod dependencies;
 #[cfg(test)]
+mod hosts;
+#[cfg(test)]
 mod interfaces;
 #[cfg(test)]
 mod keeping;
@@ -23,6 +25,8 @@ mod languages;
 mod members;
 #[cfg(test)]
 mod moved;
+#[cfg(test)]
+mod programs;
 #[cfg(test)]
 mod rebuilt;
 #[cfg(test)]

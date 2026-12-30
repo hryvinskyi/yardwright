@@ -293,7 +293,7 @@ impl<'a> Resolver<'a> {
             // Builds that share one index are one witness.
             let witness = match &binding.source {
                 BindingSource::Build { artifact, .. } => artifact.to_string(),
-                BindingSource::Adapter { id, .. } => id.to_string(),
+                BindingSource::Adapter { program, .. } => program.id().to_string(),
             };
             if !heard.insert((witness, binding.target.clone())) {
                 continue;

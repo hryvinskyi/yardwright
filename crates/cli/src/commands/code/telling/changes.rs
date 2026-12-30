@@ -3,10 +3,10 @@
 use yw_code_model::answer::{Answer, Change, Consumer, DependencyChange, Impact, ViewSide};
 use yw_secret::model::shown;
 
-use super::answers::{Nodes, head, surroundings, tail};
+use super::answers::{Nodes, head, said, surroundings, tail, verify};
 use super::{Parts, at, definition};
 
-pub(in crate::commands::code) fn impact(answer: &Answer<Impact>) -> String {
+pub(in crate::commands::code) fn impact(answer: &Answer<Impact>, can_verify: bool) -> String {
     let result = &answer.result;
     let nodes = Nodes::of(&result.nodes);
     let mut told = Parts::new(format!(
@@ -36,7 +36,9 @@ pub(in crate::commands::code) fn impact(answer: &Answer<Impact>) -> String {
         &result.tests,
         &result.fragments,
     );
+    said(&mut told, answer);
     tail(&mut told, answer);
+    verify(&mut told, can_verify);
     told.end()
 }
 

@@ -1,5 +1,7 @@
 //! How much of an answer is wanted, and for how long it is worked on.
 
+use std::time::Duration;
+
 use yw_code_engine::Limits as EngineLimits;
 use yw_code_model::answer::Continuation;
 use yw_code_model::gaps::StopReason;
@@ -9,6 +11,9 @@ use crate::error::Result;
 
 /// The longest part of an answer, in bytes of JSON.
 const MOST_ANSWER_BYTES: usize = 1024 * 1024;
+
+/// How long programs may answer about one state of the code, unless it is said otherwise.
+const ANSWERS_WITHIN: Duration = Duration::from_secs(60);
 
 /// The size of one part of an answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,6 +45,14 @@ pub struct Asking<'a> {
     /// Whether the beginnings of the first definitions are given with the answer: of those that the
     /// question names, or of those that changed.
     pub texts: bool,
+    /// Whether the programs that are allowed on this machine are asked about what the answer leaves
+    /// open, and then what ends the work on the answer that follows. Waiting for them is no part of
+    /// either budget. A part after the first asks none: what they said of the first is kept.
+    pub verify: Option<&'a dyn Budget>,
+    /// How long programs may answer about one state of the code, all their answers together. The time
+    /// that a program takes to begin is not counted, and an answer that is awaited ends by the limit of
+    /// its program.
+    pub answers_within: Duration,
 }
 
 impl Default for Asking<'_> {
@@ -49,6 +62,8 @@ impl Default for Asking<'_> {
             budget: &Unlimited,
             more: None,
             texts: false,
+            verify: None,
+            answers_within: ANSWERS_WITHIN,
         }
     }
 }
@@ -57,6 +72,14 @@ impl Asking<'_> {
     pub(crate) fn limits(&self) -> Result<EngineLimits> {
         let Limits { depth, limit } = self.limits;
         Ok(EngineLimits::new(depth, limit, MOST_ANSWER_BYTES)?)
+    }
+
+    /// The budget of the answer after programs were asked; none when they are not.
+    pub(crate) const fn verifying(&self) -> Option<&dyn Budget> {
+        match self.more {
+            Some(_) => None,
+            None => self.verify,
+        }
     }
 }
 

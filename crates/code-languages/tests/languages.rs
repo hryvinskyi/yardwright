@@ -86,3 +86,25 @@ fn facts_name_the_language_and_the_grammar_that_the_census_tells_of() {
     );
     assert!(rust.grammar.0.contains("tree-sitter-rust"));
 }
+
+#[test]
+fn an_adapter_put_in_the_place_of_another_gets_it_and_stands_alone_for_the_language() {
+    let mut handed = None;
+    let languages = Languages::standard().with(Box::new(Everything)).replacing(
+        &Language::parse("anything").unwrap(),
+        |known| {
+            handed = known.map(|adapter| adapter.language().to_string());
+            Box::new(Everything)
+        },
+    );
+    assert_eq!(handed.as_deref(), Some("anything"));
+    let of_it = |entry: &&yw_code_languages::LanguageEntry| entry.language.as_str() == "anything";
+    assert_eq!(languages.census().languages.iter().filter(of_it).count(), 1);
+
+    let mut was_there = true;
+    let _ = Languages::none().replacing(&Language::rust(), |known| {
+        was_there = known.is_some();
+        Box::new(Everything)
+    });
+    assert!(!was_there);
+}

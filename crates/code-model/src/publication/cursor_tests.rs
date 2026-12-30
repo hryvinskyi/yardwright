@@ -2,6 +2,7 @@ use super::{
     BindingRow, CoveredEntry, EndMark, FactsEnd, FactsPart, FileEntry, ObservationRow, Pack,
     PackCursor, PackKind, PackRows, PartMark, Passed, Speaker, WitnessMark, WitnessRow,
 };
+use crate::adapter::AdapterProgram;
 use crate::digest::Digest;
 use crate::evidence::TestResult;
 use crate::facts::LocalId;
@@ -24,8 +25,13 @@ fn end(file: &str, local: u32) -> FactsEnd {
 
 fn source() -> BindingSource {
     BindingSource::Adapter {
-        id: AdapterId::parse("asked").unwrap(),
-        version: "1".into(),
+        program: AdapterProgram::new(
+            AdapterId::parse("asked").unwrap(),
+            "1",
+            Digest::of(b"program"),
+        )
+        .unwrap(),
+        local: false,
     }
 }
 

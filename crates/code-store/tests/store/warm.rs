@@ -5,6 +5,8 @@ mod resolver;
 
 use std::collections::BTreeMap;
 
+use yw_code_model::adapter::AdapterProgram;
+use yw_code_model::digest::Digest;
 use yw_code_model::evidence::Confidence;
 use yw_code_model::facts::LocalId;
 use yw_code_model::names::{AdapterId, Ecosystem, RelativePath};
@@ -242,8 +244,13 @@ fn an_artifact_drops_the_answers_of_those_files_alone_whose_pairs_it_changes() {
     let linux = |artifact| edits::build("linux", artifact);
     let macos = |artifact| edits::build("macos", artifact);
     let program = |version: &str| BindingSource::Adapter {
-        id: AdapterId::parse("analyser").unwrap(),
-        version: version.into(),
+        program: AdapterProgram::new(
+            AdapterId::parse("analyser").unwrap(),
+            version,
+            Digest::of(b"program"),
+        )
+        .unwrap(),
+        local: false,
     };
     let bind = |source: BindingSource, digit: char, pairs: &[BoundPair]| {
         store

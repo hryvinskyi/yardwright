@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::io;
 
+use yw_code_model::adapter::AdapterProgram;
 use yw_code_model::digest::Digest;
 use yw_code_model::evidence::TestResult;
 use yw_code_model::facts::LocalId;
@@ -215,8 +216,13 @@ fn long_lists() -> Machine {
         assert_eq!(usize::try_from(bound.unwrap().pairs).unwrap(), pairs.len());
     }
     let outside = BindingSource::Adapter {
-        id: AdapterId::parse("asked").unwrap(),
-        version: "1".into(),
+        program: AdapterProgram::new(
+            AdapterId::parse("asked").unwrap(),
+            "1",
+            Digest::of(b"program"),
+        )
+        .unwrap(),
+        local: false,
     };
     store
         .replace_bindings(&machine.key, &outside, &revision('a'), &[], &[])

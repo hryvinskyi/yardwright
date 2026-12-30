@@ -45,7 +45,7 @@ fn facts_of_other_rules_are_made_anew_and_the_status_says_why() {
             .unwrap();
         let opened = kept.again();
         let report = if reason == Reason::Requested {
-            opened.rebuild(&working(), &source, &reading).unwrap()
+            opened.rebuild(&working(), &source, &reading, &[]).unwrap()
         } else {
             opened
                 .synchronise(&working(), None, &source, &reading)

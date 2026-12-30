@@ -26,11 +26,18 @@ const MOST_TOLD: usize = 5;
 
 /// Everything that a reference leads to by the text alone, all ways to one declaration together.
 struct Stated {
-    ways: BTreeMap<SymbolId, Vec<Lead>>,
+    ways: BTreeMap<SymbolId, Ways>,
     missing: Vec<Missing>,
     gaps: Vec<Gap>,
     /// Whether the text proves its only target.
     is_proven: bool,
+}
+
+/// All ways to one declaration.
+struct Ways {
+    first: Lead,
+    /// What says so, each way once.
+    evidence: Vec<Evidence>,
 }
 
 /// What builds and programs outside say of a reference.
@@ -46,7 +53,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     pub fn resolve(&self, row: &ReferenceRow) -> Result<Resolution, EngineError> {
         let leads = self.leads_of(row)?;
         let place = conditions_of(row);
-        let stated = self.stated(leads, &Spot::of_reference(row), &place);
+        let stated = self.stated(leads, &Spot::of_reference(row), &place)?;
         let word = self.word(row)?;
         let is_silent = word.targets.is_empty() && word.outside.is_empty();
         Ok(match self.lookups.moved(row)? {
@@ -122,7 +129,12 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     /// one, nothing was unknown, every way to it is stated firmly, and no way needs a condition of
     /// compilation that the place does not stand under itself. Whatever breaks one of these is told
     /// as a gap, so that nothing is only possible without a reason.
-    fn stated(&self, leads: Leads, at: &Spot, place: &BTreeSet<Condition>) -> Stated {
+    fn stated(
+        &self,
+        leads: Leads,
+        at: &Spot,
+        place: &BTreeSet<Condition>,
+    ) -> Result<Stated, EngineError> {
         let choice = distinct(&leads).choice();
         let mut gaps: Vec<Gap> = leads.missing.iter().map(|one| one.gap.clone()).collect();
         gaps.extend(leads.found.iter().flat_map(|lead| lead.trail.doubts()));
@@ -138,17 +150,26 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             let conditions: Vec<&str> = beyond.iter().map(|one| one.as_str()).collect();
             gaps.push(at.gap(GapReason::Conditional, Some(conditions.join(", "))));
         }
-        let mut ways: BTreeMap<SymbolId, Vec<Lead>> = BTreeMap::new();
+        let mut ways: BTreeMap<SymbolId, Ways> = BTreeMap::new();
         for lead in leads.found {
-            ways.entry(lead.row.id()).or_default().push(lead);
+            let chain = self.chain(&lead.trail.steps, &[&at.file, &lead.row.file])?;
+            let known = ways.entry(lead.row.id()).or_insert_with(|| Ways {
+                first: lead,
+                evidence: Vec::new(),
+            });
+            for one in chain {
+                if !known.evidence.contains(&one) {
+                    known.evidence.push(one);
+                }
+            }
         }
         let is_proven = ways.len() == 1 && gaps.is_empty();
-        Stated {
+        Ok(Stated {
             ways,
             missing: leads.missing,
             gaps,
             is_proven,
-        }
+        })
     }
 
     /// What builds and programs outside say. Builds that share one index say one thing once, and a
@@ -206,7 +227,9 @@ impl Word {
 fn witness(binding: &Binding) -> String {
     match &binding.source {
         BindingSource::Build { artifact, .. } => artifact.to_string(),
-        BindingSource::Adapter { id, version } => format!("{id} {version}"),
+        BindingSource::Adapter { program, local: _ } => {
+            format!("{} {}", program.id(), program.version())
+        }
     }
 }
 
@@ -240,29 +263,15 @@ fn told(found: &[Lead]) -> String {
     told.join(", ")
 }
 
-fn chains(ways: &[Lead]) -> Vec<Evidence> {
-    let mut chains: Vec<Evidence> = Vec::new();
-    for lead in ways {
-        let Trail { steps, .. } = &lead.trail;
-        let chain = Evidence::Declared {
-            steps: steps.clone(),
-        };
-        if !chains.contains(&chain) {
-            chains.push(chain);
-        }
-    }
-    chains
-}
-
 fn by_the_text(reference: ReferenceId, stated: Stated) -> Resolution {
     let confidence = confidence(stated.is_proven);
     let targets = stated
         .ways
-        .iter()
+        .into_iter()
         .map(|(symbol, ways)| ResolvedTarget {
-            symbol: *symbol,
+            symbol,
             confidence,
-            evidence: chains(ways),
+            evidence: ways.evidence,
         })
         .collect();
     let mut outside: Vec<_> = stated
@@ -295,10 +304,10 @@ fn by_the_builds(row: &ReferenceRow, stated: Stated, word: Word) -> Resolution {
     }
     for (symbol, ways) in stated.ways {
         if stated.is_proven && !names.contains_key(&symbol) {
-            found.extend(ways.first().cloned());
-            names.insert(symbol, chains(&ways));
+            found.push(ways.first);
+            names.insert(symbol, ways.evidence);
         } else if let Some(evidence) = names.get_mut(&symbol) {
-            evidence.extend(chains(&ways));
+            evidence.extend(ways.evidence);
         }
     }
     let agree = names.len() + word.outside.len() == 1;

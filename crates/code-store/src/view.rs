@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use yw_code_model::adapter::AdapterProgram;
 use yw_code_model::digest::{Digest, EncodeError, digest_of_rows};
 use yw_code_model::facts::{FactsVersion, GrammarVersion};
 use yw_code_model::gaps::Gap;
@@ -12,7 +13,7 @@ use yw_code_model::interfaces::InterfaceFact;
 use yw_code_model::names::{BuildId, Language, RelativePath, RepositoryId};
 use yw_code_model::packages::Package;
 use yw_code_model::publication::{FileEntry, Manifest, PackKind};
-use yw_code_model::reader::{Coverage, CoverageLevel};
+use yw_code_model::reader::{Coverage, CoverageLevel, Programs};
 use yw_code_model::snapshot::{
     Layer, ResolverVersion, Revision, SelectionVersion, Shelf, SnapshotInputs, Version,
 };
@@ -363,6 +364,14 @@ const LEVELS: &str = "SELECT f.path, f.language, CASE
         ELSE o.whole END AS level
     FROM files f JOIN outlines o ON o.facts = f.facts WHERE f.view = ?1";
 
+/// The programs outside that gave facts, by the grammars of a view.
+pub(crate) fn programs(grammars: &BTreeMap<Language, GrammarVersion>) -> Programs {
+    let of = |(language, grammar): (&Language, _)| {
+        Some((Language::clone(language), AdapterProgram::of(grammar)?))
+    };
+    grammars.iter().filter_map(of).collect()
+}
+
 /// Everything that the snapshot of a view depends on.
 pub(crate) fn inputs(
     db: &Connection,
@@ -386,7 +395,11 @@ pub(crate) fn inputs(
             ))
         },
     )?;
-    let (artifacts, adapters) = evidence::sources(db, view)?;
+    let (artifacts, mut adapters) = evidence::sources(db, view)?;
+    for program in programs(&grammars).into_values() {
+        let version = program.version().to_owned();
+        adapters.entry(program.id().clone()).or_insert(version);
+    }
     Ok(SnapshotInputs {
         repository: repository.clone(),
         revision,

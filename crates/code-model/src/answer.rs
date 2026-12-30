@@ -17,6 +17,7 @@ mod impact;
 mod link;
 #[cfg(test)]
 mod link_tests;
+mod said;
 mod types;
 
 pub use address::{Address, Node, NodeKey};
@@ -28,4 +29,5 @@ pub use exploration::{
 };
 pub use impact::{Change, ChangeKind, Consumer, DependencyChange, Impact, PairGround, ViewSide};
 pub use link::{Link, LinkParts};
+pub use said::{Said, SaidOperation};
 pub use types::{Location, TypeAnswer, Variant};

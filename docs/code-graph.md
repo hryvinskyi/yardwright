@@ -10,7 +10,8 @@ yw impact --base HEAD
 ```
 
 The first query builds a private SQLite index. Later queries refresh it automatically. No sign-in, service, model,
-language server or project build is needed. The indexer reads Git objects directly for a commit and leaves the
+language server or project build is needed. yw asks a program of your own only when you [allowed
+it](#ask-programs-of-your-own) on this machine. The indexer reads Git objects directly for a commit and leaves the
 current branch alone.
 
 ## Pick the code to inspect
@@ -50,6 +51,7 @@ between them.
 | What may run in its place | The implementations of a contract, and what chooses among them |
 | What may run in its place, for tests only | Implementations that only tests have |
 | Tests | Tests from which calls lead to the definition, or which a report saw run it |
+| Said by programs outside, and not checked | With `--verify`, what [programs that you allowed](#ask-programs-of-your-own) say beside the graph |
 | Code | The first lines of the definitions |
 | Not known | What the graph could not settle, with the place |
 
@@ -150,6 +152,7 @@ concerns an operation that yw knows.
 | `--time <1-600>` | How many seconds the question is worked on. The default is 3. Reading changed files is not counted |
 | `--continue <text>` | Go on where the answer ended. Repeat the question and its other options with the text that the answer gave |
 | `--no-text` | Leave out the code |
+| `--verify` | Ask the [programs that you allowed](#ask-programs-of-your-own) about what the code leaves open. Waiting for them is not counted in `--time` |
 
 The answer says which limit ended it. A continuation holds for the same question over the same files. After a change
 of either, yw refuses it: ask the question again.
@@ -185,6 +188,9 @@ yw --json impact --base main
   working tree differs: its `state` is `changed`, `definition_missing`, `file_missing` or `not_compared`.
 - In an impact answer, `result.changes[]` holds what changed, and `result.consumers[]` the uses. `side` says whether a
   use is of the state before or after the change, and `broken` that it leads nowhere now.
+- An `evidence` entry with the `kind` `adapter` is the word of a program outside, with its `id`, its `version` and the
+  `revision` it answered for. `local` says that it saw local files over that revision.
+- `said[]` holds what programs outside say beside the graph. It is there only after `--verify`.
 - `gaps[]` holds what is not known, `stopped` the limit that ended the answer, and `more` the text for `--continue`.
 
 In the text form, control characters and characters that change the direction of text are written out, such as
@@ -244,11 +250,11 @@ yw code prune --rev HEAD
   option for more languages.
 - `status` names the requested commit and the indexed one and says whether the graph is current. It shows the coverage
   of each language, the builds and the reports of coverage that were imported, the files that a build no longer covers,
-  and why files were last read anew. It counts the places that a file does not tell by itself, by
-  reason. Where a name leads in other files is settled only when a question asks for it, so `status` does not count
-  those.
-- `index` forces a fresh parse. A rebuild invalidates imported bindings that use the rebuilt files. Reimport
-  them after rebuilding. A failed parse pass or interrupted transaction leaves the previous complete view available.
+  and why files were last read anew. It counts the places that a file does not tell by itself, by reason. Where a name
+  leads in other files is settled only when a question asks for it, so `status` does not count those. When a program
+  outside is allowed, "No allowed program is asked for" names the operations that none of them does, for each language.
+- `index` forces a fresh parse. An imported binding stays while the files at both of its ends give the same facts as
+  before. A failed parse pass or interrupted transaction leaves the previous complete view available.
 - `prune` refreshes the selected view and compacts SQLite, discarding other cached views and their imported
   semantics. Without `--rev` or `--staged` it keeps the working files. The repository and build artifacts stay intact.
 
@@ -370,12 +376,220 @@ to the definition says that nothing shows that it ran it. A line that two functi
 the report counts the functions themselves. For a working or staged view, a report counts for each file that is the
 same as in the commit at `HEAD`.
 
+## Ask programs of your own
+
+Some questions the text of the code does not settle. A program on your machine may know more: a language server, or an
+index of your own. You can allow such a program for a repository. yw then uses it in two ways:
+
+- A program that gives **facts** reads the files of a language. Its facts are used in every question. What follows
+  from them is told as the word of the program, with its name and version, and not as stated by the code.
+- A program that answers where a name leads is asked only with `--verify`. yw answers the question, asks the program
+  about the uses that are only possible, and answers once more.
+
+```sh
+yw explore 'Transport::send' --verify
+yw impact --base main --verify
+```
+
+A use that a program settles is a proven use, and its line ends with whose word it is, such as `as guide 1.2 says`. When
+the program and a build name different targets, the use stays possible, and "Not known" says so.
+
+Without `--verify`, an answer with possible uses ends with a line that says so when an allowed program could settle
+them. `--continue` asks no program.
+
+`yw impact` asks about each of the two states by itself, because a use of a definition that changed is a use in the
+state before the change. A language server sees only the files on the disk. So for the state before the change it is
+asked only when the checkout is clean and at that very commit. Otherwise "Not known" counts the places that stay
+unverified.
+
+### Allow a program
+
+A person allows a program, at a terminal:
+
+```sh
+yw code adapters allow guide --program /opt/guide/bin/guide
+yw code adapters
+```
+
+yw shows the file, its SHA-256 and its arguments, and waits for `yes`. Then it starts the program once to hear its
+version and what it can do, and writes an entry. `yw code adapters` lists the entries and says for each whether it can
+be started. Neither command needs a server.
+
+After an update of the program its SHA-256 differs, and yw does not start it. Answers say so under "Not known". Run
+`yw code adapters allow guide` again to allow the new file. The rest of the entry stays as it is.
+
+| Option of `allow` | Effect |
+|---|---|
+| `--program <file>` | The file, as an absolute path that is no link |
+| `--language <name>` | A language it is asked about. Without any, those that it says it knows. A language server needs at least one |
+| `--operation <name>` | What it is used for. Without any, all that it says it can do |
+| `--ending <text>` | An ending of the files of a language that yw does not read by itself, without the dot |
+| `--argument <text>` | An argument it is started with. Name a script by its absolute path |
+| `--environment <name>` | A variable that it gets beside `PATH` and `HOME` |
+| `--prefer` | Put it before what else does the same for the same language |
+| `--language-server` | It speaks the language server protocol |
+| `--trust-checkout` | Let it run code of this repository, whatever branch is checked out. A language server needs that. Any other program is started in the checkout then |
+
+Repeat `--language`, `--operation`, `--ending`, `--argument` and `--environment` for several values.
+
+**What you agree to.** An allowed program runs with your rights: it can read and change what you can. These things limit
+who can choose it, and not what it does:
+
+- The entry is in `.git/yw/code.toml` on your machine, which all worktrees of the repository share. Nothing in a branch
+  can add one.
+- yw compares the SHA-256 right before each start. It covers the file of the program alone. When you allow an
+  interpreter with a script as its argument, the script can change without a word. The facts that the old script gave
+  stay too, until the script states another version or you run `yw code index`.
+- yw starts a program in the directory of its own file, and tells it the root of the checkout. Only with
+  `trust_checkout = true` is it started in the checkout. A relative argument then names a file of whatever branch is
+  checked out, and an interpreter may read settings and modules from there.
+- Name a script by its absolute path. When that path leads into the checkout, a branch can change the script, and yw
+  runs it all the same. Keep such scripts outside the repository.
+- yw refuses a file that is a link, that belongs to another user than you or root, or that others may write.
+- `allow` refuses to work without a terminal, so that an agent does not allow a program by mistake. That is no
+  protection from an agent that writes files: one that can write under `.git` can write the entry too.
+
+### The entry
+
+```toml
+[[adapter]]
+id = "guide"
+program = "/opt/guide/bin/guide"
+sha256 = "<lowercase SHA-256 of the file>"
+version = "1.2"
+languages = ["php"]
+operations = ["definition", "references"]
+```
+
+These keys are needed. The others are optional:
+
+| Key | Meaning |
+|---|---|
+| `kind` | `facts` for a program that speaks [the contract](#the-contract), which is the default, or `language-server` |
+| `arguments` | What it is started with |
+| `endings` | The endings of the files of a language that yw does not read by itself. Such a language needs an entry of its own |
+| `environment` | The names of variables that it gets beside `PATH` and `HOME`. It gets no others. Names that begin with `YW_` or `DIBS_` are refused |
+| `timeout_ms` | How long it has for one answer. The default is 10,000 |
+| `start_ms` | How long it has to begin. The default is 60,000 |
+| `prefer` | Whether it is put before what else does the same |
+| `initialization` | A table that a language server is given as `initializationOptions` |
+| `trust_checkout` | Whether it may run code of this repository. A language server is started only then. Any other program is started in the checkout then, and otherwise in the directory of its own file |
+
+The operations are `facts`, `definition`, `references`, `implementations`, `consumers` and `overview`. Answers to the
+last three stand beside the graph, in a part of their own, and prove nothing.
+
+When two entries do the same operation for the same language, exactly one of them needs `prefer = true`. yw does not
+choose. A language that yw reads by itself is read by a program only when its entry has `prefer = true`.
+
+An unknown key, or an entry that cannot be used, stops every question with the exit status 2 until the file is
+corrected.
+
+### Language servers
+
+A language server often runs code of the project to understand it: build scripts, macros, plugins. That is code of
+whatever branch is checked out. So yw starts one only when its entry has `trust_checkout = true`. Set it for
+repositories whose branches you would also build.
+
+```sh
+yw code adapters allow rust --program /opt/rust-analyzer/rust-analyzer --language-server \
+  --language rust --trust-checkout
+```
+
+Some servers can be told not to run such code. For rust-analyzer these are the documented settings:
+
+```toml
+[adapter.initialization]
+cargo = { buildScripts = { enable = false } }
+procMacro = { enable = false }
+checkOnSave = false
+```
+
+These settings do not make a strange branch safe. The
+[documentation of rust-analyzer](https://rust-analyzer.github.io/book/security.html) says that it assumes all code to be
+trusted, and names other ways, such as a `.cargo/config` that replaces the compiler. Read the documentation of your
+server for its settings.
+
+A language server does `definition`, `references` and `implementations`. `references` needs `definition` beside it,
+which confirms each place. The server sees the files on the disk, so it is not asked about another commit or about the
+staging area while the disk has other files. yw waits until it has finished reading the project, for `start_ms` at most.
+For a large project give it more.
+
+### What yw does with an answer
+
+A word of a program is taken only when it names exactly a reference and a definition that the graph has, in the same
+bytes that the graph was made of. What else it names is dropped, and "Not known" counts it. A path outside the
+repository, an answer for another commit and a file that changed meanwhile are dropped too.
+
+What a program said of a commit is kept with that commit. What it said of local files is forgotten with the first
+change of any file.
+
+All of that counts only for exactly the program that the entry allows now: its id and version, its file and that file's
+SHA-256, its `arguments`, its `environment` names and `trust_checkout`. When one of them changes, or the entry goes, the
+next question forgets where the program said that names lead, and the files that it read are read anew. `yw code mcp`
+reads the entries when it starts, so start it again after a change.
+
+yw cannot see any other change, such as one in a script, in the value of a variable or in a file of settings. After such
+a change run `yw code index`, which reads every file of the selected view anew. With `--rev` or `--staged` it does so
+for that view. Where the program said that names of a commit lead stays, until it states another version.
+
+| Limit | Value |
+|---|---|
+| Places that are asked about for one question, in each state that it is about | 200 |
+| Time for all answers to one question together, in each state, without the time that programs take to begin | 60 seconds |
+| Places that a program is told to have named beside the graph, for one operation | 50 |
+| Characters of a text that it gives | 4,000 |
+| One message | 4 MiB |
+| Kept of its standard error | 64 KiB |
+
+When one of the first two limits is met, "Not known" says which one, and how many of the places were asked about. An
+answer that yw is waiting for at that moment may still take its `timeout_ms`.
+
+A program that is missing, has another SHA-256 or version, speaks another version of the contract, breaks off or gives
+no answer in time is named under "Not known", with the reason. It is not asked again until the next command, or for as
+long as `yw code mcp` runs. Files that it was to read are read without it.
+
+Programs run in a process group of their own. yw ends them, and what they started, at the end of the command, when they
+take too long, and when yw itself is interrupted. A process that puts itself into another group can escape when the
+program ends within half a second after that.
+
+On Windows yw reads and lists the entries and starts no program.
+
+### The contract
+
+A program that is no language server speaks JSON-RPC 2.0 over its standard input and output, one JSON text on each line.
+It has to end when its input ends.
+
+| Method | Parameters | Result |
+|---|---|---|
+| `initialize` | `protocol` (1), `host`, `root`, `revision`, `layer`, `languages`, `granted`, `deadline_ms` | `protocol`, `adapter` with `id` and `version`, `languages`, `operations` |
+| `facts/version` | `revision` | `revision`, the commit that its index is of |
+| `facts/fetch` | `files`, one of them, with `path` and `digest` | `files`, with `path`, `digest`, and `facts` or `error` |
+| `definition/at`, `references/of`, `implementations/of`, `consumers/of` | `address` with `path`, `digest`, `span`, `place` and, for a definition, `qualified` | `locations`, and `revision` when it can say it |
+| `overview` | `question` | `text` |
+| `shutdown` | none | anything |
+
+- `digest` is the SHA-256 of the bytes of the file that are meant. An answer repeats the digest of the bytes that it was
+  made from. A location without one is not taken.
+- `span` has `start` and `end`, in bytes from the beginning of the file. `place` has `line` and `column`, which start at
+  1.
+- A location has a `path` and a `digest`, and either `span` or `place` with `encoding`, which is `utf8`, `utf16`
+  or `utf32` and says what the column counts.
+- `granted` holds the operations that the entry allows. The program is asked for nothing else.
+- `facts` has the form of `FileFacts` in the crate `yw-code-model`.
+- Facts are kept by the `version` that the program states. A program that would state other facts of the same file has
+  to state another version.
+- `root` is the root of the checkout. The program is not started there unless its entry has `trust_checkout = true`, so
+  it finds the files by `root` and not by its working directory.
+- The error -32001 says that the program is still at work on its index. After `facts/version` yw asks again until
+  `start_ms` is over. -32002 says that it does not do this, and -32003 that it knows another commit.
+
 ## Give a trusted agent local access
 
-Start `yw code mcp` with the checkout as its working directory and connect over standard input and output.
-This separate server exposes only `yw_explore` with a `query` string and `yw_impact` with no arguments.
-They inspect working files, including uncommitted changes. Impact compares them to HEAD. Before each request the
-tools bring the private cache up to date. They return the same JSON as `yw --json explore` and `yw --json impact`, in
-smaller parts. They take no `--continue` text: use the command line for a longer answer. They cannot select another repository, run a build or change source.
-Keep the process scoped to one trusted session. Stop it before handing the worktree to another person.
+Start `yw code mcp` with the checkout as its working directory and connect over standard input and output. This separate
+server exposes only `yw_explore` with a `query` string and `yw_impact`. Both take `verify`, which does what `--verify`
+does. A call can start only a program that you allowed, and the programs end with the server. They inspect working
+files, including uncommitted changes. Impact compares them to HEAD. Before each request the tools bring the private
+cache up to date. They return the same JSON as `yw --json explore` and `yw --json impact`, in smaller parts. They take
+no `--continue` text: use the command line for a longer answer. They cannot select another repository, run a build or
+change source. Keep the process scoped to one trusted session. Stop it before handing the worktree to another person.
 The usual coordination server started by `yw mcp` keeps its existing tool set.

@@ -62,7 +62,7 @@ impl Speaker {
     pub fn of(source: &BindingSource) -> Self {
         match source {
             BindingSource::Build { build, .. } => Self::Build(build.clone()),
-            BindingSource::Adapter { id, .. } => Self::Adapter(id.clone()),
+            BindingSource::Adapter { program, .. } => Self::Adapter(program.id().clone()),
         }
     }
 }

@@ -71,7 +71,16 @@ impl Plan<'_> {
             let files = kept::forget(db, view, &BTreeSet::from([Used::Packages]))?;
             self.reasons.insert(Reason::Packages, files);
         }
-        if let Some(files) = evidence::settle(db, view)? {
+        // What was said of local files was said of exactly those that were there: any other file may
+        // lead a name elsewhere. The word of a program that is not allowed counts for nothing.
+        let dropped = evidence::drop_void(db, view, task.order.allowed)?;
+        let settled = evidence::settle(db, view)?;
+        if settled.is_some() || !dropped.is_empty() {
+            let files = settled
+                .unwrap_or_default()
+                .into_iter()
+                .chain(dropped)
+                .collect();
             let files = kept::forget(db, view, &used_bindings(files))?;
             self.reasons.insert(Reason::Evidence, files);
         }

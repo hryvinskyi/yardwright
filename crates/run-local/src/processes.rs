@@ -12,11 +12,11 @@ use nix::unistd::Pid;
 /// Every process one command was seen to start, each with when it started, which tells it from
 /// another process given its number later.
 #[derive(Default)]
-pub(crate) struct Descendants(HashMap<i32, String>);
+pub struct Descendants(HashMap<i32, String>);
 
 impl Descendants {
-    /// Adds the processes that descend from `root` now.
-    pub(crate) fn look(&mut self, root: i32) {
+    /// Adds the processes that descend from the process `root` now.
+    pub fn look(&mut self, root: i32) {
         let listed = list();
         let mut parents = vec![root];
         while let Some(parent) = parents.pop() {
@@ -30,7 +30,7 @@ impl Descendants {
     }
 
     /// Kills each of them that still runs.
-    pub(crate) fn kill(&self) {
+    pub fn kill(&self) {
         for process in list() {
             if self.0.get(&process.id) == Some(&process.started) {
                 send(process.id, Signal::SIGKILL);

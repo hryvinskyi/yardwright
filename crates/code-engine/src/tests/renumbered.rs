@@ -10,7 +10,8 @@ use yw_code_model::names::RelativePath;
 use yw_code_model::packages::Package;
 use yw_code_model::reader::{
     Binding, Coverage, DeclarationRow, FileId, FileRow, GapScope, GraphReader, ImportRow, Moved,
-    Observation, Page, ReadError, ReferenceId, ReferenceRow, Resolution, SourceFile, SymbolId,
+    Observation, Page, Programs, ReadError, ReferenceId, ReferenceRow, Resolution, SourceFile,
+    SymbolId,
 };
 use yw_code_model::snapshot::Version;
 
@@ -89,6 +90,10 @@ fn uses(rows: Page<ReferenceRow>, after: Option<ReferenceId>, most: usize) -> Pa
 impl GraphReader for Renumbered {
     fn version(&self) -> &Version {
         self.0.version()
+    }
+
+    fn programs(&self) -> Result<Arc<Programs>, ReadError> {
+        self.0.programs()
     }
 
     fn coverage(&self) -> Result<Coverage, ReadError> {

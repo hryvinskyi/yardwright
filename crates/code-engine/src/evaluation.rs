@@ -1,15 +1,18 @@
 //! One question while it is being answered.
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use yw_code_model::answer::Address;
-use yw_code_model::evidence::{Step, StepKind};
+use yw_code_model::evidence::{Evidence, Step, StepKind};
 use yw_code_model::gaps::{Gap, GapReason};
+use yw_code_model::names::{Language, RelativePath};
 use yw_code_model::place::Site;
 use yw_code_model::reader::{Budget, DeclarationRow, GraphReader, ReferenceRow, SourceFile};
 use yw_code_model::terms::Origin;
 
+use crate::error::EngineError;
 use crate::lookups::Lookups;
 use crate::types::Asked;
 
@@ -102,6 +105,53 @@ impl<'a, R: GraphReader + ?Sized> Evaluation<'a, R> {
             extent: row.declaration.extent,
             digest: row.file.content,
         }
+    }
+
+    /// What says so when a chain of steps leads somewhere. The code states it, unless a program outside
+    /// gave the facts of a file that the chain goes through: then it is the word of that program.
+    /// `ends` are the file that the chain begins in and the one it leads to.
+    pub fn chain(
+        &self,
+        steps: &[Step],
+        ends: &[&SourceFile],
+    ) -> Result<Vec<Evidence>, EngineError> {
+        let declared = || {
+            vec![Evidence::Declared {
+                steps: steps.to_vec(),
+            }]
+        };
+        let programs = self.lookups.programs()?;
+        if programs.is_empty() {
+            return Ok(declared());
+        }
+        let mut languages: BTreeSet<Language> =
+            ends.iter().map(|file| file.language.clone()).collect();
+        let led = steps.iter().filter_map(|step| step.address.as_ref());
+        let paths: BTreeSet<&RelativePath> = steps
+            .iter()
+            .map(|step| &step.path)
+            .chain(led.map(|address| &address.path))
+            .collect();
+        for path in paths {
+            let file = self.lookups.file(path)?;
+            languages.extend(file.map(|row| row.file.language.clone()));
+        }
+        let version = self.lookups.version();
+        let told: BTreeSet<Evidence> = languages
+            .iter()
+            .filter_map(|language| programs.get(language))
+            .map(|program| Evidence::Adapter {
+                id: program.id().clone(),
+                version: program.version().to_owned(),
+                revision: version.revision.clone(),
+                local: version.layer.is_local(),
+            })
+            .collect();
+        Ok(if told.is_empty() {
+            declared()
+        } else {
+            told.into_iter().collect()
+        })
     }
 
     pub fn step(

@@ -1,5 +1,6 @@
 //! What builds and reports say, and what becomes of it when the files change.
 
+use yw_code_model::adapter::AdapterProgram;
 use yw_code_model::digest::Digest;
 use yw_code_model::evidence::TestResult;
 use yw_code_model::facts::LocalId;
@@ -63,7 +64,9 @@ fn bound(kept: &Kept) -> Vec<(String, u32)> {
             };
             match binding.source {
                 BindingSource::Build { build, .. } => (build.to_string(), target.local.0),
-                BindingSource::Adapter { id, .. } => (id.to_string(), target.local.0),
+                BindingSource::Adapter { program, .. } => {
+                    (program.id().to_string(), target.local.0)
+                }
             }
         })
         .collect()
@@ -200,8 +203,13 @@ fn files_that_the_next_artifact_of_a_build_leaves_out_are_told_until_the_one_aft
         bound.unwrap().lost
     };
     let program = |version: &str| BindingSource::Adapter {
-        id: AdapterId::parse("server").unwrap(),
-        version: version.into(),
+        program: AdapterProgram::new(
+            AdapterId::parse("server").unwrap(),
+            version,
+            Digest::of(b"program"),
+        )
+        .unwrap(),
+        local: false,
     };
     assert_eq!(cover(&build("linux", "1"), &all), []);
     assert_eq!(cover(&build("macos", "1"), &all), []);
@@ -348,4 +356,142 @@ fn a_report_is_replaced_by_itself_and_what_it_saw_goes_with_the_file() {
         .synchronise(&working(), None, &checkout, &Reading::default())
         .unwrap();
     assert_eq!(seen(), [""; 0]);
+}
+
+fn program(id: &str, version: &str, local: bool) -> BindingSource {
+    BindingSource::Adapter {
+        program: AdapterProgram::new(
+            AdapterId::parse(id).unwrap(),
+            version,
+            Digest::of(b"program"),
+        )
+        .unwrap(),
+        local,
+    }
+}
+
+/// Two calls, and what a program says of either.
+fn two_calls() -> (Checkout, [BoundPair; 2]) {
+    let checkout = Checkout::of(&[
+        ("src/a.rs", "fn send\nfn carry"),
+        ("src/b.rs", "call send\ncall carry"),
+    ]);
+    let first = pair(&checkout, 0);
+    let mut second = pair(&checkout, 1);
+    second.reference.local = LocalId(1);
+    (checkout, [first, second])
+}
+
+fn seen(kept: &Kept) -> Digest {
+    let reader = kept.store.reader(&working()).unwrap();
+    reader.version().snapshot
+}
+
+/// How many pairs each of those who spoke of the view has there.
+fn pairs(kept: &Kept) -> Vec<u64> {
+    let status = kept.store.status(&working()).unwrap().unwrap();
+    status.witnesses.iter().map(|one| one.pairs).collect()
+}
+
+#[test]
+fn what_a_program_says_of_a_few_places_is_joined_and_covers_no_file() {
+    let kept = Kept::new();
+    let (checkout, [first, second]) = two_calls();
+    kept.store
+        .synchronise(&working(), None, &checkout, &Reading::default())
+        .unwrap();
+    let add = |snapshot: &Digest, version: &str, pair: &BoundPair| {
+        let words = [(program("server", version, false), vec![pair.clone()])];
+        let store = &kept.store;
+        store.add_bindings(&working(), snapshot, &revision('a'), &words)
+    };
+    let before = seen(&kept);
+    add(&before, "1", &first).unwrap();
+    assert_ne!(seen(&kept), before, "an answer is of what is known");
+    // The program was asked about what is not kept any more.
+    assert!(matches!(add(&before, "1", &second), Err(StoreError::Moved)));
+    assert_eq!(pairs(&kept), [1]);
+
+    add(&seen(&kept), "1", &second).unwrap();
+    assert_eq!(pairs(&kept), [2]);
+    let reader = kept.store.reader(&working()).unwrap();
+    let coverage = reader.coverage().unwrap();
+    assert_eq!(coverage.languages[&Language::rust()].semantic, 0);
+    drop(reader);
+
+    let BindingSource::Adapter {
+        program: before,
+        local,
+    } = program("server", "1", false)
+    else {
+        panic!("it is a program");
+    };
+    let started_otherwise =
+        AdapterProgram::new(before.id().clone(), "1", Digest::of(b"other arguments")).unwrap();
+    let otherwise = BindingSource::Adapter {
+        program: started_otherwise,
+        local,
+    };
+    let words = [(otherwise, vec![first.clone()])];
+    let store = &kept.store;
+    store
+        .add_bindings(&working(), &seen(&kept), &revision('a'), &words)
+        .unwrap();
+    assert_eq!(pairs(&kept), [1], "started otherwise it says it anew");
+
+    add(&seen(&kept), "2", &first).unwrap();
+    assert_eq!(pairs(&kept), [1], "another version says it anew");
+}
+
+#[test]
+fn what_was_said_of_local_files_is_gone_with_the_first_change_of_any_file() {
+    let kept = Kept::new();
+    let (mut now, [first, _]) = two_calls();
+    let synchronise = |checkout: &Checkout| {
+        kept.store
+            .synchronise(&working(), None, checkout, &Reading::default())
+            .unwrap()
+    };
+    synchronise(&now);
+    let words = [
+        (program("of-a-commit", "1", false), vec![first.clone()]),
+        (program("of-the-disk", "1", true), vec![first]),
+    ];
+    let store = &kept.store;
+    store
+        .add_bindings(&working(), &seen(&kept), &revision('a'), &words)
+        .unwrap();
+    let who = || bound(&kept).into_iter().map(|(name, _)| name);
+    synchronise(&now);
+    assert_eq!(who().count(), 2, "nothing changed");
+
+    now.write("src/c.rs", "fn other");
+    synchronise(&now);
+    assert_eq!(who().collect::<Vec<_>>(), ["of-a-commit"]);
+    now.remove("src/c.rs");
+    synchronise(&now);
+    assert_eq!(who().count(), 1, "it does not come back");
+}
+
+#[test]
+fn a_program_that_gave_facts_is_known_to_the_view_and_to_its_snapshot() {
+    let kept = Kept::new();
+    let id = AdapterId::parse("reader").unwrap();
+    let made_by = AdapterProgram::new(id.clone(), "2.0", Digest::of(b"program")).unwrap();
+    let reading = Reading {
+        rust: Box::leak(made_by.grammar().0.into_boxed_str()),
+        ..Reading::default()
+    };
+    kept.store
+        .synchronise(&working(), None, &checkout(), &reading)
+        .unwrap();
+    let reader = kept.store.reader(&working()).unwrap();
+    let programs = reader.programs().unwrap();
+    assert_eq!(programs.get(&Language::rust()), Some(&made_by));
+    let status = kept.store.status(&working()).unwrap().unwrap();
+    assert_eq!(
+        status.inputs.adapters.get(&id).map(String::as_str),
+        Some("2.0")
+    );
+    assert_eq!(status.version.snapshot, status.inputs.identity());
 }

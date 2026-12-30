@@ -6,7 +6,8 @@ use thiserror::Error;
 use super::{Place, Site, Span};
 
 /// What a program outside counts the columns of a line in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Encoding {
     /// Bytes of UTF-8.
     Utf8,

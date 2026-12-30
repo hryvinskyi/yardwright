@@ -67,6 +67,12 @@ fn a_build_joins_two_languages_and_is_seen_from_both_ends() {
         );
         assert_eq!(bound(&answer), 1);
     }
+
+    // Every file gives the same facts when it is read anew, and the word of the build is about those.
+    let anew = checkout.graph.rebuild(&view).unwrap();
+    assert_ne!(anew.did.parsed, 0);
+    let answer = checkout.explore_in(&view, "service.ts#deliver");
+    assert_eq!(bound(&answer), 1);
 }
 
 /// An index in which one file declares `send` and `seal`, and another calls them by names that nobody

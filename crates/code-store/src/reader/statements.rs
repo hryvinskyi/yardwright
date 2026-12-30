@@ -229,16 +229,20 @@ pub(super) const BOUND_OTHERWISE: &str = "WITH same AS MATERIALIZED (
         SELECT e.path AS path FROM ends e
             WHERE EXISTS (SELECT 1 FROM covered c WHERE c.file = e.id)
             GROUP BY e.path HAVING count(DISTINCT e.side) = 2),
+    programs AS MATERIALIZED (
+        SELECT id FROM witnesses WHERE view IN (?1, ?2) AND name GLOB 'adapter:*'),
     pairs AS (
         SELECT DISTINCT r.side, r.path AS path, b.reference AS reference, t.path AS target_path,
                 b.target AS target, NULL AS outside, t.path IS NOT NULL AS known
             FROM both CROSS JOIN ends r ON r.path = both.path
             CROSS JOIN bindings b ON b.reference_file = r.id
             LEFT JOIN ends t ON t.id = b.target_file
+            WHERE b.witness NOT IN programs
         UNION ALL SELECT DISTINCT r.side, r.path, b.reference, NULL, NULL, o.target, 1
             FROM both CROSS JOIN ends r ON r.path = both.path
             CROSS JOIN bindings_outside b ON b.reference_file = r.id
-            JOIN outsides o ON o.id = b.outside),
+            JOIN outsides o ON o.id = b.outside
+            WHERE b.witness NOT IN programs),
     told AS (
         SELECT path, reference, count(*) AS times, min(known) AS known FROM pairs
             GROUP BY path, reference, target_path, target, outside)

@@ -14,8 +14,8 @@ use yw_code_model::names::{Directory, RelativePath};
 use yw_code_model::packages::{Dependency, Package};
 use yw_code_model::reader::{
     Binding, BindingTarget, Coverage, DeclarationRow, FileId, FileRow, GapScope, GraphReader,
-    ImportRow, Moved, Observation, Page, ReadError, ReferenceId, ReferenceRow, Resolution,
-    SourceFile, SymbolId,
+    ImportRow, Moved, Observation, Page, Programs, ReadError, ReferenceId, ReferenceRow,
+    Resolution, SourceFile, SymbolId,
 };
 use yw_code_model::snapshot::Version;
 
@@ -333,6 +333,10 @@ fn nameless(runs: Vec<Observation>) -> Vec<Observation> {
 impl<R: GraphReader + ?Sized> GraphReader for Visible<'_, R> {
     fn version(&self) -> &Version {
         self.reader.version()
+    }
+
+    fn programs(&self) -> Result<Arc<Programs>, ReadError> {
+        self.reader.programs()
     }
 
     fn coverage(&self) -> Result<Coverage, ReadError> {

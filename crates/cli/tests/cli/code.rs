@@ -1,5 +1,6 @@
 //! The questions to the code of a checkout, as the binary answers them to a person and to a program.
 
+mod adapters;
 mod evidence;
 
 use std::path::PathBuf;

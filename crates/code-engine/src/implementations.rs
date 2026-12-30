@@ -108,10 +108,11 @@ impl<R: GraphReader + ?Sized> Engine<'_, R> {
                 }
             }
         }
-        let mut all: Vec<Implementation> = choices
-            .into_values()
-            .map(|choice| choice.told(&own))
-            .collect();
+        let mut all = Vec::new();
+        for choice in choices.into_values() {
+            let evidence = question.chain(&choice.way.steps, &[&row.file, &choice.row.file])?;
+            all.push(choice.told(&own, evidence));
+        }
         all.sort_by(|one, other| {
             let place = |one: &Implementation| one.declaration.declaration.site.span.start;
             let files = (&one.declaration.file.path, &other.declaration.file.path);
@@ -339,7 +340,7 @@ impl Choice {
         }
     }
 
-    fn told(self, own: &BTreeSet<Condition>) -> Implementation {
+    fn told(self, own: &BTreeSet<Condition>, evidence: Vec<Evidence>) -> Implementation {
         let mut names: Vec<String> = self.types.iter().take(MOST_TOLD).cloned().collect();
         if self.types.len() > MOST_TOLD {
             names.push(format!("{} more", self.types.len() - MOST_TOLD));
@@ -359,9 +360,7 @@ impl Choice {
             test: self.test,
             chosen_by,
             confidence: confidence(self.way.is_firm() && beyond.is_empty()),
-            evidence: vec![Evidence::Declared {
-                steps: self.way.steps,
-            }],
+            evidence,
         }
     }
 }

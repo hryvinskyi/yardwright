@@ -12,8 +12,8 @@ use yw_code_model::names::RelativePath;
 use yw_code_model::packages::Package;
 use yw_code_model::reader::{
     Binding, BindingTarget, Coverage, DeclarationRow, FileId, FileRow, GapScope, GraphReader,
-    ImportRow, Moved, Observation, Page, ReadError, ReferenceId, ReferenceRow, Resolution,
-    SourceFile, SymbolId,
+    ImportRow, Moved, Observation, Page, Programs, ReadError, ReferenceId, ReferenceRow,
+    Resolution, SourceFile, SymbolId,
 };
 use yw_code_model::snapshot::Version;
 
@@ -323,6 +323,10 @@ fn unread(error: EngineError) -> ReadError {
 impl<R: GraphReader + ?Sized> GraphReader for OverBase<'_, R> {
     fn version(&self) -> &Version {
         &self.version
+    }
+
+    fn programs(&self) -> Result<Arc<Programs>, ReadError> {
+        self.reader.programs()
     }
 
     fn coverage(&self) -> Result<Coverage, ReadError> {

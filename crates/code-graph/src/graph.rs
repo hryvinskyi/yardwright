@@ -1,24 +1,28 @@
 //! The graph of one checkout.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
 
 use serde::Serialize;
 use yw_code_engine::EngineError;
 use yw_code_languages::Languages;
+use yw_code_model::adapter::Operation;
 use yw_code_model::digest::Digest;
-use yw_code_model::names::RepositoryId;
+use yw_code_model::names::{Language, RepositoryId};
 use yw_code_model::publication::Requirements;
 use yw_code_model::reader::{CoverageLevel, GapScope, GraphReader};
 use yw_code_model::snapshot::Shelf;
-use yw_code_store::{CoveredAt, Reader, SyncReport, ViewKey, ViewStatus};
+use yw_code_store::{CoveredAt, Reader, StoreError, SyncReport, ViewKey, ViewStatus};
 
-use crate::base::levels;
+use crate::base::{commit_under, levels};
 use crate::cache::Cache;
 use crate::census::Census;
 use crate::error::{Error, Result};
 use crate::extractor::Adapters;
 use crate::git::Repo;
+use crate::ports::AdapterHost;
+use crate::programs::Programs;
 use crate::source::Files;
 use crate::status::{Below, Kept, Status, below, is_current};
 use crate::view::{Fixed, View};
@@ -33,6 +37,7 @@ const LOCAL: &str = "local";
 pub struct Graph {
     pub(crate) repo: Repo,
     pub(crate) languages: Arc<Languages>,
+    pub(crate) programs: Arc<Programs>,
     cache: Arc<Cache>,
     shelf: Shelf,
 }
@@ -71,9 +76,35 @@ impl Graph {
     /// # Errors
     /// [`Error::Git`] when the directory is in no checkout.
     pub fn open(directory: &Path, cache: Option<&Path>, languages: Languages) -> Result<Self> {
+        Self::opened(directory, cache, languages, None)
+    }
+
+    /// The same, with the programs outside that a person allowed on this machine. None is started
+    /// before it is needed, and all of them end with the last clone.
+    ///
+    /// # Errors
+    /// Those of [`Graph::open`].
+    pub fn open_with(
+        directory: &Path,
+        cache: Option<&Path>,
+        languages: Languages,
+        host: Box<dyn AdapterHost>,
+    ) -> Result<Self> {
+        Self::opened(directory, cache, languages, Some(host))
+    }
+
+    fn opened(
+        directory: &Path,
+        cache: Option<&Path>,
+        languages: Languages,
+        host: Option<Box<dyn AdapterHost>>,
+    ) -> Result<Self> {
+        let repo = Repo::discover(directory)?;
+        let programs = Arc::new(Programs::of(&repo.root, host));
         Ok(Self {
-            repo: Repo::discover(directory)?,
-            languages: Arc::new(languages),
+            languages: Arc::new(programs.reading(languages)),
+            programs,
+            repo,
             cache: Arc::new(Cache::new(cache)),
             shelf: Shelf {
                 project: LOCAL.to_owned(),
@@ -98,7 +129,7 @@ impl Graph {
     /// # Errors
     /// [`Error`] when the files cannot be listed.
     pub fn census(&self, view: &View) -> Result<Census> {
-        Files::of(&self.repo, &self.languages, &self.fix(view)?)?.census()
+        self.files(&self.fix(view)?)?.census()
     }
 
     /// Makes the kept view hold the files that the view has now. Only what is new is parsed.
@@ -120,8 +151,7 @@ impl Graph {
         required: &Requirements,
     ) -> Result<Synchronised> {
         let view = self.fix(view)?;
-        let files = self.files(&view)?;
-        let did = self.take_in(&view, &files)?;
+        let (files, did) = self.brought(&view)?;
         self.told(&view, &files, did, required)
     }
 
@@ -131,12 +161,18 @@ impl Graph {
     /// Those of [`Graph::synchronise`].
     pub fn rebuild(&self, view: &View) -> Result<Synchronised> {
         let view = self.fix(view)?;
-        let files = Files::of(&self.repo, &self.languages, &view)?;
-        let did = self
-            .cache
-            .store()?
-            .rebuild(&self.key(&view), &files, &Adapters(&self.languages))
-            .map_err(|error| self.cache.failed(error))?;
+        let (files, did) = self.with_programs(|| {
+            let files = self.files(&view)?;
+            let _turn = self.programs.look_at(&files);
+            let store = self.cache.store()?;
+            let did = store.rebuild(
+                &self.key(&view),
+                &files,
+                &Adapters::of(&self.languages),
+                &self.programs.allowed(),
+            );
+            Ok((files, did.map_err(|error| self.cache.failed(error))?))
+        })?;
         self.take_documents(&view, &files)?;
         self.told(&view, &files, did, &Requirements::default())
     }
@@ -147,12 +183,17 @@ impl Graph {
     /// [`Error`] when the files or the cache cannot be read.
     pub fn status(&self, view: &View) -> Result<Status> {
         let view = self.fix(view)?;
-        let files = Files::of(&self.repo, &self.languages, &view)?;
+        let files = self.files(&view)?;
         let (kept, current) = match self.kept(&view)? {
             Some((status, reader)) => {
-                let adapters = Adapters(&self.languages);
-                let current = is_current(&status, &reader, &files, &view, &adapters)?;
+                let adapters = Adapters::of(&self.languages);
                 let base = self.base_of(&view, &files)?;
+                let is_allowed = self.programs.allows_all(&reader)?
+                    && match &base {
+                        Some(base) => self.programs.allows_all(base.reader())?,
+                        None => true,
+                    };
+                let current = is_allowed && is_current(&status, &reader, &files, &view, &adapters)?;
                 let levels = levels(&reader, base.as_ref())?;
                 (Some(self.describe(status, &reader, &levels)?), current)
             }
@@ -165,7 +206,32 @@ impl Graph {
             current,
             kept,
             cache: self.cache.file(),
+            unasked: self.unasked(&files),
         })
+    }
+
+    /// The operations that no program does, for each language of these files. That files are read without
+    /// a program needs no word.
+    fn unasked(&self, files: &Files<'_>) -> BTreeMap<Language, Vec<Operation>> {
+        if self.programs.all().is_empty() {
+            return BTreeMap::new();
+        }
+        let read = files.selection().files.values();
+        let languages: BTreeSet<&Language> = read
+            .filter_map(|chosen| chosen.language.as_ref())
+            .filter(|language| **language != Language::text())
+            .collect();
+        let unasked = languages.into_iter().map(|language| {
+            let is_unasked = |operation: &Operation| {
+                *operation != Operation::Facts
+                    && self.programs.that_does(*operation, language).is_none()
+            };
+            let operations = Operation::ALL.into_iter().filter(is_unasked);
+            (language.clone(), operations.collect())
+        });
+        unasked
+            .filter(|(_, operations): &(_, Vec<_>)| !operations.is_empty())
+            .collect()
     }
 
     /// Brings a view up to date and deletes every other one, with what builds said of them, and what
@@ -175,8 +241,7 @@ impl Graph {
     /// Those of [`Graph::synchronise`].
     pub fn prune(&self, view: &View) -> Result<Synchronised> {
         let view = self.fix(view)?;
-        let files = self.files(&view)?;
-        let did = self.take_in(&view, &files)?;
+        let (files, did) = self.brought(&view)?;
         self.cache
             .store()?
             .prune(&[self.key(&view)])
@@ -204,23 +269,65 @@ impl Graph {
         &self.cache
     }
 
-    pub(crate) fn bring_up_to_date(&self, view: &Fixed) -> Result<SyncReport> {
-        self.take_in(view, &self.files(view)?)
+    /// The files that a view has now, once the kept view holds them.
+    pub(crate) fn brought<'g>(&'g self, view: &'g Fixed) -> Result<(Files<'g>, SyncReport)> {
+        self.with_programs(|| {
+            let files = self.files(view)?;
+            let did = self.take_in(view, &files)?;
+            Ok((files, did))
+        })
     }
 
     pub(crate) fn files<'g>(&'g self, view: &'g Fixed) -> Result<Files<'g>> {
-        Files::of(&self.repo, &self.languages, view)
+        let files = Files::of(&self.repo, &self.languages, view)?;
+        Ok(files.without(self.programs.gaps()))
     }
 
-    /// Makes the kept view hold these files of it.
-    pub(crate) fn take_in(&self, view: &Fixed, files: &Files<'_>) -> Result<SyncReport> {
-        let did = self
-            .cache
-            .store()?
-            .synchronise(&self.key(view), None, files, &Adapters(&self.languages))
-            .map_err(|error| self.cache.failed(error))?;
+    /// Does work that may read files. When a program gave out meanwhile the work is done once more, and
+    /// the files are read as if there were no such program. Each program gives out at most once.
+    pub(crate) fn with_programs<T>(&self, work: impl Fn() -> Result<T>) -> Result<T> {
+        loop {
+            let before = self.programs.outages();
+            let done = work();
+            if done.is_ok() || self.programs.outages() == before {
+                return done;
+            }
+        }
+    }
+
+    /// Makes the kept view hold these files of it. This machine wrote every view that is kept here, so
+    /// that in each of them only the word of programs counts that are allowed on it.
+    fn take_in(&self, view: &Fixed, files: &Files<'_>) -> Result<SyncReport> {
+        self.take_in_under(view, files)?;
+        let _turn = self.programs.look_at(files);
+        let store = self.cache.store()?;
+        let adapters = Adapters::of(&self.languages);
+        let did = store.synchronise_own(
+            &self.key(view),
+            None,
+            files,
+            &adapters,
+            &self.programs.allowed(),
+        );
+        let did = did.map_err(|error| self.cache.failed(error))?;
         self.take_documents(view, files)?;
         Ok(did)
+    }
+
+    /// Brings the commit that local files lie on up to date when a program spoke of it that is not
+    /// allowed: what was said of the commit counts for the local files too.
+    fn take_in_under(&self, view: &Fixed, files: &Files<'_>) -> Result<()> {
+        let Some(commit) = commit_under(view, files) else {
+            return Ok(());
+        };
+        let is_allowed = match self.kept_reader(&commit)? {
+            Some(reader) => self.programs.allows_all(&reader)?,
+            None => true,
+        };
+        if !is_allowed {
+            self.take_in(&commit, &self.files(&commit)?)?;
+        }
+        Ok(())
     }
 
     /// Writes what the documents say when it is not what the view has. The code decides on it too, so
@@ -244,6 +351,18 @@ impl Graph {
     pub(crate) fn reader(&self, view: &Fixed) -> Result<Reader> {
         let reader = self.cache.store()?.reader(&self.key(view));
         reader.map_err(|error| self.cache.failed(error))
+    }
+
+    /// The view as it is kept; none when nothing is kept of it. Nothing is made for it.
+    pub(crate) fn kept_reader(&self, view: &Fixed) -> Result<Option<Reader>> {
+        let Some(store) = self.cache.kept()? else {
+            return Ok(None);
+        };
+        match store.reader(&self.key(view)) {
+            Ok(reader) => Ok(Some(reader)),
+            Err(StoreError::NoView) => Ok(None),
+            Err(error) => Err(self.cache.failed(error)),
+        }
     }
 
     fn kept(&self, view: &Fixed) -> Result<Option<(ViewStatus, Reader)>> {

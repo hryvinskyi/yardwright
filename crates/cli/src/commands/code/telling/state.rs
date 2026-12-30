@@ -108,6 +108,13 @@ pub(in crate::commands::code) fn status(status: &Status) -> String {
     if let Some(known) = &status.kept {
         kept(&mut told, known);
     }
+    told.add(
+        "No allowed program is asked for",
+        status.unasked.iter().map(|(language, operations)| {
+            let names: Vec<_> = operations.iter().map(|one| one.name()).collect();
+            format!("{language}  {}", names.join(", "))
+        }),
+    );
     if let Some(cache) = &status.cache {
         told.say(&format!("Kept in {}", shown(&cache.display().to_string())));
     }
@@ -185,7 +192,12 @@ fn who(source: &BindingSource) -> String {
             version,
             ..
         } => format!("{build} · {indexer} {version}"),
-        BindingSource::Adapter { id, version } => format!("{id} {version}"),
+        BindingSource::Adapter { program, local } => format!(
+            "{} {}{}",
+            program.id(),
+            program.version(),
+            if *local { " · of the local files" } else { "" }
+        ),
     };
     shown(&who)
 }

@@ -65,6 +65,7 @@ pub use launch::{Agent, Agents, Launched, Outcome, Place};
 pub use metrics::{Stage, StageEvent, StageMetric, StageResult};
 pub use outputs::{Outputs, StageRecords};
 pub use pipelines::{PipelineFileError, read_pipeline};
+pub use processes::Descendants;
 pub use programs::{ProgramError, Programs, choose, choose_explicit, program_in};
 pub use publish::{Publication, PublishError, Publisher, PushEvidence};
 pub use rounds::{

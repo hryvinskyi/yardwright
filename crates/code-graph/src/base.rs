@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use yw_code_engine::{EngineError, OverBase, Unheld};
 use yw_code_model::names::RelativePath;
 use yw_code_model::reader::CoverageLevel;
-use yw_code_store::{CoveredAt, Reader, StoreError};
+use yw_code_store::{CoveredAt, Reader};
 
 use crate::error::Result;
 use crate::graph::Graph;
@@ -19,22 +19,23 @@ pub(crate) struct Base {
     unheld: Unheld,
 }
 
+/// The commit that the files of a view lie on; none for a commit itself.
+pub(crate) fn commit_under(view: &Fixed, files: &Files<'_>) -> Option<Fixed> {
+    match view {
+        Fixed::Working | Fixed::Staged => Some(Fixed::Revision(files.selection().revision.clone())),
+        Fixed::Revision(_) => None,
+    }
+}
+
 impl Graph {
     /// The commit that the files of a view lie on; none for a commit itself, and none when neither a
     /// build nor a report spoke of it.
     pub(crate) fn base_of(&self, view: &Fixed, files: &Files<'_>) -> Result<Option<Base>> {
-        match view {
-            Fixed::Working | Fixed::Staged => {}
-            Fixed::Revision(_) => return Ok(None),
-        }
-        let base = Fixed::Revision(files.selection().revision.clone());
-        let Some(store) = self.cache().kept()? else {
+        let Some(base) = commit_under(view, files) else {
             return Ok(None);
         };
-        let reader = match store.reader(&self.key(&base)) {
-            Ok(reader) => reader,
-            Err(StoreError::NoView) => return Ok(None),
-            Err(error) => return Err(self.cache().failed(error)),
+        let Some(reader) = self.kept_reader(&base)? else {
+            return Ok(None);
         };
         if !reader.is_spoken_of().map_err(EngineError::from)? {
             return Ok(None);

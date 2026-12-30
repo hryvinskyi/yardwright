@@ -29,12 +29,15 @@ mod handed;
 mod holding;
 mod local;
 mod mismatch;
+pub mod ports;
+mod programs;
 mod questions;
 mod scip;
 mod selection;
 mod source;
 mod status;
 mod texts;
+mod verify;
 mod view;
 
 pub use anchors::{Anchor, AnchorCheck, AnchorReport, Evidence, Examined, Part, Verdict};

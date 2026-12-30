@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 use yw_code_engine::EngineError;
+use yw_code_model::adapter::Operation;
 use yw_code_model::digest::Digest;
 use yw_code_model::facts::FactsVersion;
 use yw_code_model::gaps::{Gap, GapReason};
@@ -39,6 +40,10 @@ pub struct Status {
     pub kept: Option<Kept>,
     /// The file it is kept in; none when it ends with the process.
     pub cache: Option<PathBuf>,
+    /// What no program outside is allowed to be asked, for each language of the view. Empty when no
+    /// program is allowed at all.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub unasked: BTreeMap<Language, Vec<Operation>>,
 }
 
 /// A view as it is kept.

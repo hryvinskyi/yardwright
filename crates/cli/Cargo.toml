@@ -28,7 +28,9 @@ clap = { version = "4.6.7", features = ["derive"] }
 tokio = { version = "1.54.0", features = ["process", "rt", "signal", "sync", "time"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
+tempfile = "3.27.0"
 toml = "1.1.8"
+toml_edit = "0.25.22"
 gethostname = "1.1.0"
 tracing = "0.1.44"
 time = "0.3.55"
@@ -53,7 +55,6 @@ yw-fake-endpoints = { path = "../fake-endpoints" }
 yw-test-server = { path = "../test-server" }
 minisign = "0.10.0"
 serde_json = "1.0.154"
-tempfile = "3.27.0"
 url = "2.5.8"
 
 [[bench]]

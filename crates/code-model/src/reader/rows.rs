@@ -6,10 +6,11 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use super::OutsideTarget;
+use crate::adapter::AdapterProgram;
 use crate::digest::Digest;
-use crate::evidence::{Evidence, TestResult};
+use crate::evidence::{Evidence, TestResult, is_false};
 use crate::facts::{Condition, Declaration, FileModule, Import, LocalId, Reference};
-use crate::names::{AdapterId, BuildId, Language, RelativePath};
+use crate::names::{BuildId, Language, RelativePath};
 use crate::place::LineStarts;
 use crate::snapshot::Revision;
 
@@ -160,10 +161,13 @@ pub enum BindingSource {
     },
     /// A program outside.
     Adapter {
-        /// The program.
-        id: AdapterId,
-        /// Its version.
-        version: String,
+        /// The program. In JSON its id, its version and its mark stand beside `local`.
+        #[serde(flatten)]
+        program: AdapterProgram,
+        /// Whether it saw local files. What it said holds for exactly those files then: the store
+        /// drops it with any change of the view.
+        #[serde(default, skip_serializing_if = "is_false")]
+        local: bool,
     },
 }
 
@@ -205,10 +209,11 @@ impl Binding {
                 version: version.clone(),
                 revision: self.revision.clone(),
             },
-            BindingSource::Adapter { id, version } => Evidence::Adapter {
-                id: id.clone(),
-                version: version.clone(),
+            BindingSource::Adapter { program, local } => Evidence::Adapter {
+                id: program.id().clone(),
+                version: program.version().to_owned(),
                 revision: self.revision.clone(),
+                local: *local,
             },
         }
     }

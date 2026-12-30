@@ -69,6 +69,22 @@ impl Languages {
         self
     }
 
+    /// The same with another adapter for a language, made of the one that reads it so far, if there is one.
+    /// The two never stand beside each other, so that a language has one version of its grammar.
+    #[must_use]
+    pub fn replacing(
+        mut self,
+        language: &Language,
+        make: impl FnOnce(Option<Box<dyn LanguageAdapter>>) -> Box<dyn LanguageAdapter>,
+    ) -> Self {
+        let known = self
+            .adapters
+            .iter()
+            .rposition(|adapter| adapter.language() == *language);
+        let known = known.map(|place| self.adapters.remove(place));
+        self.with(make(known))
+    }
+
     /// The same with one more ecosystem.
     #[must_use]
     pub fn with_manifests(mut self, reader: Box<dyn ManifestReader>) -> Self {

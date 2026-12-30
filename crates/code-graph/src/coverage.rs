@@ -80,8 +80,7 @@ impl Graph {
         let manifest = Manifest::read(manifest)?;
         let revision = handed::commit(&self.repo, &manifest.revision)?;
         let view = Fixed::Revision(revision.clone());
-        let files = self.files(&view)?;
-        self.take_in(&view, &files)?;
+        let (files, _) = self.brought(&view)?;
         let mut reading = Reading {
             root: self.root(),
             files,

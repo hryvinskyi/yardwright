@@ -852,6 +852,9 @@ PUT /v1/texts/{name} words
 PUT /v1/tracker/token (bytes)
 
 [what the API answers]
+adapter::AdapterProgram.id
+adapter::AdapterProgram.mark
+adapter::AdapterProgram.version
 address::Address.digest
 address::Address.extent: place::Span
 address::Address.module: modules::FileModule
@@ -1083,6 +1086,7 @@ envelope::Answer.more (may be absent)
 envelope::Answer.requested: envelope::Requested
 envelope::Answer.restricted
 envelope::Answer.result
+envelope::Answer.said[]: said::Said (may be absent)
 envelope::Answer.stopped = depth | nodes | time | size | other (may be absent)
 envelope::Requested
 envelope::Requested: snapshot::Version
@@ -1520,6 +1524,7 @@ event::YieldUnescalated.to
 events::EventsAnswer.events[]: views::EventView
 events::EventsAnswer.next (may be null)
 evidence::Evidence(adapter).id
+evidence::Evidence(adapter).local (may be absent)
 evidence::Evidence(adapter).revision
 evidence::Evidence(adapter).version
 evidence::Evidence(build).build
@@ -2100,8 +2105,8 @@ review::SettledAnswer.completed
 review::SettledView.claim
 review::SettledView.item
 routes::HealthAnswer.ok
-rows::BindingSource.adapter.id
-rows::BindingSource.adapter.version
+rows::BindingSource.adapter has the keys of adapter::AdapterProgram
+rows::BindingSource.adapter.local (may be absent)
 rows::BindingSource.build.artifact
 rows::BindingSource.build.build
 rows::BindingSource.build.indexer
@@ -2177,6 +2182,12 @@ runs::Capabilities.sessions
 runs::TakenAnswer.seq
 runs::TakenAnswer.taken
 runs::TakenAnswer.wanted[] (may be absent)
+said::Said.about: address::Address (may be absent)
+said::Said.operation = implementations | consumers | overview | other
+said::Said.places[]: types::Location (may be absent)
+said::Said.program
+said::Said.text (may be absent)
+said::Said.version
 search::SearchAnswerView.items[]: items::SimilarItemView
 search::SearchAnswerView.meaning
 search::SearchAnswerView.shrunk

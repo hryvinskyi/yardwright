@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::Continuation;
+use super::{Continuation, Said};
 use crate::gaps::{Gap, StopReason};
 use crate::snapshot::Version;
 
@@ -61,6 +61,9 @@ pub struct Answer<T> {
     /// Whether a part of the graph is closed to the reader. It says nothing of whether that part
     /// holds anything that was asked for.
     pub restricted: bool,
+    /// What programs outside said beside the graph.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub said: Vec<Said>,
     /// The result.
     pub result: T,
 }
@@ -83,6 +86,8 @@ struct Received<T> {
     more: Option<Continuation>,
     #[serde(default)]
     restricted: bool,
+    #[serde(default)]
+    said: Vec<Said>,
     result: T,
 }
 
@@ -99,6 +104,7 @@ impl<T> Answer<T> {
             stopped: None,
             more: None,
             restricted: false,
+            said: Vec::new(),
             result,
         }
     }
@@ -142,6 +148,7 @@ impl<T> Answer<T> {
             stopped: self.stopped,
             more: self.more,
             restricted: self.restricted,
+            said: self.said,
             result: change(self.result),
         }
     }
@@ -165,6 +172,7 @@ impl<T> From<Received<T>> for Answer<T> {
             stopped: received.stopped,
             more: received.more,
             restricted: received.restricted,
+            said: received.said,
             result: received.result,
         };
         answer.settle();

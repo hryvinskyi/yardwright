@@ -3,8 +3,9 @@ use std::time::Duration;
 
 use clap::{Args, Subcommand};
 use yw_code_graph::{Languages, Limits, View};
+use yw_code_model::adapter::Operation;
 use yw_code_model::answer::Continuation;
-use yw_code_model::names::{Language, RelativePath};
+use yw_code_model::names::{AdapterId, Language, RelativePath};
 use yw_code_model::place::Place;
 use yw_code_model::reader::CoverageLevel;
 
@@ -86,8 +87,55 @@ pub enum CodeCommand {
         #[arg(long)]
         manifest: PathBuf,
     },
+    /// List the programs outside that this machine allows to answer questions of the code, or allow one.
+    Adapters {
+        #[command(subcommand)]
+        command: Option<AdapterCommand>,
+    },
     /// Offer local yw_explore and yw_impact tools to a trusted client over stdio.
     Mcp,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum AdapterCommand {
+    /// Allow a program, or the new file of one that is allowed. Asks a person at a terminal, and starts
+    /// the program once to hear what it can do.
+    Allow(AllowAdapter),
+}
+
+#[derive(Debug, Args)]
+pub struct AllowAdapter {
+    /// What the program is called here.
+    pub id: AdapterId,
+    /// Its file, as an absolute path that is no link. Without it, the one that is allowed already.
+    #[arg(long, value_name = "FILE")]
+    pub program: Option<PathBuf>,
+    /// It speaks the language server protocol and not the contract of yw.
+    #[arg(long = "language-server")]
+    pub is_language_server: bool,
+    /// A language that it is asked about. Without any, those that it says it knows.
+    #[arg(long = "language", value_name = "LANGUAGE")]
+    pub languages: Vec<Language>,
+    /// What it is used for: facts, definition, references, implementations, consumers or overview.
+    /// Without any, all that it says it can do.
+    #[arg(long = "operation", value_name = "OPERATION", value_parser = operation)]
+    pub operations: Vec<Operation>,
+    /// An ending of the files of a language that yw does not read by itself, without the dot.
+    #[arg(long = "ending", value_name = "ENDING")]
+    pub endings: Vec<String>,
+    /// An argument that it is started with. Name a script by its absolute path.
+    #[arg(long = "argument", value_name = "TEXT", allow_hyphen_values = true)]
+    pub arguments: Vec<String>,
+    /// The name of a variable that it gets beside PATH and HOME.
+    #[arg(long = "environment", value_name = "NAME")]
+    pub environment: Vec<String>,
+    /// Put it before everything else that does the same for the same language.
+    #[arg(long)]
+    pub prefer: bool,
+    /// Let it run code of this repository, whatever branch is checked out. A language server needs that.
+    /// Any other program is started in the checkout then, and otherwise in the directory of its file.
+    #[arg(long)]
+    pub trust_checkout: bool,
 }
 
 #[derive(Debug, Args)]
@@ -124,6 +172,10 @@ pub struct Walk {
     /// Leave out the code of the definitions.
     #[arg(long)]
     no_text: bool,
+    /// Ask the programs that yw code adapters lists about what the code leaves open. Waiting for them
+    /// is not counted in --time.
+    #[arg(long)]
+    pub verify: bool,
     #[command(flatten)]
     pub time: Time,
 }
@@ -155,6 +207,13 @@ impl Time {
     pub const fn most(&self) -> Duration {
         Duration::from_secs(self.seconds)
     }
+}
+
+fn operation(text: &str) -> Result<Operation, String> {
+    Operation::named(text).ok_or_else(|| {
+        let names = Operation::ALL.map(Operation::name);
+        format!("the operations are {}", names.join(", "))
+    })
 }
 
 fn required(text: &str) -> Result<(Language, CoverageLevel), String> {

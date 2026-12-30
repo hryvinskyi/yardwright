@@ -1,8 +1,11 @@
 //! The questions to a checkout. Each is asked of the files as they are at that moment.
 
-use yw_code_engine::{Delta, Engine, EngineError, Question, impact};
+use std::collections::BTreeSet;
+
+use yw_code_engine::{Delta, Engine, EngineError, Limits as EngineLimits, Question, impact};
 use yw_code_model::answer::{
-    Address, Answer, Exploration, Found, Impact, Node, Requested, TypeAnswer, ViewSide,
+    Address, Answer, Continuation, Exploration, Found, Impact, Node, Requested, TypeAnswer,
+    ViewSide,
 };
 use yw_code_model::names::RelativePath;
 use yw_code_model::place::Place;
@@ -13,6 +16,8 @@ use crate::asking::Asking;
 use crate::base::{Base, over};
 use crate::error::{Error, Result};
 use crate::graph::Graph;
+use crate::source::Files;
+use crate::verify::Open;
 use crate::view::{Fixed, View};
 use crate::{choosing, fragments};
 
@@ -28,15 +33,43 @@ impl Graph {
         question: &str,
         asking: &Asking<'_>,
     ) -> Result<Answer<Exploration>> {
-        let question = Question::parse(question)?;
+        let parsed = Question::parse(question)?;
         let limits = asking.limits()?;
         let fixed = self.fix(view)?;
-        let files = self.files(&fixed)?;
-        self.take_in(&fixed, &files)?;
-        let (reader, base) = (self.reader(&fixed)?, self.base_of(&fixed, &files)?);
+        let (files, _) = self.brought(&fixed)?;
+        let explored =
+            |budget| self.explored(&fixed, &files, &parsed, &limits, asking.more, budget);
+        let mut answer = explored(asking.budget)?;
+        if let Some(budget) = asking.verifying() {
+            let open = Open::of_exploration(&answer.result, question);
+            let heard = self.verify(&fixed, &files, &open, asking.answers_within)?;
+            if heard.is_new {
+                answer = explored(budget)?;
+            }
+            answer.add_gaps(heard.gaps);
+            answer.said = heard.said;
+        }
+        if asking.texts && answer.found() != Found::Ambiguous {
+            let Exploration { roots, nodes, .. } = &answer.result;
+            let roots = roots.iter().map(|root| &root.address);
+            answer.result.fragments = fragments::of(described(roots, nodes), &files);
+        }
+        Ok(self.with_words(answer, view))
+    }
+
+    fn explored(
+        &self,
+        view: &Fixed,
+        files: &Files<'_>,
+        question: &Question,
+        limits: &EngineLimits,
+        more: Option<&Continuation>,
+        budget: &dyn Budget,
+    ) -> Result<Answer<Exploration>> {
+        let (reader, base) = (self.reader(view)?, self.base_of(view, files)?);
         let known = over(&reader, base.as_ref());
-        let engine = Engine::new(&known, asking.budget);
-        let mut answer = engine.explore(&question, &[], &limits, asking.more)?;
+        let engine = Engine::new(&known, budget);
+        let mut answer = engine.explore(question, &[], limits, more)?;
         let Exploration {
             nodes,
             links,
@@ -45,12 +78,7 @@ impl Graph {
         } = &mut answer.result;
         choosing::tell(&engine, &known, nodes, links.iter(), implementations)?;
         end(reader);
-        if asking.texts && answer.found() != Found::Ambiguous {
-            let Exploration { roots, nodes, .. } = &answer.result;
-            let roots = roots.iter().map(|root| &root.address);
-            answer.result.fragments = fragments::of(described(roots, nodes), &files);
-        }
-        Ok(told(answer, view))
+        Ok(answer)
     }
 
     /// The types of what stands at a place.
@@ -66,8 +94,7 @@ impl Graph {
         budget: &dyn Budget,
     ) -> Result<Answer<TypeAnswer>> {
         let fixed = self.fix(view)?;
-        let files = self.files(&fixed)?;
-        self.take_in(&fixed, &files)?;
+        let (files, _) = self.brought(&fixed)?;
         let (reader, base) = (self.reader(&fixed)?, self.base_of(&fixed, &files)?);
         let file = reader.file(path).map_err(EngineError::from)?;
         let file = file.ok_or_else(|| EngineError::NoSuchFile(path.clone()))?;
@@ -78,7 +105,7 @@ impl Graph {
         let known = over(&reader, base.as_ref());
         let answer = Engine::new(&known, budget).type_at(path, offset)?;
         end(reader);
-        Ok(told(answer, view))
+        Ok(self.with_words(answer, view))
     }
 
     /// What changed between a commit and a view, and who depends on it.
@@ -90,16 +117,56 @@ impl Graph {
         let base = self.repo.revision(base)?;
         let (old, new) = (Fixed::Revision(base.clone()), self.fix(view)?);
         // Both are written before one is read: a store in memory cannot be written while it is.
-        self.bring_up_to_date(&old)?;
-        let files = self.files(&new)?;
-        self.take_in(&new, &files)?;
+        let (files_before, _) = self.brought(&old)?;
+        let (files, _) = self.brought(&new)?;
         let renamed = self.repo.renamed(&base, &new)?;
-        let (before, after) = (self.reader(&old)?, self.reader(&new)?);
+        let compared = |budget| {
+            let more = asking.more;
+            self.compared((&old, &new), &files, &renamed, &limits, more, budget)
+        };
+        let mut answer = compared(asking.budget)?;
+        if let Some(budget) = asking.verifying() {
+            let (open_before, open) = Open::of_impact(&answer.result);
+            let within = asking.answers_within;
+            let heard_before = self.verify(&old, &files_before, &open_before, within)?;
+            let heard = self.verify(&new, &files, &open, within)?;
+            if heard_before.is_new || heard.is_new {
+                answer = compared(budget)?;
+            }
+            let gaps: BTreeSet<_> = heard_before.gaps.into_iter().chain(heard.gaps).collect();
+            answer.add_gaps(gaps);
+            answer.said = heard.said;
+        }
+        if asking.texts {
+            let Impact { changes, nodes, .. } = &answer.result;
+            let changed = changes.iter().filter_map(|change| change.after.as_ref());
+            answer.result.fragments = fragments::of(described(changed, nodes), &files);
+        }
+        Ok(self.with_words(answer, view))
+    }
+
+    /// The answer with the view as it was named, and with the programs that gave out over reading files.
+    fn with_words<T>(&self, mut answer: Answer<T>, view: &View) -> Answer<T> {
+        answer.requested = Requested::Text(view.words().to_owned());
+        answer.add_gaps(self.programs.gaps());
+        answer
+    }
+
+    fn compared(
+        &self,
+        (old, new): (&Fixed, &Fixed),
+        files: &Files<'_>,
+        renamed: &[(RelativePath, RelativePath)],
+        limits: &EngineLimits,
+        more: Option<&Continuation>,
+        budget: &dyn Budget,
+    ) -> Result<Answer<Impact>> {
+        let (before, after) = (self.reader(old)?, self.reader(new)?);
         let mut delta = Delta::between(&before, &after)?;
-        for (old, new) in &renamed {
+        for (old, new) in renamed {
             delta = delta.with_renamed(old, new);
         }
-        let base = self.base_of(&new, &files)?;
+        let base = self.base_of(new, files)?;
         let known = (over(&before, None), over(&after, base.as_ref()));
         // What builds say of local files they said of the commit under them.
         let spoken_of = base.as_ref().map_or(&after, Base::reader);
@@ -111,14 +178,9 @@ impl Graph {
                 delta.evidence.push(path);
             }
         }
-        let engine = Engine::new(&known.1, asking.budget);
-        let mut answer = impact(
-            &Engine::new(&known.0, asking.budget),
-            &engine,
-            &delta,
-            &limits,
-            asking.more,
-        )?;
+        let engine = Engine::new(&known.1, budget);
+        let before_it = Engine::new(&known.0, budget);
+        let mut answer = impact(&before_it, &engine, &delta, limits, more)?;
         let Impact {
             nodes,
             consumers,
@@ -130,12 +192,7 @@ impl Graph {
         choosing::tell(&engine, &known.1, nodes, uses, implementations)?;
         end(before);
         end(after);
-        if asking.texts {
-            let Impact { changes, nodes, .. } = &answer.result;
-            let changed = changes.iter().filter_map(|change| change.after.as_ref());
-            answer.result.fragments = fragments::of(described(changed, nodes), &files);
-        }
-        Ok(told(answer, view))
+        Ok(answer)
     }
 }
 
@@ -151,9 +208,4 @@ fn described<'a>(
 /// this one is there: that it could not be kept is no failure of the question.
 fn end(reader: Reader) {
     let _ = reader.finish();
-}
-
-fn told<T>(mut answer: Answer<T>, view: &View) -> Answer<T> {
-    answer.requested = Requested::Text(view.words().to_owned());
-    answer
 }

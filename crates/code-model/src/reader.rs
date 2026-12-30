@@ -12,14 +12,16 @@ pub use rows::{
     SourceFile, SymbolId,
 };
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use thiserror::Error;
 
+use crate::adapter::AdapterProgram;
 use crate::facts::{FileFacts, FileModule, Import, Local};
 use crate::gaps::{Gap, StopReason};
 use crate::interfaces::InterfaceFact;
-use crate::names::{Directory, RelativePath};
+use crate::names::{Directory, Language, RelativePath};
 use crate::packages::Package;
 use crate::snapshot::Version;
 
@@ -36,6 +38,9 @@ pub enum ReadError {
     #[error("the snapshot is no longer kept")]
     Gone,
 }
+
+/// The programs outside that give facts, by the language that each of them reads.
+pub type Programs = BTreeMap<Language, AdapterProgram>;
 
 /// The part of a graph whose gaps are asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,6 +69,10 @@ pub enum GapScope {
 pub trait GraphReader {
     /// Which code the snapshot is of.
     fn version(&self) -> &Version;
+
+    /// The programs outside that gave the facts of the files of a language. A language that a grammar
+    /// of this program's own reads has none.
+    fn programs(&self) -> Result<Arc<Programs>, ReadError>;
 
     /// How well the files are covered.
     ///

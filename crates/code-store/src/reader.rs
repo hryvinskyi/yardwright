@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rusqlite::{Connection, OptionalExtension, Params, Row, TransactionBehavior, params};
+use yw_code_model::adapter::AdapterProgram;
 use yw_code_model::evidence::Evidence;
 use yw_code_model::facts::{FileFacts, FileModule, Import, Local, LocalId};
 use yw_code_model::gaps::Gap;
@@ -16,10 +17,11 @@ use yw_code_model::interfaces::InterfaceFact;
 use yw_code_model::names::RelativePath;
 use yw_code_model::packages::Package;
 use yw_code_model::place::Span;
+use yw_code_model::publication::Speaker;
 use yw_code_model::reader::{
     Binding, BindingTarget, Coverage, DeclarationRow, FileId, FileRow, GapScope, GraphReader,
-    ImportRow, Moved, Observation, Page, ReadError, ReferenceId, ReferenceRow, Resolution,
-    SourceFile, SymbolId, Used,
+    ImportRow, Moved, Observation, Page, Programs, ReadError, ReferenceId, ReferenceRow,
+    Resolution, SourceFile, SymbolId, Used,
 };
 use yw_code_model::snapshot::{ResolverVersion, Version};
 
@@ -33,7 +35,7 @@ use crate::key::ViewKey;
 use crate::lean;
 use crate::report::CoveredAt;
 use crate::rows::Lead;
-use crate::view::{self, View};
+use crate::view::{self, View, programs};
 use crate::words;
 
 type Answer<T> = Result<T, ReadError>;
@@ -62,6 +64,7 @@ pub struct Reader {
     interfaces: OnceCell<Arc<[InterfaceFact]>>,
     /// What those who spoke of the view are as evidence, by their names.
     witnesses: OnceCell<BTreeMap<String, Evidence>>,
+    programs: OnceCell<Arc<Programs>>,
     /// The files that rows were read of, by their id.
     files: RefCell<HashMap<u64, Known>>,
     blocks: Blocks,
@@ -145,6 +148,7 @@ impl Reader {
             packages: OnceCell::new(),
             interfaces: OnceCell::new(),
             witnesses: OnceCell::new(),
+            programs: OnceCell::new(),
             files: RefCell::default(),
             blocks: Blocks::default(),
             facts: RefCell::default(),
@@ -195,9 +199,18 @@ impl Reader {
         Ok(spoken.unwrap_or(false))
     }
 
+    /// The programs outside whose word where names lead stands in the view.
+    ///
+    /// # Errors
+    /// [`ReadError`] when the graph cannot be read.
+    pub fn programs_heard(&self) -> Result<BTreeSet<AdapterProgram>, ReadError> {
+        evidence::programs_heard(&self.db, self.view.id).map_err(unread)
+    }
+
     /// The files that are the same in an earlier view of the store and that builds cover in both,
     /// where they do not say the same of them. What leads to a file that is not the same is left out,
-    /// for there the code is other and not what is known of it.
+    /// for there the code is other and not what is known of it. So is what programs outside said: they
+    /// are asked about a few places of one view, and that nobody asked about the other is no change.
     ///
     /// # Errors
     /// [`ReadError`] when the graph cannot be read.
@@ -322,7 +335,21 @@ impl Reader {
         if let Some(witnesses) = self.witnesses.get() {
             return Ok(witnesses);
         }
-        let present = evidence::present(&self.db, self.view.id).map_err(unread)?;
+        let mut present = evidence::present(&self.db, self.view.id).map_err(unread)?;
+        let Version {
+            revision, layer, ..
+        } = &self.view.version;
+        for program in self.programs()?.values() {
+            let speaker = Speaker::Adapter(program.id().clone());
+            present
+                .entry(speaker.to_string())
+                .or_insert_with(|| Evidence::Adapter {
+                    id: program.id().clone(),
+                    version: program.version().to_owned(),
+                    revision: revision.clone(),
+                    local: layer.is_local(),
+                });
+        }
         Ok(self.witnesses.get_or_init(|| present))
     }
 
@@ -378,6 +405,12 @@ fn keep(
 impl GraphReader for Reader {
     fn version(&self) -> &Version {
         &self.view.version
+    }
+
+    fn programs(&self) -> Answer<Arc<Programs>> {
+        Ok(Arc::clone(self.programs.get_or_init(|| {
+            Arc::new(programs(&self.view.versions.grammars))
+        })))
     }
 
     fn coverage(&self) -> Answer<Coverage> {

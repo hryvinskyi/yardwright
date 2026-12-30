@@ -12,6 +12,24 @@ pub(crate) fn is_unread(file: &SourceFile) -> bool {
     file.language == Language::text()
 }
 
+/// Why nobody knows what a name means that stands in a file of a language that is read, where no
+/// reference covers it. A program outside may have failed to read that very file.
+pub(crate) fn unexplained<R: GraphReader + ?Sized>(
+    lookups: &Lookups<'_, R>,
+    name: &str,
+    path: RelativePath,
+) -> Result<Gap, EngineError> {
+    let hiding = lookups.hiding_gaps(Some(&path))?;
+    let failed = |gap: &Gap| gap.reason == GapReason::AdapterFailed;
+    Ok(match hiding.into_iter().find(failed) {
+        Some(gap) => Gap {
+            path: Some(path),
+            ..gap
+        },
+        None => uncovered(name, path),
+    })
+}
+
 /// A name that stands in a file that was read, where no reference covers it.
 pub(crate) fn uncovered(name: &str, path: RelativePath) -> Gap {
     Gap {

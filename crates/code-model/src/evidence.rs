@@ -109,6 +109,11 @@ pub struct InterfaceDocument {
     pub version: Option<String>,
 }
 
+/// Whether a mark is not set, so that it is left out of the JSON.
+pub(crate) const fn is_false(mark: &bool) -> bool {
+    !*mark
+}
+
 /// What a relation rests on.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -137,6 +142,9 @@ pub enum Evidence {
         version: String,
         /// The revision it answered for.
         revision: Revision,
+        /// Whether it saw local files that lie on that revision, and not the revision itself.
+        #[serde(default, skip_serializing_if = "is_false")]
+        local: bool,
     },
     /// The manifest of a package names the other package.
     Manifest {

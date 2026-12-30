@@ -34,6 +34,8 @@ pub(crate) struct Files<'g> {
     view: &'g Fixed,
     texts: Texts<'g>,
     selection: Selection,
+    /// What is not known because a program that was to read files gave out.
+    outages: Vec<Gap>,
     /// What the documents say, once it was asked for.
     documents: OnceLock<Documents>,
 }
@@ -48,8 +50,14 @@ impl<'g> Files<'g> {
             view,
             texts,
             selection,
+            outages: Vec::new(),
             documents: OnceLock::new(),
         })
+    }
+
+    /// The same files, with what is not known of them because programs gave out.
+    pub(crate) fn without(self, outages: Vec<Gap>) -> Self {
+        Self { outages, ..self }
     }
 
     pub(crate) const fn selection(&self) -> &Selection {
@@ -142,7 +150,8 @@ impl<'g> Files<'g> {
         let (packages, more) = self.packages()?;
         let more = more
             .into_iter()
-            .chain(self.documents()?.gaps.iter().cloned());
+            .chain(self.documents()?.gaps.iter().cloned())
+            .chain(self.outages.iter().cloned());
         let mut gaps: Vec<_> = self.selection.gaps().chain(more).collect();
         gaps.sort();
         let files = self.selection.files.iter();

@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::index::{Index, position, under};
+use crate::adapter::AdapterProgram;
 use crate::digest::{Digest, EncodeError};
 use crate::facts::{
     Condition, Declaration, FileFacts, FileModule, Import, Local, LocalId, ModuleRef,
@@ -14,8 +15,8 @@ use crate::names::{RelativePath, RepositoryId};
 use crate::packages::Package;
 use crate::reader::{
     Binding, BindingTarget, Coverage, DeclarationRow, FileId, FileRow, GapScope, GraphReader,
-    ImportRow, Moved, Observation, Page, ReadError, ReferenceId, ReferenceRow, Resolution,
-    SourceFile, SymbolId,
+    ImportRow, Moved, Observation, Page, Programs, ReadError, ReferenceId, ReferenceRow,
+    Resolution, SourceFile, SymbolId,
 };
 use crate::snapshot::{Layer, Revision, Version};
 
@@ -337,6 +338,14 @@ fn words_of(name: &str) -> BTreeSet<String> {
 impl GraphReader for MemoryGraph {
     fn version(&self) -> &Version {
         &self.version
+    }
+
+    fn programs(&self) -> Result<Arc<Programs>, ReadError> {
+        let of = |file: &MemoryFile| {
+            let program = AdapterProgram::of(&file.facts.grammar)?;
+            Some((file.facts.language.clone(), program))
+        };
+        Ok(Arc::new(self.files.iter().filter_map(of).collect()))
     }
 
     fn coverage(&self) -> Result<Coverage, ReadError> {

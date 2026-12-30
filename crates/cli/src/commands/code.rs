@@ -1,6 +1,7 @@
 //! Questions to the code of one checkout. What is learned of it is kept in the state directory of the
 //! client, and no session is needed.
 
+mod adapters;
 mod telling;
 mod tools;
 
@@ -10,7 +11,8 @@ use std::time::{Duration, Instant};
 
 use yw_client::locations::Locations;
 use yw_code_graph::{Anchor, Asking, Error, Graph, Languages, Synchronised, View, worktree_key};
-use yw_code_model::answer::Continuation;
+use yw_code_model::answer::{Continuation, Link, ViewSide};
+use yw_code_model::evidence::Confidence;
 use yw_code_model::gaps::StopReason;
 use yw_code_model::publication::Requirements;
 use yw_code_model::reader::Budget;
@@ -51,9 +53,23 @@ pub fn run(
     let state = Locations::from_env(&|key| env.get(key).cloned())
         .map_err(|error| Failure::config("no_directory", error.to_string()))?;
     let directory = std::env::current_dir().map_err(|_| failure(Error::Git))?;
+    // The programs are listed and allowed without the graph, also when an entry of theirs is refused.
+    let operation = match operation {
+        CodeOperation::Code(CodeCommand::Adapters { command }) => {
+            return adapters::run(command, &directory, env, printer);
+        }
+        other @ (CodeOperation::Code(_)
+        | CodeOperation::Explore { .. }
+        | CodeOperation::Impact { .. }) => other,
+    };
     let key = worktree_key(&directory).map_err(failure)?;
     let cache = state.state_dir().join("code").join(key);
-    let graph = Graph::open(&directory, Some(&cache), Languages::standard()).map_err(failure)?;
+    let languages = Languages::standard();
+    let graph = match adapters::host(&directory, env)? {
+        Some(host) => Graph::open_with(&directory, Some(&cache), languages, host),
+        None => Graph::open(&directory, Some(&cache), languages),
+    };
+    let graph = graph.map_err(failure)?;
     match operation {
         CodeOperation::Code(command) => maintain(command, graph, printer),
         CodeOperation::Explore {
@@ -62,29 +78,50 @@ pub fn run(
             walk,
         } => {
             let (patience, more) = (Patience::new(walk.time.most()), walk.more());
-            let asking = asking(&walk, &patience, more.as_ref());
+            let again = walk.verify.then(|| Patience::new(walk.time.most()));
+            let asking = asking(&walk, &patience, again.as_ref(), more.as_ref());
             let answer = graph.explore(&source.view(), &query.join(" "), &asking);
             let answer = answer.map_err(failure)?;
-            printer.show_foreign(&answer, || telling::exploration(&answer));
+            let mut links = answer.result.links.iter();
+            let could = !walk.verify && more.is_none() && links.any(|link| can_ask(&graph, link));
+            printer.show_foreign(&answer, || telling::exploration(&answer, could));
             Ok(())
         }
         CodeOperation::Impact { base, source, walk } => {
             let (patience, more) = (Patience::new(walk.time.most()), walk.more());
-            let asking = asking(&walk, &patience, more.as_ref());
+            let again = walk.verify.then(|| Patience::new(walk.time.most()));
+            let asking = asking(&walk, &patience, again.as_ref(), more.as_ref());
             let answer = graph.impact(&base, &source.view(), &asking);
             let answer = answer.map_err(failure)?;
-            printer.show_foreign(&answer, || telling::impact(&answer));
+            let consumers = answer.result.consumers.iter();
+            let mut links = consumers
+                .filter(|one| one.side == ViewSide::After)
+                .map(|one| &one.link);
+            let could = !walk.verify && more.is_none() && links.any(|link| can_ask(&graph, link));
+            printer.show_foreign(&answer, || telling::impact(&answer, could));
             Ok(())
         }
     }
 }
 
-fn asking<'a>(walk: &Walk, budget: &'a Patience, more: Option<&'a Continuation>) -> Asking<'a> {
+/// Whether a use is only possible, and a program is allowed that may settle it.
+fn can_ask(graph: &Graph, link: &Link) -> bool {
+    link.confidence() == Confidence::Possible && graph.could_verify(link.path())
+}
+
+fn asking<'a>(
+    walk: &Walk,
+    budget: &'a Patience,
+    verify: Option<&'a Patience>,
+    more: Option<&'a Continuation>,
+) -> Asking<'a> {
     Asking {
         limits: walk.limits(),
         budget,
         more,
         texts: walk.has_texts(),
+        verify: verify.map(|budget| budget as &dyn Budget),
+        ..Asking::default()
     }
 }
 
@@ -146,6 +183,8 @@ fn maintain(command: CodeCommand, graph: Graph, printer: Printer) -> Result<(), 
             let observed = graph.import_coverage(&report, &manifest).map_err(failure)?;
             printer.show_foreign(&observed, || telling::observed(&observed));
         }
+        // Answered before the graph is opened.
+        CodeCommand::Adapters { .. } => {}
         CodeCommand::Mcp => return tools::serve(graph),
     }
     Ok(())

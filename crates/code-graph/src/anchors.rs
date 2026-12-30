@@ -84,18 +84,22 @@ impl Graph {
         let citations = Citations::of(anchors)?;
         let revision = self.repo.revision(base)?;
         let (before, after) = (Fixed::Revision(revision.clone()), self.fix(view)?);
-        let before = Files::of(&self.repo, &self.languages, &before)?;
-        let after = Files::of(&self.repo, &self.languages, &after)?;
-        let found = (
-            evidence(&before, &self.languages, &citations)?,
-            evidence(&after, &self.languages, &citations)?,
-        );
+        let read = |view| {
+            self.with_programs(|| {
+                let files = self.files(view)?;
+                let _turn = self.programs.look_at(&files);
+                let found = evidence(&files, &self.languages, &citations)?;
+                Ok((files, found))
+            })
+        };
+        let (before, of_before) = read(&before)?;
+        let (after, of_after) = read(&after)?;
         if self.repo.revision(base)? != revision || !after.are_still()? {
             return Err(Error::Moved);
         }
         let checks: Vec<_> = anchors
             .iter()
-            .zip(found.0.into_iter().zip(found.1))
+            .zip(of_before.into_iter().zip(of_after))
             .map(|(reference, (before, after))| AnchorCheck {
                 reference: reference.clone(),
                 verdict: compare(&before, &after),

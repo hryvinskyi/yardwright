@@ -14,8 +14,8 @@ use yw_code_model::packages::Package;
 use yw_code_model::place::{LineStarts, Site, Span};
 use yw_code_model::reader::{
     Binding, Budget, DeclarationRow, FileId, FileRow, GapScope, GraphReader, ImportRow,
-    ModuleDigest, Moved, Observation, Page, ReferenceId, ReferenceRow, Resolution, SourceFile,
-    SymbolAddressDigest, SymbolId, Used,
+    ModuleDigest, Moved, Observation, Page, Programs, ReferenceId, ReferenceRow, Resolution,
+    SourceFile, SymbolAddressDigest, SymbolId, Used,
 };
 use yw_code_model::snapshot::Version;
 
@@ -47,6 +47,7 @@ pub(crate) struct Lookups<'a, R: ?Sized> {
     budget: &'a dyn Budget,
     used: RefCell<BTreeSet<Used>>,
     lines: RefCell<BTreeMap<RelativePath, LineStarts>>,
+    programs: Known<(), Arc<Programs>>,
     packages: Known<(), Arc<[Package]>>,
     /// The documents of which some operation is known.
     documents: Known<(), Arc<BTreeSet<RelativePath>>>,
@@ -122,6 +123,7 @@ impl<'a, R: GraphReader + ?Sized> Lookups<'a, R> {
             budget,
             used: RefCell::new(BTreeSet::new()),
             lines: RefCell::new(BTreeMap::new()),
+            programs: Known::new(),
             packages: Known::new(),
             documents: Known::new(),
             unread_documents: Known::new(),
@@ -182,6 +184,13 @@ impl<'a, R: GraphReader + ?Sized> Lookups<'a, R> {
 
     pub fn version(&self) -> &'a Version {
         self.reader.version()
+    }
+
+    /// The programs outside that gave facts. An answer rests on them through the files that it saw, whose
+    /// facts are others once another program gives them. No budget ends it: the reader knows them all
+    /// along.
+    pub fn programs(&self) -> Result<Arc<Programs>, EngineError> {
+        self.programs.or_else((), || Ok(self.reader.programs()?))
     }
 
     pub fn packages(&self) -> Result<Arc<[Package]>, EngineError> {
@@ -623,6 +632,7 @@ const fn hides(reason: &GapReason) -> bool {
     matches!(
         reason,
         GapReason::GrammarError
+            | GapReason::AdapterFailed
             | GapReason::UnknownLanguage
             | GapReason::FileTooLarge
             | GapReason::TooManyFacts

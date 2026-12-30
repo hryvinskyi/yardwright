@@ -102,6 +102,29 @@ impl Repo {
         }
     }
 
+    /// Whether the working tree and the staging area are what the commit has: nothing is changed, and
+    /// nothing is new that Git does not ignore. A file that Git was told not to look at may be changed
+    /// without a word, so that a tree with one is not taken for the commit.
+    pub(crate) fn is_clean(&self) -> Result<bool> {
+        let changed = output(
+            &self.root,
+            &[
+                "status",
+                "--porcelain=v1",
+                "--untracked-files=all",
+                "--ignore-submodules=none",
+            ],
+        )?;
+        if !changed.is_empty() {
+            return Ok(false);
+        }
+        let listed = output(&self.root, &["ls-files", "-v", "-z"])?;
+        let mut rows = listed
+            .split(|byte| *byte == 0)
+            .filter(|row| !row.is_empty());
+        Ok(rows.all(|row| row.starts_with(b"H ")))
+    }
+
     /// The files that are the same under another path since a commit, though their texts may differ:
     /// the path before and the path after.
     ///

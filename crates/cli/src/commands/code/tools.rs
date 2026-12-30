@@ -8,6 +8,7 @@ use rmcp::{ServerHandler, ServiceExt, tool, tool_handler, tool_router};
 use serde::Deserialize;
 use std::time::Duration;
 use yw_code_graph::{Asking, Graph, Limits, View};
+use yw_code_model::reader::Budget;
 
 use super::Patience;
 
@@ -24,13 +25,25 @@ struct Tools {
 struct Query {
     /// A symbol, qualified name, question containing a name, or path:line:byte-column.
     query: String,
+    /// Ask the programs that a person allowed on this machine about what the code leaves open.
+    #[serde(default)]
+    verify: bool,
 }
-const fn asking(limits: Limits, budget: &Patience) -> Asking<'_> {
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Compared {
+    /// Ask the programs that a person allowed on this machine about what the code leaves open.
+    #[serde(default)]
+    verify: bool,
+}
+fn asking<'a>(limits: Limits, budget: &'a Patience, verify: Option<&'a Patience>) -> Asking<'a> {
     Asking {
         limits,
         budget,
         more: None,
         texts: true,
+        verify: verify.map(|budget| budget as &dyn Budget),
+        ..Asking::default()
     }
 }
 
@@ -65,7 +78,9 @@ impl Tools {
                 limit: 16,
             };
             let patience = Patience::new(MOST_TIME);
-            graph.explore(&View::Working, &q.query, &asking(limits, &patience))
+            let again = q.verify.then(|| Patience::new(MOST_TIME));
+            let asking = asking(limits, &patience, again.as_ref());
+            graph.explore(&View::Working, &q.query, &asking)
         })
         .await
     }
@@ -73,7 +88,7 @@ impl Tools {
         description = "Compare working files to HEAD in this checkout. Find changed definitions and possible consumers. Test locations do not prove coverage.",
         annotations(read_only_hint = true)
     )]
-    async fn yw_impact(&self) -> CallToolResult {
+    async fn yw_impact(&self, Parameters(q): Parameters<Compared>) -> CallToolResult {
         let graph = self.graph.clone();
         answer(move || {
             let limits = Limits {
@@ -81,7 +96,9 @@ impl Tools {
                 limit: 12,
             };
             let patience = Patience::new(MOST_TIME);
-            graph.impact("HEAD", &View::Working, &asking(limits, &patience))
+            let again = q.verify.then(|| Patience::new(MOST_TIME));
+            let asking = asking(limits, &patience, again.as_ref());
+            graph.impact("HEAD", &View::Working, &asking)
         })
         .await
     }

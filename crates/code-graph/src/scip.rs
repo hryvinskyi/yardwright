@@ -77,9 +77,8 @@ impl Graph {
         manifest.check_repository(&self.repo)?;
         let build = manifest.build()?;
         let view = Fixed::Revision(revision.clone());
-        let files = self.files(&view)?;
-        manifest.check_inputs(&files)?;
-        self.take_in(&view, &files)?;
+        manifest.check_inputs(&self.files(&view)?)?;
+        let (files, _) = self.brought(&view)?;
         let mut reading = Reading {
             files,
             reader: self.reader(&view)?,

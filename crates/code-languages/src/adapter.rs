@@ -33,6 +33,9 @@ pub enum ExtractError {
     /// hold.
     #[error("the facts of the file do not hold together: {0}")]
     Broken(#[from] FactsError),
+    /// A program outside that reads the language gave out, whatever file it is asked for.
+    #[error("the program that reads the language gave out: {0}")]
+    Program(String),
 }
 
 /// Reads the source files of one language.

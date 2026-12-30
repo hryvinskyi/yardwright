@@ -5,6 +5,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use rusqlite::{Connection, Transaction, TransactionBehavior};
+use yw_code_model::adapter::AdapterProgram;
 use yw_code_model::digest::Digest;
 use yw_code_model::interfaces::InterfaceFact;
 use yw_code_model::publication::PackKind;
@@ -95,11 +96,40 @@ impl Store {
             source,
             extractor,
             requested: false,
+            allowed: None,
         };
         synchronise(&mut self.connect()?, &order)
     }
 
-    /// Does the same, but parses every file, whatever is known of it.
+    /// Does the same for a view that this machine wrote, and deletes what programs outside said of it
+    /// that are not among those allowed: with the same id, version and mark. What was resolved by such a
+    /// word is forgotten with it.
+    ///
+    /// It is not meant for the view of a snapshot that came from somebody else. The programs that spoke of
+    /// that one need not be allowed here.
+    ///
+    /// # Errors
+    /// As [`Store::synchronise`].
+    pub fn synchronise_own(
+        &self,
+        key: &ViewKey,
+        base: Option<&ViewKey>,
+        source: &dyn ViewSource,
+        extractor: &dyn Extractor,
+        allowed: &[AdapterProgram],
+    ) -> Result<SyncReport, StoreError> {
+        let order = Order {
+            key,
+            base,
+            source,
+            extractor,
+            requested: false,
+            allowed: Some(allowed),
+        };
+        synchronise(&mut self.connect()?, &order)
+    }
+
+    /// Does the same as [`Store::synchronise_own`], but parses every file, whatever is known of it.
     ///
     /// # Errors
     /// As [`Store::synchronise`].
@@ -108,6 +138,7 @@ impl Store {
         key: &ViewKey,
         source: &dyn ViewSource,
         extractor: &dyn Extractor,
+        allowed: &[AdapterProgram],
     ) -> Result<SyncReport, StoreError> {
         let order = Order {
             key,
@@ -115,6 +146,7 @@ impl Store {
             source,
             extractor,
             requested: true,
+            allowed: Some(allowed),
         };
         synchronise(&mut self.connect()?, &order)
     }
@@ -143,6 +175,41 @@ impl Store {
             kept::forget(db, view, &used_bindings(replaced.changed))?;
             Ok(replaced.bound)
         })
+    }
+
+    /// Joins what programs outside said of the view to what each of them said before. They were asked about
+    /// a few places and not about whole files, so that no file counts as covered by their word. What
+    /// a program said under another version or another mark is replaced, and so is what it said of another
+    /// revision.
+    ///
+    /// `seen` is the snapshot that the programs were asked about. What they said of local files is
+    /// deleted with the next change of the view.
+    ///
+    /// # Errors
+    /// [`StoreError::Moved`] when the view is another one by now, [`StoreError::NoView`] when there is
+    /// none, and others when it cannot be written. Nothing is written then.
+    pub fn add_bindings(
+        &self,
+        key: &ViewKey,
+        seen: &Digest,
+        revision: &Revision,
+        words: &[(BindingSource, Vec<BoundPair>)],
+    ) -> Result<Vec<Bound>, StoreError> {
+        let mut db = self.connect()?;
+        let writing = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let view = View::get(&writing, key)?;
+        if view.version.snapshot != *seen {
+            return Err(StoreError::Moved);
+        }
+        let mut bound = Vec::new();
+        for (source, pairs) in words {
+            let added = evidence::add_bindings(&writing, view.id, source, revision, pairs)?;
+            kept::forget(&writing, view.id, &used_bindings(added.changed))?;
+            bound.push(added.bound);
+        }
+        view::seal(&writing, view.id, &key.shelf.repository)?;
+        writing.commit()?;
+        Ok(bound)
     }
 
     /// Replaces everything that a report saw, and gives the number of runs that hold in the view.

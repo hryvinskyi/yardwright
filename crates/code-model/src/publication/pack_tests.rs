@@ -3,6 +3,7 @@ use super::{
     MOST_PART_BYTES, MOST_PARTS, Pack, PackError, PackRows, PackSummary, PartText, TextPart,
     USUAL_PACK_BYTES, WitnessRow,
 };
+use crate::adapter::AdapterProgram;
 use crate::digest::Digest;
 use crate::facts::LocalId;
 use crate::gaps::{Gap, GapReason};
@@ -50,8 +51,13 @@ fn a_binding_that_leads_outside_arrives_as_one_and_with_no_more_than_was_known()
         reference: end(1),
         target,
         source: BindingSource::Adapter {
-            id: AdapterId::parse("indexer").unwrap(),
-            version: "1".into(),
+            program: AdapterProgram::new(
+                AdapterId::parse("indexer").unwrap(),
+                "1",
+                Digest::of(b"program"),
+            )
+            .unwrap(),
+            local: false,
         },
         revision: Revision::zero(),
     };
@@ -257,8 +263,13 @@ fn rows_that_no_publisher_would_send_are_refused() {
 fn a_program_that_covered_no_file_is_told_too() {
     let row = |files| WitnessRow {
         source: BindingSource::Adapter {
-            id: AdapterId::parse("indexer").unwrap(),
-            version: "1".into(),
+            program: AdapterProgram::new(
+                AdapterId::parse("indexer").unwrap(),
+                "1",
+                Digest::of(b"program"),
+            )
+            .unwrap(),
+            local: false,
         },
         revision: Revision::zero(),
         files,

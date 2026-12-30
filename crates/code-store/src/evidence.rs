@@ -13,6 +13,7 @@ pub(crate) use arriving::{
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use rusqlite::{Connection, OptionalExtension, params};
+use yw_code_model::adapter::AdapterProgram;
 use yw_code_model::digest::Digest;
 use yw_code_model::evidence::{Evidence, TestResult};
 use yw_code_model::facts::LocalId;
@@ -179,6 +180,97 @@ pub(crate) fn replace_bindings(
         },
         changed,
     })
+}
+
+/// Joins pairs to those that a program outside gave before, and says what of all of them holds now. What
+/// it said under another version or another mark, of another revision or of other local files, is
+/// replaced.
+pub(crate) fn add_bindings(
+    db: &Connection,
+    view: i64,
+    source: &BindingSource,
+    revision: &Revision,
+    pairs: &[BoundPair],
+) -> rusqlite::Result<Replaced> {
+    let witness: Option<i64> = db
+        .prepare_cached(
+            "SELECT id FROM witnesses WHERE view = ?1 AND name = ?2 AND source = ?3 AND revision = ?4",
+        )?
+        .query_row(
+            params![view, name(source), Json(source), revision.as_str()],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(witness) = witness else {
+        return replace_bindings(db, view, source, revision, &[], pairs);
+    };
+    let joined = pairs
+        .iter()
+        .map(|pair| (witness, &pair.reference, &pair.target));
+    write_pairs(db, view, &mut BoundFiles::new(db, view), joined)?;
+    settle(db, view)?;
+    let changed = pairs.iter().map(|pair| pair.reference.path.clone());
+    Ok(Replaced {
+        bound: Bound {
+            pairs: pairs_of(db, witness)?,
+            lost: Vec::new(),
+        },
+        changed: changed.collect(),
+    })
+}
+
+/// The programs outside that spoke of a view, each with the id of its witness and whether it saw local
+/// files.
+fn programs(db: &Connection, view: i64) -> rusqlite::Result<Vec<(i64, AdapterProgram, bool)>> {
+    db.prepare_cached("SELECT id, source FROM witnesses WHERE view = ?1")?
+        .query_map([view], |row| Ok((row.get(0)?, json(row, 1)?)))?
+        .filter_map(|row| match row {
+            Ok((id, BindingSource::Adapter { program, local })) => Some(Ok((id, program, local))),
+            Ok((_, BindingSource::Build { .. })) => None,
+            Err(error) => Some(Err(error)),
+        })
+        .collect()
+}
+
+/// The programs outside whose word where names lead stands in a view.
+pub(crate) fn programs_heard(
+    db: &Connection,
+    view: i64,
+) -> rusqlite::Result<BTreeSet<AdapterProgram>> {
+    let programs = programs(db, view)?.into_iter();
+    Ok(programs.map(|(_, program, _)| program).collect())
+}
+
+/// Deletes what programs outside said of local files, and all that those said which are not among the
+/// allowed ones. Gives the files that hold the references they bound.
+pub(crate) fn drop_void(
+    db: &Connection,
+    view: i64,
+    allowed: Option<&[AdapterProgram]>,
+) -> rusqlite::Result<BTreeSet<RelativePath>> {
+    let void: Vec<i64> = programs(db, view)?
+        .into_iter()
+        .filter(|(_, program, local)| {
+            *local || allowed.is_some_and(|allowed| !allowed.contains(program))
+        })
+        .map(|(id, _, _)| id)
+        .collect();
+    let mut files = BTreeSet::new();
+    for witness in &void {
+        let mut bound = db.prepare_cached(
+            "SELECT DISTINCT r.path FROM bound_files r WHERE r.id IN (
+                SELECT reference_file FROM bindings WHERE witness = ?1
+                UNION SELECT reference_file FROM bindings_outside WHERE witness = ?1)",
+        )?;
+        for file in bound.query_map([witness], |row| text(row, 0))? {
+            files.insert(file?);
+        }
+        db.execute("DELETE FROM witnesses WHERE id = ?1", [witness])?;
+    }
+    if !void.is_empty() {
+        forget_unused_files(db, view)?;
+    }
+    Ok(files)
 }
 
 /// Writes pairs, each with the id of the witness whose word it is.
@@ -406,10 +498,11 @@ pub(crate) fn present(db: &Connection, view: i64) -> rusqlite::Result<BTreeMap<S
                     version,
                     revision,
                 },
-                BindingSource::Adapter { id, version } => Evidence::Adapter {
-                    id,
-                    version,
+                BindingSource::Adapter { program, local } => Evidence::Adapter {
+                    id: program.id().clone(),
+                    version: program.version().to_owned(),
                     revision,
+                    local,
                 },
             };
             Ok((name, evidence))
@@ -448,8 +541,8 @@ pub(crate) fn sources(db: &Connection, view: i64) -> rusqlite::Result<Sources> {
             } => {
                 artifacts.insert(build, artifact);
             }
-            BindingSource::Adapter { id, version } => {
-                adapters.insert(id, version);
+            BindingSource::Adapter { program, .. } => {
+                adapters.insert(program.id().clone(), program.version().to_owned());
             }
         }
     }

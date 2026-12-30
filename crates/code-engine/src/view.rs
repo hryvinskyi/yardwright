@@ -21,7 +21,7 @@ use yw_code_model::terms::Origin;
 use crate::engine::{Engine, Implementation, Use};
 use crate::error::EngineError;
 use crate::evaluation::Spot;
-use crate::hidden::{uncovered, unread};
+use crate::hidden::{unexplained, unread};
 use crate::packages::{package_of, stands_among_tests};
 use crate::places::{leads_out, relation};
 use crate::uses::Judged;
@@ -313,12 +313,11 @@ impl<'v, R: GraphReader + ?Sized> View<'v, R> {
     pub fn where_it_is_hidden(&self, row: &DeclarationRow) -> Result<Vec<Gap>, EngineError> {
         let hidden = self.engine.hidden(row)?;
         let name = &row.declaration.name;
-        let mut gaps: Vec<Gap> = hidden
-            .files
-            .into_iter()
-            .map(|path| uncovered(name, path))
-            .collect();
         let lookups = &self.engine.question().lookups;
+        let mut gaps = Vec::new();
+        for path in hidden.files {
+            gaps.push(unexplained(lookups, name, path)?);
+        }
         for path in hidden.unread {
             gaps.push(unread(lookups, name, path)?);
         }
@@ -346,7 +345,7 @@ impl<'v, R: GraphReader + ?Sized> View<'v, R> {
                 local: container,
             })?;
             for holder in self.types_of(container)? {
-                then(self.defines(&holder, row, true))?;
+                then(self.defines(&holder, row, true)?)?;
             }
         }
         if !is_type(row.declaration.kind) {
@@ -355,7 +354,7 @@ impl<'v, R: GraphReader + ?Sized> View<'v, R> {
         let mut members = question.members_of_type(row)?;
         members.sort_by_cached_key(|member| self.address(member));
         for member in members {
-            then(self.defines(row, &member, false))?;
+            then(self.defines(row, &member, false)?)?;
         }
         Ok(())
     }
@@ -373,7 +372,7 @@ impl<'v, R: GraphReader + ?Sized> View<'v, R> {
         let mut members = self.engine.question().members_of_type(row)?;
         members.sort_by_cached_key(|one| (one.file.path.clone(), one.declaration.site));
         for member in members {
-            then(self.defines(row, &member, false))?;
+            then(self.defines(row, &member, false)?)?;
         }
         Ok(())
     }
@@ -402,26 +401,25 @@ impl<'v, R: GraphReader + ?Sized> View<'v, R> {
         holder: &Arc<DeclarationRow>,
         member: &Arc<DeclarationRow>,
         comes_from_other: bool,
-    ) -> Met {
+    ) -> Result<Met, EngineError> {
         let at = Spot::of_declaration(member);
-        let step =
-            self.engine
-                .question()
-                .step(&at, StepKind::Member, Some(member), Origin::Declared);
-        Met::Joint(Box::new(Joint {
+        let question = self.engine.question();
+        let step = question.step(&at, StepKind::Member, Some(member), Origin::Declared);
+        let evidence = question.chain(&[step], &[&holder.file, &member.file])?;
+        Ok(Met::Joint(Box::new(Joint {
             from: self.node(holder),
             to: self.node(member),
             relation: Relation::Defines,
             confidence: Confidence::Proven,
             at: at.site,
             path: at.file.path.clone(),
-            evidence: vec![Evidence::Declared { steps: vec![step] }],
+            evidence,
             comes_from_other,
             other: Some(Arc::clone(if comes_from_other { holder } else { member })),
             member: self.member,
             gaps: Vec::new(),
             reference: None,
-        }))
+        })))
     }
 }
 

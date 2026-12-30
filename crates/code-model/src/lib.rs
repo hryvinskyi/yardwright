@@ -8,6 +8,7 @@
 //! - [`evidence`], [`gaps`] and [`answer`] hold what is told: relations with what they rest on, and
 //!   what is not known.
 //! - [`publication`] holds what is sent when a snapshot is shared.
+//! - [`adapter`] holds what a program outside is asked and what it may answer.
 //!
 //! Nothing here reads a file, runs a query, knows a grammar or asks for the time.
 
@@ -22,6 +23,7 @@
     )
 )]
 
+pub mod adapter;
 pub mod answer;
 pub mod digest;
 pub mod evidence;

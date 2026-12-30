@@ -2,17 +2,25 @@
 
 use std::slice::from_ref;
 
+use yw_code_model::adapter::AdapterProgram;
 use yw_code_model::answer::Found;
-use yw_code_model::evidence::{Confidence, Evidence};
-use yw_code_model::facts::{DeclarationKind, NameGround, NamePath, ReferenceRole, Target};
-use yw_code_model::fakes::leads_to;
+use yw_code_model::digest::Digest;
+use yw_code_model::evidence::{Confidence, Evidence, Step, StepKind};
+use yw_code_model::facts::{
+    DeclarationKind, FileModule, GrammarVersion, LocalId, NameGround, NamePath, ReferenceRole,
+    Target,
+};
+use yw_code_model::fakes::{FactsBuilder, MemoryGraph, leads_to};
 use yw_code_model::gaps::GapReason;
-use yw_code_model::names::BuildId;
-use yw_code_model::reader::OutsideTarget;
+use yw_code_model::names::{AdapterId, BuildId, Language};
+use yw_code_model::reader::{GraphReader, OutsideTarget, SymbolId};
+use yw_code_model::terms::Origin;
+
+use crate::Engine;
 
 use super::support::{
-    Graph, Repository, build, build_outside, candidate, far_send, imported, null, one_of, path,
-    told, tree, under,
+    Endless, Graph, Repository, build, build_outside, candidate, far_send, imported, null, one_of,
+    path, told, tree, under,
 };
 
 const TEXT: &str = "fn linux() {} fn macos() {} fn ask() { send() }";
@@ -302,4 +310,71 @@ fn an_answer_at_a_place_that_a_build_leads_outside_says_where_to() {
     let variants = types.result.variants.iter();
     let sure: Vec<_> = variants.map(|one| one.confidence).collect();
     assert_eq!(sure, [Confidence::Possible]);
+}
+
+#[test]
+fn a_chain_that_goes_through_a_file_of_a_program_is_the_word_of_the_program() {
+    let own = |at: &str, grammar: Option<GrammarVersion>| {
+        let language = match at {
+            "use.rs" => Language::rust(),
+            "between.py" => Language::python(),
+            "led.php" => Language::php(),
+            _ => Language::typescript(),
+        };
+        let mut file = FactsBuilder::new(language, FileModule::Tree(Vec::new()), "x");
+        file.declare(DeclarationKind::Function, "x", "x");
+        let mut facts = file.build().unwrap();
+        facts.grammar = grammar.unwrap_or(facts.grammar);
+        (path(at), facts)
+    };
+    let files = ["use.rs", "between.py", "led.php", "target.ts"];
+    let reader = AdapterProgram::new(
+        AdapterId::parse("reader").unwrap(),
+        "2.0",
+        Digest::of(b"program"),
+    );
+    let reader = reader.unwrap();
+    // Which of the files the program read, if any.
+    for by_it in files.map(Some).into_iter().chain([None]) {
+        let grammar = |at| (Some(at) == by_it).then(|| reader.grammar());
+        let graph = MemoryGraph::of(files.map(|at| own(at, grammar(at))).to_vec()).unwrap();
+        let engine = Engine::new(&graph, &Endless);
+        let file = |at: &str| graph.file(&path(at)).unwrap().unwrap().file;
+        let row = |at: &str| {
+            let (file, local) = (file(at).id, LocalId(0));
+            graph
+                .declaration(SymbolId { file, local })
+                .unwrap()
+                .unwrap()
+        };
+        let question = engine.question();
+        let steps = [Step {
+            site: row("between.py").declaration.site,
+            path: path("between.py"),
+            what: StepKind::Member,
+            address: Some(question.address(&row("led.php"))),
+            origin: Origin::Declared,
+        }];
+        let told = question
+            .chain(&steps, &[&file("use.rs"), &file("target.ts")])
+            .unwrap();
+        let [told] = told.as_slice() else {
+            panic!("one word and not {told:?}");
+        };
+        match told {
+            Evidence::Adapter { id, version, .. } => {
+                assert!(by_it.is_some());
+                assert_eq!((id.as_str(), version.as_str()), ("reader", "2.0"));
+            }
+            other => {
+                assert_eq!(by_it, None);
+                assert_eq!(
+                    *other,
+                    Evidence::Declared {
+                        steps: steps.to_vec()
+                    }
+                );
+            }
+        }
+    }
 }

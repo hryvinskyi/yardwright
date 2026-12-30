@@ -9,12 +9,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use files::{Member, members};
 use preparing::{Job, prepare_all};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
+use yw_code_model::adapter::AdapterProgram;
 use yw_code_model::digest::Digest;
 use yw_code_model::names::{Language, RelativePath};
 use yw_code_model::snapshot::ResolverVersion;
 
 use crate::codec::digest;
 use crate::error::StoreError;
+use crate::evidence;
 use crate::facts::Recipe;
 use crate::key::ViewKey;
 use crate::report::{Reason, SyncReport};
@@ -35,6 +37,8 @@ pub(crate) struct Order<'a> {
     pub(crate) extractor: &'a dyn Extractor,
     /// Whether every file is to be parsed, whatever is known.
     pub(crate) requested: bool,
+    /// The programs whose word counts; none when that of all of them does.
+    pub(crate) allowed: Option<&'a [AdapterProgram]>,
 }
 
 /// An order with what its source and its extractor said once.
@@ -52,6 +56,15 @@ impl Task<'_> {
         } else {
             Err(StoreError::Moved)
         }
+    }
+
+    /// Whether the word of every program that spoke of the view counts.
+    fn allows_all(&self, db: &Connection, view: i64) -> rusqlite::Result<bool> {
+        let Some(allowed) = self.order.allowed else {
+            return Ok(true);
+        };
+        let heard = evidence::programs_heard(db, view)?;
+        Ok(heard.iter().all(|program| allowed.contains(program)))
     }
 }
 
@@ -220,7 +233,7 @@ impl<'a> Plan<'a> {
         let reasons = known.reasons;
         let is_done = match &view {
             Some(view) if reasons.is_empty() && gone.is_empty() && jobs.is_empty() => {
-                view.is_of(db, task.listing)?
+                view.is_of(db, task.listing)? && task.allows_all(db, view.id)?
             }
             _ => false,
         };

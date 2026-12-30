@@ -78,6 +78,16 @@ pub enum Layer {
     Other,
 }
 
+impl Layer {
+    /// Whether it holds files that no commit has, for all that is known.
+    pub const fn is_local(self) -> bool {
+        match self {
+            Self::Published { .. } | Self::Revision => false,
+            Self::Staged | Self::Working | Self::Other => true,
+        }
+    }
+}
+
 /// The version of the rules by which files are chosen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
