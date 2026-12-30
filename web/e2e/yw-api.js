@@ -576,14 +576,14 @@ export async function askFromRun(baseUrl, token, item, run, text) {
 
 /** A machine as it names itself: 32 lowercase hexadecimal characters, and its host name. @typedef {{ id: string, host: string }} Machine */
 
-/** What the board asked of a machine, as the machine is told it. @typedef {{ id: number, kind: string, item?: number, areas?: string[], base?: string, profile?: string, pipeline?: string, run?: string }} Order */
+/** What the board asked of a machine, as the machine is told it. @typedef {{ id: number, kind: string, item?: number, areas?: string[], base?: string, profile?: string, pipeline?: string, run?: string, from?: Record<string, unknown>, branch?: string, opens?: string }} Order */
 
 /** What a member asks of a run's machine while they look at the run. @typedef {{ id: number, run: string, want: string, sought?: string, part?: { number: number, place: 'end' | { before: number } | { after: number } } }} RunAsk */
 
 /**
  * What a member asks of a checkout: how its runs work, to have that changed, something only the machine can open,
- * or the names of its files.
- * @typedef {{ id: number, want: 'read' } | { id: number, want: 'change', key: string, seen: string, wanted: Record<string, any> } | { id: number, want: 'sealed', sealed: string } | { id: number, want: 'files', sought?: string }} SetupAsk
+ * the names of its files, or what a run can begin from there.
+ * @typedef {{ id: number, want: 'read' } | { id: number, want: 'change', key: string, seen: string, wanted: Record<string, any> } | { id: number, want: 'sealed', sealed: string } | { id: number, want: 'files', sought?: string } | { id: number, want: 'starts', search?: string }} SetupAsk
  */
 
 /**
@@ -593,7 +593,7 @@ export async function askFromRun(baseUrl, token, item, run, text) {
  * @param {string} token the member's token
  * @param {string} checkout
  * @param {Machine} machine
- * @param {{ room?: number, resting?: string[], repository?: string, lacks?: string[], agents?: Record<string, unknown>, pipelines?: Record<string, unknown>, shows_setup?: boolean, takes_commands?: boolean, names_files?: boolean }} [over]
+ * @param {{ room?: number, resting?: string[], repository?: string, lacks?: string[], agents?: Record<string, unknown>, pipelines?: Record<string, unknown>, shows_setup?: boolean, takes_commands?: boolean, names_files?: boolean, begins_from?: boolean }} [over]
  * @returns {Promise<{ waiting: Order[], asks: RunAsk[], setupAsks: SetupAsk[] }>} what waits for that checkout, what
  *   is asked of the runs of that machine, and what of how its runs work
  */
@@ -688,7 +688,7 @@ export async function endOrder(baseUrl, token, order, checkout, refused = null) 
 
 /**
  * Where a run stands, as its machine reports it; what is left out reads as a first round at work.
- * @typedef {{ state: string, held_up?: boolean, round?: number, checks?: { passed: number, total: number }, pipeline?: { name: string, step: string, number: number, of: number }, reason?: string, machine?: Machine, spending?: Record<string, { taken: number, partial?: boolean, limit?: number }>, sessions?: { current: number, list: readonly Record<string, unknown>[], takes?: readonly string[], put_off?: { key: string, why: string }, turns?: readonly object[], returns?: readonly object[] }, story?: RunStory }} RunStanding
+ * @typedef {{ state: string, held_up?: boolean, round?: number, checks?: { passed: number, total: number }, pipeline?: { name: string, step: string, number: number, of: number }, reason?: string, machine?: Machine, spending?: Record<string, { taken: number, partial?: boolean, limit?: number }>, sessions?: { current: number, list: readonly Record<string, unknown>[], takes?: readonly string[], put_off?: { key: string, why: string }, turns?: readonly object[], returns?: readonly object[] }, story?: RunStory, began?: Record<string, unknown> }} RunStanding
  */
 
 /**

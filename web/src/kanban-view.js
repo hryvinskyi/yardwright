@@ -186,6 +186,7 @@ export function KanbanView({ kanban, state, root, page, now }) {
         control: state.control,
         looked: state.looked,
         brief: state.brief,
+        starts: state.starts,
         ask: asked.ask,
         id: asked.id,
         pick: asked.pick,

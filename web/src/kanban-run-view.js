@@ -6,6 +6,7 @@
 
 import { plural } from './amount-text.js';
 import { tending } from './kanban-control.js';
+import { mayAsk } from './kanban-next-steps.js';
 import { orderOn } from './kanban-orders.js';
 import { OrderView } from './kanban-order-view.js';
 import { Anchor, Block, RunLine, When } from './kanban-parts.js';
@@ -13,6 +14,7 @@ import { pathOf } from './kanban-paths.js';
 import { hasAgentAtWork, isAtWork, isHeldUp, isLeftLying } from './kanban-runs.js';
 import { newestStory } from './kanban-story.js';
 import { RunKept } from './kanban-run-kept.js';
+import { likePicked } from './kanban-start-like.js';
 import { FoldedStory } from './kanban-story-view.js';
 import { h } from './preact.js';
 
@@ -66,10 +68,26 @@ function ToSteps({ kanban, item, run, control }) {
 }
 
 /**
- * A run of the item. Its story is folded in the row, unless the window tells it above the runs.
- * @param {{ kanban: import('./kanban-store.js').Kanban, item: Item, run: Run, control: Known, writable: boolean, now: Date }} props
+ * The way to a run with the machine, the agents and the place of one that is over, while the item is free.
+ * @param {{ kanban: import('./kanban-store.js').Kanban, card: import('./kanban-cards.js').Card | null, run: Run }} props
  */
-const RunRow = ({ kanban, item, item: { id, runs, pullRequests }, run, control, writable, now }) => h(
+const AnotherLikeIt = ({ kanban, card, run }) => (card === null || isAtWork(run.standing) || !mayAsk(card, 'start')
+  ? null
+  : h('button', { type: 'button', class: 'mini', onClick: () => kanban.ask('claim', card.id, likePicked(run.run)) }, 'Start another like it…'));
+
+/**
+ * A run of the item. Its story is folded in the row, unless the window tells it above the runs.
+ * @param {{
+ *   kanban: import('./kanban-store.js').Kanban,
+ *   item: Item,
+ *   card: import('./kanban-cards.js').Card | null,
+ *   run: Run,
+ *   control: Known,
+ *   writable: boolean,
+ *   now: Date,
+ * }} props
+ */
+const RunRow = ({ kanban, item, item: { id, runs, pullRequests }, card, run, control, writable, now }) => h(
   'li',
   { class: 'run' },
   run.name === null ? null : h('b', { class: 'row__name' }, run.name),
@@ -83,7 +101,7 @@ const RunRow = ({ kanban, item, item: { id, runs, pullRequests }, run, control, 
     h(When, { at: run.started, now }),
     run.ended === null ? null : [' · ended ', h(When, { at: run.ended, now })],
   ),
-  run.mine ? h(RunKept, { kanban, item, run, writable }) : null,
+  run.mine ? h(RunKept, { kanban, item, run, writable, more: h(AnotherLikeIt, { kanban, card, run }) }) : null,
   run.story === null || run.story === newestStory(runs)
     ? null
     : h(FoldedStory, { story: run.story, pullRequests, open: kanban.open }),
@@ -104,7 +122,7 @@ const RunRow = ({ kanban, item, item: { id, runs, pullRequests }, run, control, 
 export function Runs({ kanban, item, card, control, writable, now }) {
   const [latest, ...earlier] = item.runs;
   /** @param {Run} run */
-  const row = (run) => h(RunRow, { key: run.run, kanban, item, run, control, writable, now });
+  const row = (run) => h(RunRow, { key: run.run, kanban, item, card, run, control, writable, now });
   const order = card === null ? null : orderOn(card, control);
   return latest === undefined && order === null
     ? null

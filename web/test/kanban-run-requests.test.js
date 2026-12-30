@@ -25,6 +25,23 @@ const SENT = [
     [['who', 'agents'], ['listener', LISTENER], ['seen', SEEN], ['base', 'release/2'], ['profile', 'quick'], ['pipeline', 'plan']],
     { method: 'POST', path: '/run-orders', body: { kind: 'start', item: 7, areas: [], listener: LISTENER, seen: SEEN, base: 'release/2', profile: 'quick', pipeline: 'plan' } },
   ],
+  [
+    'a start names the pull request it begins from as the person saw it, the branch and how it opens its own',
+    'claim',
+    [
+      ['who', 'agents'], ['listener', LISTENER], ['seen', SEEN], ['from_pull', '12'], ['from_head', 'a'.repeat(40)], ['from_way', 'beside'], ['fork_code', 'yes'],
+      ['branch', 'alice/round'], ['opens', 'draft'],
+    ],
+    {
+      method: 'POST',
+      path: '/run-orders',
+      body: {
+        kind: 'start', item: 7, areas: [], listener: LISTENER, seen: SEEN,
+        from: { pull: { number: 12, head: 'a'.repeat(40), way: 'beside', agreed: { their_branch: false, fork_code: true } } },
+        branch: 'alice/round', opens: 'draft',
+      },
+    },
+  ],
   ['a claim that does not say who works on it sends nothing', 'claim', [['area', 'web:cart']], null],
   ['a stop names the run, and not the item', 'stop', [['run', RUN]], { method: 'POST', path: '/run-orders', body: { kind: 'stop', run: RUN } }],
   ['going on names the run', 'resume', [['run', RUN]], { method: 'POST', path: '/run-orders', body: { kind: 'resume', run: RUN } }],

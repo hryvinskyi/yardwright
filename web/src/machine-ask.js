@@ -20,13 +20,14 @@ import { id, record } from './shape.js';
 const LOOK_MS = 500;
 
 /**
+ * Waits.
  * @template H
  * @param {import('./coalesce.js').Timer<H>} timer
  * @param {number} ms
  * @param {AbortSignal} signal ends the wait
  * @returns {Promise<void>}
  */
-const pause = (timer, ms, signal) => new Promise((resolve) => {
+export const pause = (timer, ms, signal) => new Promise((resolve) => {
   const handle = timer.set(resolve, ms);
   signal.addEventListener('abort', () => {
     timer.clear(handle);

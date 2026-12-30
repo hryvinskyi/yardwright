@@ -24,6 +24,8 @@ import { createRemarkBox } from './kanban-remark-box.js';
 import { createRemarkSending } from './kanban-remark-sending.js';
 import { createSaid } from './kanban-said.js';
 import { createSending } from './kanban-sending.js';
+import { NOT_ASKED as NO_STARTS } from './kanban-start-point.js';
+import { createStartsDesk } from './kanban-starts-desk.js';
 import { createTogether } from './kanban-together-sending.js';
 import { NOT_ASKED } from './kanban-tree-feed.js';
 import { createUploads } from './kanban-uploads.js';
@@ -71,6 +73,7 @@ import { createSeen } from './run-seen.js';
  * @property {Asked | null} asked
  * @property {boolean} looked whether the machines were read since the form that is open asked for them
  * @property {import('./kanban-brief.js').Brief} brief what the item says that the last form of a claim or of a copy shows
+ * @property {import('./kanban-start-point.js').StartsKnown} starts what a machine says that a run of the open form can begin from
  * @property {Refused | null} refused
  * @property {import('./kanban-marks.js').Marks} marks the cards a person marked to do one thing with
  * @property {import('./kanban-together-sending.js').Together | null} together the form of what is done with the marked cards
@@ -129,6 +132,7 @@ export function createKanban({ gateway, address, timer, hidden, opensFiles, hidd
     asked: null,
     looked: false,
     brief: UNREAD,
+    starts: NO_STARTS,
     refused: null,
     marks: NO_MARKS,
     together: null,
@@ -191,6 +195,15 @@ export function createKanban({ gateway, address, timer, hidden, opensFiles, hidd
   });
 
   const brief = createBrief({ read: gateway.item, onChange: (read) => set({ brief: read }), onSignedOut: signedOut });
+
+  const starts = createStartsDesk({
+    send: gateway.send,
+    read: gateway.starts,
+    timer,
+    // The form asks and leaves while it is being drawn, and the page is drawn anew at every change.
+    onChange: () => queueMicrotask(() => set({ starts: starts.known() })),
+    onSignedOut: () => signedOut(),
+  });
 
   /** Reads the board and the open item again, and beside them what the machines do. */
   const refresh = () => {
@@ -365,6 +378,9 @@ export function createKanban({ gateway, address, timer, hidden, opensFiles, hidd
       reads.run.trees()?.close();
     },
 
+    /** Asking a machine what a run can begin from there. */
+    starts,
+
     /** The remarks on what runs changed that are not sent yet. */
     remarks,
 
@@ -412,6 +428,7 @@ export function createKanban({ gateway, address, timer, hidden, opensFiles, hidd
       reads.stop();
       control.stop();
       brief.stop();
+      starts.leave();
       uploads.stop();
       listeners.clear();
       said.stop();

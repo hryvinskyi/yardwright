@@ -21,6 +21,7 @@ import { parseControl } from './kanban-control.js';
 import { parseItem } from './kanban-item.js';
 import { parseLabels } from './kanban-labels.js';
 import { parseAnswer } from './kanban-machine-answer.js';
+import { parseStarts } from './kanban-start-point.js';
 import { parseSteps } from './kanban-steps.js';
 import { parseNamed } from './machine-files.js';
 import { parseSealedAnswer } from './machine-sealed.js';
@@ -81,6 +82,8 @@ const MEMBER_HEADER = 'x-page-member';
  * @property {(asks: string, ask: number, signal: AbortSignal) => Promise<ReadOutcome<import('./machine-files.js').Named | null>>} files
  *   the files a machine named to a question of a run or of a checkout, whose questions are at `asks`; `null`
  *   while it did not
+ * @property {(listener: string, ask: number, signal: AbortSignal) => Promise<ReadOutcome<import('./kanban-start-point.js').Starts | null>>} starts
+ *   what a checkout that listens said a run can begin from; `null` while it did not
  * @property {(signal: AbortSignal) => Promise<ReadOutcome<readonly import('./saved-texts.js').SavedText[]>>} savedTexts
  *   the texts the viewer saved for themself
  * @property {(signal: AbortSignal) => Promise<ReadOutcome<readonly import('./kanban-labels.js').ProjectLabel[]>>} labels
@@ -223,6 +226,7 @@ export function kanbanGateway({ base, token, member, fetchImpl = fetch, timeoutM
     setup: (listener, ask, signal) => read(`/run-listeners/${encodeURIComponent(listener)}/asks/${ask}`, parseSetupAnswer, signal),
     sealed: (listener, ask, signal) => read(`/run-listeners/${encodeURIComponent(listener)}/asks/${ask}`, parseSealedAnswer, signal),
     files: (asks, ask, signal) => read(`${asks}/${ask}`, parseNamed, signal),
+    starts: (listener, ask, signal) => read(`/run-listeners/${encodeURIComponent(listener)}/asks/${ask}`, parseStarts, signal),
     savedTexts: (signal) => read('/texts', parseTexts, signal),
     labels: (signal) => read('/labels', parseLabels, signal),
     runs: (asked, signal) => read(listPath(asked), parseRunList, signal),

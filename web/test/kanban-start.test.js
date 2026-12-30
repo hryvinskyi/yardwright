@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { UNREAD } from '../src/kanban-brief.js';
 import { UNCHOSEN, onMachine, settle, startOffer, startStops } from '../src/kanban-start.js';
-import { alice, billing, bob, card, item, known, machine, order, pair, ticket } from './kanban-sample.js';
+import { alice, billing, bob, card, claim, item, known, machine, named, order, pair, ticket } from './kanban-sample.js';
 
 const cart = { label: 'cart', full: 'web:cart', href: '/ui/areas/web:cart' };
 const inApi = card({ areas: [billing] });
@@ -20,7 +20,7 @@ const web = machine({ listener: 'a11ce002a11ce002a11ce002a11ce002', repository: 
  * @param {Partial<Ground>} [over]
  */
 const offer = (control, on = inApi, over = {}) => startOffer({
-  control, card: on, brief: { status: 'shown', item: item({ areas: on.areas }) }, board: { me: 'alice', taken: [] }, added: [], ...over,
+  control, card: on, brief: { status: 'shown', item: item({ areas: on.areas }) }, board: { me: 'alice', taken: [] }, added: [], goesOnIn: null, ...over,
 });
 
 /**
@@ -98,6 +98,30 @@ test('agents can be chosen when a machine fits, whatever else it was asked, also
   assert.equal(offer(known([mac], [order({ standing: 'refused' })])).obstacle, null);
   assert.equal(withBillingTaken('handed_over').obstacle, null);
 });
+
+/** The item of #7 while alice holds it in review with these pull requests. @param {Partial<import('../src/kanban-cards.js').Card>} [over] */
+const inReview = (over = {}) => card({
+  areas: [billing], column: 'review', claim: claim(), pulls: [{ pr: named('widgets#57', 'acme/widgets#57'), state: 'open' }], ...over,
+});
+
+/** @type {[string, number | null, import('../src/kanban-cards.js').Card, import('../src/kanban-cards.js').TakenArea['holder'], number, boolean][]} */
+const OWN_CLAIM = [
+  ['goes on in the pull request of that claim', 57, inReview(), alice, 7, true],
+  ['begins elsewhere', null, inReview(), alice, 7, false],
+  ['goes on in another pull request', 157, inReview(), alice, 7, false],
+  ['goes on in one that the claim does not name', 57, inReview({ pulls: [] }), alice, 7, false],
+  ['finds the claim at work', 57, inReview({ column: 'working' }), alice, 7, false],
+  ['finds the claim with another run', 57, inReview({ claim: claim({ byRun: true }) }), alice, 7, false],
+  ['finds the area with another claim of theirs', 57, inReview(), alice, 5, false],
+  ['finds the area with another member', 57, inReview(), bob, 7, false],
+];
+
+for (const [what, goesOnIn, on, holder, holds, isFree] of OWN_CLAIM) {
+  test(`an area the person holds ${isFree ? 'lets a run through' : 'keeps a run out'} that ${what}`, () => {
+    const taken = [{ area: billing.full, way: /** @type {const} */ ('held'), holder, ticket: ticket(holds) }];
+    assert.equal(offer(known([mac]), on, { board: { me: 'alice', taken }, goesOnIn }).obstacle === null, isFree);
+  });
+}
 
 test('agents are chosen from the start when a machine fits, with that machine when it is the only one', () => {
   assert.deepEqual(settle(UNCHOSEN, offer(known([mac, web]))), { who: 'agents', machine: mac, profile: null, pipeline: null });

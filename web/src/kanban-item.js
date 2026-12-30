@@ -10,6 +10,7 @@ import { currentSession, runSessions, sessionNames } from './kanban-context.js';
 import { runMachine, standing } from './kanban-runs.js';
 import { spending } from './kanban-spending.js';
 import { story } from './kanban-story.js';
+import { beganWith } from './kanban-start-like.js';
 import { qa } from './kanban-qa.js';
 import { runTurns } from './kanban-turns.js';
 import { runWishes } from './kanban-wishes.js';
@@ -98,6 +99,9 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  *   viewer runs it and the machine said that
  * @property {import('./kanban-context.js').AgentSession | null} agentSession the session its agent works
  *   in, when the viewer runs it and the machine said that
+ * @property {import('./kanban-start-like.js').Began | null} began what it was started with, when the viewer runs it
+ *   and the machine said that
+ * @property {string | null} pipeline the name of the one it follows, when the machine said that
  * @property {readonly import('./kanban-context.js').AgentSession[]} sessions all it had, when the viewer
  *   runs it and the machine said that
  * @property {ReadonlyMap<number, string>} sessionNames what the viewer calls them, by their numbers
@@ -286,6 +290,9 @@ const note = (value, path) => {
 /** @type {readonly NonNullable<Run['steps']>[]} */
 const LEFT = ['none', 'kept', 'removed'];
 
+/** @type {import('./shape.js').Parse<string>} */
+const pipelineName = (value, path) => text(record(value, path).name, `${path}.name`);
+
 /** @type {import('./shape.js').Parse<Run>} */
 const run = (value, path) => {
   const raw = record(value, path);
@@ -300,6 +307,8 @@ const run = (value, path) => {
     machine: nullable(runMachine)(raw.machine, `${path}.machine`),
     spending: nullable(spending)(raw.spending, `${path}.spending`),
     agentSession: nullable(currentSession)(raw.sessions, `${path}.sessions`),
+    began: nullable(beganWith)(raw.began, `${path}.began`),
+    pipeline: nullable(pipelineName)(raw.pipeline, `${path}.pipeline`),
     sessions: nullable(runSessions)(raw.sessions, `${path}.sessions`) ?? [],
     sessionNames: nullable(sessionNames)(raw.session_names, `${path}.session_names`) ?? new Map(),
     wishes: nullable(runWishes)(raw.sessions, `${path}.sessions`),

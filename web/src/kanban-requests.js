@@ -7,6 +7,7 @@
 import { backSent } from './kanban-back.js';
 import { formValues, touched } from './kanban-filled.js';
 import { reviewSent } from './kanban-review-request.js';
+import { startSent } from './kanban-start-point.js';
 import { wishSent } from './kanban-tell-wish.js';
 import { marksPath } from './run-marks.js';
 
@@ -148,7 +149,7 @@ const given = (filled, name) => (filled.text(name) === '' ? {} : { [name]: fille
 /**
  * The claim of an item, by who works on it. For the person's agents a machine of theirs is asked to
  * start a run, which claims the item itself, with the areas it names and those added, and works from
- * the branch, with the agents and by the pipeline the person named, if any; the request names what the
+ * the place, with the agents and by the pipeline the person named, if any; the request names what the
  * item said to the person.
  * @type {Readonly<Record<import('./kanban-start.js').Who, (subject: Subject, filled: Filled) => Change>>}
  */
@@ -162,7 +163,7 @@ const CLAIMED_FOR = Object.freeze({
       areas: filled.all('area'),
       listener: filled.text('listener'),
       seen: filled.text('seen'),
-      ...given(filled, 'base'),
+      ...startSent(filled),
       ...given(filled, 'profile'),
       ...given(filled, 'pipeline'),
     },

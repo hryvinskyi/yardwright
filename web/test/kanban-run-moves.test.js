@@ -99,6 +99,9 @@ test('a request that came to nothing can be made again only where it can work', 
   assert.equal(mayAsk(atWork, 'resume'), false);
   assert.equal(mayAsk(published, 'bring_in_base'), true);
   assert.equal(mayAsk(heldUp, 'bring_in_base'), false);
+  for (const kind of /** @type {const} */ (['publish', 'retarget', 'go_on_from'])) {
+    assert.deepEqual([mayAsk(published, kind), mayAsk(heldUp, kind)], [true, false], kind);
+  }
   assert.equal(mayAsk({ ...atWork, claim: claim({ holder: bob, mine: false }) }, 'stop'), false);
 });
 

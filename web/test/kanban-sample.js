@@ -80,7 +80,7 @@ export const pair = (profile, model = null) => ({
 
 /** A machine that listens, with room. @param {Partial<import('../src/kanban-control.js').Machine>} [over] @returns {import('../src/kanban-control.js').Machine} */
 export const machine = (over = {}) => ({
-  listener: 'a11ce000a11ce000a11ce000a11ce000', id: MAC.id, host: MAC.host, repository: 'api', room: 2, resting: [], lacks: [], agents: [], pipelines: [], showsSetup: true, takesCommands: true, namesFiles: false, ...over,
+  listener: 'a11ce000a11ce000a11ce000a11ce000', id: MAC.id, host: MAC.host, repository: 'api', room: 2, resting: [], lacks: [], agents: [], pipelines: [], showsSetup: true, takesCommands: true, namesFiles: false, beginsFrom: false, ...over,
 });
 
 /** What the viewer asked the machine above to do with item 7. @param {Partial<import('../src/kanban-control.js').Order>} [over] @returns {import('../src/kanban-control.js').Order} */
@@ -211,6 +211,8 @@ export const itemRun = (over = {}) => ({
   started: new Date('2026-03-01T09:30:00Z'),
   ended: null,
   steps: 'none',
+  began: null,
+  pipeline: null,
   ...over,
 });
 

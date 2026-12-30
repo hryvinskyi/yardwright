@@ -48,6 +48,7 @@ export const UNCHOSEN = Object.freeze({ who: null, machine: null, profile: null,
  * @property {import('./kanban-cards.js').Card | null} card the item as the board shows it
  * @property {Pick<import('./kanban-cards.js').Board, 'me' | 'taken'>} board
  * @property {readonly string[]} added the areas the person adds to those the item names, and has ticked
+ * @property {number | null} goesOnIn the pull request the run is to go on in, by its number
  */
 
 /**
@@ -134,6 +135,18 @@ const KEEPS = Object.freeze({
 export const outOfReach = (taken, me) => KEEPS[taken.way](taken, me) !== null;
 
 /**
+ * Whether a run takes an area over from the person's own claim of the item: it does when it goes on in the
+ * pull request which that claim has in review.
+ * @param {Pick<Ground, 'card' | 'goesOnIn' | 'board'>} ground
+ * @param {TakenArea} taken
+ * @returns {boolean}
+ */
+export const takesOver = ({ card, goesOnIn, board: { me } }, { way, holder, ticket }) =>
+  goesOnIn !== null && card !== null && way === 'held' && holder.handle === me && ticket.title === card.ticket.title
+  && card.claim?.mine === true && !card.claim.byRun && card.column === 'review'
+  && card.pulls.some(({ pr, state }) => state === 'open' && pr.title.endsWith(`#${goesOnIn}`));
+
+/**
  * Why agents cannot be given an item now; `null` when they can. A run always takes the areas its item
  * names, so one that is kept from it stands in its way.
  * @param {Ground} ground
@@ -142,7 +155,8 @@ export const outOfReach = (taken, me) => KEEPS[taken.way](taken, me) !== null;
  * @param {readonly Fit[]} machines
  * @returns {Obstacle | null}
  */
-function obstacleOf({ control: { status, orders }, card, board: { me, taken } }, named, { repositories }, machines) {
+function obstacleOf(ground, named, { repositories }, machines) {
+  const { control: { status, orders }, card, board: { me, taken } } = ground;
   if (status !== 'shown') {
     return {
       words: status === 'reading' ? 'Looking which of your machines listen…' : 'Which of your machines listen is not known now.',
@@ -153,7 +167,7 @@ function obstacleOf({ control: { status, orders }, card, board: { me, taken } },
   if (asked !== undefined) {
     return { words: `${asked.host} is asked to start it already.`, remedy: null };
   }
-  const [kept] = taken.filter(({ area }) => named.includes(area)).flatMap((one) => KEEPS[one.way](one, me) ?? []);
+  const [kept] = taken.filter((one) => named.includes(one.area) && !takesOver(ground, one)).flatMap((one) => KEEPS[one.way](one, me) ?? []);
   if (kept !== undefined) {
     return { words: `Agents take every area the item names, and ${kept}.`, remedy: null };
   }

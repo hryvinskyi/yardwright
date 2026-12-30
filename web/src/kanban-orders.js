@@ -37,6 +37,9 @@ const TELLS = Object.freeze({
   resume: (order, card) => isOfRun(order, card)
     && (isOpen(order) || card.run?.tended !== 'carried' || isHeldUp(card.run.standing)),
   bring_in_base: isOfRun,
+  publish: isOfRun,
+  retarget: isOfRun,
+  go_on_from: isOfRun,
 });
 
 /**
@@ -49,8 +52,8 @@ export const orderOn = (card, { orders }) => orders.find((order) => TELLS[order.
 
 /**
  * How a request stands, told apart where the words differ: one that waits says whether its machine
- * listens and has room for it.
- * @typedef {'going' | 'full' | 'deaf' | Exclude<OrderStanding, 'waiting' | 'taken'>} Situation
+ * listens, can carry it out and has room for it.
+ * @typedef {'going' | 'unable' | 'full' | 'deaf' | Exclude<OrderStanding, 'waiting' | 'taken'>} Situation
  */
 
 /**
@@ -58,13 +61,16 @@ export const orderOn = (card, { orders }) => orders.find((order) => TELLS[order.
  * @param {Control} control
  * @returns {Situation}
  */
-function situationOf({ standing, kind, listener }, { machines }) {
+function situationOf({ standing, kind, listener, why }, { machines }) {
   if (standing !== 'waiting') {
     return standing === 'taken' ? 'going' : standing;
   }
   const asked = machines.find((one) => one.listener === listener);
   if (asked === undefined) {
     return 'deaf';
+  }
+  if (why !== null) {
+    return 'unable';
   }
   return asked.room === 0 && kind !== 'stop' ? 'full' : 'going';
 }
@@ -75,6 +81,9 @@ const GOING = Object.freeze({
   stop: () => 'Stops…',
   resume: () => 'Goes on…',
   bring_in_base: () => 'Brings the base in…',
+  publish: () => 'Publishes what the run left…',
+  retarget: () => 'Changes the target…',
+  go_on_from: () => 'Goes on from the new commits…',
 });
 
 /** @type {Readonly<Record<OrderKind, string>>} */
@@ -83,6 +92,9 @@ const DID_NOT = Object.freeze({
   stop: 'Did not stop',
   resume: 'Did not go on',
   bring_in_base: 'Did not bring the base in',
+  publish: 'Did not publish it',
+  retarget: 'Did not change the target',
+  go_on_from: 'Did not go on from the new commits',
 });
 
 /**
@@ -102,6 +114,12 @@ const LINES = Object.freeze({
     note: null,
     command: null,
     undo: standing === 'waiting' ? 'Take it back' : null,
+  }),
+  unable: ({ host, why }) => ({
+    label: { words: `Waits: ${host} cannot do it yet`, drawn: 'tag', tone: 'warn' },
+    note: why,
+    command: null,
+    undo: 'Take it back',
   }),
   full: ({ host }) => ({
     label: { words: `Waits: ${host} has no room`, drawn: 'tag', tone: 'plain' },

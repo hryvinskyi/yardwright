@@ -102,6 +102,9 @@ export function nextSteps(card) {
  */
 export const recordsPulls = (card) => card.claim?.mine === true && card.column !== 'qa' && !underRun(card);
 
+/** Whether the pull request of the viewer's run waits for them. @param {Card} card */
+const waitsAtItsPull = (card) => isWithPeople(runToAsk(card)?.standing ?? OVER);
+
 /**
  * Whether each thing a machine can be asked for is possible with a card.
  * @type {Readonly<Record<import('./kanban-control.js').OrderKind, (card: Card) => boolean>>}
@@ -110,7 +113,10 @@ const POSSIBLE = Object.freeze({
   start: (card) => card.claim === null && ownRun(card) === null && claimable(card),
   stop: stoppable,
   resume: standsStill,
-  bring_in_base: (card) => isWithPeople(runToAsk(card)?.standing ?? OVER),
+  bring_in_base: waitsAtItsPull,
+  publish: waitsAtItsPull,
+  retarget: waitsAtItsPull,
+  go_on_from: waitsAtItsPull,
 });
 
 /**

@@ -63,7 +63,16 @@ const SAYS = Object.freeze({
       : 'It goes on from where it stopped.';
   },
   bring_in_base: () => 'The base is merged into the branch of its pull request. The agent settles the conflicts, and the checks and the review run again.',
+  publish: () => 'What the run left unpublished is checked and reviewed, and then goes into its pull request.',
+  retarget: () => 'Its pull request goes into another branch.',
+  go_on_from: () => 'The run goes on from the commits that others pushed to its branch.',
 });
+
+/** Why a run whose pull request does not wait for the person is not asked for something about it. */
+const NOT_WAITING = 'This can be asked only while its pull request waits for you.';
+
+/** @param {Card} _ @param {RunTag} run */
+const onlyWaiting = (_, { standing }) => (isWithPeople(standing) ? null : NOT_WAITING);
 
 /**
  * Why a run cannot be asked for this where it stands; `null` when it can.
@@ -84,10 +93,20 @@ const STANDS_IN_THE_WAY = Object.freeze({
   bring_in_base: (_, { standing }) => (isWithPeople(standing)
     ? null
     : 'It has its branch. The base is brought in only while its pull request waits for you.'),
+  publish: onlyWaiting,
+  retarget: onlyWaiting,
+  go_on_from: onlyWaiting,
 });
 
-/** The command of each request about a run. @type {Readonly<Record<RunAsking, string>>} */
-const COMMANDS = Object.freeze({ stop: 'stop', resume: 'resume', bring_in_base: 'bring-in-base' });
+/** The command of each request about a run. @type {Readonly<Record<RunAsking, (run: string) => string>>} */
+const COMMANDS = Object.freeze({
+  stop: (run) => `yw run stop ${run}`,
+  resume: (run) => `yw run resume ${run}`,
+  bring_in_base: (run) => `yw run bring-in-base ${run}`,
+  publish: (run) => `yw run publish ${run}`,
+  retarget: (run) => `yw run retarget ${run} --base <branch>`,
+  go_on_from: (run) => `yw run go-on-from ${run} <commit>`,
+});
 
 /**
  * Why a machine that listens cannot be asked for this now, for what it was asked before.
@@ -142,7 +161,7 @@ export function runAsk(kind, card, key, known) {
   if (inTheWay !== null) {
     return { host, says: '', stops: inTheWay, ways: [] };
   }
-  const command = `yw run ${COMMANDS[kind]} ${key}`;
+  const command = COMMANDS[kind](key);
   if (run.machine === null) {
     return {
       host,

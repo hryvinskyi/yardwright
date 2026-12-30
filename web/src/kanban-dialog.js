@@ -46,6 +46,8 @@ import { h, useLayoutEffect, useRef, useState } from './preact.js';
  * @property {import('./kanban-control.js').Known} control what the viewer's machines do for the board
  * @property {boolean} looked whether the machines were read since the form asked for them
  * @property {import('./kanban-brief.js').Brief} brief what the item of a claim says to do
+ * @property {import('./kanban-start-point.js').StartsKnown} starts what a machine says a run can begin from
+ * @property {{ field: string, why: string } | null} refused the field the server did not take, by its name in the request, and why
  * @property {Entries} draft what was typed before the form was closed unsent
  * @property {readonly import('./kanban-requests.js').Similar[]} similar the items to answer about
  * @property {import('./kanban-uploads.js').Attaching} attaching the files that go with it
@@ -53,9 +55,10 @@ import { h, useLayoutEffect, useRef, useState } from './preact.js';
  */
 
 /**
- * What a dialog asks with, why it cannot be sent as it is filled, `null` when it can, and the title of
- * its item when that is another than the card's.
- * @typedef {{ fields: Children, stops: string | null, title?: string }} Fields
+ * What a dialog asks with, why it cannot be sent as it is filled, `null` when it can, the title of
+ * its item when that is another than the card's, and the fields, by their names in the request, beside which
+ * it says itself why they were refused.
+ * @typedef {{ fields: Children, stops: string | null, title?: string, says?: readonly string[] }} Fields
  */
 
 /**
@@ -192,13 +195,14 @@ function useWhatIsLeft(kanban, ask, id, pick) {
  *   control: import('./kanban-control.js').Known,
  *   looked: boolean,
  *   brief: import('./kanban-brief.js').Brief,
+ *   starts: import('./kanban-start-point.js').StartsKnown,
  *   ask: Asking,
  *   id: number | null,
  *   pick: string,
  *   now: Date,
  * }} props
  */
-export function RequestDialog({ kanban, board, item, control, looked, brief, ask, id, pick, now }) {
+export function RequestDialog({ kanban, board, item, control, looked, brief, starts, ask, id, pick, now }) {
   const form = useRef(/** @type {HTMLFormElement | null} */ (null));
   const dialog = DIALOGS[ask];
   const card = id === null ? null : kanban.card(id);
@@ -207,14 +211,14 @@ export function RequestDialog({ kanban, board, item, control, looked, brief, ask
   const { asks, isBetween } = useWhatIsLeft(kanban, ask, id, pick);
   const isMade = asks !== ask;
   const { run } = placeOfRunIn(pick);
-  const { busy: sending, waits, why, left, similar, onTyped, onSubmit } = useSending({ kanban, ask: asks, subject, pick: isMade ? run : pick });
+  const { busy: sending, waits, why, field, left, similar, onTyped, onSubmit } = useSending({ kanban, ask: asks, subject, pick: isMade ? run : pick });
   const busy = sending || isBetween;
   const attaching = kanban.attaching(ask, id, pick);
-  const props = { kanban, board, id, card, item, pick, control, looked, brief, draft, similar, attaching, now };
+  const props = { kanban, board, id, card, item, pick, control, looked, brief, starts, refused: field === null ? null : { field, why }, draft, similar, attaching, now };
   const first = dialog.useFields(props);
   const next = THEN[ask];
   const second = next === undefined ? first : DIALOGS[next].useFields({ ...props, pick: run });
-  const { fields, stops, title = card?.title } = isMade ? second : first;
+  const { fields, stops, title = card?.title, says = [] } = isMade ? second : first;
   const { over, takes } = useDropZone(dialog.attaches === true ? attaching : null);
 
   /** Keeps what the form says now; the locked fields of a request on its way say nothing. */
@@ -269,7 +273,7 @@ export function RequestDialog({ kanban, board, item, control, looked, brief, ask
         isMade && dialog.made !== undefined ? h('p', { role: 'status' }, dialog.made) : null,
         h(Lock, { key: asks, busy, waits, children: fields }),
         h(Left, { words: left }),
-        h(Refusal, { why }),
+        h(Refusal, { why: field !== null && says.includes(field) ? '' : why }),
       ],
     },
   );

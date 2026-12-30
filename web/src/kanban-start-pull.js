@@ -1,0 +1,207 @@
+// @ts-check
+/**
+ * Choosing the pull request that a run begins from: out of those the machine lists, or by its number; and
+ * what is asked before the code of a fork runs or the branch of somebody else is pushed to.
+ */
+
+import { withSignsShown } from './hidden-signs.js';
+import { ChoiceRows } from './kanban-choice-rows.js';
+import { Field } from './kanban-form-parts.js';
+import { AskAgain, FieldError, Standing, Theirs, typedInto } from './kanban-start-parts.js';
+import { NO_PULL_NAMED, listNote, markOf, namesPull, pullAt, secondOf } from './kanban-start-point.js';
+import { h, useState } from './preact.js';
+
+/** @typedef {import('./kanban-parts.js').Children} Children */
+/** @typedef {import('./kanban-start-parts.js').PlaceProps} PlaceProps */
+/** @typedef {import('./kanban-start-point.js').OfferedPull} OfferedPull */
+
+/** What is told of a pull request beside its title. @param {{ pull: OfferedPull }} props */
+const PullFacts = ({ pull: { author, base, branch, isDraft, isFork, whyNot } }) => [
+  h('small', {}, author === null ? null : ['by ', h(Theirs, { text: author }), ' · '], 'into ', h(Theirs, { text: base }), ' · from ', h(Theirs, { text: branch })),
+  isDraft || isFork
+    ? h('small', { class: 'choice__tags' }, isDraft ? h('span', { class: 'tag' }, 'Draft') : null, isDraft && isFork ? ' ' : null, isFork ? h('span', { class: 'tag tag--warn' }, 'From a fork') : null)
+    : null,
+  whyNot === null ? null : h('small', {}, withSignsShown(whyNot)),
+];
+
+/** @param {{ pull: OfferedPull }} props */
+const PullTitle = ({ pull: { number, title } }) => h('b', {}, `#${number} `, h(Theirs, { text: title }));
+
+/**
+ * One pull request by its number, for one that is not listed or while the list cannot be read.
+ * @param {PlaceProps} props
+ */
+function TypedPull({ kanban, known: { one }, on, point, setPoint }) {
+  const [isLeft, setLeft] = useState(false);
+  const typed = point.typed.trim();
+  const isNamed = namesPull(typed);
+  const standing = isNamed && one.sought === typed ? one.standing : 'unasked';
+  const found = standing === 'told' ? one.pulls[0] : undefined;
+  const isWrong = typed !== '' && !isNamed && isLeft;
+  const failed = standing === 'failed' ? one.why : null;
+  return h(Field, {
+    id: 'kb-pull',
+    label: 'Or type its number',
+    hint: `Or paste its address on GitHub. ${on.host} looks for it.`,
+    children: [
+      h('input', {
+        class: 'input mono',
+        id: 'kb-pull',
+        inputMode: 'text',
+        autocomplete: 'off',
+        autocapitalize: 'off',
+        spellcheck: false,
+        maxLength: 200,
+        value: point.typed,
+        'aria-invalid': isWrong || failed !== null ? 'true' : undefined,
+        'aria-describedby': 'kb-pull-error kb-pull-hint',
+        onInput: typedInto((value) => {
+          setLeft(false);
+          setPoint({ ...point, typed: value, agreed: null, isCopied: false });
+        }),
+        onChange: () => setLeft(true),
+      }),
+      isWrong ? h(FieldError, { id: 'kb-pull-error', why: NO_PULL_NAMED }) : null,
+      failed === null ? null : h(FieldError, { id: 'kb-pull-error', why: failed, children: [' ', h(AskAgain, { again: () => kanban.starts.again('one') })] }),
+      h(
+        'div',
+        { class: 'pull-found', role: 'status' },
+        standing === 'asking' ? `Looking for it on ${on.host}…` : null,
+        found === undefined ? null : [h(PullTitle, { pull: found }), h(PullFacts, { pull: found })],
+      ),
+    ],
+  });
+}
+
+/**
+ * The open pull requests of the machine's repository. The chosen one stays in sight when a search does not
+ * find it.
+ * @param {PlaceProps & { search: string, setSearch: (search: string) => void }} props
+ */
+export function WhichPull({ search, setSearch, ...place }) {
+  const { kanban, known, on, point, setPoint } = place;
+  const { list } = known;
+  const picked = point.typed.trim() === '' ? pullAt(point, known) : null;
+  const isListed = list.pulls.some(({ number }) => number === picked?.number);
+  const rows = picked === null || isListed ? list.pulls : [picked, ...list.pulls];
+  return h(
+    'fieldset',
+    { class: 'choices' },
+    h('legend', {}, 'Which pull request'),
+    h('input', {
+      type: 'search',
+      class: 'input',
+      'aria-label': 'Search the pull requests',
+      placeholder: 'Search',
+      autocomplete: 'off',
+      maxLength: 200,
+      value: search,
+      onInput: typedInto(setSearch),
+      onKeyDown: (/** @type {KeyboardEvent} */ event) => {
+        // `Enter` in a field of a form sends the form; whoever searches does not start a run yet.
+        if (event.key === 'Enter') {
+          event.preventDefault();
+        }
+      },
+    }),
+    h(Standing, {
+      look: list, asking: `Looking at the pull requests on ${on.host}…`, note: listNote(list), again: () => kanban.starts.again('list'),
+    }),
+    rows.length === 0 ? null : h('div', { class: 'choices choices--long' }, rows.map((pull) => h(
+      'label',
+      { class: 'choice', key: pull.number },
+      h('input', {
+        type: 'radio',
+        name: 'pull_choice',
+        value: String(pull.number),
+        checked: picked?.number === pull.number,
+        disabled: pull.whyNot !== null,
+        onInput: () => setPoint({ ...point, pull, typed: '', agreed: null, isCopied: false }),
+      }),
+      h('span', {}, h(PullTitle, { pull }), h(PullFacts, { pull })),
+    ))),
+    h(TypedPull, place),
+  );
+}
+
+/** @typedef {{ pull: OfferedPull, host: string, agrees: boolean, agree: (agrees: boolean) => void }} SecondProps */
+
+/** The word of the person that the code of a fork may run, after what it can do. @param {SecondProps} props */
+const ForkConsent = ({ pull: { number, base }, host, agrees, agree }) => h(
+  'fieldset',
+  { class: 'choices', 'aria-describedby': 'kb-fork-says' },
+  h('legend', {}, `The code of #${number} comes from a fork`),
+  h(
+    'ul',
+    { class: 'consent', id: 'kb-fork-says' },
+    h('li', {}, `The checks, the preparation of the tree and the agent run this code on ${host} with your rights.`),
+    h('li', {}, 'It can read everything you can read there. Exported tokens are not given to it, but the files in your home directory are within its reach.'),
+    h('li', {}, 'Settings for agents that lie in this code can change what the agent does.'),
+    h('li', {}, 'The run pushes a branch with this code to the repository of the project. The CI there runs it with the secrets of the repository.'),
+    h('li', {}, 'If the run settings give the agent values of variables, it gets them here too.'),
+    h('li', {}, 'Your private files are not copied into the tree, so its preparation can fail without them.'),
+    h('li', {}, 'Nothing is pushed to the fork. The run opens a pull request of its own into ', h(Theirs, { text: base }), '.'),
+  ),
+  h(
+    'label',
+    { class: 'check' },
+    h('input', {
+      type: 'checkbox',
+      checked: agrees,
+      onInput: (/** @type {Event} */ { currentTarget }) => {
+        if (currentTarget instanceof HTMLInputElement) {
+          agree(currentTarget.checked);
+        }
+      },
+    }),
+    `I agree that the code of #${number} runs on ${host}`,
+  ),
+);
+
+/** Whether the run pushes to the branch of somebody else, which it does only when told to. @param {SecondProps} props */
+const WhoseBranch = ({ pull: { number, author, branch, base }, agrees, agree }) => h(ChoiceRows, {
+  legend: 'Where its work goes',
+  name: 'whose_branch',
+  rows: [
+    {
+      value: 'own',
+      title: 'Open a pull request of its own',
+      says: [`It begins from the commit that #${number} shows, and its pull request goes into ${withSignsShown(base)} too. #${number} stays as it is.`],
+      out: false,
+      on: !agrees,
+      choose: () => agree(false),
+    },
+    {
+      value: 'theirs',
+      title: author === null ? 'Push to its branch' : `Push to ${withSignsShown(author)}’s branch`,
+      says: [
+        `Its commits go to ${withSignsShown(branch)} and appear in #${number}. It opens no other pull request.`,
+        'The machine refuses this while another member’s claim names that pull request or that branch.',
+      ],
+      out: false,
+      on: agrees,
+      choose: () => agree(true),
+    },
+  ],
+});
+
+/** @type {Readonly<Record<'fork_code' | 'their_branch', (props: SecondProps) => Children>>} */
+const SECOND = Object.freeze({ fork_code: ForkConsent, their_branch: WhoseBranch });
+
+/** What is asked or said of the pull request chosen. @param {Omit<PlaceProps, 'kanban'>} props */
+export function AboutPull({ known, on, point, setPoint }) {
+  const pull = pullAt(point, known);
+  if (pull === null || pull.whyNot !== null) {
+    return null;
+  }
+  const second = secondOf(pull);
+  return second === null
+    ? h('p', { class: 'hint' }, `The run goes on in #${pull.number}: it pushes to `, h(Theirs, { text: pull.branch }), ' and opens no other pull request.')
+    : h(SECOND[second], {
+      key: `${second} ${markOf(pull)}`,
+      pull,
+      host: on.host,
+      agrees: point.agreed === markOf(pull),
+      agree: (agrees) => setPoint({ ...point, agreed: agrees ? markOf(pull) : null }),
+    });
+}

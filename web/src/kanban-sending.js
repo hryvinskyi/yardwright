@@ -23,8 +23,9 @@ const UNCHANGED = 'Nothing is changed yet.';
 
 /**
  * Why a request was refused, and the similar items to answer about. `lacking` are the files it named that
- * neither the server nor the page has any more, by the names the server knew them by.
- * @typedef {{ why: string, similar: readonly Similar[], lacking?: readonly string[] }} Refusal
+ * neither the server nor the page has any more, by the names the server knew them by. `field` is the one that
+ * the server did not take, by its name in the request.
+ * @typedef {{ why: string, similar: readonly Similar[], lacking?: readonly string[], field?: string }} Refusal
  */
 
 /**
@@ -298,6 +299,7 @@ export function createSending({ deliver, readBack, namesNow, files, newKey, stor
             why: lacking.length === 0 ? refusalText(answer) : lackingText(lacking.length),
             similar: askedAbout(similar, similarIn(answer.details)),
             ...(lacking.length === 0 ? {} : { lacking }),
+            ...(typeof answer.details.field === 'string' ? { field: answer.details.field } : {}),
           });
         }
         if (answer.kind === 'unknown') {

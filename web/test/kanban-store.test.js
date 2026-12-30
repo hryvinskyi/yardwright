@@ -594,6 +594,10 @@ test('a request is on its way until the board was read again, and every form of 
   const refused = await showing([card({ id: 1 })], { change: { kind: 'refused', code: 'too_long', message: 'Too long.', details: {} } });
   await refused.kanban.send('note', { id: 1, label: '#1' }, filledWith([['text', 'See the log']]), []);
   assert.deepEqual(refused.kanban.progress('note', 1), { sending: false, refusal: { why: 'Too long.', similar: [] }, done: 0 });
+
+  const ofField = await showing([card({ id: 1 })], { change: { kind: 'refused', code: 'invalid_request', message: 'No branch.', details: { field: 'base' } } });
+  await ofField.kanban.send('claim', { id: 1, label: '#1' }, filledWith([['who', 'agents']]), []);
+  assert.equal(ofField.kanban.progress('claim', 1).refusal?.field, 'base', 'the form says it beside its field');
 });
 
 test('a dialog closed and opened again is about the request on its way and closes with it, unless it lifts another hold', async () => {

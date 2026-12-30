@@ -105,11 +105,11 @@ function NoteForm({ kanban, item, run: { run, note }, close }) {
 }
 
 /**
- * The note, and the ways to change it and the name. The focus of a form that went is on the button that
- * opens it.
- * @param {KeptProps & { writable: boolean }} props
+ * The note, and the ways to change it and the name, before what else can be done with the run. The focus of a
+ * form that went is on the button that opens it.
+ * @param {KeptProps & { writable: boolean, more: import('./kanban-parts.js').Children }} props
  */
-export function RunKept({ writable, ...props }) {
+export function RunKept({ writable, more, ...props }) {
   const { kanban, item, run: { run, note } } = props;
   const [writing, setWriting] = useState(() => kanban.draft('note-run', item.id, run).length > 0);
   const wrote = useRef(false);
@@ -133,6 +133,7 @@ export function RunKept({ writable, ...props }) {
         { class: 'acts' },
         h('button', { type: 'button', class: 'mini', onClick: () => kanban.ask('name-run', item.id, run) }, 'Rename…'),
         h('button', { ref: opens, type: 'button', class: 'mini', onClick: () => setWriting(true) }, note === null ? 'Write a note' : 'Change the note'),
+        more,
       )
       : null,
   ];

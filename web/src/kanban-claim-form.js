@@ -1,16 +1,18 @@
 // @ts-check
 /**
  * The form of a claim: who works on the item — the person, or their agents on one of their machines,
- * which agents and by which pipeline — what the item tells those agents to do, the areas nobody else may edit
+ * which agents, by which pipeline and from where — what the item tells those agents to do, the areas nobody else may edit
  * meanwhile, and what claiming the item brings with it.
  */
 
 import { Machines, ToRun, WhichAgents, WhichPipeline } from './kanban-claim-agents.js';
 import { NOT_KNOWN } from './kanban-control.js';
-import { Field, Stops } from './kanban-form-parts.js';
+import { Stops } from './kanban-form-parts.js';
 import { Formatted } from './kanban-parts.js';
 import { isReferenced, plain } from './kanban-references.js';
-import { UNCHOSEN, claimOf, outOfReach, settle, startOffer, startStops } from './kanban-start.js';
+import { useBeginning, useStartFrom } from './kanban-start-from.js';
+import { goneFrom, settleLike } from './kanban-start-like.js';
+import { UNCHOSEN, claimOf, outOfReach, startOffer, startStops, takesOver } from './kanban-start.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
 
 /** @typedef {import('./kanban-cards.js').TakenArea} TakenArea */
@@ -109,22 +111,11 @@ function WhoWorks({ offer: { obstacle, known }, chosen, choose }) {
   );
 }
 
-/** The branch the agents work from, where it is not the one their machine's settings name. */
-const BaseBranch = () => h(Field, {
-  id: 'kb-base',
-  label: 'Base branch',
-  hint: 'They work from it, and a pull request of theirs goes to it. Leave it empty for the one the run settings on that machine name.',
-  children: h('input', {
-    class: 'input mono',
-    id: 'kb-base',
-    name: 'base',
-    maxLength: 255,
-    autocomplete: 'off',
-    autocapitalize: 'off',
-    spellcheck: false,
-    'aria-describedby': 'kb-base-hint',
-  }),
-});
+/**
+ * What a run like another cannot have of it. Its place stays, so that what comes later is announced.
+ * @param {{ gone: readonly string[] }} props
+ */
+const Gone = ({ gone }) => h('div', { class: 'gone', role: 'status' }, gone.map((words) => h('p', { class: 'hint', key: words }, words)));
 
 /** The id of the heading over what the item says. */
 const BRIEF_ID = 'kb-brief';
@@ -154,37 +145,50 @@ const WhatItSays = ({ brief: { item } }) => (item === null ? null : h(
  * @param {import('./kanban-dialog.js').BodyProps} props
  * @returns {import('./kanban-dialog.js').Fields}
  */
-export function useClaim({ board, card, control, looked, brief }) {
+export function useClaim({ kanban, board, card, item, pick, control, looked, brief, starts, refused }) {
   const { me, taken, choices } = board;
   const [picked, choose] = useState(/** @type {Chosen} */ (UNCHOSEN));
   const [added, setAdded] = useState(/** @type {readonly string[]} */ ([]));
   const [unticked, setUnticked] = useState(/** @type {readonly string[]} */ ([]));
+  const beginning = useBeginning({ kanban, pick, item });
+  const { run } = beginning;
   const says = brief.item;
-  const offer = startOffer({
+  const ground = {
     control: looked ? control : NOT_KNOWN,
     brief,
     card,
     board,
     added: added.filter((area) => !unticked.includes(area)),
-  });
-  const chosen = settle(picked, offer);
+    goesOnIn: beginning.goesOnIn(starts),
+  };
+  const offer = startOffer(ground);
+  const chosen = settleLike(picked, offer, run);
   useLayoutEffect(() => choose(chosen), [chosen.who, chosen.machine?.listener]);
 
   const agents = chosen.who === 'agents';
-  const stops = startStops(chosen, offer, brief.status);
-  const on = offer.machines.find(({ machine, fits }) => fits && machine.listener === chosen.machine?.listener)?.machine;
+  const on = offer.machines.find(({ machine, fits }) => fits && machine.listener === chosen.machine?.listener)?.machine ?? null;
+  const from = useStartFrom(beginning, { kanban, on: agents ? on : null, starts, refused, cards: board.cards });
+  const stops = startStops(chosen, offer, brief.status) ?? from.stops;
   const given = agents ? says : null;
   const likely = (given ?? card)?.areas.map((area) => area.full) ?? [];
   const listed = [...likely, ...added.filter((area) => !likely.includes(area))];
   const others = choices.areas.filter((area) => !listed.includes(area));
   const fields = [
     h(WhoWorks, { offer, chosen, choose }),
+    run === null ? null : h(Gone, { gone: agents ? [...goneFrom(run, offer, on), ...from.gone] : [] }),
     offer.machines.length > 0 && (agents || offer.machines.every(({ fits }) => !fits))
-      ? h(Machines, { machines: offer.machines, chosen, choose })
+      ? h(Machines, {
+        machines: offer.machines,
+        chosen,
+        choose: (next) => {
+          beginning.turnTo(next.machine, chosen.machine);
+          choose(next);
+        },
+      })
       : null,
-    agents && on !== undefined ? h(WhichAgents, { key: on.listener, pairs: on.agents, chosen, choose }) : null,
-    agents && on !== undefined ? h(WhichPipeline, { key: `pipeline ${on.listener}`, pipelines: on.pipelines, chosen, choose }) : null,
-    agents ? h(BaseBranch, {}) : null,
+    agents && on !== null ? h(WhichAgents, { key: on.listener, pairs: on.agents, chosen, choose }) : null,
+    agents && on !== null ? h(WhichPipeline, { key: `pipeline ${on.listener}`, pipelines: on.pipelines, chosen, choose }) : null,
+    from.fields,
     agents ? h(WhatItSays, { brief }) : null,
     h(
       'fieldset',
@@ -194,7 +198,7 @@ export function useClaim({ board, card, control, looked, brief }) {
         key: area,
         area,
         me,
-        taken: taken.find((one) => one.area === area) ?? null,
+        taken: taken.find((one) => one.area === area && !(agents && takesOver(ground, one))) ?? null,
         fixed: agents && likely.includes(area),
         ticked: !unticked.includes(area),
         onTick: (ticked) => setUnticked(ticked ? unticked.filter((one) => one !== area) : [...unticked, area]),
@@ -225,5 +229,5 @@ export function useClaim({ board, card, control, looked, brief }) {
     ),
     h(Stops, { why: stops }),
   ];
-  return { fields, stops, ...(given === null ? {} : { title: plain(given.title) }) };
+  return { fields, stops, says: from.says, ...(given === null ? {} : { title: plain(given.title) }) };
 }

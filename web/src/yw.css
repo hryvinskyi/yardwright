@@ -414,6 +414,7 @@ a.sq:hover { transform: scale(1.2); }
 .msg--system .msg__head b { color: var(--text-3); font-weight: 500; }
 .talk__ack { display: grid; gap: 6px; margin-top: 8px; }
 .talk .field-error { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--danger); }
+.dlg .field-error { font-size: 12px; color: var(--danger); overflow-wrap: anywhere; }
 /* End of screen: inbox */
 
 /* Screen: search */
@@ -632,6 +633,16 @@ a.sq:hover { transform: scale(1.2); }
 .choice > span { min-width: 0; overflow-wrap: anywhere; }
 .choice:has(:disabled) { color: var(--text-3); cursor: not-allowed; }
 .choice:has(:disabled) small { color: var(--text-3); }
+.choice__tags { margin-top: 4px; }
+.choices--long { max-height: 320px; margin: -3px; padding: 3px; overflow-y: auto; overscroll-behavior: contain; }
+.choices > .field { margin-top: 8px; }
+.pull-found { font-size: 13px; overflow-wrap: anywhere; }
+.pull-found b { font-weight: 500; }
+.pull-found small { display: block; font-size: 12px; color: var(--text-2); }
+.pull-found:empty, .choices > .hint:empty, .gone:empty { position: absolute; }
+.gone { display: grid; gap: 6px; }
+.gone .hint { color: var(--text-2); }
+.consent { display: grid; gap: 6px; margin: 0; padding: 0 0 0 18px; font-size: 13px; list-style: disc; }
 .brief { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .brief h3 { font-size: 13px; font-weight: 500; }
 /* The shades lie still at the edges and their covers move with the text, so a shade shows where the text goes on. */
@@ -778,6 +789,7 @@ button.react:hover { border-color: var(--text-3); }
 .more-facts { font-size: 13px; }
 .more-facts summary { width: fit-content; font-weight: 500; color: var(--text-2); cursor: pointer; }
 .more-facts[open] > summary { margin-bottom: 10px; }
+.more-facts__fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .change { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; font-size: 13px; overflow-wrap: anywhere; }
 .change__title { max-width: 68ch; font-size: 15px; font-weight: 600; line-height: 1.35; }
 .change dl { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }

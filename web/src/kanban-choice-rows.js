@@ -16,11 +16,12 @@ import { h } from './preact.js';
  * @property {() => void} choose
  */
 
-/** @param {{ legend: string, name: string, rows: readonly ChoiceRow[] }} props */
-export const ChoiceRows = ({ legend, name, rows }) => h(
+/** @param {{ legend: string, name: string, rows: readonly ChoiceRow[], hint?: string | null }} props `hint` is said of all of them */
+export const ChoiceRows = ({ legend, name, rows, hint = null }) => h(
   'fieldset',
-  { class: 'choices' },
+  { class: 'choices', ...(hint === null ? {} : { 'aria-describedby': `kb-${name}-hint` }) },
   h('legend', {}, legend),
+  hint === null ? null : h('p', { class: 'hint', id: `kb-${name}-hint` }, hint),
   rows.map(({ value, title, says, out, on, choose }) => h(
     'label',
     { class: 'choice', key: value },

@@ -29,6 +29,7 @@ const LISTENER = {
   shows_setup: true,
   takes_commands: false,
   names_files: true,
+  begins_from: true,
 };
 const PLACED = {
   id: 6, kind: 'start', item: 5, run: null, listener: LISTENER.listener, host: 'alice-mac', standing: 'waiting', why: null, placed_at: '2026-03-02T09:00:00Z',
@@ -47,6 +48,7 @@ test('what the server says of the machines and of what they were asked is read, 
       showsSetup: true,
       takesCommands: false,
       namesFiles: true,
+      beginsFrom: true,
     }],
     orders: [{
       id: 6, kind: 'start', item: 5, run: null, listener: LISTENER.listener, host: 'alice-mac', standing: 'waiting', why: null,
@@ -92,6 +94,13 @@ const WORDS = [
   ['a start the machine refused', HEARD, { kind: 'start', standing: 'refused' }, 'Did not start'],
   ['a stop the machine refused', HEARD, { kind: 'stop', standing: 'refused' }, 'Did not stop'],
   ['going on, which the machine refused', HEARD, { kind: 'resume', standing: 'refused' }, 'Did not go on'],
+  ['a publication', HEARD, { kind: 'publish' }, 'Publishes what the run left…'],
+  ['another target', HEARD, { kind: 'retarget' }, 'Changes the target…'],
+  ['going on from the commits of others', HEARD, { kind: 'go_on_from' }, 'Goes on from the new commits…'],
+  ['a publication the machine refused', HEARD, { kind: 'publish', standing: 'refused' }, 'Did not publish it'],
+  ['another target, which the machine refused', HEARD, { kind: 'retarget', standing: 'refused' }, 'Did not change the target'],
+  ['going on from the commits of others, which the machine refused', HEARD, { kind: 'go_on_from', standing: 'refused' }, 'Did not go on from the new commits'],
+  ['a request a machine that listens cannot carry out yet', FULL, { kind: 'publish', why: 'It is too old.' }, 'Waits: alice-mac cannot do it yet'],
   ['a request no machine took in time', HEARD, { standing: 'lapsed' }, 'alice-mac did not take it'],
   ['a request that was taken and never answered', HEARD, { standing: 'unheard' }, 'alice-mac said nothing'],
 ];
@@ -110,6 +119,7 @@ test('beside a request stands what the person needs to know: the command, the ma
   assert.deepEqual(beside({}), { note: null, command: null });
   assert.equal(beside({}, DEAF).command, 'yw run listen');
   assert.deepEqual(beside({ standing: 'refused', why: 'The pool is full.' }), { note: 'The pool is full.', command: null });
+  assert.deepEqual(beside({ why: 'It is too old.' }), { note: 'It is too old.', command: null }, 'one that waits says what holds it up');
   assert.deepEqual(beside({ standing: 'unheard' }), { note: 'It may have begun. Look at alice-mac first.', command: null });
 });
 
@@ -235,6 +245,23 @@ test('the base is brought into a run whose pull request waits, by its machine or
   assert.equal(runAsk('bring_in_base', published, RUN, HEARD).stops, null);
   assert.deepEqual(commands(runAsk('bring_in_base', published, RUN, known([]))), ['yw run listen', `yw run bring-in-base ${RUN}`]);
 });
+
+/** @type {['publish' | 'retarget' | 'go_on_from', string][]} */
+const AT_ITS_PULL = [
+  ['publish', `yw run publish ${RUN}`],
+  ['retarget', `yw run retarget ${RUN} --base <branch>`],
+  ['go_on_from', `yw run go-on-from ${RUN} <commit>`],
+];
+
+for (const [kind, command] of AT_ITS_PULL) {
+  test(`“${kind}” is asked of a run that waits for its person alone, by its machine or by the command there`, () => {
+    const waits = card({ ...atWork, run: run({ state: 'waiting_for_person' }) });
+    assert.equal(runAsk(kind, waits, RUN, HEARD).stops, null);
+    assert.deepEqual(commands(runAsk(kind, waits, RUN, known([]))), ['yw run listen', command]);
+    assert.match(runAsk(kind, carried, RUN, HEARD).stops ?? '', /waits for you/);
+    assert.notEqual(orderOn(waits, known([], [order({ kind, run: RUN })])), null);
+  });
+}
 
 test('a request that ended keeps nobody from asking again, and a stop may take the place of going on', () => {
   assert.equal(runAsk('stop', atWork, RUN, known([machine()], [order({ kind: 'stop', run: RUN, standing: 'refused' })])).stops, null);

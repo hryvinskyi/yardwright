@@ -266,10 +266,12 @@ test('a machine that is not signed in to the forge is given an item once it is, 
 
   await listenForRuns(url, token, CHECKOUTS.alice, MAC);
   await form.getByRole('radio', { name: 'My agents' }).check();
-  await form.getByRole('textbox', { name: 'Base branch' }).fill('release..2');
+  await form.getByText('More about its pull request').click();
+  const base = form.getByRole('textbox', { name: 'Base branch' });
+  await base.fill('release..2');
   await form.getByRole('button', { name: 'Claim', exact: true }).click();
-  await expect(form.getByRole('alert')).toBeVisible();
-  await form.getByRole('textbox', { name: 'Base branch' }).fill('release/2');
+  await expect(base).toHaveAccessibleDescription(/is not valid/);
+  await base.fill('release/2');
   await form.getByRole('button', { name: 'Claim', exact: true }).click();
   await expect(form).toHaveCount(0);
   const waiting = await listenForRuns(url, token, CHECKOUTS.alice, MAC);

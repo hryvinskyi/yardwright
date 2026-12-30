@@ -47,6 +47,7 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  * @property {boolean} takesCommands whether whoever has the code of its terminal reads and changes the
  *   commands of its runs
  * @property {boolean} namesFiles whether it can be asked for the names of its files
+ * @property {boolean} beginsFrom whether it can begin a run from a pull request or from another run, and tell from which
  */
 
 /**
@@ -54,7 +55,11 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  * @typedef {'forge_tool' | 'forge_sign_in'} Lack
  */
 
-/** What a machine is asked to do. @typedef {'start' | 'stop' | 'resume' | 'bring_in_base'} OrderKind */
+/**
+ * What a machine is asked to do. A run that waits for its person publishes what it kept, has its pull
+ * request go into another branch, or goes on from commits that others pushed.
+ * @typedef {'start' | 'stop' | 'resume' | 'bring_in_base' | 'publish' | 'retarget' | 'go_on_from'} OrderKind
+ */
 
 /**
  * How a request stands: it waits for its machine; the machine took it; the machine refused it; no
@@ -72,7 +77,8 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  * @property {string} listener the checkout that was asked
  * @property {string} host
  * @property {OrderStanding} standing
- * @property {string | null} why why the machine refused it, in its own words
+ * @property {string | null} why why the machine refused it, in its own words; of one that waits, why its
+ *   machine cannot carry it out yet
  */
 
 /** @typedef {{ machines: readonly Machine[], orders: readonly Order[] }} Control */
@@ -92,7 +98,7 @@ export const LISTEN = 'yw run listen';
 export const LISTEN_FOR_COMMANDS = `${LISTEN} --commands-from-browser`;
 
 /** @type {readonly OrderKind[]} */
-const KINDS = ['start', 'stop', 'resume', 'bring_in_base'];
+const KINDS = ['start', 'stop', 'resume', 'bring_in_base', 'publish', 'retarget', 'go_on_from'];
 
 /** @type {readonly OrderStanding[]} */
 const STANDINGS = ['waiting', 'taken', 'refused', 'lapsed', 'unheard'];
@@ -150,6 +156,7 @@ const machine = (value, path) => {
     showsSetup: flag(raw.shows_setup, `${path}.shows_setup`),
     takesCommands: flag(raw.takes_commands, `${path}.takes_commands`),
     namesFiles: flag(raw.names_files, `${path}.names_files`),
+    beginsFrom: flag(raw.begins_from, `${path}.begins_from`),
   };
 };
 
