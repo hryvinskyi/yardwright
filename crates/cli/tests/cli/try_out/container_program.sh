@@ -37,6 +37,11 @@ labelled() {
     return 0
 }
 
+# Comes back once the port of the container that was stopped is closed.
+closed() {
+    while [ -e open ]; do sleep 0.01; done
+}
+
 case "$1 $2" in
 "version --format") echo "linux arm64" ;;
 "info --format") echo "true linux amd64" ;;
@@ -73,8 +78,8 @@ case "$1 $2" in
     cat token
     ;;
 "start "*) : > "running/$2" ;;
-"stop "*) rm -f "running/$2" ;;
-"rm --force") rm -f "running/$4" "published/$4" "containers/$4" ;;
+"stop "*) rm -f "running/$2"; closed ;;
+"rm --force") rm -f "running/$4" "published/$4" "containers/$4"; closed ;;
 "logs --tail") echo "the end of the log" ;;
 *) exit 9 ;;
 esac
