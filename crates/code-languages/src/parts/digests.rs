@@ -12,7 +12,7 @@ use std::collections::HashMap;
 
 use tree_sitter::Node;
 use yw_code_model::digest::{Digest, Digester};
-use yw_code_model::facts::Declaration;
+use yw_code_model::facts::{Declaration, DeclarationKind};
 use yw_code_model::reader::Budget;
 use yw_code_model::terms::Term;
 
@@ -111,6 +111,16 @@ pub fn tell_digests(own: &mut Declaration, found: Option<Digested>, more: &[Term
     if !told.is_empty() {
         own.signature = with_types(own.signature, told);
     }
+}
+
+/// The type of a constant, for `more` of [`tell_digests`]. What it is given may say it, which is no
+/// part of its signature, however firm the type is.
+pub fn found_type(own: &Declaration) -> Vec<Term> {
+    let is_constant = own.kind == DeclarationKind::Constant;
+    is_constant
+        .then(|| own.result.clone())
+        .into_iter()
+        .collect()
 }
 
 /// The part of a declaration that tokens belong to.

@@ -15,10 +15,7 @@ use crate::parts::limits::{MOST_SEGMENTS, is_name, shortened};
 use crate::parts::scopes::Reach;
 use crate::typescript::modules::whole;
 use crate::typescript::outline::{Binding, BindingId, Imported, Kind, What};
-use crate::typescript::written::Holds;
-
-/// The name that a module gives to what it consists of.
-pub(super) const DEFAULT: &str = "default";
+use crate::typescript::written::{DEFAULT, Holds};
 
 /// Something whose members are names: a module, or a namespace of the file.
 #[derive(Debug, Clone)]
@@ -153,8 +150,13 @@ impl<'t> Reader<'t, '_> {
         if !own.is_item || own.is_changed {
             return None;
         }
-        let value = own.value?;
+        // What cannot be told yet is told by its declaration.
+        let value = own.node.child_by_field_name("value")?;
         let at = self.source.span(value);
+        let below = || Some(terms::value_of(self.path(id), at));
+        let Some(value) = own.value else {
+            return below();
+        };
         match own.holds(self.source) {
             Some(Holds::Function) => {
                 let result = terms::result_of(self.path(id), at);
@@ -163,21 +165,23 @@ impl<'t> Reader<'t, '_> {
             Some(Holds::Class | Holds::Object) => {
                 Some(terms::class(terms::named(self.path(id), Vec::new(), at)))
             }
-            None if value.kind() == "new_expression" => {
-                let made = value.child_by_field_name("constructor")?;
-                if made.kind() != "identifier" {
-                    return None;
-                }
-                let class = self.lookup(self.source.text(made), false)?;
-                let is_class = self
-                    .outline
-                    .binding(class)
-                    .is_some_and(|class| matches!(class.kind, Kind::Class | Kind::Import(_)));
-                let of = is_class.then(|| self.term_of(class, at)).flatten()?;
-                terms::instance(&of, self.type_arguments(value), at)
-            }
-            None => None,
+            None => self.made_early(value, at).or_else(below),
         }
+    }
+
+    /// What `new` makes of a class that is named.
+    fn made_early(&self, value: Node<'t>, at: Span) -> Option<Term> {
+        let made = value.child_by_field_name("constructor")?;
+        if value.kind() != "new_expression" || made.kind() != "identifier" {
+            return None;
+        }
+        let class = self.lookup(self.source.text(made), false)?;
+        let own = self.outline.binding(class)?;
+        if !matches!(own.kind, Kind::Class | Kind::Import(_)) {
+            return None;
+        }
+        let of = self.term_of(class, at)?;
+        terms::instance(&of, self.type_arguments(value), at)
     }
 
     /// The binding that a name stands for here.
@@ -271,7 +275,7 @@ impl<'t> Reader<'t, '_> {
                     What::Required => imported_from(import.module.as_ref(), DEFAULT, own.name),
                     What::Whole => return None,
                 };
-                Some(terms::class(terms::named(path, Vec::new(), at)))
+                Some(terms::value_of(path, at))
             }
             Kind::Interface
             | Kind::Alias
@@ -431,10 +435,9 @@ impl<'t> Reader<'t, '_> {
             (self.path(id), value)
         } else {
             let path = imported_from(Some(&of.module), name, name);
-            let class = terms::class(terms::named(path.clone(), Vec::new(), at));
             let value = Value {
                 called: Some(terms::result_of(path.clone(), at)),
-                ..Value::of(class, at)
+                ..Value::of(terms::value_of(path.clone(), at), at)
             };
             (path, value)
         };

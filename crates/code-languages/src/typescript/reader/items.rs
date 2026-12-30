@@ -161,7 +161,7 @@ impl<'t> Reader<'t, '_> {
             // It would look like one that the whole file sees.
             return None;
         }
-        self.declare(New {
+        let id = self.declare(New {
             named: Some(named),
             generics: self.generics(node),
             visibility: if own.is_item {
@@ -172,7 +172,9 @@ impl<'t> Reader<'t, '_> {
             container,
             space: own.space,
             ..New::of(node, name, self.source.span(named), kind)
-        })
+        });
+        self.renamed.extend(id.filter(|_| own.is_changed));
+        id
     }
 
     /// Goes into the members of a type.

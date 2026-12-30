@@ -48,3 +48,13 @@ fn php() {
 fn typescript() {
     check("typescript");
 }
+
+#[test]
+fn python() {
+    check("python");
+}
+
+#[test]
+fn mixed() {
+    check("mixed");
+}

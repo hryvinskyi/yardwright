@@ -91,6 +91,14 @@ pub fn result_of(path: NamePath, at: Span) -> Term {
     stated(TermKind::ResultOf(Callee::Path(path)), at)
 }
 
+/// The type of whatever a name stands for when it is read and not called.
+pub fn value_of(path: NamePath, at: Span) -> Term {
+    if path.candidates.is_empty() {
+        return unknown(at);
+    }
+    stated(TermKind::ValueOf(path), at)
+}
+
 /// What a method of a value gives.
 pub fn result_of_member(receiver: Term, name: &str, at: Span) -> Term {
     if !is_name(name) {
@@ -165,6 +173,7 @@ pub fn falsy(at: Span) -> Term {
 pub const fn is_deferred(term: &Term) -> bool {
     match &term.kind {
         TermKind::ResultOf(_)
+        | TermKind::ValueOf(_)
         | TermKind::Member { .. }
         | TermKind::Element(_)
         | TermKind::Awaited(_)
@@ -201,6 +210,7 @@ fn collapsed(term: Term) -> Term {
             | TermKind::Parent
             | TermKind::Function { .. }
             | TermKind::ResultOf(Callee::Path(_))
+            | TermKind::ValueOf(_)
             | TermKind::Union(_)
             | TermKind::Without { .. }
             | TermKind::Only { .. } => return term,
@@ -260,7 +270,8 @@ pub fn without_places(term: &Term) -> Term {
         | TermKind::Parameter { .. }
         | TermKind::This
         | TermKind::Parent
-        | TermKind::ResultOf(Callee::Path(_)) => term.kind.clone(),
+        | TermKind::ResultOf(Callee::Path(_))
+        | TermKind::ValueOf(_) => term.kind.clone(),
     };
     Term {
         kind,

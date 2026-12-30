@@ -21,7 +21,7 @@ mod variants;
 use std::collections::{HashMap, HashSet};
 
 use tree_sitter::Node;
-use yw_code_model::facts::{LocalId, Reference, ReferenceRole, Target};
+use yw_code_model::facts::{LocalId, NamePath, Reference, ReferenceRole, Target};
 use yw_code_model::gaps::GapReason;
 use yw_code_model::names::Directory;
 use yw_code_model::place::Span;
@@ -109,8 +109,12 @@ pub(super) struct Reader<'t, 'r> {
     patched: HashSet<String>,
     /// The functions that stand in a member as a value does.
     loose: HashSet<LocalId>,
-    /// The object whose members the file passes on.
-    passes_on: Option<usize>,
+    /// The declarations whose name the file gives another value.
+    renamed: HashSet<LocalId>,
+    /// The values that names which are passed on have so far.
+    offered: HashSet<(&'t str, NamePath)>,
+    /// The objects whose members the file passes on.
+    passes_on: HashSet<usize>,
     /// The types of variables as no check has changed them.
     whole: HashMap<BindingId, Term>,
     /// The variables whose type is stated, so that nothing which they are given changes it.
@@ -171,7 +175,9 @@ impl<'t, 'r> Reader<'t, 'r> {
             replaced: HashSet::new(),
             patched: HashSet::new(),
             loose: HashSet::new(),
-            passes_on: None,
+            renamed: HashSet::new(),
+            offered: HashSet::new(),
+            passes_on: HashSet::new(),
             whole: HashMap::new(),
             stated: HashSet::new(),
             constants: HashMap::new(),
@@ -365,7 +371,12 @@ impl<'t> Reader<'t, '_> {
             "pair" => self.enter_pair(node, around, comment),
             "spread_element" => self.enter_spread(node, around),
             "assignment_expression" => return self.enter_assignment(node),
-            "call_expression" | "new_expression" => self.mark_called(node),
+            "augmented_assignment_expression" => self.enter_change(node),
+            "call_expression" => {
+                self.mark_called(node);
+                self.enter_gifts(node);
+            }
+            "new_expression" => self.mark_called(node),
             "binary_expression" => self.mark_class_of_check(node),
             "parenthesized_expression" => self.hear_cast(node, &comment),
             "extends_clause" | "class_heritage" | "implements_clause" | "extends_type_clause" => {
@@ -492,7 +503,7 @@ impl<'t> Reader<'t, '_> {
 
     /// Goes to a name in an object that stands for a member and its value.
     fn meet_shorthand(&mut self, node: Node<'t>, around: Option<Node<'t>>) -> Way<'t> {
-        if around.is_some_and(|around| self.passes_on == Some(around.id())) {
+        if around.is_some_and(|around| self.passes_on.contains(&around.id())) {
             self.pass_own(node, self.source.text(node));
             return Way::Past;
         }

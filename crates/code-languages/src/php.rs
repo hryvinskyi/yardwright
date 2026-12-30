@@ -22,7 +22,7 @@ use yw_code_model::reader::Budget;
 use yw_code_model::terms::{Term, TermKind};
 
 use crate::adapter::{Capabilities, ExtractError, LanguageAdapter};
-use crate::parts::digests::{digests, tell_digests};
+use crate::parts::digests::{digests, found_type, tell_digests};
 use crate::parts::gathering::Gathering;
 use crate::parts::source::{Source, Unread};
 use crate::parts::test_files::is_for_tests;
@@ -114,7 +114,8 @@ fn gather(
     for (id, node) in (0..).zip(&nodes) {
         if let Some(own) = facts.declaration(LocalId(id)) {
             let found = node.and_then(|node| digested.get(&node));
-            tell_digests(own, found.copied(), &mixed_in(own));
+            let more = [mixed_in(own), found_type(own)].concat();
+            tell_digests(own, found.copied(), &more);
             if spaces.last() != Some(&own.module) {
                 spaces.push(own.module.clone());
             }

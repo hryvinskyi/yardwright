@@ -529,6 +529,7 @@ fn a_variable_has_the_type_of_the_value_that_it_was_given() {
         ("$x = B::$top; $x;", "class ns:#B.top"),
         ("$x = B::TOP; $x;", "class ns:#B.TOP"),
         ("$x = B::class; $x;", "string"),
+        ("$x = TOP; $x;", "value ns:#TOP"),
         ("$x = make(); $x;", "ns:#make()"),
         ("$x = $u ? new A : $b; $x;", "(ns:#A | ns:#B)"),
         (
@@ -581,6 +582,26 @@ fn a_variable_has_the_type_of_the_value_that_it_was_given() {
     }
     // In a text a variable may stand without its sign.
     assert_eq!(within("\"${b}\";", "b"), "ns:#B");
+}
+
+#[test]
+fn a_constant_is_what_it_is_given() {
+    for (text, name, expected) in [
+        (
+            "<?php const SIZE = Size::Small;",
+            "SIZE",
+            "class ns:#Size.Small",
+        ),
+        // Another call may have come first, and that of a class may be another one in its child.
+        ("<?php define('MAIN', new Shop);", "MAIN", "ns:#Shop^"),
+        (
+            "<?php class Own { const SIZE = Size::Small; }",
+            "Own::SIZE",
+            "class ns:#Size.Small^",
+        ),
+    ] {
+        assert_eq!(result(text, name), expected, "{text}");
+    }
 }
 
 #[test]
@@ -1043,6 +1064,7 @@ fn a_digest_changes_with_what_users_depend_on_and_with_what_runs() {
     let base = "<?php /** @return Shop[] */ function get(array $a = [1]) { return go(\"a $b\"); }";
     let class = "<?php class Own { use Loud; private int $size = 1; public Shop $shop { get => 1; } const TOP = 1; }";
     let free = "<?php function get() { return new Shop; }";
+    let constant = "<?php const MAIN = new Shop;";
     // Whether the signature and the body of the declaration stay as they are.
     for (base, name, from, to, signature, body) in [
         (base, "get", ") {", ")\n{ // why\n", true, true),
@@ -1067,6 +1089,7 @@ fn a_digest_changes_with_what_users_depend_on_and_with_what_runs() {
         (class, "Own::size", "$size = 1", "$size = 2", true, false),
         (class, "Own::shop", "=> 1", "=> 2", true, false),
         (class, "Own::TOP", "TOP = 1", "TOP = 2", true, false),
+        (constant, "MAIN", "new Shop", "new Mail", false, false),
     ] {
         let changed = base.replace(from, to);
         assert_ne!(base, changed);

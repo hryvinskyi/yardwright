@@ -3,10 +3,10 @@
 use tree_sitter::Node;
 use yw_code_model::facts::{ReferenceRole, Target};
 
-use super::names::{DEFAULT, imported_from, nowhere, path_of_import, under};
+use super::names::{imported_from, nowhere, path_of_import, under};
 use super::{Reader, Value, terms};
 use crate::typescript::outline::{Kind, What};
-use crate::typescript::written::Holds;
+use crate::typescript::written::{DEFAULT, Holds};
 
 /// The condition under which an element calls its component. The way it is written says so and the
 /// language does not: what the element becomes runs it, now or later or not at all.

@@ -1,0 +1,41 @@
+Values that others read have the type that is stated where they stand, and a module may be passed on under another name.
+==> Cargo.toml
+[package]
+name = "shared"
+version = "0.1.0"
+==> src/lib.rs
+mod api;
+mod shop;
+use shop::{MAIN, SPARE};
+~ MAIN references src/shop.rs#MAIN
+~ SPARE references src/shop.rs#SPARE
+pub fn run() { MAIN.open(); SPARE.open(); shop::MAIN.open(); }
+~ MAIN references src/shop.rs#MAIN
+~ SPARE references src/shop.rs#SPARE
+~ MAIN@2 references src/shop.rs#MAIN
+~ open calls src/shop.rs#Shop::open
+~ open@2 calls src/shop.rs#Shop::open
+~ open@3 calls src/shop.rs#Shop::open
+pub fn passed() { api::shop::Shop::new().open(); api::store::MAIN.open(); }
+~ new calls src/shop.rs#Shop::new
+~ open calls src/shop.rs#Shop::open
+~ MAIN references src/shop.rs#MAIN
+~ open@2 calls src/shop.rs#Shop::open
+pub fn sizes() -> shop::Size { let _ = shop::Size::parse(); shop::Size::Small }
+~ parse calls src/shop.rs#Size::parse
+~ Small references src/shop.rs#Size::Small
+==> src/api.rs
+pub use crate::shop;
+pub use crate::shop as store;
+==> src/shop.rs
+pub struct Shop;
+impl Shop {
+    pub const fn new() -> Self { Self }
+    pub fn open(&self) {}
+}
+pub static MAIN: Shop = Shop::new();
+~ new calls src/shop.rs#Shop::new
+pub const SPARE: Shop = Shop::new();
+~ new calls src/shop.rs#Shop::new
+pub enum Size { Small, Large }
+impl Size { pub fn parse() -> Self { Self::Large } }

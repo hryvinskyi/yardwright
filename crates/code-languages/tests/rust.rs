@@ -645,6 +645,22 @@ fn a_value_has_the_type_that_its_expression_gives() {
 }
 
 #[test]
+fn a_name_of_another_module_stands_for_whatever_is_declared_there() {
+    for (written, expected) in [
+        ("MAIN", "value src/shop#MAIN"),
+        ("shop::MAIN", "value src/shop#MAIN"),
+        // What is a member of a type is found through that.
+        ("Small", "class src/shop#Size.Small"),
+        ("Shop::FIRST", "class src/shop#Shop.FIRST"),
+    ] {
+        let text = format!(
+            "mod shop; use shop::{{MAIN, Shop, Size::Small}}; fn f() {{ let got = {written}; }}"
+        );
+        assert_eq!(local(&text, "got"), expected, "{written}");
+    }
+}
+
+#[test]
 fn a_pattern_gives_each_variable_its_part_and_every_read_says_it_again() {
     for (body, mark, expected) in [
         ("if let Some(a) = maybe { a; }", "a@2", "src#Store~"),

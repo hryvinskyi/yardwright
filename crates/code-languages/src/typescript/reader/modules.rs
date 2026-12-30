@@ -9,7 +9,7 @@ use yw_code_model::place::Span;
 
 use super::flow::Opened;
 use super::items::New;
-use super::names::{DEFAULT, Within, imported_from, path_of_import, whole_module};
+use super::names::{Within, imported_from, nowhere, path_of_import, whole_module};
 use super::values::Value;
 use super::{Given, Left, Reader};
 use crate::parts::digests::Portion;
@@ -18,9 +18,10 @@ use crate::parts::walk::Way;
 use crate::typescript::comments::Comment;
 use crate::typescript::modules::module_named;
 use crate::typescript::outline::{Kind, What, imported, taken_names};
+use crate::typescript::passing::{Gift, MARK, Passed, gifts, passed, says_new};
 use crate::typescript::written::{
-    Holds, Passed, child_of, holds, inner, literal, member_name, module_taken, named_children,
-    passed, plain, token,
+    DEFAULT, Holds, child_of, holds, inner, literal, member_name, module_taken, named_children,
+    plain, token,
 };
 
 /// A name that a file passes on, with its place and its node.
@@ -221,22 +222,149 @@ impl<'t> Reader<'t, '_> {
     pub(super) fn pass_own(&mut self, node: Node<'t>, outer: &'t str) {
         let name = self.source.text(node);
         self.facts.word(name);
+        let at = self.source.span(node);
         let known = self.lookup(name, false).or_else(|| self.lookup(name, true));
         let outline = self.outline;
         let Some((id, own)) = known.and_then(|id| Some((id, outline.binding(id)?))) else {
+            // It is nothing of the file. Without a word others would take what has the name here.
+            if outline.is_given(outer) {
+                self.offer(outer, nowhere(name), false, at);
+            }
             return;
         };
         let (path, everything) = if let Kind::Import(import) = &own.kind {
             let is_whole = !matches!(import.what, What::Named(_));
-            (path_of_import(import, name), is_whole)
-        } else if name == outer {
+            if own.is_changed {
+                (nowhere(name), false)
+            } else {
+                (path_of_import(import, name), is_whole)
+            }
+        } else if name == outer && !outline.is_open(outer) {
             // It is there for others as what it is.
             return;
         } else {
             (self.path(id), false)
         };
-        let at = self.source.span(node);
-        self.import(Some(outer), path, (true, everything), at);
+        self.offer(outer, path, everything, at);
+    }
+
+    /// States one value of a name that is passed on. Other files find each of them.
+    fn offer(&mut self, outer: &'t str, path: NamePath, everything: bool, at: Span) {
+        let is_unsure = self.outline.is_unsure(outer);
+        let unsure = is_unsure.then(|| (nowhere(outer), false));
+        for (path, everything) in [Some((path, everything)), unsure].into_iter().flatten() {
+            if self.offered.insert((outer, path.clone())) {
+                self.import(Some(outer), path, (true, everything), at);
+            }
+        }
+    }
+
+    /// States that a name which is passed on stands for what is declared under it here, where it
+    /// may stand for something else too.
+    pub(super) fn offer_declared(&mut self, name: &'t str, at: Span) {
+        if self.outline.is_open(name) {
+            let path = self.own_path(self.space(), name);
+            self.offer(name, path, false, at);
+        }
+    }
+
+    /// Who sees what is declared by the value of a name that is passed on. Where the name may stand
+    /// for something else too, others come to it by the name alone.
+    pub(super) fn offered(&self, name: &str) -> Visibility {
+        if self.outline.is_open(name) {
+            Visibility::Private
+        } else {
+            Visibility::Public
+        }
+    }
+
+    /// What an assignment to this passes on, unless the names are the file's own here.
+    fn passed_by(&self, left: Node<'t>) -> Option<Passed<'t>> {
+        let own = passed(left, self.source).filter(|_| !self.has_own_exports());
+        own.map(|(_, own)| own)
+    }
+
+    fn has_own_exports(&self) -> bool {
+        let mut names = ["exports", "module"].into_iter();
+        names.any(|name| self.lookup(name, false).is_some())
+    }
+
+    /// States that a name which nobody finds leads nowhere. Without a word others would take what
+    /// has the name here.
+    fn offer_nothing(&mut self, name: Node<'t>) {
+        if let Some((name, at)) = self.member_name(name)
+            && !self.outline.is_given(name)
+        {
+            self.offer(name, nowhere(name), false, at);
+        }
+    }
+
+    /// `Object.assign(exports, …)` and `Object.defineProperty(exports, …)`.
+    pub(super) fn enter_gifts(&mut self, call: Node<'t>) {
+        let own = gifts(call, self.source).filter(|_| !self.has_own_exports());
+        let is_top = self.functions.len() == 1;
+        let is_lost = self.outline.is_lost(call);
+        for gift in own.into_iter().flat_map(|(_, gifts)| gifts) {
+            match gift {
+                Gift::One(name, _) if is_lost => self.offer_nothing(name),
+                Gift::One(name, value) => self.define(name, value.filter(|_| is_top)),
+                Gift::Members(object) if is_top && !is_lost => {
+                    self.passes_on.insert(object.id());
+                }
+                Gift::Members(object) => {
+                    for own in named_children(object) {
+                        let key = own.child_by_field_name("key");
+                        let key = key.or_else(|| own.child_by_field_name("name"));
+                        let key = key.unwrap_or(own);
+                        if is_lost {
+                            self.offer_nothing(key);
+                        } else {
+                            self.define(key, None);
+                        }
+                    }
+                }
+                Gift::Module(text) if is_top && !is_lost => self.pass_all(text),
+                Gift::Module(_) => {}
+                Gift::Any(place) => self.gap(GapReason::DynamicName, self.source.span(place)),
+            }
+        }
+    }
+
+    /// Passes on a name by its description, whose value may not be told.
+    fn define(&mut self, name: Node<'t>, value: Option<Node<'t>>) {
+        let Some((name, at)) = self.member_name(name).filter(|(name, _)| *name != MARK) else {
+            return;
+        };
+        let Some(value) = value else {
+            self.offer(name, nowhere(name), false, at);
+            return;
+        };
+        if !says_new(name, value, self.source) {
+            return;
+        }
+        if value.kind() == "identifier" {
+            self.pass_own(value, name);
+        } else {
+            let path = self.path_of_member(value);
+            self.offer(name, path, false, at);
+        }
+    }
+
+    /// Where `x.name` leads when `x` is all of another module.
+    fn path_of_member(&self, value: Node<'t>) -> NamePath {
+        let written = self.source.text(value);
+        let own = value.child_by_field_name("object");
+        let own = own.filter(|own| own.kind() == "identifier");
+        let own = own.and_then(|own| self.lookup(self.source.text(own), false));
+        let own = own.and_then(|own| self.outline.binding(own));
+        let name = value.child_by_field_name("property");
+        if let Some((own, name)) = own.filter(|own| !own.is_changed).zip(name)
+            && let Kind::Import(import) = &own.kind
+            && matches!(import.what, What::Whole | What::Required)
+        {
+            return imported_from(import.module.as_ref(), self.source.text(name), written);
+        }
+        nowhere(written)
     }
 
     /// `module.exports = x` and `exports.x = y`, which pass something on at the top of a file.
@@ -247,20 +375,36 @@ impl<'t> Reader<'t, '_> {
         ) else {
             return Way::Into;
         };
-        let is_top = self.functions.len() == 1 && self.lookup("exports", false).is_none();
-        let Some(own) = passed(left, self.source).filter(|_| is_top) else {
+        let Some(own) = self.passed_by(left) else {
             return Way::Into;
         };
-        self.passed.insert(left.id());
+        let outline = self.outline;
+        if outline.is_lost(node) {
+            if let Passed::One(name) = own {
+                self.offer_nothing(name);
+            }
+            self.passed.insert(left.id());
+            return Way::Into;
+        }
+        let value = outline.value_of(node, self.source).unwrap_or(right);
+        if self.functions.len() > 1 {
+            self.offer_later(own, left, value);
+            return Way::Into;
+        }
+        if !matches!(own, Passed::Any(_)) {
+            self.passed.insert(left.id());
+        }
         let comment = self.take_comment();
-        let value = inner(right, self.source);
         match own {
             Passed::One(name) => {
                 if let Some((text, at)) = self.member_name(name) {
                     self.export_value(node, (text, at, Some(name)), value, comment);
                 }
             }
-            Passed::All if value.kind() == "object" => self.passes_on = Some(value.id()),
+            Passed::Any(name) => self.gap(GapReason::DynamicName, self.source.span(name)),
+            Passed::All if value.kind() == "object" => {
+                self.passes_on.insert(value.id());
+            }
             Passed::All => {
                 let at = self.source.span(left);
                 if let Some(text) = module_taken(value, self.source) {
@@ -273,6 +417,34 @@ impl<'t> Reader<'t, '_> {
         Way::Into
     }
 
+    /// States that a name which is passed on is given another value when a function runs.
+    fn offer_later(&mut self, own: Passed<'t>, left: Node<'t>, value: Node<'t>) {
+        let named = match own {
+            Passed::One(name) => self.member_name(name),
+            Passed::All => Some((DEFAULT, self.source.span(left))),
+            Passed::Any(name) => {
+                self.gap(GapReason::DynamicName, self.source.span(name));
+                None
+            }
+        };
+        if let Some((name, at)) = named
+            && self.outline.is_given(name)
+            && says_new(name, value, self.source)
+        {
+            self.offer(name, nowhere(name), false, at);
+        }
+    }
+
+    /// `exports.x += y`, which gives the name another value.
+    pub(super) fn enter_change(&mut self, node: Node<'t>) {
+        let Some(left) = node.child_by_field_name("left") else {
+            return;
+        };
+        if let Some(own) = self.passed_by(left) {
+            self.offer_later(own, left, node);
+        }
+    }
+
     /// Passes on whatever another module does.
     fn pass_all(&mut self, text: Node<'t>) {
         let module = self.module(text);
@@ -282,12 +454,15 @@ impl<'t> Reader<'t, '_> {
 
     /// `...require('./x')` in what a file passes on.
     pub(super) fn enter_spread(&mut self, node: Node<'t>, around: Option<Node<'t>>) {
-        if !around.is_some_and(|around| self.passes_on == Some(around.id())) {
+        if !around.is_some_and(|around| self.passes_on.contains(&around.id())) {
             return;
         }
         let value = node.named_child(0);
-        if let Some(text) = value.and_then(|value| module_taken(value, self.source)) {
+        let Some(value) = value else { return };
+        if let Some(text) = module_taken(value, self.source) {
             self.pass_all(text);
+        } else {
+            self.gap(GapReason::DynamicName, self.source.span(value));
         }
     }
 
@@ -300,8 +475,11 @@ impl<'t> Reader<'t, '_> {
         comment: Comment<'t>,
     ) {
         if value.kind() == "identifier" {
-            self.passed.insert(value.id());
+            // It is read here, unlike a name in a list of those that are passed on.
             self.pass_own(value, name);
+            return;
+        }
+        if self.outline.is_given(name) && !says_new(name, value, self.source) {
             return;
         }
         let held = holds(value);
@@ -313,11 +491,12 @@ impl<'t> Reader<'t, '_> {
         let id = self.declare(New {
             named,
             generics: self.generics(value),
-            visibility: Visibility::Public,
+            visibility: self.offered(name),
             space: self.space(),
             ..New::of(node, name, at, kind)
         });
         let Some(id) = id else { return };
+        self.offer_declared(name, at);
         self.held.push(id);
         self.later(node, Opened::Held);
         if held.is_some() {

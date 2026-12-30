@@ -173,12 +173,15 @@ impl<'t> Reader<'t, '_> {
         let at = self.source.span(node);
         let text = self.source.text(node);
         let is_magic = text.starts_with("__") && text.ends_with("__");
-        if !is_magic {
-            self.refer_to(node, NameKind::Constant, ReferenceRole::Value);
-        }
+        let term = if is_magic {
+            terms::unknown(at)
+        } else {
+            let path = self.refer_to(node, NameKind::Constant, ReferenceRole::Value);
+            terms::value_of(path, at)
+        };
         Value {
             is_fixed: true,
-            ..Value::unknown(at)
+            ..Value::of(term, at)
         }
     }
 

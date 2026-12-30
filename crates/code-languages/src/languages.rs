@@ -4,9 +4,11 @@ use yw_code_model::facts::GrammarVersion;
 use yw_code_model::names::{Ecosystem, Language, RelativePath};
 
 use crate::adapter::{Capabilities, LanguageAdapter};
-use crate::manifests::{CargoReader, ComposerReader, ManifestReader, NpmReader};
+use crate::manifests::{CargoReader, ComposerReader, ManifestReader, NpmReader, PythonReader};
 use crate::php::PhpAdapter;
+use crate::python::PythonAdapter;
 use crate::rust::RustAdapter;
+use crate::text::TextAdapter;
 use crate::typescript::ScriptAdapter;
 
 /// The adapters of languages and the readers of manifests.
@@ -47,11 +49,13 @@ impl Languages {
         Self::none()
             .with(Box::new(RustAdapter))
             .with(Box::new(PhpAdapter))
+            .with(Box::new(PythonAdapter))
             .with(Box::new(ScriptAdapter::TypeScript))
             .with(Box::new(ScriptAdapter::JavaScript))
             .with_manifests(Box::new(CargoReader))
             .with_manifests(Box::new(ComposerReader))
             .with_manifests(Box::new(NpmReader))
+            .with_manifests(Box::new(PythonReader))
     }
 
     /// The same with one more language. Of two adapters that read a file the later one is asked.
@@ -75,6 +79,12 @@ impl Languages {
             .rev()
             .find(|adapter| adapter.reads(path))
             .map(AsRef::as_ref)
+    }
+
+    /// What stands for a file that no adapter reads. It is no language of [`Self::of`] or of
+    /// [`Self::census`], since it tells the names in a text and nothing of what they are.
+    pub fn text(&self) -> &dyn LanguageAdapter {
+        &TextAdapter
     }
 
     /// The readers of manifests, each of an ecosystem.

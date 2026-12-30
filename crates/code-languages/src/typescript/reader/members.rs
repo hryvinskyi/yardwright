@@ -4,11 +4,12 @@ use std::collections::{HashMap, HashSet};
 
 use tree_sitter::Node;
 use yw_code_model::facts::{DeclarationKind, LocalId, NamePath, SupertypeRole, Visibility};
+use yw_code_model::gaps::GapReason;
 use yw_code_model::terms::{Callee, Term, TermKind};
 
 use super::flow::Opened;
 use super::functions::Receiver;
-use super::items::{Key, New};
+use super::items::New;
 use super::values::{Value, taken};
 use super::{Given, Left, Reader, terms};
 use crate::parts::digests::Portion;
@@ -376,20 +377,35 @@ impl<'t> Reader<'t, '_> {
         }
     }
 
-    /// A member that is given another function is a field, whatever function it held at first.
+    /// What is given another value is a field, whatever function or class it held at first: a name
+    /// that is called leads to no field, and one that is read still does.
     pub(super) fn doubt_replaced(&mut self) {
-        let is_doubted = |(key, id): &(&Key, &LocalId)| {
+        for (key, id) in &self.keys {
+            let Some(own) = self.facts.declaration(*id) else {
+                continue;
+            };
             let (container, name) = key.member();
-            self.patched.contains(name)
-                || self.replaced.contains(&(container, name.to_owned()))
-                || (self.loose.contains(*id) && self.replaced.contains(&(None, name.to_owned())))
-        };
-        let doubted = self.keys.iter().filter(is_doubted);
-        let doubted: Vec<LocalId> = doubted.map(|(_, id)| *id).collect();
-        for id in doubted {
-            if let Some(own) = self.facts.declaration(id)
-                && own.kind == DeclarationKind::Method
-            {
+            let is_doubted = match own.kind {
+                DeclarationKind::Function | DeclarationKind::Type | DeclarationKind::Constant => {
+                    self.renamed.contains(id)
+                }
+                DeclarationKind::Method => {
+                    let is_loose = self.loose.contains(id);
+                    self.patched.contains(name)
+                        || self.replaced.contains(&(container, name.to_owned()))
+                        || (is_loose && self.replaced.contains(&(None, name.to_owned())))
+                }
+                DeclarationKind::Field
+                | DeclarationKind::Interface
+                | DeclarationKind::Trait
+                | DeclarationKind::Enum
+                | DeclarationKind::Variant
+                | DeclarationKind::Alias
+                | DeclarationKind::Module
+                | DeclarationKind::Implementation
+                | DeclarationKind::Other => false,
+            };
+            if is_doubted {
                 own.kind = DeclarationKind::Field;
                 own.result = terms::unknown(own.site.span);
                 own.parameters = Vec::new();
@@ -444,9 +460,11 @@ impl<'t> Reader<'t, '_> {
             return;
         };
         let value = inner(value, self.source);
-        if around.is_some_and(|around| self.passes_on == Some(around.id())) {
+        if around.is_some_and(|around| self.passes_on.contains(&around.id())) {
             if let Some((name, at)) = self.member_name(key) {
                 self.export_value(node, (name, at, Some(key)), value, comment);
+            } else {
+                self.gap(GapReason::DynamicName, self.source.span(key));
             }
             return;
         }
@@ -512,7 +530,12 @@ impl<'t> Reader<'t, '_> {
     pub(super) fn settle(&mut self, node: Node<'t>, value: Option<&Value<'t>>) {
         let id = self.results.remove(&node.id());
         if let (Some(own), Some(value)) = (id.and_then(|id| self.facts.declaration(id)), value) {
-            own.result = terms::inferred(value.term.clone());
+            own.result = if node.kind() == "export_statement" {
+                value.term.clone()
+            } else {
+                // Other code can put something else there.
+                terms::inferred(value.term.clone())
+            };
         }
     }
 

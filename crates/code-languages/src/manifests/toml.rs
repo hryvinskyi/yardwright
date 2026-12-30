@@ -1,4 +1,4 @@
-//! The text of one manifest, and the places of what it says.
+//! A manifest or a lock file that is written in TOML, with the places of what it says.
 
 use std::ops::Range;
 
@@ -89,13 +89,7 @@ impl<'m> Table<'m> {
 
     /// The texts of a list with the place of each.
     pub(super) fn texts(&self, key: &str) -> Vec<(&'m str, Range<usize>)> {
-        let list = self
-            .get(key)
-            .and_then(|entry| entry.value.get_ref().as_array());
-        list.into_iter()
-            .flatten()
-            .filter_map(|one| Some((one.get_ref().as_str()?, one.span())))
-            .collect()
+        self.get(key).map(|own| own.texts()).unwrap_or_default()
     }
 
     /// The tables of a list, as `[[bin]]` writes them.
@@ -140,11 +134,16 @@ impl<'m> Entry<'m> {
         })
     }
 
-    /// Whether the workspace says what this is.
-    pub(super) fn is_inherited(&self) -> bool {
-        self.table()
-            .and_then(|own| own.get("workspace"))
-            .and_then(|own| own.value.get_ref().as_bool())
-            == Some(true)
+    pub(super) fn boolean(&self) -> Option<bool> {
+        self.value.get_ref().as_bool()
+    }
+
+    /// The texts of the list that it is, with the place of each.
+    pub(super) fn texts(&self) -> Vec<(&'m str, Range<usize>)> {
+        let list = self.value.get_ref().as_array();
+        list.into_iter()
+            .flatten()
+            .filter_map(|one| Some((one.get_ref().as_str()?, one.span())))
+            .collect()
     }
 }

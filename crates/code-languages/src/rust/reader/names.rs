@@ -347,6 +347,8 @@ impl<'t, 'r> Reader<'t, 'r> {
                 None => terms::unknown(at),
             },
             _ if is_called => terms::result_of(own, at),
+            // Another file says what it is.
+            None if !own.candidates.is_empty() => terms::value_of(own, at),
             _ => Term::unknown(GapReason::UnresolvedName, Some(at)),
         }
     }

@@ -5,7 +5,7 @@ use yw_code_model::terms::{Origin, Term, TermKind};
 
 pub(super) use crate::parts::terms::{
     assumed, builtin, class, falsy, function, inferred, is_deferred, is_unknown, member, named,
-    nameless, null, result_of, result_of_member, stated, union, unknown, without,
+    nameless, null, result_of, result_of_member, stated, union, unknown, value_of, without,
 };
 
 /// How a list of values with a type for each place is written.
@@ -131,6 +131,9 @@ pub(super) fn assumed_function(result: Term, at: Span) -> Term {
 
 /// What calling a value gives, as far as its type tells.
 pub(super) fn called(term: &Term, at: Span) -> Term {
+    if let TermKind::ValueOf(path) = &term.kind {
+        return result_of(path.clone(), at);
+    }
     if let TermKind::Function { result } = &term.kind {
         return (**result).clone();
     }
@@ -139,6 +142,9 @@ pub(super) fn called(term: &Term, at: Span) -> Term {
 
 /// What `new` makes of a value that is a class; none when it is not known to be one.
 pub(super) fn instance(of: &Term, arguments: Vec<Term>, at: Span) -> Option<Term> {
+    if let TermKind::ValueOf(path) = &of.kind {
+        return Some(named(path.clone(), arguments, at));
+    }
     let TermKind::Class(of) = &of.kind else {
         return None;
     };

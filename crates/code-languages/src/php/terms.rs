@@ -5,7 +5,7 @@ use yw_code_model::terms::{Origin, Term, TermKind};
 
 pub(super) use crate::parts::terms::{
     builtin, class, falsy, function, inferred, is_deferred, is_unknown, member, named, nameless,
-    null, result_of, result_of_member, stated, union, unknown, without,
+    null, result_of, result_of_member, stated, union, unknown, value_of, without,
 };
 
 /// An array whose values have this type.
@@ -69,6 +69,7 @@ fn is_loose(term: &Term) -> bool {
         | TermKind::Class(_)
         | TermKind::Function { .. }
         | TermKind::ResultOf(_)
+        | TermKind::ValueOf(_)
         | TermKind::Member { .. }
         | TermKind::Element(_)
         | TermKind::Awaited(_)

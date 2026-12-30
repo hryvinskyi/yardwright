@@ -216,7 +216,7 @@ fn a_name_that_is_used_leads_through_the_import_to_what_was_imported() {
             TS,
             "import { A } from './c'; A.b();",
             "b",
-            "class src/c#A . b",
+            "value src/c#A . b",
         ),
         (TS, "function a() {} a();", "a@2", "file src/file#a"),
         (TS, "a(); function a() {}", "a", "file src/file#a"),
@@ -250,7 +250,7 @@ fn imports(file: &str, text: &str) -> Vec<String> {
 
 #[test]
 fn a_file_says_what_others_can_take_from_it_and_where_that_comes_from() {
-    let cases: [(&str, &str, &[&str]); 16] = [
+    let cases: [(&str, &str, &[&str]); 27] = [
         (TS, "import { a as b } from './c';", &["b import src/c#a"]),
         (TS, "import * as a from './c';", &["a* import src#c"]),
         (TS, "import './c';", &[" import src#c"]),
@@ -304,6 +304,62 @@ fn a_file_says_what_others_can_take_from_it_and_where_that_comes_from() {
             "const { a } = require('./c'); module.exports.b = a;",
             &["a import src/c#a", "+b import src/c#a"],
         ),
+        // Which value a name has that is given several depends on when it is asked.
+        (
+            JS,
+            "function a() {} function b() {} exports.a = a; exports.a = b;",
+            &["+a file src/file#a", "+a file src/file#b"],
+        ),
+        (
+            JS,
+            "function b() {} module.exports = { a() {} }; module.exports.a = b;",
+            &["+a file src/file#a", "+a file src/file#b"],
+        ),
+        (
+            JS,
+            "function a() {} exports.a = a; exports.a = make();",
+            &["+a file src/file#a"],
+        ),
+        (
+            JS,
+            "function a() {} exports.a = a; exports.a = b;",
+            &["+a file src/file#a", "+a nowhere (b)"],
+        ),
+        (
+            JS,
+            "function a(b) { exports.a = b; } exports.a = a;",
+            &["+a nowhere (a)", "+a file src/file#a"],
+        ),
+        // Without a word others would take the function that has the name.
+        (JS, "function a() {} exports.a = b;", &["+a nowhere (b)"]),
+        // Whatever was passed on before is gone with the second one.
+        (
+            JS,
+            "function a() {} exports.a = a; module.exports = { b: a };",
+            &["+a file src/file#a", "+a nowhere (a)", "+b file src/file#a"],
+        ),
+        // The same value again is none that is new, and neither is one that says nothing yet.
+        (
+            JS,
+            "exports.a = exports.b = void 0; function a() {} exports.a = a; exports.a = a; exports.b = a;",
+            &["+b file src/file#a"],
+        ),
+        (
+            JS,
+            "exports.default = null; function a() {} exports.default = a; module.exports = exports.default;",
+            &["+default file src/file#a"],
+        ),
+        // A function that has an `exports` of its own passes nothing on.
+        (
+            JS,
+            "function a() {} exports.a = a; function b(exports) { exports.a = b; }",
+            &[],
+        ),
+        (
+            JS,
+            "let { a } = require('./c'); a = other; module.exports = { a };",
+            &["a import src/c#a", "+a nowhere (a)"],
+        ),
     ];
     for (file, text, expected) in cases {
         assert_eq!(imports(file, text), expected, "{text}");
@@ -311,11 +367,95 @@ fn a_file_says_what_others_can_take_from_it_and_where_that_comes_from() {
 }
 
 #[test]
+fn a_name_that_code_may_put_another_value_under_stands_for_one_more() {
+    let known = "+a file src/file#a";
+    let unknown = "+a nowhere (a)";
+    for (text, expected) in [
+        // A name that is written out has one more value.
+        (
+            "exports.a = a; exports['a'] = b;",
+            &[known, "+a nowhere (b)"][..],
+        ),
+        (
+            "exports.a = a; Object.assign(exports, { a: b });",
+            &[known, "+a nowhere (b)"],
+        ),
+        (
+            "exports.a = a; Object.defineProperty(exports, 'a', { value: b });",
+            &[known, "+a nowhere (b)"],
+        ),
+        (
+            "exports.a = a; Object.defineProperties(exports, { a: { get: () => b } });",
+            &[known, "+a nowhere (b)"],
+        ),
+        // A computed one may be any that was there before.
+        ("exports.a = a; exports[b] = b;", &[known, unknown]),
+        (
+            "exports.a = a; Object.defineProperty(exports, b, { value: b });",
+            &[known, unknown],
+        ),
+        (
+            "exports.a = a; Object.assign(exports, b);",
+            &[known, unknown],
+        ),
+        (
+            "exports.a = a; Object.assign(exports, require('./b'));",
+            &[known, unknown, "+* import src#b", " import src#b"],
+        ),
+        ("module.exports = { a, ...b };", &[known, unknown]),
+        (
+            "exports.a = a; function c() { exports[b] = b; }",
+            &[known, unknown],
+        ),
+        // What is put there last at the top of the file stays.
+        ("exports[b] = b; exports.a = a;", &[]),
+        ("module.exports = { ...b, a };", &[]),
+        // The module is what its default is, and has the names of that one.
+        (
+            "exports.a = a; module.exports = exports.default;",
+            &[known, unknown],
+        ),
+        // Nobody gets what is put into an object that is no longer the module.
+        ("module.exports = { c: 1 }; exports.a = a;", &[unknown]),
+        (
+            "module.exports = { a }; exports.a = b; exports[b] = b;",
+            &[],
+        ),
+        ("exports = {}; exports.a = a;", &[unknown]),
+        (
+            "if (b) module.exports = { c: 1 }; exports.a = a;",
+            &[known, unknown],
+        ),
+        (
+            "function c() { exports = {}; } exports.a = a;",
+            &[known, unknown],
+        ),
+        ("exports = module.exports = { c: 1 }; exports.a = a;", &[]),
+        (
+            "module.exports = { c: 1 }; exports = module.exports; exports.a = a;",
+            &[],
+        ),
+        // So every file begins that was compiled, and so it passes a name on.
+        (
+            "Object.defineProperty(exports, '__esModule', { value: true }); exports.d = void 0; \
+             exports.a = a; const c = require('./c'); Object.defineProperty(exports, 'd', \
+             { enumerable: true, get: function () { return c.d; } }); \
+             __exportStar(require('./e'), exports);",
+            &["c* import src#c", "+d import src/c#d", " import src#e"],
+        ),
+    ] {
+        let text = format!("function a() {{}} {text}");
+        assert_eq!(imports(JS, &text), expected, "{text}");
+    }
+}
+
+#[test]
 fn only_what_a_file_exports_is_there_for_others() {
     let ts = "export function a() {} function b() {} export { c }; const c = 1; \
               export default () => {}; export const d = 1; interface E {} export type { E };";
-    let js = "function a() {} function b() {} class C {} exports.C = C; module.exports = { a, \
-              d() {}, e: () => 1, f: 1 }; exports.g = function () {};";
+    let js = "function a() {} function b() {} class C {} module.exports = { a, d() {}, \
+              e: () => 1, f: 1, get h() { return a; } }; module.exports.C = C; \
+              module.exports.g = function () {};";
     let cases = [
         (
             TS,
@@ -339,6 +479,8 @@ fn only_what_a_file_exports_is_there_for_others() {
                 ("d", Function, Public),
                 ("e", Function, Public),
                 ("f", Constant, Public),
+                // To call it is to call what it returns.
+                ("h", Field, Public),
                 ("g", Function, Public),
             ],
         ),
@@ -656,14 +798,68 @@ class Late { constructor() { this.a = 1; } a; }
         ("Store::make", "this^"),
         ("Alias", "(Store | null)"),
         ("Kind::Big", "Kind"),
-        ("store", "Store^"),
+        ("store", "Store"),
         // Any code of the file may have put something else into it.
         ("changed", "?UnknownReceiver"),
-        ("inner", "Store.store^"),
+        ("inner", "Store.store"),
         ("Late::a", "number^"),
     ] {
         assert_eq!(result(TS, text, name), expected, "{name}");
     }
+    let class = "class Store {}";
+    let default = format!("export default new Store(); {class}");
+    assert_eq!(result(TS, &default, "default"), "Store");
+    // Whoever takes the module in can put something else into it.
+    let member = format!("exports.store = new Store(); {class}");
+    assert_eq!(result(JS, &member, "store"), "Store^");
+}
+
+#[test]
+fn a_name_from_elsewhere_stands_for_whatever_is_declared_there() {
+    for (file, before, written, expected) in [
+        (
+            TS,
+            "import { api as own } from './api';",
+            "own",
+            "value src/api#api",
+        ),
+        (
+            TS,
+            "import * as all from './api';",
+            "all.api",
+            "value src/api#api",
+        ),
+        (
+            JS,
+            "const all = require('./api');",
+            "all",
+            "value src/api#default",
+        ),
+        (
+            TS,
+            "import { Api } from './api';",
+            "new Api()",
+            "src/api#Api",
+        ),
+        // Nothing that is graphed can declare it.
+        (
+            TS,
+            "import { api } from '../../api';",
+            "api",
+            "?UnknownReceiver",
+        ),
+    ] {
+        let before = format!("{before} function f() {{ ");
+        let text = format!("const got = {written}; }}");
+        assert_eq!(local(file, &before, &text, "got"), expected, "{before}");
+    }
+    let below = "const got = late(); } const late = pick();";
+    assert_eq!(local(TS, "function f() { ", below, "got"), "late()");
+    let changed = "const got = late; } let late = pick(); late = pick();";
+    assert_eq!(
+        local(TS, "function f() { ", changed, "got"),
+        "?UnknownReceiver"
+    );
 }
 
 #[test]
@@ -972,7 +1168,8 @@ fn a_constant_of_the_file_is_known_before_its_line_is_reached() {
             "Store . go",
             "Store . go",
             "class c . go",
-            "?UnknownReceiver . go"
+            // Its line says what it is, and no line in between could change that.
+            "value d . go"
         ]
     );
 }
@@ -1065,6 +1262,40 @@ fn what_is_given_another_value_is_not_taken_for_what_was_declared() {
         let expected = format!("nowhere ({})", mark.split('@').next().unwrap());
         assert_eq!(leads_from(JS, text, mark), expected, "{text}");
     }
+    // Another file asks for the name alone, so its declaration has to say it.
+    for (file, text, kind) in [
+        (
+            JS,
+            "function a(b) { return 1; } a = other; module.exports = { a };",
+            Field,
+        ),
+        (
+            TS,
+            "export function a(b: number) { return 1; } function c() { a = other; }",
+            Field,
+        ),
+        (JS, "a = other; export function a(b) { return 1; }", Field),
+        (JS, "class a {} a = other; module.exports = { a };", Field),
+        (JS, "export let a = b => 1; a = other;", Field),
+        (JS, "export let a = class {}; a = other;", Field),
+        // It never brought a function of its own, and a call of it calls whatever it holds.
+        (JS, "export let a = null; a = other;", Constant),
+        // Something else that has the same name is changed.
+        (
+            JS,
+            "export function a() {} function c() { let a; a = other; }",
+            Function,
+        ),
+        (JS, "export function a() {} other.a = other;", Function),
+    ] {
+        let facts = facts_of(file, text.as_bytes());
+        let own = declared(&facts, "a");
+        assert_eq!(own.kind, kind, "{text}");
+        if kind == Field {
+            assert_eq!(result(file, text, "a"), "?UnknownReceiver", "{text}");
+            assert_eq!(own.parameters, [], "{text}");
+        }
+    }
     let text = "\
 class A {
   run = () => 1; own() {} bound() {} taken() {} put() {} kept() {}
@@ -1131,7 +1362,7 @@ export const App = () => <Card size={make()}><Item /><ui.Button /><Later /><div 
 
 #[test]
 fn what_only_a_run_can_tell_leaves_a_gap() {
-    let cases: [(&str, &str, &[&str]); 14] = [
+    let cases: [(&str, &str, &[&str]); 17] = [
         (
             TS,
             "const table = {}; function f(name) { table[name](); table[name]; }",
@@ -1169,6 +1400,14 @@ fn what_only_a_run_can_tell_leaves_a_gap() {
             "class A { @log go() {} }",
             &["DynamicRegistration @log"],
         ),
+        // Others may ask for a name that is made here.
+        (JS, "exports[name] = 1;", &["DynamicName name"]),
+        (
+            JS,
+            "Object.defineProperty(exports, name, { value: 1 });",
+            &["DynamicName name"],
+        ),
+        (JS, "Object.assign(exports, table);", &["DynamicName table"]),
         // Whoever calls the function chose what runs.
         (TS, "function f(run) { run(); }", &["DynamicName run"]),
         (
@@ -1281,6 +1520,21 @@ fn a_digest_changes_with_what_its_part_says_and_with_nothing_else() {
             "const a = () => new A();",
             "const a = () => new B();",
             "a",
+            (true, true),
+        ),
+        // Its type stands in no part of the text that only says what it is.
+        (
+            TS,
+            "const a = new A();",
+            "const a = new B();",
+            "a",
+            (true, true),
+        ),
+        (
+            TS,
+            "export default new A();",
+            "export default new B();",
+            "default",
             (true, true),
         ),
         (

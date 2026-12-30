@@ -8,6 +8,7 @@
 mod comments;
 mod modules;
 mod outline;
+mod passing;
 mod portions;
 mod reader;
 mod terms;
@@ -21,7 +22,7 @@ use yw_code_model::place::Lines;
 use yw_code_model::reader::Budget;
 
 use crate::adapter::{Capabilities, ExtractError, LanguageAdapter};
-use crate::parts::digests::{Digested, digests, tell_digests};
+use crate::parts::digests::{Digested, digests, found_type, tell_digests};
 use crate::parts::gathering::Gathering;
 use crate::parts::source::{Source, Unread};
 use crate::parts::test_files::is_for_tests;
@@ -169,7 +170,7 @@ impl ScriptAdapter {
         for (id, own) in (0..).zip(&nodes) {
             let found = own.iter().filter_map(|node| digested.get(node).copied());
             if let Some(own) = facts.declaration(LocalId(id)) {
-                tell_digests(own, together(found), &[]);
+                tell_digests(own, together(found), &found_type(own));
             }
         }
         Some(facts)

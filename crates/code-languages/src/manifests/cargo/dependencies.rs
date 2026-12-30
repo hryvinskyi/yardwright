@@ -4,10 +4,11 @@ use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::names::Directory;
 use yw_code_model::packages::Dependency;
 
-use super::manifest::{Entry, Manifest, Table};
+use super::is_inherited;
 use super::roots::code_name;
 use super::{MANIFEST, Repository};
 use crate::manifests::paths::{child, resolved};
+use crate::manifests::toml::{Entry, Manifest, Table};
 
 /// The tables of dependencies, and whether only the development of the package needs them.
 const TABLES: [(&str, bool); 5] = [
@@ -30,7 +31,7 @@ pub(super) fn dependencies(
     let mut found = Vec::new();
     for (own, development) in tables(manifest) {
         for entry in own.entries() {
-            let stated = if entry.is_inherited() {
+            let stated = if is_inherited(&entry) {
                 let above = workspace.and_then(|(above, own)| {
                     let tables = own.root().table("workspace")?.table("dependencies")?;
                     Some((above, own, tables.get(entry.key())?))

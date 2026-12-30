@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::mem::take;
 
 use tree_sitter::Node;
-use yw_code_model::facts::{DeclarationKind, LocalId, Parameter, Visibility};
+use yw_code_model::facts::{DeclarationKind, LocalId, Parameter};
 use yw_code_model::place::Span;
 use yw_code_model::terms::{MOST_TERM_NODES, Origin, Term};
 
@@ -140,14 +140,19 @@ impl<'t> Reader<'t, '_> {
         };
         let name = node.child_by_field_name("name");
         let known = name.and_then(|name| Some((name, self.member_name(name)?)));
-        let is_exported = around.is_some_and(|around| self.passes_on == Some(around.id()));
+        let is_exported = around.is_some_and(|around| self.passes_on.contains(&around.id()));
         let holder = self.holder(around);
         let id = known.and_then(|(node_of_name, (name, at))| {
             if is_exported {
+                let kind = match part {
+                    Part::Getter | Part::Setter => DeclarationKind::Field,
+                    Part::Whole | Part::Signature => DeclarationKind::Function,
+                };
+                self.offer_declared(name, at);
                 return self.declare(New {
                     named: Some(node_of_name),
-                    visibility: Visibility::Public,
-                    ..New::of(node, name, at, DeclarationKind::Function)
+                    visibility: self.offered(name),
+                    ..New::of(node, name, at, kind)
                 });
             }
             let (container, shape) = holder?;

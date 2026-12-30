@@ -487,7 +487,12 @@ impl<'t> Reader<'t, '_> {
             && let Some(value) = value
             && let Some(own) = self.members.last.and_then(|id| self.facts.declaration(id))
         {
-            own.result = terms::inferred(value.term);
+            // Only that of a class may be another one, in a child.
+            own.result = if self.members.is_of_class {
+                terms::inferred(value.term)
+            } else {
+                value.term
+            };
         }
     }
 

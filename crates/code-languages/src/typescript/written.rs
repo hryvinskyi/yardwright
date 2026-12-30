@@ -226,30 +226,8 @@ pub(super) fn parameter(node: Node<'_>) -> Option<Node<'_>> {
     }
 }
 
-/// What a file gives to others by an assignment to `module.exports` or `exports`.
-#[derive(Debug, Clone, Copy)]
-pub(super) enum Passed<'t> {
-    /// Everything at once.
-    All,
-    /// One name.
-    One(Node<'t>),
-}
-
-/// Reads the left side of an assignment as one that passes something to other files.
-pub(super) fn passed<'t>(left: Node<'t>, source: &Source<'t>) -> Option<Passed<'t>> {
-    let is_exports = |node: Node<'t>| {
-        let node_text = source.text(node);
-        node_text == "exports" || node_text == "module.exports"
-    };
-    if left.kind() != "member_expression" {
-        return None;
-    }
-    if source.text(left) == "module.exports" {
-        return Some(Passed::All);
-    }
-    let name = left.child_by_field_name("property")?;
-    is_exports(left.child_by_field_name("object")?).then_some(Passed::One(name))
-}
+/// The name that a module gives to what it consists of.
+pub(super) const DEFAULT: &str = "default";
 
 /// The token of a node itself that is written so. Words like these stand before what is declared, and
 /// there are few of them.

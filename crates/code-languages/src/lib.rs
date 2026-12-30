@@ -23,9 +23,12 @@ mod languages;
 mod manifests;
 pub mod parts;
 mod php;
+mod python;
 mod rust;
+mod text;
 mod typescript;
 
 pub use adapter::{Capabilities, ExtractError, LanguageAdapter};
 pub use languages::{Census, LanguageEntry, Languages};
 pub use manifests::{ManifestFiles, ManifestReader, ManifestReport};
+pub use text::{TELLING_BYTES, is_data};

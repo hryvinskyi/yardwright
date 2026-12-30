@@ -5,7 +5,6 @@
 
 mod dependencies;
 mod lock;
-mod manifest;
 mod roots;
 
 use std::collections::BTreeMap;
@@ -15,10 +14,10 @@ use yw_code_model::names::{Directory, Ecosystem};
 use yw_code_model::packages::Package;
 
 use super::paths::{above, child, resolved};
+use super::toml::{Entry, Manifest};
 use super::{ManifestFiles, ManifestReader, ManifestReport};
 use dependencies::dependencies;
 use lock::LockFiles;
-use manifest::Manifest;
 use roots::roots;
 
 const MANIFEST: &str = "Cargo.toml";
@@ -85,7 +84,7 @@ impl<'f> Repository<'f> {
         };
         let workspace = self.workspace(directory, manifest);
         let version = match own.get("version") {
-            Some(version) if version.is_inherited() => {
+            Some(version) if is_inherited(&version) => {
                 let inherited = workspace
                     .and_then(|(_, above)| above.root().table("workspace"))
                     .and_then(|above| above.table("package"))
@@ -177,4 +176,10 @@ fn is_pattern(member: &str) -> bool {
 /// Whether a directory is another one or stands below it.
 fn is_within(directory: &Directory, above: &Directory) -> bool {
     directory == above || directory.path().is_some_and(|path| above.holds(path))
+}
+
+/// Whether the workspace says what this is.
+fn is_inherited(entry: &Entry<'_>) -> bool {
+    let own = entry.table().and_then(|own| own.get("workspace"));
+    own.and_then(|own| own.boolean()) == Some(true)
 }

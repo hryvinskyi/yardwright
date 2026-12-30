@@ -5,13 +5,13 @@ use yw_code_model::facts::{ModuleRef, NameGround, NamePath, ReferenceRole, Targe
 use yw_code_model::place::Span;
 use yw_code_model::terms::{DEEPEST_TERM, MOST_TERM_NODES, Origin, Term, TermKind};
 
-use super::names::{DEFAULT, Within, imported_from, nowhere, path_of_import};
+use super::names::{Within, imported_from, nowhere, path_of_import};
 use super::{Left, Reader, terms};
 use crate::parts::source::Source;
 use crate::typescript::comments::{Heard, Meaning, Written};
 use crate::typescript::modules::module_named;
 use crate::typescript::outline::{Kind, What};
-use crate::typescript::written::{child_of, literal, member_name, named_children};
+use crate::typescript::written::{DEFAULT, child_of, literal, member_name, named_children};
 
 impl<'t> Reader<'t, '_> {
     /// The type that a node states.

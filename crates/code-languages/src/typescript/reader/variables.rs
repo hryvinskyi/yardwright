@@ -18,7 +18,9 @@ use crate::parts::limits::is_name;
 use crate::parts::walk::Way;
 use crate::typescript::comments::Comment;
 use crate::typescript::outline::{Binding, BindingId, Kind};
-use crate::typescript::written::{Holds, inner, module_taken, named_children, names_in, satisfied};
+use crate::typescript::written::{
+    Holds, holds, inner, module_taken, named_children, names_in, satisfied,
+};
 
 /// Something that a target is given.
 #[derive(Debug, Clone)]
@@ -218,8 +220,14 @@ impl<'t> Reader<'t, '_> {
                 DeclarationKind::Constant,
             )
         });
-        if let Some(value) = node.child_by_field_name("value") {
+        let value = node.child_by_field_name("value");
+        if let Some(value) = value {
             self.mark(value, Portion::Body);
+        }
+        // What it holds at first is written out here, and would pass for what a call of it runs.
+        let brings = value.and_then(|value| holds(inner(value, self.source)));
+        if own.is_changed && is_whole && matches!(brings, Some(Holds::Function | Holds::Class)) {
+            self.renamed.extend(declared);
         }
         self.constants
             .extend(declared.map(|declared| (id, declared)));
@@ -420,7 +428,7 @@ impl<'t> Reader<'t, '_> {
             own.result = if binding.is_changed {
                 terms::unknown(at)
             } else {
-                terms::inferred(term)
+                term
             };
         }
     }

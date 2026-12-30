@@ -7,7 +7,7 @@ use yw_code_model::terms::{Origin, Term, TermKind};
 use super::library::{holds_its_argument, is_map, name_in};
 pub(super) use crate::parts::terms::{
     assumed, builtin, class, function, member, nameless, result_of, result_of_member, stated,
-    unknown, whole,
+    unknown, value_of, whole,
 };
 
 /// How something is written that stands between `[` and `]` behind a value.
@@ -86,6 +86,7 @@ fn at_hand(term: &Term) -> AtHand<'_> {
             None => AtHand::Other,
         },
         TermKind::ResultOf(_)
+        | TermKind::ValueOf(_)
         | TermKind::Member { .. }
         | TermKind::Element(_)
         | TermKind::Awaited(_)

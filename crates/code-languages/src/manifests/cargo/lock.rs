@@ -6,8 +6,8 @@ use yw_code_model::gaps::Gap;
 use yw_code_model::names::Directory;
 
 use super::LOCK;
-use super::manifest::Manifest;
 use crate::manifests::ManifestFiles;
+use crate::manifests::toml::Manifest;
 
 /// The versions of each package, by the directory of the lock file.
 pub(super) struct LockFiles(BTreeMap<Directory, BTreeMap<String, BTreeSet<String>>>);

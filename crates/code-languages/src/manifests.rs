@@ -7,12 +7,15 @@ mod manifest;
 mod npm;
 mod paths;
 mod patterns;
+mod python;
 mod stream;
 mod text;
+mod toml;
 
 pub(crate) use cargo::CargoReader;
 pub(crate) use composer::ComposerReader;
 pub(crate) use npm::NpmReader;
+pub(crate) use python::PythonReader;
 
 use std::collections::{BTreeMap, BTreeSet};
 

@@ -183,6 +183,7 @@ pub fn term(own: &Term) -> String {
         TermKind::Class(of) => format!("class {}", term(of)),
         TermKind::Function { result } => format!("fn -> {}", term(result)),
         TermKind::ResultOf(Callee::Path(path)) => format!("{}()", named(path)),
+        TermKind::ValueOf(path) => format!("value {}", named(path)),
         TermKind::ResultOf(Callee::Member { receiver, name }) => {
             format!("{}.{name}()", term(receiver))
         }
