@@ -140,8 +140,11 @@ pub(super) fn is_done(wanted: &Wanted, run: Option<&RunHere>) -> bool {
             Standing::Works | Standing::HeldUp | Standing::Unreadable => run.driven,
             Standing::Asks | Standing::Unasked | Standing::Waits | Standing::Over => true,
         },
-        // It waited for its person before as well, so that shows nothing of the base.
-        Wanted::BringInBase { .. } => match run.standing {
+        // It waited for its person before as well, so that shows nothing of what was asked for.
+        Wanted::BringInBase { .. }
+        | Wanted::Publish { .. }
+        | Wanted::Retarget { .. }
+        | Wanted::GoOnFrom { .. } => match run.standing {
             Standing::Works | Standing::HeldUp | Standing::Unreadable | Standing::Waits => {
                 run.driven
             }
@@ -354,7 +357,12 @@ impl Here {
         let driven = self.runs.iter().filter(|(_, here)| here.driven);
         let ordered = self.orders.values().filter(|here| {
             let begins = match here.wanted {
-                Wanted::Start { .. } | Wanted::Resume { .. } | Wanted::BringInBase { .. } => true,
+                Wanted::Start { .. }
+                | Wanted::Resume { .. }
+                | Wanted::BringInBase { .. }
+                | Wanted::Publish { .. }
+                | Wanted::Retarget { .. }
+                | Wanted::GoOnFrom { .. } => true,
                 Wanted::Stop { .. } => false,
             };
             begins && matches!(here.stage, Stage::Asking | Stage::Carried)

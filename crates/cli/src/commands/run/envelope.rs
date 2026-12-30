@@ -33,8 +33,9 @@ const SESSIONS: u64 = 2;
 /// The contract of a run that began from other work than its base, as one does in a pull request that was
 /// open before it, whatever else it is. A yw that knows no such run would take the work of others for its
 /// own, end the run in that pull request with its item not done, and say of a commit that it had checked
-/// what it never looked at. So is a run whose person chose the name of its branch, for as long as it has no
-/// branch: such a yw would make one by another name.
+/// what it never looked at. So is a run that is to get another base, or whose work is judged as it is: such
+/// a yw would do the one against the old base, and send the other to an agent. And so is a run whose person
+/// chose the name of its branch, for as long as it has no branch: such a yw would make one by another name.
 const FROM_OTHER_WORK: u64 = 3;
 
 /// The highest contract this yw knows. It reads the records of all up to it.
@@ -93,8 +94,9 @@ impl<'a> Written<'a> {
     }
 }
 
-/// Whether anything in `record` says that the run began from work that its base does not hold, or is still
-/// to get a branch by the name that its person chose.
+/// Whether anything in `record` says that the run began from work that its base does not hold, is to get
+/// another base or have its work judged as it is, or is still to get a branch by the name that its person
+/// chose.
 fn began_as_chosen(record: &Record) -> bool {
     let run = &record.progress.run;
     let being_made = record.preparing_tree.as_ref();
@@ -103,6 +105,8 @@ fn began_as_chosen(record: &Record) -> bool {
         || (record.branch.is_some() && !has_a_branch)
         || run.began_from_other_work()
         || run.owes_its_item()
+        || run.as_it_is().is_some()
+        || record.new_base.is_some()
         || being_made.is_some_and(|place| place.from.is_some())
         || [&record.publication, &record.standing]
             .into_iter()

@@ -30,6 +30,9 @@ pub use look::Look;
 #[path = "pending.rs"]
 mod pending;
 pub(in crate::commands::run) use pending::{PendingCode, PendingNotice, PublicationPending};
+#[path = "went_apart.rs"]
+mod went_apart;
+pub use went_apart::{NewBase, SeenApart};
 
 /// A run, and what its work needs from the item and the checkout.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -134,6 +137,12 @@ pub struct Record {
     /// published, until it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kept: Option<KeptWork>,
+    /// The other base that the pull request gets once its work was accepted with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_base: Option<NewBase>,
+    /// What the pull request was last seen to show that the run did not do.
+    #[serde(default, skip_serializing_if = "SeenApart::is_none")]
+    pub apart: SeenApart,
     /// The earlier publications whose text the pull request can still have.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub text_of: Vec<PublicationTarget>,
@@ -184,12 +193,16 @@ impl Record {
         })
     }
 
-    /// The latest publication of the run that reached a pull request, and which one.
+    /// The latest publication of the run that reached a pull request, and which one. Where the run goes on
+    /// there from a commit of others since, that is the one below this commit.
     fn published(&self) -> Option<(&PublicationTarget, &PrRef)> {
-        [&self.publication, &self.standing]
-            .into_iter()
-            .flatten()
-            .find_map(|attempt| Some((&attempt.target, attempt.published_in()?)))
+        let attempts = || [&self.publication, &self.standing].into_iter().flatten();
+        let latest =
+            attempts().find_map(|attempt| Some((&attempt.target, attempt.published_in()?)));
+        latest.or_else(|| {
+            let pull = attempts().find_map(|attempt| attempt.shown_in())?;
+            Some((self.text_of.last()?, pull))
+        })
     }
 
     /// The pull request in which the run's branch waits for its person, and what that was last given or

@@ -2,6 +2,9 @@
 
 #[cfg(test)]
 #[cfg(unix)]
+mod changed_bases;
+#[cfg(test)]
+#[cfg(unix)]
 mod changes;
 #[cfg(test)]
 #[cfg(unix)]

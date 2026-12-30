@@ -68,7 +68,12 @@ impl Carrying {
     pub(in crate::commands::run) fn begins(&self) -> bool {
         match self.wanted {
             Wanted::Start { .. } => true,
-            Wanted::Stop { .. } | Wanted::Resume { .. } | Wanted::BringInBase { .. } => false,
+            Wanted::Stop { .. }
+            | Wanted::Resume { .. }
+            | Wanted::BringInBase { .. }
+            | Wanted::Publish { .. }
+            | Wanted::Retarget { .. }
+            | Wanted::GoOnFrom { .. } => false,
         }
     }
 
@@ -76,7 +81,12 @@ impl Carrying {
     pub(in crate::commands::run) fn begins_from(&self) -> Option<&StartsFrom> {
         match &self.wanted {
             Wanted::Start { from, .. } => from.as_deref(),
-            Wanted::Stop { .. } | Wanted::Resume { .. } | Wanted::BringInBase { .. } => None,
+            Wanted::Stop { .. }
+            | Wanted::Resume { .. }
+            | Wanted::BringInBase { .. }
+            | Wanted::Publish { .. }
+            | Wanted::Retarget { .. }
+            | Wanted::GoOnFrom { .. } => None,
         }
     }
 
@@ -97,7 +107,10 @@ impl Carrying {
             Wanted::Start { .. }
             | Wanted::Stop { .. }
             | Wanted::Resume { .. }
-            | Wanted::BringInBase { .. } => Ok(()),
+            | Wanted::BringInBase { .. }
+            | Wanted::Publish { .. }
+            | Wanted::Retarget { .. }
+            | Wanted::GoOnFrom { .. } => Ok(()),
         }
     }
 

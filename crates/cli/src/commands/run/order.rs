@@ -18,6 +18,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use yw_domain::area::QualifiedArea;
+use yw_domain::commit::CommitSha;
 use yw_domain::ids::ItemId;
 use yw_domain::radar::BranchName;
 use yw_domain::run::RunReason;
@@ -83,6 +84,25 @@ pub(super) enum Wanted {
         /// The run.
         run: RunKey,
     },
+    /// Put the work a run left into its pull request.
+    Publish {
+        /// The run.
+        run: RunKey,
+    },
+    /// Give the pull request of a run another base, or have the run keep to the one that others gave it.
+    Retarget {
+        /// The run.
+        run: RunKey,
+        /// The branch it is to go into.
+        base: BranchName,
+    },
+    /// Have a run go on from what others put on its branch.
+    GoOnFrom {
+        /// The run.
+        run: RunKey,
+        /// The last commit of it that the person agreed to.
+        head: CommitSha,
+    },
 }
 
 impl Wanted {
@@ -92,7 +112,10 @@ impl Wanted {
             Self::Start { run, .. }
             | Self::Stop { run }
             | Self::Resume { run }
-            | Self::BringInBase { run } => run,
+            | Self::BringInBase { run }
+            | Self::Publish { run }
+            | Self::Retarget { run, .. }
+            | Self::GoOnFrom { run, .. } => run,
         }
     }
 }
@@ -111,14 +134,6 @@ pub(super) fn fit_together(
         let why = format!("No run was started: {misfit}.");
         Failure::refused("run_start_misfit", why)
     })
-}
-
-/// That an order asks for what this yw does not do.
-pub(super) fn unknown() -> Failure {
-    Failure::refused(
-        "run_order_unknown",
-        "This yw cannot do what the order asks: update it.",
-    )
 }
 
 /// An order as it is written down.

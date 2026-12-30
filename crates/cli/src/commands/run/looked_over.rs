@@ -15,10 +15,11 @@ use super::super::order::{Refusal, places};
 use super::super::takeover::{LeftWaiting, Looker, Refused, Takeovers};
 use super::super::words::{let_go, take};
 use super::crew::Team;
-use super::open_pull::{Taking, left_here, not_brought_back, within_its_limits};
+use super::open_pull::{Taking, has_limits_left, left_here, not_brought_back};
 use super::rescue::can_rescue_ending_tree;
 use super::saved::checkpoint;
 use super::stepping::{broken, settle};
+use super::told_apart::goes_elsewhere;
 use super::tree::owned_tree;
 use crate::context::{Connection, Context};
 use crate::failure::Failure;
@@ -46,7 +47,10 @@ pub(super) async fn take_a_look(
     let Some(pull) = with.open_pull(record).await? else {
         return Ok(Asked::Gone);
     };
-    within_its_limits(record, "have its work reviewed")?;
+    if pull.base != pull.target.base {
+        return Err(goes_elsewhere(record.progress.run.key(), &pull));
+    }
+    has_limits_left(record, "have its work reviewed", "Start a new run for it.")?;
     let team = with.team(record)?;
     let key = request.said().key.clone();
     let looks = {

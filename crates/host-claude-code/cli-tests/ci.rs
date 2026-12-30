@@ -20,6 +20,8 @@ mod gone_back;
 mod looked_over;
 #[path = "told_again.rs"]
 mod told_again;
+#[path = "went_apart.rs"]
+mod went_apart;
 #[path = "word_pictures.rs"]
 mod word_pictures;
 

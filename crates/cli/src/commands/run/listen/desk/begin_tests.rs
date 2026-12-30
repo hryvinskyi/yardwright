@@ -86,3 +86,24 @@ fn the_way_and_the_words_of_a_start_from_a_pull_request_reach_the_command_as_the
         assert_eq!(arguments(&wanted), command);
     }
 }
+
+/// Each of them is agreed to by what it names, so the command has to name the same.
+#[test]
+fn an_order_about_an_open_pull_request_reaches_the_command_with_the_base_or_the_commit_it_names() {
+    let (run, head) = ("r-0123456789ab", "b".repeat(40));
+    for (order, command) in [
+        (json!({"kind": "publish", "run": run}), vec!["publish", run]),
+        (
+            json!({"kind": "retarget", "run": run, "base": "release/2", "moved": true}),
+            vec!["retarget", run, "--base=release/2"],
+        ),
+        (
+            json!({"kind": "go_on_from", "run": run, "head": head}),
+            vec!["go-on-from", run, &head],
+        ),
+    ] {
+        let wanted = wanted(&serde_json::from_value(order).unwrap()).unwrap();
+        assert_eq!(arguments(&wanted), command);
+        assert_eq!(begins(&wanted).map(RunKey::as_str), Some(run));
+    }
+}

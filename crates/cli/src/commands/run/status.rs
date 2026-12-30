@@ -36,7 +36,7 @@ enum Listed {
 #[derive(Serialize)]
 #[serde(untagged)]
 enum ListedSummary<'a> {
-    Run(Summary<'a>),
+    Run(Box<Summary<'a>>),
     Newer(NewerSummary<'a>),
 }
 
@@ -65,7 +65,7 @@ impl Listed {
 
     fn summary(&self) -> ListedSummary<'_> {
         match self {
-            Self::Run { record, .. } => ListedSummary::Run(summary(record)),
+            Self::Run { record, .. } => ListedSummary::Run(Box::new(summary(record))),
             Self::Newer(newer) => ListedSummary::Newer(newer_summary(newer)),
         }
     }

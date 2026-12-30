@@ -9,7 +9,7 @@ use yw_domain::run::turns::GoBack;
 use yw_domain::run::wishes::WordsWish;
 use yw_domain::run::words::SaidToRun;
 
-use super::{Run, Step, StepRefused, TakenUp};
+use super::{Run, Step, StepRefused, TakenUp, Workplace};
 use crate::state::{Assignment, State};
 
 /// What the person of a run said for the agent to do once it went back: words that ask for that, never
@@ -115,15 +115,17 @@ impl Run {
         match (&up.goes_back, self.going_back()) {
             (Some(going), _) => is_alone && can_go(going) && self.turns.lead(going),
             (None, Some(going)) => is_alone && can_go(going),
-            (None, None) => !is_alone || self.has_work_left(),
+            (None, None) => !is_alone || self.has_work_left() || up.as_it_is.is_some(),
         }
     }
 
     /// Whether the branch stands on another base than the run left it on, as it does once the forge brought
-    /// the base in.
+    /// the base in, or goes on from a commit of others that the run did not begin from.
     pub(super) fn gets_work_of_others(&self, up: &TakenUp) -> bool {
         let place = self.workplace.as_ref();
-        place.is_some_and(|place| place.base != up.place.base)
+        let is_from_others =
+            |place: &Workplace| up.place.from.is_some() && up.place.from != place.from;
+        place.is_some_and(|place| place.base != up.place.base || is_from_others(place))
     }
 
     /// Has the run go back as `going` says once its tree allows it.

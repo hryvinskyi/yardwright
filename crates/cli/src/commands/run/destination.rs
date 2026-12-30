@@ -31,7 +31,7 @@ pub(super) fn checked_work_forge(
     record: &Record,
 ) -> Result<GhForge, Failure> {
     let key = record.progress.run.key();
-    let saved = record.destination.as_ref().ok_or_else(|| {
+    let saved = record.goes_to().ok_or_else(|| {
         Failure::refused(
             "run_destination_missing",
             format!(

@@ -13,13 +13,16 @@ use yw_run_local::{CheckedPrStatus, GhForge, RunSettings, Standing, TreeError, T
 
 use super::super::agents::programs;
 use super::super::journal::Journal;
-use super::super::journal::record::{KeptWork, Record};
+use super::super::journal::record::{KeptWork, Record, SeenApart};
 use super::super::wording::spent;
 use super::crew::{Crew, Team};
 use super::destination::GH;
 use super::layout::{checkout_of, run_trees, runs_root};
 use super::policy::{is_reviewed, pin_policy, saved_settings};
+use super::resume::Aim;
 use super::reviewed::reconcile_review;
+use super::saved::checkpoint;
+use super::told_apart::{another_commit, others_pushed};
 use super::tree::{missing_lease, pooled, release_tree, standalone_tree, take_slot};
 use super::{passing, publication};
 use crate::context::{Connection, Context};
@@ -44,6 +47,8 @@ pub(super) struct OpenPull {
     pub target: PublicationTarget,
     /// The commit the forge shows now.
     pub head: CommitSha,
+    /// The branch it goes into on the forge now.
+    pub base: BranchName,
     forge: GhForge,
     deadline: Instant,
 }
@@ -61,16 +66,26 @@ impl Taking<'_> {
         let deadline = Instant::now() + TIME;
         let forge = GhForge::new(Path::new(GH), &record.checkout)
             .with_budget(deadline, Arc::clone(self.stop));
-        let observed = forge
-            .checked_pull(&target, &pull)
-            .map_err(publication::forge_failure)?;
+        let look = |target: &PublicationTarget| forge.checked_pull(target, &pull);
+        let (observed, goes) =
+            publication::by_its_base_now(&target, look).map_err(publication::forge_failure)?;
         if observed.status != CheckedPrStatus::Open {
             reconcile_review(self.connection, self.journal, record, &pull).await?;
             return Ok(None);
         }
+        let now = SeenApart {
+            base: Some(goes.base.clone()).filter(|base| *base != target.base),
+            head: record
+                .apart
+                .head
+                .clone()
+                .filter(|head| *head == observed.head && *head != target.head),
+        };
+        self.sees(record, now)?;
         Ok(Some(OpenPull {
             target,
             head: observed.head,
+            base: goes.base,
             forge,
             deadline,
         }))
@@ -85,37 +100,125 @@ impl Taking<'_> {
         Ok(Team::new(settings, Some(crew)))
     }
 
+    /// Writes down how the pull request was seen to have gone apart from the run.
+    fn sees(&self, record: &mut Record, now: SeenApart) -> Result<(), Failure> {
+        let is_news = record.apart != now;
+        record.apart = now;
+        if is_news {
+            checkpoint(self.journal, record)?;
+        }
+        Ok(())
+    }
+
+    /// Writes down that others put commits on the `pull` request.
+    fn sees_others(&self, record: &mut Record, pull: &OpenPull) -> Result<(), Failure> {
+        let now = SeenApart {
+            head: Some(pull.head.clone()),
+            ..record.apart.clone()
+        };
+        self.sees(record, now)
+    }
+
     /// Checks that the run holds its item still and that the `pull` request shows nothing but its work.
-    /// When somebody else pushed there, the refusal ends with `so`.
+    /// When somebody else pushed there, the refusal says `so` of what the run does not do.
     pub async fn is_the_runs(
         &self,
-        record: &Record,
+        record: &mut Record,
         settings: &RunSettings,
         pull: &OpenPull,
         so: &str,
     ) -> Result<(), Failure> {
         passing::verify_for_more(self.connection, record).await?;
-        let OpenPull { target, head, .. } = pull;
-        let is_the_runs = *head == target.head
-            || match pull
-                .forge
-                .base_merged_by(target, head)
-                .map_err(publication::forge_failure)?
-            {
-                Some(base) => run_trees(record)
-                    .with_budget(pull.deadline, Arc::clone(self.stop))
-                    .is_plain_merge(&settings.base, target, head, &base)
-                    .map_err(not_brought_back)?,
-                None => false,
-            };
-        if is_the_runs {
+        if self.shows_its_own(record, settings, pull)? {
             return Ok(());
         }
-        let key = record.progress.run.key();
-        Err(Failure::refused(
-            "run_branch_moved",
-            format!("Somebody else pushed to the branch of run {key}, {so}"),
-        ))
+        self.sees_others(record, pull)?;
+        Err(others_pushed(record.progress.run.key(), pull, so))
+    }
+
+    /// Has the run go on from what others put on the `pull` request, when its person agreed to just the
+    /// `commit` that it shows.
+    ///
+    /// # Errors
+    /// A [`Failure`] when nobody else put anything there, or it shows another commit.
+    pub async fn goes_on_from(
+        &self,
+        record: &mut Record,
+        settings: &RunSettings,
+        pull: &mut OpenPull,
+        commit: &CommitSha,
+    ) -> Result<(), Failure> {
+        passing::verify_for_more(self.connection, record).await?;
+        let has_published = record
+            .publication
+            .as_ref()
+            .is_some_and(|attempt| attempt.published_in().is_some());
+        let is_agreed_to = !has_published && pull.head == pull.target.head;
+        if !is_agreed_to && self.shows_its_own(record, settings, pull)? {
+            let key = record.progress.run.key();
+            return Err(Failure::refused(
+                "run_branch_not_moved",
+                format!(
+                    "Nobody else pushed to the branch of run {key}, so it goes on there as it is."
+                ),
+            ));
+        }
+        let trees = self.looking(record, pull);
+        let is_meant = || {
+            if *commit != pull.head {
+                trees.bring_here(&settings.base, &pull.target)?;
+            }
+            trees.means(commit, &pull.head)
+        };
+        if !is_meant().map_err(not_brought_back)? {
+            self.sees_others(record, pull)?;
+            return Err(another_commit(record.progress.run.key(), pull));
+        }
+        record.goes_on_from(pull.head.clone());
+        if let Some((target, _)) = record.in_a_pull() {
+            pull.target = target.clone();
+        }
+        checkpoint(self.journal, record)
+    }
+
+    /// Whether all that the `pull` request shows is the run's: its work, or what the forge made of that and
+    /// a base the pull request had.
+    fn shows_its_own(
+        &self,
+        record: &Record,
+        settings: &RunSettings,
+        pull: &OpenPull,
+    ) -> Result<bool, Failure> {
+        let OpenPull { target, head, .. } = pull;
+        if *head == target.head {
+            return Ok(true);
+        }
+        let trees = self.looking(record, pull);
+        let mut bases = vec![(settings.base.clone(), target.clone())];
+        if pull.base != target.base {
+            let base = trees.beside(&settings.base, &pull.base);
+            let target = PublicationTarget {
+                base: pull.base.clone(),
+                ..target.clone()
+            };
+            bases.push((base.map_err(not_brought_back)?, target));
+        }
+        for (base, target) in &bases {
+            let brought = pull.forge.base_merged_by(target, head);
+            let Some(brought) = brought.map_err(publication::forge_failure)? else {
+                continue;
+            };
+            let is_plain = trees.is_plain_merge(base, target, head, &brought);
+            if is_plain.map_err(not_brought_back)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// The trees of the run's checkout, for looks that make none.
+    pub fn looking(&self, record: &Record, pull: &OpenPull) -> Trees {
+        run_trees(record).with_budget(pull.deadline, Arc::clone(self.stop))
     }
 
     /// The trees of the run's checkout, once the run gave up the tree it was still to give up, has the one
@@ -174,8 +277,35 @@ impl Taking<'_> {
     }
 }
 
-/// Refuses a run that has spent one of its limits, which cannot do `what` any more.
-pub(super) fn within_its_limits(record: &Record, what: &str) -> Result<(), Failure> {
+/// Refuses a run that has spent one of its limits and cannot go on for this `aim` any more.
+pub(super) fn within_its_limits(record: &Record, aim: &Aim) -> Result<(), Failure> {
+    let anew = "Start a new run for it.";
+    match aim {
+        Aim::GoOn => has_limits_left(record, "work on what you said", anew),
+        Aim::BringInBase => has_limits_left(record, "bring its base in", anew),
+        Aim::Publish => {
+            let place = record.progress.run.workplace();
+            let by_hand = place.map_or_else(
+                || anew.to_owned(),
+                |place| {
+                    format!(
+                        "The work is on the branch {} of this machine, which you can push yourself.",
+                        place.branch
+                    )
+                },
+            );
+            has_limits_left(record, "publish what it left", &by_hand)
+        }
+        Aim::Retarget { .. } => {
+            has_limits_left(record, "take its pull request to another base", anew)
+        }
+        Aim::GoOnFrom { .. } => has_limits_left(record, "go on from the commits of others", anew),
+    }
+}
+
+/// Refuses a run that has spent one of its limits, which cannot do `what` any more: its person can do what
+/// `instead` says.
+pub(super) fn has_limits_left(record: &Record, what: &str, instead: &str) -> Result<(), Failure> {
     let run = &record.progress.run;
     let Some(limit) = run.limit_before_agent() else {
         return Ok(());
@@ -183,7 +313,7 @@ pub(super) fn within_its_limits(record: &Record, what: &str) -> Result<(), Failu
     let (key, spent) = (run.key(), spent(limit));
     Err(Failure::refused(
         "run_limit_spent",
-        format!("Run {key} cannot {what}: {spent}. Start a new run for it."),
+        format!("Run {key} cannot {what}: {spent}. {instead}"),
     ))
 }
 

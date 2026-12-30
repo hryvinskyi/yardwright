@@ -1,6 +1,7 @@
 //! What becomes of a publication that is refused here, and of what stood in the pull request before it.
 
 use yw_client::private_file::Principal;
+use yw_domain::commit::CommitSha;
 
 use super::*;
 use crate::commands::run::journal::record::CiOutcome;

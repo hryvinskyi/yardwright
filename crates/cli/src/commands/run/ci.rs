@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use yw_domain::commit::CommitSha;
+use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
 use yw_domain::run::sessions::{PutOff, WhyPutOff};
 use yw_domain::run::words::SaidToRun;
@@ -22,6 +23,7 @@ use yw_run_local::{
 use super::super::journal::Journal;
 use super::super::journal::record::{CiOutcome, CiRecord, Record};
 use super::super::way_back::request_in;
+use super::publication::by_its_base_now;
 use super::reviewed::reconcile_review;
 use super::saved::{begin_stage, checkpoint};
 use super::stepping::settle;
@@ -116,7 +118,11 @@ pub(super) async fn follow(
     let told = match &answer {
         Answer::Told(said) => Some(said.key.clone()),
         Answer::GoesBack(going) => Some(going.request.said().key.clone()),
-        Answer::Judged(_) | Answer::Left(_) | Answer::Ended | Answer::Stopped => None,
+        Answer::Judged(_)
+        | Answer::Left(_)
+        | Answer::Elsewhere
+        | Answer::Ended
+        | Answer::Stopped => None,
     };
     let (outcome, step, result) = match answer {
         Answer::Judged(checks) if checks.passed() => (
@@ -130,6 +136,7 @@ pub(super) async fn follow(
             StageResult::ChangesRequested,
         ),
         Answer::Left(outcome) => (Some(outcome), Step::Unanswered, StageResult::Pending),
+        Answer::Elsewhere => (None, Step::Unanswered, StageResult::Pending),
         Answer::Ended => (None, Step::Unanswered, StageResult::Passed),
         Answer::Told(said) => (None, Step::Told(said), StageResult::ChangesRequested),
         Answer::GoesBack(going) => (None, Step::GoesBack(going), StageResult::ChangesRequested),
@@ -161,6 +168,8 @@ enum Answer {
     Judged(Checks),
     /// A person has to take it from here.
     Left(CiOutcome),
+    /// The pull request goes into another base than the run works against, which its person has to agree to.
+    Elsewhere,
     /// The pull request was merged or closed meanwhile.
     Ended,
     /// The person who runs it said what else to do.
@@ -205,7 +214,14 @@ async fn answer(
         }
         match looked {
             Ok(Look::Ended) => return Ok(Answer::Ended),
-            Ok(Look::Moved) => return Ok(Answer::Left(CiOutcome::OtherCommit)),
+            Ok(Look::Moved(head)) => {
+                record.apart.head = head;
+                return Ok(Answer::Left(CiOutcome::OtherCommit));
+            }
+            Ok(Look::Elsewhere(base)) => {
+                record.apart.base = Some(base);
+                return Ok(Answer::Elsewhere);
+            }
             Ok(Look::Catching) => accepted_before = false,
             Ok(Look::WithBase(head)) => {
                 if !base_is_in {
@@ -343,8 +359,10 @@ enum Look {
     Catching,
     /// The base is in: the branch is at the forge's own merge of the two, this commit.
     WithBase(CommitSha),
-    /// Somebody else pushed to the branch.
-    Moved,
+    /// Somebody else pushed to the branch: this commit, when it is on top of the pushed one.
+    Moved(Option<CommitSha>),
+    /// Somebody else gave the pull request this base.
+    Elsewhere(BranchName),
     Ended,
 }
 
@@ -353,9 +371,13 @@ fn look(
     target: &PublicationTarget,
     pull: &PrRef,
 ) -> Result<Look, yw_run::ForgeError> {
-    let observed = watch.forge.observe(target, pull)?;
+    let look = |target: &PublicationTarget| watch.forge.observe(target, pull);
+    let (observed, goes) = by_its_base_now(target, look)?;
     if observed.status != CheckedPrStatus::Open {
         return Ok(Look::Ended);
+    }
+    if goes.base != target.base {
+        return Ok(Look::Elsewhere(goes.base));
     }
     if observed.head != target.head {
         if watch.settings.bring_in_base
@@ -375,7 +397,10 @@ fn look(
         }
         let pushed = watch.trees.publication_head(watch.base, target);
         return Ok(match pushed {
-            Ok(Some(head)) if head != target.head => Look::Moved,
+            Ok(Some(head)) if head != target.head => {
+                let is_on_it = watch.forge.holds_below(target, &head)?;
+                Look::Moved(is_on_it.then_some(head))
+            }
             _ => Look::Catching,
         });
     }

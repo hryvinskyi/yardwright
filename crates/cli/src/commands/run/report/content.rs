@@ -105,7 +105,7 @@ pub(super) fn report(record: &Record, seq: u64, machine: Option<&RunMachine>) ->
         pipeline: run.place_in_pipeline(),
         sessions: sessions(record),
         began: Some(record.began()),
-        drift: None,
+        drift: record.drift(),
     })
 }
 
@@ -161,8 +161,10 @@ mod tests {
     use serde_json::json;
 
     use yw_client::private_file::Principal;
+    use yw_domain::commit::CommitSha;
     use yw_domain::ids::ItemId;
     use yw_domain::item::SendingKey;
+    use yw_domain::radar::BranchName;
     use yw_domain::report::MachineId;
     use yw_domain::run::RunState;
     use yw_domain::run::sessions::{PutOff, WhyPutOff};
@@ -171,10 +173,12 @@ mod tests {
     use yw_run::{Failure, Money, RunKey, Spent, Step};
 
     use crate::commands::run::journal::record::tests::{attempt, found};
-    use crate::commands::run::journal::record::{Beginning, Destination, RunThen};
+    use crate::commands::run::journal::record::{
+        Beginning, CiOutcome, Destination, KeptWork, RunThen, SeenApart,
+    };
     use crate::commands::run::sample::{
-        after_turns, asked_for_in_a_pull, checked, in_session, record, to_go_back, went_back,
-        with_settings,
+        after_turns, asked_for_in_a_pull, checked, in_session, published, record, to_go_back,
+        went_back, with_settings,
     };
 
     use super::super::pictures::tests::{journal_in, showing, taken};
@@ -247,6 +251,60 @@ mod tests {
         assert!(story.is_some());
         let again = news(Some(&told), &record, None);
         assert_eq!(again.map(|news| news.report.story), Some(story));
+    }
+
+    /// A person is asked to act on each of them, so none outlasts the difference or stands in for work.
+    #[test]
+    fn a_run_tells_how_its_pull_request_went_apart_only_while_it_does_and_waits_for_its_person() {
+        let commit = |digit: &str| CommitSha::parse(&digit.repeat(40)).unwrap();
+        let branch = |name: &str| BranchName::parse(name).unwrap();
+        let left = |owed| KeptWork {
+            head: commit("d"),
+            on: commit("b"),
+            owed,
+            goes_along: false,
+        };
+        let waits = || published(CiOutcome::Accepted, false);
+        let apart = |base: Option<&str>, head: Option<&str>| {
+            let mut record = waits();
+            record.apart = SeenApart {
+                base: base.map(branch),
+                head: head.map(commit),
+            };
+            record
+        };
+        let leaves = |owed| {
+            let mut record = waits();
+            record.kept = Some(left(owed));
+            record
+        };
+        let mut at_work = apart(Some("release/2"), Some("c"));
+        at_work.standing = at_work.publication.take();
+        at_work.kept = Some(left(false));
+        for (what, record, told) in [
+            ("nothing", waits(), json!(null)),
+            (
+                "another base",
+                apart(Some("release/2"), None),
+                json!({"target": "release/2"}),
+            ),
+            (
+                "commits of others",
+                apart(None, Some("c")),
+                json!({"head": "c".repeat(40)}),
+            ),
+            (
+                "what the run knows by now",
+                apart(Some("main"), Some("b")),
+                json!(null),
+            ),
+            ("work it left", leaves(false), json!({"unpublished": true})),
+            ("work it goes on with by itself", leaves(true), json!(null)),
+            ("all of it, at work", at_work, json!(null)),
+        ] {
+            let drift = report(&record, 1, None).unwrap().drift;
+            assert_eq!(json!(drift), told, "{what}");
+        }
     }
 
     /// The base of a run that goes on in a pull request is that of the pull request: nobody chose it.

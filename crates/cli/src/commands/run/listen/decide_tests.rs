@@ -35,6 +35,24 @@ fn resume(run: &str) -> Wanted {
     Wanted::Resume { run: key(run) }
 }
 
+fn publish(run: &str) -> Wanted {
+    Wanted::Publish { run: key(run) }
+}
+
+fn retarget(run: &str) -> Wanted {
+    Wanted::Retarget {
+        run: key(run),
+        base: "release/2".parse().unwrap(),
+    }
+}
+
+fn go_on_from(run: &str) -> Wanted {
+    Wanted::GoOnFrom {
+        run: key(run),
+        head: "b".repeat(40).parse().unwrap(),
+    }
+}
+
 fn bring_in_base(run: &str) -> Wanted {
     Wanted::BringInBase { run: key(run) }
 }
@@ -68,6 +86,13 @@ fn given(id: u64, wanted: &Wanted) -> GivenRunOrder {
         Wanted::Stop { run } => RunOrderWork::Stop { run },
         Wanted::Resume { run } => RunOrderWork::Resume { run },
         Wanted::BringInBase { run } => RunOrderWork::BringInBase { run },
+        Wanted::Publish { run } => RunOrderWork::Publish { run },
+        Wanted::Retarget { run, base } => RunOrderWork::Retarget {
+            run,
+            base,
+            moved: false,
+        },
+        Wanted::GoOnFrom { run, head } => RunOrderWork::GoOnFrom { run, head },
     };
     GivenRunOrder {
         id: RunOrderId(id),
@@ -400,6 +425,9 @@ fn a_process_gone_without_a_word_did_what_its_run_shows_and_is_doubted_otherwise
         (resume(RUN), run(Standing::Unasked, false), true),
         (resume(RUN), run(Standing::Waits, false), true),
         (resume(RUN), run(Standing::Over, false), true),
+        (publish(RUN), run(Standing::Waits, false), false),
+        (retarget(RUN), run(Standing::Waits, false), false),
+        (go_on_from(RUN), run(Standing::Waits, false), false),
         (bring_in_base(RUN), None, false),
         (bring_in_base(RUN), run(Standing::Works, false), false),
         (bring_in_base(RUN), run(Standing::HeldUp, false), false),

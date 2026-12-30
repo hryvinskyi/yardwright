@@ -88,8 +88,9 @@ case "$method $endpoint" in
   base=${endpoint#*base=}
   base=$(printf '%s' "${base%%&*}" | sed 's/%2F/\//g')
   file="$here/prs/$(printf '%s' "$head" | tr / _)"
+  goes_into=$(cat "$here/retargeted" 2>/dev/null || cut -d' ' -f1 "$here/opened" 2>/dev/null)
   printf 'HTTP/2 200 OK\r\n\r\n'
-  if [ -f "$file" ]; then
+  if [ -f "$file" ] && [ "${goes_into:-$base}" = "$base" ]; then
     n=$(cut -d' ' -f1 "$file"); sha=$(cut -d' ' -f2 "$file")
     case "$endpoint" in *state=all*) load_state ;; esac
     printf '['; reply; printf ']'
@@ -189,6 +190,14 @@ case "$method $endpoint" in
   if [ -f "$here/crash-base" ]; then rm "$here/crash-base"; kill -9 $PPID; exit 1; fi
   answer '202 Accepted' '{}' ;;
 "PATCH repos/acme/api/pulls/7")
+  if [ -n "$base" ]; then
+    if [ -f "$here/crash-before-retarget" ]; then rm "$here/crash-before-retarget"; kill -9 $PPID; exit 1; fi
+    printf '%s' "$base" > "$here/retargeted"
+    n=7; head=$(basename "$(ls "$here"/prs/*)" | sed 's|_|/|g'); sha=$(at_remote rev-parse "refs/heads/$head")
+    printf 'HTTP/2 200 OK\r\n\r\n'
+    reply
+    exit 0
+  fi
   if [ -f "$here/refuse-text" ]; then answer '502 Bad Gateway' '{}'; exit 1; fi
   printf '%s' "$title" > "$here/title"
   if [ -f "$here/lose-text" ]; then exit 1; fi

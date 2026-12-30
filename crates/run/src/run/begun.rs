@@ -1,5 +1,6 @@
 //! What a run owes that goes on in a pull request which was open before it.
 
+use yw_domain::commit::CommitSha;
 use yw_domain::review::PrRef;
 
 use super::{Failure, Run, State, Unfinished, Workplace};
@@ -37,6 +38,13 @@ impl Run {
         let before = before.filter(|before| before.branch == place.branch);
         let from = place.from.or_else(|| before?.from);
         self.workplace = Some(Workplace { from, ..place });
+    }
+
+    /// Has its branch stand on `base` again, once what came in with another one was taken out of it.
+    pub fn stands_on(&mut self, base: CommitSha) {
+        if let Some(place) = &mut self.workplace {
+            place.base = base;
+        }
     }
 
     /// Where the run stands once its agent changed nothing. One that was to do its item on top of other

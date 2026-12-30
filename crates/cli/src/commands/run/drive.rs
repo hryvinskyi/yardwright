@@ -68,6 +68,10 @@ pub(super) async fn drive(
             Driven::Over => return Ok(()),
             Driven::SentBack(sent_back) => {
                 record = *sent_back;
+                // Its pull request can have got another base since.
+                if let Some(policy) = &record.policy {
+                    team.settings.base.clone_from(&policy.settings.base);
+                }
                 let settings = &team.settings;
                 let programs = programs(settings, is_reviewed(&record), ctx)?;
                 pin_policy(journal, &mut record, settings, Some(&programs))?;
@@ -117,7 +121,8 @@ async fn drive_once(
     caller: &Caller<'_>,
     ctx: &Context,
 ) -> Result<Driven, Failure> {
-    let (settings, crew) = (&team.settings, team.crew.as_ref());
+    let crew = team.crew.as_ref();
+    let settings = &record.at_work_by(&team.settings);
     record.interrupt_stage();
     let replies = record.progress.replies;
     record.progress.run.go_on();

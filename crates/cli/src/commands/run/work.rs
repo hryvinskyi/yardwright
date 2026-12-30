@@ -44,6 +44,8 @@ mod legacy_review;
 mod looked_over;
 #[path = "means.rs"]
 mod means;
+#[path = "new_base.rs"]
+mod new_base;
 #[path = "open_pull.rs"]
 mod open_pull;
 #[path = "opened.rs"]
@@ -86,6 +88,8 @@ mod taken_up;
 mod taken_words;
 #[path = "telling.rs"]
 mod telling;
+#[path = "told_apart.rs"]
+mod told_apart;
 #[path = "tree.rs"]
 mod tree;
 #[path = "watch.rs"]

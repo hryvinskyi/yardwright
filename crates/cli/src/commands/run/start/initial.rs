@@ -9,7 +9,9 @@ use yw_domain::run::start_point::NewBranchName;
 use yw_run::Run;
 use yw_run_local::Progress;
 
-use super::super::super::journal::record::{Beginning, Destination, LinkedClaim, Policy, Record};
+use super::super::super::journal::record::{
+    Beginning, Destination, LinkedClaim, Policy, Record, SeenApart,
+};
 
 // A new run always has a destination. Only a journal from an older client can lack one.
 pub(in crate::commands::run::work) struct InitialRun {
@@ -65,6 +67,8 @@ impl InitialRun {
             shown: None,
             look: None,
             kept: None,
+            new_base: None,
+            apart: SeenApart::default(),
             text_of: Vec::new(),
             ci: None,
             acknowledged: BTreeSet::new(),

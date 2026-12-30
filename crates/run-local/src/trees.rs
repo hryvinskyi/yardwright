@@ -44,6 +44,7 @@ mod remotes;
 #[cfg(test)]
 mod remotes_tests;
 mod started;
+mod taken_along;
 mod taken_back;
 
 pub use brought_back::{Standing, branch_at};
@@ -58,6 +59,7 @@ pub use opened::Closed;
 pub use remade_merges::remakes_merges;
 pub use remotes::{BranchPlace, NotBeside, Remotes};
 pub use started::{StartBranch, TreeStart};
+pub use taken_along::Leaves;
 pub use taken_back::Saved;
 
 /// Why something could not be done with a tree.

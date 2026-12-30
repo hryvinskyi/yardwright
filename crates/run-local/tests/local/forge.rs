@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
+use yw_domain::commit::CommitSha;
 use yw_domain::radar::BranchName;
 use yw_domain::repo::RemoteUrl;
 use yw_domain::review::PrRef;
@@ -14,7 +15,7 @@ use yw_domain::run::starts::PullsRest;
 use yw_domain::tracker::{IssueNumber, TrackerRepo};
 use yw_run::{
     Forge, ForgeBranch, ForgeError, HeadRepository, NamedPullError, NewPullRequest, PrState,
-    PullRequests, RetargetError,
+    PublicationTarget, PullRequests, RetargetError, RunKey,
 };
 use yw_run_local::GhForge;
 
@@ -424,6 +425,47 @@ fn a_pull_request_that_github_tells_in_place_of_the_named_one_is_not_taken_for_i
         ),
         "{other:?}"
     );
+}
+
+/// Only a base that is another one is told as one: a pull request of another branch is not the run's.
+#[test]
+fn a_pull_request_that_goes_elsewhere_now_is_refused_with_the_branch_it_goes_into() {
+    let target = PublicationTarget {
+        run: RunKey::parse("r-1").unwrap(),
+        repository: "acme/widgets".to_owned(),
+        base: BranchName::parse("main").unwrap(),
+        branch: BranchName::parse("alice/7-work").unwrap(),
+        head: CommitSha::parse(&format!("{:040x}", 7)).unwrap(),
+        items: Vec::new(),
+        issues: Vec::new(),
+        checks: 1,
+        unreviewed: false,
+        account: None,
+        story: None,
+    };
+    for (base, head, told) in [
+        ("release/2", "alice/7-work", Some("release/2")),
+        ("release/2", "bob/other", None),
+        ("main", "bob/other", None),
+        ("--upload-pack", "alice/7-work", None),
+    ] {
+        let fake = Fake::new("cat GET");
+        let mut now = pull(7);
+        now["base"]["ref"] = base.into();
+        now["head"]["ref"] = head.into();
+        fake.keep("GET", "200 OK", &now);
+        let seen = fake
+            .forge()
+            .observe(&target, &PrRef::parse("acme/widgets#7").unwrap());
+        let Err(ForgeError::Retargeted {
+            base: goes_into, ..
+        }) = seen
+        else {
+            panic!("{base} {head}: {seen:?}");
+        };
+        let goes_into = goes_into.map(|base| base.to_string());
+        assert_eq!(goes_into.as_deref(), told, "{base} {head}");
+    }
 }
 
 /// What comes of making `release` the base of a pull request that stands as `told`, where GitHub

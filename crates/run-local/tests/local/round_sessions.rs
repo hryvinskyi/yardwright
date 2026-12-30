@@ -38,6 +38,7 @@ pub(super) fn taken_up_with(
         said: Some(said),
         brings,
         goes_back: None,
+        as_it_is: None,
     };
     let up = Step::TakenUp(Box::new(up));
     progress.run = progress.run.after(up, Spent::default()).unwrap();

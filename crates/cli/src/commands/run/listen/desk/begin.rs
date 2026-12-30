@@ -4,16 +4,19 @@ use yw_client::api::RunOrderWork;
 use yw_domain::run::start_point::{FromPull, OpensAs, PullWay, StartsFrom};
 use yw_run::RunKey;
 
-use super::super::super::order::{Wanted, fit_together, unknown};
+use super::super::super::order::{Wanted, fit_together};
 use super::super::super::work::new_key;
 use crate::failure::Failure;
 
 /// The run a process of the order works on; none when it only stops one.
 pub(super) fn begins(wanted: &Wanted) -> Option<&RunKey> {
     match wanted {
-        Wanted::Start { run, .. } | Wanted::Resume { run } | Wanted::BringInBase { run } => {
-            Some(run)
-        }
+        Wanted::Start { run, .. }
+        | Wanted::Resume { run }
+        | Wanted::BringInBase { run }
+        | Wanted::Publish { run }
+        | Wanted::Retarget { run, .. }
+        | Wanted::GoOnFrom { run, .. } => Some(run),
         Wanted::Stop { .. } => None,
     }
 }
@@ -21,8 +24,7 @@ pub(super) fn begins(wanted: &Wanted) -> Option<&RunKey> {
 /// What an order wants, a run that is to begin named by a new key.
 ///
 /// # Errors
-/// A [`Failure`] for a start whose choices do not go together, and for what only a machine is asked that
-/// says it does it; and when no key can be made.
+/// A [`Failure`] for a start whose choices do not go together, and when no key can be made.
 pub(super) fn wanted(work: &RunOrderWork) -> Result<Wanted, Failure> {
     Ok(match work {
         RunOrderWork::Start {
@@ -54,11 +56,20 @@ pub(super) fn wanted(work: &RunOrderWork) -> Result<Wanted, Failure> {
         RunOrderWork::Stop { run } => Wanted::Stop { run: run.clone() },
         RunOrderWork::Resume { run } => Wanted::Resume { run: run.clone() },
         RunOrderWork::BringInBase { run } => Wanted::BringInBase { run: run.clone() },
-        RunOrderWork::Publish { .. }
-        | RunOrderWork::Retarget { .. }
-        | RunOrderWork::GoOnFrom { .. } => {
-            return Err(unknown());
-        }
+        RunOrderWork::Publish { run } => Wanted::Publish { run: run.clone() },
+        // Whether the pull request goes there already is seen when the order is carried out.
+        RunOrderWork::Retarget {
+            run,
+            base,
+            moved: _,
+        } => Wanted::Retarget {
+            run: run.clone(),
+            base: base.clone(),
+        },
+        RunOrderWork::GoOnFrom { run, head } => Wanted::GoOnFrom {
+            run: run.clone(),
+            head: head.clone(),
+        },
     })
 }
 
@@ -95,6 +106,17 @@ pub(super) fn arguments(wanted: &Wanted) -> Vec<String> {
         Wanted::Stop { run } => vec!["stop".to_owned(), run.to_string()],
         Wanted::Resume { run } => vec!["resume".to_owned(), run.to_string()],
         Wanted::BringInBase { run } => vec!["bring-in-base".to_owned(), run.to_string()],
+        Wanted::Publish { run } => vec!["publish".to_owned(), run.to_string()],
+        Wanted::Retarget { run, base } => {
+            vec![
+                "retarget".to_owned(),
+                run.to_string(),
+                format!("--base={base}"),
+            ]
+        }
+        Wanted::GoOnFrom { run, head } => {
+            vec!["go-on-from".to_owned(), run.to_string(), head.to_string()]
+        }
     }
 }
 

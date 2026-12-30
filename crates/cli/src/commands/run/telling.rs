@@ -4,6 +4,7 @@ use std::fmt::Write as _;
 
 use serde::Serialize;
 
+use yw_domain::run::drift::PullDrift;
 use yw_domain::run::pipeline::PipelinePlace;
 use yw_run::{Decision, LookedOver, Run, State};
 use yw_run_local::{StageMetric, StageResult};
@@ -11,8 +12,9 @@ use yw_run_local::{StageMetric, StageResult};
 use super::super::journal::envelope::{CONTRACT, NEWER_YW_NEEDED, NewerRun};
 use super::super::journal::record::{PendingCode, PendingNotice, PublicationPending, Record};
 use super::super::wording::{failed, looked_over, unfinished};
-use super::ci;
+use super::handoff::due_text;
 use super::tree::keep_worktree;
+use super::{ci, told_apart};
 
 #[derive(Serialize)]
 #[serde(untagged)]
@@ -42,6 +44,8 @@ pub(super) struct Summary<'a> {
     pipeline: Option<PipelinePlace>,
     #[serde(skip_serializing_if = "Option::is_none")]
     review_on_request: Option<OnRequest>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    drift: Option<PullDrift>,
 }
 
 /// How the last review ended that the person of the run asked for.
@@ -146,12 +150,13 @@ pub(super) fn summary(record: &Record) -> Summary<'_> {
         stages: &record.stages,
         pipeline: run.place_in_pipeline(),
         review_on_request: run.looked_over().map(OnRequest::of),
+        drift: record.drift(),
     }
 }
 
 /// One line for the run: its key, its item, where it stands, what it took.
 pub(super) fn line(record: &Record) -> String {
-    line_with(record, advice(record))
+    line_with(record, &advice(record))
 }
 
 /// The same of a run that may be `driven`: the process at it does by itself what is left to do.
@@ -164,12 +169,15 @@ pub(super) fn standing_line(record: &Record, is_driven: bool) -> String {
 }
 
 /// What there is to do about a run that no process is at and that has something left to do.
-fn advice(record: &Record) -> &'static str {
+fn advice(record: &Record) -> String {
     match record.progress.run.state() {
         State::WaitingForAnswer(_) if !record.told => ", resume to put it there",
         State::Answered if record.hands_over() => ", resume to finish",
         State::WaitingForPerson(_) => {
-            let text_is_due = !record.text_of.is_empty();
+            if let Some(apart) = told_apart::advice(record) {
+                return apart;
+            }
+            let text_is_due = due_text(record).is_some();
             ci::advice(record)
                 .or_else(|| text_is_due.then_some(", resume to renew its text"))
                 .unwrap_or_default()
@@ -189,6 +197,7 @@ fn advice(record: &Record) -> &'static str {
         | State::Failed(_)
         | State::Stopped => "",
     }
+    .to_owned()
 }
 
 fn line_with(record: &Record, advice: &str) -> String {
@@ -289,10 +298,10 @@ pub(in crate::commands::run) fn describe(record: &Record) -> String {
         State::WaitingForPerson(pull_request) => format!(
             "waits for you on {pull_request}{}{}{}{}",
             ci::describe(record),
-            if record.text_of.is_empty() {
-                ""
-            } else {
+            if due_text(record).is_some() {
                 "; its text still tells of an earlier commit"
+            } else {
+                ""
             },
             record
                 .progress

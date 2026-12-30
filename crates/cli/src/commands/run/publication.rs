@@ -3,7 +3,6 @@
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
-use yw_domain::commit::CommitSha;
 use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
 use yw_run::{
@@ -11,8 +10,8 @@ use yw_run::{
     PublicationTarget, Run, Spent, State, Step, Workplace,
 };
 use yw_run_local::{
-    CheckedPrStatus, Checker, GhForge, PublishError, Publisher, Rounds, RunSettings, Stage,
-    StageEvent, StageResult, TreeError, Trees, before_publication,
+    Checker, GhForge, PublishError, Publisher, Rounds, RunSettings, Stage, StageEvent, StageResult,
+    TreeError, Trees, before_publication,
 };
 
 use super::super::journal::Journal;
@@ -23,6 +22,11 @@ use super::saved::{begin_stage, checkpoint};
 use super::stepping::{broken, limit_reached, settle, stepped};
 use crate::context::Connection;
 use crate::failure::{Failure, sentence};
+
+#[path = "publication/standing.rs"]
+mod standing;
+use standing::{OTHERS_COMMIT, gets_its_base, looks_apart, taken_over, takes_update};
+pub(super) use standing::{by_its_base_now, replaced, updated};
 
 pub(super) fn pending(
     journal: &Journal,
@@ -94,6 +98,8 @@ pub(super) async fn intent(
         story,
     };
     let replaces = replaced(record);
+    // Work that was judged as it is can be what the pull request shows already.
+    let is_as_it_was = run.as_it_is().is_some() || record.new_base.is_some();
     let prepared = clock.account(
         rounds.publisher.prepare_checked(
             place,
@@ -107,7 +113,7 @@ pub(super) async fn intent(
         Ok(Some(onto)) => {
             record.progress.run = settle(&record.progress.run, Step::Rebased(onto));
         }
-        Ok(None) if replaces.as_ref() == Some(&target.head) => {
+        Ok(None) if replaces.as_ref() == Some(&target.head) && !is_as_it_was => {
             let step = broken("the work is still the commit the pull request has".to_owned());
             record.progress.run = settle(&record.progress.run, step);
         }
@@ -140,6 +146,7 @@ pub(super) async fn intent(
                     };
                     if !matched {
                         let why = if replaces.is_some() {
+                            looks_apart(record, forge, &clock);
                             OTHERS_COMMIT
                         } else {
                             "the destination branch was taken during the run"
@@ -206,25 +213,6 @@ fn is_refused_before_it_is_sent(error: &PublishError) -> bool {
             TreeError::NotIgnored { .. } | TreeError::Committed { .. } | TreeError::WouldRewrite(_)
         )
     )
-}
-
-/// The commit the run's open pull request shows, which new work replaces: what the run pushed there
-/// last, or what the forge made of it and the base.
-pub(super) fn replaced(record: &Record) -> Option<CommitSha> {
-    let standing = record.standing.as_ref()?;
-    let shown = record.shown.as_ref().unwrap_or(&standing.target.head);
-    Some(shown.clone())
-}
-
-/// The open pull request that new work updates.
-pub(super) fn updated(record: &Record) -> Option<(PublicationTarget, PrRef)> {
-    let standing = record.standing.as_ref()?;
-    let pull = standing.shown_in()?;
-    let target = PublicationTarget {
-        head: replaced(record)?,
-        ..standing.target.clone()
-    };
-    Some((target, pull.clone()))
 }
 
 pub(super) struct Advance<'a> {
@@ -322,8 +310,25 @@ async fn advance_once(
         }
     };
     let replaces = replaced(record);
+    if record.new_base.is_some()
+        && remote.as_ref() == Some(&target.head)
+        && let Some((_, pull)) = updated(record)
+    {
+        return gets_its_base(journal, record, forge, pull, clock);
+    }
+    // What was accepted is what the pull request shows already: there is nothing to send.
+    if replaces.as_ref() == Some(&target.head)
+        && remote == replaces
+        && let Some((_, pull)) = updated(record)
+    {
+        if takes_update(journal, record, forge, clock)? {
+            return found(journal, record, pull, false);
+        }
+        return Ok(());
+    }
     // Until the push lands, the pull request it updates still shows the replaced commit.
-    let unpushed_update = replaces.is_some() && remote == replaces;
+    let unpushed_update =
+        replaces.is_some() && remote == replaces && remote.as_ref() != Some(&target.head);
     if remote.as_ref() != Some(&target.head)
         && !unpushed_update
         && let Some((_, pull)) = updated(record)
@@ -404,60 +409,6 @@ async fn advance_once(
         stage.finished(started.elapsed(), result),
     ));
     checkpoint(journal, record)
-}
-
-/// Whether the pull request that new work updates still shows what the run published there. The
-/// work ends when it does not: a finished pull request takes no fix, and somebody else's commit is
-/// never replaced.
-fn takes_update(
-    journal: &Journal,
-    record: &mut Record,
-    forge: &GhForge,
-    clock: &PublicationClock,
-) -> Result<bool, Failure> {
-    let Some((before, pull)) = updated(record) else {
-        return Ok(true);
-    };
-    let why = match clock.account(forge.observe(&before, &pull), record) {
-        Ok(now) if now.status != CheckedPrStatus::Open => {
-            "the pull request was merged or closed before the fix reached it"
-        }
-        Ok(now) if now.head != before.head => OTHERS_COMMIT,
-        Ok(_) => return Ok(true),
-        Err(ForgeError::Retargeted(_)) => OTHER_BRANCHES,
-        Err(error) => {
-            pending_forge(journal, record, error)?;
-            return Ok(false);
-        }
-    };
-    stop_publication(journal, record, broken(why.to_owned()), Spent::default())?;
-    Ok(false)
-}
-
-const OTHERS_COMMIT: &str = "somebody else changed the pull request's branch";
-const OTHER_BRANCHES: &str = "the pull request no longer joins the branches it was opened with";
-
-/// The branch of the updated pull request is at neither the replaced commit nor the new one. The
-/// push can still have landed before that; without it the work ends and the pull request is left
-/// as it is.
-fn taken_over(
-    journal: &Journal,
-    record: &mut Record,
-    forge: &GhForge,
-    target: &PublicationTarget,
-    pull: PrRef,
-    clock: &PublicationClock,
-) -> Result<(), Failure> {
-    let held = forge
-        .observe(target, &pull)
-        .and_then(|now| forge.holds(target, &now));
-    let why = match clock.account(held, record) {
-        Ok(true) => return found(journal, record, pull, false),
-        Ok(false) => OTHERS_COMMIT,
-        Err(ForgeError::Retargeted(_)) => OTHER_BRANCHES,
-        Err(error) => return pending_forge(journal, record, error),
-    };
-    stop_publication(journal, record, broken(why.to_owned()), Spent::default())
 }
 
 fn verify_before_push(
@@ -622,7 +573,7 @@ fn dispatch(
         }
     }
     if let Some((_, pull)) = updated(record) {
-        return found(journal, record, pull, false);
+        return gets_its_base(journal, record, forge, pull, clock);
     }
     if let Some(limit) = record.progress.run.limit_before_work() {
         return stop_publication(journal, record, limit_reached(limit), Spent::default());
@@ -654,7 +605,7 @@ fn dispatch(
                 | ForgeError::NotDispatched(_)
                 | ForgeError::CreateRefused { .. }
                 | ForgeError::Refused { .. }
-                | ForgeError::Retargeted(_)
+                | ForgeError::Retargeted { .. }
                 | ForgeError::Unreadable { .. },
             ) => pending(journal, record, format!("creation is uncertain: {error}")),
         },
@@ -733,6 +684,7 @@ mod accounting {
 #[cfg(test)]
 mod before_push {
     use super::*;
+    use yw_domain::commit::CommitSha;
     use yw_domain::ids::ItemId;
 
     #[test]

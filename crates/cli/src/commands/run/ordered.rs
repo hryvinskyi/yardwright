@@ -35,7 +35,7 @@ pub(in crate::commands::run) async fn stop_as_ordered(
 /// Those of [`resume`].
 pub(in crate::commands::run) async fn go_on_as_ordered(
     order: &Carrying,
-    aim: Aim,
+    aim: &Aim,
     ctx: &Context,
 ) -> Result<(), Failure> {
     resume(order.run(), aim, Some(order), ctx).await?;

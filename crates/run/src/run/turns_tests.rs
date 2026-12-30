@@ -10,6 +10,8 @@ use yw_domain::run::words::WordPicture;
 
 use super::*;
 
+#[path = "as_it_is_tests.rs"]
+mod as_it_is_tests;
 #[path = "begun_tests.rs"]
 mod begun_tests;
 

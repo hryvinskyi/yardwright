@@ -1,6 +1,8 @@
 //! What becomes of a run once its pull request is looked at: merged, closed or open still.
 
 use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use yw_client::api::{RunReviewEnd, RunSettlementRequest};
 use yw_domain::commit::CommitSha;
@@ -9,16 +11,24 @@ use yw_run::{PublicationAttempt, PublicationTarget, State, Step};
 use yw_run_local::{CheckedPrStatus, GhForge, ObservedPull};
 
 use super::super::journal::Journal;
-use super::super::journal::record::{PendingCode, PendingNotice, PublicationPending, Record};
+use super::super::journal::record::{
+    PendingCode, PendingNotice, PublicationPending, Record, SeenApart,
+};
 use super::super::report::{LastWord, ReportedWork, is_due, settle_in_turn};
 use super::claims::review_identity;
 use super::destination::GH;
 use super::handoff::{self, label_pending};
+use super::layout::run_trees;
 use super::legacy_review;
+use super::open_pull::not_brought_back;
+use super::publication::{by_its_base_now, forge_failure};
 use super::saved::{checkpoint, read};
 use super::stepping::settle;
 use crate::context::{Connection, Context};
 use crate::failure::Failure;
+
+/// How long it may take to see whose commit a pull request shows.
+const LOOK: Duration = Duration::from_secs(60);
 
 /// Whether all that is left of a run is that its pull request is merged or closed.
 pub(super) fn waits_for_a_review(record: &Record) -> bool {
@@ -61,8 +71,11 @@ pub(super) struct Seen {
     /// The publication the run was written down with when it was looked at.
     publication: Option<PublicationAttempt>,
     /// The publication it is of, and how it stands; or why that could not be seen.
-    shown: Result<(PublicationAttempt, ObservedPull), PendingNotice>,
+    shown: Result<Shown, PendingNotice>,
 }
+
+/// A publication, how its pull request stands, and how that went apart from the run.
+type Shown = (PublicationAttempt, ObservedPull, SeenApart);
 
 impl Seen {
     /// Looks at the pull request of a run that only waits for its review; none for any other run.
@@ -81,13 +94,18 @@ impl Seen {
     fn at(record: &Record, pull: &PrRef) -> Option<Self> {
         let shown = match &record.publication {
             Some(attempt) if handoff::handoffs_complete(record) => {
-                GhForge::new(Path::new(GH), &record.checkout)
-                    .checked_pull(&attempt.target, pull)
-                    .map(|observed| (attempt.clone(), observed))
+                let forge = GhForge::new(Path::new(GH), &record.checkout);
+                let look = |target: &PublicationTarget| forge.checked_pull(target, pull);
+                by_its_base_now(&attempt.target, look)
+                    .map(|(observed, goes)| {
+                        let apart = apart(record, &forge, &observed, goes);
+                        (attempt.clone(), observed, apart)
+                    })
                     .map_err(|error| PendingNotice::forge(&error, PendingCode::StatusRead))
             }
             Some(_) => return None,
-            None => legacy_review::observe(record, pull),
+            None => legacy_review::observe(record, pull)
+                .map(|(attempt, observed)| (attempt, observed, SeenApart::default())),
         };
         Some(Self {
             pull: pull.clone(),
@@ -125,21 +143,77 @@ pub(super) async fn reconcile_review(
     }
 }
 
+/// How the `observed` pull request of the run in `record` went apart from it. `goes` is the publication with
+/// the base that it has on the forge.
+fn apart(
+    record: &Record,
+    forge: &GhForge,
+    observed: &ObservedPull,
+    goes: PublicationTarget,
+) -> SeenApart {
+    let with_base = record.ci.as_ref().and_then(|ci| ci.with_base.as_ref());
+    let is_known = observed.head == goes.head || with_base == Some(&observed.head);
+    let is_of_others = !is_known
+        && match is_the_forges_merge(record, forge, observed, &goes) {
+            Ok(is_the_forges) => !is_the_forges,
+            Err(error) => {
+                tracing::debug!(
+                    code = error.code,
+                    "whose commit the pull request shows could not be read"
+                );
+                false
+            }
+        };
+    let is_moved = record.publication.as_ref();
+    let is_moved = is_moved.is_some_and(|attempt| attempt.target.base != goes.base);
+    SeenApart {
+        base: is_moved.then_some(goes.base),
+        head: is_of_others.then(|| observed.head.clone()),
+    }
+}
+
+/// Whether the commit that the pull request shows is what the forge made of the run's work and its base.
+fn is_the_forges_merge(
+    record: &Record,
+    forge: &GhForge,
+    observed: &ObservedPull,
+    goes: &PublicationTarget,
+) -> Result<bool, Failure> {
+    let brought = forge
+        .base_merged_by(goes, &observed.head)
+        .map_err(forge_failure)?;
+    let (Some(brought), Some(policy)) = (brought, &record.policy) else {
+        return Ok(false);
+    };
+    let until = Instant::now() + LOOK;
+    let trees = run_trees(record).with_budget(until, Arc::default());
+    let base = trees
+        .beside(&policy.settings.base, &goes.base)
+        .map_err(not_brought_back)?;
+    trees
+        .is_plain_merge(&base, goes, &observed.head, &brought)
+        .map_err(not_brought_back)
+}
+
 async fn settle_by(
     connection: &Connection,
     journal: &Journal,
     record: &mut Record,
     pull: &PrRef,
-    shown: Result<(PublicationAttempt, ObservedPull), PendingNotice>,
+    shown: Result<Shown, PendingNotice>,
 ) -> Result<(), Failure> {
     match shown {
-        Ok((attempt, observed)) => {
+        Ok((attempt, observed, apart)) => {
             if record.publication.is_none() {
                 record.publication = Some(attempt);
                 record.acknowledged.insert(record.item());
                 checkpoint(journal, record)?;
             }
             clear_status_read_failure(journal, record)?;
+            if record.apart != apart {
+                record.apart = apart;
+                checkpoint(journal, record)?;
+            }
             if observed.status != CheckedPrStatus::Open {
                 settle_claims(connection, journal, record, pull, &observed).await?;
             }
@@ -193,15 +267,18 @@ fn merge_evidence(target: &PublicationTarget, pull: &PrRef, merged: &CommitSha) 
     )
 }
 
-/// What is told of the merge of `pull` at the commit `merged`, by the `attempt` that the run came to. Of
-/// work that it only began from it has nothing to vouch for.
+/// What is told of the merge of `pull` at the commit `merged`, by the `attempt` that the run came to. Where
+/// that only goes on from the commits of others, it vouches for what it published `earlier`; of work that it
+/// only began from it has nothing to vouch for.
 pub(super) fn evidence_of(
     attempt: &PublicationAttempt,
+    earlier: Option<&PublicationTarget>,
     pull: &PrRef,
     merged: &CommitSha,
 ) -> String {
-    if attempt.published_in().is_some() {
-        return merge_evidence(&attempt.target, pull, merged);
+    let published = attempt.published_in().map(|_| &attempt.target);
+    if let Some(published) = published.or(earlier) {
+        return merge_evidence(published, pull, merged);
     }
     format!(
         "Pull request {pull} merged. Run {} began in it and published nothing there, so it \
@@ -223,9 +300,14 @@ async fn settle_claims(
     };
     let end = match state {
         CheckedPrStatus::Merged(merged_at) => RunReviewEnd::Merged {
-            base: attempt.target.base.clone(),
+            base: record
+                .apart
+                .base
+                .as_ref()
+                .unwrap_or(&attempt.target.base)
+                .clone(),
             merged_at,
-            evidence: evidence_of(attempt, pull, &observed.head),
+            evidence: evidence_of(attempt, record.text_of.last(), pull, &observed.head),
         },
         CheckedPrStatus::Closed => RunReviewEnd::Closed,
         CheckedPrStatus::Open => return Ok(()),

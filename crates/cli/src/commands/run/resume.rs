@@ -1,6 +1,8 @@
 //! Going on with a run where it stopped.
 
-use yw_run::{RunKey, State};
+use yw_domain::commit::CommitSha;
+use yw_domain::radar::BranchName;
+use yw_run::{AsItIs, RunKey, State};
 
 use super::super::agent_copies;
 use super::super::agents::programs;
@@ -30,12 +32,56 @@ use crate::context::Context;
 use crate::failure::Failure;
 
 /// What a run goes on for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Aim {
     /// The work it stopped at, or what its person said since.
     GoOn,
     /// What its base got since the work began, brought into its branch.
     BringInBase,
+    /// The work it left on its branch, judged as it is and put on its pull request.
+    Publish,
+    /// Another base for its pull request, or the one that others gave it.
+    Retarget {
+        /// The branch on the forge.
+        base: BranchName,
+    },
+    /// The commits that others put on its branch, as far as the one their person agrees to.
+    GoOnFrom {
+        /// That commit, whose name may be cut short.
+        commit: CommitSha,
+    },
+}
+
+impl Aim {
+    /// What the run is to do, and how its person says what that waits for.
+    const fn told(&self) -> &'static str {
+        match self {
+            Self::GoOn => "It goes on",
+            Self::BringInBase => "The base is brought into its branch",
+            Self::Publish => "What it left is published",
+            Self::Retarget { .. } => "Its pull request gets another base",
+            Self::GoOnFrom { .. } => "It goes on from the commits of others",
+        }
+    }
+
+    /// Whether it is about the open pull request, whatever the person said to the agent.
+    pub(super) const fn is_about_the_pull(&self) -> bool {
+        match self {
+            Self::GoOn => false,
+            Self::BringInBase | Self::Publish | Self::Retarget { .. } | Self::GoOnFrom { .. } => {
+                true
+            }
+        }
+    }
+
+    /// Whether the branch is judged as it is for it, before any agent works on it.
+    pub(super) const fn judges(&self) -> Option<AsItIs> {
+        match self {
+            Self::GoOn | Self::BringInBase => None,
+            Self::Publish => Some(AsItIs::OrNotAtAll),
+            Self::Retarget { .. } | Self::GoOnFrom { .. } => Some(AsItIs::OrMended),
+        }
+    }
 }
 
 /// Goes on with the run `key` where it stopped, for this `aim`, as somebody typed or as an `order`
@@ -45,7 +91,7 @@ pub enum Aim {
 /// A [`Failure`] when there is no such run, or it cannot go on.
 pub async fn resume(
     key: &RunKey,
-    aim: Aim,
+    aim: &Aim,
     order: Option<&Carrying>,
     ctx: &Context,
 ) -> Result<(), Failure> {
@@ -56,15 +102,16 @@ pub async fn resume(
     let mut record = read(&journal, key)?;
     agent_copies::clear(&journal, &record);
     require_recorded_worktree(&record)?;
-    if aim == Aim::BringInBase
+    if aim.is_about_the_pull()
         && (record.publication.is_none()
             || !matches!(record.progress.run.state(), State::WaitingForPerson(_)))
     {
         return Err(Failure::refused(
             "run_has_its_branch",
             format!(
-                "{}. The base is brought into its branch only while its pull request waits for you.",
-                at_rest(&record)
+                "{}. {} only while its pull request waits for you.",
+                at_rest(&record),
+                aim.told()
             ),
         ));
     }
@@ -114,7 +161,7 @@ pub async fn resume(
         if !record.cleanup_pending
             && !tree_remains
             && !handoff::label_pending(&record)
-            && record.text_of.is_empty()
+            && handoff::due_text(&record).is_none()
             && !ci::due(&record)
             && (matches!(
                 record.progress.run.state(),

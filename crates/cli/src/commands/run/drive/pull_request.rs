@@ -36,7 +36,7 @@ pub(super) async fn publish(stretch: &Stretch<'_>, record: &mut Record) -> Resul
         && let Some(attempt) = &record.publication
     {
         let target = &attempt.target;
-        if let Some(saved) = &record.destination {
+        if let Some(saved) = record.goes_to() {
             if !saved.matches(&target.repository, target.base.as_str()) {
                 return Err(changed_destination(record.progress.run.key()));
             }

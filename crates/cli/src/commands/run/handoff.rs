@@ -10,7 +10,7 @@ use yw_run_local::GhForge;
 use super::super::journal::Journal;
 use super::super::journal::record::{LinkedClaim, PendingCode, Record};
 use super::claims::{managed_owner, review_identity};
-use super::publication::{pending, pending_forge};
+use super::publication::{by_its_base_now, pending, pending_forge};
 use super::saved::checkpoint;
 use crate::context::Connection;
 use crate::failure::Failure;
@@ -76,8 +76,10 @@ pub(super) async fn handoff(
         }
         return Ok(());
     }
-    if let Err(error) = forge.checked_state(&attempt.target, &pull) {
-        return pending_forge(journal, record, error);
+    let look = |target: &PublicationTarget| forge.checked_state(target, &pull);
+    match by_its_base_now(&attempt.target, look) {
+        Ok((_, goes)) => record.apart.base = Some(goes.base),
+        Err(error) => return pending_forge(journal, record, error),
     }
     for link in record
         .primary

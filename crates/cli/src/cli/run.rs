@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use clap::{Args, Subcommand};
 
+use yw_domain::commit::CommitSha;
 use yw_domain::item::ItemKey;
 use yw_domain::radar::BranchName;
 use yw_domain::run::agents::ProfileName;
@@ -169,6 +170,43 @@ pub enum RunAction {
         /// The run's key.
         #[arg(value_parser = RunKey::parse)]
         run: RunKey,
+        /// The order this carries out, as `yw run listen` wrote it down.
+        #[arg(long, hide = true)]
+        order: Option<PathBuf>,
+    },
+    /// Put the work that a run left on its branch into its pull request. The checks and the review judge it
+    /// as it is first: when either refuses it, the pull request stays as it is.
+    Publish {
+        /// The run's key.
+        #[arg(value_parser = RunKey::parse)]
+        run: RunKey,
+        /// The order this carries out, as `yw run listen` wrote it down.
+        #[arg(long, hide = true)]
+        order: Option<PathBuf>,
+    },
+    /// Give the pull request of a run another base. The new one is merged into the branch, and the checks
+    /// and the review run again; the pull request is changed on the forge last. If anything fails before
+    /// that, it goes where it went. When the pull request goes there already, the run keeps to that.
+    Retarget {
+        /// The run's key.
+        #[arg(value_parser = RunKey::parse)]
+        run: RunKey,
+        /// The branch that the pull request is to go into.
+        #[arg(long, value_name = "BRANCH", value_parser = BranchName::parse_base)]
+        base: BranchName,
+        /// The order this carries out, as `yw run listen` wrote it down.
+        #[arg(long, hide = true)]
+        order: Option<PathBuf>,
+    },
+    /// Have a run go on from the commits that others put on its branch. You agree to one commit and
+    /// everything before it; the checks and the review judge that first.
+    GoOnFrom {
+        /// The run's key.
+        #[arg(value_parser = RunKey::parse)]
+        run: RunKey,
+        /// The commit its pull request shows now.
+        #[arg(value_parser = CommitSha::parse)]
+        commit: CommitSha,
         /// The order this carries out, as `yw run listen` wrote it down.
         #[arg(long, hide = true)]
         order: Option<PathBuf>,

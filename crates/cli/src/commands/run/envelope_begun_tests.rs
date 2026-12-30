@@ -1,8 +1,9 @@
 //! The form in which a run is written down that began from other work than its base.
 
-use yw_run::{Run, Workplace};
+use yw_run::{AsItIs, Run, TakenUp, Workplace};
 
 use super::*;
+use crate::commands::run::journal::record::NewBase;
 use crate::commands::run::sample::{asked_for_in_a_pull, begun_in_a_pull, place, record_at};
 
 /// What the yw before this contract makes of a journal: it knows contracts 1 and 2, and a run that stands
@@ -58,7 +59,27 @@ fn a_run_that_began_from_other_work_is_left_alone_by_a_yw_that_knows_only_runs_f
     named.branch = Some("alice/rates".parse().unwrap());
     let mut has_it = named.clone();
     has_it.preparing_tree = Some(place());
+    let mut gets_a_base = published(CiOutcome::Accepted, false);
+    gets_a_base.new_base = Some(NewBase {
+        base: "release/2".to_owned(),
+        branch: "release/2".parse().unwrap(),
+        is_there: false,
+        began: place().base,
+        counted_from: place().base,
+    });
+    let mut is_judged = published(CiOutcome::Accepted, false);
+    let up = Step::TakenUp(Box::new(TakenUp {
+        place: place(),
+        said: None,
+        brings: None,
+        goes_back: None,
+        as_it_is: Some(AsItIs::OrNotAtAll),
+    }));
+    let run = &is_judged.progress.run;
+    is_judged.progress.run = run.after(up, Spent::default()).unwrap();
     for (what, record, refused) in [
+        ("is to get another base", gets_a_base, true),
+        ("has its work judged as it is", is_judged, true),
         ("begun in a pull request", begun_in_a_pull(), true),
         ("from another run's work", from(), true),
         ("also of several sessions", in_session(from(), 2, 40), true),

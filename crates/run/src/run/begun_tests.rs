@@ -22,6 +22,11 @@ fn begun_in_a_pull(steps: impl IntoIterator<Item = Step>) -> Run {
     roomy([in_a_pull()].into_iter().chain(steps))
 }
 
+/// A run stopped in the pull request it began in before it showed anything there, after `steps`.
+pub(super) fn owing(steps: impl IntoIterator<Item = Step>) -> Run {
+    begun_in_a_pull([Step::Stopped].into_iter().chain(steps))
+}
+
 /// Taken up because its person has it go on, and says nothing.
 fn without_words() -> Step {
     taken_up_for(None, None)
@@ -205,6 +210,7 @@ fn where_the_work_began_is_kept_on_its_branch_and_on_no_other() {
             said: Some(said("w-1", "Keep the old button.")),
             brings: None,
             goes_back: None,
+            as_it_is: None,
         }))
     };
     let once = || vec![Step::Stopped, taken_up_at(same())];
@@ -255,6 +261,7 @@ fn going_back_with_its_files_to_the_first_turn_brings_back_what_that_added_to_th
         said: None,
         brings: None,
         goes_back: Some(asked),
+        as_it_is: None,
     }));
     let run = walk(waits, [up, went_back()]);
     assert_eq!(run.files_of(after(1)), Some(FilesOf::Can(commit(1))));

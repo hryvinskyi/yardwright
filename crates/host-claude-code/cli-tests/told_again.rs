@@ -21,7 +21,7 @@ use super::{
     waiting, watched,
 };
 
-fn tell(lab: &Lab, key: &str, words: &str) {
+pub(super) fn tell(lab: &Lab, key: &str, words: &str) {
     let told = lab.yw(&["run", "tell", key, words]);
     assert!(told.status.success(), "{}", text(&told.stderr));
 }

@@ -248,7 +248,11 @@ impl Desk {
                 Wanted::Start { run, item, .. } => {
                     at_work.insert(run.clone(), Some(*item));
                 }
-                Wanted::Resume { run } | Wanted::BringInBase { run } => {
+                Wanted::Resume { run }
+                | Wanted::BringInBase { run }
+                | Wanted::Publish { run }
+                | Wanted::Retarget { run, .. }
+                | Wanted::GoOnFrom { run, .. } => {
                     at_work.insert(run.clone(), self.item(run));
                 }
                 Wanted::Stop { .. } => {}

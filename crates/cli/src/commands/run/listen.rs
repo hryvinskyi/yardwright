@@ -395,7 +395,12 @@ impl Listener<'_> {
             listener: self.desk.token().clone(),
             run: match &wanted {
                 Wanted::Start { run, .. } => Some(run.clone()),
-                Wanted::Stop { .. } | Wanted::Resume { .. } | Wanted::BringInBase { .. } => None,
+                Wanted::Stop { .. }
+                | Wanted::Resume { .. }
+                | Wanted::BringInBase { .. }
+                | Wanted::Publish { .. }
+                | Wanted::Retarget { .. }
+                | Wanted::GoOnFrom { .. } => None,
             },
         };
         let asked_at = SystemTime::now();

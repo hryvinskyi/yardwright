@@ -158,7 +158,12 @@ impl Orders {
                 self.place.checkout.clone(),
                 "The checkout that machine listens in is not there any more.".to_owned(),
             ),
-            Wanted::Stop { run } | Wanted::Resume { run } | Wanted::BringInBase { run } => {
+            Wanted::Stop { run }
+            | Wanted::Resume { run }
+            | Wanted::BringInBase { run }
+            | Wanted::Publish { run }
+            | Wanted::Retarget { run, .. }
+            | Wanted::GoOnFrom { run, .. } => {
                 let record = runs.journal(run).read().map_err(|unread| match unread {
                     Unread::Newer(newer) => newer.refusal().message,
                     Unread::Broken(error) => {

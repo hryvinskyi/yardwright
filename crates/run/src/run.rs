@@ -1,6 +1,7 @@
 //! A run and the steps it goes through.
 
 mod answers;
+mod as_it_is;
 mod begun;
 mod given;
 mod going_back;
@@ -28,6 +29,8 @@ use crate::outcome::{Checks, Decision, Review};
 use crate::state::{Assignment, Failure, State, Unfinished};
 
 pub use answers::{StepAnswer, UnreadAnswer, Verdict};
+pub use as_it_is::AsItIs;
+use as_it_is::refused_by;
 pub use going_back::{BackRequest, GoingBack, NoBackRequest, PutBack};
 use looking_over::Looks;
 pub use looking_over::{LookOver, LookedOver, NoReviewRequest, ReviewRequest};
@@ -125,6 +128,9 @@ pub struct TakenUp {
     pub brings: Option<Bringing>,
     /// Where the run goes back to, which nothing else goes with.
     pub goes_back: Option<GoingBack>,
+    /// Whether the work on the branch is judged as it is, before an agent has it. An item that is owed still
+    /// goes first.
+    pub as_it_is: Option<AsItIs>,
 }
 
 impl Step {
@@ -255,6 +261,9 @@ pub struct Run {
     /// Whether that was open before the run and the item is still to be done in it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     owes_its_item: bool,
+    /// Whether the work on its branch is judged as it is, until a judge refused it or it is over.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    as_it_is: Option<AsItIs>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     unfinished: Option<Unfinished>,
     /// What keeps it from the work of its state, until a person has it go on.
@@ -303,6 +312,7 @@ impl Run {
             cuts: 0,
             published: None,
             owes_its_item: false,
+            as_it_is: None,
             unfinished: None,
             held_up: None,
             follows: None,
@@ -354,6 +364,11 @@ impl Run {
     /// conflicts: a person asked for it, so it uses no fix round until the agent leaves some of them.
     /// It hears what the person said along with them, since that may say how, so what it made of them
     /// is checked, reviewed and published as any change of its own, also when they only asked something.
+    ///
+    /// A person can also have the work on the branch judged [as it is](AsItIs), once what comes in is in. No
+    /// agent has it before the judges then, but for an item that is owed, and what the person says waits
+    /// meanwhile. What a judge refuses goes back to the agent, or ends the work where they asked for this
+    /// work alone.
     ///
     /// What they ask for together with their words waits as [`Run::wish`] until the machine did it. A
     /// session that begins then was told nothing, and [`Run::given`] holds what it has to be told until
@@ -409,11 +424,14 @@ impl Run {
             {
                 next.go_on_at(workplace);
                 let begins = self.published.is_none() && self.turns.since().is_none();
-                State::Implementing(if self.owes_its_item || begins {
-                    Assignment::Item
+                if self.owes_its_item || begins {
+                    State::Implementing(Assignment::Item)
+                } else if self.as_it_is.is_some() {
+                    next.by_word = false;
+                    next.judge_again()
                 } else {
-                    Assignment::Words
-                })
+                    State::Implementing(Assignment::Words)
+                }
             }
             (State::Implementing(_) | State::Reviewing, Step::CutOff) => next.cut_off(),
             (
@@ -439,7 +457,7 @@ impl Run {
                     State::Implementing(Assignment::Item)
                 } else if is_settled {
                     next.pass_on()
-                } else if next.told.is_empty() {
+                } else if next.told.is_empty() || next.as_it_is.is_some() {
                     next.by_word = false;
                     next.judge_again()
                 } else {
@@ -530,6 +548,7 @@ impl Run {
                 }
                 next.go_on_at(up.place);
                 next.bringing = up.brings;
+                next.as_it_is = up.as_it_is;
                 next.agent_head = None;
                 next.back_to_the_work_left();
                 next.work_on(up.said);
@@ -541,12 +560,12 @@ impl Run {
             (_, Step::GoesBack(going)) if self.can_go_back(&going) => next.is_to_go_back(*going),
             (State::Preparing, Step::WentBack { at }) => next.went_back(at)?,
             (State::Checking | State::Rechecking, Step::Checked(checks)) => {
-                let passed = checks.passed();
-                next.keep_what_was_checked(checks);
-                if passed {
+                if checks.passed() {
+                    next.keep_what_was_checked(checks);
                     next.pass_on()
                 } else {
-                    next.back_to_the_agent(Assignment::FailedChecks)
+                    next.keep_what_was_checked(checks.clone());
+                    next.refused(Assignment::FailedChecks, || refused_by(&checks))
                 }
             }
             (State::Reviewing, Step::Reviewed(review)) => {
@@ -554,7 +573,9 @@ impl Run {
                 next.review = Some(review);
                 match decision {
                     Decision::Approve => next.pass_on(),
-                    Decision::Revise => next.back_to_the_agent(Assignment::Findings),
+                    Decision::Revise => next.refused(Assignment::Findings, || {
+                        "the review sent the work back as it is".to_owned()
+                    }),
                 }
             }
             (State::Publishing, Step::Rebased(base)) => {
@@ -647,6 +668,7 @@ impl Run {
                 }
             }
         }
+        next.is_judged();
         if !next.state.is_working() {
             next.held_up = None;
         }

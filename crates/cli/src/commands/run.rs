@@ -57,11 +57,33 @@ mod words;
 #[cfg(unix)]
 mod work;
 
+#[cfg(unix)]
+use std::path::Path;
+
 use yw_domain::run::start_point::Agreed;
+#[cfg(unix)]
+use yw_run::RunKey;
 
 use crate::cli::RunArgs;
 use crate::context::Context;
 use crate::failure::Failure;
+
+/// Has the run go on for this `aim`, as somebody typed or as the order at this path asks.
+#[cfg(unix)]
+async fn go_on_for(
+    run: &RunKey,
+    order: Option<&Path>,
+    aim: &work::Aim,
+    ctx: &Context,
+) -> Result<(), Failure> {
+    let Some(order) = order else {
+        return work::resume(run, aim, None, ctx).await;
+    };
+    order::carry_out(order, ctx, async |order| {
+        work::go_on_as_ordered(order, aim, ctx).await
+    })
+    .await
+}
 
 /// Runs `yw run`.
 ///
@@ -84,27 +106,20 @@ pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
             at_once,
             commands_from_browser,
         }) => listen::listen(at_once, commands_from_browser, ctx).await,
-        Some(RunAction::Resume { run, order: None }) => {
-            work::resume(&run, work::Aim::GoOn, None, ctx).await
+        Some(RunAction::Resume { run, order }) => {
+            go_on_for(&run, order.as_deref(), &work::Aim::GoOn, ctx).await
         }
-        Some(RunAction::Resume {
-            order: Some(order), ..
-        }) => {
-            order::carry_out(&order, ctx, async |order| {
-                work::go_on_as_ordered(order, work::Aim::GoOn, ctx).await
-            })
-            .await
+        Some(RunAction::BringInBase { run, order }) => {
+            go_on_for(&run, order.as_deref(), &work::Aim::BringInBase, ctx).await
         }
-        Some(RunAction::BringInBase { run, order: None }) => {
-            work::resume(&run, work::Aim::BringInBase, None, ctx).await
+        Some(RunAction::Publish { run, order }) => {
+            go_on_for(&run, order.as_deref(), &work::Aim::Publish, ctx).await
         }
-        Some(RunAction::BringInBase {
-            order: Some(order), ..
-        }) => {
-            order::carry_out(&order, ctx, async |order| {
-                work::go_on_as_ordered(order, work::Aim::BringInBase, ctx).await
-            })
-            .await
+        Some(RunAction::Retarget { run, base, order }) => {
+            go_on_for(&run, order.as_deref(), &work::Aim::Retarget { base }, ctx).await
+        }
+        Some(RunAction::GoOnFrom { run, commit, order }) => {
+            go_on_for(&run, order.as_deref(), &work::Aim::GoOnFrom { commit }, ctx).await
         }
         Some(RunAction::Stop { run, order: None }) => work::stop(&run, ctx).await,
         Some(RunAction::Stop {

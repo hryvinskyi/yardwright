@@ -201,9 +201,9 @@ impl Run {
 
     /// Whether the run takes what is said to its agent now. While a reviewer looks at the work for the
     /// person, no agent works that could hear it, so it waits. Before the run went back it waits too: only
-    /// the words that asked for that go with it.
+    /// the words that asked for that go with it. And it waits until work that is judged as it is was judged.
     pub const fn hears_words(&self) -> bool {
-        self.looks.now.is_none() && self.going_back().is_none()
+        self.looks.now.is_none() && self.going_back().is_none() && self.as_it_is.is_none()
     }
 
     /// The run once its person asked for a review, which it takes while its pull request waits for them

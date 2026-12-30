@@ -6,22 +6,22 @@ use yw_domain::commit::CommitSha;
 use yw_domain::review::PrRef;
 use yw_run::Spent;
 
+use super::super::journal::record::tests::{attempt, found};
 use super::super::journal::record::{CiOutcome, KeptWork, Record};
 use super::super::sample::{begun_in_a_pull, published, record, with_settings};
 use super::drive::ready;
+use super::open_pull::within_its_limits;
 use super::resume::Aim;
 use super::{ci, handoff, publication, reviewed, taken_up};
 
 const SETTINGS: &str = "[run.labels]\npr = 'made-by-a-run'\n[run.ci]\ncomment = '/ship {commit}'\n";
 
-/// Both runs with their pull request at the same commit, told of on every claim, and a text of an
-/// earlier commit in it: the one that published its work there, and the one that began in it.
+/// Both runs with their pull request at the same commit, told of on every claim: the one that published
+/// its work there, with the text of an earlier commit still in it, and the one that began in it.
 fn both() -> [Record; 2] {
     let mut own = published(CiOutcome::Accepted, true);
     own.ci = None;
-    let mut begun = begun_in_a_pull();
-    begun.text_of.clone_from(&own.text_of);
-    [own, begun].map(|mut record| {
+    [own, begun_in_a_pull()].map(|mut record| {
         record.acknowledged.insert(record.item());
         with_settings(record, SETTINGS)
     })
@@ -97,7 +97,7 @@ fn of_the_merge_of_a_pull_request_that_it_only_began_in_a_run_says_that_it_publi
     let merged = CommitSha::parse(&"b".repeat(40)).unwrap();
     let [own, begun] = both().map(|record| {
         let attempt = record.publication.unwrap();
-        reviewed::evidence_of(&attempt, &pull, &merged)
+        reviewed::evidence_of(&attempt, None, &pull, &merged)
     });
     assert!(own.contains("checked commit"), "{own}");
     assert_eq!(
@@ -117,17 +117,56 @@ fn a_run_that_owes_its_item_is_gone_on_with_and_what_it_leaves_is_published() {
         goes_along: false,
     };
     let begun = begun_in_a_pull();
-    assert!(taken_up::has_more(&begun, Aim::GoOn));
+    assert!(taken_up::has_more(&begun, &Aim::GoOn));
     assert!(taken_up::is_owed(&begun.progress.run, Some(&kept(false))));
     let own = published(CiOutcome::Accepted, false);
-    assert!(!taken_up::has_more(&own, Aim::GoOn));
+    assert!(!taken_up::has_more(&own, &Aim::GoOn));
     assert!(!taken_up::is_owed(&own.progress.run, Some(&kept(true))));
+}
+
+/// Its person can still take the work out by hand, if they are told where it is.
+#[test]
+fn a_run_that_spent_its_time_names_the_branch_whose_work_it_cannot_publish() {
+    let mut record = published(CiOutcome::Accepted, false);
+    let limit = record.progress.run.limits().time();
+    record.progress.run.record_stage_spent(Spent::time(limit));
+    let refused = within_its_limits(&record, &Aim::Publish).unwrap_err();
+    assert_eq!(refused.code, "run_limit_spent");
+    assert!(refused.message.contains("alice/1-work"), "{refused:?}");
+}
+
+/// The run published there before its person had it go on from a commit of others.
+#[test]
+fn a_run_that_goes_on_from_a_commit_of_others_vouches_for_what_it_published_and_tells_of_it() {
+    let mut record = published(CiOutcome::Accepted, false);
+    let of_others = CommitSha::parse(&"c".repeat(40)).unwrap();
+    let story = attempt("Bills were a cent off.", found()).target.story;
+    record.publication.as_mut().unwrap().target.story = story;
+    record.goes_on_from(of_others.clone());
+    let begun = record.publication.as_ref().unwrap();
+    assert_eq!(
+        (begun.published_in(), &begun.target.head),
+        (None, &of_others)
+    );
+    assert!(handoff::due_text(&record).is_none(), "nothing to say of it");
+    assert!(record.published_story().is_some());
+
+    let pull = PrRef::parse("acme/widgets#7").unwrap();
+    let begun = record.publication.as_ref().unwrap();
+    let said = reviewed::evidence_of(begun, record.text_of.last(), &pull, &of_others);
+    assert!(
+        said.contains(&format!("checked commit {}", "b".repeat(40))),
+        "{said}"
+    );
+    assert!(
+        said.contains(&format!("up to {of_others}, were not checked")),
+        "{said}"
+    );
 }
 
 /// The commit there has a story only where another run told one, which is not this run's to tell.
 #[test]
 fn a_run_tells_no_story_of_a_pull_request_that_it_only_began_in() {
-    use super::super::journal::record::tests::{attempt, found};
     use yw_run::PublicationPhase::BeganIn;
 
     let pull = PrRef::parse("acme/widgets#7").unwrap();

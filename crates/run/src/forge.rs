@@ -268,8 +268,13 @@ pub enum ForgeError {
         said: String,
     },
     /// The pull request no longer joins the branches it was published with.
-    #[error("{0} refused: the pull request does not match the publication branches")]
-    Retargeted(String),
+    #[error("{program} refused: the pull request does not match the publication branches")]
+    Retargeted {
+        /// The program.
+        program: String,
+        /// The branch it goes into now, when only that is another one and work can go against it.
+        base: Option<BranchName>,
+    },
     /// Its answer could not be read.
     #[error("{program} gave an answer that cannot be read: {answer}")]
     Unreadable {

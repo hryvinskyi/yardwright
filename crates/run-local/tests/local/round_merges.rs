@@ -28,6 +28,7 @@ fn taken_up(mut progress: Progress, brings: Bringing) -> Progress {
         said: None,
         brings: Some(brings),
         goes_back: None,
+        as_it_is: None,
     };
     progress.run = progress
         .run

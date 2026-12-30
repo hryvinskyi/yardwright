@@ -255,6 +255,7 @@ fn work_on_an_open_pull_request_is_pictured_after_it_and_never_as_what_was_there
         }),
         brings: None,
         goes_back: None,
+        as_it_is: None,
     };
     let up = Step::TakenUp(Box::new(up));
     progress.run = progress.run.after(up, Spent::default()).unwrap();

@@ -13,11 +13,13 @@ use super::resume::Aim;
 /// Whether the `run` can work on what was `said` when it is taken up for this `aim`. Nothing goes with a
 /// return, so one that is not done yet leaves everything waiting but another one, which takes its place; and
 /// words that ask for one wait while the base is brought in.
-pub(super) fn can_be_next(said: &SaidToRun, run: &Run, aim: Aim) -> bool {
+pub(super) fn can_be_next(said: &SaidToRun, run: &Run, aim: &Aim) -> bool {
     let is_return = request_in(said).is_some();
     match aim {
         Aim::GoOn => is_return || run.going_back().is_none(),
         Aim::BringInBase => !is_return,
+        // What is there is judged first, so nothing is added to it.
+        Aim::Publish | Aim::Retarget { .. } | Aim::GoOnFrom { .. } => false,
     }
 }
 
@@ -30,7 +32,7 @@ pub(super) struct Judge<'a> {
     pub issues: &'a [u64],
     /// Whether the work it left here and what its pull request shows went apart.
     pub is_beside: bool,
-    pub aim: Aim,
+    pub aim: &'a Aim,
 }
 
 impl Judge<'_> {

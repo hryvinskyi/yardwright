@@ -141,6 +141,7 @@ fn taken_up_for(said: Option<SaidToRun>, brings: Option<Bringing>) -> Step {
         said,
         brings,
         goes_back: None,
+        as_it_is: None,
     }))
 }
 
