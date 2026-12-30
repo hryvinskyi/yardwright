@@ -160,8 +160,9 @@ pub enum RunAction {
         /// The answer, in your own words; `-` reads it from standard input.
         answer: String,
     },
-    /// Tell a run's agent something while it works. It hears it between two pieces of its work, on
-    /// whichever of your machines that is, and sees the pictures you add.
+    /// Tell a run's agent something, or have a reviewer look at the pull request that waits for you. The
+    /// agent hears it between two pieces of its work, on whichever of your machines that is, and sees the
+    /// pictures you add.
     Tell {
         /// The run's key.
         #[arg(value_parser = RunKey::parse)]

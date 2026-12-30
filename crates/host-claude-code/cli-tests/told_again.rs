@@ -656,7 +656,12 @@ fn words_for_an_agent_this_machine_does_not_have_wait_with_the_reason_and_are_st
     let refused = lab.yw(&["run", "resume", &key]);
     assert!(!refused.status.success(), "{}", text(&refused.stdout));
     let why = text(&refused.stderr);
-    for part in ["no profile fast", "wait", "--instead", "--take-back"] {
+    for part in [
+        "no profile fast",
+        "wait",
+        "--instead --as-now",
+        "--take-back",
+    ] {
         assert!(why.contains(part), "no {part}: {why}");
     }
     assert_eq!(lab.calls("implement"), 1);

@@ -118,10 +118,11 @@ impl LeftWaiting {
     }
 }
 
-/// What a person can do with words that run `key` does not take.
+/// What a person can do with words that run `key` does not take. Words said in their place would ask for the
+/// same again, unless they say that they do not.
 fn still_waiting(key: &RunKey) -> String {
     format!(
-        "What you said waits on. Change it with yw run tell {key} \"<words>\" --instead, or take it back with yw run tell {key} --take-back."
+        "What you said waits on. To have the agent go on as it is, use yw run tell {key} \"<words>\" --instead --as-now. To take back what you said, use yw run tell {key} --take-back."
     )
 }
 
