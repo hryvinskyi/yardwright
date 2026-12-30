@@ -3360,8 +3360,8 @@ after that many seconds.
 - `coverage` counts the files of each language by how much is known of them: only names and places (`syntax`), imports
   and stated types too (`declared`), or what a build bound (`semantic`). `unread` files were not read.
 - `publications` lists those that have not ended, each as the next section answers it. It is left out when there is none.
-- Of a repository that the caller publishes to and does not read, `readable` is `false`, and only the default branch and
-  the pointers of the targets they may publish are told.
+- Of a repository that the caller publishes to and does not read, `readable` is `false`, and only the default branch,
+  `texts` and the pointers of the targets they may publish are told.
 
 #### Publish a snapshot
 

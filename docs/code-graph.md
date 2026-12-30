@@ -9,13 +9,29 @@ yw explore 'Which tests use Transport::send?' --depth 2
 yw impact --base HEAD
 ```
 
+Put a name from your code in the place of `Transport::send`. The first `yw explore` answers like this, here shortened:
+
+```text
+Found
+  Transport::send  src/lib.rs:2:8
+
+Proven uses
+  [test] sends_once  calls  Queue::run  tests/queue.rs:6:22  (2 steps away)
+
+Possible uses
+  Queue::run  may call  Transport::send  src/lib.rs:27:24
+      because its type is only assumed at src/lib.rs:22:28
+```
+
 The first query builds a private SQLite index. Later queries refresh it automatically. No sign-in, service, model,
 language server or project build is needed. yw asks a program of your own only when you [allowed
 it](#ask-programs-of-your-own) on this machine. The indexer reads Git objects directly for a commit and leaves the
 current branch alone.
 
 A team can also [share the graph of a commit](#share-the-graph-with-your-team) through its yw server. Then a machine
-reads only the files that differ from it, and published code can be asked about without a checkout.
+reads only the files that differ from it, published code can be asked about without a checkout, and the
+[board](#see-it-on-the-board) shows what the branch of an item affects. Agents ask the same questions with
+[tools of their own](#let-an-agent-ask).
 
 ## Pick the code to inspect
 
@@ -44,7 +60,7 @@ A question can also be a sentence, as in `yw explore 'where is a refund rounded'
 
 - **What asks for a name.** A single word, a name in backticks, one with `()` behind it, and one that looks like code,
   such as `Transport::send`, `taxRate` or `tax_rate`, ask for the definitions of exactly that name. Spell it as the
-  source does.
+  source does. Plain words beside such a name are not looked up: put them in backticks too.
 - **Several plain words** are names only when each word that names something names one definition, as in
   `yw explore 'from fetch to count'`. Otherwise the answer lists up to ten definitions with some of the words in their
   names or in the names of what holds them, the best match first, and tests last. None of several is told as proven or
@@ -158,6 +174,33 @@ Webhooks, callbacks, replies and channels without an operation are not read, and
 A change inside a JSON document that yw could not read whole, neither before nor after it, is not told either, unless it
 concerns an operation that yw knows.
 
+### What the graph does not see
+
+The graph reads what the code states, and runs nothing. In the cases below an answer can differ from what happens when
+the program runs, and "Not known" does not say so.
+
+A use is shown as proven, although something else may run in its place:
+
+| Language | What the code does |
+|---|---|
+| All | One module replaces a function of another while the program runs, for example with `require('./mail').send = other`. The graph still shows the original function as the one that is called |
+| TypeScript, JavaScript | An object gets a method from `Object.assign(this, options)`, or a class gets one from an object that is copied onto its prototype |
+| Python | An attribute whose type is stated is set through `self.__dict__` |
+| Python | A `with` block sets a variable and swallows an error that comes before that. The graph takes the variable for what the block sets |
+| PHP | A function in another file takes a variable by reference and puts another object into it |
+
+A use or an implementation is not shown:
+
+| Language | What the code does |
+|---|---|
+| PHP | A function or a method is called with other capital letters than it is declared with |
+| TypeScript | A class has all members of an interface and does not name it with `implements`. A class that names it is shown, also when only its `static` members fit |
+| All | The file is in UTF-16. It counts as data |
+
+Between repositories, a use that only the index of a build knows, under another name than the definition has, is not
+found. Two documents of interfaces are compared by method and route alone: the address and the base path in `servers`
+do not count.
+
 ### Get more or less
 
 | Option | Effect |
@@ -217,10 +260,10 @@ In the text form, control characters and characters that change the direction of
 
 ## Share the graph with your team
 
-This needs a yw server that keeps graphs, and a checkout with a `.yw.toml` in which you are signed in. The settings of
-the project say who reads the graph of a repository (`readers`, see [the API](api.md#settings)). Only commits are
-published, never working files. What builds and [programs that you allowed](#ask-programs-of-your-own) said of the
-commit is published with it. What a program said of your working files is not.
+This needs a yw server of 0.10.0 or later that keeps graphs, and a checkout with a `.yw.toml` in which you are signed
+in. The settings of the project say who reads the graph of a repository (`readers`, see [the API](api.md#settings)).
+Only commits are published, never working files. What builds and [programs that you allowed](#ask-programs-of-your-own)
+said of the commit is published with it. What a program said of your working files is not.
 
 ### Publish a commit
 
@@ -314,14 +357,15 @@ yw explore --repo api 'Transport::send' --across all
 ```
 
 `--repo` takes the id of the repository in the settings, or the end of its address. The default branch answers, unless
-`--branch` or `--rev` names another state; `--rev` takes the full name of a published commit. `impact` compares a
-published branch with the commit it left, or with `--base <commit>`, and names the live claims that work on the same
-places. With `--rev` beside `--branch`, `impact` tells what an earlier published commit of that branch changed. When
-the commit it left is not published, the answer says which command publishes it.
+`--branch` or `--rev` names another state; `--rev` takes the full name of a published commit. `impact` needs `--branch`.
+It compares the published branch with the commit it left, or with `--base <commit>`, and names the live claims that work
+on the same places. With `--rev` beside `--branch`, `impact` tells what an earlier published commit of that branch
+changed. When the commit that the newest one of the branch left is not published, the answer says which command
+publishes it.
 
-`--across` goes on into other repositories: `all` that you read, or some at a published commit each, as in
-`--across web@<commit>,docs@<commit>`. The answer names the commit that was read of each, and says of every definition
-outside of the repository you asked in which one it stands.
+`--across all` goes on into every other repository that you read, at its default branch.
+`--across web@<commit>,docs@<commit>` does the same, and reads these two at these published commits. The answer names the
+commit that was read of each, and says of every definition outside of the repository you asked in which one it stands.
 
 When the words of [a sentence](#pick-the-code-to-inspect) are no names, as in `yw explore --repo api 'where a refund is
 worked out'`, the answer lists definitions with some of them in their names, tests last. A server that [matches by
@@ -334,6 +378,24 @@ published. Other branches and older commits are searched by words only, and so i
 
 The server decides how long it works on a question, so `--time`, `--verify` and `--staged` are not for `--repo`. When an
 answer cannot be gone on with, because the snapshots changed meanwhile, it begins anew and says so.
+
+### See it on the board
+
+While somebody holds an item, its window on the board has the section **What it affects**, when graphs are published
+for a repository in which the claim records a branch and you read that repository. The changes of a run have the same
+section, folded.
+
+- Each branch is compared with the commit at which it left the default one. The section lists the definitions that
+  changed, who uses each of them, proven and possible apart, and the tests.
+- **Other items at the same places** names the live claims whose branches meet this one.
+- A place leads to its line on the forge, at the commit that was read.
+- When several commits of the branch are published, the buttons beside its name choose between them.
+- When nothing is published of the branch, or of the commit at which its newest one left the default branch, the section
+  gives the command that publishes it.
+- The uses in every other repository that you read are shown too, each read at its default branch.
+- A line at the end says how many things are not known. Open it to see each with its place.
+
+The page asks for the section when you scroll to it. After that it stays as it was read until you press **Read again**.
 
 ### Publish from continuous integration
 
@@ -425,10 +487,10 @@ yw code prune --rev HEAD
   waited for 2 seconds at most. Without its answer this part is left out.
 - `index` forces a fresh parse. An imported binding stays while the files at both of its ends give the same facts as
   before. A failed parse pass or interrupted transaction leaves the previous complete view available.
-- `prune` refreshes the selected view and compacts SQLite, discarding other cached views and their imported
-  semantics. Without `--rev` or `--staged` it keeps the working files and the restored commit under them. The
-  repository and build artifacts stay intact. It also deletes the files `graph.sqlite3` and `graph-v3.sqlite3` that lie
-  directly in `code/<worktree-key>`, and what is kept there for holds that are over.
+- `prune` refreshes the selected view and compacts SQLite, discarding other cached views and their imported semantics.
+  Without `--rev` or `--staged` it keeps the working files and the restored commit under them. The repository and build
+  artifacts stay intact. It also deletes the files that earlier versions of yw kept directly in `code/<worktree-key>`,
+  and what is kept there for holds that are over.
 
 The cache lives under the client's state directory, in `code/<worktree-key>/own`. In a
 [worktree of a pool](#in-a-worktree-of-a-pool) each hold has a directory of its own instead. Set `YW_STATE_DIR` to
@@ -579,7 +641,7 @@ A build can also supply an LCOV report of its tests, with a manifest:
 
 ```sh
 yw code import-coverage lcov.info --manifest coverage.json
-yw explore 'Transport::send' --rev HEAD
+yw explore 'Queue::run' --rev HEAD
 ```
 
 - `project_root`, `result`, `tests` and `files` are optional. `project_root` is needed when the report names whole
@@ -588,10 +650,10 @@ yw explore 'Transport::send' --rev HEAD
 - `tests` says how each test ended, and `result` how the whole run ended: `passed` or `failed`. A test that `tests`
   does not name has passed when the whole run passed. When the run failed, its result is unknown.
 
-Under "Tests", `sends_once  ran send: passed` comes from a report. A test that is there only because calls lead from it
-to the definition says that nothing shows that it ran it. A line that two functions share counts for neither, unless
-the report counts the functions themselves. For a working or staged view, a report counts for each file that is the
-same as in the commit at `HEAD`.
+Under "Tests", `sends_once  ran Queue::run: passed` comes from a report. A test that is there only because calls lead
+from it to the definition says that nothing shows that it ran it. A line that two functions share counts for neither,
+unless the report counts the functions themselves and they begin on different lines. For a working or staged view, a
+report counts for each file that is the same as in the commit at `HEAD`.
 
 ## Ask programs of your own
 

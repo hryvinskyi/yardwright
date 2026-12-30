@@ -885,8 +885,9 @@ names another file, and `off` keeps no graphs at all.
   again. No snapshot holds it, a move to another server leaves it behind, and it needs no backup.
 - **Room.** The settings of a repository say how many generations of each branch are kept (`keep`, 5 by default). A
   generation shares with the others what did not change. Once an hour the server deletes what no generation needs any
-  more: older generations, publications that ended, branches that nobody published to for 30 days and no live claim
-  records, and the graphs of projects and repositories that are gone. The file does not shrink; new data takes the room.
+  more: older generations, publications that ended, branches other than the default one that nobody published to for 30
+  days and no live claim records, and the graphs of projects and repositories that are gone. The file does not shrink;
+  new data takes the room.
 - **One server.** The server holds `<file>.lock` as it holds that of the database (see [The lock file](#the-lock-file)).
   A second server with the same file serves everything but the graphs.
 - **When the file cannot be used**, the server starts and serves everything else, and the routes under `/v1/code` answer
@@ -3656,6 +3657,26 @@ On deploy:
    can put a label on an item, so look over the rows of each machine.
 
 Words that a browser tab of 0.8.0 kept unsent are not found after the upgrade: send them first.
+
+**0.10.0, the code graphs of a team.** The server takes in the graphs that members publish, and keeps them in a new file
+beside the database (see [Code graphs](#code-graphs)). On deploy:
+
+1. Take a [snapshot](#snapshots), and verify that the current image can [restore](#restoring) it into a separate empty
+   directory. The server migrates the database, so going back needs the snapshot taken before the upgrade.
+2. Look at the free space of the disk that holds the database, or name a file on another disk in `YW_CODE_DATABASE`.
+   `off` keeps no graphs. The file is in no snapshot and needs no backup.
+3. A proxy of your own in front of the server has to let a body of 2 MiB through and wait 30 seconds for it, and has to
+   take an address of 24 KB. The Caddy files of `deploy/` need no change.
+4. Upgrade the server before any client. `yw code publish` and `yw explore --repo` need a server of 0.10.0. The graph of
+   a checkout needs none. Once the release's binaries are published, set `YW_LATEST_CLIENT` to 0.10.0 (see
+   [Client versions](#client-versions)).
+5. Every member reads every graph that is published, unless the settings of the repository name its `readers`. Name them
+   before the first publication of a repository that not every member may read (see [the settings](api.md#settings)),
+   and keep them in the settings file: a file without them, applied later, opens the graph to every member. A client
+   older than 0.10.0 refuses a settings file that holds `code`.
+6. Have a job publish the default branch after each merge (see
+   [Publish from continuous integration](code-graph.md#publish-from-continuous-integration)). Until something is
+   published, questions about the code of the team find nothing.
 
 The schema is migrated by the server when it opens the database, so a start on a new release migrates the file.
 Migrations only go forward: a server refuses a database that a newer release has migrated, so going back from a release
