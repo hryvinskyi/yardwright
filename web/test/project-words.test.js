@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { adminsText, heldLines, releasedLines } from '../src/project-words.js';
+import { adminsText, heldLines, mailText, releasedLines } from '../src/project-words.js';
 
 /** @type {import('../src/project-gateway.js').Holdings} */
 const NOTHING_HELD = { items: 0, slots: [], worktrees: 0, runsAtWork: 0, savedTexts: 0, invitations: 0 };
@@ -55,3 +55,14 @@ test('those who cannot change the project are told whom to ask, by name', () => 
     'Alice (alice), carol or Dave (dave)',
   );
 });
+
+for (const [mail, says] of /** @type {const} */ ([
+  ['sent', 'The mail was sent to dave@example.com.'],
+  ['unknown_address', 'The mail to dave@example.com was not sent: nobody takes mail there. Give them the link yourself.'],
+  ['refused', 'The mail to dave@example.com was not sent: the mail server refused it. Give them the link yourself.'],
+  ['unavailable', 'The mail to dave@example.com was not sent: the mail server did not answer. Give them the link yourself.'],
+])) {
+  test(`an invitation says what became of its mail: ${mail}`, () => {
+    assert.equal(mailText(mail, 'dave@example.com'), says);
+  });
+}

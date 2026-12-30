@@ -5,6 +5,7 @@
  */
 
 import { isRelevant } from './change-following.js';
+import { linkOf } from './join-link.js';
 import { PAGE_TIMER } from './page-timer.js';
 import { h, render } from './preact.js';
 import { projectDesk } from './project-desk.js';
@@ -12,6 +13,7 @@ import { projectGateway } from './project-gateway.js';
 import { ProjectView } from './project-view.js';
 import { scheduleRefreshes } from './refresh-scheduler.js';
 import { doorOf, parseScreenConfig } from './screen-config.js';
+import { copyingWith } from './secret-text.js';
 import { openDoor } from './server-door.js';
 import { required } from './view-config.js';
 
@@ -24,19 +26,13 @@ import { required } from './view-config.js';
  */
 
 /** The changes the page shows. */
-const SHOWN_CHANGES = new Set(['project_changed', 'member_joined', 'member_role_changed', 'member_removed', 'project_ending', 'project_kept']);
+const SHOWN_CHANGES = new Set([
+  'project_changed', 'member_joined', 'member_role_changed', 'member_removed', 'invitation_made', 'invitation_withdrawn',
+  'project_ending', 'project_kept',
+]);
 
 /** How long the changes of one burst are gathered, in milliseconds. */
 const BURST_MS = 500;
-
-/**
- * Copies a text, and answers whether it was copied; `null` where a page may not, as without HTTPS.
- * @param {Clipboard | undefined} clipboard
- * @returns {import('./project-view.js').ProjectPorts['copy']}
- */
-const copyingWith = (clipboard) => (clipboard === undefined
-  ? null
-  : (text) => clipboard.writeText(text).then(() => true, () => false));
 
 /**
  * Draws the project into its element and keeps it current; answers its teardown.
@@ -51,7 +47,13 @@ export function mountProject(root, app, { window, subscribe, onSignedOut }) {
   const door = doorOf(app.dataset);
   let stands = true;
   const desk = projectDesk({ gateway: projectGateway(openDoor(door)), onChange: () => draw(), onSignedOut });
-  const ports = { desk, me: required(root.dataset, 'handle'), base: door.base, copy: copyingWith(window.navigator.clipboard) };
+  const ports = {
+    desk,
+    me: required(root.dataset, 'handle'),
+    base: door.base,
+    copy: copyingWith(window.navigator.clipboard),
+    linkWith: (/** @type {string} */ secret) => linkOf(window.location.origin, secret),
+  };
   /** An answer can come after the teardown: it draws nothing then. */
   const draw = () => {
     if (stands) {

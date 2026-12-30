@@ -6,25 +6,22 @@
  */
 
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
-
-/** What the person hears of a copy, by whether it was made. */
-const COPIED = Object.freeze({ true: 'Copied', false: 'It could not be copied. Select it and copy it yourself.' });
+import { Secret } from './secret-text.js';
 
 /**
  * @param {{
  *   title: string,
  *   secret: string,
- *   copy: ((text: string) => Promise<boolean>) | null,
+ *   copy: import('./secret-text.js').Copy | null,
  *   close: () => void,
  *   children: import('./preact.js').ComponentChildren,
- * }} props `copy` answers whether the text was copied; none where the page cannot copy
+ * }} props
  */
 export function ShownOnce({ title, secret, copy, close, children }) {
   const box = useRef(/** @type {HTMLDialogElement | null} */ (null));
   const copying = useRef(/** @type {HTMLButtonElement | null} */ (null));
   const having = useRef(/** @type {HTMLButtonElement | null} */ (null));
   const [isAsked, setAsked] = useState(false);
-  const [said, setSaid] = useState('');
 
   // Not the button that closes it: the `Enter` that asked for the secret may still be held.
   useLayoutEffect(() => {
@@ -64,20 +61,7 @@ export function ShownOnce({ title, secret, copy, close, children }) {
     h(
       'div',
       { class: 'dlg__body' },
-      h(
-        'div',
-        { class: 'secret' },
-        h('span', { class: 'mono run__command' }, secret),
-        copy === null ? null : h('button', {
-          type: 'button',
-          class: 'btn btn--small',
-          ref: copying,
-          onClick: () => {
-            copy(secret).then((isCopied) => setSaid(COPIED[`${isCopied}`]), () => setSaid(COPIED.false));
-          },
-        }, 'Copy'),
-      ),
-      h('p', { class: 'form-stops', role: 'status' }, said),
+      h(Secret, { secret, copy, copying }),
       children,
       h('p', { class: 'form-stops', role: 'alert' }, isAsked ? 'Do you have it? It is shown here once, and nobody can look it up later.' : null),
     ),

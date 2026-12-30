@@ -4,52 +4,21 @@
  * their removal; and the form an integration is added with.
  */
 
+import { AskFirst } from './ask-first.js';
 import { filledWith } from './kanban-filled.js';
-import { FormDialog } from './kanban-form-dialog.js';
 import { Field, Stops } from './kanban-form-parts.js';
-import { Lock, Refusal, entriesOf } from './kanban-form-sending.js';
+import { Lock, entriesOf } from './kanban-form-sending.js';
 import { h, useLayoutEffect, useState } from './preact.js';
 import { calledText, heldLines } from './project-words.js';
 import { SaidLines } from './said-lines.js';
 import { useMaking } from './use-making.js';
 
-/** @typedef {import('./preact.js').ComponentChildren} Children */
 /** @typedef {import('./project-desk.js').ProjectDesk} ProjectDesk */
 /** @typedef {import('./project-gateway.js').Person} Person */
 /** @typedef {import('./project-gateway.js').Integration} Integration */
 
 /** What is said when the page itself went wrong. @param {unknown} error */
 const broken = (error) => console.error('yw: the people of the project could not be changed', error);
-
-/**
- * A question before something is done to somebody. While it is on its way the dialog stays: what it
- * answers may be shown only once.
- * @param {{
- *   title: string,
- *   send: string,
- *   ends?: boolean,
- *   stops?: string | null,
- *   making: { busy: boolean, why: string },
- *   submit: (event: SubmitEvent) => void,
- *   close: () => void,
- *   children: Children,
- * }} props
- */
-function AskFirst({ title, send, ends = false, stops = null, making: { busy, why }, submit, close, children }) {
-  const leave = busy ? () => {} : close;
-  return h(FormDialog, {
-    title,
-    send,
-    ends,
-    busy,
-    stops,
-    stays: busy,
-    close: leave,
-    putAway: { words: 'Cancel', run: leave },
-    submit,
-    children: [children, h(Refusal, { key: 'why', why })],
-  });
-}
 
 /** What a person is told before a role is changed: of somebody else, or of their own. */
 const ROLE_WORDS = Object.freeze({

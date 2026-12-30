@@ -18,6 +18,8 @@ const WIDGETS = {
   isClosed: false,
   people: [BOB],
   integrations: [],
+  sendsMail: false,
+  invitations: [],
 };
 
 /**
@@ -96,4 +98,27 @@ test('a session that ended is told to the page', async () => {
   const { project, ended } = await desk({ kind: 'signed-out' });
   assert.equal(await project.changeRole(BOB, 'admin'), 'Your session ended.');
   assert.equal(ended(), 1);
+});
+
+/** An invitation as the server answers it. @param {Record<string, unknown>} [more] */
+const invitation = (more = {}) => ({
+  id: 4, role: 'member', by: 'alice', state: 'open', expires_at: '2026-03-09T09:00:00Z', mailed_to: null, used_by: null, ...more,
+});
+
+test('an invitation goes to an address only where one was written, and answers its secret with what became of the mail', async () => {
+  const mail = { not_sent: 'refused' };
+  const { project, sent } = await desk({ kind: 'ok', body: { invitation: invitation(), secret: 'yw_link', mail } });
+  const made = await project.invite({ role: 'member', email: 'dave@example.com' });
+  assert.ok(made.kind === 'made');
+  assert.equal(made.value.secret, 'yw_link');
+  assert.equal(made.value.mail, 'refused');
+  await project.invite({ role: 'admin', email: '' });
+  assert.deepEqual(sent.map(({ body }) => body), [{ role: 'member', email: 'dave@example.com' }, { role: 'admin' }]);
+});
+
+test('an invitation that somebody used before it was withdrawn says who did', async () => {
+  const used = await desk({ kind: 'ok', body: { invitation: invitation({ state: 'used', used_by: 'dave' }) } });
+  assert.deepEqual(await used.project.withdraw(4), { kind: 'made', value: 'dave' });
+  const open = await desk({ kind: 'ok', body: { invitation: invitation({ state: 'withdrawn' }) } });
+  assert.deepEqual(await open.project.withdraw(4), { kind: 'made', value: null });
 });

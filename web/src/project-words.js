@@ -1,5 +1,8 @@
 // @ts-check
-/** What the page of the project says of its people: whom to ask, what a member holds, and what they left. */
+/**
+ * What the page of the project says of its people: whom to ask, what a member holds, what they left, and
+ * what became of an invitation's mail.
+ */
 
 import { plural } from './amount-text.js';
 
@@ -56,3 +59,19 @@ export const releasedLines = ({ items, slots: { held, waited, offered }, worktre
   ];
   return [...(lines.length === 0 ? ['They held nothing.'] : lines), ...line(ended.length, () => `${listed(ended)} ended.`)];
 };
+
+/** Why a mail was not sent. @type {Readonly<Record<import('./project-gateway.js').NotSent, string>>} */
+const UNSENT = Object.freeze({
+  unknown_address: 'nobody takes mail there',
+  refused: 'the mail server refused it',
+  unavailable: 'the mail server did not answer',
+});
+
+/**
+ * What became of the mail an invitation was to go by.
+ * @param {'sent' | import('./project-gateway.js').NotSent} mail
+ * @param {string} to
+ */
+export const mailText = (mail, to) => (mail === 'sent'
+  ? `The mail was sent to ${to}.`
+  : `The mail to ${to} was not sent: ${UNSENT[mail]}. Give them the link yourself.`);

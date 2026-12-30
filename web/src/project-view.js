@@ -2,6 +2,7 @@
 /** What the page of the project shows, part by part. */
 
 import { h } from './preact.js';
+import { Invitations } from './project-invitations.js';
 import { NameAndColour, Shown } from './project-look.js';
 import { People } from './project-people.js';
 import { adminsText } from './project-words.js';
@@ -15,7 +16,8 @@ import { Part } from './settings-part.js';
  * @property {import('./project-desk.js').ProjectDesk} desk
  * @property {string} me the viewer's handle
  * @property {string} base the path every address of the server's door starts with
- * @property {((text: string) => Promise<boolean>) | null} copy
+ * @property {import('./secret-text.js').Copy | null} copy
+ * @property {(secret: string) => string} linkWith the link of the invitation with this secret
  */
 
 /** The items as files. @param {{ base: string }} props */
@@ -35,12 +37,13 @@ const Download = ({ base }) => h(
 );
 
 /** @param {{ ports: ProjectPorts, project: Project }} props */
-function Parts({ ports: { desk, me, base, copy }, project }) {
+function Parts({ ports: { desk, me, base, copy, linkWith }, project }) {
   const mayChange = project.administers && !project.isClosed;
   return [
     project.administers || project.isClosed ? null : h('p', { key: 'whom' }, `Only an admin can change something here. Ask ${adminsText(project.people)}.`),
     h(NameAndColour, { key: 'look', desk, project, mayChange }),
     h(People, { key: 'people', desk, project, me, mayChange, copy }),
+    mayChange ? h(Invitations, { key: 'invitations', desk, project, copy, linkWith }) : null,
     h(Download, { key: 'download', base }),
   ];
 }

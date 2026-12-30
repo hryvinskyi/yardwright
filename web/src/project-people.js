@@ -80,7 +80,7 @@ const Row = ({ one, tags, more, menu }) => [
  *   project: Project,
  *   me: string,
  *   mayChange: boolean,
- *   copy: ((text: string) => Promise<boolean>) | null,
+ *   copy: import('./secret-text.js').Copy | null,
  * }} props `me` is the viewer's handle
  */
 export function People({ desk, project: { people, integrations }, me, mayChange, copy }) {

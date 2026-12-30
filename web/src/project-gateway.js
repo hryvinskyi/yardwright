@@ -28,6 +28,22 @@ import { count, flag, id, instant, list, nullable, oneOf, record, text } from '.
  * @property {boolean} isClosed whether it can only be read, as one that moved away or is to be deleted
  * @property {readonly Person[]} people
  * @property {readonly Integration[]} integrations
+ * @property {boolean} sendsMail whether the server can mail an invitation
+ * @property {readonly Invitation[]} invitations those somebody can join with now; none are told to anybody but an admin
+ */
+
+/**
+ * An invitation that somebody can join with. `by` made it, or the operator of the server when it is
+ * `null`; `mailedTo` is the address its link went to, where it went by mail.
+ * @typedef {{ id: number, role: Role, by: string | null, until: Date, mailedTo: string | null }} Invitation
+ */
+
+/** Why a mail was not sent. @typedef {typeof NOT_SENT[number]} NotSent */
+
+/**
+ * An invitation just made: the secret of its link, which no other answer has, and what became of the
+ * mail, where one was asked for.
+ * @typedef {{ invitation: Invitation, secret: string, mail: 'sent' | NotSent | null }} Invited
  */
 
 /**
@@ -51,6 +67,11 @@ import { count, flag, id, instant, list, nullable, oneOf, record, text } from '.
 
 const names = list(text);
 
+const NOT_SENT = /** @type {const} */ (['unknown_address', 'refused', 'unavailable']);
+
+/** @type {import('./shape.js').Parse<Role>} */
+export const role = oneOf(/** @type {const} */ (['admin', 'member']));
+
 /** @type {import('./shape.js').Parse<Look>} */
 export const look = (value, path) => {
   const raw = record(value, path);
@@ -73,13 +94,31 @@ const person = (value, path) => {
   return {
     ...integration(value, path),
     login: nullable(text)(raw.external_login, `${path}.external_login`),
-    role: oneOf(/** @type {const} */ (['admin', 'member']))(raw.role, `${path}.role`),
+    role: role(raw.role, `${path}.role`),
+  };
+};
+
+/**
+ * An invitation as the server lists it, with where it stands: `open` while somebody can join with it.
+ * @type {import('./shape.js').Parse<Invitation & { state: string, usedBy: string | null }>}
+ */
+const invitation = (value, path) => {
+  const raw = record(value, path);
+  return {
+    id: id(raw.id, `${path}.id`),
+    role: role(raw.role, `${path}.role`),
+    by: nullable(text)(raw.by, `${path}.by`),
+    until: instant(raw.expires_at, `${path}.expires_at`),
+    mailedTo: nullable(text)(raw.mailed_to, `${path}.mailed_to`),
+    state: text(raw.state, `${path}.state`),
+    usedBy: nullable(text)(raw.used_by, `${path}.used_by`),
   };
 };
 
 /** @param {unknown} body @returns {Project} */
 export const parseProject = (body) => {
   const raw = record(body, 'project');
+  const invitations = nullable(list(invitation))(raw.invitations, 'project.invitations') ?? [];
   return {
     slug: text(raw.slug, 'project.slug'),
     look: look(raw, 'project'),
@@ -87,6 +126,8 @@ export const parseProject = (body) => {
     isClosed: nullable(record)(raw.closed, 'project.closed') !== null,
     people: list(person)(raw.members, 'project.members'),
     integrations: list(integration)(raw.integrations, 'project.integrations'),
+    sendsMail: flag(raw.has_mail, 'project.has_mail'),
+    invitations: invitations.filter(({ state }) => state === 'open'),
   };
 };
 
@@ -130,6 +171,22 @@ export const parseRemoved = (body) => {
     sessions: count(raw.ui_sessions_ended, 'removed.ui_sessions_ended'),
   };
 };
+
+/** @param {unknown} body @returns {Invited} */
+export const parseInvited = (body) => {
+  const raw = record(body, 'invited');
+  return {
+    invitation: invitation(raw.invitation, 'invited.invitation'),
+    secret: text(raw.secret, 'invited.secret'),
+    mail: raw.mail === 'sent' ? 'sent' : nullable((mail, path) => oneOf(NOT_SENT)(record(mail, path).not_sent, `${path}.not_sent`))(raw.mail, 'invited.mail'),
+  };
+};
+
+/**
+ * Who joined with an invitation that was to be withdrawn; `null` when nobody did.
+ * @param {unknown} body
+ */
+export const parseWithdrawn = (body) => invitation(record(body, 'withdrawn').invitation, 'withdrawn.invitation').usedBy;
 
 /** The token an answer issues. @param {unknown} body */
 export const parseToken = (body) => text(record(body, 'issued').token, 'issued.token');

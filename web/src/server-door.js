@@ -40,7 +40,7 @@ const MEMBER_HEADER = 'x-page-member';
  */
 
 /**
- * A change of the project: the request's method, its path behind the door and its body.
+ * A change: the request's method, its path behind the door and its body.
  * @typedef {{ method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: Readonly<Record<string, unknown>> }} Change
  */
 
@@ -82,6 +82,50 @@ function refusalOf(body) {
     code: error.code,
     message: error.message,
     details: isRecord(error.details) ? error.details : {},
+  };
+}
+
+/**
+ * The door of a page that belongs to no member, which only asks for changes.
+ * @param {Omit<DoorOptions, 'member'>} options
+ */
+export function changesDoor({ base, token, fetchImpl = fetch, timeoutMs = TIMEOUT_MS }) {
+  /**
+   * Asks for a change, once.
+   * @param {string} path
+   * @param {Asked} asked
+   * @returns {Promise<ChangeOutcome>}
+   */
+  const ask = async (path, { method, type, body, signal }) => {
+    try {
+      const response = await fetchImpl(`${base}${path}`, {
+        method,
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json', 'Content-Type': type, [TOKEN_HEADER]: token },
+        body,
+        signal,
+      });
+      if (response.status === 401) {
+        return { kind: 'signed-out' };
+      }
+      /** @type {unknown} */
+      const answer = await response.json();
+      return response.ok ? { kind: 'ok', body: answer } : refusalOf(answer);
+    } catch {
+      return { kind: 'unknown' };
+    }
+  };
+
+  return {
+    ask,
+
+    /** Sends a change. @param {Change} change @returns {Promise<ChangeOutcome>} */
+    send: ({ method, path, body }) => ask(path, {
+      method,
+      type: 'application/json',
+      body: body === undefined ? null : JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+    }),
   };
 }
 
@@ -128,43 +172,5 @@ export function openDoor({ base, token, member, fetchImpl = fetch, timeoutMs = T
    */
   const read = (path, parse, signal) => get(`${base}${path}`, 'application/json', async (response) => parse(await response.json()), signal);
 
-  /**
-   * Asks for a change, once.
-   * @param {string} path
-   * @param {Asked} asked
-   * @returns {Promise<ChangeOutcome>}
-   */
-  const ask = async (path, { method, type, body, signal }) => {
-    try {
-      const response = await fetchImpl(`${base}${path}`, {
-        method,
-        credentials: 'same-origin',
-        headers: { Accept: 'application/json', 'Content-Type': type, [TOKEN_HEADER]: token },
-        body,
-        signal,
-      });
-      if (response.status === 401) {
-        return { kind: 'signed-out' };
-      }
-      /** @type {unknown} */
-      const answer = await response.json();
-      return response.ok ? { kind: 'ok', body: answer } : refusalOf(answer);
-    } catch {
-      return { kind: 'unknown' };
-    }
-  };
-
-  return {
-    get,
-    read,
-    ask,
-
-    /** Sends a change of the project. @param {Change} change @returns {Promise<ChangeOutcome>} */
-    send: ({ method, path, body }) => ask(path, {
-      method,
-      type: 'application/json',
-      body: body === undefined ? null : JSON.stringify(body),
-      signal: AbortSignal.timeout(timeoutMs),
-    }),
-  };
+  return { get, read, ...changesDoor({ base, token, fetchImpl, timeoutMs }) };
 }

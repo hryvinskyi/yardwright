@@ -7,7 +7,7 @@
 
 import { SESSION_ENDED, refusalText } from './kanban-outcomes.js';
 import { newestRead } from './newest-read.js';
-import { look, memberPath, parseRemoved, parseToken } from './project-gateway.js';
+import { look, memberPath, parseInvited, parseRemoved, parseToken, parseWithdrawn } from './project-gateway.js';
 
 /** @typedef {import('./project-gateway.js').Project} Project */
 /** @typedef {import('./project-gateway.js').Look} Look */
@@ -169,6 +169,23 @@ export function projectDesk({ gateway, onChange, onSignedOut }) {
       { method: 'POST', path: '/project/members', body: { handle, display_name: name, role: 'importer' } },
       parseToken,
       `No answer came. If ${handle} is in the list now, make a new token for it. If it is not, add it again.`,
+    ),
+
+    /**
+     * Makes an invitation and answers the secret of its link.
+     * @param {{ role: import('./project-gateway.js').Role, email: string }} asked `email` is empty where no mail is to go
+     */
+    invite: ({ role, email }) => makeAndRead(
+      { method: 'POST', path: '/project/invitations', body: { role, ...(email === '' ? {} : { email }) } },
+      parseInvited,
+      'No answer came. If there is a new invitation in the list, nobody was shown its link: withdraw it, and invite again.',
+    ),
+
+    /** Withdraws an invitation, and answers who had joined with it by then. @param {number} id */
+    withdraw: (id) => makeAndRead(
+      { method: 'DELETE', path: `/project/invitations/${id}` },
+      parseWithdrawn,
+      'No answer came, so it may or may not be withdrawn. Look at the list before you try again.',
     ),
   };
 }
