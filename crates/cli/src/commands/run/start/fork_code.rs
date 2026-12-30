@@ -4,6 +4,7 @@
 
 use time::OffsetDateTime;
 
+use yw_domain::commit::CommitSha;
 use yw_domain::ids::ItemId;
 use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
@@ -37,6 +38,8 @@ struct ForkRun {
     pull: Option<PrRef>,
     /// The repository and the branch that hold its work; none once a later run has the name of that branch.
     branch: Option<(String, BranchName)>,
+    /// The commits with which it got that code. They are below all that it put on a branch.
+    got_it_with: Vec<CommitSha>,
 }
 
 /// A run that worked with the code of a fork, and what tells which of two such runs had a branch last.
@@ -72,12 +75,19 @@ impl ForkRuns {
                     from: record.fork_run().cloned(),
                     pull: record.published().map(|(_, pull)| pull.clone()),
                     branch: branch_of(record).filter(|_| has_it),
+                    got_it_with: record.got_fork_code_with().cloned().collect(),
                 },
             }
         });
         let mut known: Vec<_> = known.collect();
         known.sort_by_key(|run| (run.is_its_own, run.since));
         Self(known.into_iter().map(|run| run.fork).collect())
+    }
+
+    /// The commits with which the code of a fork came to any of them.
+    pub(in super::super) fn commits(&self) -> Vec<CommitSha> {
+        let commits = self.0.iter().flat_map(|fork| &fork.got_it_with);
+        commits.cloned().collect()
     }
 
     /// The one whose work is on `branch` of `repository`; none for the branch of anybody else.

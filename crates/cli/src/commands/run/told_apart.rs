@@ -46,7 +46,7 @@ pub(super) fn advice(record: &Record) -> Option<String> {
     if without_files {
         let without = to_go_back_without_files(key);
         return Some(format!(
-            "; it is still to go back, and the files of that turn lack what came into its pull request since: have it go back without the files by {without}"
+            "; it is still to go back, and the files of that turn are from another state of its base than its branch is on: have it go back without the files by {without}"
         ));
     }
     if goes_back {

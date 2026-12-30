@@ -2,9 +2,10 @@
 
 use std::process::Output;
 
-use super::super::ci::told_again::cut_short;
+use super::super::ci::gone_back::{fails_to_go_back_to, status, stays};
+use super::super::ci::told_again::{cut_short, cut_short_at};
 use super::super::ci::watched;
-use super::super::ci::went_apart::{branch_gets, by_hand, merged_on_the_forge};
+use super::super::ci::went_apart::{branch_gets, by_hand, drift, merged_on_the_forge};
 use super::super::diagnostics::settings;
 use super::super::run_reports;
 use super::started_from_pull::carried_out;
@@ -461,6 +462,19 @@ fn a_run_goes_back_as_it_was_told_to_and_gets_another_base_than_one_with_the_cod
     assert!(!files.contains("button.rs"), "{files}");
 }
 
+/// Whether the third agent of the lab stays the last one, as what is at its pull request can be the code of a
+/// fork, which the run `left_there` has.
+#[track_caller]
+fn is_kept_from(lab: &Lab, args: &[&str], left_there: &str) {
+    let ran = lab.yw(args);
+    assert!(!ran.status.success(), "{args:?}: {}", said(&ran));
+    let beside = "--pull 8 --beside --run-fork-code";
+    for part in [left_there, "Go on there by hand", beside] {
+        assert!(said(&ran).contains(part), "{args:?}: {}", said(&ran));
+    }
+    assert_eq!(lab.calls("implement"), 3, "{args:?}: {}", said(&ran));
+}
+
 /// Such code would run on this machine with whatever is done on top of it, a return without files included. The
 /// word for a commit of others on top of it is no consent to it. It stays in there whatever becomes of the base.
 #[test]
@@ -473,15 +487,7 @@ fn nothing_is_done_at_a_pull_request_that_the_code_of_a_fork_was_merged_into() {
     let left_there = a_fork_gets_the_name(&lab, &with_it);
     merged_on_the_forge(&lab, &item, "release/3");
     tells(&lab, &key, &["Only the label.", "--back-to", "1"]);
-    let refused = |args: &[&str]| {
-        let ran = lab.yw(args);
-        assert!(!ran.status.success(), "{args:?}: {}", said(&ran));
-        let beside = "--pull 8 --beside --run-fork-code";
-        for part in [&left_there, "Go on there by hand", beside] {
-            assert!(said(&ran).contains(part), "{args:?}: {}", said(&ran));
-        }
-        assert_eq!(lab.calls("implement"), 3, "{args:?}: {}", said(&ran));
-    };
+    let refused = |args: &[&str]| is_kept_from(&lab, args, &left_there);
     let retarget = ["run", "retarget", &key, "--base", "main"];
     // Another base takes nothing of it out again.
     let moves = |into: &str| write(&lab.bin, "opened", into);
@@ -499,6 +505,67 @@ fn nothing_is_done_at_a_pull_request_that_the_code_of_a_fork_was_merged_into() {
     refused(&retarget);
     base(":release/3");
     refused(&retarget);
+}
+
+/// Carol's fork is of the work of the run itself, so all of its code is on top of that, as the commits of a
+/// colleague are.
+#[test]
+fn the_code_of_a_fork_of_its_work_is_not_taken_for_what_a_colleague_put_on_top() {
+    let lab = lab(true);
+    let (item, key) = waits_on_release(&lab, 301);
+    let (with_it, _) = new_item(&lab, 302);
+    lab.yw(&["run", "resume", &key]);
+    let remote = lab.remote();
+    let work = git(&remote, &["rev-parse", &lab.branch(&item)]);
+    let (carols, proposed) = (own(&lab, "carol"), "refs/pull/14/head");
+    git(&remote, &["update-ref", "-d", proposed]);
+    git(&carols, &["fetch", "-q", "origin"]);
+    git(&carols, &["switch", "-q", "--detach", work.trim()]);
+    let theirs = commits(&lab, "carol", "fn fees() { 1 }\n", proposed);
+    write(&lab.bin, "prs/carol_fees", &format!("14 {theirs}\n"));
+    write(&lab.bin, "does-3", "echo more > more.rs\n");
+    let left_there = a_fork_gets_the_name(&lab, &with_it);
+    // Git makes no merge commit of that by itself.
+    let head = git(&remote, &["rev-parse", "release/3"]);
+    let shown = format!("refs/heads/{}", lab.branch(&item));
+    git(&remote, &["update-ref", &shown, head.trim()]);
+
+    is_kept_from(&lab, &["run", "go-on-from", &key, head.trim()], &left_there);
+    tells(&lab, &key, &["Only the label.", "--back-to", "1"]);
+    is_kept_from(&lab, &["run", "resume", &key], &left_there);
+    write(&lab.bin, "opened", "main ready");
+    let retarget = ["run", "retarget", &key, "--base", "main"];
+    is_kept_from(&lab, &retarget, &left_there);
+}
+
+/// Its person agreed to the merge of a colleague before, so the pull request shows just what the run goes on from.
+#[test]
+fn a_run_whose_base_got_the_code_of_a_fork_before_it_went_back_is_left_to_its_person() {
+    let lab = lab(true);
+    let (item, key) = waits_on_release(&lab, 303);
+    let (with_it, _) = new_item(&lab, 304);
+    lab.yw(&["run", "resume", &key]);
+    branch_gets(&lab, "main", "other.rs");
+    let merge = merged_on_the_forge(&lab, &item, "main");
+    cut_short_at(&lab, &["run", "go-on-from", &key, &merge], "review");
+    for (call, file) in [(3, "label"), (4, "more")] {
+        let does = format!("echo {file} > {file}.rs\n");
+        write(&lab.bin, &format!("does-{call}"), &does);
+        tells(&lab, &key, &["And more."]);
+        cut_short(&lab, &key, "review");
+    }
+    fails_to_go_back_to(&lab, &key, "3");
+    let left_there = a_fork_gets_the_name(&lab, &with_it);
+
+    let calls = lab.calls("implement");
+    for says in [status(&lab), stays(&lab, &key), status(&lab)] {
+        assert!(says.contains("o on there by hand"), "{says}");
+        assert!(!says.contains("yw run resume"), "{says}");
+    }
+    assert!(stays(&lab, &key).contains(&left_there));
+    assert_eq!(lab.calls("implement"), calls);
+    let shown = drift(&lab, &item, &key).head;
+    assert_eq!(shown.map(|head| head.to_string()), Some(merge));
 }
 
 /// The run left work, so there is something to do whatever becomes of the words.

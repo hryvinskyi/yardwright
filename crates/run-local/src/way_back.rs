@@ -22,8 +22,10 @@ pub enum NoWayBack {
     /// Its agent would go on in a new session, and there can be none.
     #[error("the run has as many sessions as it can have")]
     TooManySessions,
-    /// Going back would undo the work of others.
-    #[error("work of others came into the branch since, and would be undone")]
+    /// Going back could undo the work of others.
+    #[error(
+        "work of others came into the branch since, or its base was written anew, and the files would undo that"
+    )]
     OthersCameIn,
     /// The commit with the files is not in the repository.
     #[error("the commit {0} that held the files is no longer there")]

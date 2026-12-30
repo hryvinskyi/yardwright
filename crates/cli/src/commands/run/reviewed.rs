@@ -185,7 +185,7 @@ fn apart(
         None
     });
     let is_of_files = kept.as_ref().is_some_and(KeptBack::is_of_files);
-    let is_at_the_commit = kept.map_or(is_of_others, |kept| kept.is_of_the_commit());
+    let is_at_the_commit = is_of_others || kept.as_ref().is_some_and(KeptBack::is_of_the_commit);
     SeenApart {
         without_files: !is_of_others && is_of_files,
         base: Some(base).filter(|base| *base != target.base),

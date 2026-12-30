@@ -188,7 +188,7 @@ async fn work_on(
     let kept = KeptBack::of(record, &pull.base, &pull.head, journal, &looks)?;
     // Another return in its place can leave the files as they are.
     let kept = kept.filter(|kept| waits.is_none() || !kept.is_of_files());
-    if kept.as_ref().is_none_or(KeptBack::is_of_files) {
+    if kept.as_ref().is_none_or(|kept| !kept.ends_it()) {
         let so = "so its agent does not work on it any more.";
         with.is_the_runs(record, settings, &pull, aim, so).await?;
     }

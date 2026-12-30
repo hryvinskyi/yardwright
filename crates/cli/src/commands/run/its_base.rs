@@ -41,9 +41,9 @@ pub(super) fn has_only_what_is_agreed(
 }
 
 /// The refusal of a run whose pull request may hold the code of a fork that nobody agreed to, at the commit it
-/// has `shown`: its base got such code, and what the pull request got since is not all on top of the work of the
-/// run. None where it is not so. The commits of the branch that it `goes_to`, where it gets another base, are
-/// known.
+/// has `shown`: its base got such code, and the pull request got more since than commits that somebody put on
+/// the work of the run. None where it is not so. The commits of the branch that it `goes_to`, where it gets
+/// another base, are known.
 ///
 /// # Errors
 /// A [`Failure`] when git does not say what came in there.
@@ -54,7 +54,8 @@ pub(super) fn shown_without_consent(
     journal: &Journal,
     trees: &Trees,
 ) -> Result<Option<Failure>, Failure> {
-    let Err(refused) = shows_what_is_agreed(record, &ForkRuns::of(&journal.beside())) else {
+    let fork_runs = ForkRuns::of(&journal.beside());
+    let Err(refused) = shows_what_is_agreed(record, &fork_runs) else {
         return Ok(None);
     };
     let known = record.its_last_work().zip(record.progress.run.workplace());
@@ -67,6 +68,7 @@ pub(super) fn shown_without_consent(
         work,
         base: &place.base,
         goes_to,
+        with_fork_code: &fork_runs.commits(),
     };
     let has_more = trees.has_got_more(&policy.settings.base, target, shown, known);
     Ok(has_more.map_err(not_brought_back)?.then_some(refused))

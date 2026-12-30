@@ -45,7 +45,7 @@ const IN_SIGHT = 2;
  */
 export function backWords({ target, head, withoutFiles }) {
   if (withoutFiles) {
-    return 'The run is still to go back to an earlier turn, whose files lack what came into the branch since. Have it go back without the files.';
+    return 'The run is still to go back to an earlier turn, whose files are from another state of its base. Have it go back without the files.';
   }
   if (head !== null) {
     return 'The run is still to go back to an earlier turn, and cannot do that on top of this commit. Go on there by hand.';
@@ -63,7 +63,7 @@ const Drifted = ({ drift }) => (drift === null ? null : [
   drift.target === null ? null : h('p', { key: 'target', class: 'dim' }, 'Its pull request goes into ', h('b', {}, h(Theirs, { text: drift.target })), ' now.'),
   drift.head === null
     ? null
-    : h('p', { key: 'head', class: 'dim' }, 'Its branch on GitHub is at ', h('span', { class: 'mono', title: drift.head }, shortCommit(drift.head)), ', which the run did not push.'),
+    : h('p', { key: 'head', class: 'dim' }, 'Its branch on GitHub is at ', h('span', { class: 'mono', title: drift.head }, shortCommit(drift.head)), drift.goesBack ? '.' : ', which the run did not push.'),
   drift.unpublished ? h('p', { key: 'left', class: 'dim' }, 'The run keeps work that its pull request does not show.') : null,
   drift.goesBack ? h('p', { key: 'back', class: 'dim' }, backWords(drift)) : null,
 ]);

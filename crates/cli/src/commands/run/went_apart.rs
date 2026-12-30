@@ -62,8 +62,10 @@ impl Record {
             head,
             without_files,
         } = self.apart.clone();
-        let head = head.filter(|head| *head != target.head);
         let goes_back = self.progress.run.going_back().is_some();
+        // What it agreed to go on from can keep it from a return all the same.
+        let ends_the_return = goes_back && !without_files;
+        let head = head.filter(|head| ends_the_return || *head != target.head);
         ToldDrift {
             target: base.filter(|base| *base != target.base),
             unpublished: self.kept.as_ref().is_some_and(|kept| kept.stays_off()),

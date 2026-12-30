@@ -73,7 +73,7 @@ fn a_base_that_is_gone_is_counted_from_what_the_branch_holds_of_it_and_never_gue
 /// Each branch begins at the work of a run or at what came into its base. No branch has those commits of the base
 /// any more, as after somebody wrote it anew.
 #[test]
-fn a_branch_got_more_when_what_is_new_in_it_is_neither_known_nor_on_top_of_the_work() {
+fn a_branch_got_more_when_what_is_new_in_it_was_not_put_on_the_work_one_after_the_other() {
     let bench = Bench::new();
     let on = |branch: &str, at: &CommitSha| {
         git(&bench.remote, &["switch", "-q", "-C", branch, at.as_str()]);
@@ -90,7 +90,8 @@ fn a_branch_got_more_when_what_is_new_in_it_is_neither_known_nor_on_top_of_the_w
     on("shown", &began);
     let work = grows(&bench, "work.rs");
 
-    let by_hand = grows(&bench, "by-hand.rs");
+    grows(&bench, "by-hand.rs");
+    let by_hand = grows(&bench, "once-more.rs");
     on("topic", &work);
     let topic = grows(&bench, "topic.rs");
     on("shown", &by_hand);
@@ -108,12 +109,13 @@ fn a_branch_got_more_when_what_is_new_in_it_is_neither_known_nor_on_top_of_the_w
     git(&bench.checkout, &["fetch", "-q", "origin"]);
 
     let target = target_at(work.as_str());
-    let has_got_more = |shown: &CommitSha, base: &CommitSha, goes_to: Option<&str>| {
-        let known = Known {
-            work: &work,
-            base,
-            goes_to,
-        };
+    let nothing_known = Known {
+        work: &work,
+        base: &began,
+        goes_to: None,
+        with_fork_code: &[],
+    };
+    let has_got_more = |shown: &CommitSha, known: Known<'_>| {
         let got = bench
             .trees
             .has_got_more("origin/main", &target, shown, known);
@@ -122,16 +124,30 @@ fn a_branch_got_more_when_what_is_new_in_it_is_neither_known_nor_on_top_of_the_w
     for (what, shown, got) in [
         ("the work", &work, false),
         ("what the work is on", &began, false),
-        ("a commit on top", &by_hand, false),
-        ("a branch from the work", &with_a_topic, false),
+        ("two commits on top", &by_hand, false),
+        ("a branch from the work", &topic, false),
+        ("a branch from the work, merged", &with_a_topic, true),
         ("the base, merged", &with_base, true),
         ("a commit above that merge", &above_it, true),
         ("the work, merged into the base", &into_the_base, true),
         ("the work, put anew on the base", &put_anew, true),
         ("another branch, merged", &with_main, true),
     ] {
-        assert_eq!(has_got_more(shown, &began, None), got, "{what}");
+        assert_eq!(has_got_more(shown, nothing_known), got, "{what}");
     }
-    assert!(!has_got_more(&with_base, &since, None), "it is known");
-    assert!(!has_got_more(&with_main, &began, Some("origin/main")));
+    let from_the_newer = Known {
+        base: &since,
+        ..nothing_known
+    };
+    assert!(!has_got_more(&above_it, from_the_newer), "it is known");
+    let into_main = Known {
+        goes_to: Some("origin/main"),
+        ..nothing_known
+    };
+    assert!(!has_got_more(&with_main, into_main));
+    let of_a_fork = Known {
+        with_fork_code: std::slice::from_ref(&topic),
+        ..nothing_known
+    };
+    assert!(has_got_more(&topic, of_a_fork));
 }

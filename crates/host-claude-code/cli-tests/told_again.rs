@@ -50,14 +50,14 @@ pub(in super::super) fn cut_short(lab: &Lab, key: &str, piece: &str) -> String {
 
 /// Stops the run that `command` has go on, while an agent is at `piece` of the work. What that command
 /// printed.
-pub(super) fn cut_short_at(lab: &Lab, command: &[&str; 3], piece: &str) -> String {
+pub(in super::super) fn cut_short_at(lab: &Lab, command: &[&str], piece: &str) -> String {
     let out = stopped_at(lab, command, piece);
     assert!(out.contains("its work was stopped"), "{out}");
     out
 }
 
 /// The same, whatever becomes of the work by that.
-pub(super) fn stopped_at(lab: &Lab, command: &[&str; 3], piece: &str) -> String {
+pub(super) fn stopped_at(lab: &Lab, command: &[&str], piece: &str) -> String {
     let hangs = lab.bin.join(format!("hang-{piece}"));
     fs::write(&hangs, "").unwrap();
     // An agent that was stopped before left it.

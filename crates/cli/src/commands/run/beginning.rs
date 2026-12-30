@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
+use yw_domain::commit::CommitSha;
 use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
 use yw_domain::run::start_point::{Began, BeganFrom, FromPull, PullWay, StartsFrom};
@@ -147,6 +148,14 @@ impl Beginning {
         }
     }
 
+    /// The commit that the run begins from; none where it begins from its base.
+    pub fn commit(&self) -> Option<&CommitSha> {
+        match self {
+            Self::Pull(then) => Some(&then.asked.head),
+            Self::Run(then) => then.from.as_ref().map(StartCommit::commit),
+        }
+    }
+
     /// Whether the code of a fork is there.
     pub const fn has_fork_code(&self) -> bool {
         match self {
@@ -197,6 +206,15 @@ impl Record {
     pub fn works_with_fork_code(&self) -> bool {
         let beginning = self.beginning.as_ref();
         beginning.is_some_and(Beginning::has_fork_code) || self.agreed_fork_code.is_some()
+    }
+
+    /// The commits below the work of the run with which it got the code of a fork: the one it began from and the
+    /// one of its base, as nobody wrote down which of the two brought it. None for a run without such code.
+    pub fn got_fork_code_with(&self) -> impl Iterator<Item = &CommitSha> {
+        let began = self.beginning.as_ref().and_then(Beginning::commit);
+        let base = self.place().map(|place| &place.base);
+        let both = [began, base].into_iter().flatten();
+        both.filter(|_| self.works_with_fork_code())
     }
 
     /// The run of this machine that worked with the code of a fork and from whose work this one got it.

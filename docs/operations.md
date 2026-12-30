@@ -2772,9 +2772,9 @@ that you let work with the code of another fork:
 
 - `yw run retarget` refuses a branch that holds it.
 - When its base got such code since, the run does not go on. A run whose pull request waits for you stays as it is, and
-  `yw run retarget` gives it another base. That command refuses when the pull request got something since the run worked
-  there that is not on top of the run's work. This is so after somebody merged a branch into it, on GitHub or by hand,
-  or rebased it. The code may be in there already, and another base does not take it out. `yw run go-on-from` is no
+  `yw run retarget` gives it another base. That command refuses when the pull request may have the code already, as
+  another base does not take it out. This is so after somebody merged a branch into it since the run worked there, on
+  GitHub or by hand, or put the commits on it with which a run of this machine got the code. `yw run go-on-from` is no
   consent to it either. Go on by hand then, or with the commands that the refusal prints.
 - A run that was at work ends before its push and keeps its branch. The refusal prints the command that begins another
   run from there with your consent.
@@ -2786,7 +2786,8 @@ not recognise:
 
 - the work of a run on another machine;
 - a branch that somebody made from such a branch by hand, or a pull request that goes into one of those;
-- such code that came into a base by a merge on GitHub.
+- such code that came into a base by a merge on GitHub;
+- such code in commits that somebody copied onto the work of the run.
 
 Look at where the code comes from before you begin from it. When you know that such code is there and yw does not, add
 `--run-fork-code` all the same. The run then gets no files of `copy`, the terminal says that yw knows of no such code

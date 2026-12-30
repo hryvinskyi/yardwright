@@ -59,7 +59,7 @@ fn fails_to_go_back(lab: &Lab, key: &str) {
 }
 
 /// The same for its `turn`.
-fn fails_to_go_back_to(lab: &Lab, key: &str, turn: &str) {
+pub(in super::super) fn fails_to_go_back_to(lab: &Lab, key: &str, turn: &str) {
     let full = lab.bin.join("full");
     fs::write(&full, "").unwrap();
     before_git(lab, &fails_to_commit_while(&full));
@@ -70,14 +70,14 @@ fn fails_to_go_back_to(lab: &Lab, key: &str, turn: &str) {
 
 /// What the run says that does not go on.
 #[track_caller]
-fn stays(lab: &Lab, key: &str) -> String {
+pub(in super::super) fn stays(lab: &Lab, key: &str) -> String {
     let resumed = lab.yw(&["run", "resume", key]);
     assert!(!resumed.status.success(), "{}", text(&resumed.stdout));
     text(&resumed.stderr)
 }
 
 /// What the status of the runs prints.
-fn status(lab: &Lab) -> String {
+pub(in super::super) fn status(lab: &Lab) -> String {
     text(&lab.yw(&["run", "status"]).stdout)
 }
 
@@ -317,22 +317,36 @@ fn a_run_does_not_go_back_where_the_forge_merged_another_base_in() {
 }
 
 /// Neither can be had before the other: it takes no commit of others until it went back, and its return would
-/// leave theirs out.
+/// leave theirs out. The base that its pull request had before does not help it then either.
 #[test]
 fn a_run_that_is_to_go_back_below_a_commit_of_others_is_left_to_its_person() {
     let lab = watched("", "");
     let (item, key) = whose_return_failed(&lab, 135);
     let head = by_hand(&lab, &item, "one.rs");
-    for says in [stays(&lab, &key), status(&lab)] {
-        assert!(says.contains("o on there by hand"), "{says}");
-        assert!(!says.contains("go-on-from"), "{says}");
-    }
+    let is_left_to_them = || {
+        for says in [stays(&lab, &key), status(&lab)] {
+            assert!(says.contains("o on there by hand"), "{says}");
+            for another in ["go-on-from", "ive it main back"] {
+                assert!(!says.contains(another), "{another}: {says}");
+            }
+        }
+    };
+    is_left_to_them();
     let below = ToldDrift {
         head: Some(head.parse().unwrap()),
         goes_back: true,
         ..ToldDrift::default()
     };
     assert_eq!(drift(&lab, &item, &key), below);
+
+    release_begins(&lab);
+    fs::write(lab.bin.join("retargeted"), "release/2").unwrap();
+    is_left_to_them();
+    let elsewhere = ToldDrift {
+        target: Some("release/2".parse().unwrap()),
+        ..below
+    };
+    assert_eq!(drift(&lab, &item, &key), elsewhere);
 }
 
 /// The files of that turn lack what the base brought. The agent can take that turn up all the same.

@@ -63,6 +63,11 @@ impl KeptBack {
         matches!(self, Self::Files)
     }
 
+    /// Whether nothing that its person does at the pull request has the run make that return.
+    pub(super) const fn ends_it(&self) -> bool {
+        matches!(self, Self::Apart | Self::ForkCode(_))
+    }
+
     /// Whether it is the commit there that keeps the run, and not the base it goes into.
     pub(super) const fn is_of_the_commit(&self) -> bool {
         !matches!(self, Self::Elsewhere(_))

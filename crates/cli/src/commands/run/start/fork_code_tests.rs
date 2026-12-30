@@ -19,6 +19,7 @@ pub(in super::super) fn that_left(branch: &str, pull: Option<&str>, run: &str) -
         from: None,
         pull: pull.map(|pull| pull.parse().unwrap()),
         branch: Some(("acme/widgets".to_owned(), branch.parse().unwrap())),
+        got_it_with: Vec::new(),
     }])
 }
 
@@ -63,6 +64,11 @@ fn of(record: &Record, run: &str, number: u32, beginning: Option<Beginning>) -> 
 #[test]
 fn a_run_works_with_fork_code_when_it_begins_from_a_fork_or_from_a_run_that_worked_with_it() {
     let run = "r-00000000000a";
+    let brought_by = |record: &Record, commit: &CommitSha| {
+        ForkRuns::among(&[(record.clone(), None)])
+            .commits()
+            .contains(commit)
+    };
     for (beginning, does) in [
         (from_a_pull(|_| {}), false),
         (from_a_pull(|then| then.from_fork = true), true),
@@ -76,14 +82,19 @@ fn a_run_works_with_fork_code_when_it_begins_from_a_fork_or_from_a_run_that_work
         let case = format!("{beginning:?}");
         let record = of(&begun_in_a_pull(), run, 7, Some(beginning));
         assert_eq!(record.works_with_fork_code(), does, "{case}");
+        let began = record.beginning.as_ref().unwrap().commit().unwrap();
+        assert_eq!(brought_by(&record, began), does, "{case}");
     }
     let from_its_base = of(&begun_in_a_pull(), run, 7, None);
     assert!(!from_its_base.works_with_fork_code());
+    let base = from_its_base.place().unwrap().base.clone();
+    assert!(!brought_by(&from_its_base, &base));
     let agreed_to = Record {
         agreed_fork_code: agreed("main", None),
         ..from_its_base
     };
     assert!(agreed_to.works_with_fork_code());
+    assert!(brought_by(&agreed_to, &base));
 }
 
 #[test]
