@@ -1,21 +1,21 @@
 //! Classes, with what they hold and stand under.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use tree_sitter::Node;
 use yw_code_model::facts::{
     DeclarationKind, LocalId, ReferenceRole, Supertype, SupertypeRole, Target,
 };
 use yw_code_model::place::Span;
-use yw_code_model::terms::{MOST_TERM_NODES, Term};
+use yw_code_model::terms::{MOST_TERM_NODES, Term, TermKind};
 
-use super::super::outline::Shape;
+use super::super::outline::{FieldSite, Shape};
 use super::super::terms;
 use super::super::written::{is_builtin, only, parts, standard};
 use super::Reader;
 use super::annotations::Depth;
 use super::flow::Closer;
-use super::names::nowhere;
+use super::names::{Meaning, nowhere};
 
 /// How many types are kept of what a name is given.
 pub(super) const MOST_WRITES: usize = MOST_TERM_NODES + 1;
@@ -66,6 +66,8 @@ pub(super) struct Attribute {
     pub(super) statement: usize,
     /// Whether what it is given says its type, which a property says by itself.
     pub(super) is_given: bool,
+    /// Whether only methods give it, so that no annotation of theirs states its type firmly.
+    pub(super) is_by_methods: bool,
 }
 
 /// A class that the walk is inside of.
@@ -74,6 +76,8 @@ pub(super) struct ClassFrame<'t> {
     /// The attributes that are declared, with the statement that each was declared by.
     pub(super) fields: HashMap<&'t str, Attribute>,
     pub(super) types: HashMap<&'t str, FieldTypes>,
+    /// The attributes that the constructor gives the object whichever way it goes.
+    pub(super) given: HashSet<&'t str>,
 }
 
 impl<'t> Reader<'t, '_> {
@@ -86,16 +90,9 @@ impl<'t> Reader<'t, '_> {
         };
         let name = self.source.text(name_node);
         let block_id = self.blocks.last().copied().unwrap_or_default();
-        let is_replaced = self
-            .outline
-            .block(block_id)
-            .is_some_and(|block| block.is_replaced(name));
-        let kind = if is_replaced {
-            DeclarationKind::Constant
-        } else {
-            DeclarationKind::Type
-        };
-        let declaration = self.declare(kind, name_node, whole, whole.id());
+        let block = self.outline.block(block_id);
+        let is_rebound = is_wrapped || block.is_some_and(|block| block.is_rebound(name));
+        let declaration = self.declare(DeclarationKind::Type, name_node, whole, whole.id());
         if let Some(id) = declaration {
             self.sources.push(id);
         }
@@ -107,18 +104,21 @@ impl<'t> Reader<'t, '_> {
         if let Some(own) = declaration.and_then(|id| self.facts.declaration(id)) {
             own.generics = names;
             own.supertypes = supertypes;
-            if is_wrapped {
-                own.result = terms::unknown(own.extent);
-            }
+            own.rebound = is_rebound;
         }
         self.blocks.push(node.id());
         self.classes.push(ClassFrame {
             name,
             fields: HashMap::new(),
             types: HashMap::new(),
+            given: HashSet::new(),
         });
+        let may_inherit = self.may_inherit(node);
         if let Some(shape) = self.outline.class(node.id()) {
-            self.declare_fields(shape);
+            if let Some(class) = self.classes.last_mut() {
+                class.given.clone_from(&shape.by_constructor);
+            }
+            self.declare_fields(shape, may_inherit);
         }
         self.closers.push((
             node.id(),
@@ -129,33 +129,95 @@ impl<'t> Reader<'t, '_> {
         ));
     }
 
+    /// Whether a class stands under one that may have a member of any name.
+    fn may_inherit(&self, class: Node<'t>) -> bool {
+        let list = class.child_by_field_name("superclasses");
+        let bases = list.map(parts).unwrap_or_default().into_iter();
+        let mut bases = bases.filter(|base| base.kind() != "keyword_argument");
+        bases.any(|base| {
+            let written = base
+                .child_by_field_name("value")
+                .filter(|_| base.kind() == "subscript")
+                .unwrap_or(base);
+            // These have no members that an attribute could be meant for.
+            let is_bare = self.library(written).is_some_and(|(module, name)| {
+                matches!(
+                    (standard(&module), name),
+                    ("typing", "Protocol" | "Generic") | ("abc", "ABC")
+                )
+            });
+            !is_bare && self.source.text(written) != "object"
+        })
+    }
+
     /// Declares the attributes of a class, so that its methods find them.
-    fn declare_fields(&mut self, shape: &Shape<'t>) {
+    fn declare_fields(&mut self, shape: &Shape<'t>, may_inherit: bool) {
         for site in &shape.fields {
-            if shape.methods.contains(site.name) {
-                continue;
+            let is_always_given =
+                shape.by_constructor.contains(site.name) || shape.by_body.contains(site.name);
+            let site = if shape.methods.contains(site.name) {
+                // Beside a method only what the constructor always gives the object is an attribute
+                // of its own. A property is written to by its own function, which makes none.
+                let given = shape.given.get(site.name).filter(|_| {
+                    shape.by_constructor.contains(site.name)
+                        && !shape.properties.contains(site.name)
+                });
+                let Some(given) = given else {
+                    continue;
+                };
+                given
+            } else {
+                site
+            };
+            // Where an object may be left without it, the name means what a class above has.
+            self.declare_field(*site, may_inherit && !is_always_given, false);
+        }
+        if !may_inherit {
+            return;
+        }
+        for site in &shape.by_methods {
+            let is_declared = self
+                .classes
+                .last()
+                .is_some_and(|class| class.fields.contains_key(site.name));
+            if !is_declared && !shape.methods.contains(site.name) {
+                self.declare_field(*site, true, true);
             }
-            let id = self.declare(
-                DeclarationKind::Field,
-                site.at,
-                site.statement,
-                site.statement.id(),
-            );
-            if let Some(id) = id {
-                self.told.marks.declarations.insert(site.statement.id());
-                self.told.marks.names.insert(site.at.id());
-                if let Some(value) = site.statement.child_by_field_name("right") {
-                    self.told.marks.bodies.insert(value.id());
-                }
-                if let Some(class) = self.classes.last_mut() {
-                    let attribute = Attribute {
-                        id,
-                        statement: site.statement.id(),
-                        is_given: true,
-                    };
-                    class.fields.insert(site.name, attribute);
-                }
-            }
+        }
+    }
+
+    fn declare_field(&mut self, site: FieldSite<'t>, is_rebound: bool, is_by_methods: bool) {
+        let id = self.declare(
+            DeclarationKind::Field,
+            site.at,
+            site.statement,
+            site.statement.id(),
+        );
+        let Some(id) = id else {
+            return;
+        };
+        if let Some(own) = self.facts.declaration(id) {
+            own.rebound = is_rebound;
+        }
+        self.told.marks.declarations.insert(site.statement.id());
+        self.told.marks.names.insert(site.at.id());
+        // The value of an assignment, or of the `setattr` that does the same.
+        let arguments = site.statement.child_by_field_name("arguments");
+        let value = site
+            .statement
+            .child_by_field_name("right")
+            .or_else(|| arguments.and_then(|arguments| parts(arguments).get(2).copied()));
+        if let Some(value) = value {
+            self.told.marks.bodies.insert(value.id());
+        }
+        if let Some(class) = self.classes.last_mut() {
+            let attribute = Attribute {
+                id,
+                statement: site.statement.id(),
+                is_given: true,
+                is_by_methods,
+            };
+            class.fields.insert(site.name, attribute);
         }
     }
 
@@ -175,7 +237,12 @@ impl<'t> Reader<'t, '_> {
             if let Some(own) = self.facts.declaration(attribute.id)
                 && own.kind == DeclarationKind::Field
             {
-                own.result = types.result(own.extent);
+                let result = types.result(own.extent);
+                own.result = if attribute.is_by_methods {
+                    terms::inferred(result)
+                } else {
+                    result
+                };
             }
         }
     }
@@ -260,6 +327,10 @@ impl<'t> Reader<'t, '_> {
             return;
         };
         let inner = only(left).unwrap_or(left);
+        if !matches!(inner.kind(), "identifier" | "generic_type") {
+            self.write_through_type(inner, right);
+            return;
+        }
         let name = only(inner)
             .filter(|_| inner.kind() == "generic_type")
             .unwrap_or(inner);
@@ -292,7 +363,42 @@ impl<'t> Reader<'t, '_> {
         }
     }
 
-    /// Turns the methods that are given another value into fields of nothing known.
+    /// `type(self).name = value`, which the grammar takes for an alias of a type. Python takes it
+    /// for one only when a name follows `type`, so this writes into what `type` gives.
+    fn write_through_type(&mut self, target: Node<'t>, value: Node<'t>) {
+        if let Some(value) = only(value) {
+            self.evaluate(value);
+        }
+        // With an annotation the grammar holds the two together.
+        let target = Some(target)
+            .filter(|target| target.kind() != "constrained_type")
+            .or_else(|| only(target).and_then(only));
+        let Some(target) = target else {
+            return;
+        };
+        let object = target.child_by_field_name("object").and_then(only);
+        let attribute = target.child_by_field_name("attribute");
+        let (Some(object), Some(attribute)) = (object, attribute) else {
+            return;
+        };
+        if !self.is_receiver(object)
+            || !matches!(self.meaning("type", object.start_byte()), Meaning::Builtin)
+        {
+            return;
+        }
+        let name = self.source.text(attribute);
+        let at = self.source.span(attribute);
+        let class = terms::class(terms::stated(TermKind::This, at));
+        self.doubt(&class, name);
+        let target = Target::Member {
+            receiver: class,
+            name: name.to_owned(),
+        };
+        self.refer(ReferenceRole::Field, name, target, at);
+    }
+
+    /// Marks the methods and the classes inside a class that are given another value in or through
+    /// it, and the properties that are given one through the class.
     pub(super) fn settle_doubts(&mut self) {
         if self.doubts.is_empty() {
             return;
@@ -301,18 +407,21 @@ impl<'t> Reader<'t, '_> {
             let Some(own) = self.facts.declaration(LocalId(id)) else {
                 continue;
             };
-            if own.kind != DeclarationKind::Method {
+            // What an object is given, the function of a property takes.
+            let needs_the_class = self.properties.contains(&LocalId(id));
+            if !needs_the_class
+                && !matches!(own.kind, DeclarationKind::Method | DeclarationKind::Type)
+            {
                 continue;
             }
             let (container, name) = (own.container, own.name.clone());
             let class = container.and_then(|container| self.facts.declaration(container));
             let class = class.map(|class| class.name.clone());
-            if class.is_some_and(|class| self.doubts.contains(&(class, name)))
+            let written = class.and_then(|class| self.doubts.get(&(class, name)));
+            if written.is_some_and(|through_the_class| *through_the_class || !needs_the_class)
                 && let Some(own) = self.facts.declaration(LocalId(id))
             {
-                own.kind = DeclarationKind::Field;
-                own.result = terms::unknown(own.extent);
-                own.parameters.clear();
+                own.rebound = true;
             }
         }
     }

@@ -68,8 +68,9 @@ impl<'t> Reader<'t, '_> {
         })
     }
 
-    /// What a name stands for where it is read, at an offset of the text.
-    pub(super) fn meaning(&self, name: &str, at: usize) -> Meaning {
+    /// The block that binds a name where it is read, by its place among the blocks, and what it
+    /// does with the name.
+    fn binding(&self, name: &str) -> Option<(usize, &Bound<'t>)> {
         let innermost = self.blocks.len().saturating_sub(1);
         for position in (1..self.blocks.len()).rev() {
             let Some(block) = self.block(position) else {
@@ -85,19 +86,33 @@ impl<'t> Reader<'t, '_> {
                 continue;
             }
             if let Some(own) = block.bindings.get(name) {
-                return if block.kind == Kind::Class {
-                    Meaning::Member
-                } else {
-                    self.local_meaning(name, position, own)
-                };
+                return Some((position, own));
             }
         }
-        self.module_meaning(name, at)
+        self.block(0)?.bindings.get(name).map(|own| (0, own))
+    }
+
+    /// What a name stands for where it is read, at an offset of the text.
+    pub(super) fn meaning(&self, name: &str, at: usize) -> Meaning {
+        match self.binding(name) {
+            Some((position @ 1.., own)) => match self.block(position) {
+                Some(block) if block.kind == Kind::Class => Meaning::Member,
+                _ => self.local_meaning(name, position, own),
+            },
+            _ => self.module_meaning(name, at),
+        }
+    }
+
+    /// Whether a name is that of a function, a class or something imported that is given a value
+    /// too.
+    pub(super) fn is_given_anew(&self, name: &str) -> bool {
+        self.binding(name).is_some_and(|(_, own)| own.is_replaced())
     }
 
     /// What a name stands for that a function binds.
     fn local_meaning(&self, name: &str, position: usize, own: &Bound<'t>) -> Meaning {
-        if own.is_replaced() {
+        // What is imported and given a value too has no declaration that could be told of it.
+        if own.is_replaced() && !own.imports.is_empty() {
             return Meaning::Path {
                 path: nowhere(name),
                 module: None,
@@ -111,7 +126,7 @@ impl<'t> Reader<'t, '_> {
                 module,
             };
         }
-        let is_declared = own.values == 0 && own.imports.is_empty();
+        let is_declared = own.imports.is_empty() && (own.is_defined || own.values == 0);
         if !is_declared {
             return Meaning::Variable(position);
         }
@@ -158,7 +173,7 @@ impl<'t> Reader<'t, '_> {
         }
         let mut module = None;
         if let Some(own) = own {
-            if own.is_replaced() {
+            if own.is_replaced() && !own.imports.is_empty() {
                 return Meaning::Path {
                     path: nowhere(name),
                     module: None,

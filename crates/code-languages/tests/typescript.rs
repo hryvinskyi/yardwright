@@ -579,6 +579,25 @@ declare function outside(): void;
     ]
     .map(|(name, kind, seen, replaceable)| (name.to_owned(), kind, seen, replaceable));
     assert_eq!(told, expected);
+    let of_types = |facts: &FileFacts| -> Vec<_> {
+        let own = facts.declarations.iter().filter(|one| one.on_type);
+        own.filter_map(|one| facts.qualified(one.id)).collect()
+    };
+    // An object is the only one that has its members, so there is no value of its type.
+    let own = [
+        "Store::MOST",
+        "table::a",
+        "table::hide",
+        "table::show",
+        "table::last",
+    ];
+    assert_eq!(of_types(&facts), own);
+    let object = facts_of(
+        TS,
+        b"export default { go() {}, stop, get size() { return 1; } };",
+    );
+    let own = ["default::go", "default::stop", "default::size"];
+    assert_eq!(of_types(&object), own);
     let store = declared(&facts, "Store");
     assert_eq!(store.generics, ["T"]);
     let above: Vec<_> = store
@@ -659,7 +678,7 @@ fn a_class_of_javascript_has_the_fields_that_its_code_puts_into_it() {
     let store = declared(&facts, "Shop::store");
     assert_eq!(
         (store.kind, short(&term(&store.result))),
-        (Field, "Store^".to_owned())
+        (Field, "Store()^".to_owned())
     );
     assert_eq!(leads_from(JS, text, "open"), "this.store . open");
 }
@@ -671,6 +690,7 @@ enum Kind { Big }
 function make(): Store { return new Store(); }
 function load(): Promise<Store> { return Promise.resolve(make()); }
 const MOST: number = 5;
+class Bag<T> { item: T; }
 const table = { hide() {} };
 const shared = new Store();
 ";
@@ -687,14 +707,15 @@ fn a_value_has_the_type_that_its_expression_gives() {
         ("store.id", "Store.id"),
         ("store['id']", "Store.id"),
         ("store[key]", "?UnknownReceiver"),
-        ("new Store()", "Store"),
+        ("new Store()", "Store()"),
+        ("new Bag<Shop>()", "(Bag() | Bag<Shop>~)"),
         ("new Map<string, Store>()", "Map<string, Store>"),
-        ("Store", "class Store"),
+        ("Store", "value Store"),
         ("Kind.Big", "class Kind.Big"),
         ("make", "fn -> make()"),
         ("table", "class table"),
         ("MOST", "number"),
-        ("shared", "Store"),
+        ("shared", "Store()"),
         ("await load()", "await load()"),
         ("await store", "Store"),
         ("stores[0]", "Store"),
@@ -791,27 +812,27 @@ class Late { constructor() { this.a = 1; } a; }
     for (name, expected) in [
         ("Store::open", "this"),
         ("Store::quiet", "null^"),
-        ("Store::later", "Promise<Store>^"),
+        ("Store::later", "Promise<Store()>^"),
         ("Store::each", "?UnknownReceiver"),
-        ("Store::store", "Store^"),
-        ("Store::either", "(number | Store)^"),
+        ("Store::store", "Store()^"),
+        ("Store::either", "(number | Store())^"),
         ("Store::make", "this^"),
         ("Alias", "(Store | null)"),
         ("Kind::Big", "Kind"),
-        ("store", "Store"),
+        ("store", "Store()"),
         // Any code of the file may have put something else into it.
         ("changed", "?UnknownReceiver"),
-        ("inner", "Store.store"),
+        ("inner", "Store().store"),
         ("Late::a", "number^"),
     ] {
         assert_eq!(result(TS, text, name), expected, "{name}");
     }
     let class = "class Store {}";
     let default = format!("export default new Store(); {class}");
-    assert_eq!(result(TS, &default, "default"), "Store");
+    assert_eq!(result(TS, &default, "default"), "Store()");
     // Whoever takes the module in can put something else into it.
     let member = format!("exports.store = new Store(); {class}");
-    assert_eq!(result(JS, &member, "store"), "Store^");
+    assert_eq!(result(JS, &member, "store"), "Store()^");
 }
 
 #[test]
@@ -839,7 +860,19 @@ fn a_name_from_elsewhere_stands_for_whatever_is_declared_there() {
             TS,
             "import { Api } from './api';",
             "new Api()",
+            "src/api#Api()",
+        ),
+        (
+            TS,
+            "import * as all from './api'; declare const own: all.Api;",
+            "own",
             "src/api#Api",
+        ),
+        (
+            TS,
+            "import * as all from './api'; declare const own: typeof all.Api;",
+            "own",
+            "value src/api#Api",
         ),
         // Nothing that is graphed can declare it.
         (
@@ -972,12 +1005,12 @@ fn a_check_leaves_the_types_that_it_does_not_take_away() {
         (
             "if (s instanceof A) { s; } else { s; }",
             "s@2",
-            "((A | B) & A)",
+            "((A | B) & A())",
         ),
         (
             "if (s instanceof A) { s; } else { s; }",
             "s@3",
-            "((A | B) - A)",
+            "((A | B) - A())",
         ),
         (
             "if (typeof u === 'string') { u; } else { u; }",
@@ -1166,7 +1199,7 @@ fn a_constant_of_the_file_is_known_before_its_line_is_reached() {
         told,
         [
             "Store . go",
-            "Store . go",
+            "Store() . go",
             "class c . go",
             // Its line says what it is, and no line in between could change that.
             "value d . go"
@@ -1178,7 +1211,7 @@ fn a_constant_of_the_file_is_known_before_its_line_is_reached() {
 fn this_is_the_object_or_the_class_whose_member_runs() {
     let text = "class A extends B { go() { this.a(); super.b(); const g = () => this.c(); \
                 function h() { this.d(); } } static make() { this.e(); } field = this.f(); } \
-                const table = { go() { this.g(); } }; this.h();";
+                const table = { go() { this.g(); }, late: () => this.i() }; this.h();";
     for (mark, expected) in [
         ("a", "this . a"),
         ("b", "parent . b"),
@@ -1187,8 +1220,10 @@ fn this_is_the_object_or_the_class_whose_member_runs() {
         ("d", "?UnknownReceiver . d"),
         ("e", "class this . e"),
         ("f", "this . f"),
-        ("g@2", "this . g"),
+        ("g@2", "class this . g"),
         ("h@2", "?UnknownReceiver . h"),
+        // It has the object of the place where it is written.
+        ("i", "?UnknownReceiver . i"),
     ] {
         assert_eq!(leads_from(TS, text, mark), expected, "{mark}");
     }
@@ -1253,77 +1288,206 @@ fn a_function_inside_another_is_never_taken_for_one_of_the_same_name_outside() {
 }
 
 #[test]
-fn what_is_given_another_value_is_not_taken_for_what_was_declared() {
-    for (text, mark) in [
-        ("function a() {} a = other; a();", "a@3"),
-        ("class A {} A = other(A); new A();", "A@4"),
-        ("import { a } from './b'; a = other; a();", "a@3"),
-    ] {
-        let expected = format!("nowhere ({})", mark.split('@').next().unwrap());
-        assert_eq!(leads_from(JS, text, mark), expected, "{text}");
-    }
-    // Another file asks for the name alone, so its declaration has to say it.
-    for (file, text, kind) in [
+fn what_its_own_file_gives_another_value_keeps_its_kind_and_is_rebound() {
+    for (file, text, kind, is_rebound) in [
         (
             JS,
             "function a(b) { return 1; } a = other; module.exports = { a };",
-            Field,
+            Function,
+            true,
         ),
         (
             TS,
             "export function a(b: number) { return 1; } function c() { a = other; }",
-            Field,
+            Function,
+            true,
         ),
-        (JS, "a = other; export function a(b) { return 1; }", Field),
-        (JS, "class a {} a = other; module.exports = { a };", Field),
-        (JS, "export let a = b => 1; a = other;", Field),
-        (JS, "export let a = class {}; a = other;", Field),
+        (
+            JS,
+            "a = other; export function a(b) { return 1; }",
+            Function,
+            true,
+        ),
+        (
+            JS,
+            "class a {} a = other; module.exports = { a };",
+            Type,
+            true,
+        ),
+        (JS, "export let a = b => 1; a = other;", Function, true),
+        (JS, "export let a = class {}; a = other;", Type, true),
         // It never brought a function of its own, and a call of it calls whatever it holds.
-        (JS, "export let a = null; a = other;", Constant),
+        (JS, "export let a = null; a = other;", Constant, false),
+        (
+            JS,
+            "export let a = { go() {} }; a = other;",
+            Constant,
+            false,
+        ),
         // Something else that has the same name is changed.
         (
             JS,
             "export function a() {} function c() { let a; a = other; }",
             Function,
+            false,
         ),
-        (JS, "export function a() {} other.a = other;", Function),
+        (
+            JS,
+            "export function a() {} other.a = other;",
+            Function,
+            false,
+        ),
     ] {
         let facts = facts_of(file, text.as_bytes());
         let own = declared(&facts, "a");
-        assert_eq!(own.kind, kind, "{text}");
-        if kind == Field {
-            assert_eq!(result(file, text, "a"), "?UnknownReceiver", "{text}");
-            assert_eq!(own.parameters, [], "{text}");
+        assert_eq!((own.kind, own.rebound), (kind, is_rebound), "{text}");
+        if kind == Function && is_rebound {
+            let told = (short(&term(&own.result)), own.parameters.len());
+            assert_eq!(told, ("number^".to_owned(), 1), "{text}");
         }
     }
+    // What is imported is declared elsewhere, and the name says nothing of that any more.
+    let text = "import { a } from './b'; a = other; a();";
+    assert_eq!(leads_from(JS, text, "a@3"), "nowhere (a)");
+    // Nothing keeps a list of JavaScript from being given something else.
+    let list = "class A {} const list = [new A()]; list;";
+    assert_eq!(local(JS, "function f() { ", list, "list@2"), "Array<A()^>");
+    assert_eq!(local(TS, "function f() { ", list, "list@2"), "Array<A()>");
+}
+
+#[test]
+fn a_member_that_its_file_gives_another_function_is_rebound() {
     let text = "\
 class A {
-  run = () => 1; own() {} bound() {} taken() {} put() {} kept() {}
-  constructor() { this.run = other; this.own = other; this.bound = this.bound.bind(this);
-    this.taken = this.kept.bind(this); }
+  run = () => 1; own() {} taken() {} put() {} kept() {} one() {} two() {} three() {} four() {}
+  static make() {} static made() {}
+  constructor() { this.run = other; this.own = other; this.taken = this.kept.bind(this); }
+  static { this.made = other; }
 }
 const table = { run: () => 1, kept: () => 1 };
 table.run = other;
-A.prototype.put = other;";
+A.prototype.put = other;
+A.make = other;
+const a = new A();
+a.one = other;
+Object.assign(A.prototype, { two: other });
+Object.defineProperty(A.prototype, 'three', { value: other });
+class B { any() {} }
+Object.assign(B.prototype, other);
+A.prototype['four'] = other;
+class C { any() {} }
+C.prototype[a] = other;
+const box = { go() {}, set() { const self = this; self.go = other; } };";
     let facts = facts_of(JS, text.as_bytes());
-    for (name, kind) in [
-        ("A::run", Field),
-        ("A::own", Field),
-        // It is the same one, for whichever object it is called.
-        ("A::bound", Method),
-        ("A::taken", Field),
-        ("A::put", Field),
-        ("A::kept", Method),
-        ("table::run", Field),
-        ("table::kept", Method),
+    for (name, is_rebound) in [
+        ("A::run", true),
+        ("A::own", true),
+        ("A::taken", true),
+        ("A::put", true),
+        ("A::make", true),
+        ("A::made", true),
+        ("A::one", true),
+        ("A::two", true),
+        ("A::three", true),
+        // Whatever is put there may have any name.
+        ("B::any", true),
+        ("A::four", true),
+        ("C::any", true),
+        ("A::kept", false),
+        ("table::run", true),
+        ("box::go", true),
+        ("table::kept", false),
     ] {
-        assert_eq!(declared(&facts, name).kind, kind, "{name}");
+        let own = declared(&facts, name);
+        assert_eq!((own.kind, own.rebound), (Method, is_rebound), "{name}");
     }
-    assert_eq!(result(JS, text, "table::run"), "?UnknownReceiver");
-    // Nothing keeps a list of JavaScript from being given something else.
-    let list = "class A {} const list = [new A()]; list;";
-    assert_eq!(local(JS, "function f() { ", list, "list@2"), "Array<A^>");
-    assert_eq!(local(TS, "function f() { ", list, "list@2"), "Array<A>");
+}
+
+#[test]
+fn a_member_that_is_bound_to_its_object_is_the_same_one() {
+    let text = "\
+class Base { go() {} }
+class Own extends Base {
+  constructor() { super(); this.run = this.run.bind(this); this.go = this.go.bind(this); }
+  start() { this.late = this.late.bind(this); const self = this; self.last = this.last.bind(self); }
+  run() {} late() {} last() {}
+}
+const table = { run: () => 1 };
+table.run = table.run.bind(table);";
+    let facts = facts_of(JS, text.as_bytes());
+    for name in ["Own::run", "Own::late", "Own::last", "table::run"] {
+        let own = declared(&facts, name);
+        assert_eq!((own.kind, own.rebound), (Method, false), "{name}");
+    }
+    // A field would hide the member of the class above.
+    assert!(!names(&facts).contains(&"Own::go".to_owned()));
+    // The function of another object is another one.
+    let other = "class A { go() {} set(a) { this.go = a.go.bind(this); } }";
+    let facts = facts_of(JS, other.as_bytes());
+    assert!(declared(&facts, "A::go").rebound);
+}
+
+#[test]
+fn a_field_that_an_object_may_not_have_leaves_the_member_of_the_class_above() {
+    let within =
+        |code: &str| format!("class A extends B {{ constructor(a) {{ super(); {code} }} }}");
+    for (text, is_rebound) in [
+        (within("this.go = b;"), false),
+        (within("if (a) this.go = b;"), true),
+        (within("while (a) this.go = b;"), true),
+        // Whoever is given the function runs it or not.
+        (within("a(() => { this.go = b; });"), true),
+        // It is not reached on every way.
+        (within("if (a) return; this.go = b;"), true),
+        (within("if (a) this.go = b; this.go = c;"), false),
+        (
+            "class A extends B { set() { this.go = b; } }".to_owned(),
+            true,
+        ),
+        (
+            "class A extends mix(B) { constructor(a) { if (a) this.go = b; } }".to_owned(),
+            true,
+        ),
+        // There is nothing else that could be meant.
+        (
+            "class A { constructor(a) { if (a) this.go = b; } }".to_owned(),
+            false,
+        ),
+        (
+            "class A extends B { go; constructor(a) { if (a) this.go = b; } }".to_owned(),
+            false,
+        ),
+    ] {
+        let facts = facts_of(JS, text.as_bytes());
+        let own = declared(&facts, "A::go");
+        assert_eq!((own.kind, own.rebound), (Field, is_rebound), "{text}");
+    }
+}
+
+#[test]
+fn what_stands_under_a_decorator_is_rebound() {
+    let members = "@log class a { @log go() {} @log run = () => 1; @log get size() { return 1; } \
+                   @log count = 1; plain() {} constructor(@log b) {} }";
+    for (file, text, name, is_rebound) in [
+        (TS, members, "a", true),
+        (TS, members, "a::go", true),
+        (TS, members, "a::run", true),
+        (TS, members, "a::size", true),
+        // It holds a value, which the text states.
+        (TS, members, "a::count", false),
+        (TS, members, "a::plain", false),
+        (TS, members, "a::constructor", false),
+        (JS, "class a { @log go() {} }", "a::go", true),
+        (TS, "@log export class a {}", "a", true),
+        (TS, "const a = @log class {};", "a", true),
+    ] {
+        let facts = facts_of(file, text.as_bytes());
+        assert_eq!(
+            declared(&facts, name).rebound,
+            is_rebound,
+            "{name} in {text}"
+        );
+    }
 }
 
 #[test]
@@ -1541,6 +1705,14 @@ fn a_digest_changes_with_what_its_part_says_and_with_nothing_else() {
             JS,
             "/** @returns {A} */ function f() {}",
             "/** @returns {B} */ function f() {}",
+            "f",
+            (true, false),
+        ),
+        // Whether the name goes on standing for it is said elsewhere in the file.
+        (
+            TS,
+            "function f() {} function g() { h = 1; }",
+            "function f() {} function g() { f = 1; }",
             "f",
             (true, false),
         ),

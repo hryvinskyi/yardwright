@@ -3,7 +3,7 @@
 use tree_sitter::Node;
 use yw_code_model::facts::{ModuleRef, NameGround, NamePath, ReferenceRole, Target};
 use yw_code_model::place::Span;
-use yw_code_model::terms::{DEEPEST_TERM, MOST_TERM_NODES, Origin, Term, TermKind};
+use yw_code_model::terms::{Callee, DEEPEST_TERM, MOST_TERM_NODES, Origin, Term, TermKind};
 
 use super::names::{Within, imported_from, nowhere, path_of_import};
 use super::{Left, Reader, terms};
@@ -196,11 +196,15 @@ impl<'t> Reader<'t, '_> {
 
     /// `typeof x` where a type stands.
     fn type_of_value(&self, node: Node<'t>, at: Span) -> Term {
-        let own = node.named_child(0).filter(|own| own.kind() == "identifier");
-        let known = own.and_then(|own| self.lookup(self.source.text(own), false));
-        known
-            .and_then(|id| self.term_of(id, at))
-            .unwrap_or_else(|| terms::unknown(at))
+        let known = node.named_child(0).and_then(|own| match own.kind() {
+            "identifier" => self.term_of(self.lookup(self.source.text(own), false)?, at),
+            "member_expression" => {
+                let path = self.path_of_supertype(own).map(|(path, _)| path);
+                path.map(|path| terms::value_of(path, at))
+            }
+            _ => None,
+        });
+        known.unwrap_or_else(|| terms::unknown(at))
     }
 
     /// What a name with a module or a namespace before it stands under.
@@ -314,21 +318,38 @@ impl<'t> Reader<'t, '_> {
             .collect()
     }
 
-    /// Whether waiting for a value of a type may give another one. A class of the file is no promise.
+    /// Whether waiting for a value of a type may give another one. A class of the file is no promise,
+    /// and neither is what `new` makes of it.
     pub(super) fn may_be_promise(&self, term: &Term) -> bool {
-        let TermKind::Named { path, .. } = &term.kind else {
-            return matches!(term.kind, TermKind::Parameter { .. } | TermKind::This);
+        let (path, is_used) = if let TermKind::Named { path, .. } = &term.kind {
+            (path, false)
+        } else if let TermKind::ResultOf(Callee::Path(path)) = &term.kind {
+            (path, true)
+        } else {
+            let is_open = matches!(term.kind, TermKind::Parameter { .. } | TermKind::This);
+            return is_open || terms::is_deferred(term);
         };
         let Some(own) = path.candidates.first() else {
-            return false;
+            return is_used;
         };
         if own.ground != NameGround::SameFile {
             return true;
         }
         let is_of_file = matches!(&own.module, ModuleRef::Tree(parts) if parts == self.file.module);
-        let known = is_of_file.then(|| self.outline.held(0, true, &own.name));
+        let known = is_of_file.then(|| self.outline.held(0, !is_used, &own.name));
         let known = known.flatten().and_then(|id| self.outline.binding(id));
-        !known.is_some_and(|own| matches!(own.kind, Kind::Class | Kind::Enum | Kind::Interface))
+        !known.is_some_and(|own| match own.kind {
+            Kind::Class => true,
+            Kind::Enum | Kind::Interface => !is_used,
+            Kind::Variable
+            | Kind::Function
+            | Kind::Alias
+            | Kind::Namespace(_)
+            | Kind::Import(_)
+            | Kind::Parameter(_)
+            | Kind::Said
+            | Kind::Hidden => false,
+        })
     }
 
     /// What a name in a comment stands for here.

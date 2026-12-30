@@ -5,10 +5,10 @@ use std::collections::{HashMap, HashSet};
 use tree_sitter::Node;
 use yw_code_model::facts::{DeclarationKind, LocalId, NamePath, SupertypeRole, Visibility};
 use yw_code_model::gaps::GapReason;
-use yw_code_model::terms::{Callee, Term, TermKind};
+use yw_code_model::terms::{Term, TermKind};
 
 use super::flow::Opened;
-use super::functions::Receiver;
+use super::functions::{Frame, Receiver};
 use super::items::New;
 use super::values::{Value, taken};
 use super::{Given, Left, Reader, terms};
@@ -25,7 +25,8 @@ pub(super) enum Shape {
     Class,
     Interface,
     Enum,
-    /// An object that a constant holds.
+    /// An object that a constant holds. It is the only one that has its members, which makes them
+    /// members of the type itself.
     Object,
 }
 
@@ -42,12 +43,16 @@ pub(super) struct Class<'t> {
     /// Where its own name leads.
     pub(super) path: Option<NamePath>,
     pub(super) parent: Option<NamePath>,
+    /// Whether it extends anything, named or not.
+    pub(super) is_extending: bool,
     /// The members that its text declares.
     pub(super) names: HashSet<&'t str>,
     /// Its fields of which nobody states a type.
     pub(super) untyped: HashMap<&'t str, LocalId>,
     /// What its own code puts into its fields.
     pub(super) put: HashMap<&'t str, Vec<Term>>,
+    /// The fields that an object may be without, so that it has what stands above its class.
+    pub(super) unsure: HashMap<&'t str, LocalId>,
 }
 
 impl<'t> Class<'t> {
@@ -58,9 +63,11 @@ impl<'t> Class<'t> {
             shape,
             path: None,
             parent: None,
+            is_extending: false,
             names: HashSet::new(),
             untyped: HashMap::new(),
             put: HashMap::new(),
+            unsure: HashMap::new(),
         }
     }
 }
@@ -149,10 +156,13 @@ impl<'t> Reader<'t, '_> {
             });
             (id, id.map(|_| self.own_path(self.space(), &name)))
         };
+        let is_decorated = self.rebound.is_decorated(node);
+        self.rebound.note(id, is_decorated);
         self.see_names(node, Reach::Block);
         let body = node.child_by_field_name("body");
         let mut class = Class {
             path,
+            is_extending: child_of(node, &["class_heritage"]).is_some(),
             ..Class::of(id, body, Shape::Class)
         };
         for member in body.map(named_children).unwrap_or_default() {
@@ -293,8 +303,12 @@ impl<'t> Reader<'t, '_> {
                 },
             )
         });
+        let is_decorated = self.rebound.is_decorated(node);
+        // One that holds a value states of which type that is.
+        let may_be_another = is_method || has_token(node, "accessor");
+        self.rebound.note(id, is_decorated && may_be_another);
         if let Some(function) = function {
-            self.loose.extend(id);
+            self.rebound.note_loose(id);
             let given = Given {
                 id,
                 comment,
@@ -338,20 +352,12 @@ impl<'t> Reader<'t, '_> {
         let object = target.child_by_field_name("object");
         let is_own = object.is_some_and(|object| object.kind() == "this")
             && self.receivers.last() == Some(&Receiver::Object);
+        self.replace(object, Some(name));
         if !is_own {
-            let of = object.and_then(|object| object.child_by_field_name("property"));
-            if of.is_some_and(|of| self.source.text(of) == "prototype") {
-                self.patched.insert(name.to_owned());
-            }
-            self.replaced.insert((None, name.to_owned()));
             return;
         }
-        if !is_bound(&term, name) {
-            let class = self.classes.last().and_then(|class| class.id);
-            self.replaced
-                .extend(class.map(|class| (Some(class), name.to_owned())));
-        }
         let is_script = self.file.hears;
+        let is_sure = self.is_given_to_every_object();
         let Some(class) = self.classes.last_mut() else {
             return;
         };
@@ -359,6 +365,9 @@ impl<'t> Reader<'t, '_> {
             return;
         }
         class.put.entry(name).or_default().push(term);
+        if is_sure {
+            class.unsure.remove(name);
+        }
         if !is_script || class.id.is_none() || !class.names.insert(name) {
             return;
         }
@@ -374,43 +383,19 @@ impl<'t> Reader<'t, '_> {
         });
         if let (Some(id), Some(class)) = (id, self.classes.last_mut()) {
             class.untyped.insert(name, id);
+            if class.is_extending && !is_sure {
+                class.unsure.insert(name, id);
+            }
         }
     }
 
-    /// What is given another value is a field, whatever function or class it held at first: a name
-    /// that is called leads to no field, and one that is read still does.
-    pub(super) fn doubt_replaced(&mut self) {
-        for (key, id) in &self.keys {
-            let Some(own) = self.facts.declaration(*id) else {
-                continue;
-            };
-            let (container, name) = key.member();
-            let is_doubted = match own.kind {
-                DeclarationKind::Function | DeclarationKind::Type | DeclarationKind::Constant => {
-                    self.renamed.contains(id)
-                }
-                DeclarationKind::Method => {
-                    let is_loose = self.loose.contains(id);
-                    self.patched.contains(name)
-                        || self.replaced.contains(&(container, name.to_owned()))
-                        || (is_loose && self.replaced.contains(&(None, name.to_owned())))
-                }
-                DeclarationKind::Field
-                | DeclarationKind::Interface
-                | DeclarationKind::Trait
-                | DeclarationKind::Enum
-                | DeclarationKind::Variant
-                | DeclarationKind::Alias
-                | DeclarationKind::Module
-                | DeclarationKind::Implementation
-                | DeclarationKind::Other => false,
-            };
-            if is_doubted {
-                own.kind = DeclarationKind::Field;
-                own.result = terms::unknown(own.site.span);
-                own.parameters = Vec::new();
-            }
-        }
+    /// Whether what is done at this place is done to each object of the class when it is made.
+    fn is_given_to_every_object(&mut self) -> bool {
+        let id = self.functions.last().and_then(Frame::surely_running);
+        let own = id.and_then(|id| self.facts.declaration(id));
+        own.is_some_and(|own| {
+            own.name == "constructor" && own.kind == DeclarationKind::Method && !own.on_type
+        }) && self.is_on_every_way()
     }
 
     /// Gives the fields without a type what the code of their class puts into them.
@@ -418,6 +403,9 @@ impl<'t> Reader<'t, '_> {
         let Some(mut class) = self.classes.pop() else {
             return;
         };
+        for id in class.unsure.into_values() {
+            self.rebound.note(Some(id), true);
+        }
         for (name, id) in class.untyped {
             let put = class.put.remove(name);
             let own = self.facts.declaration(id);
@@ -480,6 +468,7 @@ impl<'t> Reader<'t, '_> {
             named: Some(key),
             container: Some(container),
             visibility: Visibility::Public,
+            is_static: true,
             space: self.space(),
             ..New::of(
                 node,
@@ -493,11 +482,16 @@ impl<'t> Reader<'t, '_> {
             )
         });
         if is_function {
-            self.loose.extend(id);
+            self.rebound.note_loose(id);
             let given = Given {
                 id,
                 comment,
-                receiver: Receiver::Object,
+                // An arrow function has the object of the place where the whole object is written.
+                receiver: if value.kind() == "arrow_function" {
+                    Receiver::Nobody
+                } else {
+                    Receiver::Class
+                },
                 has_result: false,
             };
             self.given.insert(value.id(), given);
@@ -520,6 +514,7 @@ impl<'t> Reader<'t, '_> {
         let id = self.declare(New {
             container: Some(container),
             visibility: Visibility::Public,
+            is_static: true,
             space: self.space(),
             ..New::of(node, name, at, DeclarationKind::Field)
         });
@@ -543,24 +538,4 @@ impl<'t> Reader<'t, '_> {
         let value = taken(left, "value");
         self.settle(left.node, value.as_ref());
     }
-}
-
-/// Whether a value is a member of the present object that is bound to it, as many hand one to a
-/// listener. It is still the same function.
-fn is_bound(term: &Term, name: &str) -> bool {
-    let TermKind::ResultOf(Callee::Member {
-        receiver,
-        name: called,
-    }) = &term.kind
-    else {
-        return false;
-    };
-    let TermKind::Member {
-        receiver: object,
-        name: own,
-    } = &receiver.kind
-    else {
-        return false;
-    };
-    called == "bind" && own == name && object.kind == TermKind::This
 }

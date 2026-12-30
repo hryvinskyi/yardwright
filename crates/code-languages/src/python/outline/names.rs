@@ -48,6 +48,8 @@ pub(in crate::python) struct Bound<'t> {
     /// there are too many.
     pub(in crate::python) imports: Vec<Imported<'t>>,
     pub(in crate::python) is_deleted: bool,
+    /// Whether something is imported under it behind a function or a class of the name.
+    is_imported_behind: bool,
     /// Where it is bound last.
     pub(in crate::python) last: usize,
 }
@@ -64,6 +66,7 @@ impl<'t> Bound<'t> {
             What::Value => self.values += 1,
             What::Deleted => self.is_deleted = true,
             What::Import(import) => {
+                self.is_imported_behind |= self.is_defined;
                 if self.imports.len() <= MOST_CANDIDATES {
                     self.imports.push(import);
                 }
@@ -134,6 +137,16 @@ impl<'t> Block<'t> {
 
     pub(in crate::python) fn is_replaced(&self, name: &str) -> bool {
         self.bindings.get(name).is_some_and(Bound::is_replaced)
+    }
+
+    /// Whether the name of a function or of a class of the block may stand for something else while
+    /// the program runs: it is given a value, taken away or imported anew, here or by a function
+    /// inside.
+    pub(in crate::python) fn is_rebound(&self, name: &str) -> bool {
+        self.bindings.get(name).is_some_and(|own| {
+            let is_written = own.values > 0 || own.is_deleted || self.shared.contains(name);
+            own.is_defined && (is_written || own.is_imported_behind)
+        })
     }
 }
 

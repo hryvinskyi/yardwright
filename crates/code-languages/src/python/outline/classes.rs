@@ -1,11 +1,12 @@
 //! What classes and functions are, and what a class holds.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use tree_sitter::Node;
 
 use super::super::written::{only, parts};
 use super::Reading;
+use super::given::{Asked, given_on_every_way};
 use super::names::{Kind, What};
 
 /// Where a class first gives one of its attributes a value or a type.
@@ -23,6 +24,18 @@ pub(in crate::python) struct FieldSite<'t> {
 pub(in crate::python) struct Shape<'t> {
     pub(in crate::python) methods: HashSet<&'t str>,
     pub(in crate::python) fields: Vec<FieldSite<'t>>,
+    /// Where the constructor first gives the object an attribute a value.
+    pub(in crate::python) given: HashMap<&'t str, FieldSite<'t>>,
+    /// The attributes that the constructor gives a value whichever way it goes.
+    pub(in crate::python) by_constructor: HashSet<&'t str>,
+    /// The names that the body of the class gives a value whichever way it goes.
+    pub(in crate::python) by_body: HashSet<&'t str>,
+    /// Where a method first gives its object an attribute a value, apart from the assignments of
+    /// the constructor.
+    pub(in crate::python) by_methods: Vec<FieldSite<'t>>,
+    noted: HashSet<&'t str>,
+    /// The methods that are read and written as attributes.
+    pub(in crate::python) properties: HashSet<&'t str>,
     known: HashSet<&'t str>,
 }
 
@@ -48,6 +61,21 @@ impl<'t> Reading<'_, 't> {
                 at,
                 statement,
             });
+        }
+    }
+
+    /// Keeps the first place where the constructor gives the object an attribute a value.
+    pub(super) fn given_to_object(&mut self, site: FieldSite<'t>, class: Option<usize>) {
+        if let Some(shape) = class.and_then(|class| self.outline.classes.get_mut(&class)) {
+            shape.given.entry(site.name).or_insert(site);
+        }
+    }
+
+    pub(super) fn given_by_a_method(&mut self, site: FieldSite<'t>, class: usize) {
+        if let Some(shape) = self.outline.classes.get_mut(&class)
+            && shape.noted.insert(site.name)
+        {
+            shape.by_methods.push(site);
         }
     }
 
@@ -79,11 +107,31 @@ impl<'t> Reading<'_, 't> {
         });
         if let Some(shape) = class.and_then(|class| self.outline.classes.get_mut(&class)) {
             shape.methods.insert(name);
+            if ends_in("property") || ends_in("cached_property") {
+                shape.properties.insert(name);
+            }
         }
         let receiver = class
             .filter(|_| !ends_in("staticmethod"))
             .and_then(|_| first_parameter(node))
             .map(|own| self.text(own));
+        if name == "__init__"
+            && let Some(receiver) = receiver
+        {
+            let attribute_of_object = |target: Node<'t>| {
+                let object = target.child_by_field_name("object")?;
+                let attribute = target.child_by_field_name("attribute")?;
+                (self.text(object) == receiver).then(|| self.text(attribute))
+            };
+            let asked = Asked {
+                name_of: &attribute_of_object,
+                text_of: &|node| self.text(node),
+            };
+            let given = given_on_every_way(node.child_by_field_name("body"), &asked);
+            if let Some(shape) = class.and_then(|class| self.outline.classes.get_mut(&class)) {
+                shape.by_constructor = given;
+            }
+        }
         self.open_block(node, Kind::Function, name);
         if let Some(block) = self.outline.blocks.get_mut(&node.id()) {
             block.receiver = receiver;
@@ -100,7 +148,17 @@ impl<'t> Reading<'_, 't> {
         let bases = bases.into_iter().filter(|base| base.kind() == "identifier");
         let bases: Vec<&str> = bases.map(|base| self.text(base)).collect();
         self.outline.bases.entry(name).or_default().extend(bases);
-        self.outline.classes.insert(node.id(), Shape::default());
+        let own_name =
+            |target: Node<'t>| (target.kind() == "identifier").then(|| self.text(target));
+        let asked = Asked {
+            name_of: &own_name,
+            text_of: &|node| self.text(node),
+        };
+        let shape = Shape {
+            by_body: given_on_every_way(node.child_by_field_name("body"), &asked),
+            ..Shape::default()
+        };
+        self.outline.classes.insert(node.id(), shape);
         self.open_block(node, Kind::Class, name);
     }
 }

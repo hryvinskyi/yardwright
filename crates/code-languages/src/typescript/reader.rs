@@ -13,6 +13,7 @@ mod items;
 mod members;
 mod modules;
 mod names;
+mod rebound;
 mod types;
 mod values;
 mod variables;
@@ -42,6 +43,7 @@ use flow::{Opened, Switch};
 use functions::{Frame, Receiver};
 use items::Key;
 use members::Class;
+use rebound::Rebound;
 use values::Value;
 use variants::Shapes;
 
@@ -102,15 +104,8 @@ pub(super) struct Reader<'t, 'r> {
     given: HashMap<usize, Given<'t>>,
     /// The declarations that have the type of a value, by the node that the value stands in.
     results: HashMap<usize, LocalId>,
-    /// The members that the file gives another function to: of the type that is named, or of any
-    /// object when none is.
-    replaced: HashSet<(Option<LocalId>, String)>,
-    /// The members that the file puts into the prototype of some class.
-    patched: HashSet<String>,
-    /// The functions that stand in a member as a value does.
-    loose: HashSet<LocalId>,
-    /// The declarations whose name the file gives another value.
-    renamed: HashSet<LocalId>,
+    /// What the file gives another value.
+    rebound: Rebound,
     /// The values that names which are passed on have so far.
     offered: HashSet<(&'t str, NamePath)>,
     /// The objects whose members the file passes on.
@@ -172,10 +167,7 @@ impl<'t, 'r> Reader<'t, 'r> {
             passed: HashSet::new(),
             given: HashMap::new(),
             results: HashMap::new(),
-            replaced: HashSet::new(),
-            patched: HashSet::new(),
-            loose: HashSet::new(),
-            renamed: HashSet::new(),
+            rebound: Rebound::default(),
             offered: HashSet::new(),
             passes_on: HashSet::new(),
             whole: HashMap::new(),
@@ -198,7 +190,7 @@ impl<'t, 'r> Reader<'t, 'r> {
         match walk(root, &mut self, budget) {
             Walked::Stopped => None,
             Walked::Whole | Walked::Ended => {
-                self.doubt_replaced();
+                self.tell_rebound();
                 Some((self.facts, self.nodes, self.marked))
             }
         }
@@ -462,6 +454,14 @@ impl<'t> Reader<'t, '_> {
                 None
             }
             "class" => Some(self.class_value(left.node)),
+            "decorator" => {
+                if around.is_some_and(|around| {
+                    matches!(around.kind(), "class_body" | "export_statement")
+                }) {
+                    self.rebound.decorate_next();
+                }
+                None
+            }
             "export_statement" => {
                 self.leave_export(left);
                 None

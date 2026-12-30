@@ -7,8 +7,10 @@ use yw_code_model::place::Span;
 use yw_code_model::terms::{Callee, Term, TermKind};
 
 use super::super::terms;
+use super::super::written::parts;
 use super::Reader;
 use super::classes::FieldTypes;
+use super::names::Meaning;
 use super::values::operated;
 
 /// How many classes above one are looked at for a method that is given another value.
@@ -39,11 +41,22 @@ impl<'t> Reader<'t, '_> {
             self.gap(GapReason::DynamicRegistration, self.source.span(node));
             return;
         }
+        // What the constructor gives the object stands beside what its class has of the name, and
+        // hides it from that object only.
+        let is_given_to_object = is_own
+            && value.is_some()
+            && self.frames.last().is_some_and(|frame| frame.is_constructor)
+            && self
+                .classes
+                .last()
+                .is_some_and(|class| class.given.contains(name));
         if is_own {
             let place = self.source.text(node);
             self.hold(place, name, value, annotation, is_annotated, at);
         }
-        self.doubt(&owner.term, name);
+        if !is_given_to_object {
+            self.doubt_written(object, &owner.term, name);
+        }
         let target = Target::Member {
             receiver: owner.term,
             name: name.to_owned(),
@@ -115,8 +128,45 @@ impl<'t> Reader<'t, '_> {
         object.kind() == "identifier" && receiver == Some(self.source.text(object))
     }
 
-    /// Keeps that a method of a class of this file may stand for something else.
+    /// Keeps what is written into a member of what an expression gives.
+    pub(super) fn doubt_written(&mut self, object: Node<'t>, owner: &Term, name: &str) {
+        if self.is_class_of_receiver(object) {
+            let at = self.source.span(object);
+            let this = terms::stated(TermKind::This, at);
+            self.doubt(&terms::class(this), name);
+        } else {
+            self.doubt(owner, name);
+        }
+    }
+
+    /// Whether an expression gives the class of the object of the present method.
+    fn is_class_of_receiver(&self, object: Node<'t>) -> bool {
+        match object.kind() {
+            "attribute" => {
+                let of = object.child_by_field_name("object");
+                let attribute = object.child_by_field_name("attribute");
+                of.is_some_and(|of| self.is_receiver(of))
+                    && attribute.is_some_and(|one| self.source.text(one) == "__class__")
+            }
+            "call" => {
+                let function = object.child_by_field_name("function");
+                let is_type = function.is_some_and(|function| {
+                    self.source.text(function) == "type"
+                        && matches!(
+                            self.meaning("type", function.start_byte()),
+                            Meaning::Builtin
+                        )
+                });
+                let arguments = object.child_by_field_name("arguments").map(parts);
+                is_type && matches!(arguments.as_deref(), Some([one]) if self.is_receiver(*one))
+            }
+            _ => false,
+        }
+    }
+
+    /// Keeps that a member of a class of this file may stand for something else.
     pub(super) fn doubt(&mut self, owner: &Term, name: &str) {
+        let through_the_class = matches!(owner.kind, TermKind::Class(_) | TermKind::ValueOf(_));
         let mut term = owner;
         while let TermKind::Class(of) = &term.kind {
             term = of;
@@ -150,9 +200,12 @@ impl<'t> Reader<'t, '_> {
         let mut seen = 0;
         while let Some(class) = waiting.pop() {
             seen += 1;
-            if seen > MOST_BASES || !self.doubts.insert((class.clone(), name.to_owned())) {
+            let key = (class.clone(), name.to_owned());
+            let known = self.doubts.get(&key);
+            if seen > MOST_BASES || known.is_some_and(|known| *known || !through_the_class) {
                 continue;
             }
+            self.doubts.insert(key, through_the_class);
             let bases = self.outline.bases_of(&class).iter();
             waiting.extend(bases.map(|base| (*base).to_owned()));
         }

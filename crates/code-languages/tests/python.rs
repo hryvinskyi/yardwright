@@ -6,7 +6,7 @@ mod support;
 
 use support::{declared, facts_of, gaps, leads, offset, path, references_at, target, term};
 use yw_code_languages::Languages;
-use yw_code_model::facts::DeclarationKind::{Alias, Constant, Field, Function, Method, Type};
+use yw_code_model::facts::DeclarationKind::{self, Alias, Constant, Field, Function, Method, Type};
 use yw_code_model::facts::Visibility::{Private, Public};
 use yw_code_model::facts::{FileFacts, FileModule, ReferenceRole, SupertypeRole};
 use yw_code_model::names::Language;
@@ -358,40 +358,416 @@ fn a_name_that_a_function_binds_is_its_own_in_all_of_it() {
     }
 }
 
-#[test]
-fn a_function_or_a_class_that_is_given_another_value_is_never_called_as_declared() {
-    let text = "def send(): pass\nsend = wrap(send)\nsend()\n";
-    assert_eq!(leads_from(FILE, text, "send@4"), "nowhere (send)");
-    let facts = facts(text);
-    let own = declared(&facts, "send");
-    assert_eq!(own.kind, Constant);
-    assert_eq!(term(&own.result), "?UnknownReceiver");
+/// What every declaration of a qualified name is, and whether its name may stand for something
+/// else.
+fn all_declared(facts: &FileFacts, qualified: &str) -> Vec<(DeclarationKind, bool)> {
+    facts
+        .declarations
+        .iter()
+        .filter(|own| facts.qualified(own.id).as_deref() == Some(qualified))
+        .map(|own| (own.kind, own.rebound))
+        .collect()
 }
 
 #[test]
-fn a_method_that_is_given_another_value_is_a_field_of_nothing_known() {
-    let store = "class Store:\n    def open(self): pass\n";
-    for (more, expected) in [
-        ("Store.open = fake", Field),
-        ("del Store.open", Field),
-        ("delattr(Store, 'open')", Field),
-        ("    def swap(self):\n        self.open = fake", Field),
-        ("def swap(store: Store):\n    store.open = fake", Field),
+fn a_function_or_a_class_whose_name_its_file_binds_again_keeps_its_kind_and_is_rebound() {
+    for (text, name, kind, rebound) in [
+        ("def send(): pass", "send", Function, false),
+        (
+            "def send(): pass\nsend = wrap(send)",
+            "send",
+            Function,
+            true,
+        ),
+        ("class Shop: pass\nShop = other", "Shop", Type, true),
+        ("def send(): pass\ndel send", "send", Function, true),
+        (
+            "def send(): pass\ndef swap():\n    global send\n    send = other",
+            "send",
+            Function,
+            true,
+        ),
+        (
+            "def run():\n    def send(): pass\n    def swap():\n        nonlocal send\n        send = other",
+            "run::send",
+            Function,
+            true,
+        ),
+        // What is imported behind a definition takes the name over, and not what stands before it.
+        (
+            "def send(): pass\nfrom fast import send",
+            "send",
+            Function,
+            true,
+        ),
+        (
+            "from fast import send\ndef send(): pass",
+            "send",
+            Function,
+            false,
+        ),
+    ] {
+        let facts = facts(&format!("{text}\n"));
+        assert_eq!(all_declared(&facts, name), [(kind, rebound)], "{text}");
+    }
+    // The name still means the declaration, of which the engine knows that it may stand for
+    // something else. What is only imported has none here.
+    for (text, mark, expected) in [
+        (
+            "def send(): pass\nsend = wrap(send)\nsend()",
+            "send@4",
+            "file app#send",
+        ),
+        (
+            "class Shop: pass\nShop = other\nShop()",
+            "Shop@3",
+            "file app#Shop",
+        ),
+        (
+            "def run():\n    def send(): pass\n    send = wrap(send)\n    send()",
+            "send@4",
+            "file app#send",
+        ),
+        (
+            "from a import send\nsend = fake\nsend()",
+            "send@3",
+            "nowhere (send)",
+        ),
+    ] {
+        assert_eq!(leads_from(FILE, text, mark), expected, "{text}");
+    }
+    let text = "def send() -> int: pass\nsend = wrap(send)\n";
+    assert_eq!(term(&declared(&facts(text), "send").result), "int");
+}
+
+#[test]
+fn a_member_of_a_class_that_is_given_another_value_in_or_through_it_is_rebound() {
+    let store = "class Store:\n    def open(self) -> int: pass\n    class Part: pass\n";
+    for (more, name, kind, rebound) in [
+        ("Store.open = fake", "Store::open", Method, true),
+        ("del Store.open", "Store::open", Method, true),
+        ("delattr(Store, 'open')", "Store::open", Method, true),
+        ("setattr(Store, 'open', fake)", "Store::open", Method, true),
+        ("    open = fake", "Store::open", Method, true),
+        (
+            "    def swap(self):\n        self.open = fake",
+            "Store::open",
+            Method,
+            true,
+        ),
+        (
+            "def swap(store: Store):\n    store.open = fake",
+            "Store::open",
+            Method,
+            true,
+        ),
         (
             "def swap():\n    store = Store()\n    store.open = fake",
-            Field,
+            "Store::open",
+            Method,
+            true,
         ),
-        ("setattr(Store, 'open', fake)", Field),
+        ("Store.Part = fake", "Store::Part", Type, true),
+        (
+            "    def swap(self):\n        type(self).open: Callable = fake",
+            "Store::open",
+            Method,
+            true,
+        ),
+        (
+            "    def swap(self):\n        type(self).open = fake",
+            "Store::open",
+            Method,
+            true,
+        ),
+        (
+            "    def swap(self):\n        self.__class__.open = fake",
+            "Store::open",
+            Method,
+            true,
+        ),
+        (
+            "    def swap(self):\n        setattr(type(self), 'open', fake)",
+            "Store::open",
+            Method,
+            true,
+        ),
+        (
+            "    @classmethod\n    def swap(cls):\n        cls.open = fake",
+            "Store::open",
+            Method,
+            true,
+        ),
         // Nothing says that this is a store.
-        ("def swap(other):\n    other.open = fake", Method),
+        (
+            "def swap(other):\n    other.open = fake",
+            "Store::open",
+            Method,
+            false,
+        ),
     ] {
         let facts = facts(&format!("{store}{more}\n"));
-        let own = declared(&facts, "Store::open");
-        assert_eq!(own.kind, expected, "{more}");
-        if expected == Field {
-            assert_eq!(term(&own.result), "?UnknownReceiver", "{more}");
-            assert!(own.parameters.is_empty(), "{more}");
-        }
+        assert_eq!(all_declared(&facts, name), [(kind, rebound)], "{more}");
+    }
+    let text = format!("{store}Store.open = fake\n");
+    assert_eq!(term(&declared(&facts(&text), "Store::open").result), "int");
+    // The grammar takes this line for an alias of a type, which Python does not.
+    let text = format!("{store}    def swap(self):\n        type(self).open = fake\n");
+    let through_the_class = facts(&text);
+    let mut declarations = through_the_class.declarations.iter();
+    assert!(declarations.all(|own| own.kind != Alias));
+    let read = references_at(&through_the_class, &text, "fake");
+    assert_eq!(read[0].role, ReferenceRole::Value);
+}
+
+#[test]
+fn a_property_is_rebound_by_what_is_written_through_its_class() {
+    let store = "class Store:\n    @property\n    def size(self): pass\n";
+    for (more, rebound) in [
+        ("Store.size = 5", true),
+        ("    def grow(self):\n        type(self).size = 5", true),
+        // Its own function takes what an object is given.
+        ("    def grow(self):\n        self.size = 5", false),
+        ("def grow(store: Store):\n    store.size = 5", false),
+    ] {
+        let facts = facts(&format!("{store}{more}\n"));
+        assert_eq!(
+            all_declared(&facts, "Store::size"),
+            [(Field, rebound)],
+            "{more}"
+        );
+    }
+}
+
+#[test]
+fn an_attribute_that_an_object_may_not_be_given_stands_for_what_a_class_above_may_have() {
+    let constructor = |body: &str| format!("    def __init__(self):\n        {body}");
+    let sometimes = constructor("if fast:\n            self.go = one");
+    for (bases, body, rebound) in [
+        ("Base", sometimes.clone(), true),
+        // Nothing above has a member of any name.
+        ("", sometimes.clone(), false),
+        ("ABC, Protocol, Generic[T], object", sometimes, false),
+        ("Base", constructor("self.go = one"), false),
+        ("Base", constructor("self.stop, self.go = one, two"), false),
+        (
+            "Base",
+            constructor(
+                "if a:\n            self.go = one\n        elif b:\n            self.go = two\n        else:\n            self.go = three",
+            ),
+            false,
+        ),
+        (
+            "Base",
+            constructor(
+                "if a:\n            self.go = one\n        elif b:\n            self.go = two",
+            ),
+            true,
+        ),
+        (
+            "Base",
+            constructor("with lock:\n            self.go = one"),
+            false,
+        ),
+        (
+            "Base",
+            constructor(
+                "try:\n            self.go = one\n        except Error:\n            self.go = two",
+            ),
+            false,
+        ),
+        (
+            "Base",
+            constructor("try:\n            self.go = one\n        except Error:\n            pass"),
+            true,
+        ),
+        (
+            "Base",
+            constructor("try:\n            run()\n        finally:\n            self.go = one"),
+            false,
+        ),
+        // What it passes over is left behind where an error is put down.
+        (
+            "Base",
+            constructor("with suppress(Error):\n            self.go = one"),
+            true,
+        ),
+        (
+            "Base",
+            constructor("for one in rows:\n            self.go = one"),
+            true,
+        ),
+        (
+            "Base",
+            constructor("if done:\n            return\n        self.go = one"),
+            true,
+        ),
+        ("Base", "    go = stand".to_owned(), false),
+        // An annotation alone gives no value.
+        ("Base", "    go: Callable".to_owned(), true),
+    ] {
+        let text = format!(
+            "from abc import ABC\nfrom typing import Generic, Protocol\nclass Own({bases}):\n{body}\n"
+        );
+        assert_eq!(
+            all_declared(&facts(&text), "Own::go"),
+            [(Field, rebound)],
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn what_another_method_gives_an_object_stands_before_what_a_class_above_may_have() {
+    let mute = |body: &str| format!("    def mute(self, other):\n        {body}");
+    let declared_and_rebound = [(Field, true)];
+    let none: [(DeclarationKind, bool); 0] = [];
+    for (bases, body, expected) in [
+        (
+            "Base",
+            mute("self.send = noop"),
+            declared_and_rebound.as_slice(),
+        ),
+        (
+            "Base",
+            mute("setattr(self, 'send', noop)"),
+            declared_and_rebound.as_slice(),
+        ),
+        (
+            "Base",
+            mute("for self.send in rows: pass"),
+            declared_and_rebound.as_slice(),
+        ),
+        // A function inside the method writes into the same object.
+        (
+            "Base",
+            mute("def later():\n            self.send = noop"),
+            declared_and_rebound.as_slice(),
+        ),
+        (
+            "Base",
+            "    def __init__(self):\n        setattr(self, 'send', noop)".to_owned(),
+            declared_and_rebound.as_slice(),
+        ),
+        // Nothing above has a member of any name.
+        ("", mute("self.send = noop"), none.as_slice()),
+        // Nothing is given to the object.
+        ("Base", mute("del self.send"), none.as_slice()),
+        ("Base", mute("self.send += 1"), none.as_slice()),
+        ("Base", mute("other.send = noop"), none.as_slice()),
+        (
+            "Base",
+            mute("def later(self):\n            self.send = noop"),
+            none.as_slice(),
+        ),
+        // The class has a method or an attribute of the name itself.
+        (
+            "Base",
+            format!("    def send(self): pass\n{}", mute("self.send = noop")),
+            [(Method, true)].as_slice(),
+        ),
+        (
+            "Base",
+            format!(
+                "    def __init__(self):\n        self.send = one\n{}",
+                mute("self.send = noop")
+            ),
+            [(Field, false)].as_slice(),
+        ),
+    ] {
+        let text = format!("class Own({bases}):\n{body}\n");
+        assert_eq!(all_declared(&facts(&text), "Own::send"), expected, "{text}");
+    }
+    // Its type is what the file gives it, and no annotation of one method states it firmly.
+    let text = "class Own(Base):\n    def grow(self):\n        self.size: int = 1\n";
+    assert_eq!(term(&declared(&facts(text), "Own::size").result), "int^");
+}
+
+#[test]
+fn what_the_constructor_gives_an_object_stands_beside_the_method_of_that_name() {
+    let held = [(Field, false), (Method, false)];
+    let lost = [(Method, true)];
+    for (constructor, expected) in [
+        ("self.go = other", held.as_slice()),
+        ("self.stop = self.go = other", held.as_slice()),
+        (
+            "if fast:\n            self.go = one\n        else:\n            self.go = two",
+            held.as_slice(),
+        ),
+        // The method is what runs on the ways that pass the assignment by.
+        ("if fast:\n            self.go = other", lost.as_slice()),
+        (
+            "if done:\n            return\n        self.go = other",
+            lost.as_slice(),
+        ),
+        // No attribute of the object comes of these.
+        ("del self.go", lost.as_slice()),
+        ("setattr(self, 'go', other)", lost.as_slice()),
+        ("for self.go in rows: pass", lost.as_slice()),
+    ] {
+        let text = format!(
+            "class Store:\n    def __init__(self):\n        {constructor}\n    def go(self): pass\n"
+        );
+        assert_eq!(
+            all_declared(&facts(&text), "Store::go"),
+            expected,
+            "{constructor}"
+        );
+    }
+    // A method of a class above is hidden by the attribute, and stands for what it stood for.
+    let text = "class Base:\n    def go(self): pass\nclass Own(Base):\n    def __init__(self):\n        self.go = other\n";
+    let facts_of_both = facts(text);
+    assert_eq!(all_declared(&facts_of_both, "Base::go"), [(Method, false)]);
+    assert_eq!(all_declared(&facts_of_both, "Own::go"), [(Field, false)]);
+    // A property is written to by its own function, which makes no second attribute.
+    let text = "class C:\n    def __init__(self):\n        self.size = 1\n    @property\n    def size(self): pass\n";
+    assert_eq!(all_declared(&facts(text), "C::size"), [(Field, false)]);
+}
+
+#[test]
+fn a_decorator_that_is_not_known_to_keep_what_it_is_given_rebinds_it() {
+    for (text, name, kind, rebound) in [
+        ("@task\ndef send() -> int: pass", "send", Function, true),
+        ("@task\nclass Shop: pass", "Shop", Type, true),
+        (
+            "class C:\n    @task\n    def go(self): pass",
+            "C::go",
+            Method,
+            true,
+        ),
+        (
+            "class C:\n    @property\n    def size(self): pass\n    @size.setter\n    @task\n    def size(self, value): pass",
+            "C::size",
+            Field,
+            true,
+        ),
+        (
+            "import functools\n@functools.lru_cache\ndef keep(): pass",
+            "keep",
+            Function,
+            false,
+        ),
+    ] {
+        let facts = facts(&format!("{text}\n"));
+        assert_eq!(all_declared(&facts, name), [(kind, rebound)], "{text}");
+    }
+    let text = "@task\ndef send() -> int: pass\n";
+    assert_eq!(term(&declared(&facts(text), "send").result), "int");
+}
+
+#[test]
+fn a_check_against_a_class_whose_name_is_bound_again_says_nothing_of_the_value() {
+    let shop = "class Shop:\n    def open(self): pass\nShop = other\n";
+    for body in [
+        "if isinstance(x, Shop):\n        x.open()",
+        "try:\n        run()\n    except Shop as x:\n        x.open()",
+    ] {
+        let text = format!("{shop}def f(x):\n    {body}\n");
+        assert_eq!(
+            leads_from(FILE, &text, "open@2"),
+            "?UnknownReceiver . open",
+            "{body}"
+        );
     }
 }
 
@@ -960,6 +1336,23 @@ fn a_digest_changes_with_what_users_depend_on_and_with_what_runs() {
         (free, "f", "-> str", "-> int", "f", signature),
         (free, "f", "= 1)", "= 2)", "f", signature),
         (free, "f", "go(a)", "go(1)", "f", body),
+        // A name that the file binds again, wherever it does so.
+        (
+            "def f(): pass\nother = 1\n",
+            "f",
+            "other = 1",
+            "f = 1",
+            "f",
+            signature,
+        ),
+        (
+            "class C:\n    def open(self): pass\nother.open = 1\n",
+            "C::open",
+            "other.open",
+            "C.open",
+            "C::open",
+            signature,
+        ),
         // A statement that leaves its block runs at other times.
         (free, "f", "        stop", "    stop", "f", body),
         (class, "C::size", "= 1", "= 2", "C::size", body),

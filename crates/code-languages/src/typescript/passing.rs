@@ -103,9 +103,17 @@ pub(super) fn says_nothing<'t>(value: Node<'t>, source: &Source<'t>) -> bool {
 
 /// What a call puts into the object that the file passes on.
 pub(super) fn gifts<'t>(call: Node<'t>, source: &Source<'t>) -> Option<(Through, Vec<Gift<'t>>)> {
+    let (object, gifts) = gifts_to_any(call, source)?;
+    Some((through(object, source)?, gifts))
+}
+
+/// What a call puts into an object, and into which.
+pub(super) fn gifts_to_any<'t>(
+    call: Node<'t>,
+    source: &Source<'t>,
+) -> Option<(Node<'t>, Vec<Gift<'t>>)> {
     let (name, arguments) = called(call, source)?;
     let (own, rest) = arguments.split_first()?;
-    let through = through(*own, source)?;
     let gifts = match (name, rest) {
         ("Object.assign", all) => {
             let given = all.iter().filter(|one| !says_nothing(**one, source));
@@ -125,7 +133,7 @@ pub(super) fn gifts<'t>(call: Node<'t>, source: &Source<'t>) -> Option<(Through,
         }
         _ => return None,
     };
-    Some((through, gifts))
+    Some((*own, gifts))
 }
 
 /// The function that a call names and what it is given. Only names of the language are looked for.

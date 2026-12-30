@@ -6,7 +6,8 @@ use tree_sitter::Node;
 
 use super::super::written::{literal, parts, removed};
 use super::Reading;
-use super::names::What;
+use super::classes::FieldSite;
+use super::names::{Kind, What};
 
 impl<'t> Reading<'_, 't> {
     /// The names that a statement gives values.
@@ -42,22 +43,61 @@ impl<'t> Reading<'_, 't> {
         let (owner, name) = (self.text(object), self.text(attribute));
         self.outline.patched.entry(owner).or_default().insert(name);
         let is_own = self.current().and_then(|block| block.receiver) == Some(owner);
-        if !is_own {
-            return;
-        }
-        let place = self.text(node);
         let method = self.current().map_or("", |block| block.name);
-        if let Some(block) = self.open.last().copied()
-            && let Some(block) = self.outline.blocks.get_mut(&block)
-        {
-            block
-                .changes
-                .push((node.start_byte(), Cow::Borrowed(place)));
+        if is_own {
+            let place = self.text(node);
+            if let Some(block) = self.open.last().copied()
+                && let Some(block) = self.outline.blocks.get_mut(&block)
+            {
+                block
+                    .changes
+                    .push((node.start_byte(), Cow::Borrowed(place)));
+            }
         }
-        if method == "__init__" {
+        if is_own && method == "__init__" {
             let class = self.open.iter().rev().nth(1).copied();
             self.field(name, attribute, statement, class);
+            if statement.child_by_field_name("right").is_some() {
+                let site = FieldSite {
+                    name,
+                    at: attribute,
+                    statement,
+                };
+                self.given_to_object(site, class);
+            }
+        } else if let Some(class) = self.class_of_object(owner) {
+            let giving = match statement.kind() {
+                "assignment" => statement.child_by_field_name("right").map(|_| statement),
+                // These give the object nothing that it did not have the name of.
+                "augmented_assignment" | "delete_statement" => None,
+                // A loop or a `with` gives the attribute that it names.
+                _ => Some(node),
+            };
+            if let Some(statement) = giving {
+                let site = FieldSite {
+                    name,
+                    at: attribute,
+                    statement,
+                };
+                self.given_by_a_method(site, class);
+            }
         }
+    }
+
+    /// The class of the object that a name stands for here: that of the method around this place
+    /// which calls its object so.
+    fn class_of_object(&self, name: &str) -> Option<usize> {
+        let mut around = self.open.iter().rev().peekable();
+        while let Some(block) = around.next() {
+            let own = self.outline.blocks.get(block)?;
+            if own.receiver == Some(name) {
+                return around.peek().map(|class| **class);
+            }
+            if own.kind == Kind::Class || own.bindings.contains_key(name) {
+                return None;
+            }
+        }
+        None
     }
 
     pub(super) fn assignment(&mut self, node: Node<'t>) {
@@ -111,15 +151,33 @@ impl<'t> Reading<'_, 't> {
     pub(super) fn written_by_name(&mut self, call: Node<'t>) {
         let arguments = call.child_by_field_name("arguments");
         let arguments = arguments.map(parts).unwrap_or_default();
-        let receiver = self.current().and_then(|block| block.receiver);
-        let (Some(receiver), [object, name, ..]) = (receiver, arguments.as_slice()) else {
+        let [object, name, ..] = arguments.as_slice() else {
             return;
         };
-        let name = literal(*name, self.source);
-        let Some((name, _)) = name.filter(|_| self.text(*object) == receiver) else {
+        let Some((name, at)) = literal(*name, self.source) else {
             return;
         };
-        let place = Cow::Owned(format!("{receiver}.{name}"));
+        let object = self.text(*object);
+        let function = call.child_by_field_name("function");
+        let is_given = function.is_some_and(|function| self.text(function) == "setattr");
+        // Only a name that could be written out is one of an attribute that is declared.
+        let is_a_name =
+            !name.is_empty() && name.chars().all(|one| one.is_alphanumeric() || one == '_');
+        if is_given
+            && is_a_name
+            && let Some(class) = self.class_of_object(object)
+        {
+            let site = FieldSite {
+                name,
+                at,
+                statement: call,
+            };
+            self.given_by_a_method(site, class);
+        }
+        if self.current().and_then(|block| block.receiver) != Some(object) {
+            return;
+        }
+        let place = Cow::Owned(format!("{object}.{name}"));
         if let Some(block) = self.open.last()
             && let Some(block) = self.outline.blocks.get_mut(block)
         {

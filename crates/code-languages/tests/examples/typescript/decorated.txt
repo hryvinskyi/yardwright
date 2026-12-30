@@ -1,0 +1,32 @@
+A decorator may put anything in the place of what stands under it, and a member hides the one of its name further up.
+==> package.json
+{"name": "acme-jobs", "version": "1.0.0"}
+==> tsconfig.json
+{"compilerOptions": {"strict": true, "experimentalDecorators": true}}
+==> src/jobs.ts
+import { task } from './task';
+~ task references src/task.ts#task
+export class Base {
+  go(): void {}
+  keep(): void {}
+  @task
+~ task references src/task.ts#task
+  later(): void {}
+}
+export class Own extends Base {
+  go = other;
+~ other references src/jobs.ts#other
+}
+function other(): void {}
+==> src/task.ts
+export function task(target: unknown, name: string): void {}
+==> src/run.ts
+import { Base, Own } from './jobs';
+export function run(base: Base, own: Own): void {
+  base.keep(); base.later();
+~ keep calls src/jobs.ts#Base::keep
+~ later may_call src/jobs.ts#Base::later
+  own.keep(); own.go();
+~ keep calls src/jobs.ts#Base::keep
+~ go calls src/jobs.ts#Own::go
+}

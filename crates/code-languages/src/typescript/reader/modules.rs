@@ -18,7 +18,7 @@ use crate::parts::walk::Way;
 use crate::typescript::comments::Comment;
 use crate::typescript::modules::module_named;
 use crate::typescript::outline::{Kind, What, imported, taken_names};
-use crate::typescript::passing::{Gift, MARK, Passed, gifts, passed, says_new};
+use crate::typescript::passing::{Gift, MARK, Passed, gifts_to_any, passed, says_new, through};
 use crate::typescript::written::{
     DEFAULT, Holds, child_of, holds, inner, literal, member_name, module_taken, named_children,
     plain, token,
@@ -299,12 +299,18 @@ impl<'t> Reader<'t, '_> {
         }
     }
 
-    /// `Object.assign(exports, …)` and `Object.defineProperty(exports, …)`.
+    /// `Object.assign(exports, …)` and `Object.defineProperty(exports, …)`, and the same with a class.
     pub(super) fn enter_gifts(&mut self, call: Node<'t>) {
-        let own = gifts(call, self.source).filter(|_| !self.has_own_exports());
+        let Some((object, gifts)) = gifts_to_any(call, self.source) else {
+            return;
+        };
+        if self.has_own_exports() || through(object, self.source).is_none() {
+            self.replace_by_gifts(object, &gifts);
+            return;
+        }
         let is_top = self.functions.len() == 1;
         let is_lost = self.outline.is_lost(call);
-        for gift in own.into_iter().flat_map(|(_, gifts)| gifts) {
+        for gift in gifts {
             match gift {
                 Gift::One(name, _) if is_lost => self.offer_nothing(name),
                 Gift::One(name, value) => self.define(name, value.filter(|_| is_top)),

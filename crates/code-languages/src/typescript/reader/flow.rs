@@ -86,6 +86,26 @@ impl<'t> Reader<'t, '_> {
         self.opened.last() == Some(&(node.id(), opened))
     }
 
+    /// Whether every way through the present function comes to this place.
+    pub(super) fn is_on_every_way(&self) -> bool {
+        // What lies deeper is taken for a place that some ways leave out.
+        let nearest = self.opened.iter().rev().take(DEEPEST_LOOPS);
+        for (_, opened) in nearest {
+            match opened {
+                Opened::Function => return true,
+                Opened::Fork | Opened::Maybe | Opened::Loop | Opened::Switch => return false,
+                // What stands behind a `finally` runs whichever way was left.
+                Opened::Finally
+                | Opened::Names
+                | Opened::Held
+                | Opened::Class
+                | Opened::Receiver
+                | Opened::Space => {}
+            }
+        }
+        false
+    }
+
     /// Ends what a node has begun.
     pub(super) fn close(&mut self, node: Node<'t>) {
         while let Some((_, opened)) = self.opened.pop_if(|(owner, _)| *owner == node.id()) {
@@ -473,7 +493,7 @@ impl<'t> Reader<'t, '_> {
             let parts = parts.into_iter().map(|part| self.awaited(part, at));
             return terms::union(parts, at).unwrap_or_else(|| terms::unknown(at));
         }
-        if terms::is_deferred(&term) || self.may_be_promise(&term) {
+        if self.may_be_promise(&term) {
             return terms::stated(TermKind::Awaited(Box::new(term)), at);
         }
         term

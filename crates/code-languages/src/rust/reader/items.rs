@@ -524,6 +524,8 @@ impl<'t> Reader<'t, '_> {
             visibility: new.visibility,
             test: self.standing.is_test(),
             replaceable: is_promised,
+            rebound: false,
+            on_type: false,
             conditions: self.standing.conditions().to_vec(),
             site,
             extent: self.source.span(node),

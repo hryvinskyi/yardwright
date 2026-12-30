@@ -27,20 +27,21 @@ class Table extends Desk {}
 ~ Desk references lib/letters.js#Desk
 function run() {
   send(); keep();
-~ send nowhere
+~ send may_call lib/letters.js#send
+~ send gap dynamic_registration
 ~ keep calls lib/letters.js#keep
   new Shop().open(); new Desk().open();
-~ Shop nowhere
-~ open nowhere
+~ Shop may_call lib/letters.js#Shop
+~ open may_call lib/letters.js#Shop::open
 ~ Desk calls lib/letters.js#Desk
 ~ open@2 calls lib/letters.js#Desk::open
   Shop.make(); Desk.make();
 ~ Shop references lib/letters.js#Shop
-~ make nowhere
+~ make may_call lib/letters.js#Shop::make
 ~ Desk references lib/letters.js#Desk
 ~ make@2 calls lib/letters.js#Desk::make
   new Stall().open(); new Table().open();
-~ open nowhere
+~ open may_call lib/letters.js#Shop::open
 ~ open@2 calls lib/letters.js#Desk::open
   return [send, keep];
 ~ send references lib/letters.js#send
@@ -58,9 +59,9 @@ import post, { seal, stamp } from './post';
 ~ seal references src/post.ts#seal
 ~ stamp references src/post.ts#stamp
 export function run(): void { post(); seal(); stamp(); }
-~ post nowhere
+~ post may_call src/post.ts#post
 ~ seal calls src/post.ts#seal
-~ stamp nowhere
+~ stamp may_call src/post.ts#stamp
 ==> lib/boxes.js
 exports.keep = exports.mark = void 0;
 function send() {}
@@ -152,6 +153,38 @@ import { send, keep, later } from './turns.mjs';
 ~ keep references lib/turns.mjs#keep
 ~ later references lib/turns.mjs#later
 function run() { send(); keep(); later(); }
-~ send nowhere
+~ send may_call lib/turns.mjs#send
 ~ keep calls lib/turns.mjs#keep
 ~ later calls lib/turns.mjs#later
+==> lib/within.js
+function send() {}
+class Shop {
+  open() {}
+  static make() {}
+}
+function run() {
+  send();
+~ send may_call lib/within.js#send
+  new Shop().open(); Shop.make();
+~ Shop may_call lib/within.js#Shop
+~ open may_call lib/within.js#Shop::open
+~ Shop@2 references lib/within.js#Shop
+~ make may_call lib/within.js#Shop::make
+}
+send = other;
+Shop = other;
+==> lib/fast.js
+class Slow { go() {} stop() {} }
+class Fast extends Slow {
+  constructor(fast) {
+    super();
+    if (fast) this.go = other;
+~ go references lib/fast.js#Fast::go
+    this.stop = other;
+~ stop references lib/fast.js#Fast::stop
+  }
+}
+function make() { new Fast(1).go(); new Fast(1).stop(); }
+~ go may_call lib/fast.js#Fast::go
+~ go may_call lib/fast.js#Slow::go
+~ stop calls lib/fast.js#Fast::stop

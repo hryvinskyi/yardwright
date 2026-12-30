@@ -128,6 +128,8 @@ impl<'t> Reader<'t, '_> {
             visibility: new.visibility,
             test: self.file.is_test,
             replaceable: new.replaceable,
+            rebound: false,
+            on_type: new.is_static,
             conditions: Vec::new(),
             site,
             extent,
@@ -173,7 +175,7 @@ impl<'t> Reader<'t, '_> {
             space: own.space,
             ..New::of(node, name, self.source.span(named), kind)
         });
-        self.renamed.extend(id.filter(|_| own.is_changed));
+        self.rebound.note(id, own.is_changed);
         id
     }
 

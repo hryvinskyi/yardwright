@@ -86,8 +86,11 @@ pub(super) struct Reader<'t, 'a> {
     /// The attributes of modules and classes that other files declare, and that this one changes,
     /// each with the module and the name of its owner.
     patched: HashSet<(ModuleRef, String, String)>,
-    /// The methods of the classes of this file that are given another value.
-    doubts: HashSet<(String, String)>,
+    /// The members of the classes of this file that are given another value, by the class and the
+    /// name, each with whether that is written through the class and not through an object.
+    doubts: HashMap<(String, String), bool>,
+    /// The declarations that are properties.
+    properties: HashSet<LocalId>,
     /// The types of the signatures that stand for an implementation, by block and name.
     overloads: HashMap<(usize, &'t str), Vec<Term>>,
     /// The first signature of a name that no implementation follows.
@@ -136,7 +139,8 @@ impl<'t, 'a> Reader<'t, 'a> {
             variables: HashMap::new(),
             generics: Vec::new(),
             patched: HashSet::new(),
-            doubts: HashSet::new(),
+            doubts: HashMap::new(),
+            properties: HashSet::new(),
             overloads: HashMap::new(),
             overload_heads: HashMap::new(),
             annotated: HashSet::new(),

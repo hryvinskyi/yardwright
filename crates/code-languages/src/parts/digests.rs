@@ -95,7 +95,7 @@ pub fn with_types<'a>(signature: Digest, terms: impl IntoIterator<Item = &'a Ter
 
 /// Gives a declaration the digests of its text. What its users see of it that no token of it states
 /// counts as signature too: the types of its parameters and of its result that a comment states or
-/// that were found, and `more`.
+/// that were found, whether something else may stand under its name, and `more`.
 pub fn tell_digests(own: &mut Declaration, found: Option<Digested>, more: &[Term]) {
     if let Some(found) = found {
         own.signature = found.signature;
@@ -110,6 +110,13 @@ pub fn tell_digests(own: &mut Declaration, found: Option<Digested>, more: &[Term
         .collect();
     if !told.is_empty() {
         own.signature = with_types(own.signature, told);
+    }
+    // Whether its name goes on standing for it may be said anywhere in the file.
+    if own.rebound {
+        let mut digester = Digester::new();
+        digester.part(own.signature.as_bytes());
+        digester.part(b"rebound");
+        own.signature = digester.finish();
     }
 }
 

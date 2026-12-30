@@ -139,6 +139,8 @@ impl<'t> Reader<'t, '_> {
             visibility: new.visibility,
             test: is_test,
             replaceable: new.replaceable,
+            rebound: false,
+            on_type: false,
             conditions,
             site,
             extent,

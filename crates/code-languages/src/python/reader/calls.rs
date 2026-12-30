@@ -240,7 +240,9 @@ impl<'t> Reader<'t, '_> {
             self.gap(GapReason::DynamicRegistration, at);
             return;
         }
-        self.doubt(&owner.term, name);
+        if let Some(object) = written.first() {
+            self.doubt_written(*object, &owner.term, name);
+        }
         let receiver = self.frames.last().and_then(|frame| frame.receiver);
         if matches!(owner.term.kind, TermKind::This)
             && let Some(receiver) = receiver

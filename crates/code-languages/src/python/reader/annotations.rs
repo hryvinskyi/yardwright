@@ -197,6 +197,15 @@ impl<'t> Reader<'t, '_> {
         terms::named(path, arguments, at)
     }
 
+    /// The type of an instance of the class that a value names. A name that the file gives another
+    /// value may hold another class by then.
+    pub(super) fn instance_of(&mut self, class: Node<'t>) -> Term {
+        if class.kind() == "identifier" && self.is_given_anew(self.source.text(class)) {
+            return terms::unknown(self.source.span(class));
+        }
+        self.annotation(class, Depth::UNTOLD)
+    }
+
     fn all_types(&mut self, nodes: &[Node<'_>], depth: Depth) -> Vec<Term> {
         let kept = nodes.iter().take(MOST_TERM_NODES);
         kept.map(|node| self.annotation(*node, depth.deeper()))

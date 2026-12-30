@@ -18,9 +18,7 @@ use crate::parts::limits::is_name;
 use crate::parts::walk::Way;
 use crate::typescript::comments::Comment;
 use crate::typescript::outline::{Binding, BindingId, Kind};
-use crate::typescript::written::{
-    Holds, holds, inner, module_taken, named_children, names_in, satisfied,
-};
+use crate::typescript::written::{Holds, inner, module_taken, named_children, names_in, satisfied};
 
 /// Something that a target is given.
 #[derive(Debug, Clone)]
@@ -152,6 +150,7 @@ impl<'t> Reader<'t, '_> {
             visibility: seen(own),
             ..New::of(node, self.source.text(name), self.source.span(name), kind)
         });
+        self.rebound.note(declared, own.is_changed);
         self.constants
             .extend(declared.map(|declared| (id, declared)));
         self.hold_constant(node, id);
@@ -224,11 +223,6 @@ impl<'t> Reader<'t, '_> {
         if let Some(value) = value {
             self.mark(value, Portion::Body);
         }
-        // What it holds at first is written out here, and would pass for what a call of it runs.
-        let brings = value.and_then(|value| holds(inner(value, self.source)));
-        if own.is_changed && is_whole && matches!(brings, Some(Holds::Function | Holds::Class)) {
-            self.renamed.extend(declared);
-        }
         self.constants
             .extend(declared.map(|declared| (id, declared)));
     }
@@ -242,8 +236,8 @@ impl<'t> Reader<'t, '_> {
             && let Some(id) = self.lookup(self.source.text(name), false)
             && let Some(own) = self.outline.binding(id)
         {
-            if own.is_item && own.holds(self.source).is_some() {
-                // It was declared as what it holds.
+            if own.is_item && !own.is_changed && own.holds(self.source).is_some() {
+                // It was declared as what it holds, and never holds anything else.
                 return;
             }
             if value.is_none() && !own.is_item {
@@ -301,6 +295,7 @@ impl<'t> Reader<'t, '_> {
                     waiting.extend(parts.into_iter().rev());
                 }
                 "member_expression" => self.put(node, own.term),
+                "subscript_expression" => self.put_by_index(node),
                 _ => {}
             }
         }
@@ -423,6 +418,7 @@ impl<'t> Reader<'t, '_> {
             && !is_stated
             && let Some(own) = self.constants.get(&id)
             && let Some(own) = self.facts.declaration(*own)
+            && own.kind == DeclarationKind::Constant
         {
             // Any code of the file may give another value to one that is changed.
             own.result = if binding.is_changed {
@@ -438,7 +434,10 @@ impl<'t> Reader<'t, '_> {
         let Some(target) = node.child_by_field_name("left") else {
             return value;
         };
-        self.assign_to(target, &value);
+        let given = node.child_by_field_name("right");
+        if !given.is_some_and(|given| self.is_bound_again(target, given)) {
+            self.assign_to(target, &value);
+        }
         let name = (target.kind() == "identifier").then(|| self.source.text(target));
         let own = name.and_then(|name| self.outline.binding(self.lookup(name, false)?));
         let place = name.filter(|_| own.is_some_and(|own| matches!(own.kind, Kind::Variable)));

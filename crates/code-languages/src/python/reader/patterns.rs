@@ -7,7 +7,6 @@ use yw_code_model::terms::Term;
 use super::super::terms;
 use super::super::written::{only, parts};
 use super::Reader;
-use super::annotations::Depth;
 use super::values::Value;
 use crate::parts::walk::Open;
 
@@ -44,11 +43,11 @@ impl<'t> Reader<'t, '_> {
     pub(super) fn raised(&mut self, written: Node<'t>) -> Term {
         let at = self.source.span(written);
         if written.kind() != "tuple" {
-            return self.annotation(written, Depth::UNTOLD);
+            return self.instance_of(written);
         }
         let classes: Vec<Term> = parts(written)
             .into_iter()
-            .map(|class| self.annotation(class, Depth::UNTOLD))
+            .map(|class| self.instance_of(class))
             .collect();
         terms::union(classes, at).unwrap_or_else(|| terms::unknown(at))
     }

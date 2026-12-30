@@ -257,7 +257,8 @@ impl<'t> Reader<'t, '_> {
         self.path(id)
     }
 
-    /// The type of the value that a name stands for, when no way through the program changes it.
+    /// The type of the value that a name stands for, unless code gives another one to a name that is
+    /// declared elsewhere.
     pub(super) fn term_of(&self, id: BindingId, at: Span) -> Option<Term> {
         let own = self.outline.binding(id).filter(|own| own.is_lasting())?;
         match &own.kind {
@@ -266,9 +267,9 @@ impl<'t> Reader<'t, '_> {
                 let result = terms::result_of(self.path(id), at);
                 Some(terms::function(result, at, Origin::Declared))
             }
-            Kind::Class | Kind::Enum => {
-                Some(terms::class(terms::named(self.path(id), Vec::new(), at)))
-            }
+            // What the name stands for may be another class, which its declaration says.
+            Kind::Class => Some(terms::value_of(self.path(id), at)),
+            Kind::Enum => Some(terms::class(terms::named(self.path(id), Vec::new(), at))),
             Kind::Import(import) => {
                 let path = match import.what {
                     What::Named(_) => path_of_import(import, own.name),

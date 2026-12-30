@@ -7,10 +7,11 @@ mod captures;
 mod changes;
 mod classes;
 mod exports;
+mod given;
 mod imports;
 mod names;
 
-pub(super) use classes::{Shape, parameter_name};
+pub(super) use classes::{FieldSite, Shape, parameter_name};
 pub(super) use imports::taken;
 use names::What;
 pub(super) use names::{Block, Bound, Imported, Kind};

@@ -6,7 +6,6 @@ use yw_code_model::terms::{Term, TermKind};
 use super::super::terms;
 use super::super::written::{only, parts};
 use super::Reader;
-use super::annotations::Depth;
 use super::names::Meaning;
 use crate::parts::checks::{Check, Checks};
 
@@ -139,7 +138,7 @@ impl<'t> Reader<'t, '_> {
         };
         let classes: Vec<Term> = classes
             .into_iter()
-            .map(|class| self.annotation(class, Depth::UNTOLD))
+            .map(|class| self.instance_of(class))
             .collect();
         if classes.iter().any(terms::is_unknown) {
             return Checks::default();

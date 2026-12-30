@@ -29,8 +29,8 @@ pub(super) struct Frame<'t> {
     pub(super) receiver: Option<&'t str>,
     is_async: bool,
     is_property: bool,
-    /// Whether what it gives when it is called is not told by it.
-    is_hidden: bool,
+    /// Whether it is the method that makes its object.
+    pub(super) is_constructor: bool,
     annotated: Option<Term>,
     /// The types that annotations state of its variables.
     pub(super) annotations: HashMap<&'t str, Term>,
@@ -73,6 +73,8 @@ impl<'t> Reader<'t, '_> {
             visibility: self.visibility(name, at_module),
             test: self.file.is_test,
             replaceable: is_held && can_be_replaced && is_held_name,
+            rebound: false,
+            on_type: false,
             conditions: Vec::new(),
             site,
             extent,
@@ -114,8 +116,8 @@ impl<'t> Reader<'t, '_> {
         (None, self.source.text(expression))
     }
 
-    /// A decorator that may not give back what it stands on leaves a gap, and what follows it may be
-    /// anything when it is called.
+    /// A decorator that may not give back what it stands on leaves a gap, and the name below it may
+    /// stand for something else.
     ///
     /// Tells whether the decorator is read: one that only names its property adds nothing.
     pub(super) fn meet_decorator(&mut self, node: Node<'t>) -> bool {
@@ -220,7 +222,7 @@ impl<'t> Reader<'t, '_> {
             self.gap(GapReason::DynamicRegistration, self.source.span(name_node));
         }
         let block = self.outline.block(block_id);
-        let is_replaced = block.is_some_and(|block| block.is_replaced(name));
+        let is_rebound = is_wrapped || block.is_some_and(|block| block.is_rebound(name));
         let is_signature = decorated.is_overload && self.has_implementation(name);
         let joined = decorated
             .adds_to
@@ -242,16 +244,18 @@ impl<'t> Reader<'t, '_> {
             }
             Some(joined)
         } else {
-            let kind = match (is_method, decorated.is_property, is_replaced) {
-                (true, true, _) | (true, _, true) => DeclarationKind::Field,
-                (true, false, false) => DeclarationKind::Method,
-                (false, _, true) => DeclarationKind::Constant,
-                (false, _, false) => DeclarationKind::Function,
+            let kind = match (is_method, decorated.is_property) {
+                (true, true) => DeclarationKind::Field,
+                (true, false) => DeclarationKind::Method,
+                (false, _) => DeclarationKind::Function,
             };
             let id = self.declare(kind, name_node, whole, whole.id());
             if let Some(id) = id {
                 if decorated.is_overload {
                     self.overload_heads.insert((block_id, name), id);
+                }
+                if decorated.is_property {
+                    self.properties.insert(id);
                 }
                 if decorated.is_property
                     && let Some(class) = self.classes.last_mut()
@@ -260,6 +264,7 @@ impl<'t> Reader<'t, '_> {
                         id,
                         statement: node.id(),
                         is_given: false,
+                        is_by_methods: false,
                     };
                     class.fields.insert(name, attribute);
                 }
@@ -271,6 +276,10 @@ impl<'t> Reader<'t, '_> {
             }
             id
         };
+        // A function that only adds to a property may stand under a decorator of its own.
+        if let Some(own) = declaration.and_then(|id| self.facts.declaration(id)) {
+            own.rebound |= is_rebound;
+        }
         let is_first = joined.is_none();
         let receiver = self
             .outline
@@ -317,7 +326,7 @@ impl<'t> Reader<'t, '_> {
             receiver,
             is_async,
             is_property: decorated.is_property,
-            is_hidden: is_wrapped || is_replaced,
+            is_constructor: is_method && name == "__init__",
             annotated,
             annotations: HashMap::new(),
         });
@@ -441,18 +450,10 @@ impl<'t> Reader<'t, '_> {
                 terms::union(frame.returns, at).map_or_else(|| terms::unknown(at), terms::inferred)
             }
         };
-        let result = if frame.is_async && !frame.is_property {
+        own.result = if frame.is_async && !frame.is_property {
             terms::coroutine(result, at)
         } else {
             result
         };
-        own.result = if frame.is_hidden {
-            terms::unknown(at)
-        } else {
-            result
-        };
-        if frame.is_hidden {
-            own.parameters.clear();
-        }
     }
 }

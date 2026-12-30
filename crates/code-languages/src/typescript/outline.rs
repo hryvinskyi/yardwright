@@ -207,17 +207,25 @@ impl<'t> Outline<'t> {
 }
 
 impl<'t> Binding<'t> {
-    /// What a constant is given that makes it a declaration of another kind.
+    /// What a variable is given that makes it a declaration of another kind.
     pub(super) fn holds(&self, source: &Source<'t>) -> Option<Holds> {
-        if self.is_changed || !matches!(self.kind, Kind::Variable) {
+        if !matches!(self.kind, Kind::Variable) {
             return None;
         }
-        holds(inner(self.value?, source))
+        // Members are found in an object that nothing takes the place of.
+        let is_there = |own: &Holds| !self.is_changed || !matches!(own, Holds::Object);
+        holds(inner(self.value?, source)).filter(is_there)
     }
 
-    /// Whether it stands for what declares it, and no code gives it something else.
+    /// Whether it is a class by what declares it.
+    pub(super) fn is_class(&self, source: &Source<'t>) -> bool {
+        matches!(self.kind, Kind::Class) || matches!(self.holds(source), Some(Holds::Class))
+    }
+
+    /// Whether its name leads to what declares it. A declaration says itself that its name may stand
+    /// for something else, and nothing can say that of what is declared in another file.
     pub(super) const fn is_lasting(&self) -> bool {
-        matches!(self.kind, Kind::Variable) || !self.is_changed
+        matches!(self.kind, Kind::Variable | Kind::Function | Kind::Class) || !self.is_changed
     }
 
     pub(super) const fn is_value(&self) -> bool {

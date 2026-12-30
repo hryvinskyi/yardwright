@@ -32,7 +32,7 @@ const GRAMMAR: &str = "tree-sitter-python 0.25.0";
 
 /// The version of what is read out of a tree. It changes with every rule that gives a text other
 /// facts.
-const RULES: u32 = 1;
+const RULES: u32 = 2;
 
 /// Reads Python. A stub file is not read: it says again what the file beside it declares, and each
 /// name would then lead to both.

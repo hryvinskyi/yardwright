@@ -10,6 +10,7 @@ use yw_code_model::terms::{MOST_TERM_NODES, Origin, Term};
 
 use super::flow::Opened;
 use super::items::New;
+use super::members::Shape;
 use super::values::{Value, taken};
 use super::{Given, Left, Reader, terms};
 use crate::parts::checks::Checks;
@@ -72,6 +73,11 @@ impl<'t> Frame<'t> {
             node: root.id(),
             ..Self::default()
         }
+    }
+
+    /// The declaration that runs, unless it may have ended before the present place.
+    pub(super) fn surely_running(&self) -> Option<LocalId> {
+        self.id.filter(|_| self.returned.is_empty())
     }
 
     pub(super) fn returns(&mut self, term: Term) {
@@ -162,18 +168,20 @@ impl<'t> Reader<'t, '_> {
                 generics: self.generics(node),
                 visibility: written.seen(name),
                 replaceable: written.is_replaceable(name, shape),
-                is_static: written.is_static,
+                is_static: written.is_static || shape == Shape::Object,
                 space: self.space(),
                 ..New::of(node, name, at, kind)
             })
         });
+        let is_decorated = self.rebound.is_decorated(node);
+        self.rebound.note(id, is_decorated);
         if let Some(id) = id {
             self.held.push(id);
             self.later(node, Opened::Held);
         }
         let receiver = if holder.is_none() {
             Receiver::Nobody
-        } else if written.is_static {
+        } else if written.is_static || holder.is_some_and(|(_, shape)| shape == Shape::Object) {
             Receiver::Class
         } else {
             Receiver::Object
