@@ -4,7 +4,7 @@ use rusqlite::ErrorCode;
 use thiserror::Error;
 use yw_code_model::facts::FactsError;
 use yw_code_model::names::{Language, RelativePath};
-use yw_code_model::publication::PackError;
+use yw_code_model::publication::{MOST_PACKS, PackError};
 use yw_code_model::reader::ReadError;
 
 use crate::source::{ExtractError, SourceError};
@@ -73,6 +73,9 @@ pub enum StoreError {
     /// The text says of no pack that it came before the next one.
     #[error("the packs cannot be gone on with from there")]
     Cursor,
+    /// The view has more packs of one kind than a whole snapshot may have.
+    #[error("the view cannot be sent: it has more than {MOST_PACKS} packs of one kind")]
+    Packs,
     /// A row of the view fits into no pack.
     #[error("the view cannot be sent")]
     Pack(#[from] PackError),
@@ -129,6 +132,7 @@ impl From<StoreError> for ReadError {
             | StoreError::Extract { .. }
             | StoreError::Facts { .. }
             | StoreError::Cursor
+            | StoreError::Packs
             | StoreError::Pack(_)) => Self::Unavailable(Box::new(other)),
         }
     }

@@ -94,13 +94,14 @@ impl Machine {
         let mut packs = Vec::new();
         let mut after: Option<PackCursor> = None;
         loop {
-            let text = after.map(|after| after.to_string());
+            let text = after.as_ref().map(PackCursor::to_string);
             let store = &self.kept.store;
             let Some(pack) = store.packs_of(&self.key, kind, text.as_deref()).unwrap() else {
                 return packs;
             };
             after = PackCursor::behind(after.as_ref(), &pack);
             packs.push(pack);
+            assert!(packs.len() < 99, "{kind:?} is sent for ever");
         }
     }
 
@@ -111,13 +112,16 @@ impl Machine {
     }
 
     fn texts(&self, asked: &[Digest]) -> Vec<Pack> {
-        let texts = self.checkout.files.values();
-        let asked = texts.filter(|text| asked.contains(&Digest::of(text.as_bytes())));
-        let pack = |text: &String| Pack {
+        let files = self.checkout.files.keys();
+        let texts = files.map(|file| self.checkout.bytes(file));
+        let asked = texts.filter(|text| asked.contains(&Digest::of(text)));
+        let pack = |part| Pack {
             place: 0,
-            rows: PackRows::Texts(TextPart::cut(text)),
+            rows: PackRows::Texts(vec![part]),
         };
-        asked.map(pack).collect()
+        // Each part comes by itself, so that the parts of a long text have to wait for each other.
+        let parts = asked.flat_map(|text| TextPart::cut(&text));
+        parts.map(pack).collect()
     }
 }
 
@@ -156,7 +160,7 @@ impl Archive {
 
     /// The digests of a kind that are still asked for.
     pub fn missing(&self, id: &PublicationId, kind: AskedKind) -> Vec<Digest> {
-        let page = self.store.missing(id, kind, None, 1000).unwrap();
+        let page = self.store.missing(id, kind, None, 9999).unwrap();
         assert!(!page.more);
         page.rows
     }
@@ -185,10 +189,14 @@ impl Archive {
 
     /// Publishes over whatever the target names.
     pub fn publish(&self, target: &Target, machine: &Machine) -> Published {
+        self.publish_at(target, machine, Moment(0))
+    }
+
+    pub fn publish_at(&self, target: &Target, machine: &Machine, now: Moment) -> Published {
         let replaces = self.state(target).map(|state| state.pointer);
         let new = machine.announce(target.clone(), replaces);
         let id = self.prepare("alice", machine, &new);
-        self.store.publish(&id, Moment(0)).unwrap()
+        self.store.publish(&id, now).unwrap()
     }
 
     /// Reads a published snapshot.

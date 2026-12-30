@@ -15,8 +15,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use rusqlite::{Connection, OptionalExtension, params};
 use yw_code_model::digest::Digest;
 use yw_code_model::evidence::{Evidence, TestResult};
+use yw_code_model::facts::LocalId;
 use yw_code_model::names::{AdapterId, BuildId, RelativePath};
-use yw_code_model::publication::FactsEnd;
+use yw_code_model::publication::{FactsEnd, Speaker};
 use yw_code_model::reader::{BindingSource, BindingTarget};
 use yw_code_model::snapshot::Revision;
 
@@ -92,18 +93,7 @@ impl<'a> BoundFiles<'a> {
 
 /// The name of a witness. A new word of the same one replaces what it said before.
 fn name(source: &BindingSource) -> String {
-    match source {
-        BindingSource::Build { build, .. } => build_name(build),
-        BindingSource::Adapter { id, .. } => adapter_name(id),
-    }
-}
-
-fn build_name(build: &BuildId) -> String {
-    format!("build:{build}")
-}
-
-fn adapter_name(id: &AdapterId) -> String {
-    format!("adapter:{id}")
+    Speaker::of(source).to_string()
 }
 
 /// The files that the artifact covered which a build is about to replace.
@@ -313,15 +303,19 @@ pub(crate) fn replace_observations(
     let mut files = BoundFiles::new(db, view);
     let mut insert =
         db.prepare_cached("INSERT INTO observations VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
-    for (place, run) in (0_u32..).zip(runs) {
+    let mut seen: HashMap<(i64, LocalId), u32> = HashMap::new();
+    for run in runs {
+        let file = files.id(&run.target.path, run.target.facts)?;
+        let place = seen.entry((file, run.target.local)).or_default();
         insert.execute(params![
             report,
-            place,
-            files.id(&run.target.path, run.target.facts)?,
+            file,
             run.target.local.0,
+            *place,
             run.test,
             Json(run.result)
         ])?;
+        *place += 1;
     }
     forget_unused_files(db, view)?;
     settle(db, view)?;
@@ -425,9 +419,9 @@ pub(crate) fn present(db: &Connection, view: i64) -> rusqlite::Result<BTreeMap<S
 
 /// Puts the present word of a witness in the place of an earlier one that said the same.
 pub(crate) fn renew(evidence: &mut Evidence, present: &BTreeMap<String, Evidence>) {
-    let name = match evidence {
-        Evidence::Build { build, .. } => build_name(build),
-        Evidence::Adapter { id, .. } => adapter_name(id),
+    let speaker = match evidence {
+        Evidence::Build { build, .. } => Speaker::Build(build.clone()),
+        Evidence::Adapter { id, .. } => Speaker::Adapter(id.clone()),
         Evidence::Declared { .. }
         | Evidence::Manifest { .. }
         | Evidence::Interface { .. }
@@ -435,7 +429,7 @@ pub(crate) fn renew(evidence: &mut Evidence, present: &BTreeMap<String, Evidence
         | Evidence::Name
         | Evidence::Other => return,
     };
-    if let Some(now) = present.get(&name) {
+    if let Some(now) = present.get(&speaker.to_string()) {
         evidence.clone_from(now);
     }
 }

@@ -111,7 +111,7 @@ impl Arrival {
         let (kind, place) = (pack.kind(), pack.place);
         let text = pack.encode()?;
         let digest = Digest::of(text.as_bytes());
-        let deflated = deflate(&text)?;
+        let deflated = deflate(text.as_bytes())?;
         let rows = u64::try_from(pack.rows.len()).unwrap_or(u64::MAX);
 
         let writing = db.transaction_with_behavior(TransactionBehavior::Immediate)?;

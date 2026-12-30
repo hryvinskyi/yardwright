@@ -20,6 +20,8 @@ use super::{facts_of, path, revision};
 #[derive(Default)]
 pub struct Checkout {
     pub files: BTreeMap<String, String>,
+    /// The files that are written in Latin-1 and not in UTF-8.
+    pub latin: BTreeSet<String>,
     /// Added to the stamps, so that a file looks changed and is not.
     pub touched: BTreeMap<String, u32>,
     pub packages: Vec<Package>,
@@ -47,6 +49,19 @@ impl Checkout {
 
     pub fn write(&mut self, file: &str, text: &str) {
         self.files.insert(file.to_owned(), text.to_owned());
+    }
+
+    /// A file as it is read.
+    pub fn bytes(&self, file: &str) -> Vec<u8> {
+        let text = &self.files[file];
+        if self.latin.contains(file) {
+            let letters = text.chars();
+            letters
+                .map(|letter| u8::try_from(letter).unwrap())
+                .collect()
+        } else {
+            text.clone().into_bytes()
+        }
     }
 
     pub fn remove(&mut self, file: &str) -> String {
@@ -128,7 +143,7 @@ impl ViewSource for Checkout {
             return Err(SourceError::Moved);
         }
         self.read.lock().unwrap().push(name.to_owned());
-        Ok(self.files[name].clone().into_bytes())
+        Ok(self.bytes(name))
     }
 
     fn is_still(&self, listing: &Listing) -> Result<bool, SourceError> {
@@ -208,11 +223,8 @@ impl Extractor for Reading {
         } else {
             "1"
         };
-        Ok(facts_of(
-            path,
-            language,
-            grammar,
-            std::str::from_utf8(bytes)?,
-        ))
+        // What is not UTF-8 is no letter of a statement.
+        let text = String::from_utf8_lossy(bytes).replace('\u{fffd}', "");
+        Ok(facts_of(path, language, grammar, &text))
     }
 }

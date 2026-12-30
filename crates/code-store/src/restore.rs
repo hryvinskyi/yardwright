@@ -50,8 +50,8 @@ impl Store {
         manifest.check(&key.shelf)?;
         let mut db = self.connect()?;
         let view = begin(&mut db, key, &manifest)?;
-        let fetch = |kind, after: Option<PackCursor>| {
-            let after = after.map(|after| after.to_string());
+        let fetch = |kind, after: Option<&PackCursor>| {
+            let after = after.map(PackCursor::to_string);
             let pack = fetch(kind, after.as_deref())
                 .map_err(|error| ArchiveError::Unavailable(error.into()))?;
             match pack {
@@ -94,14 +94,14 @@ fn take(
     db: &mut Connection,
     view: i64,
     manifest: &Manifest,
-    mut fetch: impl FnMut(PackKind, Option<PackCursor>) -> Result<Option<Pack>, ArchiveError>,
+    mut fetch: impl FnMut(PackKind, Option<&PackCursor>) -> Result<Option<Pack>, ArchiveError>,
 ) -> Outcome<Checked> {
     let arrival = Arrival::find(db, view)?.ok_or(ArchiveError::NoSnapshot)?;
     for kind in PackKind::PROMISED {
         let packs = manifest.packs.get(&kind).map_or(0, |summary| summary.packs);
         let mut after = None;
         for _ in 0..packs {
-            let Some(pack) = fetch(kind, after)? else {
+            let Some(pack) = fetch(kind, after.as_ref())? else {
                 break;
             };
             after = PackCursor::behind(after.as_ref(), &pack);
@@ -114,7 +114,7 @@ fn take(
         .rows
         .is_empty()
     {
-        let Some(pack) = fetch(PackKind::Facts, after)? else {
+        let Some(pack) = fetch(PackKind::Facts, after.as_ref())? else {
             break;
         };
         let next = PackCursor::behind(after.as_ref(), &pack);

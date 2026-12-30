@@ -239,8 +239,8 @@ pub(crate) fn observations(
         )?;
         let mut add = db.prepare_cached(
             "INSERT INTO observations
-                SELECT p.id, (SELECT coalesce(max(place) + 1, 0) FROM observations WHERE report = p.id),
-                    ?3, ?4, ?5, ?6
+                SELECT p.id, ?3, ?4, (SELECT coalesce(max(place) + 1, 0) FROM observations
+                        WHERE report = p.id AND target_file = ?3 AND target = ?4), ?5, ?6
                 FROM reports p WHERE p.view = ?1 AND p.digest = ?2",
         )?;
         for row in &rows {

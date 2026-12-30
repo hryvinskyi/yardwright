@@ -50,10 +50,11 @@ CREATE TABLE publications (
 CREATE INDEX publications_by_view ON publications (view);
 
 -- `generation` and `moved` are the pointer, and `last` is the highest number that was ever given.
+-- `used` is when somebody last published as the target or went back, even when it moved nothing.
 CREATE TABLE targets (
     id INTEGER PRIMARY KEY, shelf INTEGER NOT NULL REFERENCES shelves, target TEXT NOT NULL,
     generation INTEGER NOT NULL, moved INTEGER NOT NULL, last INTEGER NOT NULL,
-    UNIQUE (shelf, target)
+    used INTEGER NOT NULL, UNIQUE (shelf, target)
 );
 
 -- A generation goes with its view.

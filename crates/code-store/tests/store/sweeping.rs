@@ -1,18 +1,31 @@
 //! What an archive deletes, and what it keeps for whom.
 
 use yw_code_model::publication::{
-    ArchiveError, AskedKind, Checked, Moment, PublicationState, Retention, SnapshotArchive,
-    SnapshotRef, Swept, Target,
+    ArchiveError, AskedKind, Checked, Moment, PublicationState, Retention, ShelfRetention,
+    SnapshotArchive, SnapshotRef, Swept, Target,
 };
 
 use crate::support::{Archive, Endless, Machine, branch, main_branch, publisher, shelf};
 
 const DAY: i64 = 24 * 60 * 60;
 
-fn sweep(archive: &Archive, project: &str, keep: u32, now: i64) -> Swept {
-    let policy = Retention {
-        shelves: [(shelf(project), keep)].into(),
+/// So long a branch stays to which nobody publishes.
+const MONTH: i64 = 30 * DAY;
+
+fn policy(project: &str, keep: u32) -> Retention {
+    let kept = ShelfRetention {
+        generations: keep,
+        main: "main".into(),
+        branches: ["claimed".to_owned()].into(),
     };
+    Retention {
+        shelves: [(shelf(project), kept)].into(),
+        branch_seconds: u64::try_from(MONTH).unwrap(),
+    }
+}
+
+fn sweep(archive: &Archive, project: &str, keep: u32, now: i64) -> Swept {
+    let policy = policy(project, keep);
     archive.store.sweep(&policy, Moment(now)).unwrap()
 }
 
@@ -128,6 +141,55 @@ fn the_base_of_a_branch_goes_a_day_later_when_there_is_no_branch() {
 }
 
 #[test]
+fn a_branch_whose_work_is_over_goes_with_its_base_unless_somebody_holds_it() {
+    let archive = Archive::new();
+    let machine = Machine::at('a', &[("src/a.rs", "fn send")]);
+    let base = |branch: &str| Target::BaseOf(branch.into());
+    let names = ["main", "claimed", "over", "read", "used", "awaited"];
+    for target in names.map(branch) {
+        archive.publish(&target, &machine);
+    }
+    for target in ["over", "used", "late", "coming"].map(base) {
+        archive.publish(&target, &machine);
+    }
+    let read = archive.named(&branch("read"));
+    archive.store.lease(&read, Moment(MONTH + 9)).unwrap();
+    // Whoever publishes what is there already works on the branch as well.
+    for target in [branch("used"), base("late")] {
+        assert!(
+            archive
+                .publish_at(&target, &machine, Moment(MONTH - 5))
+                .was_there
+        );
+    }
+    let next = Machine::at('b', &[("src/a.rs", "fn draw")]);
+    let [awaited, _] = ["awaited", "coming"].map(|name| {
+        let new = next.announce(branch(name), None);
+        let store = &archive.store;
+        let begun = store.begin(&shelf("team"), &publisher("bob"), &new, Moment(MONTH - 5));
+        begun.unwrap().id
+    });
+    let targets = || {
+        let targets = archive.store.targets(&shelf("team")).unwrap();
+        targets.into_iter().map(|state| state.target)
+    };
+
+    assert_eq!(sweep(&archive, "team", 1, MONTH - 1), Swept::default());
+    assert_eq!(sweep(&archive, "team", 1, MONTH).generations, 2);
+    let mut expected = ["awaited", "claimed", "main", "read", "used"]
+        .map(branch)
+        .to_vec();
+    expected.extend(["coming", "late", "used"].map(base));
+    assert_eq!(targets().collect::<Vec<_>>(), expected);
+
+    archive.store.abandon(&awaited, Moment(MONTH + 1)).unwrap();
+    assert_eq!(sweep(&archive, "team", 1, MONTH + 8).generations, 1);
+    assert!(!targets().any(|target| target == branch("awaited")));
+    assert_eq!(sweep(&archive, "team", 1, MONTH + 9).generations, 1);
+    assert!(is_gone(&archive, &read));
+}
+
+#[test]
 fn a_publication_that_nobody_touched_for_a_day_is_given_up() {
     let archive = Archive::new();
     let machine = Machine::at('a', &[("src/a.rs", "fn send")]);
@@ -172,9 +234,7 @@ fn everything_of_a_shelf_that_is_not_named_goes_and_nothing_of_another() {
                 BEGIN SELECT RAISE(ABORT, 'the server ended'); END",
         )
         .unwrap();
-    let policy = Retention {
-        shelves: [(shelf("other"), 1)].into(),
-    };
+    let policy = policy("other", 1);
     assert!(archive.store.sweep(&policy, Moment(1)).is_err());
     assert!(is_gone(&archive, &team));
     database.execute_batch("DROP TRIGGER broken").unwrap();

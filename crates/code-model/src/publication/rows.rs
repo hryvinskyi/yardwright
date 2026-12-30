@@ -1,11 +1,13 @@
 //! What the rows of packs are, where the model has no type of its own for them.
 
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 
 use crate::digest::Digest;
 use crate::evidence::TestResult;
 use crate::facts::LocalId;
-use crate::names::{Language, RelativePath};
+use crate::names::{AdapterId, BuildId, Language, RelativePath};
 use crate::reader::{BindingSource, BindingTarget};
 use crate::snapshot::Revision;
 
@@ -42,6 +44,37 @@ pub struct CoveredEntry {
     pub path: RelativePath,
     /// The digest of the facts it had.
     pub facts: Digest,
+}
+
+/// A build or a program outside, whatever its version is. What it says later takes the place of what
+/// it said before.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Speaker {
+    /// A build.
+    Build(BuildId),
+    /// A program outside.
+    Adapter(AdapterId),
+}
+
+impl Speaker {
+    /// Whose word something is.
+    pub fn of(source: &BindingSource) -> Self {
+        match source {
+            BindingSource::Build { build, .. } => Self::Build(build.clone()),
+            BindingSource::Adapter { id, .. } => Self::Adapter(id.clone()),
+        }
+    }
+}
+
+/// The name by which those who spoke of a snapshot are in one order everywhere.
+impl fmt::Display for Speaker {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Build(build) => write!(f, "build:{build}"),
+            Self::Adapter(id) => write!(f, "adapter:{id}"),
+        }
+    }
 }
 
 /// A build or a program outside, with files that it looked at. One that looked at many has several

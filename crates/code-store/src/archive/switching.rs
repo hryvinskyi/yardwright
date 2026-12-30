@@ -77,6 +77,7 @@ fn switch(
         let number = standing.pointer.generation;
         let named = targets::generation(db, standing.id, number)?;
         if named.is_some_and(|(_, named)| named == content) {
+            targets::touch(db, standing.id, now)?;
             let published = entry.told.state.publish(number)?;
             entry.end(db, published)?;
             return Ok(Published {
@@ -95,9 +96,9 @@ fn switch(
         Some(standing) => standing.id,
         None => {
             db.execute(
-                "INSERT INTO targets (shelf, target, generation, moved, last)
-                    VALUES (?1, ?2, 0, 0, 0)",
-                params![shelf, Json(&entry.announced.target)],
+                "INSERT INTO targets (shelf, target, generation, moved, last, used)
+                    VALUES (?1, ?2, 0, 0, 0, ?3)",
+                params![shelf, Json(&entry.announced.target), now.0],
             )?;
             db.last_insert_rowid()
         }

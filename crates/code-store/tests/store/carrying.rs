@@ -2,13 +2,19 @@
 
 use std::io;
 
+use yw_code_model::digest::Digest;
+use yw_code_model::evidence::TestResult;
+use yw_code_model::facts::LocalId;
 use yw_code_model::gaps::{Gap, GapReason};
-use yw_code_model::names::BuildId;
+use yw_code_model::interfaces::{InterfaceFact, Protocol, Side};
+use yw_code_model::names::{AdapterId, BuildId, Directory, Ecosystem};
+use yw_code_model::packages::Package;
+use yw_code_model::place::{Place, Site, Span};
 use yw_code_model::publication::{
-    ArchiveError, Checked, Fault, Manifest, PackKind, Refusal, SnapshotReads, SnapshotRef,
+    ArchiveError, Checked, FactsEnd, Fault, Manifest, PackKind, Refusal, SnapshotReads, SnapshotRef,
 };
-use yw_code_model::reader::{BindingSource, GapScope, GraphReader};
-use yw_code_store::{Store, StoreError, ViewKey, ViewName};
+use yw_code_model::reader::{BindingSource, BindingTarget, GapScope, GraphReader, OutsideTarget};
+use yw_code_store::{BoundPair, ObservedRun, Store, StoreError, ViewKey, ViewName};
 
 use crate::reading::{Both, ask_everything, both};
 use crate::support::{
@@ -119,7 +125,10 @@ fn lists_and_facts_that_are_longer_than_a_pack_arrive_whole() {
     let kept = Kept::new();
     // Somebody who sends the first pack for ever is not listened to for ever.
     let snapshot = archive.named(&main_branch());
+    let mut asked = 0;
     let repeats = |kind, after: Option<&str>| {
+        asked += 1;
+        assert!(asked < 99, "it is asked for ever");
         let after = after.filter(|_| kind != PackKind::Facts);
         archive.store.export(&snapshot, kind, after)
     };
@@ -135,6 +144,148 @@ fn lists_and_facts_that_are_longer_than_a_pack_arrive_whole() {
     let gaps = |reader: &dyn GraphReader| reader.gaps(GapScope::Everything, 9999).unwrap();
     assert!(gaps(&after) == gaps(&before), "the gaps are others");
     assert_eq!(places(&after, "name_2599"), ["src/large.rs#name_2599"]);
+}
+
+fn build(name: &str) -> BindingSource {
+    BindingSource::Build {
+        build: BuildId::parse(name).unwrap(),
+        indexer: "indexer".into(),
+        version: "1".into(),
+        artifact: Digest::of(name.as_bytes()),
+    }
+}
+
+/// A view of which every list is longer than a pack. All files have long paths, so that few rows are
+/// enough. One reference leads everywhere, and one declaration was run by every test, so that packs end
+/// in the middle of what is said of one and the same thing.
+fn long_lists() -> Machine {
+    let long = "directory/".repeat(90);
+    let packages = (0..1400).map(|number| Package {
+        name: format!("{number}{long}"),
+        version: None,
+        ecosystem: Ecosystem::cargo(),
+        directory: Directory::root(),
+        manifest: path("Cargo.toml"),
+        roots: Vec::new(),
+        dependencies: Vec::new(),
+    });
+    let mut checkout = Checkout {
+        packages: packages.collect(),
+        ..Checkout::default()
+    };
+    for file in 0..1300 {
+        checkout.write(
+            &format!("{long}f{file:04}.rs"),
+            "fn send\nfn draw\ncall send\ncall draw",
+        );
+    }
+    let machine = Machine::with(checkout);
+    let names = machine.checkout.files.keys();
+    let covered: Vec<_> = names.map(|file| machine.checkout.covered(file)).collect();
+    let end = |file: usize, local| FactsEnd {
+        path: covered[file].path.clone(),
+        facts: covered[file].facts,
+        local: LocalId(local),
+    };
+    let pair = |from, local, target| BoundPair {
+        reference: end(from, local),
+        target,
+    };
+    let here = |file| BindingTarget::Here(end(file, 0));
+    // What stands before the reference of many targets in its file must not be sent once more.
+    let mut pairs = vec![pair(1, 0, here(1))];
+    pairs.extend((0..covered.len()).map(|to| pair(1, 1, here(to))));
+    pairs.extend((2..covered.len()).map(|from| pair(from, 0, here(from))));
+    pairs.push(pair(
+        1,
+        1,
+        BindingTarget::Outside(OutsideTarget {
+            ecosystem: Ecosystem::cargo(),
+            package: "core".into(),
+            module: None,
+            name: "send".into(),
+            versions: Vec::new(),
+        }),
+    ));
+    let store = &machine.kept.store;
+    for source in [build("linux"), build("macos")] {
+        let bound = store.replace_bindings(&machine.key, &source, &revision('a'), &covered, &pairs);
+        assert_eq!(usize::try_from(bound.unwrap().pairs).unwrap(), pairs.len());
+    }
+    let outside = BindingSource::Adapter {
+        id: AdapterId::parse("asked").unwrap(),
+        version: "1".into(),
+    };
+    store
+        .replace_bindings(&machine.key, &outside, &revision('a'), &[], &[])
+        .unwrap();
+    for report in ["first", "second"] {
+        let run = |local, test: usize| ObservedRun {
+            target: end(1, local),
+            test: Some(format!("test {test}")),
+            result: TestResult::Passed,
+        };
+        let mut runs = vec![run(1, 0), run(0, 0)];
+        runs.extend((1..1300).map(|test| run(1, test)));
+        let report = Digest::of(report.as_bytes());
+        store
+            .replace_observations(&machine.key, &report, &revision('a'), &runs)
+            .unwrap();
+    }
+    let interfaces: Vec<_> = (0..1400)
+        .map(|number| InterfaceFact {
+            side: Side::Provides,
+            protocol: Protocol::Http,
+            document: path("api.json"),
+            title: long.clone(),
+            version: None,
+            operation: number.to_string(),
+            method: None,
+            route: None,
+            handler: None,
+            site: Site {
+                span: Span { start: 0, end: 4 },
+                place: Place { line: 1, column: 1 },
+            },
+        })
+        .collect();
+    store.replace_interfaces(&machine.key, &interfaces).unwrap();
+    machine
+}
+
+#[test]
+fn a_list_that_is_longer_than_a_pack_arrives_whole_wherever_it_is_cut() {
+    let machine = long_lists();
+    // Their number is limited here, so that packs which do not go on end the test.
+    let packs = machine.promised();
+    let sent = machine.manifest();
+    for (kind, rows) in [
+        (PackKind::Files, 1300),
+        (PackKind::Packages, 1400),
+        (PackKind::Interfaces, 1400),
+        // Of each build, six rows for its files, and one of the program that covers none.
+        (PackKind::Witnesses, 13),
+        (PackKind::Bindings, 2 * 2600),
+        (PackKind::Observations, 2 * 1301),
+    ] {
+        let summary = sent.packs[&kind];
+        assert!(summary.packs > 1, "{kind:?}: {summary:?}");
+        assert_eq!(summary.rows, rows, "{kind:?}");
+        let of_kind = packs.iter().filter(|pack| pack.kind() == kind);
+        assert_eq!(of_kind.count(), usize::try_from(summary.packs).unwrap());
+    }
+    let archive = Archive::new();
+    archive.publish(&main_branch(), &machine);
+    let kept = Kept::new();
+    assert_eq!(restore(&archive, &kept.store).unwrap(), Checked::Whole);
+
+    let [before, after] = [(&machine.kept.store, &machine.key), (&kept.store, &base())]
+        .map(|(store, key)| store.status(key).unwrap().unwrap());
+    assert_eq!(after.inputs, before.inputs);
+    assert_eq!(after.witnesses, before.witnesses);
+    assert_eq!(after.reports, before.reports);
+    // Every store sends them in one order.
+    assert_eq!(kept.store.manifest(&base()).unwrap().packs, sent.packs);
 }
 
 #[test]

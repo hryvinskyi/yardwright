@@ -34,8 +34,46 @@ pub struct TextPart {
     pub part: u32,
     /// How many parts there are.
     pub parts: u32,
-    /// The text of the part.
-    pub text: String,
+    /// What stands in the part.
+    #[serde(flatten)]
+    pub text: PartText,
+}
+
+/// What stands in a part of a file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PartText {
+    /// Letters, as in every file that is UTF-8.
+    Text(String),
+    /// Bytes of a file in another encoding. JSON has them in Base64.
+    #[serde(with = "base64_text")]
+    Bytes(Vec<u8>),
+}
+
+impl PartText {
+    /// The bytes of the file.
+    pub const fn as_bytes(&self) -> &[u8] {
+        match self {
+            Self::Text(text) => text.as_bytes(),
+            Self::Bytes(bytes) => bytes.as_slice(),
+        }
+    }
+}
+
+mod base64_text {
+    use base64::Engine as _;
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    use serde::de::Error;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub(super) fn serialize<S: Serializer>(bytes: &[u8], to: S) -> Result<S::Ok, S::Error> {
+        to.serialize_str(&URL_SAFE_NO_PAD.encode(bytes))
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<u8>, D::Error> {
+        let text = String::deserialize(from)?;
+        URL_SAFE_NO_PAD.decode(text).map_err(D::Error::custom)
+    }
 }
 
 /// Why parts do not make one text.
@@ -66,7 +104,7 @@ pub enum JoinRefused {
 
 impl FactsPart {
     pub(crate) fn cut(facts: Digest, text: &str) -> Vec<Self> {
-        cut(text)
+        numbered(cut(text))
             .map(|(part, parts, text)| Self {
                 facts,
                 part,
@@ -77,25 +115,33 @@ impl FactsPart {
     }
 
     pub(crate) fn join(parts: &[Self]) -> Result<(Digest, String), JoinRefused> {
-        join(parts.iter().map(|part| Part {
-            whole: part.facts,
-            part: part.part,
-            parts: part.parts,
-            text: &part.text,
-        }))
+        let (whole, sorted) = sort(parts, |part| (part.facts, part.part, part.parts))?;
+        let text: String = sorted.iter().map(|part| part.text.as_str()).collect();
+        is_whole(whole, text.as_bytes())?;
+        Ok((whole, text))
     }
 }
 
 impl TextPart {
     /// The text of a file in parts that are small enough to be sent.
-    pub fn cut(text: &str) -> Vec<Self> {
-        let content = Digest::of(text.as_bytes());
-        cut(text)
+    pub fn cut(text: &[u8]) -> Vec<Self> {
+        let content = Digest::of(text);
+        let texts: Vec<PartText> = match str::from_utf8(text) {
+            Ok(text) => cut(text)
+                .into_iter()
+                .map(|text| PartText::Text(text.to_owned()))
+                .collect(),
+            Err(_) => text
+                .chunks(MOST_PART_BYTES)
+                .map(|bytes| PartText::Bytes(bytes.to_vec()))
+                .collect(),
+        };
+        numbered(texts)
             .map(|(part, parts, text)| Self {
                 content,
                 part,
                 parts,
-                text: text.to_owned(),
+                text,
             })
             .collect()
     }
@@ -104,25 +150,20 @@ impl TextPart {
     ///
     /// # Errors
     /// [`JoinRefused`] when they are not all the parts of one text with the digest they name.
-    pub fn join(parts: &[Self]) -> Result<(Digest, String), JoinRefused> {
-        join(parts.iter().map(|part| Part {
-            whole: part.content,
-            part: part.part,
-            parts: part.parts,
-            text: &part.text,
-        }))
+    pub fn join(parts: &[Self]) -> Result<(Digest, Vec<u8>), JoinRefused> {
+        let (whole, sorted) = sort(parts, |part| (part.content, part.part, part.parts))?;
+        let text = sorted
+            .iter()
+            .flat_map(|part| part.text.as_bytes())
+            .copied()
+            .collect::<Vec<u8>>();
+        is_whole(whole, &text)?;
+        Ok((whole, text))
     }
 }
 
-struct Part<'a> {
-    whole: Digest,
-    part: u32,
-    parts: u32,
-    text: &'a str,
-}
-
 /// Cuts between two characters. An empty text has one part.
-fn cut(text: &str) -> impl Iterator<Item = (u32, u32, &str)> {
+fn cut(text: &str) -> Vec<&str> {
     let mut cut = Vec::new();
     let mut rest = text;
     while rest.len() > MOST_PART_BYTES {
@@ -131,39 +172,53 @@ fn cut(text: &str) -> impl Iterator<Item = (u32, u32, &str)> {
         rest = behind;
     }
     cut.push(rest);
+    cut
+}
+
+/// Each part with its number and the number of all.
+fn numbered<T>(cut: Vec<T>) -> impl Iterator<Item = (u32, u32, T)> {
     let parts = u32::try_from(cut.len()).unwrap_or(u32::MAX);
     (0..parts)
         .zip(cut)
-        .map(move |(part, text)| (part, parts, text))
+        .map(move |(number, part)| (number, parts, part))
 }
 
-fn join<'a>(parts: impl Iterator<Item = Part<'a>>) -> Result<(Digest, String), JoinRefused> {
-    let mut sorted: Vec<Part<'a>> = parts.collect();
-    sorted.sort_by_key(|part| part.part);
-    let (whole, count) = sorted
+/// The parts in their order, with the digest that they name, when all of them are there. `of` gives the
+/// digest that a part names, its number and the number of all.
+fn sort<T>(
+    parts: &[T],
+    of: impl Fn(&T) -> (Digest, u32, u32),
+) -> Result<(Digest, Vec<&T>), JoinRefused> {
+    let mut sorted: Vec<&T> = parts.iter().collect();
+    sorted.sort_by_key(|part| of(part).1);
+    let (whole, _, count) = sorted
         .first()
-        .map(|first| (first.whole, first.parts))
+        .map(|first| of(first))
         .ok_or(JoinRefused::Nothing)?;
-    let mut text = String::new();
     let mut next = 0;
     for part in &sorted {
-        if part.whole != whole || part.parts != count {
+        let (digest, number, parts) = of(part);
+        if (digest, parts) != (whole, count) {
             return Err(JoinRefused::Mixed);
         }
-        if part.part > next && next < count {
+        if number > next && next < count {
             return Err(JoinRefused::Missing { part: next });
         }
-        if part.part != next || next >= count {
-            return Err(JoinRefused::Repeated { part: part.part });
+        if number != next || next >= count {
+            return Err(JoinRefused::Repeated { part: number });
         }
-        text.push_str(part.text);
         next += 1;
     }
     if next < count {
         return Err(JoinRefused::Missing { part: next });
     }
-    if Digest::of(text.as_bytes()) != whole {
-        return Err(JoinRefused::Changed);
+    Ok((whole, sorted))
+}
+
+fn is_whole(named: Digest, text: &[u8]) -> Result<(), JoinRefused> {
+    if Digest::of(text) == named {
+        Ok(())
+    } else {
+        Err(JoinRefused::Changed)
     }
-    Ok((whole, text))
 }

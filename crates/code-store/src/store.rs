@@ -7,6 +7,7 @@ use std::time::Duration;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 use yw_code_model::digest::Digest;
 use yw_code_model::interfaces::InterfaceFact;
+use yw_code_model::publication::PackKind;
 use yw_code_model::reader::BindingSource;
 use yw_code_model::snapshot::Revision;
 
@@ -171,7 +172,9 @@ impl Store {
         key: &ViewKey,
         interfaces: &[InterfaceFact],
     ) -> Result<(), StoreError> {
-        self.write(key, |db, view| view::write_interfaces(db, view, interfaces))
+        self.write(key, |db, view| {
+            view::replace_listed(db, view, PackKind::Interfaces, interfaces)
+        })
     }
 
     /// Writes to a view in one transaction.

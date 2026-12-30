@@ -1,6 +1,6 @@
 //! What an archive tells of publications, targets and generations.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -196,11 +196,33 @@ pub struct TargetState {
 }
 
 /// What a sweep keeps.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Retention {
-    /// The shelves there are, each with the number of generations that stay of each target. Every
-    /// other shelf goes.
-    pub shelves: BTreeMap<Shelf, u32>,
+    /// The shelves there are, each with what stays on it. Every other shelf goes.
+    pub shelves: BTreeMap<Shelf, ShelfRetention>,
+    /// After how many seconds a branch that nobody published to is let go.
+    pub branch_seconds: u64,
+}
+
+/// What a sweep keeps on one shelf.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShelfRetention {
+    /// How many of the newest generations stay of each target.
+    pub generations: u32,
+    /// The branch that the others leave. It is never let go.
+    pub main: String,
+    /// Other branches that are not let go, however long ago somebody published to them.
+    pub branches: BTreeSet<String>,
+}
+
+impl Retention {
+    /// Whether the time of a branch is over that somebody last published to at `used`.
+    pub fn lets_go(&self, shelf: &Shelf, branch: &str, used: Moment, now: Moment) -> bool {
+        let is_over = u64::try_from(now.0.saturating_sub(used.0))
+            .is_ok_and(|seconds| seconds >= self.branch_seconds);
+        let stays = |kept: &ShelfRetention| kept.main == branch || kept.branches.contains(branch);
+        is_over && !self.shelves.get(shelf).is_some_and(stays)
+    }
 }
 
 /// What a sweep did.

@@ -27,6 +27,8 @@ mod sweeping;
 #[cfg(test)]
 mod synchronising;
 #[cfg(test)]
+mod texts;
+#[cfg(test)]
 mod together;
 #[cfg(test)]
 mod versions;

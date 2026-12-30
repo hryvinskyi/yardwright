@@ -3,13 +3,15 @@
 use std::collections::BTreeMap;
 
 use rusqlite::{Connection, OptionalExtension, params};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 use yw_code_model::digest::{Digest, EncodeError, digest_of_rows};
 use yw_code_model::facts::{FactsVersion, GrammarVersion};
 use yw_code_model::gaps::Gap;
 use yw_code_model::interfaces::InterfaceFact;
 use yw_code_model::names::{BuildId, Language, RelativePath, RepositoryId};
 use yw_code_model::packages::Package;
-use yw_code_model::publication::{FileEntry, Manifest};
+use yw_code_model::publication::{FileEntry, Manifest, PackKind};
 use yw_code_model::reader::Coverage;
 use yw_code_model::snapshot::{
     Layer, ResolverVersion, Revision, SelectionVersion, Shelf, SnapshotInputs, Version,
@@ -94,8 +96,8 @@ impl View {
         let shelf = make_shelf(db, &key.shelf)?;
         db.execute(
             "INSERT INTO views (shelf, name, change, revision, layer, snapshot, facts_version,
-                    grammars, selection, resolver, packages, interfaces, unread, last)
-                VALUES (?1, ?2, 0, ?3, ?4, x'', 0, '{}', 0, 0, '[]', '[]', 0, ?5)",
+                    grammars, selection, resolver, unread, last)
+                VALUES (?1, ?2, 0, ?3, ?4, x'', 0, '{}', 0, 0, 0, ?5)",
             params![
                 shelf,
                 key.name.to_string(),
@@ -160,10 +162,9 @@ pub(crate) fn make_arriving(
     let inputs = &manifest.inputs;
     db.execute(
         "INSERT INTO views (shelf, name, change, revision, layer, snapshot, built_at,
-                facts_version, grammars, selection, resolver, packages, interfaces, unread, last,
-                build)
+                facts_version, grammars, selection, resolver, unread, last, build)
             SELECT ?1, 'arriving:' || (coalesce(max(id), 0) + 1), 0, ?2, ?3, x'', ?4, ?5, ?6, ?7,
-                ?8, '[]', '[]', ?9, ?10, ?11 FROM views",
+                ?8, ?9, ?10, ?11 FROM views",
         params![
             shelf,
             inputs.revision.as_str(),
@@ -192,15 +193,27 @@ pub(crate) fn shelf(db: &Connection, shelf: &Shelf) -> rusqlite::Result<Option<i
 
 /// The packages of a view.
 pub(crate) fn packages(db: &Connection, view: i64) -> rusqlite::Result<Vec<Package>> {
-    db.prepare_cached("SELECT packages FROM views WHERE id = ?1")?
-        .query_row([view], |row| json(row, 0))
+    listed(db, view, PackKind::Packages)
 }
 
 /// The interfaces of a view.
 pub(crate) fn interfaces(db: &Connection, view: i64) -> rusqlite::Result<Vec<InterfaceFact>> {
-    db.prepare_cached("SELECT interfaces FROM views WHERE id = ?1")?
-        .query_row([view], |row| json(row, 0))
+    listed(db, view, PackKind::Interfaces)
 }
+
+fn listed<T: DeserializeOwned>(
+    db: &Connection,
+    view: i64,
+    kind: PackKind,
+) -> rusqlite::Result<Vec<T>> {
+    db.prepare_cached(LISTED)?
+        .query_map(params![view, kind.name(), 0], |row| json(row, 0))?
+        .collect()
+}
+
+/// The packages or the interfaces of a view from a place on.
+pub(crate) const LISTED: &str =
+    "SELECT row FROM view_rows WHERE view = ?1 AND kind = ?2 AND place >= ?3 ORDER BY place";
 
 /// What is not known of a view and stands in the facts of no file.
 pub(crate) fn gaps(db: &Connection, view: i64) -> rusqlite::Result<Vec<Gap>> {
@@ -219,8 +232,7 @@ pub(crate) fn write_listing(
 ) -> rusqlite::Result<()> {
     db.execute(
         "UPDATE views SET revision = ?2, layer = ?3, built_at = ?4, facts_version = ?5,
-                grammars = ?6, selection = ?7, resolver = ?8, packages = ?9, unread = ?10, last = ?11,
-                build = NULL
+                grammars = ?6, selection = ?7, resolver = ?8, unread = ?9, last = ?10, build = NULL
             WHERE id = ?1",
         params![
             view,
@@ -231,11 +243,11 @@ pub(crate) fn write_listing(
             Json(&versions.grammars),
             listing.selection.0,
             ResolverVersion::CURRENT.0,
-            Json(&listing.packages),
             listing.unread,
             Json(report)
         ],
     )?;
+    replace_listed(db, view, PackKind::Packages, &listing.packages)?;
     db.execute("DELETE FROM view_gaps WHERE view = ?1", [view])?;
     add_gaps(db, view, &listing.gaps)
 }
@@ -256,30 +268,37 @@ pub(crate) fn add_gaps(db: &Connection, view: i64, gaps: &[Gap]) -> rusqlite::Re
     Ok(())
 }
 
-/// Writes the packages.
-pub(crate) fn write_packages(
+/// Writes packages or statements of interfaces behind those that a view has.
+pub(crate) fn add_listed(
     db: &Connection,
     view: i64,
-    packages: &[Package],
+    kind: PackKind,
+    rows: &[impl Serialize],
 ) -> rusqlite::Result<()> {
-    db.execute(
-        "UPDATE views SET packages = ?2 WHERE id = ?1",
-        params![view, Json(packages)],
+    let first: u64 = db.query_row(
+        "SELECT coalesce(max(place) + 1, 0) FROM view_rows WHERE view = ?1 AND kind = ?2",
+        params![view, kind.name()],
+        |row| row.get(0),
     )?;
+    let mut insert = db.prepare_cached("INSERT INTO view_rows VALUES (?1, ?2, ?3, ?4)")?;
+    for (place, row) in (first..).zip(rows) {
+        insert.execute(params![view, kind.name(), place, Json(row)])?;
+    }
     Ok(())
 }
 
-/// Writes what documents say of interfaces.
-pub(crate) fn write_interfaces(
+/// Writes packages or statements of interfaces in the place of those that a view has.
+pub(crate) fn replace_listed(
     db: &Connection,
     view: i64,
-    interfaces: &[InterfaceFact],
+    kind: PackKind,
+    rows: &[impl Serialize],
 ) -> rusqlite::Result<()> {
     db.execute(
-        "UPDATE views SET interfaces = ?2 WHERE id = ?1",
-        params![view, Json(interfaces)],
+        "DELETE FROM view_rows WHERE view = ?1 AND kind = ?2",
+        params![view, kind.name()],
     )?;
-    Ok(())
+    add_listed(db, view, kind, rows)
 }
 
 /// Ends a write: the view is another state, and its snapshot has the identity of what it holds now.
@@ -380,7 +399,7 @@ fn files_digest(db: &Connection, view: i64) -> rusqlite::Result<Digest> {
     rows_digest(files)
 }
 
-fn rows_digest<T: serde::Serialize>(rows: Vec<T>) -> rusqlite::Result<Digest> {
+fn rows_digest<T: Serialize>(rows: Vec<T>) -> rusqlite::Result<Digest> {
     digest_of_rows(rows)
         .map_err(|error: EncodeError| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))
 }

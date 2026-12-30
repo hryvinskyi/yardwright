@@ -6,14 +6,14 @@ use rusqlite::{Connection, TransactionBehavior, params};
 use yw_code_model::digest::Digest;
 use yw_code_model::facts::CanonicalFacts;
 use yw_code_model::publication::{
-    ArchiveError, AskedKind, FactsPart, MOST_PART_BYTES, Receipt, TextPart,
+    ArchiveError, AskedKind, FactsPart, MOST_PART_BYTES, PartText, Receipt, TextPart,
 };
 
 use super::arrival::{Arrival, Guard, name_of};
 use super::failure::Outcome;
 use crate::codec::Hash;
 use crate::facts::Encoded;
-use crate::packed::{pack as deflate, unpack};
+use crate::packed::{pack as deflate, unpack_bytes};
 use crate::texts;
 
 /// The parts that a pack brought, by the digest of the whole.
@@ -25,34 +25,31 @@ pub(super) struct Sent {
 struct Part {
     part: u32,
     parts: u32,
-    text: String,
+    text: Vec<u8>,
 }
 
 impl Sent {
     pub(super) fn facts(parts: &[FactsPart]) -> Self {
         let parts = parts
             .iter()
-            .map(|part| (part.facts, part.part, part.parts, &part.text));
+            .map(|part| (part.facts, part.part, part.parts, part.text.as_bytes()));
         Self::of(AskedKind::Facts, parts)
     }
 
     pub(super) fn texts(parts: &[TextPart]) -> Self {
         let parts = parts
             .iter()
-            .map(|part| (part.content, part.part, part.parts, &part.text));
+            .map(|part| (part.content, part.part, part.parts, part.text.as_bytes()));
         Self::of(AskedKind::Texts, parts)
     }
 
-    fn of<'a>(
-        kind: AskedKind,
-        parts: impl Iterator<Item = (Digest, u32, u32, &'a String)>,
-    ) -> Self {
+    fn of<'a>(kind: AskedKind, parts: impl Iterator<Item = (Digest, u32, u32, &'a [u8])>) -> Self {
         let mut wholes: BTreeMap<Digest, Vec<Part>> = BTreeMap::new();
         for (digest, part, parts, text) in parts {
             wholes.entry(digest).or_default().push(Part {
                 part,
                 parts,
-                text: text.clone(),
+                text: text.to_vec(),
             });
         }
         Self { kind, wholes }
@@ -75,16 +72,18 @@ impl Whole {
     fn of(kind: AskedKind, digest: Digest, parts: Vec<Part>) -> Outcome<Self> {
         match kind {
             AskedKind::Facts => {
-                let parts: Vec<FactsPart> = parts
-                    .into_iter()
-                    .map(|part| FactsPart {
-                        facts: digest,
-                        part: part.part,
-                        parts: part.parts,
-                        text: part.text,
-                    })
-                    .collect();
                 let refused = || ArchiveError::Facts { digest };
+                let parts = parts
+                    .into_iter()
+                    .map(|part| {
+                        Ok(FactsPart {
+                            facts: digest,
+                            part: part.part,
+                            parts: part.parts,
+                            text: String::from_utf8(part.text).map_err(|_| refused())?,
+                        })
+                    })
+                    .collect::<Outcome<Vec<_>>>()?;
                 let canonical = CanonicalFacts::join(&parts).map_err(|_| refused())?;
                 let facts = canonical.facts().map_err(|_| refused())?;
                 let encoded = Encoded::of(&facts).map_err(|_| refused())?;
@@ -97,7 +96,7 @@ impl Whole {
                         content: digest,
                         part: part.part,
                         parts: part.parts,
-                        text: part.text,
+                        text: PartText::Bytes(part.text),
                     })
                     .collect();
                 let (_, text) =
@@ -294,7 +293,7 @@ fn join(
     let parts = deflated
         .into_iter()
         .map(|(part, parts, deflated)| {
-            let text = unpack(&deflated, MOST_PART_BYTES)?;
+            let text = unpack_bytes(&deflated, MOST_PART_BYTES)?;
             Ok(Part { part, parts, text })
         })
         .collect::<Outcome<Vec<_>>>()?;

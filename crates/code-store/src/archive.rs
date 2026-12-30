@@ -16,6 +16,7 @@ pub(crate) use checking::check;
 pub(crate) use failure::{Failed, Outcome};
 
 use yw_code_model::digest::Digest;
+use yw_code_model::names::RelativePath;
 use yw_code_model::publication::{
     ArchiveError, AskedKind, Checked, Manifest, Moment, NewPublication, Pack, PackKind, Pointer,
     Publication, PublicationId, Published, PublisherId, Receipt, Retention, SnapshotArchive,
@@ -27,6 +28,7 @@ use yw_code_model::snapshot::Shelf;
 use crate::key::{ViewKey, ViewName};
 use crate::reader::Reader;
 use crate::store::Store;
+use crate::texts;
 
 fn key(snapshot: &SnapshotRef) -> ViewKey {
     ViewKey {
@@ -137,5 +139,13 @@ impl SnapshotReads for Store {
         after: Option<&str>,
     ) -> Result<Option<Pack>, ArchiveError> {
         Ok(self.packs_of(&key(snapshot), kind, after)?)
+    }
+
+    fn text(
+        &self,
+        snapshot: &SnapshotRef,
+        path: &RelativePath,
+    ) -> Result<Option<Vec<u8>>, ArchiveError> {
+        Ok(texts::of_file(&mut self.connect()?, &key(snapshot), path)?)
     }
 }

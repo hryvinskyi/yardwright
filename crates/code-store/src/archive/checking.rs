@@ -212,16 +212,12 @@ impl Arrival {
         };
         let Looked { faults, write } = match pack.rows {
             PackRows::Files(rows) => self.look_at_files(db, rows)?,
-            PackRows::Packages(rows) => Looked::sound(move |db| {
-                let mut all = view::packages(db, view)?;
-                all.extend(rows);
-                view::write_packages(db, view, &all)
-            }),
-            PackRows::Interfaces(rows) => Looked::sound(move |db| {
-                let mut all = view::interfaces(db, view)?;
-                all.extend(rows);
-                view::write_interfaces(db, view, &all)
-            }),
+            PackRows::Packages(rows) => {
+                Looked::sound(move |db| view::add_listed(db, view, kind, &rows))
+            }
+            PackRows::Interfaces(rows) => {
+                Looked::sound(move |db| view::add_listed(db, view, kind, &rows))
+            }
             PackRows::Gaps(rows) => Looked::sound(move |db| view::add_gaps(db, view, &rows)),
             PackRows::Witnesses(rows) => evidence::arriving_witnesses(db, view, rows)?,
             PackRows::Bindings(rows) => evidence::bindings(db, view, rows)?,

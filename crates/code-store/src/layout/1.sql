@@ -27,10 +27,16 @@ CREATE TABLE views (
     id INTEGER PRIMARY KEY AUTOINCREMENT, shelf INTEGER NOT NULL REFERENCES shelves,
     name TEXT NOT NULL, change INTEGER NOT NULL, revision TEXT NOT NULL, layer TEXT NOT NULL,
     snapshot BLOB NOT NULL, built_at TEXT, facts_version INTEGER NOT NULL, grammars TEXT NOT NULL,
-    selection INTEGER NOT NULL, resolver INTEGER NOT NULL, packages TEXT NOT NULL,
-    interfaces TEXT NOT NULL, unread INTEGER NOT NULL, last TEXT NOT NULL,
-    UNIQUE (shelf, name)
+    selection INTEGER NOT NULL, resolver INTEGER NOT NULL, unread INTEGER NOT NULL,
+    last TEXT NOT NULL, UNIQUE (shelf, name)
 );
+
+-- The packages of a view, and what documents say of its interfaces, each in the order in which they were
+-- told.
+CREATE TABLE view_rows (
+    view INTEGER NOT NULL REFERENCES views ON DELETE CASCADE, kind TEXT NOT NULL,
+    place INTEGER NOT NULL, row TEXT NOT NULL, PRIMARY KEY (view, kind, place)
+) WITHOUT ROWID;
 
 -- The ids of the files of a view are in the order of their paths. `lent` says that the facts are the
 -- word of a base.
@@ -97,9 +103,11 @@ CREATE TABLE reports (
     id INTEGER PRIMARY KEY, view INTEGER NOT NULL REFERENCES views ON DELETE CASCADE,
     digest BLOB NOT NULL, revision TEXT NOT NULL, UNIQUE (view, digest)
 );
+-- `place` counts what a report saw of one declaration, without a hole.
 CREATE TABLE observations (
-    report INTEGER NOT NULL REFERENCES reports ON DELETE CASCADE, place INTEGER NOT NULL,
+    report INTEGER NOT NULL REFERENCES reports ON DELETE CASCADE,
     target_file INTEGER NOT NULL REFERENCES bound_files ON DELETE CASCADE, target INTEGER NOT NULL,
-    test TEXT, result TEXT NOT NULL, PRIMARY KEY (report, place)
+    place INTEGER NOT NULL, test TEXT, result TEXT NOT NULL,
+    PRIMARY KEY (report, target_file, target, place)
 ) WITHOUT ROWID;
 CREATE INDEX observations_by_target ON observations (target_file, target);

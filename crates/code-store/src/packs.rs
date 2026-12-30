@@ -1,47 +1,54 @@
 //! The packs of a view, by which it is published, exported and taken into another store.
 
+mod evidence;
+
 use std::collections::BTreeMap;
 use std::mem;
 
-use rusqlite::types::Type;
-use rusqlite::{Connection, OptionalExtension, Row, ToSql, params};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
+use serde::de::DeserializeOwned;
 use yw_code_model::digest::Digest;
-use yw_code_model::facts::{CanonicalFacts, LocalId};
+use yw_code_model::facts::CanonicalFacts;
+use yw_code_model::names::RelativePath;
 use yw_code_model::publication::{
-    BindingRow, CoveredEntry, FactsEnd, FileEntry, Fill, Manifest, ObservationRow, Pack,
-    PackCursor, PackKind, PackRows, PackSummary, TextPart, WitnessRow,
+    FileEntry, Fill, MOST_PACKS, Manifest, Pack, PackCursor, PackKind, PackRows, PackSummary,
+    PartMark, Passed, TextPart,
 };
-use yw_code_model::reader::{BindingSource, BindingTarget};
-use yw_code_model::snapshot::Revision;
 
 use crate::codec::{Hash, digest, json, text};
 use crate::error::StoreError;
 use crate::key::ViewKey;
 use crate::packed::{MOST_TEXT_BYTES, unpack};
 use crate::store::Store;
+use crate::texts;
 use crate::view::{self, View};
-
-/// How many files of a witness stand in one row. Even with the longest paths a pack holds them.
-const COVERED_IN_A_ROW: usize = 256;
 
 impl Store {
     /// What a view consists of, with a summary of the packs that [`Store::packs_of`] gives of it.
     ///
     /// # Errors
-    /// [`StoreError::NoView`] when there is no such view, and others when it cannot be read or sent.
+    /// [`StoreError::NoView`] when there is no such view, [`StoreError::Packs`] when it has more packs
+    /// than can be published, and others when it cannot be read or sent.
     pub fn manifest(&self, key: &ViewKey) -> Result<Manifest, StoreError> {
         let mut db = self.connect()?;
         let reading = db.transaction()?;
         let view = View::get(&reading, key)?;
+        let most = usize::try_from(MOST_PACKS).unwrap_or(usize::MAX);
         let mut packs = BTreeMap::new();
         for kind in PackKind::PROMISED {
             let mut sent = Vec::new();
-            let mut after = None;
-            while let Some(pack) = next(&reading, &view, kind, after)? {
-                after = PackCursor::behind(after.as_ref(), &pack);
+            let mut from = Some(PackCursor::first(kind));
+            while let Some(cursor) = from
+                && let Some(pack) = next(&reading, &view, &cursor)?
+            {
+                from = PackCursor::behind(Some(&cursor), &pack);
                 let rows = u64::try_from(pack.rows.len()).unwrap_or(u64::MAX);
                 sent.push((Digest::of(pack.encode()?.as_bytes()), rows));
+                // Packs that did not go on would be read for ever.
+                if sent.len() > most {
+                    return Err(StoreError::Packs);
+                }
             }
             if !sent.is_empty() {
                 packs.insert(kind, PackSummary::of(sent));
@@ -72,14 +79,14 @@ impl Store {
         kind: PackKind,
         after: Option<&str>,
     ) -> Result<Option<Pack>, StoreError> {
-        let after = match after {
-            Some(text) => Some(PackCursor::read(kind, text).ok_or(StoreError::Cursor)?),
-            None => None,
+        let from = match after {
+            Some(text) => PackCursor::read(kind, text).ok_or(StoreError::Cursor)?,
+            None => PackCursor::first(kind),
         };
         let mut db = self.connect()?;
         let reading = db.transaction()?;
         let view = View::get(&reading, key)?;
-        next(&reading, &view, kind, after)
+        next(&reading, &view, &from)
     }
 
     /// Those of these facts that the view holds, in packs.
@@ -153,52 +160,48 @@ impl<T: Serialize> Filling<T> {
     }
 }
 
-/// The pack behind a cursor.
-fn next(
-    db: &Connection,
-    view: &View,
-    kind: PackKind,
-    after: Option<PackCursor>,
-) -> Result<Option<Pack>, StoreError> {
-    let (place, skipped) = match after {
-        Some(PackCursor::List { place, rows }) => (place, rows),
-        Some(PackCursor::Asked { .. }) | None => (0, 0),
-    };
-    let skipped = u32::try_from(skipped).map_err(|_| StoreError::Cursor)?;
-    let list = params![view.id, skipped];
-    let skipped = usize::try_from(skipped).map_err(|_| StoreError::Cursor)?;
-    let rows = match kind {
-        PackKind::Files => PackRows::Files(rows(db, FILES, list, file)?),
-        PackKind::Packages => {
-            let packages = view::packages(db, view.id)?.into_iter().skip(skipped);
-            PackRows::Packages(Filling::all(packages.map(Ok))?)
+/// The pack that begins at a cursor. Each statement begins at the row behind it, so that the last pack of
+/// a list is found as fast as the first.
+fn next(db: &Connection, view: &View, from: &PackCursor) -> Result<Option<Pack>, StoreError> {
+    let rows = match &from.passed {
+        Passed::Files(last) => {
+            let last = last.as_ref().map_or("", RelativePath::as_str);
+            let mut files = db.prepare_cached(FILES)?;
+            PackRows::Files(Filling::all(
+                files.query_map(params![view.id, last], file)?,
+            )?)
         }
-        PackKind::Interfaces => {
-            let interfaces = view::interfaces(db, view.id)?.into_iter().skip(skipped);
-            PackRows::Interfaces(Filling::all(interfaces.map(Ok))?)
+        Passed::Packages(sent) => PackRows::Packages(listed(db, view, from.kind(), *sent)?),
+        Passed::Interfaces(sent) => PackRows::Interfaces(listed(db, view, from.kind(), *sent)?),
+        Passed::Gaps(sent) => {
+            let mut gaps = db.prepare_cached(GAPS)?;
+            let gaps = gaps.query_map(params![view.id, sent], |row| json(row, 0))?;
+            PackRows::Gaps(Filling::all(gaps)?)
         }
-        PackKind::Gaps => PackRows::Gaps(rows(db, GAPS, list, |row| json(row, 0))?),
-        PackKind::Witnesses => {
-            let rows = witnesses(db, view.id)?.into_iter().skip(skipped);
-            PackRows::Witnesses(Filling::all(rows.map(Ok))?)
+        Passed::Witnesses(last) => {
+            PackRows::Witnesses(evidence::witnesses(db, view.id, last.as_ref())?)
         }
-        PackKind::Bindings => PackRows::Bindings(rows(db, BINDINGS, list, binding)?),
-        PackKind::Observations => {
-            PackRows::Observations(rows(db, OBSERVATIONS, list, observation)?)
+        Passed::Bindings(last) => {
+            PackRows::Bindings(evidence::bindings(db, view.id, last.as_ref())?)
         }
-        PackKind::Facts => PackRows::Facts(parts(db, view, FACTS, after, |deflated| {
+        Passed::Observations(last) => {
+            PackRows::Observations(evidence::observations(db, view.id, last.as_ref())?)
+        }
+        Passed::Facts(last) => PackRows::Facts(parts(db, view, FACTS, *last, |deflated| {
             Ok(numbered(canonical(deflated)?.parts(), |part| part.part))
         })?),
-        PackKind::Texts => PackRows::Texts(parts(db, view, TEXTS, after, |deflated| {
-            let text = unpack(deflated, MOST_TEXT_BYTES)?;
+        Passed::Texts(last) => PackRows::Texts(parts(db, view, TEXTS, *last, |deflated| {
+            let text = texts::read(deflated)?;
             Ok(numbered(TextPart::cut(&text), |part| part.part))
         })?),
     };
+    let place = from.place;
     Ok((!rows.is_empty()).then_some(Pack { place, rows }))
 }
 
 const FILES: &str = "SELECT f.path, f.content, x.digest, f.language, f.size
-    FROM files f JOIN facts x ON x.id = f.facts WHERE f.view = ?1 ORDER BY f.id LIMIT -1 OFFSET ?2";
+    FROM files f CROSS JOIN facts x ON x.id = f.facts WHERE f.view = ?1 AND f.path > ?2
+    ORDER BY f.path";
 
 fn file(row: &Row<'_>) -> rusqlite::Result<FileEntry> {
     Ok(FileEntry {
@@ -210,93 +213,18 @@ fn file(row: &Row<'_>) -> rusqlite::Result<FileEntry> {
     })
 }
 
-const GAPS: &str = "SELECT gap FROM view_gaps WHERE view = ?1 ORDER BY place LIMIT -1 OFFSET ?2";
+/// The places of these have no hole, so that the number of rows that were sent is the next place.
+const GAPS: &str = "SELECT gap FROM view_gaps WHERE view = ?1 AND place >= ?2 ORDER BY place";
 
-/// Those bindings of a view that hold in it, in an order that is the same in every store.
-const BINDINGS: &str = "SELECT r.file AS place, b.reference AS local, w.name AS witness,
-            t.file AS target_place, b.target AS target, NULL AS outside,
-            r.path, r.facts, t.path, t.facts, w.source, w.revision
-        FROM bound_files r CROSS JOIN bindings b ON b.reference_file = r.id
-            JOIN bound_files t ON t.id = b.target_file JOIN witnesses w ON w.id = b.witness
-        WHERE r.view = ?1 AND r.file IS NOT NULL AND t.file IS NOT NULL
-    UNION ALL SELECT r.file, b.reference, w.name, NULL, NULL, o.target, r.path, r.facts, NULL, NULL,
-            w.source, w.revision
-        FROM bound_files r CROSS JOIN bindings_outside b ON b.reference_file = r.id
-            JOIN outsides o ON o.id = b.outside JOIN witnesses w ON w.id = b.witness
-        WHERE r.view = ?1 AND r.file IS NOT NULL
-    ORDER BY place, local, witness, target_place, target, outside LIMIT -1 OFFSET ?2";
-
-fn binding(row: &Row<'_>) -> rusqlite::Result<BindingRow> {
-    let is_outside = row.get_ref(5)?.data_type() != Type::Null;
-    Ok(BindingRow {
-        reference: end(row, 6, 1)?,
-        target: if is_outside {
-            BindingTarget::Outside(json(row, 5)?)
-        } else {
-            BindingTarget::Here(end(row, 8, 4)?)
-        },
-        source: json(row, 10)?,
-        revision: text(row, 11)?,
-    })
-}
-
-const OBSERVATIONS: &str =
-    "SELECT o.target, o.test, o.result, t.path, t.facts, p.digest, p.revision
-    FROM reports p JOIN observations o ON o.report = p.id JOIN bound_files t ON t.id = o.target_file
-    WHERE p.view = ?1 AND t.file IS NOT NULL ORDER BY p.id, o.place LIMIT -1 OFFSET ?2";
-
-fn observation(row: &Row<'_>) -> rusqlite::Result<ObservationRow> {
-    Ok(ObservationRow {
-        target: end(row, 3, 0)?,
-        test: row.get(1)?,
-        result: json(row, 2)?,
-        report: digest(row, 5)?,
-        revision: text(row, 6)?,
-    })
-}
-
-/// The end of evidence whose path stands in the column `path`, with its facts in the one behind it.
-fn end(row: &Row<'_>, path: usize, local: usize) -> rusqlite::Result<FactsEnd> {
-    Ok(FactsEnd {
-        path: text(row, path)?,
-        facts: digest(row, path + 1)?,
-        local: LocalId(row.get(local)?),
-    })
-}
-
-/// Everybody who spoke of a view, with the files of it that they looked at.
-fn witnesses(db: &Connection, view: i64) -> rusqlite::Result<Vec<WitnessRow>> {
-    let mut covered = db.prepare_cached(
-        "SELECT b.path, b.facts FROM covered c JOIN bound_files b ON b.id = c.file
-            WHERE c.witness = ?1 AND b.file IS NOT NULL ORDER BY b.file",
-    )?;
-    let all = db
-        .prepare_cached("SELECT id, source, revision FROM witnesses WHERE view = ?1 ORDER BY name")?
-        .query_map([view], |row| {
-            Ok((row.get(0)?, json(row, 1)?, text(row, 2)?))
-        })?
-        .collect::<rusqlite::Result<Vec<(i64, _, _)>>>()?;
-    let mut rows = Vec::new();
-    for (id, source, revision) in all {
-        let files = covered
-            .query_map([id], |row| {
-                Ok(CoveredEntry {
-                    path: text(row, 0)?,
-                    facts: digest(row, 1)?,
-                })
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        let row = |files: &[CoveredEntry]| WitnessRow {
-            source: BindingSource::clone(&source),
-            revision: Revision::clone(&revision),
-            files: files.to_vec(),
-        };
-        if files.is_empty() {
-            rows.push(row(&[]));
-        }
-        rows.extend(files.chunks(COVERED_IN_A_ROW).map(row));
-    }
-    Ok(rows)
+/// Packages or statements of interfaces. Their places have no hole either.
+fn listed<T: Serialize + DeserializeOwned>(
+    db: &Connection,
+    view: &View,
+    kind: PackKind,
+    sent: u32,
+) -> Result<Vec<T>, StoreError> {
+    let mut rows = db.prepare_cached(view::LISTED)?;
+    Filling::all(rows.query_map(params![view.id, kind.name(), sent], |row| json(row, 0))?)
 }
 
 const THE_FACTS: &str = "SELECT x.text FROM facts x WHERE x.shelf = ?2 AND x.digest = ?3
@@ -309,29 +237,15 @@ const TEXTS: &str = "SELECT x.digest, x.text
     FROM named n CROSS JOIN texts x ON x.shelf = ?2 AND x.digest = n.digest
     WHERE n.view = ?1 AND n.kind = 'texts' AND n.digest >= ?3 ORDER BY n.digest";
 
-/// As many rows of a statement as a pack takes.
-fn rows<T: Serialize>(
-    db: &Connection,
-    statement: &str,
-    of: &[&dyn ToSql],
-    read: impl FnMut(&Row<'_>) -> rusqlite::Result<T>,
-) -> Result<Vec<T>, StoreError> {
-    Filling::all(db.prepare_cached(statement)?.query_map(of, read)?)
-}
-
 /// As many parts as a pack takes of those behind a cursor, in the order of the digests.
 fn parts<T: Serialize>(
     db: &Connection,
     view: &View,
     statement: &str,
-    after: Option<PackCursor>,
+    last: Option<PartMark>,
     cut: impl Fn(&[u8]) -> Result<Vec<(u32, T)>, StoreError>,
 ) -> Result<Vec<T>, StoreError> {
-    let last = match after {
-        Some(PackCursor::Asked { digest, part }) => Some((digest, part)),
-        Some(PackCursor::List { .. }) | None => None,
-    };
-    let from = last.map_or(Vec::new(), |(digest, _)| digest.as_bytes().to_vec());
+    let from = last.map_or(Vec::new(), |last| last.digest.as_bytes().to_vec());
     let mut statement = db.prepare_cached(statement)?;
     let mut rows = statement.query(params![view.id, view.shelf, from])?;
     let mut filling = Filling::default();
@@ -339,7 +253,7 @@ fn parts<T: Serialize>(
         let digest = digest(row, 0)?;
         let deflated = row.get_ref(1)?.as_blob().map_err(rusqlite::Error::from)?;
         for (number, part) in cut(deflated)? {
-            if last.is_some_and(|last| (digest, number) <= last) {
+            if last.is_some_and(|last| (digest, number) <= (last.digest, last.part)) {
                 continue;
             }
             if filling.add(part)?.is_some() {

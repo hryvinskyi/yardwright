@@ -1,6 +1,6 @@
 use super::{
     BindingRow, CoveredEntry, FactsEnd, FactsPart, FileEntry, Fill, MOST_PACK_BYTES,
-    MOST_PART_BYTES, MOST_PARTS, Pack, PackError, PackRows, PackSummary, TextPart,
+    MOST_PART_BYTES, MOST_PARTS, Pack, PackError, PackRows, PackSummary, PartText, TextPart,
     USUAL_PACK_BYTES, WitnessRow,
 };
 use crate::digest::Digest;
@@ -194,7 +194,7 @@ fn rows_that_no_publisher_would_send_are_refused() {
             content: Digest::of(text.as_bytes()),
             part,
             parts,
-            text: text.to_owned(),
+            text: PartText::Text(text.to_owned()),
         }])
     };
     let facts = PackRows::Facts(vec![FactsPart {

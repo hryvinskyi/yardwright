@@ -1,5 +1,6 @@
-use super::{Held, Moment, Pointer, PointerMoved, outlived};
-use crate::snapshot::Revision;
+use super::{Held, Moment, Pointer, PointerMoved, Retention, ShelfRetention, outlived};
+use crate::names::RepositoryId;
+use crate::snapshot::{Revision, Shelf};
 
 fn pointer(generation: u64, moved: u64) -> Pointer {
     Pointer {
@@ -71,5 +72,31 @@ fn a_generation_outlives_the_newest_ones_only_while_something_holds_it() {
         ("more than there are", Some(5), 9, vec![]),
     ] {
         assert_eq!(outlived(&all, pointer, keep, now), gone, "{what}");
+    }
+}
+
+#[test]
+fn a_branch_is_let_go_after_the_time_that_the_caller_chose() {
+    let shelf = Shelf {
+        project: "team".into(),
+        repository: RepositoryId::made_up(),
+    };
+    let kept = ShelfRetention {
+        generations: 1,
+        main: "main".into(),
+        branches: ["claimed".to_owned()].into(),
+    };
+    let policy = Retention {
+        shelves: [(shelf.clone(), kept)].into(),
+        branch_seconds: 50,
+    };
+    for (what, branch, used, goes) in [
+        ("its time is over", "topic", 50, true),
+        ("a second is left", "topic", 51, false),
+        ("somebody works on it", "claimed", 0, false),
+        ("the others leave it", "main", 0, false),
+    ] {
+        let goes_now = policy.lets_go(&shelf, branch, Moment(used), Moment(100));
+        assert_eq!(goes_now, goes, "{what}");
     }
 }

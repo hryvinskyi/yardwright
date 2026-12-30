@@ -24,9 +24,16 @@ pub(super) fn sweep(db: &mut Connection, policy: &Retention, now: Moment) -> Out
     let mut swept = Swept::default();
     for (id, shelf) in shelves(db)? {
         match policy.shelves.get(&shelf) {
-            Some(keep) => {
+            Some(kept) => {
                 swept.publications += end_forgotten(db, &shelf, now)?;
-                swept.generations += delete_outlived(db, id, *keep, now)?;
+                let targets = Targets {
+                    policy,
+                    now,
+                    shelf: &shelf,
+                    id,
+                    keep: kept.generations,
+                };
+                swept.generations += targets.sweep(db)?;
             }
             None => close_shelf(db, id, now)?,
         }
@@ -98,73 +105,81 @@ fn end_forgotten(db: &mut Connection, shelf: &Shelf, now: Moment) -> Outcome<u64
     Ok(given_up)
 }
 
-/// Deletes the generations of a shelf that nothing holds, and the targets that have none left.
-fn delete_outlived(db: &mut Connection, shelf: i64, keep: u32, now: Moment) -> Outcome<u64> {
-    let mut deleted = 0;
-    for Standing { target, .. } in targets::all(db, shelf)? {
-        while write(db, |db| delete_one(db, shelf, &target, keep, now))? {
-            deleted += 1;
-        }
-    }
-    Ok(deleted)
-}
-
-/// Deletes a generation of a target that nothing holds, and says whether there was one. The one that the
-/// target names goes last and takes the target with it.
-fn delete_one(
-    db: &Connection,
-    shelf: i64,
-    target: &Target,
+/// A shelf that is named by the policy, while its targets are looked through.
+struct Targets<'a> {
+    policy: &'a Retention,
+    now: Moment,
+    shelf: &'a Shelf,
+    id: i64,
+    /// How many of the newest generations stay of each.
     keep: u32,
-    now: Moment,
-) -> Outcome<bool> {
-    let Some(standing) = targets::find(db, shelf, target)? else {
-        return Ok(false);
-    };
-    let held = targets::held(db, standing.id)?;
-    let named = standing.pointer.generation;
-    let gone = if is_base_of_nothing(db, shelf, &standing, now)? {
-        outlived(&held, None, 0, now)
-    } else {
-        outlived(&held, Some(named), keep, now)
-    };
-    let is_last = held.len() == 1;
-    let Some(number) = gone.into_iter().find(|gone| *gone != named || is_last) else {
-        return Ok(false);
-    };
-    let view = db.query_row(
-        "SELECT view FROM generations WHERE target = ?1 AND number = ?2",
-        params![standing.id, number],
-        |row| row.get(0),
-    )?;
-    discard(db, view)?;
-    if is_last {
-        db.execute("DELETE FROM targets WHERE id = ?1", [standing.id])?;
-    }
-    Ok(true)
 }
 
-/// Whether a target is the base of a branch that has no generation. The base is published before its
-/// branch, and is given a day until that follows.
-fn is_base_of_nothing(
-    db: &Connection,
-    shelf: i64,
-    standing: &Standing,
-    now: Moment,
-) -> rusqlite::Result<bool> {
-    let branch = match &standing.target {
-        Target::Branch(_) => return Ok(false),
-        Target::BaseOf(branch) => Target::Branch(branch.clone()),
-    };
-    if targets::find(db, shelf, &branch)?.is_some() {
-        return Ok(false);
+impl Targets<'_> {
+    /// Deletes the generations that nothing holds, and the targets that have none left. The branches
+    /// come first, so that the base of one that is let go goes with it.
+    fn sweep(&self, db: &mut Connection) -> Outcome<u64> {
+        let mut deleted = 0;
+        for Standing { target, .. } in targets::all(db, self.id)? {
+            while write(db, |db| self.delete_one(db, &target))? {
+                deleted += 1;
+            }
+        }
+        Ok(deleted)
     }
-    let moved: i64 = db.query_row(
-        "SELECT max(at) FROM moves WHERE target = ?1",
-        [standing.id],
-        |row| row.get(0),
-    )?;
-    Ok(Moment(moved).is_forgotten(now))
+
+    /// Deletes a generation of a target that nothing holds, and says whether there was one. When the
+    /// target ends, the generation that it names goes last and takes the target with it.
+    fn delete_one(&self, db: &Connection, target: &Target) -> Outcome<bool> {
+        let Some(standing) = targets::find(db, self.id, target)? else {
+            return Ok(false);
+        };
+        let held = targets::held(db, standing.id)?;
+        let named = standing.pointer.generation;
+        let gone = if self.is_over(db, &standing)? {
+            outlived(&held, None, 0, self.now)
+        } else {
+            outlived(&held, Some(named), self.keep, self.now)
+        };
+        let is_last = held.len() == 1;
+        let Some(number) = gone.into_iter().find(|gone| *gone != named || is_last) else {
+            return Ok(false);
+        };
+        let view = db.query_row(
+            "SELECT view FROM generations WHERE target = ?1 AND number = ?2",
+            params![standing.id, number],
+            |row| row.get(0),
+        )?;
+        discard(db, view)?;
+        if is_last {
+            db.execute("DELETE FROM targets WHERE id = ?1", [standing.id])?;
+        }
+        Ok(true)
+    }
+
+    /// Whether the time of a branch is over, or a target is the base of a branch that is not there. The
+    /// base is published before its branch, and is given a day until that follows. While somebody is
+    /// publishing the branch, neither is over.
+    fn is_over(&self, db: &Connection, standing: &Standing) -> Outcome<bool> {
+        let (branch, is_over) = match &standing.target {
+            Target::Branch(branch) => {
+                let used = standing.used;
+                let goes = self.policy.lets_go(self.shelf, branch, used, self.now);
+                (standing.target.clone(), goes)
+            }
+            Target::BaseOf(branch) => {
+                let branch = Target::Branch(branch.clone());
+                let is_there = targets::find(db, self.id, &branch)?.is_some();
+                (branch, !is_there && standing.used.is_forgotten(self.now))
+            }
+        };
+        let is_coming = || {
+            let publications = publications::of_shelf(db, self.shelf)?;
+            let mut open = publications.iter().filter(|one| one.state.is_open());
+            Outcome::Ok(open.any(|one| one.target == branch))
+        };
+        Ok(is_over && !is_coming()?)
+    }
 }
 
 /// Takes the name of a shelf away, so that nothing on it is found any more, unless it was used since the

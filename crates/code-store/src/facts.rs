@@ -81,7 +81,7 @@ impl Encoded {
         }
         Ok(Self {
             digest: canonical.digest(),
-            packed: pack(canonical.text())?,
+            packed: pack(canonical.text().as_bytes())?,
             rows: Rows::of(facts)?,
             length,
         })

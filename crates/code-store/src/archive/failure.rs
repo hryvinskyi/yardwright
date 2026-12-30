@@ -80,6 +80,7 @@ impl From<StoreError> for ArchiveError {
             other @ (StoreError::Moved
             | StoreError::OtherShelf
             | StoreError::NewerLayout { .. }
+            | StoreError::Packs
             | StoreError::Link
             | StoreError::File(_)
             | StoreError::Database(_)

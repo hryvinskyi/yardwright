@@ -321,10 +321,12 @@ impl Pack {
                 are_short(files)
             }
             PackRows::Facts(parts) => {
-                are_parts(parts.iter().map(|part| (part.part, part.parts, &part.text)))
+                let part = |part: &FactsPart| (part.part, part.parts, part.text.len());
+                are_parts(parts.iter().map(part))
             }
             PackRows::Texts(parts) => {
-                are_parts(parts.iter().map(|part| (part.part, part.parts, &part.text)))
+                let part = |part: &TextPart| (part.part, part.parts, part.text.as_bytes().len());
+                are_parts(parts.iter().map(part))
             }
             // These two hold lists, and the length of the pack is their limit.
             PackRows::Packages(_) | PackRows::Witnesses(_) => Ok(()),
@@ -375,10 +377,10 @@ fn are_short(rows: &[impl Serialize]) -> Result<(), PackError> {
     Ok(())
 }
 
-fn are_parts<'a>(mut parts: impl Iterator<Item = (u32, u32, &'a String)>) -> Result<(), PackError> {
-    let is_part = |(part, parts, text): (u32, u32, &String)| {
-        part < parts && parts <= MOST_PARTS && text.len() <= MOST_PART_BYTES
-    };
+/// Whether all of them could be parts, each given by its number, how many there are, and its length.
+fn are_parts(mut parts: impl Iterator<Item = (u32, u32, usize)>) -> Result<(), PackError> {
+    let is_part =
+        |(part, parts, length)| part < parts && parts <= MOST_PARTS && length <= MOST_PART_BYTES;
     if parts.all(is_part) {
         Ok(())
     } else {

@@ -10,6 +10,7 @@ use super::{
     Retention, SnapshotRef, StateRefused, Swept, Target, TargetState,
 };
 use crate::digest::Digest;
+use crate::names::RelativePath;
 use crate::reader::{Budget, GraphReader, Page};
 use crate::snapshot::Shelf;
 
@@ -198,9 +199,11 @@ pub trait SnapshotArchive: Send + Sync {
     ) -> Result<Pointer, ArchiveError>;
 
     /// Deletes what nothing holds any more, step by step, so that others can write meanwhile. Of each
-    /// target the newest generations stay, the one it names, and those with a lease; the base of a
-    /// branch goes when the branch has had no generation for a day. Facts and texts stay as long as a
-    /// generation or an open publication names them.
+    /// target the newest generations stay, the one it names, and those with a lease. A branch that
+    /// nobody published to for the time of the policy goes whole, but for what has a lease, unless a
+    /// publication of it is open. The base of a branch goes when the branch is not there and nobody
+    /// published the base for a day. Facts and texts stay as long as a generation or an open
+    /// publication names them.
     ///
     /// `now` has to be read before the shelves of the policy are listed: a shelf that was used since
     /// may be one that the list does not have yet, and stays.
@@ -241,4 +244,15 @@ pub trait SnapshotReads: Send + Sync {
         kind: PackKind,
         after: Option<&str>,
     ) -> Result<Option<Pack>, ArchiveError>;
+
+    /// The text of a file as it was read, byte by byte; none when the snapshot has no such file, or was
+    /// published without its texts. Whether the reader may see it is for the caller to know.
+    ///
+    /// # Errors
+    /// [`ArchiveError::NoSnapshot`] when it is gone.
+    fn text(
+        &self,
+        snapshot: &SnapshotRef,
+        path: &RelativePath,
+    ) -> Result<Option<Vec<u8>>, ArchiveError>;
 }

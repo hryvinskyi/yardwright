@@ -20,13 +20,16 @@ pub(super) struct Standing {
     pub(super) pointer: Pointer,
     /// The highest number that a generation ever had.
     pub(super) last: u64,
+    /// When somebody last published as it.
+    pub(super) used: Moment,
 }
 
 /// The columns of a target, of `targets t`, with the revision of the generation it names.
 macro_rules! standing {
     ($condition:literal) => {
         concat!(
-            "SELECT t.id, t.target, t.generation, t.moved, v.revision, t.last FROM targets t
+            "SELECT t.id, t.target, t.generation, t.moved, v.revision, t.last, t.used
+                FROM targets t
                 JOIN generations g ON g.target = t.id AND g.number = t.generation
                 JOIN views v ON v.id = g.view WHERE t.shelf = ?1 ",
             $condition
@@ -44,6 +47,7 @@ fn standing(row: &Row<'_>) -> rusqlite::Result<Standing> {
             revision: text(row, 4)?,
         },
         last: row.get(5)?,
+        used: Moment(row.get(6)?),
     })
 }
 
@@ -178,6 +182,15 @@ pub(super) fn write_move(db: &Connection, target: i64, moved: &Move) -> rusqlite
     db.execute(
         "UPDATE targets SET generation = ?2, moved = ?3, last = max(last, ?2) WHERE id = ?1",
         params![target, moved.generation, moved.moved],
+    )?;
+    touch(db, target, moved.at)
+}
+
+/// Writes when somebody last published as a target.
+pub(super) fn touch(db: &Connection, target: i64, now: Moment) -> rusqlite::Result<()> {
+    db.execute(
+        "UPDATE targets SET used = max(used, ?2) WHERE id = ?1",
+        params![target, now.0],
     )?;
     Ok(())
 }

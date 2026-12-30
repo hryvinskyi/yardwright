@@ -28,9 +28,9 @@ mod target_tests;
 pub use archive::{ArchiveError, MOST_OPEN, SnapshotArchive, SnapshotReads};
 pub use catalogue::{
     AskedKind, Checked, Generation, Moment, Move, PATIENCE_SECONDS, Publication, PublicationId,
-    Published, PublisherId, Receipt, Retention, SnapshotRef, Swept, TargetState,
+    Published, PublisherId, Receipt, Retention, ShelfRetention, SnapshotRef, Swept, TargetState,
 };
-pub use cursor::PackCursor;
+pub use cursor::{EndMark, PackCursor, PartMark, Passed, WitnessMark};
 pub use fault::{Fault, Faults, MOST_TOLD};
 pub use manifest::{
     AnnouncementRefused, Arrived, MOST_FILES, MOST_LISTED_PACKS, MOST_PACKS,
@@ -40,7 +40,9 @@ pub use pack::{
     Fill, MOST_PACK_BYTES, MOST_SENT_BYTES, Pack, PackError, PackKind, PackRows, PackSummary,
     USUAL_PACK_BYTES,
 };
-pub use parts::{FactsPart, JoinRefused, MOST_PART_BYTES, MOST_PARTS, TextPart};
-pub use rows::{BindingRow, CoveredEntry, FactsEnd, FileEntry, ObservationRow, WitnessRow};
+pub use parts::{FactsPart, JoinRefused, MOST_PART_BYTES, MOST_PARTS, PartText, TextPart};
+pub use rows::{
+    BindingRow, CoveredEntry, FactsEnd, FileEntry, ObservationRow, Speaker, WitnessRow,
+};
 pub use state::{PublicationState, Refusal, StateRefused};
 pub use target::{Held, Pointer, PointerMoved, Target, outlived};

@@ -83,10 +83,13 @@ CREATE TABLE views (
     id INTEGER PRIMARY KEY AUTOINCREMENT, shelf INTEGER NOT NULL REFERENCES shelves,
     name TEXT NOT NULL, change INTEGER NOT NULL, revision TEXT NOT NULL, layer TEXT NOT NULL,
     snapshot BLOB NOT NULL, built_at TEXT, facts_version INTEGER NOT NULL, grammars TEXT NOT NULL,
-    selection INTEGER NOT NULL, resolver INTEGER NOT NULL, packages TEXT NOT NULL,
-    interfaces TEXT NOT NULL, unread INTEGER NOT NULL, last TEXT NOT NULL,
-    UNIQUE (shelf, name)
+    selection INTEGER NOT NULL, resolver INTEGER NOT NULL, unread INTEGER NOT NULL,
+    last TEXT NOT NULL, UNIQUE (shelf, name)
 );
+CREATE TABLE view_rows (
+    view INTEGER NOT NULL REFERENCES views ON DELETE CASCADE, kind TEXT NOT NULL,
+    place INTEGER NOT NULL, row TEXT NOT NULL, PRIMARY KEY (view, kind, place)
+) WITHOUT ROWID;
 CREATE TABLE files (
     view INTEGER NOT NULL REFERENCES views ON DELETE CASCADE, id INTEGER NOT NULL,
     path TEXT NOT NULL, stamp TEXT NOT NULL, content BLOB NOT NULL, size INTEGER NOT NULL,
@@ -160,7 +163,7 @@ fn tables_of_an_older_layout_are_brought_up_to_date_and_nothing_is_parsed_for_it
         .execute_batch(&format!(
             "INSERT INTO shelves VALUES (1, 'local', 'widgets');
             INSERT INTO views VALUES (1, 1, 'working', 1, '{}', '{{\"kind\":\"working\"}}', zeroblob(32),
-                NULL, {}, '{{\"python\":\"1\",\"rust\":\"1\"}}', 0, 1, '[]', '[]', 0,
+                NULL, {}, '{{\"python\":\"1\",\"rust\":\"1\"}}', 0, 1, 0,
                 '{{\"parsed\":3,\"reused\":0,\"from_base\":0,\"removed\":0,\"reanalysed\":[]}}');",
             "a".repeat(40),
             FactsVersion::CURRENT.0
