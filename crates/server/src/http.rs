@@ -77,6 +77,8 @@ pub struct HttpOptions {
     pub versions: ClientVersions,
     /// Who makes projects on this server.
     pub new_projects: NewProjects,
+    /// Where the operator takes reports of problems with yw, when they take them themselves.
+    pub support_url: Option<String>,
     /// The reference schemes the pages name tickets and trackers' pages by: the same registry the
     /// use cases hold, so a page and an answer of the API read a reference alike.
     pub ref_schemes: Arc<RefSchemeRegistry>,
@@ -96,6 +98,7 @@ impl Default for HttpOptions {
             tokens: Arc::new(OsTokens),
             versions: ClientVersions::default(),
             new_projects: NewProjects::Operator,
+            support_url: None,
             ref_schemes: Arc::new(RefSchemeRegistry::standard()),
             forges: Arc::new(ForgeRegistry::standard()),
         }
@@ -111,6 +114,7 @@ impl fmt::Debug for HttpOptions {
             .field("files", &self.files)
             .field("versions", &self.versions)
             .field("new_projects", &self.new_projects)
+            .field("support_url", &self.support_url)
             .finish_non_exhaustive()
     }
 }
@@ -136,6 +140,8 @@ pub struct AppState {
     pub(crate) versions: Arc<ClientVersions>,
     /// Who makes projects on this server.
     pub(crate) new_projects: NewProjects,
+    /// Where the operator takes reports of problems with yw, when they take them themselves.
+    pub(crate) support_url: Option<Arc<str>>,
     /// The reference schemes the pages read references by.
     pub(crate) ref_schemes: Arc<RefSchemeRegistry>,
     /// The forges the pages link a repository's pages to.
@@ -163,6 +169,7 @@ pub fn router(
         tokens: options.tokens,
         versions: versions.clone(),
         new_projects: options.new_projects,
+        support_url: options.support_url.map(Arc::from),
         ref_schemes: options.ref_schemes,
         forges: options.forges,
         files: Arc::new(FileTraffic::new(options.files)),

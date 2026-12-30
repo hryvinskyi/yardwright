@@ -189,6 +189,7 @@ variable, or remove it.
 | `YW_MIN_CLIENT` | none (every client served) | The oldest `yw` client served, a release version such as `0.4.0`; older ones are answered `426`. See [Client versions](#client-versions). |
 | `YW_LATEST_CLIENT` | none (no update recommended) | The `yw` release clients are told to update to; not older than `YW_MIN_CLIENT`. |
 | `YW_PUBLIC_URL` | none; required with any channel below | The address members open yw at in a browser, such as `https://yw.example.com`. Every notification links below it. See [Notifications](#notifications). |
+| `YW_SUPPORT_URL` | none (a new public issue of yw on GitHub) | Where *Report a problem with Yardwright* in the settings of the pages leads: the `https://` address of a page of yours, without a user name or a password. The members copy the text of the report and say the rest there. A wrong value stops the start. |
 | `YW_SLACK_BOT_TOKEN` | none (no Slack) | The token of the server's Slack bot. |
 | `YW_TELEGRAM_BOT_TOKEN` | none (no Telegram) | The token BotFather gave the server's Telegram bot: its id, a colon and at least 30 letters, digits, `-` or `_`. Needs `YW_TELEGRAM_BOT_NAME`. |
 | `YW_TELEGRAM_BOT_NAME` | none | The bot's username, such as `acme_yw_bot` (a leading `@` is dropped). Needs `YW_TELEGRAM_BOT_TOKEN`. |

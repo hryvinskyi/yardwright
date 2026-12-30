@@ -30,7 +30,10 @@ takes its description from here.
   it is saved. It holds up to 8000 characters.
 - **Remarks on the story of a change.** You remark on a point of the story and on a picture, as you do on a line.
 - **The project's code.** `yw explore` finds where a name is defined, and `yw impact` what a change of it touches.
-- **`yw doctor --reset-state`** clears what yw remembers of a project on this computer.
+- **`yw doctor --reset-state`** clears what yw remembers of a project on this computer, and *Forget it…* in the settings
+  of the pages what the browser keeps.
+- **Report a problem.** The settings lead to a new issue of yw on GitHub, with a text that names nothing of your project.
+  Whoever runs the server can take the reports on a page of their own: `YW_SUPPORT_URL`.
 
 ### Changed
 

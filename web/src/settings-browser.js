@@ -1,0 +1,52 @@
+// @ts-check
+/** The part of the settings that says what this browser keeps for yw, and has it forgotten. */
+
+import { h, useState } from './preact.js';
+import { Opened } from './settings-opened.js';
+import { Part } from './settings-part.js';
+
+/** @typedef {Pick<import('./kept-all.js').BrowserKept, 'hasUnsent' | 'forget'>} Kept */
+
+/** What goes, before it does. @param {{ kept: Kept, onForgotten: () => void, onCancel: () => void }} props */
+const Question = ({ kept, onForgotten, onCancel }) => [
+  h('p', { key: 'goes' }, 'This is forgotten, for everybody who signed in here:'),
+  h(
+    'ul',
+    { key: 'list', class: 'settings__goes' },
+    h('li', {}, 'the colours, the left panel, the key that sends and the editor'),
+    h('li', {}, 'what you hid on the board, and the hints you closed'),
+    h('li', {}, 'the alerts of this tab and their sound'),
+    kept.hasUnsent() ? h('li', {}, h('b', {}, 'what was typed in this tab and not sent. Nobody can bring it back.')) : null,
+  ),
+  h('p', { key: 'stays', class: 'hint' }, 'You stay signed in, and what the server has stays there. Other open tabs keep their alerts and what was typed in them until you close them.'),
+  h(
+    'div',
+    { key: 'acts', class: 'acts' },
+    h('button', { type: 'button', class: 'btn btn--bad', onClick: onForgotten }, 'Forget it'),
+    h('button', { type: 'button', class: 'btn', onClick: onCancel }, 'Cancel'),
+  ),
+];
+
+/** @param {{ kept: Kept }} props */
+export function Browser({ kept }) {
+  const [isForgotten, setForgotten] = useState(false);
+  return h(
+    Part,
+    { id: 'settings-browser', title: 'What this browser keeps', says: 'Your choices above and what you typed and did not send are kept by this browser, not by the server.' },
+    h(Opened, {
+      button: 'Forget it…',
+      name: 'Forget what this browser keeps?',
+      onOpen: () => setForgotten(false),
+      shown: (close) => h(Question, {
+        kept,
+        onForgotten: () => {
+          kept.forget();
+          setForgotten(true);
+          close();
+        },
+        onCancel: close,
+      }),
+    }),
+    h('p', { class: 'hint', role: 'status' }, isForgotten ? 'Forgotten. You are still signed in.' : ''),
+  );
+}

@@ -306,6 +306,7 @@ pub async fn serve(
         client_ip: ClientIpPolicy::new(config.proxy),
         versions: config.versions,
         new_projects: config.new_projects,
+        support_url: config.support_url,
         ref_schemes,
         ..HttpOptions::default()
     };

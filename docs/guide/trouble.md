@@ -69,3 +69,19 @@ Press **Sign in**, and paste your token. If you lost the token, an admin makes a
 
 The commands of a machine open only on a page whose address begins with `https://`. Ask who runs your server for that
 address, or change the commands on the machine itself.
+
+## The pages look or work oddly in one browser
+
+The browser keeps your choices and what you typed and did not send. Have it start again:
+
+1. Copy what you typed and still need.
+2. Open **Settings**, and under **What this browser keeps** press **Forget it…**.
+3. Read what goes, and press **Forget it**.
+
+You stay signed in. What is on the server stays there.
+
+## yw itself does something wrong
+
+1. Open **Settings**, and press **Report a problem with Yardwright…**.
+2. Read the text. It names the release and your browser, and nothing of your project.
+3. Press **Go on to…**, and say what happened on the page that opens.

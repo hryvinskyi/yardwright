@@ -13,6 +13,7 @@ import { connected } from './connection-view.js';
 import { firstStepsCard } from './first-steps-kept.js';
 import { openControlFeed } from './kanban-control-feed.js';
 import { kanbanGateway } from './kanban-gateway.js';
+import { browserKept } from './kept-all.js';
 import { labelDesk } from './label-desk.js';
 import { machineCodes } from './machine-codes.js';
 import { commandsDesk } from './machine-commands-desk.js';
@@ -24,6 +25,7 @@ import { newKeyOf } from './new-key.js';
 import { PAGE_TIMER } from './page-timer.js';
 import { commandKeyOf } from './platform.js';
 import { h, render } from './preact.js';
+import { problemReport } from './problem-report.js';
 import { scheduleRefreshes } from './refresh-scheduler.js';
 import { parseScreenConfig } from './screen-config.js';
 import { SettingsView } from './settings-view.js';
@@ -32,7 +34,7 @@ import { textDesk } from './text-desk.js';
 /**
  * What the page of the settings is given.
  * @typedef {object} SettingsPageDeps
- * @property {Window} window
+ * @property {Window & typeof globalThis} window
  * @property {import('./stream-catch-up.js').SubscribeAfter} subscribe
  * @property {import('./page-connection.js').PageConnection} connection
  * @property {import('./server-door.js').DoorOptions} door
@@ -72,9 +74,9 @@ export function mountSettings(root, app, { window, subscribe, connection, door, 
   const commandKey = commandKeyOf(window);
   const account = accountOf(root.dataset);
   const gateway = kanbanGateway(door);
-  const kept = { send: gateway.send, onChange: () => draw(), onSignedOut };
-  const texts = textDesk({ ask: gateway.savedTexts, ...kept });
-  const labels = labelDesk({ ask: gateway.labels, ...kept });
+  const asking = { send: gateway.send, onChange: () => draw(), onSignedOut };
+  const texts = textDesk({ ask: gateway.savedTexts, ...asking });
+  const labels = labelDesk({ ask: gateway.labels, ...asking });
   let stands = true;
   const machines = openControlFeed({
     read: gateway.control,
@@ -86,14 +88,16 @@ export function mountSettings(root, app, { window, subscribe, connection, door, 
     onSignedOut,
   });
   const readMachines = () => machines.news().catch((error) => console.error('yw: the machines could not be read', error));
-  const ofMachines = { timer: PAGE_TIMER, newKey: newKeyOf(window), onSaved: readMachines, ...kept };
+  const ofMachines = { timer: PAGE_TIMER, newKey: newKeyOf(window), onSaved: readMachines, ...asking };
   const setups = setupDesk({ setup: gateway.setup, ...ofMachines });
   const ofSealed = { sealed: gateway.sealed, sealing: sealingOf(window), codes: machineCodes(), ...ofMachines };
   const commands = commandsDesk(ofSealed);
   const pools = poolDesk({ ...ofSealed, hidden: () => document.hidden });
   const tools = toolsDesk(ofSealed);
   const firstSteps = firstStepsCard(window);
-  const ports = { look, firstSteps, sends, editors, alerts, texts, labels, setups, commands, pools, tools, releases, showHelp };
+  const kept = browserKept(window, { look, alerts });
+  const report = problemReport({ release: releases.release, browser: window.navigator.userAgent, support: root.dataset.support });
+  const ports = { look, firstSteps, sends, editors, alerts, kept, report, texts, labels, setups, commands, pools, tools, releases, showHelp };
   /** An answer can come after the teardown: it draws nothing then. */
   const draw = () => {
     if (stands) {

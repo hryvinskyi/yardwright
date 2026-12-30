@@ -329,6 +329,7 @@ older name, `DIBS_` in place of `YW_` ([Configuration](docs/operations.md#config
 | `YW_SNAPSHOT_DIR`, `YW_SNAPSHOT_EVERY`, `YW_SNAPSHOT_KEEP` | off; `6h`; `28` | Where snapshots go, how often, how many are kept. |
 | `YW_PUBLIC_URL` | none; required with a channel | The address members open yw at; notifications link below it. |
 | `YW_NEW_PROJECTS` | `operator` | Who makes projects: the operator alone, or with `admins` the admins of any project here too. |
+| `YW_SUPPORT_URL` | GitHub's page for a new issue of yw | Where members report a problem with yw: an `https://` page of yours. |
 | `YW_SLACK_BOT_TOKEN` | off | The Slack bot members are told through. |
 | `YW_TELEGRAM_BOT_TOKEN`, `YW_TELEGRAM_BOT_NAME` | off | The Telegram bot members are told through; it must have no webhook. |
 | `YW_EMBED_MODEL_DIR`, `YW_EMBED_THREADS` | none (the image sets the first); half the cores | The embedding model's files, and the threads its work takes, for matching items by meaning. |
@@ -1923,11 +1924,13 @@ drawn in one frame:
 - **Settings** (`/ui/settings`): who you are for the project (your name, handle, role and GitHub login, and since when
   you are a member) and how you get a new token; light or dark colours or those of the system, whether the rail is
   folded, whether Now shows your first steps, whether `Enter` or `⌘Enter` (`Ctrl+Enter` elsewhere) sends a comment, an
-  answer or a message, the editor that opens the files of a run, the browser alerts, your saved texts, the project's labels, and what your machines that
-  [listen](#start-stop-and-resume-runs-from-the-browser) say of themselves: how many more runs each takes, and with
-  which agents. A choice acts at once; a text and a label are kept on the server once you press *Save*,
-  and a label changes for the whole project. Your browser keeps the
-  colours, the rail, the key and the editor for all its tabs, and the alerts for one tab. *Change…* at a machine
+  answer or a message, the editor that opens the files of a run, the browser alerts, your saved texts, the project's
+  labels, and what your machines that [listen](#start-stop-and-resume-runs-from-the-browser) say of themselves: how many
+  more runs each takes, and with which agents. A choice acts at once; a text and a label are kept on the server once you
+  press *Save*, and a label changes for the whole project. Your browser keeps the colours, the rail, the key and the
+  editor for all its tabs, and the alerts for one tab; *Forget it…* names all that it keeps and has it forgotten, while
+  you stay signed in. *Report a problem with Yardwright…* shows a text with the release and your browser, and leads to a
+  new issue on GitHub or to the page that `YW_SUPPORT_URL` names. *Change…* at a machine
   [changes how runs work there](docs/operations.md#change-how-runs-work-from-the-browser), in its `.git/yw/run.toml`,
   and with a code from the machine's terminal *Commands…*
   [what they execute](docs/operations.md#change-the-commands-of-runs-from-the-browser), *Worktrees…*

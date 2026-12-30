@@ -179,6 +179,14 @@ export function browserAlerts(win) {
       }
     },
 
+    /** Takes back that the person wants alerts and the sound. */
+    forget() {
+      turn(false);
+      sound = false;
+      keep(SOUND, false);
+      changed();
+    },
+
     /**
      * Shows alerts, with one sound for all of them, when the person wants them.
      * @param {readonly Alert[]} alerts

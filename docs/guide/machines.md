@@ -51,6 +51,7 @@ All of it is in **Settings**, and acts at once:
 - **Keys**: whether **Enter** sends what you write or makes a new line.
 - **Editor**: the program that opens the files of a run.
 - **Alerts**: what calls you, in this tab.
+- **What this browser keeps**: has all of these forgotten, with what you typed and did not send.
 
 ## Save what you write often
 

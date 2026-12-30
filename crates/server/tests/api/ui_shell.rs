@@ -8,6 +8,7 @@ use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use time::Duration;
 
+use yw_server::http::HttpOptions;
 use yw_server::ui::{RAIL_COOKIE, SESSION_COOKIE, THEME_COOKIE};
 
 use crate::support::{Person, World, two_repositories};
@@ -643,6 +644,24 @@ async fn now_without_a_session_sends_the_browser_to_the_sign_in_page() {
     let page = fetch(&world, Method::GET, "/ui/", None, None).await;
     assert_eq!(page.status, StatusCode::SEE_OTHER);
     assert_eq!(page.location(), "/ui/login");
+}
+
+#[tokio::test]
+async fn the_settings_lead_to_where_the_operator_takes_reports_when_they_do() {
+    let address = "https://support.example.com/new?about=yw&in=web";
+    let shown = async |support_url: Option<&str>| {
+        let world = World::with_options(HttpOptions {
+            support_url: support_url.map(str::to_owned),
+            ..HttpOptions::default()
+        })
+        .await;
+        let alice = world.project("acme", "alice").await;
+        let browser = sign_in(&world, &alice).await;
+        browser.get(&world, "/ui/settings").await.text
+    };
+    let named = r#" data-support="https://support.example.com/new?about=yw&#38;in=web""#;
+    assert!(shown(Some(address)).await.contains(named));
+    assert!(!shown(None).await.contains("data-support"));
 }
 
 #[tokio::test]

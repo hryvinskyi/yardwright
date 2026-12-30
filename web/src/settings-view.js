@@ -1,9 +1,10 @@
 // @ts-check
 /**
  * The page of the settings: who the person is for the project, how the pages look, which key sends what
- * is typed, which editor files are opened in, what calls the person, which yw the server runs, the texts
- * the person saved, the labels of the project, and what the person's machines are set to. Each choice acts at once; only a text, a
- * label and what a machine's runs do are saved.
+ * is typed, which editor files are opened in, what calls the person, what the browser keeps of all that, which
+ * yw the server runs and where a problem with it is reported, the texts the person saved, the labels of the
+ * project, and what the person's machines are set to. Each choice acts at once; only a text, a label and what
+ * a machine's runs do are saved.
  *
  * What the server is asked for stands last: it grows when the answer comes, and so moves nothing that a
  * link from another page led to.
@@ -13,9 +14,11 @@ import { accountRows, newToken } from './account.js';
 import { EDITORS } from './editors.js';
 import { ToRun } from './kanban-claim-agents.js';
 import { h, useState } from './preact.js';
+import { Browser } from './settings-browser.js';
 import { Labels } from './settings-labels.js';
 import { Machines } from './settings-machines.js';
 import { Part } from './settings-part.js';
+import { Problems } from './settings-report.js';
 import { SavedTexts } from './settings-texts.js';
 
 /** @typedef {import('./kanban-control.js').Known} Known */
@@ -28,6 +31,8 @@ import { SavedTexts } from './settings-texts.js';
  * @property {Pick<import('./send-key.js').SendKey, 'chosen' | 'choose'>} sends
  * @property {Pick<import('./editors.js').EditorChoice, 'chosen' | 'choose'>} editors
  * @property {Pick<import('./browser-alerts.js').BrowserAlerts, 'state' | 'toggle' | 'toggleSound'>} alerts
+ * @property {import('./settings-browser.js').Kept} kept
+ * @property {import('./problem-report.js').ProblemReport} report
  * @property {import('./text-desk.js').TextDesk} texts
  * @property {import('./label-desk.js').LabelDesk} labels
  * @property {import('./machine-setup-desk.js').SetupDesk} setups
@@ -182,7 +187,9 @@ export const SettingsView = ({ ports, account, known, commandKey }) => [
     h(Keys, { sends: ports.sends, commandKey, showHelp: ports.showHelp }),
     h(Editor, { editors: ports.editors }),
     h(Alerts, { alerts: ports.alerts }),
+    h(Browser, { kept: ports.kept }),
     h(Release, { releases: ports.releases }),
+    h(Problems, { report: ports.report }),
     h(SavedTexts, { desk: ports.texts }),
     h(Labels, { desk: ports.labels }),
     h(Machines, { known, desks: ports }),

@@ -6,7 +6,7 @@ use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use axum::http::HeaderName;
+use axum::http::{HeaderName, Uri};
 use thiserror::Error;
 use tracing::level_filters::LevelFilter;
 
@@ -91,6 +91,9 @@ pub struct Config {
     /// The most bytes the files attached in one project hold together (`YW_FILES_LIMIT`); `0` takes
     /// no files.
     pub files_limit: u64,
+    /// Where the operator takes reports of problems with yw, when they take them themselves
+    /// (`YW_SUPPORT_URL`).
+    pub support_url: Option<String>,
 }
 
 /// Where snapshots of the database are written, how often, and how many are kept.
@@ -238,6 +241,9 @@ impl Config {
             Some(text) => parse_files_limit(&text)?,
             None => AttachedFile::MOST_IN_PROJECT,
         };
+        let support_url = get("YW_SUPPORT_URL")
+            .map(|text| parse_support_url(&text))
+            .transpose()?;
         Ok(Self {
             database,
             listen,
@@ -251,6 +257,7 @@ impl Config {
             github_api,
             new_projects,
             files_limit,
+            support_url,
         })
     }
 }
@@ -284,11 +291,7 @@ fn parse_github_api(text: Option<String>) -> Result<String, ConfigError> {
         return Ok(DEFAULT_GITHUB_API.to_owned());
     };
     let api = text.trim().trim_end_matches('/');
-    let uri = api.parse::<axum::http::Uri>().ok();
-    let web = uri.as_ref().is_some_and(|uri| {
-        matches!(uri.scheme_str(), Some("http" | "https")) && uri.authority().is_some()
-    });
-    if web {
+    if web_address(api, &["http", "https"]).is_some() {
         Ok(api.to_owned())
     } else {
         Err(ConfigError::Invalid {
@@ -297,6 +300,34 @@ fn parse_github_api(text: Option<String>) -> Result<String, ConfigError> {
                 .to_owned(),
         })
     }
+}
+
+/// The address of the page where the operator takes reports. Every member's browser is sent there, so
+/// it holds no user name or password.
+fn parse_support_url(text: &str) -> Result<String, ConfigError> {
+    let address = text.trim();
+    let names_nobody = |uri: &Uri| {
+        uri.authority()
+            .is_some_and(|authority| !authority.as_str().contains('@'))
+    };
+    if web_address(address, &["https"]).is_some_and(|uri| names_nobody(&uri)) {
+        Ok(address.to_owned())
+    } else {
+        Err(ConfigError::Invalid {
+            var: "YW_SUPPORT_URL",
+            reason: "it is the https:// address of a page, without a user name or a password, such as https://support.example.com/yw"
+                .to_owned(),
+        })
+    }
+}
+
+/// The whole web address `text` is, with one of these schemes; `None` for any other text.
+fn web_address(text: &str, schemes: &[&str]) -> Option<Uri> {
+    let uri = text.parse::<Uri>().ok()?;
+    let named = uri
+        .scheme_str()
+        .is_some_and(|scheme| schemes.contains(&scheme));
+    (named && uri.authority().is_some()).then_some(uri)
 }
 
 fn parse_versions(get: &impl Fn(&str) -> Option<String>) -> Result<ClientVersions, ConfigError> {
@@ -493,6 +524,27 @@ mod tests {
         let refused = allowed("everybody").unwrap_err().to_string();
         for named in ["YW_NEW_PROJECTS", "operator", "admins"] {
             assert!(refused.contains(named), "{named}: {refused}");
+        }
+    }
+
+    #[test]
+    fn reports_go_to_the_operator_only_at_an_https_address_without_a_password() {
+        let taken = |text: &str| {
+            let config = parse(&[("YW_DATABASE", "yw.db"), ("YW_SUPPORT_URL", text)]);
+            config.map(|config| config.support_url)
+        };
+        assert_eq!(taken(""), Ok(None));
+        let page = "https://support.example.com/new?about=yw";
+        assert_eq!(taken(&format!(" {page} ")), Ok(Some(page.to_owned())));
+        for refused in [
+            "http://support.example.com",
+            "javascript:alert(1)",
+            "support.example.com",
+            "https://alice:secret@support.example.com",
+        ] {
+            let why = taken(refused).unwrap_err().to_string();
+            assert!(why.contains("YW_SUPPORT_URL"), "{refused}: {why}");
+            assert!(!why.contains("secret"), "{why}");
         }
     }
 

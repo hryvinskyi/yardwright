@@ -14,8 +14,11 @@ import { tabKeep } from './tab-keep.js';
 
 /** What is selected in a field: from one character to another. @typedef {{ start: number, end: number }} Caret */
 
+/** What the names of the remarks kept in the tab begin with. */
+export const REMARKS = 'yw.remarks.';
+
 /** Where the remarks of a run are kept. @param {string} run */
-const placeOf = (run) => `yw.remarks.${run}`;
+const placeOf = (run) => `${REMARKS}${run}`;
 
 /** What is said on one place, after what was said on it already. @param {readonly string[]} texts */
 const together = (texts) => texts.filter((text) => text.trim() !== '').join('\n\n');
