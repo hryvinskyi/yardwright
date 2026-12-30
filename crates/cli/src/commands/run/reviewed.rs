@@ -8,7 +8,7 @@ use yw_client::api::{RunReviewEnd, RunSettlementRequest};
 use yw_domain::commit::CommitSha;
 use yw_domain::review::PrRef;
 use yw_run::{PublicationAttempt, PublicationTarget, State, Step};
-use yw_run_local::{CheckedPrStatus, GhForge, ObservedPull};
+use yw_run_local::{CheckedPrStatus, GhForge, ObservedPull, Trees};
 
 use super::super::journal::Journal;
 use super::super::journal::record::{
@@ -17,8 +17,8 @@ use super::super::journal::record::{
 use super::super::report::{LastWord, ReportedWork, is_due, settle_in_turn};
 use super::claims::review_identity;
 use super::destination::GH;
-use super::gone_back::is_kept_from_going_back;
 use super::handoff::{self, label_pending};
+use super::kept_back::KeptBack;
 use super::layout::run_trees;
 use super::legacy_review;
 use super::open_pull::not_brought_back;
@@ -168,11 +168,26 @@ fn apart(
         };
     let is_moved = record.publication.as_ref();
     let is_moved = is_moved.is_some_and(|attempt| attempt.target.base != goes.base);
+    let kept = KeptBack::of(record, &observed.head, journal, &to_look(record));
+    let kept = kept.unwrap_or_else(|error| {
+        tracing::debug!(
+            code = error.code,
+            "whether the run can go back could not be read"
+        );
+        None
+    });
     SeenApart {
+        without_files: !is_of_others
+            && !is_moved
+            && kept.as_ref().is_some_and(KeptBack::is_of_files),
         base: is_moved.then_some(goes.base),
-        head: (is_of_others || is_kept_from_going_back(record, journal, &observed.head))
-            .then(|| observed.head.clone()),
+        head: (is_of_others || kept.is_some()).then(|| observed.head.clone()),
     }
+}
+
+/// The trees of the run in `record`, for a look that ends after a while.
+fn to_look(record: &Record) -> Trees {
+    run_trees(record).with_budget(Instant::now() + LOOK, Arc::default())
 }
 
 /// Whether the commit that the pull request shows is what the forge made of the run's work and its base.
@@ -188,8 +203,7 @@ fn is_the_forges_merge(
     let (Some(brought), Some(policy)) = (brought, &record.policy) else {
         return Ok(false);
     };
-    let until = Instant::now() + LOOK;
-    let trees = run_trees(record).with_budget(until, Arc::default());
+    let trees = to_look(record);
     let base = trees
         .beside(&policy.settings.base, &goes.base)
         .map_err(not_brought_back)?;

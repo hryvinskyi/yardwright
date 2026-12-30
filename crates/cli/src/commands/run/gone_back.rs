@@ -1,7 +1,6 @@
 //! The return of a run whose pull request waits for its person, once its branch is in a tree again: the one
 //! they ask for now, or the one that an earlier stretch of the run left undone.
 
-use yw_domain::commit::CommitSha;
 use yw_domain::run::RunKey;
 use yw_domain::run::sessions::{RunSessions, WhyPutOff};
 use yw_run::{BackRequest, GoingBack, Run, Workplace};
@@ -11,8 +10,9 @@ use super::super::journal::Journal;
 use super::super::journal::record::Record;
 use super::super::takeover::Refused;
 use super::super::wording::released_for_a_run_beside;
-use super::open_pull::{OpenPull, left_here, not_brought_back};
+use super::open_pull::{OpenPull, not_brought_back};
 use super::start::may_take_its_base;
+use super::told_apart::to_go_back_without_files;
 use crate::failure::Failure;
 
 /// A run that waits for its person, with its branch in a tree again.
@@ -82,23 +82,6 @@ pub(super) fn is_to_go_back_first(run: &Run) -> Result<(), Failure> {
     ))
 }
 
-/// Whether the commit that the open pull request has `shown` keeps the run in `record` from the return that it
-/// is still to make: what the run left here is not on that commit, or the commit may hold the code of a fork
-/// that came into the base and that nobody agreed to.
-pub(super) fn is_kept_from_going_back(
-    record: &Record,
-    journal: &Journal,
-    shown: &CommitSha,
-) -> bool {
-    let its_own = record
-        .in_a_pull()
-        .filter(|_| record.progress.run.going_back().is_some());
-    its_own.is_some_and(|(target, _)| {
-        left_here(record, &target.branch).is_some_and(|kept| kept.on != *shown)
-            || (*shown != target.head && may_take_its_base(record, journal).is_err())
-    })
-}
-
 /// That the run in `record` makes its return only while its `pull` request goes into the base it had.
 pub(super) fn goes_back_only_to(record: &Record, pull: &OpenPull) -> Failure {
     let (before, now) = (&pull.target.base, &pull.base);
@@ -120,10 +103,28 @@ pub(super) fn or_beside(record: &Record) -> String {
     anew.unwrap_or_default()
 }
 
+/// The same where the base of its pull request holds the code of a fork, which a new run gets by consent alone.
+pub(super) fn or_beside_by_consent(record: &Record) -> String {
+    let anew = or_beside(record);
+    if anew.is_empty() || record.works_with_fork_code() {
+        return anew;
+    }
+    format!("{anew} --run-fork-code. yw run --help says what you agree to")
+}
+
 /// That the work here and what the pull request shows went apart before the run in `record` went back. That
 /// pull request is open, and the item waits in review with it.
-pub(super) fn apart(record: &Record) -> Failure {
-    let (key, anew) = (record.progress.run.key(), or_beside(record));
+pub(super) fn apart(record: &Record, journal: &Journal) -> Failure {
+    let anew = if may_take_its_base(record, journal).is_ok() {
+        or_beside(record)
+    } else {
+        or_beside_by_consent(record)
+    };
+    gone_apart(record, &anew)
+}
+
+fn gone_apart(record: &Record, anew: &str) -> Failure {
+    let key = record.progress.run.key();
     Failure::refused(
         "run_branches_apart",
         format!(
@@ -132,15 +133,14 @@ pub(super) fn apart(record: &Record) -> Failure {
     )
 }
 
-fn refused(error: &NoWayBack) -> Failure {
+pub(super) fn refused(error: &NoWayBack) -> Failure {
     Refused::no_way_back(WhyPutOff::Other, error).failure
 }
 
 /// How run `key` goes back elsewhere.
 fn another(key: &RunKey) -> String {
-    format!(
-        "To have it go back to another turn, or without the files, use yw run tell {key} \"<words>\" --back-to <turn>."
-    )
+    let without = to_go_back_without_files(key);
+    format!("To have it go back to another turn, or without the files, use {without}.")
 }
 
 #[cfg(test)]
@@ -152,10 +152,19 @@ mod tests {
     /// Its item is in review with the open pull request, so a plain new run would not begin.
     #[test]
     fn a_run_that_went_apart_before_it_went_back_names_the_new_run_that_can_begin() {
-        let failure = apart(&published(CiOutcome::Accepted, false));
-        assert_eq!(failure.code, "run_branches_apart");
-        for way in ["by hand", "yw release 1 ", "yw run 1 --pull 7 --beside."] {
-            assert!(failure.message.contains(way), "{way}: {}", failure.message);
+        let record = published(CiOutcome::Accepted, false);
+        for (anew, begins) in [
+            (or_beside(&record), "yw run 1 --pull 7 --beside."),
+            (
+                or_beside_by_consent(&record),
+                "yw run 1 --pull 7 --beside --run-fork-code.",
+            ),
+        ] {
+            let failure = gone_apart(&record, &anew);
+            assert_eq!(failure.code, "run_branches_apart");
+            for way in ["by hand", "yw release 1 ", begins] {
+                assert!(failure.message.contains(way), "{way}: {}", failure.message);
+            }
         }
     }
 }

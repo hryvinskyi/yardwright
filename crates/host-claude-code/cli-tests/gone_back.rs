@@ -330,6 +330,35 @@ fn a_run_that_is_to_go_back_below_a_commit_of_others_is_left_to_its_person() {
     assert_eq!(drift(&lab, &item, &key), below);
 }
 
+/// The files of that turn lack what the base brought. The agent can take that turn up all the same.
+#[test]
+fn a_run_whose_base_came_in_before_it_went_back_is_told_to_do_so_without_the_files() {
+    let lab = watched("", "");
+    let (item, key) = whose_return_failed(&lab, 140);
+    branch_gets(&lab, "main", "other.rs");
+    let merge = merged_on_the_forge(&lab, &item, "main");
+    let instead = format!("yw run tell {key} \"<words>\" --back-to <turn>");
+    for says in [status(&lab), stays(&lab, &key), status(&lab)] {
+        assert!(says.contains(&instead), "{says}");
+        assert!(!says.contains("yw run resume"), "{says}");
+    }
+    let without_files = ToldDrift {
+        head: Some(merge.parse().unwrap()),
+        goes_back: true,
+        without_files: true,
+        ..ToldDrift::default()
+    };
+    assert_eq!(drift(&lab, &item, &key), without_files);
+    assert_eq!(lab.calls("implement"), 2);
+
+    fs::write(lab.bin.join("does-3"), "echo label > label.rs\n").unwrap();
+    told(&lab, &key, &["Only the label.", "--back-to", "1"]);
+    resume(&lab, &key);
+    assert_eq!(steps_of(&lab, &key).0, [FilesWentBack::Kept]);
+    assert_eq!(shows(&lab, &item, "label.rs"), "label\n");
+    assert_eq!(shows(&lab, &item, "other.rs"), "other.rs");
+}
+
 /// Such work is a commit before the return begins, so nothing of it is lost with the tree.
 #[test]
 fn a_return_that_failed_is_done_as_well_from_work_that_was_not_published() {

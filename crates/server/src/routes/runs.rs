@@ -219,8 +219,8 @@ fn began(told: Value) -> Result<Began, ApiError> {
 fn drift(told: Value) -> Result<Option<PullDrift>, ApiError> {
     let rule = "it may have the 'target', the branch the pull request goes into, the 'head', the commit \
                 its branch shows, in all of its 40 or 64 hexadecimal digits, 'unpublished', whether the \
-                run keeps work that it does not show, and 'goes_back', whether the run is still to go \
-                back to an earlier turn";
+                run keeps work that it does not show, 'goes_back', whether the run is still to go back \
+                to an earlier turn, and 'without_files', whether it can only do that without the files";
     shaped("drift", told, rule).map(ToldDrift::drift)
 }
 

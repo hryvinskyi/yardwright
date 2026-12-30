@@ -27,6 +27,11 @@ pub(super) fn to_go_on_from(key: &RunKey, commit: &CommitSha) -> String {
     format!("yw run go-on-from {key} {commit}")
 }
 
+/// The command that has run `key` go back to a turn and leaves the files as they are.
+pub(super) fn to_go_back_without_files(key: &RunKey) -> String {
+    format!("yw run tell {key} \"<words>\" --back-to <turn>")
+}
+
 /// What there is to do about each way in which the run and its pull request went apart, and before all of them
 /// about a return that the run did not make yet.
 pub(super) fn advice(record: &Record) -> Option<String> {
@@ -36,7 +41,14 @@ pub(super) fn advice(record: &Record) -> Option<String> {
         head,
         unpublished,
         goes_back,
+        without_files,
     } = record.told_drift();
+    if without_files {
+        let without = to_go_back_without_files(key);
+        return Some(format!(
+            "; it is still to go back, and the files of that turn lack what came into its pull request since: have it go back without the files by {without}"
+        ));
+    }
     if goes_back {
         let again = Aim::GoOn.command(key);
         return Some(match (head, target.zip(record.in_a_pull())) {

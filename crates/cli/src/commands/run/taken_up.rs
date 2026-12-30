@@ -21,15 +21,16 @@ use super::super::takeover::{LeftWaiting, Takeovers, outlasts_work};
 use super::super::way_back::request_in;
 use super::super::words::{let_go, look, take};
 use super::crew::Team;
-use super::gone_back::{InATree, apart, is_kept_from_going_back, is_to_go_back_first};
-use super::its_base::{held_until_the_push, keeps_its_base};
+use super::gone_back::{InATree, is_to_go_back_first};
+use super::its_base::{has_only_what_is_agreed, held_until_the_push, keeps_its_base};
+use super::kept_back::KeptBack;
 use super::limits::within_its_limits;
 use super::looked_over::{Asked, take_a_look};
 use super::new_base::Chosen;
 use super::open_pull::{OpenPull, Taking, left_here, not_brought_back, stands_at};
 use super::resume::Aim;
 use super::saved::checkpoint;
-use super::start::{ForkRuns, may_go_onto, shows_what_is_agreed};
+use super::start::{ForkRuns, may_go_onto};
 use super::stepping::settle;
 use super::taken_words::{Judge, can_be_next, is_beside, judged};
 use crate::failure::Failure;
@@ -149,12 +150,9 @@ async fn work_on(
     let to = if let Aim::Retarget { base } = aim {
         let trees = with.looking(record, &pull);
         let mut chosen = Chosen::of(base, &key, &settings.base, &pull, &trees)?;
-        let fork_runs = ForkRuns::of(&journal.beside());
-        // What the forge merged in of the base before stays in it under another one.
-        if pull.head != pull.target.head {
-            shows_what_is_agreed(record, &fork_runs)?;
-        }
-        chosen.has_fork_code = may_go_onto(base, record, &fork_runs)?;
+        // What was merged in of the base before stays in it under another one.
+        has_only_what_is_agreed(record, &pull, journal, &trees)?;
+        chosen.has_fork_code = may_go_onto(base, record, &ForkRuns::of(&journal.beside()))?;
         Some(chosen)
     } else {
         None
@@ -178,19 +176,22 @@ async fn work_on(
     }
     let goes_back =
         record.progress.run.going_back().is_some() || waits.as_ref().and_then(request_in).is_some();
+    let looks = with.looking(record, &pull);
     let held = if goes_back {
-        held_until_the_push(record, &pull, journal)?
+        held_until_the_push(record, &pull, journal, &looks)?
     } else {
         if to.is_none() {
-            keeps_its_base(record, &pull, journal)?;
+            keeps_its_base(record, &pull, journal, &looks)?;
         }
         None
     };
     let so = "so its agent does not work on it any more.";
     with.is_the_runs(record, settings, &pull, aim, so).await?;
-    if is_kept_from_going_back(record, journal, &pull.head) {
-        with.sees_others(record, &pull)?;
-        return Err(apart(record));
+    let kept = KeptBack::of(record, &pull.head, journal, &looks)?;
+    // Another return in its place can leave the files as they are.
+    if let Some(kept) = kept.filter(|kept| waits.is_none() || !kept.is_of_files()) {
+        with.sees_kept(record, &pull, &kept)?;
+        return Err(kept.refuses(record, journal));
     }
     let left = left_here(record, &pull.target.branch);
     let is_beside = is_beside(left.as_ref(), &pull);

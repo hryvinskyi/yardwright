@@ -434,7 +434,7 @@ async fn a_teammates_run_moves_the_card_and_what_only_they_may_read_of_it_is_tol
     let began = json!({"base": "release/2", "profile": "quick", "from": {
         "pull": {"pr": "acme/widgets#12", "way": "beside"},
     }});
-    let drift = json!({"target": "release/3", "head": "b".repeat(40), "unpublished": true, "goes_back": true});
+    let drift = json!({"target": "release/3", "head": "b".repeat(40), "unpublished": true, "goes_back": true, "without_files": true});
     let (bob, claimed_at) = (&desk.bob, &claimed.body["claim"]["claimed_at"]);
     let report = |seq: u64, state: &'static str, reason: Value| {
         let body = json!({

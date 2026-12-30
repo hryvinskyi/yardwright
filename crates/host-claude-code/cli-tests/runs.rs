@@ -150,6 +150,25 @@ fn before_git(lab: &Lab, lines: &str) {
     fs::write(path, with_lines).unwrap();
 }
 
+/// Has the checkout get the branches of `origin`, as of any remote, when they are fetched, and not before.
+fn fetches_from_origin(lab: &Lab) {
+    let fetches = format!(
+        "if [ \"$3 $5\" = 'fetch origin' ]; then exec /usr/bin/git -C \"$2\" fetch --quiet '{}' \"+refs/heads/$6:refs/remotes/origin/$6\"; fi\n",
+        lab.remote().display()
+    );
+    before_git(lab, &fetches);
+}
+
+/// Has runs take their bases from the branches of `origin`, which the checkout has as they were last fetched.
+fn takes_bases_from_origin(lab: &Lab) {
+    let path = lab.api.join(".git/yw/run.toml");
+    let settings = fs::read_to_string(&path).unwrap();
+    let at_origin = settings.replacen("base = \"main\"", "base = \"origin/main\"", 1);
+    assert_ne!(at_origin, settings);
+    fs::write(path, at_origin).unwrap();
+    fetches_from_origin(lab);
+}
+
 /// Has yw killed at the first command for git that comes `when` a shell says so, once the file is there that
 /// this returns. It is called `name`, and goes with that.
 fn cut_off(lab: &Lab, name: &str, when: &str) -> PathBuf {

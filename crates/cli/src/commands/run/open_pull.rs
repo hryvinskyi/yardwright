@@ -17,6 +17,7 @@ use super::super::journal::record::{KeptWork, Record, SeenApart};
 use super::crew::{Crew, Team};
 use super::destination::GH;
 use super::gone_back::apart;
+use super::kept_back::KeptBack;
 use super::layout::{checkout_of, run_trees, runs_root};
 use super::policy::{is_reviewed, pin_policy, saved_settings};
 use super::resume::Aim;
@@ -80,6 +81,7 @@ impl Taking<'_> {
                 .head
                 .clone()
                 .filter(|head| *head == observed.head && *head != target.head),
+            without_files: record.apart.without_files,
         };
         self.sees(record, now)?;
         Ok(Some(OpenPull {
@@ -114,7 +116,23 @@ impl Taking<'_> {
     pub fn sees_others(&self, record: &mut Record, pull: &OpenPull) -> Result<(), Failure> {
         let now = SeenApart {
             head: Some(pull.head.clone()),
-            ..record.apart.clone()
+            without_files: false,
+            base: record.apart.base.clone(),
+        };
+        self.sees(record, now)
+    }
+
+    /// Writes down that what the `pull` request shows keeps the run from the return that it is still to make.
+    pub fn sees_kept(
+        &self,
+        record: &mut Record,
+        pull: &OpenPull,
+        kept: &KeptBack,
+    ) -> Result<(), Failure> {
+        let now = SeenApart {
+            head: Some(pull.head.clone()),
+            without_files: kept.is_of_files(),
+            base: record.apart.base.clone(),
         };
         self.sees(record, now)
     }
@@ -134,15 +152,15 @@ impl Taking<'_> {
         passing::verify_for_more(self.connection, record, &again).await?;
         if self.shows_its_own(record, settings, pull)? {
             let now = SeenApart {
-                head: None,
-                ..record.apart.clone()
+                base: record.apart.base.clone(),
+                ..SeenApart::default()
             };
             return self.sees(record, now);
         }
         self.sees_others(record, pull)?;
         // It goes on from no commit of others before it went back.
         Err(if record.progress.run.going_back().is_some() {
-            apart(record)
+            apart(record, self.journal)
         } else {
             others_pushed(record.progress.run.key(), pull, so)
         })

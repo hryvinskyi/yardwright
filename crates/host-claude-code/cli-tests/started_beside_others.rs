@@ -290,11 +290,7 @@ fn nothing_of_a_fork_is_had_before_its_code_may_run_and_no_tree_with_it_gets_a_p
     );
 
     // The pull request of that run is one of the repository, and its code is that of the fork all the same.
-    let fetched = format!(
-        "if [ \"$3 $5\" = 'fetch origin' ]; then exec /usr/bin/git -C \"$2\" fetch --quiet '{}' \"+refs/heads/$6:refs/remotes/origin/$6\"; fi\n",
-        lab.remote().display()
-    );
-    before_git(&lab, &fetched);
+    fetches_from_origin(&lab);
     let (next, _) = new_item(&lab, 284);
     let kept = runs(&lab);
     // The branch is one of the repository too, and what is based on it has that code all the same.
@@ -459,29 +455,44 @@ fn a_run_goes_back_as_it_was_told_to_and_gets_another_base_than_one_with_the_cod
     assert!(!files.contains("button.rs"), "{files}");
 }
 
-/// The check accepts what has the file that the fork adds.
-/// Such code would run on this machine with whatever is done on top of it, a return without files included.
+/// Such code would run on this machine with whatever is done on top of it, a return without files included. The
+/// word for a commit of others on top of it is no consent to it. This checkout has the base as it was before.
 #[test]
-fn nothing_is_done_at_a_pull_request_that_the_forge_merged_the_code_of_a_fork_into() {
+fn nothing_is_done_at_a_pull_request_that_the_code_of_a_fork_was_merged_into() {
     let lab = lab(true);
+    takes_bases_from_origin(&lab);
     let (item, key) = waits_on_release(&lab, 297);
     let (with_it, _) = new_item(&lab, 298);
     lab.yw(&["run", "resume", &key]);
     let left_there = a_fork_gets_the_name(&lab, &with_it);
     merged_on_the_forge(&lab, &item, "release/3");
+    git(
+        &lab.api,
+        &["update-ref", "refs/remotes/origin/release/3", "release/2"],
+    );
     tells(&lab, &key, &["Only the label.", "--back-to", "1"]);
     let refused = |args: &[&str]| {
         let ran = lab.yw(args);
         assert!(!ran.status.success(), "{args:?}: {}", said(&ran));
-        for part in [left_there.as_str(), "Go on there by hand"] {
+        let beside = "--pull 8 --beside --run-fork-code";
+        for part in [&left_there, "Go on there by hand", beside] {
             assert!(said(&ran).contains(part), "{args:?}: {}", said(&ran));
         }
         assert_eq!(lab.calls("implement"), 3, "{args:?}: {}", said(&ran));
     };
-    refused(&["run", "resume", &key]);
+    let retarget = ["run", "retarget", &key, "--base", "main"];
     // Another base takes nothing of it out again.
-    write(&lab.bin, "opened", "main ready");
-    refused(&["run", "retarget", &key, "--base", "main"]);
+    let moves = |into: &str| write(&lab.bin, "opened", into);
+    refused(&["run", "resume", &key]);
+    moves("main ready");
+    refused(&retarget);
+
+    moves("release/3 ready");
+    let commit = by_hand(&lab, &item, "one.rs");
+    refused(&["run", "go-on-from", &key, &commit]);
+    refused(&["run", "resume", &key]);
+    moves("main ready");
+    refused(&retarget);
 }
 
 /// The run left work, so there is something to do whatever becomes of the words.
@@ -514,6 +525,7 @@ fn words_said_instead_of_a_return_wait_where_the_base_has_the_code_of_a_fork() {
     tells(&lab, &key, &["--take-back"]);
 }
 
+/// The check accepts what has the file that the fork adds.
 #[test]
 fn a_base_that_would_end_a_refusal_is_not_brought_in_where_it_has_the_code_of_a_fork() {
     let lab = watched("", "person = [\"advisories\"]\nbring_in_base = true");

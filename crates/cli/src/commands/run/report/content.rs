@@ -270,6 +270,7 @@ mod tests {
             record.apart = SeenApart {
                 base: base.map(branch),
                 head: head.map(commit),
+                without_files: false,
             };
             record
         };

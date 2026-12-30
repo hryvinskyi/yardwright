@@ -145,6 +145,7 @@ pub(super) fn over(name: &str, items: &[ItemId], started: i64) -> KeptRun {
                 head: Some(CommitSha::parse(&"b".repeat(40)).unwrap()),
                 unpublished: true,
                 goes_back: true,
+                without_files: true,
             }
             .drift(),
         },

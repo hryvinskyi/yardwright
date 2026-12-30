@@ -30,7 +30,7 @@ function standing({ on = waiting, behind = 0, conflicts = false, hasPull = true,
   const told = item({
     branches: [{ branch: named('yw/round-7', 'yw/round-7'), paths: 1, truncated: false, base: 'main', ofRun: true, apart: behind === null ? null : { ahead: 1, behind } }],
     pullRequests: hasPull ? [{ pr: named('#12', 'acme/widgets#12'), state: 'open', deployedTo: [], conflicts }] : [],
-    runs: [itemRun({ drift: apart === undefined ? null : { target: null, head: null, unpublished: false, goesBack: false, ...apart } })],
+    runs: [itemRun({ drift: apart === undefined ? null : { target: null, head: null, unpublished: false, goesBack: false, withoutFiles: false, ...apart } })],
   });
   return /** @type {const} */ ([told, on, control]);
 }
@@ -92,6 +92,7 @@ for (const [what, given, isTold] of TOLD) {
 }
 
 test('how a pull request and its run went apart is read, whatever of it there is', () => {
-  assert.deepEqual(drift({ target: 'release/2' }, '$'), { target: 'release/2', head: null, unpublished: false, goesBack: false });
-  assert.deepEqual(drift({ head: HEAD, unpublished: true, goes_back: true }, '$'), { target: null, head: HEAD, unpublished: true, goesBack: true });
+  assert.deepEqual(drift({ target: 'release/2' }, '$'), { target: 'release/2', head: null, unpublished: false, goesBack: false, withoutFiles: false });
+  const back = drift({ head: HEAD, unpublished: true, goes_back: true, without_files: true }, '$');
+  assert.deepEqual(back, { target: null, head: HEAD, unpublished: true, goesBack: true, withoutFiles: true });
 });

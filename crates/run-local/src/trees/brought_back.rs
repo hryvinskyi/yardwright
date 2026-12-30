@@ -128,6 +128,24 @@ impl Trees {
         Ok(CommitSha::parse(&shared)?)
     }
 
+    /// The newest commit of `base` that the commit `shown` holds, which the branch of the publication got at the
+    /// forge. The checkout may have neither of the two yet.
+    ///
+    /// # Errors
+    /// [`TreeError`] when one of them could not be fetched, or as for [`Self::base_in`].
+    pub fn base_shown(
+        &self,
+        base: &str,
+        target: &PublicationTarget,
+        shown: &CommitSha,
+    ) -> Result<CommitSha, TreeError> {
+        self.refresh(base)?;
+        let destination = self.checked_destination(base, target)?;
+        let branch = format!("refs/heads/{}", target.branch);
+        self.fetch(&self.checkout, &destination, &branch)?;
+        self.base_in(shown, base)
+    }
+
     /// Leaves the tree of `place` at its commit and on no branch: git gives a branch to one worktree
     /// at a time, and the next work on this one may be in another.
     ///

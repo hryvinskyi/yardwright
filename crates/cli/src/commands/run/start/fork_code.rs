@@ -13,7 +13,7 @@ use yw_run::{ForgeBranch, PullRequest, RunKey};
 use super::super::super::journal::Journal;
 use super::super::super::journal::record::{AgreedCode, Beginning, Destination, PullThen, Record};
 use super::super::branch_names::Named;
-use super::super::gone_back::or_beside;
+use super::super::gone_back::or_beside_by_consent;
 use super::super::told_apart::quoted;
 use crate::failure::Failure;
 
@@ -264,7 +264,7 @@ pub(in super::super) fn shows_what_is_agreed(
     let Some((base, by)) = not_agreed_to(record, fork_runs) else {
         return Ok(());
     };
-    let (key, anew) = (record.progress.run.key(), or_beside(record));
+    let (key, anew) = (record.progress.run.key(), or_beside_by_consent(record));
     let why = format!(
         "Run {key} does not go on: its base {base} holds the work of run {by} by now, which worked with the code of a fork, and its pull request shows more than the run published, which may be that. You did not agree to such code when the run began, and another base does not take it out again. Go on there by hand{anew}."
     );

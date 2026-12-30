@@ -43,7 +43,10 @@ const IN_SIGHT = 2;
  * What is said of a run that is still to go back: when it does that, or that it cannot.
  * @param {import('./kanban-drift.js').Drift} drift
  */
-function backWords({ target, head }) {
+export function backWords({ target, head, withoutFiles }) {
+  if (withoutFiles) {
+    return 'The run is still to go back to an earlier turn, whose files lack what came into the branch since. Have it go back without the files.';
+  }
   if (head !== null) {
     return 'The run is still to go back to an earlier turn, and cannot do that on top of this commit. Go on there by hand.';
   }

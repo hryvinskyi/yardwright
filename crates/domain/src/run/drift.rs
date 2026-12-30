@@ -32,6 +32,9 @@ pub struct ToldDrift {
     /// Whether the run is still to go back to an earlier turn, which it does before anything else there.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub goes_back: bool,
+    /// Whether the run, which cannot bring the files back below `head`, can go back there without them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub without_files: bool,
 }
 
 /// A text that names no difference where there is to be one.

@@ -52,7 +52,7 @@ pub(super) async fn take_a_look(
         return Ok(Asked::Gone);
     };
     // The forge can have brought its base into what the pull request shows.
-    keeps_its_base(record, &pull, with.journal)?;
+    keeps_its_base(record, &pull, with.journal, &with.looking(record, &pull))?;
     let instead = without_its_agent(record);
     has_limits_left(record, "have its work reviewed", &instead)?;
     let team = with.team(record)?;

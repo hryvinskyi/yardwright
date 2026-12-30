@@ -2772,9 +2772,9 @@ that you let work with the code of another fork:
 
 - `yw run retarget` refuses a branch that holds it.
 - When its base got such code since, the run does not go on. A run whose pull request waits for you stays as it is, and
-  `yw run retarget` gives it another base. That command refuses when the pull request shows more than the run
-  published, as after a merge of the base on GitHub: the code may be in there already, and another base does not take it
-  out. Go on by hand then, or with the commands that the refusal prints.
+  `yw run retarget` gives it another base. That command refuses when somebody merged the base into the pull request
+  since the run worked there, on GitHub or by hand: the code may be in there already, and another base does not take it
+  out. `yw run go-on-from` is no consent to it either. Go on by hand then, or with the commands that the refusal prints.
 - A run that was at work ends before its push and keeps its branch. The refusal prints the command that begins another
   run from there with your consent.
 - With `bring_in_base` the run does not have GitHub merge such a base. It leaves the pull request to you, and
@@ -2992,14 +2992,17 @@ GitHub, the run does not go back until you [settle that](#give-the-pull-request-
 - **Nothing is in the way:** use `yw run resume <run>`, and the run goes back.
 - **The pull request goes into another base on GitHub now:** give it its old base there, then use
   `yw run resume <run>`. Until then that command refuses with `run_pull_retargeted`.
+- **The base was merged into the pull request on GitHub,** and you asked for the files: they lack what the base
+  brought. `yw run resume <run>` refuses with `run_not_gone_back`. Have the run go back without the files:
+  `yw run tell <run> "<words>" --back-to <turn>`, then `yw run resume <run>`.
 - **The pull request got what the return would leave out:** the run cannot go back any more, and `yw run resume <run>`
-  refuses with `run_branch_moved` or `run_branches_apart`. Go on in the pull request by hand, or begin a run beside it
-  with the commands that the refusal prints. This is so when others pushed to its branch. It is also so when its base
-  was merged into it on GitHub while the run keeps unpublished work here, or while that base holds [the code of a
+  refuses with `run_branches_apart` or `run_from_fork`. Go on in the pull request by hand, or begin a run beside it with
+  the commands that the refusal prints. This is so when others pushed to its branch. It is also so when its base was
+  merged into it while the run keeps unpublished work here, or while that base holds [the code of a
   fork](#work-that-has-the-code-of-a-fork-in-it) that you did not agree to.
 
-When the base got such code and the pull request still shows only what the run published, the run goes back and does
-what you said, but pushes nothing. Its work waits on this machine until you use `yw run retarget`.
+When the base got such code and none of it can be in the pull request, the run goes back and does what you said, but
+pushes nothing. Its work waits on this machine until you use `yw run retarget`.
 
 **When the run ends in the middle of it**, as when the machine goes down, use `yw run resume <run>`. The run wrote down
 where it goes back to before it changed a file, and does that before anything else. Two things can be left in the
