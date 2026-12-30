@@ -56,7 +56,8 @@ fn a_run_that_began_from_other_work_is_left_alone_by_a_yw_that_knows_only_runs_f
     asked_to.beginning = Some(asked_for_in_a_pull());
     let asked = asked_to.clone();
     let mut of_a_fork = record(vec![], true);
-    of_a_fork.agreed_fork_code = Some(AgreedCode { run: None });
+    let base = "release/2".to_owned();
+    of_a_fork.agreed_fork_code = Some(AgreedCode { base, run: None });
     let mut named = record(vec![], true);
     let run = &named.progress.run;
     named.progress.run = Run::new(run.key().clone(), run.item(), run.limits());

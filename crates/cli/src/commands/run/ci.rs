@@ -26,6 +26,7 @@ use super::super::way_back::request_in;
 use super::publication::by_its_base_now;
 use super::reviewed::reconcile_review;
 use super::saved::{begin_stage, checkpoint};
+use super::start::may_take_its_base;
 use super::stepping::settle;
 use crate::context::Connection;
 use crate::failure::Failure;
@@ -274,7 +275,14 @@ async fn answer(
                             journal.note("ci_refused_jobs_started_again");
                             checkpoint(journal, record)?;
                         } else if !base_is_in && mended(watch, target, &checks) {
-                            ci.base_asked = true;
+                            if let Err(refused) = may_take_its_base(record, journal) {
+                                journal.note("ci_base_not_brought_in");
+                                journal.note(&refused.message);
+                                return Ok(Answer::Left(CiOutcome::Refused));
+                            }
+                            if let Some(ci) = &mut record.ci {
+                                ci.base_asked = true;
+                            }
                             checkpoint(journal, record)?;
                             match watch.forge.bring_in_base(target, pull) {
                                 Ok(true) => base_comes = true,

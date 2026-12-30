@@ -159,14 +159,14 @@ async fn work_on(
             chosen.has_fork_code = may_go_onto(base, record, &ForkRuns::of(&journal.beside()))?;
             Some(chosen)
         }
-        // They agree to the commit first where the base is another one too.
-        Aim::GoOnFrom { .. } => {
-            may_take_its_base(record, journal)?;
-            None
-        }
+        // They agree to the commit first, whatever there is to say of the base.
+        Aim::GoOnFrom { .. } => None,
         Aim::GoOn | Aim::BringInBase | Aim::Publish => {
             goes_as_before(&key, &pull)?;
-            may_take_its_base(record, journal)?;
+            // A return takes nothing of the base, and the run gets no other one before it is made.
+            if record.progress.run.going_back().is_none() {
+                may_take_its_base(record, journal)?;
+            }
             None
         }
     };
@@ -186,6 +186,7 @@ async fn work_on(
         with.goes_on_from(record, settings, &mut pull, commit)
             .await?;
         goes_as_before(&key, &pull)?;
+        may_take_its_base(record, journal)?;
     } else {
         let so = "so its agent does not work on it any more.";
         with.is_the_runs(record, settings, &pull, aim, so).await?;

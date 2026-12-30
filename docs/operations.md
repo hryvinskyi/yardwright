@@ -2078,8 +2078,9 @@ already updated. To run the check again does not help then: GitHub runs it on th
 that refuses, and the pull request does not hold it yet, the run has GitHub merge the base into the branch, as its
 button **Update branch** does. The run waits up to `timeout` for the checks on the new commit, and `comment` names that
 one. If GitHub cannot merge the two, or the checks refuse the new commit, the run leaves the pull request to you: the
-agent's worktree does not hold that merge. The checks named in `person` must also run on the commits of the base. If the
-base gets the fix later, `yw run resume <run>` looks again.
+agent's worktree does not hold that merge. It also leaves it to you when the base has [the code of a fork that you did
+not agree to](#work-that-has-the-code-of-a-fork-in-it). The checks named in `person` must also run on the commits of the
+base. If the base gets the fix later, `yw run resume <run>` looks again.
 
 With `bring_in_base` a run also opens its pull request when the base moved right after the push. The checks that GitHub
 runs on the event `pull_request` judge the work merged with the new base. A check that runs on `push` judges the branch
@@ -2738,8 +2739,8 @@ container of its own.
 - **How long the consent holds.** For this run alone. With `--pull` it holds for the commit that the pull request shows
   when you start it, and in the browser for the commit you saw: when the fork gets another commit first, the run does
   not start. With `--base` and `--from` no commit is fixed. The run takes what the branch holds when its worktree is
-  made, and what the branch got since each time it brings its base in and before each push. No setting in `run.toml`
-  gives this consent.
+  made, and what the branch got since each time it brings its base in and before each push. When the pull request gets
+  another base later, your consent does not go with it. No setting in `run.toml` gives this consent.
 - **What the run never does.** It does not push to the fork, and the pull request from the fork stays as it is.
 - **In a [pool](#repositories-requiring-a-pool).** The code finds what lies in the worktree already: files that git
   ignores and that the pool's `prepare`, an earlier run or you left there, private ones included. yw deletes only what
@@ -2762,12 +2763,15 @@ yw refuses each of these with `run_from_fork` until you agree again with `--run-
 files of `copy`. Start it in a terminal, with the command that the refusal prints. The browser does not begin such a
 run, and does not offer such a branch. The same holds for the work of the runs that begin so.
 
-A run that began without your consent does not get such code later:
+A run gets no such code later than you agreed to when it began. This holds for a run without your consent, and for one
+that you let work with the code of another fork:
 
 - `yw run retarget` refuses a branch that holds it.
 - When its base got such code since, the run does not go on. A run whose pull request waits for you stays as it is, and
   `yw run retarget` gives it another base. A run that was at work ends before its push and keeps its branch. The
   refusal prints the command that begins another run from there with your consent.
+- With `bring_in_base` the run does not have GitHub merge such a base. It leaves the pull request to you, and
+  `yw run log <run>` says why.
 
 yw knows this from the runs of this machine alone, by their pull requests and by the names of their branches. It does
 not recognise:
@@ -3131,6 +3135,7 @@ and you can start another.
 | `run_claim_changed` | The claim that the run works under is not there any more, or is another one: somebody released it, took it over or claimed the item anew. Or your claim on a `--related` item is gone or went stale. | The sentence names the item, says what became of the claim, and gives the commands that help. See also [A run that lost its claim](#a-run-that-lost-its-claim). |
 | `run_at_work` | A process works on the run. | Wait until its pull request waits for you. Or stop the run when its pull request is open: without one, a stop ends it for good. |
 | `run_has_its_branch` | Nothing works on the run, and its pull request does not wait for you: the run was interrupted, is held up, asks you something, or is over. | Use `yw run resume <run>`, or answer its question. When it ended without a pull request, [begin another run from its work](#from-the-work-of-another-run). When its pull request was merged or closed, start from the base. |
+| `run_branches_apart` | The run is still to go back to an earlier turn, or to have a review, and its work here and its pull request went apart. | The sentence says what to do: tell the run something to work on first, or go on in the pull request by hand. |
 | `run_goes_back_first` | A return to an earlier turn is not done yet. | Use `yw run resume <run>` first. |
 | `run_branch_not_brought_back` | The branch could not be checked out again. | The sentence says why. See [Recover a run](#recover-a-run). |
 | `run_copies_left` | Files that another run copied into the worktree of the pool could not be deleted. | Delete them there, then use `yw run resume <run>`. |

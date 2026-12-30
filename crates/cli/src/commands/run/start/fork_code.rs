@@ -100,9 +100,8 @@ impl ForkRuns {
         by.or_else(shown).or_else(|| on(&pull.base))
     }
 
-    /// Whether the run in `record` began from the work of `run`, or from work that came of that.
-    fn has_led_to(&self, run: &RunKey, record: &Record) -> bool {
-        let mut from = record.fork_run();
+    /// Whether what a run got from the work of another one, `from`, is that of `run` or came of it.
+    fn has_led_to<'a>(&'a self, run: &RunKey, mut from: Option<&'a RunKey>) -> bool {
         for _ in 0..=self.0.len() {
             let Some(source) = from else {
                 return false;
@@ -118,19 +117,18 @@ impl ForkRuns {
 }
 
 /// Whether a later run among `runs` has the name that the branch of the run in `record` had, which is `named`.
-/// It got that only where the name was free: in its own clone, and at the remote. So the branch of the one
-/// before was gone in the clone that both have; in another one it can still be, and the later run has the name
-/// at the remote once it published there. Where nobody can say which of the two was first, the code is rather
-/// asked about than let in.
+/// It has it at the remote once it published there, which it could not while the branch of the one before was
+/// there. In its own clone it got the name only where it was free; in another one that branch can still be.
+/// Where nobody can say which of the two was first, the code is rather asked about than let in.
 fn is_passed_on(record: &Record, named: &Named, runs: &[(Record, Option<OffsetDateTime>)]) -> bool {
     let branch = branch_of(record);
     runs.iter().any(|(other, began)| {
         branch_of(other) == branch
             && Named::of(other, || *began).is_some_and(|later| {
-                later.is_later_than(named) == Some(true)
+                other.is_published()
+                    && later.is_later_than(named) == Some(true)
                     && later.is_that_of(named)
-                    && (later.shares_a_clone_with(named)
-                        || (other.is_published() && named.is_gone()))
+                    && (later.shares_a_clone_with(named) || named.is_gone())
             })
     })
 }
@@ -143,8 +141,8 @@ fn branch_of(record: &Record) -> Option<(String, BranchName)> {
 
 /// The code of a fork that a run of `item` with this `beginning` works with beside what that tells of, towards
 /// the base `to`: a run left it there, or its person agreed to such code and no journal tells of any. None where
-/// the beginning has such code itself, and where nobody knows of any or agreed to it. Nobody agrees to such code
-/// by the name of a branch, so whether they did `is_agreed`.
+/// all that is known of comes with the beginning, and where nobody knows of any or agreed to it. Nobody agrees to
+/// such code by the name of a branch or by what a pull request shows, so whether they did `is_agreed`.
 ///
 /// # Errors
 /// The refusal that names the run which left it there, and the command by which its person agrees.
@@ -155,19 +153,20 @@ pub(super) fn agreed_beside(
     is_agreed: bool,
     item: ItemId,
 ) -> Result<Option<AgreedCode>, Failure> {
-    if beginning.is_some_and(Beginning::has_fork_code) {
-        return Ok(None);
-    }
     let Destination { repository, base } = to;
-    let run = fork_runs.on(repository, base);
-    let pull = beginning.and_then(Beginning::pull);
-    if is_agreed || pull.is_some_and(|then| then.asked.agreed.fork_code) {
-        let run = run.cloned();
-        return Ok(Some(AgreedCode { run }));
-    }
-    let Some(run) = run else {
-        return Ok(None);
+    let from = beginning.and_then(Beginning::fork_run);
+    let there = fork_runs.on(repository, base);
+    let Some(run) = there.filter(|run| !fork_runs.has_led_to(run, from)) else {
+        let pull = beginning.and_then(Beginning::pull);
+        let is_agreed = is_agreed || pull.is_some_and(|then| then.asked.agreed.fork_code);
+        let comes_with_it = beginning.is_some_and(Beginning::has_fork_code);
+        let base = base.clone();
+        return Ok((is_agreed && !comes_with_it).then_some(AgreedCode { base, run: None }));
     };
+    if is_agreed {
+        let (base, run) = (base.clone(), Some(run.clone()));
+        return Ok(Some(AgreedCode { base, run }));
+    }
     let options = begins_by(beginning, base);
     let why = format!(
         "No run was started: its base {base} holds the work of run {run}, which worked with the code of a fork, and you did not agree that such code runs on this machine for this run too. Once you do, start it in a terminal: yw run {item} {options} --run-fork-code. yw run --help says what you agree to. Or choose another base."
@@ -184,9 +183,8 @@ fn begins_by(beginning: Option<&Beginning>, base: &str) -> String {
     }
 }
 
-/// Whether the run in `record` may take what its base holds by now. One that works with the code of a fork has
-/// no private file to lose. Any other gets no such code that came into its base after it began, where all it
-/// was asked about is what was there then.
+/// Whether the run in `record` may take what its base holds by now. It gets no code of a fork that came there
+/// after it began and that its person did not agree to.
 ///
 /// # Errors
 /// The refusal that names the run which left such code there, and what its person can do.
@@ -194,19 +192,22 @@ pub(in super::super) fn may_take_its_base(
     record: &Record,
     journal: &Journal,
 ) -> Result<(), Failure> {
-    if record.works_with_fork_code() {
-        return Ok(());
-    }
-    gets_none_by_its_base(record, &ForkRuns::of(&journal.beside()))
+    gets_what_is_agreed(record, &ForkRuns::of(&journal.beside()))
 }
 
-/// Whether none of the `fork_runs` left its code in the base of the run in `record`, which works with no such
-/// code.
-fn gets_none_by_its_base(record: &Record, fork_runs: &ForkRuns) -> Result<(), Failure> {
+/// Whether all that the `fork_runs` left in the base of the run in `record` is agreed to. Whoever agreed to
+/// such code in a base agreed to what comes there too; whoever agreed to a pull request or to the work of a run,
+/// to that and to what came of it.
+fn gets_what_is_agreed(record: &Record, fork_runs: &ForkRuns) -> Result<(), Failure> {
     let Some(Destination { repository, base }) = record.goes_to() else {
         return Ok(());
     };
-    let Some(by) = fork_runs.on(&repository, &base) else {
+    let agreed = record.agreed_fork_code.as_ref();
+    if agreed.is_some_and(|agreed| agreed.base == base) {
+        return Ok(());
+    }
+    let there = fork_runs.on(&repository, &base);
+    let Some(by) = there.filter(|by| !fork_runs.has_led_to(by, record.fork_run())) else {
         return Ok(());
     };
     let run = &record.progress.run;
@@ -224,7 +225,7 @@ fn gets_none_by_its_base(record: &Record, fork_runs: &ForkRuns) -> Result<(), Fa
         )
     };
     let why = format!(
-        "Run {key} does not go on: its base {base} holds the work of run {by} by now, which worked with the code of a fork, and a run gets such code only when it begins with your consent. {instead}"
+        "Run {key} does not go on: its base {base} holds the work of run {by} by now, which worked with the code of a fork, and you did not agree to that when the run began. {instead}"
     );
     Err(Failure::refused(OF_A_FORK, why))
 }
@@ -241,7 +242,7 @@ pub(in super::super) fn may_go_onto(
 ) -> Result<bool, Failure> {
     let repository = record.destination.as_ref().map(|its| &its.repository);
     let there = repository.and_then(|repository| fork_runs.on(repository, to.as_str()));
-    let Some(run) = there.filter(|run| !fork_runs.has_led_to(run, record)) else {
+    let Some(run) = there.filter(|run| !fork_runs.has_led_to(run, record.fork_run())) else {
         return Ok(there.is_some());
     };
     let (key, base) = (record.progress.run.key(), quoted(to.as_str()));
@@ -252,8 +253,8 @@ pub(in super::super) fn may_go_onto(
 }
 
 /// Whether a run of `item` may have this `beginning` as far as the code of a fork goes that another run worked
-/// with. What a pull request says is agreed to with it, and `is_agreed` is for the work of a run. A pull request
-/// that is itself from a fork is judged with all else that is known of it.
+/// with: it `is_agreed` for this run. A pull request that is itself from a fork is judged with all else that is
+/// known of it.
 ///
 /// # Errors
 /// The refusal that names the run which worked with that code, and the command by which its person agrees.
@@ -262,25 +263,25 @@ pub(super) fn agreed_to(
     is_agreed: bool,
     item: ItemId,
 ) -> Result<(), Failure> {
-    let (is_agreed, start, options) = match beginning {
+    if is_agreed {
+        return Ok(());
+    }
+    let (start, options) = match beginning {
         Beginning::Pull(then) => {
             let Some(run) = &then.fork_run else {
                 return Ok(());
             };
             let start = format!("{}: it holds the work of run {run}, which", then.asked.pr);
-            (then.asked.agreed.fork_code, start, by_command(then))
+            (start, by_command(then))
         }
         Beginning::Run(then) => {
             if !then.fork_code {
                 return Ok(());
             }
             let run = &then.run;
-            (is_agreed, format!("run {run}: it"), format!("--from {run}"))
+            (format!("run {run}: it"), format!("--from {run}"))
         }
     };
-    if is_agreed {
-        return Ok(());
-    }
     let why = format!(
         "No run was started from {start} worked with the code of a fork, and you did not agree that such code runs on this machine for this run too. Once you do, start it in a terminal: yw run {item} {options} --run-fork-code. yw run --help says what you agree to."
     );

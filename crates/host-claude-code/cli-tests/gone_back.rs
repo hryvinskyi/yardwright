@@ -13,6 +13,7 @@ use yw_domain::run::turns::{FilesWentBack, TurnNumber};
 use super::super::run_reports::kept;
 use super::super::{Lab, before_git, git, text, tree};
 use super::told_again::{prompt, resume, sessions_of};
+use super::went_apart::by_hand;
 use super::{key_of_the_run, mended_on_the_base, published, tell_of_the_button, waiting, watched};
 
 fn told(lab: &Lab, key: &str, words: &[&str]) {
@@ -28,6 +29,14 @@ fn shows(lab: &Lab, item: &str, file: &str) -> String {
 
 fn args(lab: &Lab, call: u32) -> String {
     fs::read_to_string(lab.bin.join(format!("implement-args-{call}"))).unwrap()
+}
+
+/// Has git write no commit while the file `full` is there, and that file gone after the first try.
+pub(in super::super) fn fails_to_commit_while(full: &Path) -> String {
+    format!(
+        "if [ \"$3\" = commit-tree ] && [ -f '{0}' ]; then rm '{0}'; echo 'no space left' >&2; exit 128; fi\n",
+        full.display()
+    )
 }
 
 /// What became of the files in each return of the run, and the turns that its steps name.
@@ -201,11 +210,7 @@ fn a_return_that_failed_is_done_when_the_run_goes_on_and_nobody_says_anything_ag
     .unwrap();
     let full = lab.bin.join("full");
     fs::write(&full, "").unwrap();
-    let fails = format!(
-        "if [ \"$3\" = commit-tree ] && [ -f '{0}' ]; then rm '{0}'; echo 'no space left' >&2; exit 128; fi\n",
-        full.display()
-    );
-    before_git(&lab, &fails);
+    before_git(&lab, &fails_to_commit_while(&full));
     told(
         &lab,
         &key,
@@ -221,6 +226,33 @@ fn a_return_that_failed_is_done_when_the_run_goes_on_and_nobody_says_anything_ag
     assert_eq!(shows(&lab, &item, "refund.rs"), label);
     assert_eq!(steps_of(&lab, &key).0, [FilesWentBack::Brought]);
     assert!(prompt(&lab, 3).contains("Only the label."));
+}
+
+/// Neither can be had before the other: it takes no commit of others until it went back, and its return would
+/// leave theirs out.
+#[test]
+fn a_run_that_is_to_go_back_below_a_commit_of_others_is_left_to_its_person() {
+    let lab = watched("", "");
+    let item = lab.item(135, "Skip refunds of zero");
+    let key = Lab::key(&lab.yw(&["run", &item]));
+    tell_of_the_button(&lab, &key);
+    resume(&lab, &key);
+    let full = lab.bin.join("full");
+    fs::write(&full, "").unwrap();
+    before_git(&lab, &fails_to_commit_while(&full));
+    told(
+        &lab,
+        &key,
+        &["Only the label.", "--back-to", "1", "--files"],
+    );
+    let failed = resume(&lab, &key);
+    assert!(failed.contains("its work failed"), "{failed}");
+    by_hand(&lab, &item, "one.rs");
+    let resumed = lab.yw(&["run", "resume", &key]);
+    let why = text(&resumed.stderr);
+    assert!(!resumed.status.success(), "{why}");
+    assert!(why.contains("Go on there by hand"), "{why}");
+    assert!(!why.contains("go-on-from"), "{why}");
 }
 
 #[test]

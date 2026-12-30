@@ -41,6 +41,14 @@ fn from_a_run(fork_code: bool) -> Beginning {
     })
 }
 
+/// The consent to such code in `base`, where the work of this `run` was.
+fn agreed(base: &str, run: Option<&str>) -> Option<AgreedCode> {
+    Some(AgreedCode {
+        base: base.to_owned(),
+        run: run.map(|run| run.parse().unwrap()),
+    })
+}
+
 /// The `record` as that of the run `run` with this `beginning`, whose pull request is the one with `number`.
 fn of(record: &Record, run: &str, number: u32, beginning: Option<Beginning>) -> Record {
     let written = serde_json::to_string(record).unwrap();
@@ -72,7 +80,7 @@ fn a_run_works_with_fork_code_when_it_begins_from_a_fork_or_from_a_run_that_work
     let from_its_base = of(&begun_in_a_pull(), run, 7, None);
     assert!(!from_its_base.works_with_fork_code());
     let agreed_to = Record {
-        agreed_fork_code: Some(AgreedCode { run: None }),
+        agreed_fork_code: agreed("main", None),
         ..from_its_base
     };
     assert!(agreed_to.works_with_fork_code());
@@ -121,11 +129,10 @@ fn of_widgets(run: &str, beginning: Option<Beginning>) -> Record {
     record
 }
 
-/// A run gets only a name that is free in its clone and at the remote. So the branch with such code was gone
-/// there before a later run had it, and once that one published it, whatever another clone still has can only
-/// be told from it by looking there.
+/// Until a later run published the name, the remote can still have the branch with such code, whoever deleted it
+/// here. Once it did, whatever another clone still has can only be told from it by looking there.
 #[test]
-fn a_branch_has_fork_code_when_a_run_left_it_there_until_a_later_run_has_the_name() {
+fn a_branch_has_fork_code_when_a_run_left_it_there_until_a_later_run_published_the_name() {
     let minute = |minute: i64| Some(OffsetDateTime::UNIX_EPOCH + time::Duration::minutes(minute));
     let with_it = || from_a_pull(|then| then.from_fork = true);
     let (first, later) = ("r-00000000000a", "r-00000000000b");
@@ -143,9 +150,9 @@ fn a_branch_has_fork_code_when_a_run_left_it_there_until_a_later_run_has_the_nam
     };
     let left = |state: &TempDir| (run(state, "widgets", first, Some(with_it())), minute(5));
     let ordinary = |state: &TempDir, clone: &str| run(state, clone, later, None);
-    let unpublished = |state: &TempDir| Record {
+    let unpublished = |clone: &str| Record {
         publication: None,
-        ..ordinary(state, "gadgets")
+        ..ordinary(&gone, clone)
     };
     let mut showed_nothing = begun_in_a_pull();
     showed_nothing.beginning = Some(with_it());
@@ -179,8 +186,13 @@ fn a_branch_has_fork_code_when_a_run_left_it_there_until_a_later_run_has_the_nam
             Some(first),
         ),
         (
+            "a later run that published nothing",
+            vec![left(&gone), (unpublished("widgets"), minute(6))],
+            Some(first),
+        ),
+        (
             "in another clone, and published nothing",
-            vec![left(&gone), (unpublished(&gone), minute(6))],
+            vec![left(&gone), (unpublished("gadgets"), minute(6))],
             Some(first),
         ),
         (
@@ -243,8 +255,7 @@ fn only_a_run_that_began_from_work_with_fork_code_may_have_its_pull_request_go_w
     let next = serde_json::to_string(&of_widgets("r-00000000000b", None)).unwrap();
     let next = next.replace("alice/1-work", "alice/2-work");
     let mut next: Record = serde_json::from_str(&next).unwrap();
-    let run = Some("r-00000000000a".parse().unwrap());
-    next.agreed_fork_code = Some(AgreedCode { run });
+    next.agreed_fork_code = agreed("alice/1-work", Some("r-00000000000a"));
     let runs = ForkRuns::among(&[(first, None), (next, None)]);
     let goes = |to: &str, beginning| {
         let run = of_widgets("r-00000000000c", beginning);
@@ -260,6 +271,31 @@ fn only_a_run_that_began_from_work_with_fork_code_may_have_its_pull_request_go_w
     for beginning in [from("r-00000000000a"), from("r-00000000000b")] {
         assert!(goes("alice/1-work", Some(beginning)).unwrap());
     }
+}
+
+/// They agreed to the code they were told of, and a base can get that of anybody after that.
+#[test]
+fn a_run_takes_from_its_base_the_code_of_no_fork_that_its_person_did_not_agree_to() {
+    let runs = that_left("alice/1-work", None, "r-00000000000a");
+    let takes = |base: &str, beginning: Option<&Beginning>, agreed_fork_code| {
+        let run = Record {
+            destination: Some(Destination::new("acme/widgets", base)),
+            agreed_fork_code,
+            ..of_widgets("r-00000000000c", beginning.cloned())
+        };
+        gets_what_is_agreed(&run, &runs)
+    };
+    let of_a_fork = from_a_pull(|then| then.from_fork = true);
+    for beginning in [None, Some(&of_a_fork)] {
+        let refused = takes("alice/1-work", beginning, None).unwrap_err();
+        assert_eq!(refused.code, OF_A_FORK, "{beginning:?}");
+        assert!(refused.message.contains("r-00000000000a"), "{beginning:?}");
+        takes("release/2", beginning, None).unwrap();
+        takes("alice/1-work", beginning, agreed("alice/1-work", None)).unwrap();
+        // Its pull request went into another base then.
+        takes("alice/1-work", beginning, agreed("main", None)).unwrap_err();
+    }
+    takes("alice/1-work", Some(&from_a_run(true)), None).unwrap();
 }
 
 /// The command does what was asked for before, with the consent beside it.
@@ -286,15 +322,15 @@ fn a_run_begins_from_work_with_fork_code_only_once_its_person_agreed_to_that_for
         for says in ["r-00000000000a", "the code of a fork", &command] {
             assert!(refused.message.contains(says), "{}", refused.message);
         }
-        let agreed = match beginning {
-            Beginning::Run(_) => agreed_to(&beginning, true, ItemId(42)),
-            Beginning::Pull(mut then) => {
-                then.asked.agreed.fork_code = true;
-                agreed_to(&Beginning::Pull(then), false, ItemId(42))
-            }
-        };
-        agreed.unwrap();
+        agreed_to(&beginning, true, ItemId(42)).unwrap();
     }
+    // Whoever sees a pull request of a fork in the browser agrees to that alone.
+    let seen = from_a_pull(|then| {
+        by(then);
+        then.from_fork = true;
+        then.asked.agreed.fork_code = true;
+    });
+    agreed_to(&seen, false, ItemId(42)).unwrap_err();
     for ordinary in [from_a_run(false), from_a_pull(|_| {})] {
         agreed_to(&ordinary, false, ItemId(42)).unwrap();
     }
@@ -310,10 +346,6 @@ fn what_a_person_agrees_to_beside_the_place_a_run_begins_from_is_written_down_wi
         let to = Destination::new("acme/widgets", base);
         agreed_beside(&to, &runs, beginning, is_agreed, ItemId(42))
     };
-    let by = |run: Option<&str>| {
-        let run = run.map(|run| run.parse().unwrap());
-        Some(AgreedCode { run })
-    };
     let from_a_run_without = from_a_run(false);
     for (beginning, options) in [
         (None, "--base 'alice/1-work'"),
@@ -323,12 +355,29 @@ fn what_a_person_agrees_to_beside_the_place_a_run_begins_from_is_written_down_wi
         assert_eq!(refused.code, OF_A_FORK);
         let command = format!("yw run 42 {options} --run-fork-code");
         assert!(refused.message.contains(&command), "{}", refused.message);
-        let agreed = |base| towards(base, beginning, true).unwrap();
-        assert_eq!(agreed("alice/1-work"), by(Some(first)), "{options}");
-        assert_eq!(agreed("release/2"), by(None), "{options}");
+        for (base, run) in [("alice/1-work", Some(first)), ("release/2", None)] {
+            let written = towards(base, beginning, true).unwrap();
+            assert_eq!(written, agreed(base, run), "{options}");
+        }
         let unasked = towards("release/2", beginning, false).unwrap();
         assert_eq!(unasked, None, "{options}");
     }
     let with_it = from_a_run(true);
-    assert_eq!(towards("release/2", Some(&with_it), true).unwrap(), None);
+    let of_a_fork = from_a_pull(|then| {
+        then.from_fork = true;
+        then.asked.agreed.fork_code = true;
+    });
+    for (base, beginning) in [
+        ("release/2", &with_it),
+        ("alice/1-work", &with_it),
+        ("release/2", &of_a_fork),
+    ] {
+        assert_eq!(towards(base, Some(beginning), true).unwrap(), None);
+    }
+    // What the base has beside the code of that fork is agreed to by the same command, and not in the browser.
+    let refused = towards("alice/1-work", Some(&of_a_fork), false).unwrap_err();
+    let command = "yw run 42 --pull 7 --run-fork-code";
+    assert!(refused.message.contains(command), "{}", refused.message);
+    let written = towards("alice/1-work", Some(&of_a_fork), true).unwrap();
+    assert_eq!(written, agreed("alice/1-work", Some(first)));
 }

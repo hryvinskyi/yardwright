@@ -17,6 +17,7 @@ use super::super::journal::record::{KeptWork, Record, SeenApart};
 use super::super::wording::{by_hand, spent, without_its_agent};
 use super::crew::{Crew, Team};
 use super::destination::GH;
+use super::gone_back::apart;
 use super::layout::{checkout_of, run_trees, runs_root};
 use super::policy::{is_reviewed, pin_policy, saved_settings};
 use super::resume::Aim;
@@ -136,7 +137,12 @@ impl Taking<'_> {
             return Ok(());
         }
         self.sees_others(record, pull)?;
-        Err(others_pushed(record.progress.run.key(), pull, so))
+        // It goes on from no commit of others before it went back.
+        Err(if record.progress.run.going_back().is_some() {
+            apart(record)
+        } else {
+            others_pushed(record.progress.run.key(), pull, so)
+        })
     }
 
     /// Has the run go on from what others put on the `pull` request, when its person agreed to just the

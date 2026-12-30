@@ -181,13 +181,13 @@ case "$method $endpoint" in
   range=${endpoint#*/compare/}; range=${range%%\?*}
   if at_remote merge-base --is-ancestor "${range%%...*}" "${range##*...}"; then answer '200 OK' '{"status":"ahead"}'
   else answer '200 OK' '{"status":"diverged"}'; fi ;;
-"GET repos/acme/api/git/ref/heads/main") answer '200 OK' "{\"object\":{\"sha\":\"$(at_remote rev-parse refs/heads/main)\"}}" ;;
+"GET repos/acme/api/git/ref/heads/"*) answer '200 OK' "{\"object\":{\"sha\":\"$(at_remote rev-parse "refs/heads/${endpoint#*/heads/}")\"}}" ;;
 "GET repos/acme/api/git/commits/"*)
   parents=$(at_remote log -1 --format=%P "${endpoint##*/}" | tr ' ' '\n' | sed 's/.*/{"sha":"&"}/' | paste -sd, -)
   committer=$(at_remote log -1 --format=%ce "${endpoint##*/}")
   verified=false; [ "$committer" != noreply@github.com ] || verified=true
   answer '200 OK' "{\"parents\":[$parents],\"committer\":{\"email\":\"$committer\"},\"verification\":{\"verified\":$verified}}" ;;
-"PUT repos/acme/api/pulls/7/update-branch")
+"PUT repos/acme/api/pulls/"*"/update-branch")
   head=$(basename "$(ls "$here"/prs/*)" | sed 's|_|/|g')
   old=$(at_remote rev-parse "refs/heads/$head")
   if [ -f "$here/refuse-base" ] || [ "$(cat)" != "{\"expected_head_sha\":\"$old\"}" ]; then answer '422 Unprocessable' '{}'; exit 1; fi
@@ -207,12 +207,12 @@ case "$method $endpoint" in
   echo "$new" > "$here/base-comes"
   if [ -f "$here/crash-base" ]; then rm "$here/crash-base"; kill -9 $PPID; exit 1; fi
   answer '202 Accepted' '{}' ;;
-"PATCH repos/acme/api/pulls/7")
+"PATCH repos/acme/api/pulls/"*)
   if [ -n "$base" ]; then
     if [ -f "$here/refuse-retarget" ]; then answer '422 Unprocessable' '{}'; exit 1; fi
     if [ -f "$here/crash-before-retarget" ]; then rm "$here/crash-before-retarget"; kill -9 $PPID; exit 1; fi
     printf '%s' "$base" > "$here/retargeted"
-    n=7; head=$(basename "$(ls "$here"/prs/*)" | sed 's|_|/|g'); sha=$(at_remote rev-parse "refs/heads/$head")
+    n=${endpoint##*/}; head=$(basename "$(grep -l "^$n " "$here"/prs/*)" | sed 's|_|/|g'); sha=$(at_remote rev-parse "refs/heads/$head")
     printf 'HTTP/2 200 OK\r\n\r\n'
     reply
     exit 0

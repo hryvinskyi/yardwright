@@ -2,6 +2,9 @@
 
 use std::process::Output;
 
+use super::super::ci::gone_back::fails_to_commit_while;
+use super::super::ci::watched;
+use super::super::ci::went_apart::by_hand;
 use super::super::diagnostics::settings;
 use super::super::run_reports;
 use super::started_from_pull::carried_out;
@@ -68,6 +71,39 @@ fn proposes(lab: &Lab, number: u32, branch: &str, fork: Option<&str>) -> String 
         write(&lab.bin, &file, &holds);
     }
     commit
+}
+
+/// Has somebody else's fork propose a pull request, and `release/3` begin at `main`.
+fn release_begins_beside_a_fork(lab: &Lab) {
+    proposes(lab, 14, "carol/fees", Some("carol/api"));
+    git(&lab.api, &["branch", "release/3", "main"]);
+    git(
+        &lab.api,
+        &["push", "-q", lab.remote().to_str().unwrap(), "release/3"],
+    );
+}
+
+/// Has `release/3` deleted, and then a run of `item` with the code of that fork have its name: that run, once it
+/// opened the pull request 9.
+fn a_fork_gets_the_name(lab: &Lab, item: &str) -> String {
+    let remote = lab.remote();
+    git(
+        &lab.api,
+        &["push", "-q", remote.to_str().unwrap(), ":release/3"],
+    );
+    git(&lab.api, &["branch", "-D", "release/3"]);
+    // One file holds the base of every pull request there.
+    let opened = |holds: &str| write(&lab.bin, "opened", holds);
+    opened("release/2 before");
+    let options = ["--pull", "14", "--run-fork-code", "--branch", "release/3"];
+    let ran = lab.yw(&[&["run", item][..], &options].concat());
+    assert!(
+        said(&ran).contains("waits for you on acme/api#9"),
+        "{}",
+        said(&ran)
+    );
+    opened("release/3 ready");
+    Lab::key(&ran)
 }
 
 /// Has each run copy a file of the checkout that git ignores into its tree, and write down whether that is
@@ -319,51 +355,125 @@ fn a_run_with_the_consent_to_the_code_of_a_fork_gets_no_private_file_where_nobod
 #[test]
 fn a_run_gets_no_code_of_a_fork_that_came_into_its_base_after_it_began() {
     let lab = lab(true);
-    proposes(&lab, 14, "carol/fees", Some("carol/api"));
-    let remote = lab.remote();
-    let to = remote.to_str().unwrap();
-    git(&lab.api, &["branch", "release/3", "main"]);
-    git(&lab.api, &["push", "-q", to, "release/3"]);
-    let [waits, at_work, cut, with_it] = [289, 290, 291, 292].map(|number| new_item(&lab, number));
+    release_begins_beside_a_fork(&lab);
+    let [waiting, at_work, cut, with_it] =
+        [289, 290, 291, 292].map(|number| new_item(&lab, number));
     let crash = cut_off(&lab, "cut-off", &is_written_down(&lab));
     fs::write(&crash, "").unwrap();
     let begins = |(item, _): &(String, u64)| lab.yw(&["run", item, "--base", "release/3"]);
     let cut_off = Lab::key(&begins(&cut));
     assert!(!crash.exists());
-    let ran = begins(&waits);
+    let ran = begins(&waiting);
     assert!(said(&ran).contains("waits for you on acme/api#8"));
     let waits = Lab::key(&ran);
     fs::write(lab.bin.join("crash-implement"), "").unwrap();
     let interrupted = Lab::key(&begins(&at_work));
 
-    git(&lab.api, &["push", "-q", to, ":release/3"]);
-    git(&lab.api, &["branch", "-D", "release/3"]);
-    // One file holds the base of every pull request there.
-    let opened = |holds: &str| write(&lab.bin, "opened", holds);
-    opened("release/2 before");
-    let options = ["--pull", "14", "--run-fork-code", "--branch", "release/3"];
-    let ran = lab.yw(&[&["run", with_it.0.as_str()][..], &options].concat());
-    assert!(
-        said(&ran).contains("waits for you on acme/api#9"),
-        "{}",
-        said(&ran)
-    );
-    let left_there = Lab::key(&ran);
-    opened("release/3 ready");
-    let shown = || git(&remote, &["for-each-ref", "refs/heads"]);
-    let before = shown();
+    let left_there = a_fork_gets_the_name(&lab, &with_it.0);
+    let asked = lab.yw(&["run", "tell", &waits, "--review"]);
+    assert!(asked.status.success(), "{}", text(&asked.stderr));
+    let shown = || git(&lab.remote(), &["for-each-ref", "refs/heads"]);
+    let (before, reviews) = (shown(), lab.calls("review"));
     let another = format!("yw run retarget {waits} --base <BRANCH>");
     let anew = format!("yw run {} --base 'release/3' --run-fork-code", cut.1);
     let from_its_work = format!("yw run {} --from {interrupted} --run-fork-code", at_work.1);
     for (command, way_on) in [
-        (["run", "bring-in-base", waits.as_str()], another),
-        (["run", "resume", &interrupted], from_its_work),
+        (["run", "resume", waits.as_str()], another.clone()),
+        (["run", "bring-in-base", &waits], another.clone()),
         (["run", "resume", &cut_off], anew),
+        (["run", "resume", &interrupted], from_its_work),
     ] {
+        assert_eq!(lab.calls("review"), reviews, "before {command:?}");
         let says = said(&lab.yw(&command));
         for part in [&left_there, "the code of a fork", &way_on] {
             assert!(says.contains(part), "{part}: {command:?}: {says}");
         }
         assert_eq!(shown(), before, "{command:?}");
     }
+
+    // The word for a commit of others is kept, so the pull request can get another base after it.
+    let commit = by_hand(&lab, &waiting.0, "one.rs");
+    let agreed = said(&lab.yw(&["run", "go-on-from", &waits, &commit]));
+    assert!(agreed.contains(&another), "{agreed}");
+    let retargeted = said(&lab.yw(&["run", "retarget", &waits, "--base", "main"]));
+    assert!(
+        retargeted.contains("waits for you on acme/api#8"),
+        "{retargeted}"
+    );
+}
+
+#[test]
+fn a_run_goes_back_as_it_was_told_to_and_gets_another_base_than_one_with_the_code_of_a_fork() {
+    let lab = lab(true);
+    release_begins_beside_a_fork(&lab);
+    let [(item, _), (with_it, _)] = [293, 294].map(|number| new_item(&lab, number));
+    let key = Lab::key(&lab.yw(&["run", &item, "--base", "release/3"]));
+    let tells = |words: &[&str]| {
+        let told = lab.yw(&[&["run", "tell", &key][..], words].concat());
+        assert!(told.status.success(), "{}", text(&told.stderr));
+    };
+    fs::write(
+        lab.bin.join("does-2"),
+        "echo 'fn button() {}' >> refund.rs\n",
+    )
+    .unwrap();
+    tells(&["Keep the old button."]);
+    let worked = said(&lab.yw(&["run", "resume", &key]));
+    assert!(worked.contains("waits for you on acme/api#8"), "{worked}");
+    let full = lab.bin.join("full");
+    fs::write(&full, "").unwrap();
+    before_git(&lab, &fails_to_commit_while(&full));
+    tells(&["Only the label.", "--back-to", "1", "--files"]);
+    let failed = said(&lab.yw(&["run", "resume", &key]));
+    assert!(failed.contains("its work failed"), "{failed}");
+    assert!(!full.exists());
+
+    let left_there = a_fork_gets_the_name(&lab, &with_it);
+    fs::write(
+        lab.bin.join("does-4"),
+        "echo 'fn label() {}' >> refund.rs\n",
+    )
+    .unwrap();
+    let went_back = said(&lab.yw(&["run", "resume", &key]));
+    assert_eq!(lab.calls("implement"), 4, "{went_back}");
+    let another = format!("yw run retarget {key} --base <BRANCH>");
+    for part in [&left_there, &another] {
+        assert!(went_back.contains(part), "{part}: {went_back}");
+    }
+    // Its work ended before it was done with it, so an agent is at it once more.
+    fs::write(lab.bin.join("does-5"), "echo more > more.rs\n").unwrap();
+    let retargeted = said(&lab.yw(&["run", "retarget", &key, "--base", "main"]));
+    assert!(
+        retargeted.contains("waits for you on acme/api#8"),
+        "{retargeted}"
+    );
+    let shown = format!("{}:refund.rs", lab.branch(&item));
+    let shown = git(&lab.remote(), &["show", &shown]);
+    assert!(
+        shown.contains("label") && !shown.contains("button"),
+        "{shown}"
+    );
+}
+
+/// The check accepts what has the file that the fork adds.
+#[test]
+fn a_base_that_would_end_a_refusal_is_not_brought_in_where_it_has_the_code_of_a_fork() {
+    let lab = watched("", "person = [\"advisories\"]\nbring_in_base = true");
+    fs::write(lab.bin.join("ci-advisories"), "fees.rs").unwrap();
+    // Whoever asks for the base all the same is not left to wait for it.
+    fs::write(lab.bin.join("refuse-base"), "").unwrap();
+    release_begins_beside_a_fork(&lab);
+    let [(item, _), (with_it, _)] = [295, 296].map(|number| new_item(&lab, number));
+    let ran = lab.yw(&["run", &item, "--base", "release/3"]);
+    let refused = "its checks refuse the commit";
+    assert!(said(&ran).contains(refused), "{}", said(&ran));
+    let key = Lab::key(&ran);
+    let left_there = a_fork_gets_the_name(&lab, &with_it);
+
+    let resumed = said(&lab.yw(&["run", "resume", &key]));
+    assert!(resumed.contains(refused), "{resumed}");
+    let calls = fs::read_to_string(lab.bin.join("forge-calls")).unwrap();
+    assert!(!calls.contains("/update-branch"), "{calls}");
+    let log = text(&lab.yw(&["run", "log", &key]).stdout);
+    assert!(log.contains(&left_there), "{log}");
 }

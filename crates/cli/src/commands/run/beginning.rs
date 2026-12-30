@@ -75,8 +75,10 @@ pub struct RunThen {
 /// The code of a fork that the person of a run agreed to without the place it begins from telling of any.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgreedCode {
-    /// The run of this machine that worked with such code and whose work the base held then; none where no
-    /// journal tells of one.
+    /// The branch that was the base of the run then.
+    pub base: String,
+    /// The run of this machine that worked with such code and whose work was there; none where no journal tells
+    /// of one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run: Option<RunKey>,
 }
