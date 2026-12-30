@@ -7,6 +7,7 @@ use time::OffsetDateTime;
 use yw_domain::commit::CommitSha;
 use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
+use yw_domain::run::KeptRun;
 use yw_domain::run::start_point::{Agreed, Began, BeganFrom, FromPull, PullWay, StartsFrom};
 use yw_domain::run::story::{PublishedStory, Story};
 use yw_domain::tracker::{IssueNumber, TrackerRepo};
@@ -172,6 +173,57 @@ async fn a_run_goes_on_in_no_pull_request_that_another_of_the_member_is_in() {
             assert!(said.contains(named), "{said}");
         }
     }
+}
+
+#[tokio::test]
+async fn a_silent_run_is_in_its_pull_request_while_its_member_holds_its_item() {
+    let scene = Scene::new().await;
+    let (alice, bob) = (&scene.env.alice, &scene.env.bob);
+    let item = scene.env.item("gh:acme/widgets#42").await;
+    let start = async || {
+        scene.says(says_of("default", true)).await;
+        let ask = scene
+            .start_from(item, "acme/widgets#12", PullWay::GoOn)
+            .await;
+        scene.place(alice, ask).await
+    };
+    let silent = KeptRun::HEARD + Duration::seconds(1);
+    let state = RunState::Implementing;
+
+    let hers = scene.env.item("gh:acme/widgets#43").await;
+    scene.published(hers, state, "acme/widgets#12").await;
+    scene.claimed(alice, hers).await;
+    scene.env.advance(silent);
+    assert_eq!(code(start().await), "run_at_work");
+
+    let release = Release::new(&scene.env.deps);
+    release.execute(&alice.actor, hers).await.unwrap();
+    scene.claimed(bob, hers).await;
+    start().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_second_start_in_one_pull_request_waits_until_the_first_is_carried_out() {
+    let scene = Scene::new().await;
+    let alice = &scene.env.alice;
+    scene.says(says_of("default", true)).await;
+    let first = scene.env.item("gh:acme/widgets#42").await;
+    let second = scene.env.item("gh:acme/widgets#43").await;
+    let start = async |item| {
+        let ask = scene
+            .start_from(item, "acme/widgets#12", PullWay::GoOn)
+            .await;
+        scene.place(alice, ask).await
+    };
+    let placed = start(first).await.unwrap();
+    scene.take(placed.order.id, Some(KEY)).await.unwrap();
+    let (code, said) = refusal(start(second).await);
+    assert_eq!(code, "run_order_open", "{said}");
+    for named in ["alice-mac", "acme/widgets#12"] {
+        assert!(said.contains(named), "{said}");
+    }
+    scene.end(placed.order.id, None).await.unwrap();
+    start(second).await.unwrap();
 }
 
 #[tokio::test]

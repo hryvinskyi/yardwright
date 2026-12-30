@@ -61,13 +61,17 @@ pub enum RunOrderRefused {
         /// The pipeline that was asked for.
         pipeline: PipelineName,
     },
-    /// The same was asked already, or the run is asked to stop.
+    /// The same was asked already, or the run is asked to stop, or another run is to go on in the same
+    /// pull request.
     #[error(
-        "what you asked {host} to do here is still open; take it back, or wait until it is done"
+        "what you asked {host} to do {} is still open; take it back, or wait until it is done",
+        in_pull(pull.as_ref())
     )]
     Open {
         /// The machine that was asked.
         host: HostName,
+        /// The pull request the run that was asked for is to go on in.
+        pull: Option<PrRef>,
     },
     /// The run is over.
     #[error("run {run} is over, so there is nothing to stop or to go on with")]
@@ -200,7 +204,10 @@ impl RunOrderRefused {
         match refusal {
             OrderRefusal::Gone => Self::Gone,
             OrderRefusal::Key => Self::Key,
-            OrderRefusal::Open => Self::Open { host: host() },
+            OrderRefusal::Open => Self::Open {
+                host: host(),
+                pull: order.wanted.goes_on_in().cloned(),
+            },
             OrderRefusal::Taken => Self::Taken { host: host() },
         }
     }
@@ -241,6 +248,11 @@ impl From<PullTaken> for RunOrderRefused {
             Self::WorksThere { run, host, pull }
         }
     }
+}
+
+/// Where something was asked for: `in acme/widgets#12`, or on the item the member looks at.
+fn in_pull(pull: Option<&PrRef>) -> String {
+    pull.map_or_else(|| "here".to_owned(), |pull| format!("in {pull}"))
 }
 
 /// Where a run works, when its machine is known: ` on alice-mac`.

@@ -4,13 +4,14 @@ use time::{Duration, OffsetDateTime};
 
 use super::listener::{RestingRuns, RunListener, RunMachine};
 use super::order::{ItemDigest, OrderRefusal, OrderStanding, OrderState, RunOrder, Wanted};
-use super::start_point::{NewBranchName, OpensAs, StartsFrom};
+use super::start_point::{Agreed, FromPull, NewBranchName, OpensAs, PullWay, StartsFrom};
 use super::{RunKey, RunReason};
 use crate::commit::CommitSha;
 use crate::ids::{ItemId, RunOrderId};
 use crate::radar::BranchName;
 use crate::repo::RepoId;
 use crate::report::MachineId;
+use crate::review::PrRef;
 use crate::session::{CheckoutToken, HostName};
 use crate::testing::{ALICE, areas};
 
@@ -359,6 +360,39 @@ fn an_open_order_stands_against_the_same_one_and_a_stop_against_a_resume() {
         (stop(KEY), refused(), resume(KEY), Ok(false)),
     ] {
         let kept = order(kept, state);
+        let answer = kept.gives_way_to(&new, now);
+        assert_eq!(answer, gives_way, "{kept:?} for {new:?}");
+    }
+}
+
+#[test]
+fn an_open_start_in_a_pull_request_stands_against_one_of_another_item_that_goes_on_there() {
+    use PullWay::{Beside, GoOn};
+    let now = PLACED + Duration::minutes(9);
+    let start_in = |item, named: &str, way| {
+        let mut wanted = start(item);
+        if let Wanted::Start { from, .. } = &mut wanted {
+            *from = Some(StartsFrom::Pull(FromPull {
+                pr: PrRef::parse(named).unwrap(),
+                head: CommitSha::parse(&"c".repeat(40)).unwrap(),
+                way,
+                agreed: Agreed::default(),
+            }));
+        }
+        wanted
+    };
+    let (there, elsewhere) = ("acme/widgets#12", "acme/api#12");
+    let open = Err(OrderRefusal::Open);
+    for (state, way, new, gives_way) in [
+        (OrderState::Waiting, GoOn, (there, GoOn), open),
+        (taken(Some(KEY)), GoOn, (there, GoOn), open),
+        (refused(), GoOn, (there, GoOn), Ok(false)),
+        (OrderState::Waiting, GoOn, (elsewhere, GoOn), Ok(false)),
+        (OrderState::Waiting, GoOn, (there, Beside), Ok(false)),
+        (OrderState::Waiting, Beside, (there, GoOn), Ok(false)),
+    ] {
+        let kept = order(start_in(42, there, way), state);
+        let new = start_in(43, new.0, new.1);
         let answer = kept.gives_way_to(&new, now);
         assert_eq!(answer, gives_way, "{kept:?} for {new:?}");
     }
