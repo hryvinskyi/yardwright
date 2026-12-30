@@ -16,6 +16,13 @@ pub enum EngineError {
     /// The budget ended before the answer was there.
     #[error("the question was stopped by {}", .0.words())]
     Stopped(StopReason),
+    /// The project has no snapshot of the repository that the caller may read. Which of the two it
+    /// lacks, the snapshot or the right, is not said.
+    #[error("there is no snapshot of this repository that can be read")]
+    NoSuchRepository,
+    /// Two of the graphs that one question goes through are of one repository.
+    #[error("one question reads one snapshot of each repository")]
+    RepositoryTwice,
     /// The snapshot holds no such reference.
     #[error("the snapshot holds no such reference")]
     NoSuchReference,

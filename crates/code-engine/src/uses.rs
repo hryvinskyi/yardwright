@@ -22,7 +22,7 @@ use crate::wanted::Wanted;
 const MOST_HIDDEN: usize = 100;
 
 /// How many places are read at once where all of them are.
-const AT_ONCE: usize = 1000;
+pub(crate) const AT_ONCE: usize = 1000;
 
 /// Places that may use a definition, in their order.
 #[derive(Default)]
@@ -182,7 +182,10 @@ impl<R: GraphReader + ?Sized> Engine<'_, R> {
 
     /// The names under which code may use a definition: its own, and those that imports give it, or
     /// give to something of which it is not known what it is.
-    fn names_in_use(&self, target: &DeclarationRow) -> Result<BTreeSet<String>, EngineError> {
+    pub(crate) fn names_in_use(
+        &self,
+        target: &DeclarationRow,
+    ) -> Result<BTreeSet<String>, EngineError> {
         let own = target.declaration.name.clone();
         let mut names = BTreeSet::from([own.clone()]);
         // A member has no other name than its own.
@@ -282,7 +285,7 @@ impl Uses {
 }
 
 /// Whether a reference may still lead to something that none of its targets is.
-fn leaves_open(resolution: &Resolution) -> bool {
+pub(crate) fn leaves_open(resolution: &Resolution) -> bool {
     let leads_here = !resolution.targets.is_empty();
     let leads_out = !resolution.outside.is_empty();
     resolution.gaps.iter().any(|gap| match gap.reason {

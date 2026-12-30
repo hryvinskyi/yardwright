@@ -11,12 +11,14 @@ use yw_code_model::reader::{
 
 use crate::error::EngineError;
 use crate::evaluation::Evaluation;
+use crate::scope::Scope;
 
 /// Answers questions to one snapshot of a graph.
 pub struct Engine<'a, R: GraphReader + ?Sized> {
     reader: &'a R,
     budget: &'a dyn Budget,
     scope: Digest,
+    is_restricted: bool,
 }
 
 /// A definition that may run in place of another one.
@@ -92,6 +94,7 @@ impl<'a, R: GraphReader + ?Sized> Engine<'a, R> {
             reader,
             budget,
             scope: Digest::from_bytes([0; 32]),
+            is_restricted: false,
         }
     }
 
@@ -99,6 +102,24 @@ impl<'a, R: GraphReader + ?Sized> Engine<'a, R> {
     #[must_use]
     pub const fn seen_by(self, scope: Digest) -> Self {
         Self { scope, ..self }
+    }
+
+    /// Answers for a caller who may read this much of the project. The scope hides nothing by itself:
+    /// the graph has to be one that shows only what is open. The answers go on only for the same
+    /// scope, and say whether anything of the project is closed.
+    #[must_use]
+    pub fn within(self, scope: &Scope) -> Self {
+        Self {
+            scope: scope.digest(),
+            is_restricted: scope.is_restricted(),
+            ..self
+        }
+    }
+
+    /// The answer with the word whether anything of the project is closed.
+    fn told<T>(&self, mut answer: Answer<T>) -> Answer<T> {
+        answer.restricted = self.is_restricted;
+        answer
     }
 
     /// Where a reference leads.
@@ -127,7 +148,8 @@ impl<'a, R: GraphReader + ?Sized> Engine<'a, R> {
         path: &RelativePath,
         offset: u32,
     ) -> Result<Answer<Exploration>, EngineError> {
-        self.question().definition_there(path, offset)
+        let answer = self.question().definition_there(path, offset)?;
+        Ok(self.told(answer))
     }
 
     /// The definitions of a name, wherever they stand. Nothing is said of who uses which.
@@ -135,7 +157,8 @@ impl<'a, R: GraphReader + ?Sized> Engine<'a, R> {
     /// # Errors
     /// [`EngineError`] when the question could not be answered.
     pub fn declarations_named(&self, name: &str) -> Result<Answer<Exploration>, EngineError> {
-        self.question().definitions_named(name)
+        let answer = self.question().definitions_named(name)?;
+        Ok(self.told(answer))
     }
 
     /// The types of what stands at an offset: of a definition, of a use of one, or of a local
@@ -148,7 +171,8 @@ impl<'a, R: GraphReader + ?Sized> Engine<'a, R> {
         path: &RelativePath,
         offset: u32,
     ) -> Result<Answer<TypeAnswer>, EngineError> {
-        self.question().type_there(path, offset)
+        let answer = self.question().type_there(path, offset)?;
+        Ok(self.told(answer))
     }
 
     /// Who uses a definition: what stands behind the reference `after`, from at most `most` places
@@ -183,6 +207,10 @@ impl<'a, R: GraphReader + ?Sized> Engine<'a, R> {
 
     pub(crate) const fn scope(&self) -> Digest {
         self.scope
+    }
+
+    pub(crate) const fn is_restricted(&self) -> bool {
+        self.is_restricted
     }
 
     /// A question that knows nothing yet.

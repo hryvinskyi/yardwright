@@ -13,6 +13,7 @@ use crate::changes::Comparison;
 use crate::error::EngineError;
 use crate::passages::Passed;
 use crate::view::{Joint, View};
+use crate::views::{HOME, Views};
 
 /// What became of a use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,6 +36,8 @@ pub(crate) type FateOf<'w> =
 pub(crate) struct Fates<'f, 'v, R: GraphReader + ?Sized> {
     before: &'f View<'v, R>,
     after: &'f View<'v, R>,
+    /// The new state with the other repositories beside it.
+    all: &'f Views<'v, R>,
     comparison: &'f Comparison,
     counted: RefCell<BTreeMap<FileOfState, Option<Arc<Counted>>>>,
 }
@@ -72,12 +75,13 @@ impl Counted {
 
 impl<'f, 'v, R: GraphReader + ?Sized> Fates<'f, 'v, R> {
     pub const fn new(
-        (before, after): (&'f View<'v, R>, &'f View<'v, R>),
+        (before, after): (&'f Views<'v, R>, &'f Views<'v, R>),
         comparison: &'f Comparison,
     ) -> Self {
         Self {
-            before,
-            after,
+            before: before.home(),
+            after: after.home(),
+            all: after,
             comparison,
             counted: RefCell::new(BTreeMap::new()),
         }
@@ -95,6 +99,9 @@ impl<'f, 'v, R: GraphReader + ?Sized> Fates<'f, 'v, R> {
         let (ViewSide::Before, Some(reference)) = (side, &joint.reference) else {
             return Ok(Fate::Same);
         };
+        if joint.member != HOME {
+            return self.of_another(target, joint, reference);
+        }
         let user = &reference.file.path;
         let is_gone = self.comparison.gone.contains(&target.id());
         let passed = self.comparison.closed.passed(&joint.evidence, user);
@@ -132,6 +139,31 @@ impl<'f, 'v, R: GraphReader + ?Sized> Fates<'f, 'v, R> {
         } else {
             Fate::Other
         }))
+    }
+
+    /// What became of a use by another repository, whose own code is the same before and after.
+    fn of_another(
+        &self,
+        target: &DeclarationRow,
+        joint: &Joint,
+        reference: &ReferenceRow,
+    ) -> Result<Fate, EngineError> {
+        let user = self.all.member(joint.member);
+        let resolution = user.engine.target_of(reference.id())?;
+        let abroad = self.all.abroad(joint.member, reference, &resolution)?;
+        let own = self.counterpart(target)?;
+        let is_as_sure = abroad.reached.iter().any(|one| {
+            one.member == HOME && Some(one.row.id()) == own && one.confidence <= joint.confidence
+        });
+        Ok(if is_as_sure {
+            Fate::Same
+        } else if !abroad.reached.is_empty() || !resolution.targets.is_empty() {
+            Fate::Other
+        } else if abroad.lacking.is_empty() {
+            Fate::Broken
+        } else {
+            Fate::Unknown
+        })
     }
 
     /// The definition of the new state that a definition of the old one is.

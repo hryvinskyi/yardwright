@@ -14,7 +14,8 @@ use crate::error::EngineError;
 use crate::evaluation::Spot;
 use crate::fates::{Fate, FateOf};
 use crate::telling::{Piece, Telling, Told};
-use crate::view::{Joint, Met, View};
+use crate::view::{Joint, Met};
+use crate::views::Sight;
 use crate::wanted::is_type;
 
 /// How many things that are not known are told one by one for each definition that is gone through.
@@ -52,8 +53,8 @@ type SameLink = (ViewSide, (NodeKey, NodeKey, Relation), (RelativePath, u32));
 pub(crate) struct Walk<'w, 't, R: GraphReader + ?Sized> {
     telling: &'w mut Telling<'t>,
     fate_of: &'w FateOf<'w>,
-    turns: BTreeMap<Turn, (&'w View<'w, R>, Arc<DeclarationRow>)>,
-    queued: BTreeSet<(ViewSide, SymbolId, Way)>,
+    turns: BTreeMap<Turn, (Sight<'w, R>, Arc<DeclarationRow>)>,
+    queued: BTreeSet<(ViewSide, usize, SymbolId, Way)>,
     links: BTreeSet<SameLink>,
     chains: Chains,
 }
@@ -78,28 +79,29 @@ impl<'w, 't, R: GraphReader + ?Sized> Walk<'w, 't, R> {
     }
 
     /// Adds a definition that the walk starts from.
-    pub fn start(&mut self, view: &'w View<'w, R>, row: &Arc<DeclarationRow>, way: Way) {
+    pub fn start(&mut self, sight: Sight<'w, R>, row: &Arc<DeclarationRow>, way: Way) {
         if way != Way::Outwards {
-            self.chains.start(view.side, view.node(row));
+            self.chains.start(sight.side(), sight.node(row));
         }
-        self.queue(view, row, way, 0);
+        self.queue(sight, row, way, 0);
     }
 
-    fn queue(&mut self, view: &'w View<'w, R>, row: &Arc<DeclarationRow>, way: Way, distance: u32) {
-        if self.queued.insert((view.side, row.id(), way)) {
+    fn queue(&mut self, sight: Sight<'w, R>, row: &Arc<DeclarationRow>, way: Way, distance: u32) {
+        let member = sight.view.member;
+        if self.queued.insert((sight.side(), member, row.id(), way)) {
             let turn = Turn {
                 distance,
-                side: view.side,
-                address: view.address(row),
+                side: sight.side(),
+                address: sight.view.address(row),
                 way,
             };
-            self.turns.insert(turn, (view, Arc::clone(row)));
+            self.turns.insert(turn, (sight, Arc::clone(row)));
         }
     }
 
     /// Goes from one definition to the next until all of them were gone through.
     pub fn run(mut self) -> Result<(), EngineError> {
-        while let Some((turn, (view, row))) = self.turns.pop_first() {
+        while let Some((turn, (sight, row))) = self.turns.pop_first() {
             if turn.distance >= self.telling.depth() {
                 self.telling.note(StopReason::Depth);
                 break;
@@ -107,29 +109,30 @@ impl<'w, 't, R: GraphReader + ?Sized> Walk<'w, 't, R> {
             self.telling.visit(&turn.address.key())?;
             let mut doubts = Doubts::default();
             if turn.distance == 0 && turn.way == Way::Inwards {
-                self.around_a_start(view, &row, &mut doubts)?;
+                self.around_a_start(sight, &row, &mut doubts)?;
             }
-            let mut then = |met| self.take((view, &row), &turn, met, &mut doubts);
+            let mut then = |met| self.take((sight, &row), &turn, met, &mut doubts);
             match turn.way {
                 Way::Inwards => {
-                    view.each_contract(&row, &mut then)?;
-                    view.each_use(&row, &mut then)?;
-                    let hidden = view.where_it_is_hidden(&row)?;
+                    sight.each_contract(&row, &mut then)?;
+                    sight.each_use(&row, &mut then)?;
+                    let hidden = sight.where_it_is_hidden(&row)?;
                     self.telling.tell(Piece::gaps(doubts.first(hidden)))?;
                 }
                 Way::Outwards => {
                     if turn.distance == 0 {
-                        view.each_member(&row, &mut then)?;
+                        sight.each_member(&row, &mut then)?;
                     }
-                    view.each_used(&row, &mut then)?;
+                    sight.each_used(&row, &mut then)?;
                 }
                 Way::Through => {
-                    view.each_use(&row, &mut then)?;
-                    let hidden = view.where_it_is_hidden(&row)?;
+                    sight.each_use(&row, &mut then)?;
+                    let hidden = sight.where_it_is_hidden(&row)?;
                     self.telling.tell(Piece::gaps(doubts.first(hidden)))?;
                 }
             }
             for gap in doubts.rest(&row) {
+                let gap = sight.view.signed(gap);
                 self.telling.tell(Piece::gaps(vec![gap]))?;
             }
             self.telling.finish();
@@ -140,11 +143,12 @@ impl<'w, 't, R: GraphReader + ?Sized> Walk<'w, 't, R> {
     /// What is told of a definition only because the question is about it.
     fn around_a_start(
         &mut self,
-        view: &'w View<'w, R>,
+        sight: Sight<'w, R>,
         row: &Arc<DeclarationRow>,
         doubts: &mut Doubts,
     ) -> Result<(), EngineError> {
-        let mut gaps = view.engine.question().lookups.gaps_in(row)?;
+        let view = sight.view;
+        let mut gaps = view.all_signed(view.engine.question().lookups.gaps_in(row)?);
         gaps.sort();
         self.telling.tell(Piece::gaps(doubts.first(gaps)))?;
         let node = view.node(row);
@@ -181,6 +185,7 @@ impl<'w, 't, R: GraphReader + ?Sized> Walk<'w, 't, R> {
         if has_more {
             let detail = format!("reports saw more than {MOST_RUNS} runs of it");
             let gap = Spot::of_declaration(row).gap(GapReason::TooManyFacts, Some(detail));
+            let gap = view.signed(gap);
             self.telling.tell(Piece::gaps(vec![gap]))?;
         }
         Ok(())
@@ -188,7 +193,7 @@ impl<'w, 't, R: GraphReader + ?Sized> Walk<'w, 't, R> {
 
     fn take(
         &mut self,
-        (view, row): (&'w View<'w, R>, &DeclarationRow),
+        (sight, row): (Sight<'w, R>, &DeclarationRow),
         turn: &Turn,
         met: Met,
         doubts: &mut Doubts,
@@ -203,13 +208,13 @@ impl<'w, 't, R: GraphReader + ?Sized> Walk<'w, 't, R> {
             Met::Joint(joint) => joint,
         };
         let fate = match (turn.way, turn.distance) {
-            (Way::Inwards | Way::Through, 0) => (self.fate_of)(view.side, row, &joint)?,
+            (Way::Inwards | Way::Through, 0) => (self.fate_of)(sight.side(), row, &joint)?,
             (Way::Inwards | Way::Outwards | Way::Through, _) => Fate::Same,
         };
         let next = match (turn.way, fate) {
             (Way::Through, Fate::Same) => return self.telling.step(),
             (Way::Through, Fate::Unknown) => {
-                let gap = way_unknown(row, &joint);
+                let gap = sight.view.signed(way_unknown(row, &joint));
                 return self.telling.tell(Piece::gaps(doubts.first(vec![gap])));
             }
             (Way::Through, Fate::Other | Fate::Broken) => Way::Inwards,
@@ -225,17 +230,17 @@ impl<'w, 't, R: GraphReader + ?Sized> Walk<'w, 't, R> {
             && goes_on
         {
             self.telling.visit(&joint.other_node().key)?;
-            self.queue(view, other, next, turn.distance + 1);
+            self.queue(sight.of(joint.member), other, next, turn.distance + 1);
         }
         let same = (
-            view.side,
+            sight.side(),
             (joint.from.key.clone(), joint.to.key.clone(), joint.relation),
             (joint.path.clone(), joint.at.span.start),
         );
         if self.links.insert(same) {
             let gaps = doubts.first(std::mem::take(&mut joint.gaps));
             let consumer = Consumer {
-                side: view.side,
+                side: sight.side(),
                 broken: fate == Fate::Broken,
                 link: joint.link(turn.distance + 1),
             };
@@ -248,7 +253,7 @@ impl<'w, 't, R: GraphReader + ?Sized> Walk<'w, 't, R> {
             self.telling.step()?;
         }
         if next == Way::Inwards && goes_on {
-            for (test, nodes) in self.chains.join(view.side, &joint) {
+            for (test, nodes) in self.chains.join(sight.side(), &joint) {
                 self.telling.tell(Piece::of(Told::Test(test), nodes))?;
             }
         }

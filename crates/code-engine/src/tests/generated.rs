@@ -24,32 +24,32 @@ use super::support::{
 use crate::{Engine, EngineError};
 
 /// Numbers that are the same in every run.
-struct Numbers(u64);
+pub struct Numbers(u64);
 
 impl Numbers {
-    fn below(&mut self, end: u64) -> u64 {
+    pub fn below(&mut self, end: u64) -> u64 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
         self.0 % end
     }
 
-    fn one_in(&mut self, many: u64) -> bool {
+    pub fn one_in(&mut self, many: u64) -> bool {
         self.below(many) == 0
     }
 
-    fn of<'a, T>(&mut self, all: &'a [T]) -> &'a T {
+    pub fn of<'a, T>(&mut self, all: &'a [T]) -> &'a T {
         let place = self.below(u64::try_from(all.len()).unwrap());
         &all[usize::try_from(place).unwrap()]
     }
 }
 
-const FILES: [&str; 8] = ["a", "b", "c", "d", "e", "f", "g", "h"];
-const MEMBERS: [&str; 4] = ["open", "send", "size", "find"];
+pub const FILES: [&str; 8] = ["a", "b", "c", "d", "e", "f", "g", "h"];
+pub const MEMBERS: [&str; 4] = ["open", "send", "size", "find"];
 
 /// The names that a file declares most of the time, so that a change of one file leaves others
 /// alone.
-fn names_of(own: &str) -> [String; 3] {
+pub fn names_of(own: &str) -> [String; 3] {
     ["Ash", "Bay", "Cod"].map(|name| format!("{name}_{own}"))
 }
 
@@ -124,7 +124,7 @@ fn term(numbers: &mut Numbers, depth: u32) -> Term {
 }
 
 /// The text that every file has. Its pieces are found by their numbers.
-fn text() -> String {
+pub fn text() -> String {
     let types: String = (0..3)
         .map(|n| format!("type{n} {{ first{n} second{n} }} "))
         .collect();
@@ -136,7 +136,7 @@ fn rename(declaration: &mut Declaration, name: &str) {
     name.clone_into(&mut declaration.name);
 }
 
-fn facts(numbers: &mut Numbers, language: &Language, own: &str) -> FileFacts {
+pub fn facts(numbers: &mut Numbers, language: &Language, own: &str) -> FileFacts {
     use DeclarationKind::{Alias, Field, Function, Implementation, Interface, Method, Trait, Type};
     let text = text();
     let own_names = names_of(own);
@@ -230,7 +230,7 @@ fn facts(numbers: &mut Numbers, language: &Language, own: &str) -> FileFacts {
 }
 
 /// Some files of one language, others for every seed.
-fn program(seed: u64) -> (Numbers, Vec<(&'static str, FileFacts)>) {
+pub fn program(seed: u64) -> (Numbers, Vec<(&'static str, FileFacts)>) {
     let mut numbers = Numbers(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
     let language = match seed % 3 {
         0 => Language::python(),

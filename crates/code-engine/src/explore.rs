@@ -6,18 +6,19 @@ use yw_code_model::answer::{
     Answer, Continuation, Cursor, Exploration, Found, FoundBy, Node, Resumption, Root, ViewSide,
 };
 use yw_code_model::digest::{Digest, Digester, digest_of_rows};
-use yw_code_model::gaps::StopReason;
+use yw_code_model::gaps::{Gap, StopReason};
 use yw_code_model::reader::{Budget, GraphReader, SymbolId};
 
 use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::fates::Fate;
+use crate::federation::Beside;
 use crate::limits::Limits;
 use crate::question::Question;
 use crate::roots::Starts;
 use crate::route::{tell_path, unfinished};
 use crate::telling::{Ending, MOST_VISITED, Patience, Piece, Telling, Told, length};
-use crate::view::View;
+use crate::views::{Sight, Views};
 use crate::walk::{Walk, Way};
 
 /// A budget that never ends, for work that has bounds of its own.
@@ -101,28 +102,53 @@ impl<R: GraphReader + ?Sized> Engine<'_, R> {
         more: Option<&Continuation>,
         most: usize,
     ) -> Result<Answer<Exploration>, EngineError> {
+        self.explore_beside(
+            &Beside::default(),
+            (question, more_roots),
+            limits,
+            more,
+            most,
+        )
+    }
+
+    /// The same, where the walk goes on into other repositories.
+    pub(crate) fn explore_beside(
+        &self,
+        beside: &Beside<'_, R>,
+        (question, more_roots): (&Question, &[(SymbolId, FoundBy)]),
+        limits: &Limits,
+        more: Option<&Continuation>,
+        most: usize,
+    ) -> Result<Answer<Exploration>, EngineError> {
         let locating = self.question();
+        let answer = |result, found| {
+            let mut answer = locating.answer(result, found);
+            answer.restricted = self.is_restricted();
+            answer.also = beside.versions();
+            answer
+        };
         let starts = match locating.starts(question, more_roots) {
             // Before the starts are known there is nothing that a next part could go on with.
             Err(EngineError::Stopped(reason)) => {
-                let mut answer = locating.answer(Exploration::default(), Found::No);
+                let mut answer = answer(Exploration::default(), Found::No);
                 answer.stop(Some(reason));
                 return Ok(answer);
             }
             starts => starts?,
         };
         let bound = Bound {
-            snapshots: vec![self.reader().version().snapshot],
-            question: digest_of(question, &starts, more_roots, limits)?,
+            snapshots: beside.snapshots([self.reader().version()]),
+            question: beside.asked(digest_of(question, &starts, more_roots, limits)?),
             scope: self.scope(),
         };
         let from = bound.resume(more)?;
 
         let has_begun = Cell::new(false);
         let patience = Patience::new(self.budget(), &has_begun);
-        let view = View::new(self, &patience, ViewSide::After)?;
-        let pairs = pairs_of(&view, &starts);
-        let nothing = locating.answer(Exploration::default(), starts.found);
+        let views = Views::new(self.reader(), &beside.readers, &patience, ViewSide::After)?;
+        let sight = Sight::home(&views);
+        let pairs = pairs_of(sight, &starts);
+        let nothing = answer(Exploration::default(), starts.found);
         // The word that a search has not come to its end stands beside the sequence.
         let unfinished_length = pairs
             .iter()
@@ -132,7 +158,8 @@ impl<R: GraphReader + ?Sized> Engine<'_, R> {
         let size = bound.length_around(nothing)? + unfinished_length;
         let mut telling = Telling::new(*limits, most, from, size, &has_begun);
         let mut searching = None;
-        let walked = tell_all(&view, &mut telling, &starts, &pairs, &mut searching);
+        let gaps = beside.gaps();
+        let walked = tell_all(sight, &mut telling, (&starts, gaps), &pairs, &mut searching);
         let Ending { reason, next } = telling.ending(walked)?;
 
         let mut part = telling.part;
@@ -152,7 +179,7 @@ impl<R: GraphReader + ?Sized> Engine<'_, R> {
             paths: part.paths,
             ..Exploration::default()
         };
-        let mut answer = locating.answer(result, starts.found);
+        let mut answer = answer(result, starts.found);
         answer.add_gaps(part.gaps);
         answer.stop(reason);
         answer.more = next.map(|cursor| bound.seal(cursor)).transpose()?;
@@ -164,11 +191,11 @@ impl<R: GraphReader + ?Sized> Engine<'_, R> {
 type Pair = (usize, Node, usize, Node);
 
 /// Every two definitions that names of the question mean alone.
-fn pairs_of<R: GraphReader + ?Sized>(view: &View<'_, R>, starts: &Starts) -> Vec<Pair> {
+fn pairs_of<R: GraphReader + ?Sized>(sight: Sight<'_, R>, starts: &Starts) -> Vec<Pair> {
     let alone: Vec<(usize, Node)> = (0..)
         .zip(&starts.all)
         .filter(|(_, start)| start.is_alone)
-        .map(|(number, start)| (number, view.node(&start.row)))
+        .map(|(number, start)| (number, sight.node(&start.row)))
         .collect();
     let mut pairs = Vec::new();
     let mut rest = alone.as_slice();
@@ -182,15 +209,16 @@ fn pairs_of<R: GraphReader + ?Sized>(view: &View<'_, R>, starts: &Starts) -> Vec
 }
 
 fn tell_all<R: GraphReader + ?Sized>(
-    view: &View<'_, R>,
+    sight: Sight<'_, R>,
     telling: &mut Telling<'_>,
-    starts: &Starts,
+    (starts, mut gaps): (&Starts, Vec<Gap>),
     pairs: &[Pair],
     searching: &mut Option<usize>,
 ) -> Result<(), EngineError> {
-    telling.tell(Piece::gaps(starts.gaps.clone()))?;
+    gaps.extend(sight.view.all_signed(starts.gaps.clone()));
+    telling.tell(Piece::gaps(gaps))?;
     for start in &starts.all {
-        let node = view.node(&start.row);
+        let node = sight.node(&start.row);
         let root = Root {
             address: node.address.clone(),
             found_by: start.found_by,
@@ -206,14 +234,14 @@ fn tell_all<R: GraphReader + ?Sized>(
             continue;
         };
         *searching = Some(number);
-        tell_path(view, telling, &from.row, &to.row)?;
+        tell_path(sight, telling, &from.row, &to.row)?;
         *searching = None;
     }
     let fate_of = |_, _: &_, _: &_| Ok(Fate::Same);
     let mut walk = Walk::new(telling, &fate_of);
     for start in starts.all.iter().filter(|start| start.is_meant) {
-        walk.start(view, &start.row, Way::Inwards);
-        walk.start(view, &start.row, Way::Outwards);
+        walk.start(sight, &start.row, Way::Inwards);
+        walk.start(sight, &start.row, Way::Outwards);
     }
     walk.run()
 }

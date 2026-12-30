@@ -10,7 +10,7 @@ use yw_code_model::digest::Digest;
 use yw_code_model::evidence::{Confidence, Evidence, Relation, StepKind};
 use yw_code_model::facts::DeclarationKind;
 use yw_code_model::gaps::{Gap, GapReason};
-use yw_code_model::names::RelativePath;
+use yw_code_model::names::{RelativePath, RepositoryId};
 use yw_code_model::packages::Package;
 use yw_code_model::place::{Place, Site, Span};
 use yw_code_model::reader::{
@@ -33,7 +33,11 @@ const TOP_OF_FILE: &str = "<file>";
 pub(crate) struct View<'v, R: GraphReader + ?Sized> {
     pub engine: Engine<'v, R>,
     pub side: ViewSide,
-    packages: Arc<[Package]>,
+    /// Which of the repositories it is that a question goes through; 0 for the one it is asked of.
+    pub member: usize,
+    /// Whether what is not known has to say of which repository it is.
+    is_one_of_several: bool,
+    pub packages: Arc<[Package]>,
     replaced: RefCell<BTreeMap<SymbolId, Arc<[Implementation]>>>,
 }
 
@@ -58,6 +62,8 @@ pub(crate) struct Joint {
     pub comes_from_other: bool,
     /// The other one, when it is a definition.
     pub other: Option<Arc<DeclarationRow>>,
+    /// The repository that the other one is of.
+    pub member: usize,
     /// What was not known on the way.
     pub gaps: Vec<Gap>,
     /// The use that joins them, if it is one.
@@ -68,20 +74,40 @@ pub(crate) struct Joint {
 pub(crate) type Then<'t> = &'t mut dyn FnMut(Met) -> Result<(), EngineError>;
 
 impl<'v, R: GraphReader + ?Sized> View<'v, R> {
-    /// The state that an engine answers over, with another budget.
+    /// The state that a graph holds. `member` says which of the repositories it is, and
+    /// `is_one_of_several` whether there are others.
     pub fn new(
-        engine: &Engine<'v, R>,
+        reader: &'v R,
         budget: &'v dyn Budget,
         side: ViewSide,
+        (member, is_one_of_several): (usize, bool),
     ) -> Result<Self, EngineError> {
-        let engine = Engine::new(engine.reader(), budget);
+        let engine = Engine::new(reader, budget);
         let packages = engine.question().lookups.packages()?;
         Ok(Self {
             engine,
             side,
+            member,
+            is_one_of_several,
             packages,
             replaced: RefCell::new(BTreeMap::new()),
         })
+    }
+
+    pub fn repository(&self) -> &'v RepositoryId {
+        &self.engine.reader().version().repository
+    }
+
+    /// Something that is not known, with the repository where there are several.
+    pub fn signed(&self, mut gap: Gap) -> Gap {
+        if self.is_one_of_several && gap.repository.is_none() {
+            gap.repository = Some(self.repository().clone());
+        }
+        gap
+    }
+
+    pub fn all_signed(&self, gaps: Vec<Gap>) -> Vec<Gap> {
+        gaps.into_iter().map(|gap| self.signed(gap)).collect()
     }
 
     pub fn address(&self, row: &DeclarationRow) -> Address {
@@ -101,7 +127,7 @@ impl<'v, R: GraphReader + ?Sized> View<'v, R> {
             place: Place { line: 1, column: 1 },
         };
         let address = Address {
-            repository: self.engine.reader().version().repository.clone(),
+            repository: self.repository().clone(),
             path: file.path.clone(),
             module: file.module.clone(),
             qualified: TOP_OF_FILE.to_owned(),
@@ -152,20 +178,29 @@ impl<'v, R: GraphReader + ?Sized> View<'v, R> {
         Ok(())
     }
 
+    /// The definition that a place stands in, if it stands in one, and what an answer shows of it.
+    pub fn user_at(
+        &self,
+        reference: &ReferenceRow,
+    ) -> Result<(Node, Option<Arc<DeclarationRow>>), EngineError> {
+        let source = match reference.source() {
+            Some(id) => self.engine.question().lookups.declaration(id)?,
+            None => None,
+        };
+        let node = match &source {
+            Some(source) => self.node(source),
+            None => self.top_of(&reference.file)?,
+        };
+        Ok((node, source))
+    }
+
     fn use_of(
         &self,
         row: &DeclarationRow,
         one: Use,
         confidence: Confidence,
     ) -> Result<Met, EngineError> {
-        let source = match one.reference.source() {
-            Some(id) => self.engine.question().lookups.declaration(id)?,
-            None => None,
-        };
-        let from = match &source {
-            Some(source) => self.node(source),
-            None => self.top_of(&one.reference.file)?,
-        };
+        let (from, source) = self.user_at(&one.reference)?;
         Ok(Met::Joint(Box::new(Joint {
             from,
             to: self.node(row),
@@ -176,43 +211,47 @@ impl<'v, R: GraphReader + ?Sized> View<'v, R> {
             evidence: in_order(one.evidence),
             comes_from_other: true,
             other: source,
+            member: self.member,
             gaps: one.gaps,
             reference: Some(one.reference),
         })))
     }
 
-    /// Everything that a definition itself uses, in the order of the places.
-    pub fn each_used(&self, row: &Arc<DeclarationRow>, then: Then<'_>) -> Result<(), EngineError> {
+    /// The definitions of this repository to which a reference of a definition leads. Gives whether
+    /// there is one.
+    pub fn each_target(
+        &self,
+        row: &Arc<DeclarationRow>,
+        reference: &ReferenceRow,
+        resolution: &Resolution,
+        then: Then<'_>,
+    ) -> Result<bool, EngineError> {
         let question = self.engine.question();
-        for reference in question.lookups.references_from(row.id())? {
-            let resolution = self.engine.target_of(reference.id())?;
-            let mut targets = Vec::new();
-            for target in &resolution.targets {
-                let found = question.lookups.declaration(target.symbol)?;
-                targets.extend(found.map(|row| (self.address(&row), row, target)));
-            }
-            targets.sort_by(|(one, ..), (other, ..)| one.cmp(other));
-            if targets.is_empty() {
-                then(led_nowhere(&reference, &resolution))?;
-            }
-            let mut gaps = resolution.gaps.clone();
-            for (_, target, resolved) in targets {
-                then(Met::Joint(Box::new(Joint {
-                    from: self.node(row),
-                    to: self.node(&target),
-                    relation: relation(reference.reference.role, &target, resolved.confidence),
-                    confidence: resolved.confidence,
-                    at: reference.reference.site,
-                    path: reference.file.path.clone(),
-                    evidence: in_order(resolved.evidence.clone()),
-                    comes_from_other: false,
-                    other: Some(target),
-                    gaps: std::mem::take(&mut gaps),
-                    reference: Some(reference.clone()),
-                })))?;
-            }
+        let mut targets = Vec::new();
+        for target in &resolution.targets {
+            let found = question.lookups.declaration(target.symbol)?;
+            targets.extend(found.map(|row| (self.address(&row), row, target)));
         }
-        Ok(())
+        targets.sort_by(|(one, ..), (other, ..)| one.cmp(other));
+        let leads_here = !targets.is_empty();
+        let mut gaps = resolution.gaps.clone();
+        for (_, target, resolved) in targets {
+            then(Met::Joint(Box::new(Joint {
+                from: self.node(row),
+                to: self.node(&target),
+                relation: relation(reference.reference.role, &target, resolved.confidence),
+                confidence: resolved.confidence,
+                at: reference.reference.site,
+                path: reference.file.path.clone(),
+                evidence: in_order(resolved.evidence.clone()),
+                comes_from_other: false,
+                other: Some(target),
+                member: self.member,
+                gaps: std::mem::take(&mut gaps),
+                reference: Some(reference.clone()),
+            })))?;
+        }
+        Ok(leads_here)
     }
 
     /// Everything that may run in place of a definition.
@@ -264,6 +303,7 @@ impl<'v, R: GraphReader + ?Sized> View<'v, R> {
             evidence: by.evidence.clone(),
             comes_from_other,
             other: Some(Arc::clone(if comes_from_other { one } else { contract })),
+            member: self.member,
             gaps: Vec::new(),
             reference: None,
         }
@@ -375,6 +415,7 @@ impl<'v, R: GraphReader + ?Sized> View<'v, R> {
             evidence: vec![Evidence::Declared { steps: vec![step] }],
             comes_from_other,
             other: Some(Arc::clone(if comes_from_other { holder } else { member })),
+            member: self.member,
             gaps: Vec::new(),
             reference: None,
         }))
@@ -415,7 +456,7 @@ fn in_order(mut evidence: Vec<Evidence>) -> Vec<Evidence> {
 }
 
 /// Why it is not known where a place leads, said of the place itself.
-fn place_unknown(reference: &ReferenceRow, gaps: &[Gap]) -> Option<Gap> {
+pub(crate) fn place_unknown(reference: &ReferenceRow, gaps: &[Gap]) -> Option<Gap> {
     let gap = gaps.iter().min()?;
     let detail = gap.detail.clone();
     let detail = detail.or_else(|| Some(reference.reference.name.clone()));
@@ -423,7 +464,7 @@ fn place_unknown(reference: &ReferenceRow, gaps: &[Gap]) -> Option<Gap> {
 }
 
 /// What is said of a name that leads to no definition here.
-fn led_nowhere(reference: &ReferenceRow, resolution: &Resolution) -> Met {
+pub(crate) fn led_nowhere(reference: &ReferenceRow, resolution: &Resolution) -> Met {
     let outside = leads_out(resolution, &Spot::of_reference(reference));
     // Why a name leads outside says more than that nothing else is known of it.
     let away = resolution.gaps.iter();

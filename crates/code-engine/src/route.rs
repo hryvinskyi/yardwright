@@ -9,17 +9,21 @@ use yw_code_model::reader::{DeclarationRow, GraphReader, SymbolId};
 
 use crate::error::EngineError;
 use crate::telling::{Piece, Telling, Told};
-use crate::view::{Joint, Met, View};
+use crate::view::{Joint, Met};
+use crate::views::Sight;
 
 /// How many of the things that leave a search open are told.
 const MOST_OPEN: usize = 5;
 
+/// A definition of one of the repositories.
+type Point = (usize, SymbolId);
+
 /// What a search has reached from one of the two ends.
 struct Reach {
     /// How each definition was come to: by which link, from which definition. None for the end.
-    from: BTreeMap<SymbolId, Option<(Joint, SymbolId)>>,
-    /// The definitions that were come to last.
-    edge: Vec<Arc<DeclarationRow>>,
+    from: BTreeMap<Point, Option<(Joint, Point)>>,
+    /// The definitions that were come to last, each with its repository.
+    edge: Vec<(usize, Arc<DeclarationRow>)>,
     /// How many links lead from the end to the edge.
     steps: u32,
 }
@@ -27,7 +31,7 @@ struct Reach {
 /// How a search ended.
 enum Searched {
     /// Both ends lead to this definition.
-    Meet(SymbolId),
+    Meet(Point),
     Nowhere,
     Limit(StopReason),
 }
@@ -39,16 +43,16 @@ enum Searched {
 /// definition that both reach lies on a shortest way: a shorter one would have been met a step
 /// earlier.
 pub(crate) fn tell_path<R: GraphReader + ?Sized>(
-    view: &View<'_, R>,
+    sight: Sight<'_, R>,
     telling: &mut Telling<'_>,
     from: &Arc<DeclarationRow>,
     to: &Arc<DeclarationRow>,
 ) -> Result<(), EngineError> {
-    let mut ends = [Reach::of(from), Reach::of(to)];
+    let mut ends = [Reach::of(sight, from), Reach::of(sight, to)];
     let mut open = Vec::new();
-    let searched = search(view, telling, &mut ends, &mut open)?;
-    let mut path = unfinished(&view.node(from), &view.node(to));
-    let mut nodes = vec![view.node(from), view.node(to)];
+    let searched = search(sight, telling, &mut ends, &mut open)?;
+    let mut path = unfinished(&sight.node(from), &sight.node(to));
+    let mut nodes = vec![sight.node(from), sight.node(to)];
     match searched {
         Searched::Meet(at) => {
             path.found = Found::Yes;
@@ -88,7 +92,7 @@ pub(crate) fn unfinished(from: &Node, to: &Node) -> PathBetween {
 }
 
 fn search<R: GraphReader + ?Sized>(
-    view: &View<'_, R>,
+    sight: Sight<'_, R>,
     telling: &mut Telling<'_>,
     ends: &mut [Reach; 2],
     open: &mut Vec<Gap>,
@@ -106,17 +110,18 @@ fn search<R: GraphReader + ?Sized>(
             if own.steps >= telling.depth() {
                 continue;
             }
-            for row in std::mem::take(&mut own.edge) {
+            for (member, row) in std::mem::take(&mut own.edge) {
                 visited += 1;
                 if visited > telling.most() {
                     return Ok(Searched::Limit(StopReason::Nodes));
                 }
-                if let Some(meet) = own.go_on_from(view, telling, &row, other, open)? {
+                if let Some(meet) = own.go_on_from(sight.of(member), telling, &row, other, open)? {
                     return Ok(Searched::Meet(meet));
                 }
             }
             own.steps += 1;
-            own.edge.sort_by_cached_key(|row| view.address(row));
+            own.edge
+                .sort_by_cached_key(|(member, row)| sight.of(*member).view.address(row));
             if own.edge.is_empty() {
                 return Ok(Searched::Nowhere);
             }
@@ -129,10 +134,11 @@ fn search<R: GraphReader + ?Sized>(
 }
 
 impl Reach {
-    fn of(end: &Arc<DeclarationRow>) -> Self {
+    fn of<R: GraphReader + ?Sized>(sight: Sight<'_, R>, end: &Arc<DeclarationRow>) -> Self {
+        let member = sight.view.member;
         Self {
-            from: BTreeMap::from([(end.id(), None)]),
-            edge: vec![Arc::clone(end)],
+            from: BTreeMap::from([((member, end.id()), None)]),
+            edge: vec![(member, Arc::clone(end))],
             steps: 0,
         }
     }
@@ -141,13 +147,14 @@ impl Reach {
     /// the other end has reached too.
     fn go_on_from<R: GraphReader + ?Sized>(
         &mut self,
-        view: &View<'_, R>,
+        sight: Sight<'_, R>,
         telling: &mut Telling<'_>,
         row: &Arc<DeclarationRow>,
         other: &Self,
         open: &mut Vec<Gap>,
-    ) -> Result<Option<SymbolId>, EngineError> {
+    ) -> Result<Option<Point>, EngineError> {
         let mut meet = None;
+        let own = (sight.view.member, row.id());
         let mut then = |met| {
             match met {
                 Met::Nothing => {}
@@ -157,31 +164,34 @@ impl Reach {
                     open.extend(gaps.into_iter().filter(is_open));
                 }
                 Met::Joint(joint) => {
+                    let member = joint.member;
                     if let Some(next) = joint.other.clone()
-                        && !self.from.contains_key(&next.id())
+                        && !self.from.contains_key(&(member, next.id()))
                     {
-                        if other.from.contains_key(&next.id()) {
-                            meet.get_or_insert(next.id());
+                        let point = (member, next.id());
+                        if other.from.contains_key(&point) {
+                            meet.get_or_insert(point);
                         }
-                        self.from.insert(next.id(), Some((*joint, row.id())));
-                        self.edge.push(next);
+                        self.from.insert(point, Some((*joint, own)));
+                        self.edge.push((member, next));
                     }
                 }
             }
             telling.step()
         };
-        view.each_contract(row, &mut then)?;
-        view.each_replacement(row, &mut then)?;
-        view.each_relative(row, &mut then)?;
-        view.each_used(row, &mut then)?;
-        view.each_use(row, &mut then)?;
-        then(Met::Unknown(view.where_it_is_hidden(row)?))?;
-        then(Met::Unknown(view.engine.question().lookups.gaps_in(row)?))?;
+        sight.each_contract(row, &mut then)?;
+        sight.each_replacement(row, &mut then)?;
+        sight.each_relative(row, &mut then)?;
+        sight.each_used(row, &mut then)?;
+        sight.each_use(row, &mut then)?;
+        then(Met::Unknown(sight.where_it_is_hidden(row)?))?;
+        let inside = sight.view.engine.question().lookups.gaps_in(row)?;
+        then(Met::Unknown(sight.view.all_signed(inside)))?;
         Ok(meet)
     }
 
     /// The links from a definition back to the end.
-    fn way_to(mut self, at: SymbolId) -> Vec<Joint> {
+    fn way_to(mut self, at: Point) -> Vec<Joint> {
         let mut way = Vec::new();
         let mut at = at;
         while let Some(Some((joint, before))) = self.from.remove(&at) {

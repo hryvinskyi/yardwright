@@ -16,6 +16,7 @@
 )]
 
 mod blocks;
+mod bridges;
 mod chains;
 mod changes;
 mod contents;
@@ -26,6 +27,7 @@ mod error;
 mod evaluation;
 mod explore;
 mod fates;
+mod federation;
 mod givers;
 mod hidden;
 mod impact;
@@ -38,6 +40,7 @@ mod members;
 mod modules;
 mod names;
 mod narrow;
+mod offers;
 mod packages;
 mod pairing;
 mod passages;
@@ -47,6 +50,7 @@ mod proof;
 mod question;
 mod roots;
 mod route;
+mod scope;
 mod shadows;
 mod telling;
 mod trail;
@@ -55,8 +59,11 @@ mod uses;
 mod using;
 mod values;
 mod view;
+mod views;
+mod visible;
 mod walk;
 mod wanted;
+mod wires;
 
 #[cfg(test)]
 mod tests;
@@ -64,6 +71,9 @@ mod tests;
 pub use delta::{Delta, FileChange};
 pub use engine::{Engine, Hidden, Implementation, Unresolved, Use, Uses};
 pub use error::EngineError;
+pub use federation::Federation;
 pub use impact::impact;
 pub use limits::Limits;
 pub use question::Question;
+pub use scope::Scope;
+pub use visible::Visible;

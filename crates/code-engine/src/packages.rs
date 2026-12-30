@@ -107,9 +107,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         let modules = packages
             .iter()
             .filter(|one| one.directory == *local && one.ecosystem == package.ecosystem)
-            .flat_map(|one| &one.roots)
-            .filter(|root| !root.each_file_alone && !root.test)
-            .flat_map(|root| modules_of(root, path, rest))
+            .flat_map(|one| modules_in(one, path, rest))
             .collect();
         Ok(Led::Here(modules))
     }
@@ -136,7 +134,7 @@ pub(crate) fn stands_among_tests(packages: &[Package], path: &RelativePath) -> b
 }
 
 /// The packages a file is of: in each ecosystem the innermost one that holds it.
-fn own_packages<'p>(packages: &'p [Package], file: &RelativePath) -> Vec<&'p Package> {
+pub(crate) fn own_packages<'p>(packages: &'p [Package], file: &RelativePath) -> Vec<&'p Package> {
     let holding = || packages.iter().filter(|one| one.directory.holds(file));
     holding()
         .filter(|one| {
@@ -181,7 +179,7 @@ pub(crate) fn joined(module: &FileModule, inside: &[String]) -> FileModule {
 }
 
 /// How many segments of a path are the beginning by which code names a dependency.
-fn longest_beginning(dependency: &Dependency, path: &[String]) -> Option<usize> {
+pub(crate) fn longest_beginning(dependency: &Dependency, path: &[String]) -> Option<usize> {
     if dependency.imported_as.is_empty() {
         return (path.first() == Some(&dependency.name)).then_some(1);
     }
@@ -191,6 +189,17 @@ fn longest_beginning(dependency: &Dependency, path: &[String]) -> Option<usize> 
         .filter(|beginning| path.starts_with(beginning))
         .map(Vec::len)
         .max()
+}
+
+/// The modules of a package that a path may mean which other packages name it by.
+pub(crate) fn modules_in<'p>(
+    package: &'p Package,
+    path: &'p [String],
+    rest: &'p [String],
+) -> impl Iterator<Item = FileModule> + 'p {
+    let roots = package.roots.iter();
+    let roots = roots.filter(|root| !root.each_file_alone && !root.test);
+    roots.flat_map(move |root| modules_of(root, path, rest))
 }
 
 /// The modules below a source root of a dependency that a path may mean: `rest` is the path behind
