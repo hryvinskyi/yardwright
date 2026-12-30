@@ -65,6 +65,9 @@ mod slots;
 #[cfg(test)]
 mod tracker;
 #[cfg(test)]
+#[cfg(unix)]
+mod try_out;
+#[cfg(test)]
 mod versions;
 #[cfg(test)]
 mod work;

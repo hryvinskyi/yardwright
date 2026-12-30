@@ -32,6 +32,13 @@ impl Git {
         RemoteUrl::parse(String::from_utf8_lossy(&url).trim()).ok()
     }
 
+    /// The name git signs this checkout's commits with; none when it has none.
+    pub fn person(&self) -> Option<String> {
+        let name = self.run(&["config", "user.name"]).ok()?;
+        let name = String::from_utf8_lossy(&name).trim().to_owned();
+        (!name.is_empty()).then_some(name)
+    }
+
     /// What a push from this directory reads: the current branch (`None` on a detached head) and
     /// every setting in force. `head` is what the checkout's `HEAD` file says: the branch it names,
     /// or a detached head, is taken from it, and only a `HEAD` it leaves to git is asked of git.

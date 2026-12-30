@@ -337,6 +337,22 @@ impl StateDir {
         }
     }
 
+    /// Deletes what can be asked of the server again: the sessions this machine registered and the
+    /// cached answers. What runs and pools of worktrees keep here stays, because it leads to files of
+    /// the person's work.
+    ///
+    /// # Errors
+    /// The file system's failure.
+    pub fn forget(&self) -> io::Result<()> {
+        for dir in [&self.sessions, &self.cache] {
+            match fs::remove_dir_all(dir) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+                Ok(()) | Err(_) => {}
+            }
+        }
+        Ok(())
+    }
+
     /// The directory of this project's runs on this machine: one directory for each, named by its
     /// key.
     pub fn runs(&self) -> &Path {

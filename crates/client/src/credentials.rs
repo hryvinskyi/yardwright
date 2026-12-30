@@ -128,6 +128,12 @@ pub trait SecretStore: Send + Sync {
     /// # Errors
     /// The store's failure, in words.
     fn write(&self, key: &CredentialKey, token: &Token) -> Result<(), String>;
+
+    /// Takes the key's token out; nothing when none is filed.
+    ///
+    /// # Errors
+    /// The store's failure, in words.
+    fn remove(&self, key: &CredentialKey) -> Result<(), String>;
 }
 
 /// The credentials file as written.
@@ -296,13 +302,37 @@ impl Credentials {
         })
     }
 
+    /// Takes the key's token out of the credentials file, and out of the OS credential store when the
+    /// file says it is there; nothing when none is stored.
+    ///
+    /// # Errors
+    /// [`CredentialError`].
+    pub fn forget(&self, key: &CredentialKey) -> Result<(), CredentialError> {
+        let mut document = self.load()?;
+        let Some(at) = document
+            .credentials
+            .iter()
+            .position(|entry| entry.key() == *key)
+        else {
+            return Ok(());
+        };
+        if document.credentials.remove(at).keychain {
+            self.store.remove(key).map_err(CredentialError::Store)?;
+        }
+        self.replace(&document)
+    }
+
     fn save(&self, entry: Entry) -> Result<(), CredentialError> {
         let mut document = self.load()?;
         let key = entry.key();
         document.credentials.retain(|known| known.key() != key);
         document.credentials.push(entry);
         document.credentials.sort_by_key(Entry::key);
-        let text = toml::to_string(&document).map_err(|error| CredentialError::Invalid {
+        self.replace(&document)
+    }
+
+    fn replace(&self, document: &Document) -> Result<(), CredentialError> {
+        let text = toml::to_string(document).map_err(|error| CredentialError::Invalid {
             path: self.path.clone(),
             reason: error.to_string(),
         })?;
@@ -373,6 +403,11 @@ impl SecretStore for WithOlderService {
     fn write(&self, key: &CredentialKey, token: &Token) -> Result<(), String> {
         self.current.write(key, token)
     }
+
+    fn remove(&self, key: &CredentialKey) -> Result<(), String> {
+        self.current.remove(key)?;
+        self.older.remove(key)
+    }
 }
 
 /// The operating system's credential store under [`KEYCHAIN_SERVICE`], read under
@@ -420,6 +455,13 @@ impl SecretStore for OsKeychain {
         self.entry(key)?
             .set_password(token.expose())
             .map_err(|error| error.to_string())
+    }
+
+    fn remove(&self, key: &CredentialKey) -> Result<(), String> {
+        match self.entry(key)?.delete_credential() {
+            Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
+            Err(error) => Err(error.to_string()),
+        }
     }
 }
 
@@ -482,6 +524,11 @@ mod tests {
                 .lock()
                 .unwrap()
                 .insert(key.account(), token.clone());
+            Ok(())
+        }
+
+        fn remove(&self, key: &CredentialKey) -> Result<(), String> {
+            self.tokens.lock().unwrap().remove(&key.account());
             Ok(())
         }
     }
@@ -664,6 +711,32 @@ mod tests {
             Some(&token("yw_older")),
             "the older service is never written"
         );
+    }
+
+    #[test]
+    fn a_forgotten_login_is_gone_wherever_it_was_kept_and_the_others_stay() {
+        let dir = tempfile::tempdir().unwrap();
+        let acme = key("https://yw.example.com", "acme");
+        let globex = key("https://yw.example.com", "globex");
+        let current = holding(&acme, None);
+        let older = holding(&acme, Some("yw_older"));
+        let creds = over_both(dir.path(), &acme, current.clone(), older.clone());
+        creds.save_in_store(&acme, &token("yw_fresh")).unwrap();
+        creds.save_in_file(&globex, &token("yw_globex")).unwrap();
+
+        creds.forget(&acme).unwrap();
+        assert_eq!(
+            creds.token(&acme, ReadMode::Interactive).unwrap(),
+            TokenLookup::Missing
+        );
+        for store in [current, older] {
+            assert!(store.tokens.lock().unwrap().is_empty());
+        }
+        assert_eq!(creds.sole_key().unwrap(), Some(globex.clone()));
+
+        creds.forget(&acme).unwrap();
+        creds.forget(&globex).unwrap();
+        assert_eq!(creds.sole_key().unwrap(), None);
     }
 
     #[test]

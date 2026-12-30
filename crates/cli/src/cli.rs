@@ -114,6 +114,9 @@ pub enum Command {
     Whoami,
     /// Open the board in your browser, signed in as you, or the window of one work item.
     Open(OpenArgs),
+    /// Try yw on this computer: start a server for you alone in a container, with this repository as its
+    /// project, sign in and open the board. Run again, it starts the same server with its data.
+    Try(TryArgs),
     /// Show the live and stale claims and the areas they hold.
     Status,
     /// List work items in queue order, a page at a time.
@@ -298,6 +301,20 @@ pub struct OpenArgs {
     /// first, so it is printed at a terminal only.
     #[arg(long)]
     pub print: bool,
+}
+
+/// `yw try`.
+#[derive(Debug, Args)]
+pub struct TryArgs {
+    /// Go ahead without asking.
+    #[arg(long)]
+    pub yes: bool,
+    /// Stop the server; its data stays.
+    #[arg(long, conflicts_with = "remove")]
+    pub stop: bool,
+    /// Remove the server, its data, the sign-in and the settings file, for good.
+    #[arg(long)]
+    pub remove: bool,
 }
 
 /// `yw login`.

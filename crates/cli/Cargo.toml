@@ -42,6 +42,7 @@ rpassword = "7.5.4"
 zeroize = "1.9.2"
 ring = "0.17.14"
 same-file = "1.0.6"
+url = "2.5.8"
 yw-code-graph = { version = "0.9.0", path = "../code-graph" }
 yw-ratchet = { path = "../ratchet" }
 
@@ -53,7 +54,6 @@ yw-test-server = { path = "../test-server" }
 minisign = "0.10.0"
 serde_json = "1.0.154"
 tempfile = "3.27.0"
-url = "2.5.8"
 
 [[bench]]
 name = "warm_hook"

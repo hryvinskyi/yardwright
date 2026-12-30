@@ -1,6 +1,7 @@
 //! `yw login` and `yw whoami`, and which token a checkout signs in with.
 
 use yw_domain::member::Role;
+use yw_test_server::unreachable;
 
 use crate::support::{API_REMOTE, Setup, json, make_checkout, status, text};
 
@@ -45,6 +46,18 @@ fn login_stores_the_token_for_its_project_and_whoami_reads_it_back() {
         line.contains("bob") && line.contains("repository api"),
         "{line}"
     );
+}
+
+#[test]
+fn a_server_on_this_computer_is_asked_itself_whatever_proxy_the_environment_names() {
+    let setup = Setup::new();
+    let proxy = unreachable().unwrap();
+    let mut yw = setup.yw(&setup.bob, &setup.elsewhere());
+    for name in ["HTTP_PROXY", "http_proxy", "ALL_PROXY"] {
+        yw.env(name, &proxy);
+    }
+    let out = yw.env_remove("NO_PROXY").arg("whoami").output().unwrap();
+    assert_eq!(status(&out), 0);
 }
 
 #[test]

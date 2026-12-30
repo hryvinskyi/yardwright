@@ -91,6 +91,11 @@ impl ServerUrl {
         &self.0
     }
 
+    /// Whether the server is on this very computer: its host is a loopback one.
+    pub fn is_on_this_computer(&self) -> bool {
+        Url::parse(&self.0).is_ok_and(|url| url.host().is_some_and(|host| is_loopback(&host)))
+    }
+
     /// The URL of a route of the API (`/v1/me`) under this server.
     pub(crate) fn route(&self, path: &str) -> String {
         format!("{}{path}", self.0)

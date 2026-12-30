@@ -104,8 +104,27 @@ The server is a container image, `ghcr.io/hryvinskyi/yw`, from the same releases
 
 ## Quick start
 
-**A server, to try it out** (plain HTTP on the loopback address only; [docs/operations.md](docs/operations.md) has
-the real deployment):
+**To try yw alone**, install [the command line](#the-command-line) and Docker or Podman, and run this in a git
+repository:
+
+```sh
+yw try
+```
+
+It shows what it will make and asks before it makes anything. Then it starts a server on this computer in a container,
+makes a project for the repository, signs you in as its admin and opens the board in your browser. Git lists no new file
+in the repository.
+
+```sh
+yw new "Refund rounding"       # a first work item
+yw try --stop                  # stop the server; its data stays, and yw try starts it again
+yw try --remove                # remove the server, its data, the sign-in and the settings file
+```
+
+[A trial on your own computer](docs/operations.md#a-trial-on-your-own-computer) says what it makes and where. To work
+with others, set up a server and a client as below.
+
+**A server** (plain HTTP on the loopback address only; [docs/operations.md](docs/operations.md) has the real deployment):
 
 ```sh
 docker run -d --name yw -p 127.0.0.1:8080:8080 -v yw-data:/data ghcr.io/hryvinskyi/yw:latest
@@ -1523,6 +1542,9 @@ sent again. The hooks, `yw sync`, `yw mcp` and the checks git's hooks run (`yw c
 their limits (a hook's calls 2 seconds; the others 2 seconds to connect and 5 in all) and send nothing again.
 
 ```sh
+yw try [--yes]                                  # a server for you alone on this computer, with this repository as its project
+yw try --stop                                   # stop that server; its data stays
+yw try --remove [--yes]                         # remove it with its data, the sign-in and the settings file
 yw login [--server <url>] [--keychain]          # sign in; the token comes from standard input
 yw whoami                                       # who the stored token signs in as, and where
 yw open [12] [--print]                          # the board, or an item's window, in your browser, signed in as you

@@ -1,11 +1,11 @@
 # Running the server
 
 The server is one process on one SQLite file. It speaks plain HTTP on port 8080 and expects a proxy in front of it to
-terminate TLS. This page covers the image, the compose example behind Caddy in both TLS modes, running behind a CDN,
-configuration, notifications through Slack, Telegram and email, the GitHub tokens of members, turning the tracker on and
-what it writes and reads, members joining and leaving, making, naming and deleting projects, how long records are kept,
-snapshots and restore, moving a project to another server, matching by meaning, upgrades, upgrading from dibs, the lock
-file and the GHCR package.
+terminate TLS. This page covers the image, a trial on your own computer, the compose example behind Caddy in both TLS
+modes, running behind a CDN, configuration, notifications through Slack, Telegram and email, the GitHub tokens of
+members, turning the tracker on and what it writes and reads, members joining and leaving, making, naming and deleting
+projects, how long records are kept, snapshots and restore, moving a project to another server, matching by meaning,
+upgrades, upgrading from dibs, the lock file and the GHCR package.
 
 ## The image
 
@@ -33,6 +33,51 @@ Build it yourself from the repository root, which is the build context:
 ```sh
 docker build -f deploy/Dockerfile -t yw-server .
 ```
+
+## A trial on your own computer
+
+`yw try` starts a server for one person, in a container on the computer it runs on. The git repository it runs in is the
+project. It needs Docker or Podman, and takes the first of the two that is installed, runs its containers on this
+computer and answers. Before it makes anything, it lists what it will make and asks. `--yes` agrees in advance; without
+it and without a terminal, nothing is made and the exit status is 2.
+
+| What it makes | Where |
+|---|---|
+| A container and a volume, both named `yw-try-<id>` with the label `yw.try=<id>` | in Docker or Podman |
+| The image `ghcr.io/hryvinskyi/yw:<version>`, of the same version as `yw` | in Docker or Podman |
+| The settings file `.yw.toml`, and the line `/.yw.toml` that keeps git from listing it | the top of the repository, and `.git/info/exclude` |
+| The sign-in of the project's admin, who is you | the [credentials file](../README.md#configuring-a-client) |
+| A note of all this, by which `yw try` finds it again | `tries/` in yw's state directory |
+
+The project has the folder's name, and one area, `all`, which covers every path.
+
+- **Start it again** with `yw try`, for instance after the computer was restarted. It has the same address and the same
+  data. When somebody removed the container, `yw try` makes another over the same volume. When the volume is gone, so is
+  the data, and `yw try` says so and makes nothing.
+- **Stop it** with `yw try --stop`. **Remove it** with `yw try --remove`, which asks first, because the data goes with
+  it. Only the image stays. A settings file that you changed stays too, and the command says so.
+- **When a step fails**, `yw try` takes back what it had made, and names what it could not take back. The next `yw try`,
+  or `yw try --remove`, tries that again. It touches only what carries its own label.
+- **The address** is `http://127.0.0.1` with a port from 20000 to 29999, so no other computer reaches the server. Other
+  users of the same computer do, and need a token to sign in, as anywhere.
+- **The version** stays the one it was made with, also after `yw self-update`.
+
+What it refuses, with nothing made:
+
+| Message | What to do |
+|---|---|
+| `neither Docker nor Podman was found` | Install one of them. |
+| `… does not answer` | Start Docker Desktop, the Docker service or the Podman machine. |
+| `… is connected to …, which may be another computer` | Connect it to this computer: unset `DOCKER_HOST` or `CONTAINER_HOST`, or choose another context or connection. Docker over SSH is refused even when the address is this computer's. |
+| `This repository works with the project … already` | Nothing: the repository has its server. `yw open` shows the board. |
+| `YW_TOKEN is set` | Unset it. Every command would sign in with it in place of the trial's sign-in. |
+
+The image is built for x86-64. On another processor the server runs in emulation, more slowly; Docker Desktop and the
+Podman machine have it, and on Linux you install it (QEMU with `binfmt_misc`). On Windows everything works but
+[runs](#local-runs), which need macOS or Linux.
+
+See the parts of every trial on a computer with `docker ps --all --filter label=yw.try` and
+`docker volume ls --filter label=yw.try`, or the same with `podman`.
 
 ## Deploying with the compose example
 
