@@ -2670,6 +2670,11 @@ a pull request is recorded or dropped. Once a pull request is set aside (below),
 next request. Recording one the claim has changes `more` and, when the request names a `head` or yw has learned the pull
 request's head since, the claim's branch; nothing else.
 
+yw records an open pull request itself where the server reads the project's pull requests from GitHub: on the claims of
+its author that work on its head branch, or else on the one claim of its author whose item or issue its branch or its
+title names by number (see [operations](operations.md#the-forge)). The holder drops it as any other. yw does not record
+it again while it stays open.
+
 One pull request may deliver several items: its holder records it on each of their claims, one request for each item,
 and every one of those claims is in review on it, with a `more` of its own. The claims that record one pull request
 belong to one member; a claim of another member is refused with `pr_recorded`.
@@ -2790,7 +2795,8 @@ carries the `source`, marks each change of branch. What records it, strongest fi
 
 1. `pull_request`: the head branch of a pull request the claim recorded for review, sent as `head` with the review
    (`POST /v1/items/{id}/review`) or by an integration with the pull request's state (`POST /v1/prs/state`), recorded
-   in the repository the pull request belongs to; the head a merge report carries records nothing;
+   in the repository the pull request belongs to. A pull request that yw recorded by itself brings its head branch in
+   the same way. The head a merge report carries records nothing;
 2. `worktree`: the branch of a pool worktree the member holds for the claim's item, sent with the worktree's signs of
    life (`branch` of `POST /v1/worktrees/beat`, see [Worktrees](#worktrees)) or with an edit check that reserves and
    names the worktree it is made in (`worktree` of `POST /v1/edit-check`), and recorded on the member's live claim on
@@ -3971,7 +3977,7 @@ there is refused.
 | `GET /ui` | `308` to `/ui/`. |
 | `GET /ui/` | Now: what waits for a person's look, every claim by how long it has been held, and what happened today. |
 | `GET /ui/kanban` | Kanban: the page the board is drawn on. The board itself is read from `GET /ui/api/kanban`. With `?new=1` the form of a new item opens over it, for a viewer who may change the project. |
-| `GET /ui/kanban/items/{id}` | Kanban, with the window of that item open over it. An address that names no item of the project answers `404` with the board all the same. |
+| `GET /ui/kanban/items/{id}` | Kanban, with the window of that item open over it. An address that names no item of the project answers `404` with the board all the same. With `?like={run}`, a run of the viewer on that item that is over, the form of a start opens too, filled in as that run was started. When no other run can be started, the page says why. |
 | `GET /ui/kanban/items/{id}/runs/{run}` | Kanban, with what that run of the item did in the item's window. A member who does not run it is told whose run it is. A run that is not one of the item's answers `404` with the board all the same. |
 | `GET /ui/kanban/items/{id}/runs/{run}/agents/{helper}` | The same, with the steps of a helper of the run. |
 | `GET /ui/kanban/items/{id}/runs/{run}/sessions/{session}` | The same, with the steps of one session of the run, by its number. When the run has no such session, the answer is the same and the page says so. |

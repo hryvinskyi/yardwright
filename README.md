@@ -789,6 +789,9 @@ agents of a [profile](#name-agents-to-choose-from), and `--pipeline <name>` the 
 the same pull request delivers. Set `refs = true` under `[run]` to include `Refs #N` for every linked
 issue in each generated commit. This requires issue references in the target repository.
 
+A run can also go on from an open pull request or from the work of another run: see [Begin a run from work that is there
+already](docs/operations.md#begin-a-run-from-work-that-is-there-already).
+
 A run without a pipeline of its own goes through these steps:
 
 1. **Preparing.** yw borrows a prepared pool worktree or creates a standalone one at `<checkout>-runs/<run>`.
@@ -1027,7 +1030,11 @@ yw run reconcile r-3f9c0a1b2d4e                 # check configured issue label e
 - **When it cannot work on.** `yw run resume` refuses in these cases, for a review too, and says which one it is:
   - Somebody else pushed to the branch.
   - The branch on your machine holds commits the run did not make.
+  - The pull request goes into another base on GitHub than before.
   - The time or the budget of the run is spent.
+
+  What to do about each is told under [When a start or a change is
+  refused](docs/operations.md#when-a-start-or-a-change-is-refused).
 
   What the run has not heard yet waits until you take it back. What it had begun on stays with the run, and cannot be
   taken back. The run still does what it owes the pull request, such as the comment after its checks.
@@ -1050,6 +1057,8 @@ yw run reconcile r-3f9c0a1b2d4e                 # check configured issue label e
   Files that git ignores do not count and go with it. In a submodule, a commit counts when its remote does not have it.
   Once the run is over, `yw run listen` removes the worktree by itself under the same rule. No worktree is opened for a
   run that is over; its work is in its branch.
+- **Deleting the work of a run.** Once a run is over, you can delete its branch, its worktrees and its outputs from the
+  machine: see [Delete the work of a run](docs/operations.md#delete-the-work-of-a-run).
 - **Checking a merge.** `yw run status` reads each waiting run's pull request. The project’s delivery rules determine
   which merges count. Closing a PR without delivery can return its claim to work. A project that requires
   separate QA evidence still needs that evidence before its tracker closes an issue.
@@ -1115,20 +1124,31 @@ start here with the agents of `[run]` or of any profile, and otherwise says why 
 `yw run 12` starts: the same `run.toml`, checks, limits and rules, on the same machine, as you.
 
 - **Start.** On the Kanban screen open a card and choose *Claim it…*, then *My agents*. With several machines or
-  checkouts that listen, choose one. The form shows the description your agents will work by. *Base branch* takes
-  another branch than the machine's `run.toml` names; leave it empty for that one. *Which agents* offers the
-  [profiles](#name-agents-to-choose-from) of that machine, each with its programs, models and reasoning effort. One
+  checkouts that listen, choose one. The form shows the description your agents will work by. *Start from* offers the
+  base branch, an open pull request, or [the work of another
+  run](docs/operations.md#begin-a-run-from-work-that-is-there-already). Under *More about its pull request*, *Base
+  branch* takes another branch than the machine's `run.toml` names; leave it empty for that one. *Which agents* offers
+  the [profiles](#name-agents-to-choose-from) of that machine, each with its programs, models and reasoning effort. One
   that no run can work with is out of reach and says why. *Which pipeline* offers the [orders of
-  steps](#give-a-run-another-order-of-steps) of that machine, by name and title. The run takes the areas the
-  item names and those you add. It starts only on an item that nobody holds, you included, and that still says what you
-  read: when somebody changed the title, the description, the areas or the item's own files since, it does not start.
-  Read the item again and ask again.
+  steps](#give-a-run-another-order-of-steps) of that machine, by name and title. The run takes the areas the item names
+  and those you add. It starts only on an item that nobody holds. An item that you hold yourself, in review with an open
+  pull request, takes a run that goes on in this pull request: choose *Have agents work on it…* beside it in the item's
+  window. The item must also still say what you read: when somebody changed the title, the description, the areas or the
+  item's own files since, the run does not start. Read the item again and ask again.
+- **Start another like it** with *Start another like it…* in the menu of a run of yours that is over. The form opens
+  with the machine, the agents, the pipeline and the place that run began from.
 - **A machine that cannot open pull requests** is not offered: without `gh`, or with `gh` signed out, a run would do its
   work and end without one. The form names the command to run there, and offers the machine within seconds of it. The
   listener prints the same.
 - **Bring the base in** with *Bring the base in…*, for a run whose pull request waits for you. *Branches* in the window of
   the item says how many commits each branch is behind its base. The button stands at the branch of the run when its base
   got something new, and under *Branches* while nobody measured that. It does what `yw run bring-in-base` does.
+- **Settle a run and its pull request that went apart** at the branch of the run: publish the work it left, change the
+  base, go on from commits that others pushed, or [see which files
+  conflict](docs/operations.md#see-which-files-conflict). See [Settle a run and its pull request that went
+  apart](docs/operations.md#settle-a-run-and-its-pull-request-that-went-apart).
+- **Delete the work of a run that is over** with *Delete its work…* in its menu. See [Delete the work of a
+  run](docs/operations.md#delete-the-work-of-a-run).
 - **Stop** with *Stop the run…*. It does what `yw run stop` does. It is not offered while the run opens its pull request.
 - **Change how runs work there** in *Settings*, under *My machines*: the agents, the profiles, the pipeline, the base
   branch, the names of branches and how pull requests look. See
