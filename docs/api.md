@@ -3305,8 +3305,9 @@ settings.
 
 **Rights.** Who reads the graph of a repository stands in the settings (`readers`, see [Settings](#settings)). An admin
 and the importer publish every target. A member publishes the branches that their live claims record, with the bases of
-these branches. A repository that is closed to the caller is answered exactly as one that does not exist: `not_found`
-(`404`). Who reads it and may not publish the target is answered `forbidden` (`403`).
+these branches, but never the default branch, also when a claim records it. A repository that is closed to the caller is
+answered exactly as one that does not exist: `not_found` (`404`). Who reads it and may not publish the target is
+answered `forbidden` (`403`).
 
 **When the graphs cannot be used.** Every route of this section answers `503 code_graph_unavailable` on a server that
 keeps no graphs, and on one whose file of graphs cannot be used. The message says which. Everything else of the server
@@ -3539,6 +3540,9 @@ and the [guide](code-graph.md) says how to read the answers.
 - `before` is `{ "state": "missing", "revision": …, "gap": …, "command": … }` when the commit to compare with is not
   published. `impact` and `related` are left out then. The branch is not compared with a newer state of the default
   branch: the changes of others would look like its own. `command` publishes what is missing.
+- `before` is `{ "state": "default_branch" }` when the branch is the default one and you gave no `base`: it left no
+  other branch, so it is compared with nothing. `impact` and `related` are left out then too. Pass `base` to compare it
+  with a commit.
 - `related` lists the live claims whose branches change the places that this part of the answer names. The `ground` is
   `declaration` (they change a file that this branch changes), `consumer` (they change a file that uses what this branch
   changes) or `contract` (this branch changes a declared contract that they change too or rely on). At most 50 items are
@@ -3743,7 +3747,7 @@ out:
 |---|---|
 | `readers` | The handles of the members who read the graph. Without it every member does; an empty list is nobody. An admin who is not in it does not read the graph either. A handle named for the first time must be a member's (`404 not_found`); one who leaves the project may stay in the list and reads nothing. |
 | `texts` | Whether the server keeps texts of the source and shows them beside the graph: default `false`. Set back to `false`, it shows none from then on. Texts sent before stay in the server's file until the generation they came with goes. |
-| `keep` | How many generations of each branch are kept: 1 to 50; default 5. |
+| `keep` | How many generations of each branch are kept: 1 to 50; default 5. A commit that a kept branch is compared with stays beyond this number. |
 | `branch` | The default branch, which a question that names none is about. Without it, the one the forge names, and else `main`. |
 
 A client older than 0.10.0 refuses settings that hold `code`, so the server leaves it out of what it answers to one.

@@ -340,6 +340,7 @@ POST /v1/code/{repo}/publications manifest.inputs (required)
 POST /v1/code/{repo}/publications manifest.inputs.adapters.<name>
 POST /v1/code/{repo}/publications manifest.inputs.artifacts.<name>
 POST /v1/code/{repo}/publications manifest.inputs.build
+POST /v1/code/{repo}/publications manifest.inputs.evidence
 POST /v1/code/{repo}/publications manifest.inputs.facts (required)
 POST /v1/code/{repo}/publications manifest.inputs.files (required)
 POST /v1/code/{repo}/publications manifest.inputs.grammars.<name>
@@ -1650,7 +1651,7 @@ files::FilesAnswer.files[]: files::FileView
 files::RemovedAnswer.removed
 gaps::Gap.detail (may be absent)
 gaps::Gap.path (may be absent)
-gaps::Gap.reason = unknown_language | grammar_error | file_too_large | too_many_facts | term_too_large | conditional | macro_call | dynamic_name | dynamic_registration | unknown_receiver | unresolved_name | member_not_here | not_stated | external_package | several_targets | type_cycle | conflicting_evidence | no_semantic_index | adapter_missing | adapter_failed | adapter_silent | version_unknown | base_moved | no_snapshot | text_unavailable | restricted | operations_unread | other
+gaps::Gap.reason = unknown_language | grammar_error | file_too_large | too_many_facts | term_too_large | conditional | macro_call | dynamic_name | dynamic_registration | unknown_receiver | unresolved_name | member_not_here | not_stated | external_package | several_targets | type_cycle | conflicting_evidence | no_semantic_index | adapter_missing | adapter_failed | adapter_silent | version_unknown | base_moved | no_snapshot | text_unavailable | restricted | operations_unread | names_unread | other
 gaps::Gap.repository (may be absent)
 gaps::Gap.site: place::Site (may be absent)
 grants::AskAnswer.area
@@ -1691,8 +1692,10 @@ hold::UntilCommit.repo
 hold::UntilItem.item
 hold::UntilItem.reaches
 impact::Before(compared).version: snapshot::Version
+impact::Before(default_branch)
 impact::Before(missing): impact::MissingBase
 impact::Before.state = compared
+impact::Before.state = default_branch
 impact::Before.state = missing
 impact::BranchImpact.actual: snapshot::Version
 impact::BranchImpact.before: impact::Before
@@ -2323,6 +2326,7 @@ snapshot::Layer.kind = working
 snapshot::SnapshotInputs.adapters.<name>
 snapshot::SnapshotInputs.artifacts.<name>
 snapshot::SnapshotInputs.build (may be absent)
+snapshot::SnapshotInputs.evidence
 snapshot::SnapshotInputs.facts
 snapshot::SnapshotInputs.files
 snapshot::SnapshotInputs.grammars.<name>

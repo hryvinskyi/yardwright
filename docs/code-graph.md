@@ -53,6 +53,9 @@ When a name matches several definitions, use a position to choose one. Add `()` 
 `yw explore 'Catalog::items()'` where the class also has an `items` property. A trailing asterisk selects a prefix, as
 in `yw explore 'Transport::se*'`. Quote the pattern to keep the shell from expanding it.
 
+When the outer part of a name fits nothing, as `billing` in `billing::Queue::run`, the answer tells the definition and
+says which part did not fit. Asked for a place, it also says what is not known of the name there.
+
 Several names in one question, as in `yw explore 'Queue::run' 'Transport::send'`, are answered together with the ways
 between them.
 
@@ -63,11 +66,16 @@ A question can also be a sentence, as in `yw explore 'where is a refund rounded'
   source does. Plain words beside such a name are not looked up: put them in backticks too.
 - **Several plain words** are names only when each word that names something names one definition, as in
   `yw explore 'from fetch to count'`. Otherwise the answer lists up to ten definitions with some of the words in their
-  names or in the names of what holds them, the best match first, and tests last. None of several is told as proven or
-  with its uses: ask for one of them by its place.
+  names or in the names of what holds them, the best match first, and tests last. A word that few definitions hold
+  counts for more. None of several is told as proven or with its uses: ask for one of them by its place. Up to 4,000
+  matches are looked at, and when that leaves too few outside of tests, the answer says so.
 - **Words that only hold an English sentence together**, such as `where`, `is`, `from` and `the`, are left out. To ask
   for a definition with such a name, write the word alone, in backticks or with `()`.
 - **Endings.** `refunds` and `refunding` find `refundTotal` too. A word of fewer than four letters is found only whole.
+- **No definition fits.** The answer then names the files that hold one of the first 16 words where nothing explains it,
+  and says how many words were not looked for.
+
+One question takes up to 16 names. Plain words that name definitions count too, and with more the question is refused.
 
 ## Read the answer
 
@@ -104,7 +112,15 @@ for implementations, tests and code. Besides definitions, these can be changed:
 | `configuration changed`, with an operation or a version behind the path | A [document of an interface](#documents-of-interfaces) describes the operation for the first time, no longer or otherwise, or it has another version | The documents of other repositories that describe the same operation. These commands read one checkout, so they name none |
 | `evidence changed` | The file is the same in both states, and the builds of the two say something else of it | Nobody: the code is the same |
 
-A use of a package by its full path, without an import, is not listed.
+A use of a package by its full path, without an import, is not listed. A package that several tables of a manifest need
+is told once for each import, with all of its requirements and locked versions.
+
+- **`signature changed`** is also told of a definition that more or less of the code may name than before, such as one
+  that its file does not export any more.
+- **A use leads nowhere** only when nothing that was not read or is not known could still hold its target. Otherwise the
+  use is listed without that, and "Not known" names the reason with its place.
+- **A removal** from a file or a manifest that was not read whole says that it is not certain. When only one of the two
+  states of a file could be read, the file is named under "Not known", and nothing in it is told as removed or added.
 
 An empty answer has two forms. "There is no such definition" means that everything was looked at. "No such definition
 was found, and not everything is known" means that a part named under "Not known" may hide one. Neither is a failure:
@@ -130,9 +146,10 @@ Changed
   configuration changed  openapi.yaml  (GET /widgets/{id} changed, version 1.4.0 -> 2.0.0)
 ```
 
-An operation counts as changed when its text changed, a part of the document that it refers to, or what the document
-states for all operations, such as `security`. Moving it or putting its keys in another order is no change. When you
-rename a parameter of its route, yw tells the operation as changed, and not as removed and added.
+An operation counts as changed when one of these changed: its text, a part of the document that it refers to, a security
+scheme that it names, or what the document states for all operations, such as `servers`. The `security` of the document
+counts only for operations that state none of their own. Moving an operation or putting its keys in another order is no
+change. When you rename a parameter of its route, yw tells the operation as changed, and not as removed and added.
 
 **Which code serves an operation.** An OpenAPI document does not say whether the repository serves an operation or
 calls it. yw takes the repository for the one that serves it when exactly one public definition outside of tests has the
@@ -174,6 +191,28 @@ Webhooks, callbacks, replies and channels without an operation are not read, and
 A change inside a JSON document that yw could not read whole, neither before nor after it, is not told either, unless it
 concerns an operation that yw knows.
 
+### Why a use is only possible
+
+A use is proven when the code leaves nothing else that could run there. In these cases it is told as possible:
+
+| Language | What the code does |
+|---|---|
+| Rust | A type and a trait of it both have a method of the name, and it is called on a value. Both are told. `<Type as Trait>::method` means the one of the trait |
+| Rust | `lib.rs` and `main.rs` stand in one directory, and a file is declared with `mod` by both or by neither. A name of the crate root may then be of either. A file that only one of them declares belongs to that one |
+| Rust | A file in `tests`, `examples` or `benches` deeper below `src` may be a program or a module. yw looks for its modules at both places, and tells both when both hold a file |
+| Rust, PHP | The only member of the name is private, and the code may not name it there |
+| Python | A value of a tuple is taken after a star, or with a number that is not written out. It may be any of the values. Otherwise a part of a tuple has the type of its place |
+| Python | A name is given by `from x import *` under a condition, or only under a condition after such an import. Without a condition, a later `from x import *` replaces a name that the module had before |
+| TypeScript, JavaScript | A member of an object is written before something that is spread in the object, which may replace it |
+| JavaScript | A file passes a default on with `Object.assign(exports, require(…))` or `...require(…)` |
+| TypeScript, JavaScript | A namespace with the name of a class or an enum adds members to it, and another file uses such a member. "Not known" then says that it may be registered or replaced at run time |
+
+**Names of packages.** A name inside an npm package leads only to what its `exports` offers. Without `exports` it is the
+path of a file. The aliases of a `tsconfig.json` hold only for the files of its own package. `export *` does not pass on
+`default`. A Python directory is a package when `pyproject.toml` or `setup.cfg` names it or lists what it needs, or when
+a requirements file stands in it. Without a name it is called as its directory. Requirements that `setup.cfg` takes from
+another file are told as not known.
+
 ### What the graph does not see
 
 The graph reads what the code states, and runs nothing. In the cases below an answer can differ from what happens when
@@ -194,6 +233,7 @@ A use or an implementation is not shown:
 | Language | What the code does |
 |---|---|
 | PHP | A function or a method is called with other capital letters than it is declared with |
+| Python | An object is called that is an attribute of another object or comes from another file, as in `other.handler(1)`, or in `handler(1)` after `from .app import handler`. The use of `__call__` is not shown |
 | TypeScript | A class has all members of an interface and does not name it with `implements`. A class that names it is shown, also when only its `static` members fit |
 | All | The file is in UTF-16. It counts as data |
 
@@ -212,7 +252,8 @@ do not count.
 | `--no-text` | Leave out the code |
 | `--verify` | Ask the [programs that you allowed](#ask-programs-of-your-own) about what the code leaves open. Waiting for them is not counted in `--time` |
 
-The answer says which limit ended it. A continuation holds for the same question over the same files. After a change
+The answer says which limit ended it. When the time ends before a further part begins, the answer gives the same text
+for `--continue` back. A continuation holds for the same question over the same files. After a change
 of either, yw refuses it: ask the question again.
 
 The code of up to eight definitions is shown, 12 lines and 2,000 bytes of each at most. It comes from the checkout, or
@@ -275,7 +316,8 @@ yw code publish --require rust=semantic
 ```
 
 Without options, the commit at `HEAD` is published as the default branch. An admin and the importer publish every
-branch. A member publishes the branches of their live claims.
+branch. A member publishes the branches of their live claims, but never the default branch, also when a claim records
+it.
 
 - `--target <branch>` publishes the commit as this branch. For a branch other than the default one, the commit at which
   it left the default one is published first when the server does not have it, because `impact` compares the two.
@@ -287,8 +329,10 @@ branch. A member publishes the branches of their live claims.
   has names, paths, places and digests.
 
 Only facts are sent that the server does not have. When a publication breaks off, run the same command again within 24
-hours: it goes on with the same publication. Publishing the same snapshot twice gives the same generation.
-While the server has no room, `publish` and `restore` wait and ask again.
+hours: it goes on with the same publication. Publishing the same snapshot twice gives the same generation. When the
+branch leaves the default one at another commit by then, as after a merge, the generation gets the new base. What
+builds, programs and reports of coverage said is a part of a snapshot, so the same commit with other evidence is another
+one. While the server has no room, `publish` and `restore` wait and ask again.
 
 **An older commit does not replace a newer one.** yw compares the commit with the published one in the history of your
 clone:
@@ -358,6 +402,7 @@ yw explore --repo api 'Transport::send' --across all
 
 `--repo` takes the id of the repository in the settings, or the end of its address. The default branch answers, unless
 `--branch` or `--rev` names another state; `--rev` takes the full name of a published commit. `impact` needs `--branch`.
+The default branch is compared with nothing by itself: give `--base <commit>` with it.
 It compares the published branch with the commit it left, or with `--base <commit>`, and names the live claims that work
 on the same places. With `--rev` beside `--branch`, `impact` tells what an earlier published commit of that branch
 changed. When the commit that the newest one of the branch left is not published, the answer says which command
@@ -366,6 +411,7 @@ publishes it.
 `--across all` goes on into every other repository that you read, at its default branch.
 `--across web@<commit>,docs@<commit>` does the same, and reads these two at these published commits. The answer names the
 commit that was read of each, and says of every definition outside of the repository you asked in which one it stands.
+What fulfils a contract is looked for in the other repositories too, whether the contract is here or there.
 
 When the words of [a sentence](#pick-the-code-to-inspect) are no names, as in `yw explore --repo api 'where a refund is
 worked out'`, the answer lists definitions with some of them in their names, tests last. A server that [matches by
@@ -382,8 +428,8 @@ answer cannot be gone on with, because the snapshots changed meanwhile, it begin
 ### See it on the board
 
 While somebody holds an item, its window on the board has the section **What it affects**, when graphs are published
-for a repository in which the claim records a branch and you read that repository. The changes of a run have the same
-section, folded.
+for a repository in which the claim records a branch and you read that repository. The default branch is not shown
+there. The changes of a run have the same section, folded.
 
 - Each branch is compared with the commit at which it left the default one. The section lists the definitions that
   changed, who uses each of them, proven and possible apart, and the tests.
@@ -455,9 +501,9 @@ a 2 MiB file. Use an exact path from the Git root and a function name or a quali
 
 The command reports each entry in input order. For automation, read `all_unchanged` in the JSON report.
 A successful exit means the comparison ran. Review each paragraph with a changed, missing or uncertain entry.
-Rust and PHP comparisons ignore ordinary spacing between tokens and preserve literal contents. Other supported
-languages compare the selected bytes. This check covers the local declaration. Imports, dispatch, dependencies
-and configuration can change behavior while the declaration stays the same.
+The comparison is of what the code says, in every language: comments and the spacing between tokens do not count. What
+stands in a literal does, and so does the indentation of a block in Python. This check covers the local declaration.
+Imports, dispatch, dependencies and configuration can change behavior while the declaration stays the same.
 
 ## Keep the index small
 
@@ -486,17 +532,19 @@ yw code prune --rev HEAD
   coverage, how many commits `HEAD` is ahead of it or behind it, and the publications that have not ended. The server is
   waited for 2 seconds at most. Without its answer this part is left out.
 - `index` forces a fresh parse. An imported binding stays while the files at both of its ends give the same facts as
-  before. A failed parse pass or interrupted transaction leaves the previous complete view available.
+  before. It also writes everything that is kept of these files again, so it repairs a damaged cache. A failed parse
+  pass or interrupted transaction leaves the previous complete view available.
 - `prune` refreshes the selected view and compacts SQLite, discarding other cached views and their imported semantics.
   Without `--rev` or `--staged` it keeps the working files and the restored commit under them. The repository and build
   artifacts stay intact. It also deletes the files that earlier versions of yw kept directly in `code/<worktree-key>`,
-  and what is kept there for holds that are over.
+  and what is kept there for holds that are over. A snapshot that is being restored stays for a day from its beginning.
 
 The cache lives under the client's state directory, in `code/<worktree-key>/own`. In a
 [worktree of a pool](#in-a-worktree-of-a-pool) each hold has a directory of its own instead. Set `YW_STATE_DIR` to
-choose a different private location. One worktree can retain its working view, its staged view, a selected revision and
-an impact base. Equal file contents at the same path share the parsed facts across those views. SQLite reuses
-freed pages. Allow extra temporary disk space during a rebuild or compaction.
+choose a different private location. One worktree keeps its working view, its staged view, the eight commits that were
+asked about last, and the commit at `HEAD` once it was asked about. Equal file contents at the same path share the
+parsed facts across those views. SQLite reuses freed pages. Allow extra temporary disk space during a rebuild or
+compaction.
 
 The built-in parsers cover Rust, PHP, Python, TypeScript, TSX, JavaScript and JSX. Hidden paths, symbolic links,
 dependency and build directories listed by `census` and source files over 2 MiB are skipped or marked incomplete.
@@ -504,9 +552,22 @@ A file with invalid UTF-8, binary content, a syntax error or more than 60,000 fa
 The cache contains identifiers, paths, coordinates, fingerprints and relationships. Treat it as private even
 though it does not store full source files. Keep sensitive source outside any checkout you expose to a client.
 
-Files whose names keys and passwords are kept under, such as `.env`, `*.pem` and `credentials.yml`, are never read.
-Of a text file that no adapter reads, such as a YAML or a shell file, only the words are kept. An answer names such a
-file when it holds the name that was asked for. Of a [document of an interface](#documents-of-interfaces) in YAML the
+Files whose names keys and passwords are kept under are never read, such as `.env`, `production.env`, `*.pem`,
+`*.tfvars`, `*.tfstate`, `secrets.yml` and `credentials.yml`.
+
+Of a text file that no adapter reads, such as a YAML or a shell file, only the words are kept. They are published with
+the graph, also without `--texts`. An answer names such a file when it holds the name that was asked for. Words that may
+be secrets are left out:
+
+- When the name of a setting or of a section speaks of a password, a secret, a token, a credential or a key, the words
+  of its value are left out, with the rest of that line, the lines on which the value goes on and the settings below it.
+- The same holds for a `value` that stands beside a `name` or a `key` which speaks of one, as in `name: DB_PASSWORD`.
+- A private key is left out wherever it stands.
+
+`status` counts each file with such values. An answer does not say that a name may stand in one of them. A secret under
+a neutral name is still kept, as in `default = "…"` of Terraform or in the text of an XML element.
+
+ Of a [document of an interface](#documents-of-interfaces) in YAML the
 operations are read too, and the answer says that only these are.
 
 ### Measure the graph
@@ -547,9 +608,10 @@ Your session is the one that `yw worktree take` acts as in the same shell. In a 
 run. All agents of one session may ask in a worktree that one of them holds.
 
 When a worktree is taken or given back, or its hold ends in another way, yw deletes what earlier holds left. A take that
-gives the same holder their worktree back deletes nothing of that hold. What cannot be deleted is named, and is never
-read again, because its name is that of another hold. On Windows this happens while a program still has the cache open.
-The next change of the hold deletes it.
+gives the same holder their worktree back deletes nothing of that hold. The deletion also works when the directory of
+the worktree is gone. When the record of the hold does not say where its code was kept, yw says that it could not be
+looked for. What cannot be deleted is named, and is never read again, because its name is that of another hold. On
+Windows this happens while a program still has the cache open. The next change of the hold deletes it.
 
 The programs that you allowed, in `code.toml`, belong to the machine and stay.
 
@@ -599,7 +661,9 @@ ASCII. It links exact ranges already recognized by the syntax parser. Unmatched 
 new declarations. The binding count shows how many references matched. A rejected import says why, rolls back and
 leaves the earlier bindings. Successful imports replace the same build name and coexist with other builds for the
 selected commit. When the new index lacks files that the one before it covered, the import and `yw code status` name
-them. Conflicting targets remain ambiguous. Switching the selected revision drops its previous imports.
+them. Files of the index that yw does not read as code, such as those below `vendor`, are passed over and counted.
+Conflicting targets remain ambiguous. An import goes with its commit, once eight others were asked about after
+it. The commit at `HEAD` keeps its imports.
 
 ### Bindings and local changes
 
@@ -650,7 +714,9 @@ yw explore 'Queue::run' --rev HEAD
 - `tests` says how each test ended, and `result` how the whole run ended: `passed` or `failed`. A test that `tests`
   does not name has passed when the whole run passed. When the run failed, its result is unknown.
 
-Under "Tests", `sends_once  ran Queue::run: passed` comes from a report. A test that is there only because calls lead
+Under "Tests", `sends_once  ran Queue::run: passed` comes from a report. When several reports speak of the same test and
+definition, each line ends with `in the report` and the first twelve letters of the report's digest, as `yw code status`
+shows them. A test that is there only because calls lead
 from it to the definition says that nothing shows that it ran it. A line that two functions share counts for neither,
 unless the report counts the functions themselves and they begin on different lines. For a working or staged view, a
 report counts for each file that is the same as in the commit at `HEAD`.
@@ -803,10 +869,10 @@ What a program said of a commit is kept with that commit. What it said of local 
 change of any file.
 
 All of that counts only for exactly the program that the entry allows now: its id and version, its file and that file's
-SHA-256, its `arguments`, its `environment` names and `trust_checkout`. When one of them changes, or the entry goes, the
-next question forgets where the program said that names lead, and the files that it read are read anew. `yw mcp` and
-`yw code mcp` read the entries when they open the graph and when the hold of their worktree changes, so start them again
-after a change.
+SHA-256, its `kind`, its `arguments`, its `environment` names, its `initialization` and `trust_checkout`. When one of
+them changes, or the entry goes, the next question forgets where the program said that names lead, and the files that it
+read are read anew. `yw mcp` and `yw code mcp` read the entries when they open the graph and when the hold of their
+worktree changes, so start them again after a change.
 
 yw cannot see any other change, such as one in a script, in the value of a variable or in a file of settings. After such
 a change run `yw code index`, which reads every file of the selected view anew. With `--rev` or `--staged` it does so
