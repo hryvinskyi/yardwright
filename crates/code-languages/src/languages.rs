@@ -1,0 +1,102 @@
+//! The languages and the ecosystems that can be read.
+
+use yw_code_model::facts::GrammarVersion;
+use yw_code_model::names::{Ecosystem, Language, RelativePath};
+
+use crate::adapter::{Capabilities, LanguageAdapter};
+use crate::manifests::{CargoReader, ManifestReader};
+use crate::rust::RustAdapter;
+
+/// The adapters of languages and the readers of manifests.
+#[derive(Default)]
+pub struct Languages {
+    adapters: Vec<Box<dyn LanguageAdapter>>,
+    manifests: Vec<Box<dyn ManifestReader>>,
+}
+
+/// One language that can be read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LanguageEntry {
+    /// The language.
+    pub language: Language,
+    /// The version of its grammar and of its adapter.
+    pub grammar: GrammarVersion,
+    /// What its facts can state.
+    pub capabilities: Capabilities,
+}
+
+/// Everything that can be read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Census {
+    /// The languages, by name.
+    pub languages: Vec<LanguageEntry>,
+    /// The ecosystems, by name.
+    pub ecosystems: Vec<Ecosystem>,
+}
+
+impl Languages {
+    /// None at all.
+    pub fn none() -> Self {
+        Self::default()
+    }
+
+    /// Those that this crate brings.
+    pub fn standard() -> Self {
+        Self::none()
+            .with(Box::new(RustAdapter))
+            .with_manifests(Box::new(CargoReader))
+    }
+
+    /// The same with one more language. Of two adapters that read a file the later one is asked.
+    #[must_use]
+    pub fn with(mut self, adapter: Box<dyn LanguageAdapter>) -> Self {
+        self.adapters.push(adapter);
+        self
+    }
+
+    /// The same with one more ecosystem.
+    #[must_use]
+    pub fn with_manifests(mut self, reader: Box<dyn ManifestReader>) -> Self {
+        self.manifests.push(reader);
+        self
+    }
+
+    /// The adapter that reads a file; none when its language is not known.
+    pub fn of(&self, path: &RelativePath) -> Option<&dyn LanguageAdapter> {
+        self.adapters
+            .iter()
+            .rev()
+            .find(|adapter| adapter.reads(path))
+            .map(AsRef::as_ref)
+    }
+
+    /// The readers of manifests, each of an ecosystem.
+    pub fn manifests(&self) -> impl Iterator<Item = &dyn ManifestReader> {
+        self.manifests.iter().map(AsRef::as_ref)
+    }
+
+    /// What can be read.
+    pub fn census(&self) -> Census {
+        let mut languages: Vec<LanguageEntry> = self
+            .adapters
+            .iter()
+            .map(|adapter| LanguageEntry {
+                language: adapter.language(),
+                grammar: adapter.grammar(),
+                capabilities: adapter.capabilities(),
+            })
+            .collect();
+        languages.sort_by(|one, other| one.language.cmp(&other.language));
+        let mut ecosystems: Vec<Ecosystem> = self
+            .manifests
+            .iter()
+            .map(|reader| reader.ecosystem())
+            .collect();
+        ecosystems.sort();
+        ecosystems.dedup();
+        Census {
+            languages,
+            ecosystems,
+        }
+    }
+}

@@ -1,0 +1,285 @@
+//! The digests by which a change of a declaration is told.
+//!
+//! They are taken of the tokens: neither white space nor a comment has a part in them, and a literal
+//! is taken as it stands. A declaration inside another one counts there by its name and its own
+//! digests, so every token is read once however deep declarations stand in each other.
+
+#[cfg(test)]
+#[path = "digests_tests.rs"]
+mod tests;
+
+use std::collections::HashMap;
+
+use tree_sitter::Node;
+use yw_code_model::digest::{Digest, Digester};
+use yw_code_model::reader::Budget;
+
+use super::walk::{Open, Visitor, Walked, Way, walk};
+
+/// What a node is for the digests of the declaration around it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Portion {
+    /// A declaration of its own.
+    Declaration,
+    /// The name of the declaration, which has no part in its own digests.
+    Name,
+    /// What only the declaration itself depends on.
+    Body,
+    /// The members, each a declaration that is told by itself.
+    Members,
+    /// Something before a declaration that belongs to it.
+    Attribute,
+    /// A literal: one token, with every character in it.
+    Literal,
+    /// A token that says something only when more than a closing bracket follows it, as the comma
+    /// after the last argument says nothing.
+    Separator,
+    /// A comment, or a token that says nothing wherever it stands.
+    Nothing,
+    /// Tokens of the part that the node above it belongs to.
+    Tokens,
+}
+
+/// The digests of one declaration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Digested {
+    /// Of what its users depend on.
+    pub signature: Digest,
+    /// Of the rest.
+    pub body: Digest,
+    /// How many tokens the rest has.
+    pub tokens: u32,
+}
+
+/// Says what a node is, given its field and the node above it.
+pub type PortionOf<'p, 't> = dyn Fn(Node<'t>, Option<&str>, Option<Node<'t>>) -> Portion + 'p;
+
+/// The digests of the declarations of a tree, by the id of the node of each. None when the
+/// budget ended the walk.
+pub fn digests<'t>(
+    root: Node<'t>,
+    text: &str,
+    portion: &PortionOf<'_, 't>,
+    budget: &dyn Budget,
+) -> Option<HashMap<usize, Digested>> {
+    let mut reading = Reading {
+        text,
+        portion,
+        found: HashMap::new(),
+        declarations: Vec::new(),
+        parts: Vec::new(),
+        attributes: None,
+    };
+    match walk(root, &mut reading, budget) {
+        Walked::Whole | Walked::Ended => Some(reading.found),
+        Walked::Stopped => None,
+    }
+}
+
+/// The part of a declaration that tokens belong to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Part {
+    Signature,
+    Body,
+    Members,
+    /// Attributes of something that comes yet.
+    Attributes,
+}
+
+/// Tokens that were read.
+#[derive(Default)]
+struct Tokens<'s> {
+    digester: Digester,
+    count: u32,
+    /// A separator behind which nothing was read yet.
+    separator: Option<&'s str>,
+}
+
+/// A declaration that the walk is inside of.
+struct Declared<'s> {
+    name: &'s str,
+    signature: Tokens<'s>,
+    body: Tokens<'s>,
+}
+
+struct Reading<'s, 'p, 't> {
+    text: &'s str,
+    portion: &'p PortionOf<'p, 't>,
+    found: HashMap<usize, Digested>,
+    declarations: Vec<Declared<'s>>,
+    /// The part of each node that the walk is inside of.
+    parts: Vec<Part>,
+    /// Attributes, and how deep they stand.
+    attributes: Option<(usize, Tokens<'s>)>,
+}
+
+impl<'s> Tokens<'s> {
+    fn token(&mut self, text: &'s str) {
+        if matches!(text, ")" | "]" | "}" | ">") {
+            self.separator = None;
+        }
+        self.add(text.as_bytes(), 1);
+    }
+
+    fn add(&mut self, bytes: &[u8], count: u32) {
+        if let Some(separator) = self.separator.take() {
+            self.digester.part(separator.as_bytes());
+            self.count = self.count.saturating_add(1);
+        }
+        self.digester.part(bytes);
+        self.count = self.count.saturating_add(count);
+    }
+
+    fn add_all(&mut self, other: Self) {
+        let count = other.count;
+        self.add(other.digester.finish().as_bytes(), count);
+    }
+}
+
+impl<'s> Reading<'s, '_, '_> {
+    fn text(&self, node: Node<'_>) -> &'s str {
+        self.text.get(node.byte_range()).unwrap_or_default()
+    }
+
+    /// Where the tokens of this moment go; nowhere among members and outside a declaration.
+    fn tokens(&mut self) -> Option<&mut Tokens<'s>> {
+        match self.parts.last()? {
+            Part::Signature => self.declarations.last_mut().map(|own| &mut own.signature),
+            Part::Body => self.declarations.last_mut().map(|own| &mut own.body),
+            Part::Attributes => self.attributes.as_mut().map(|(_, tokens)| tokens),
+            Part::Members => None,
+        }
+    }
+
+    /// The attributes that stand right before this place.
+    fn attributes_here(&mut self) -> Option<Tokens<'s>> {
+        let depth = self.parts.len();
+        self.attributes
+            .take_if(|(own, _)| *own == depth)
+            .map(|(_, tokens)| tokens)
+    }
+
+    /// Counts attributes that no declaration follows as tokens like others.
+    fn settle_attributes(&mut self) {
+        if let Some(attributes) = self.attributes_here()
+            && let Some(tokens) = self.tokens()
+        {
+            tokens.add_all(attributes);
+        }
+    }
+
+    /// The part of the nodes inside a node.
+    fn part(&mut self, portion: Portion) -> Part {
+        let own = self.parts.last().copied().unwrap_or(Part::Members);
+        match portion {
+            Portion::Declaration => {
+                let mut signature = Tokens::default();
+                if let Some(attributes) = self.attributes_here() {
+                    signature.add_all(attributes);
+                }
+                self.declarations.push(Declared {
+                    name: "",
+                    signature,
+                    body: Tokens::default(),
+                });
+                Part::Signature
+            }
+            Portion::Attribute => {
+                let depth = self.parts.len();
+                if self
+                    .attributes
+                    .as_ref()
+                    .is_none_or(|(own, _)| *own != depth)
+                {
+                    self.attributes = Some((depth, Tokens::default()));
+                }
+                Part::Attributes
+            }
+            Portion::Body => Part::Body,
+            Portion::Members => Part::Members,
+            Portion::Name
+            | Portion::Literal
+            | Portion::Separator
+            | Portion::Nothing
+            | Portion::Tokens => own,
+        }
+    }
+
+    /// Ends the innermost declaration, and counts it in the one around it.
+    fn finish(&mut self, node: Node<'_>) {
+        let Some(own) = self.declarations.pop() else {
+            return;
+        };
+        let digested = Digested {
+            tokens: own.body.count,
+            signature: own.signature.digester.finish(),
+            body: own.body.digester.finish(),
+        };
+        self.found.insert(node.id(), digested);
+        if let Some(tokens) = self.tokens() {
+            tokens.token(own.name);
+            tokens.add(digested.signature.as_bytes(), own.signature.count);
+            tokens.add(digested.body.as_bytes(), own.body.count);
+        }
+    }
+}
+
+impl<'t> Visitor<'t> for Reading<'_, '_, 't> {
+    type Gives = ();
+
+    fn enter(
+        &mut self,
+        node: Node<'t>,
+        field: Option<&'t str>,
+        above: Option<&Open<'t, ()>>,
+    ) -> Way<'t> {
+        let portion = (self.portion)(node, field, above.map(|above| above.node));
+        let text = self.text(node);
+        match portion {
+            Portion::Nothing => return Way::Past,
+            Portion::Declaration | Portion::Attribute => {}
+            Portion::Name => {
+                if let Some(own) = self.declarations.last_mut() {
+                    own.name = text;
+                }
+                return Way::Past;
+            }
+            Portion::Separator => {
+                if let Some(tokens) = self.tokens() {
+                    tokens.separator = Some(text);
+                }
+                return Way::Past;
+            }
+            Portion::Body | Portion::Members | Portion::Literal | Portion::Tokens => {
+                self.settle_attributes();
+                if portion == Portion::Literal || node.child_count() == 0 {
+                    let part = self.part(portion);
+                    self.parts.push(part);
+                    if let Some(tokens) = self.tokens() {
+                        tokens.token(text);
+                    }
+                    self.parts.pop();
+                    return Way::Past;
+                }
+            }
+        }
+        let part = self.part(portion);
+        self.parts.push(part);
+        if node.child_count() == 0
+            && let Some(tokens) = self.tokens()
+        {
+            tokens.token(text);
+        }
+        Way::Into
+    }
+
+    fn leave(&mut self, left: Open<'t, ()>, above: Option<&Open<'t, ()>>) -> Option<()> {
+        self.settle_attributes();
+        self.parts.pop();
+        let above = above.map(|above| above.node);
+        if (self.portion)(left.node, left.field, above) == Portion::Declaration {
+            self.finish(left.node);
+        }
+        None
+    }
+}
