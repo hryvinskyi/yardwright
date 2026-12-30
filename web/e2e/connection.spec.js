@@ -205,9 +205,10 @@ test('a conversation takes nothing from another one whose address the page has a
   });
   await page.goBack();
   await expect.poll(() => asked.length).toBe(1);
-  const read = page.waitForResponse((response) => new URL(response.url()).pathname === `/ui/inbox/${first}`);
+  // The page puts a new list in place of this one in the same step in which it hands over the conversation it read.
+  const list = await page.locator('[data-region="list"]').elementHandle();
   await postMessage(yw.url, yw.adminToken, second, 'It is out.');
-  await (await read).finished();
+  await expect.poll(() => list?.evaluate((region) => region.isConnected)).toBe(false);
   await expect(messages).toHaveText([/About the release\./, /It is out\./]);
   await asked[0]?.continue();
   await expect(messages).toHaveText([/About the freeze\./]);

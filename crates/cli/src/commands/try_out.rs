@@ -281,7 +281,7 @@ impl Here<'_> {
         let file = self.place.settings_file();
         let file = file.display();
         let leads_to = self.governed().ok().flatten();
-        if leads_to.as_ref() == Some(&record.key) {
+        if leads_to.is_some_and(|key| key.server == record.key.server) {
             format!(
                 "{file} is not as yw try wrote it, so it stays. It leads to a server that is no longer there, and git lists it again: delete it before the next yw try."
             )

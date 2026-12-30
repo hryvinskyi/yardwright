@@ -188,12 +188,20 @@ fn a_container_that_took_the_name_and_a_settings_file_that_was_changed_stay() {
     let name = running(&desk)["container"].as_str().unwrap().to_owned();
     fs::write(desk.engine.join("containers").join(&name), "of=another").unwrap();
     let settings = desk.folder.join(".yw.toml");
-    let changed = format!("# mine\n{}", fs::read_to_string(&settings).unwrap());
+    let wrote = fs::read_to_string(&settings).unwrap();
+    let lines = wrote.lines().map(|line| match line.split_once(" = ") {
+        Some(("project", _)) => "project = \"mine\"\n".to_owned(),
+        _ => format!("{line}\n"),
+    });
+    let changed: String = lines.collect();
+    assert_ne!(changed, wrote);
     fs::write(&settings, &changed).unwrap();
 
     let out = desk.run(&["try", "--remove", "--yes"]);
     assert_eq!(status(&out), 0);
-    assert!(said(&out).contains("stays"), "{}", said(&out));
+    let told = said(&out);
+    assert!(told.contains("stays"), "{told}");
+    assert!(told.contains("delete it before the next yw try"), "{told}");
     assert_eq!(desk.held("containers"), [name]);
     assert_eq!(desk.held("volumes").len(), 0);
     assert_eq!(fs::read_to_string(&settings).unwrap(), changed);
