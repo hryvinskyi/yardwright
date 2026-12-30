@@ -26,6 +26,8 @@ mod agent;
 mod answer;
 mod ci;
 mod forge;
+#[cfg(test)]
+mod forge_tests;
 mod limits;
 mod outcome;
 mod pipeline;
@@ -42,7 +44,10 @@ pub use agent::{
 };
 pub use answer::{REVIEW_SCHEMA, ReviewUnreadable, read_review};
 pub use ci::{CiCheck, CiStanding, judge_ci, mended_on_the_base, refused_for_a_person};
-pub use forge::{Forge, ForgeError, NewPullRequest, PrState};
+pub use forge::{
+    Forge, ForgeBranch, ForgeError, HeadRepository, NamedPullError, NamedPullRequest,
+    NewPullRequest, OpenPullRequests, PrState, PullRequest, PullRequests, Rest, RetargetError,
+};
 pub use limits::{Limit, Limits, LimitsError, Money, Spent};
 pub use outcome::{Check, Checks, ChecksError, Decision, Finding, Review, ReviewError};
 pub use pipeline::{Does, Expect, Judges, Pipeline, PipelineError, PipelineStep, StepCommand};

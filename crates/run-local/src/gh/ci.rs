@@ -205,13 +205,13 @@ impl GhForge {
             return Err(self.refused("the pull request is a draft"));
         }
         let budget = self.budget();
-        let (me, _): (User, _) = self.get(budget, "user")?;
+        let me = self.signed_in(budget)?;
         let said = |comment: &Comment| {
             comment.body.as_deref().map(str::trim) == Some(text)
                 && comment
                     .user
                     .as_ref()
-                    .is_some_and(|user| user.login == me.login)
+                    .is_some_and(|user| user.login == me.as_str())
         };
         let comments = format!(
             "repos/{}/issues/{}/comments",

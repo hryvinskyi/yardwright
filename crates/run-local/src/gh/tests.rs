@@ -1,7 +1,8 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use yw_run::PrState;
+use yw_run::{ForgeBranch, HeadRepository, PrState};
 
+use super::open_pulls::{ShownPull, named_in};
 use super::pulls::Pull;
 use super::transport::{Response, query_value};
 
@@ -132,4 +133,101 @@ fn a_rate_reset_uses_the_supplied_clock_without_reducing_the_minimum_delay() {
         reply.retry_delay(2, SystemTime::UNIX_EPOCH + Duration::from_secs(2)),
         Some(Duration::from_secs(2))
     );
+}
+
+/// Pull request 7 of `acme/widgets` as it is read from what GitHub shows, with `changed` in it.
+fn read(changed: &[(&str, serde_json::Value)]) -> yw_run::PullRequest {
+    let mut shown = serde_json::json!({
+        "number": 7,
+        "title": "Round the refunds",
+        "state": "open",
+        "merged_at": null,
+        "draft": false,
+        "user": {"login": "alice"},
+        "base": {"ref": "main", "repo": {"full_name": "acme/widgets"}},
+        "head": {
+            "ref": "work",
+            "sha": "a".repeat(40),
+            "repo": {"full_name": "Acme/Widgets"}
+        }
+    });
+    for (at, value) in changed {
+        *shown.pointer_mut(at).unwrap() = value.clone();
+    }
+    let shown: ShownPull = serde_json::from_value(shown).unwrap();
+    shown.read("acme/widgets").unwrap()
+}
+
+#[test]
+fn the_repository_of_a_head_is_its_own_a_fork_or_gone() {
+    for (repo, expected, is_from_a_fork) in [
+        (
+            serde_json::json!({"full_name": "Acme/Widgets"}),
+            HeadRepository::Own,
+            false,
+        ),
+        (
+            serde_json::json!({"full_name": "bob/widgets"}),
+            HeadRepository::Fork("bob/widgets".parse().unwrap()),
+            true,
+        ),
+        (serde_json::Value::Null, HeadRepository::Gone, true),
+    ] {
+        let pull = read(&[("/head/repo", repo)]);
+        assert_eq!(pull.is_from_a_fork(), is_from_a_fork, "{expected:?}");
+        assert_eq!(pull.head_repository, expected);
+    }
+}
+
+#[test]
+fn a_branch_that_git_would_not_take_for_one_keeps_its_name_and_is_marked() {
+    for (name, expected) in [
+        ("work", ForgeBranch::Named("work".parse().unwrap())),
+        ("-work", ForgeBranch::Unfit("-work".to_owned())),
+        ("HEAD", ForgeBranch::Unfit("HEAD".to_owned())),
+        ("wo\u{1b}rk", ForgeBranch::Unfit("wo rk".to_owned())),
+    ] {
+        assert_eq!(read(&[("/head/ref", name.into())]).head, expected);
+    }
+}
+
+#[test]
+fn a_title_loses_its_control_characters_and_keeps_the_hidden_ones_for_the_page_to_show() {
+    let title = "\u{1b}[31mRound\r\n the\t\u{202e}refunds\u{7}";
+    let pull = read(&[("/title", title.into())]);
+    assert_eq!(pull.title, "[31mRound the \u{202e}refunds");
+}
+
+#[test]
+fn a_pull_request_of_a_deleted_account_has_no_author() {
+    assert_eq!(read(&[("/user", serde_json::Value::Null)]).author, None);
+}
+
+#[test]
+fn a_pull_request_is_named_by_its_number_or_its_address() {
+    for (named, reference) in [
+        ("7", Some("acme/widgets#7")),
+        (" #7 ", Some("acme/widgets#7")),
+        ("Acme/Gadgets#7", Some("acme/gadgets#7")),
+        (
+            "https://github.com/acme/gadgets/pull/7",
+            Some("acme/gadgets#7"),
+        ),
+        (
+            "https://github.com/acme/gadgets/pull/7/files?w=1#diff-2",
+            Some("acme/gadgets#7"),
+        ),
+        (
+            "github.com/acme/gadgets/pull/7#discussion_r2",
+            Some("acme/gadgets#7"),
+        ),
+        ("", None),
+        ("0", None),
+        ("https://github.com/acme/widgets/issues/7", None),
+        ("https://github.com/acme/widgets/pull/new", None),
+        ("https://git.example.com/acme/widgets/pull/7", None),
+    ] {
+        let found = named_in(named, "acme/widgets").map(|found| found.to_string());
+        assert_eq!(found.as_deref(), reference, "{named:?}");
+    }
 }
