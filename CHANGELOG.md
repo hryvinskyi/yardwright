@@ -37,6 +37,7 @@ takes its description from here.
 - A page that lost its server says from when it is, sends nothing meanwhile, and goes on where you were.
 - A machine in the settings leads to your runs there.
 - What a person makes is made once, also when the answer was lost and it is sent again.
+- *Questions* names the item of each question by its number in the tracker and its title.
 - `yw` asks a server on the same computer directly, not through a proxy.
 
 ### Upgrading

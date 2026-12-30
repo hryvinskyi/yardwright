@@ -16,6 +16,7 @@ use std::sync::Arc;
 
 use serde::Serialize;
 
+use yw_app::records::ItemRecord;
 use yw_app::use_cases::StatusView;
 use yw_domain::area::QualifiedArea;
 use yw_domain::forge::{Forge, ForgeRegistry, Revision};
@@ -70,16 +71,19 @@ impl Place {
 /// The place of every item the status shows, with its reference: the claimed items first, then the
 /// items the queue lists.
 pub fn places(status: &StatusView) -> Vec<(ItemId, Option<ExternalRef>, Place)> {
+    shown(status)
+        .map(|(item, place)| (item.id, item.external_ref.clone(), place))
+        .collect()
+}
+
+/// Every item the status shows, with its place: the claimed items first, then those the queue lists.
+pub fn shown(status: &StatusView) -> impl Iterator<Item = (&ItemRecord, Place)> {
     let claimed = status
         .live
         .iter()
         .chain(&status.stale)
         .map(|held| (&held.item.item, Place::Claims));
-    let queued = listed(status).map(|entry| (entry.item, Place::Queue));
-    claimed
-        .chain(queued)
-        .map(|(item, place)| (item.id, item.external_ref.clone(), place))
-        .collect()
+    claimed.chain(listed(status).map(|entry| (entry.item, Place::Queue)))
 }
 
 /// An item with a place in this service.

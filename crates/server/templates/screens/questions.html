@@ -25,9 +25,10 @@
   {% endfor %}
 </section>
 {% endif %}
-{% for q in questions %}
+{% for asked_of in questions %}
+{% let q = asked_of.question %}
 <section class="question" aria-labelledby="turn-{{ q.item }}-{{ q.run }}-{{ q.turn }}">
-  <h2 id="turn-{{ q.item }}-{{ q.run }}-{{ q.turn }}"><a href="/ui/items/{{ q.item }}">Item #{{ q.item }}</a> <span class="mono">{{ q.run }} · Turn {{ q.turn }}</span></h2>
+  <h2 id="turn-{{ q.item }}-{{ q.run }}-{{ q.turn }}"><span><a href="/ui/items/{{ q.item }}">{{ asked_of.ticket.label }}</a>{% if let Some(title) = asked_of.title %} {{ title }}{% endif %}</span> <span class="mono">{{ q.run }} · Turn {{ q.turn }}</span></h2>
   {% let choosing = q.to_choose_from() %}
   {% if choosing.is_none() || !shell.is_writable() %}<div class="fmt question__text" data-formatted>{{ q.question }}</div>{% endif %}
   {% if let Some(reply) = q.answer %}
@@ -63,6 +64,7 @@
 </section>
 {% else %}
 <p class="faint">No questions are waiting. When a run needs your input, its question will appear here.</p>
+<p><a class="lnk lnk--help" href="/ui/help/questions">How to answer an agent</a></p>
 {% endfor %}
 </div>
 {% endblock %}
