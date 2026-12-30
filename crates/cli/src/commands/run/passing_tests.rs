@@ -1,7 +1,9 @@
 //! When the claim that a run took on is its member's again.
 
+use time::OffsetDateTime;
 use yw_run::Step;
 
+use super::super::super::journal::record::ClaimStands::{Asked, Back, GoesBack, Taken};
 use super::super::super::journal::record::tests::{attempt, found};
 use super::super::super::journal::record::{Record, TakenOn};
 use super::super::super::sample::{begun_in_a_pull, record, with_settings};
@@ -10,7 +12,7 @@ use super::*;
 
 /// The run that began in a pull request and waits, once its member's claim on the item `stands` so.
 fn with_a_claim(stands: ClaimStands) -> Record {
-    let at = time::OffsetDateTime::UNIX_EPOCH;
+    let at = OffsetDateTime::UNIX_EPOCH;
     let mut record = begun_in_a_pull();
     record.taken_on = Some(TakenOn {
         claimed_at: at,
@@ -24,7 +26,6 @@ fn with_a_claim(stands: ClaimStands) -> Record {
 /// Also once its request went out and no answer came, as the server may have granted it.
 #[test]
 fn a_run_owes_its_member_the_claim_from_the_request_for_it_until_it_published_or_gave_it_back() {
-    use ClaimStands::{Asked, Back, GoesBack, Taken};
     for (stands, owes) in [
         (Asked, true),
         (Taken, true),

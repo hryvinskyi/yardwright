@@ -1,5 +1,7 @@
 //! What an order wants done, and the command of a person that does it.
 
+use std::iter;
+
 use yw_client::api::RunOrderWork;
 use yw_domain::run::start_point::{FromPull, OpensAs, PullWay, StartsFrom};
 use yw_run::RunKey;
@@ -88,7 +90,7 @@ pub(super) fn arguments(wanted: &Wanted) -> Vec<String> {
             opens,
             seen: _,
             run: _,
-        } => std::iter::once(item.to_string())
+        } => iter::once(item.to_string())
             .chain(areas.iter().map(|area| format!("--area={area}")))
             .chain(base.iter().map(|base| format!("--base={base}")))
             .chain(profile.iter().map(|name| format!("--profile={name}")))
@@ -130,7 +132,7 @@ fn from_pull(pull: &FromPull) -> Vec<String> {
     };
     let fork_code = pull.agreed.fork_code.then_some("--run-fork-code");
     let agreed = way.into_iter().chain(fork_code).map(str::to_owned);
-    std::iter::once(format!("--pull={}", pull.pr))
+    iter::once(format!("--pull={}", pull.pr))
         .chain(agreed)
         .collect()
 }

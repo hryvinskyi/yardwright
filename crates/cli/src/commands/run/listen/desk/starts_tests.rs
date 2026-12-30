@@ -1,4 +1,5 @@
 use std::sync::mpsc::{Sender, channel};
+use std::thread;
 
 use yw_domain::run::RunReason;
 use yw_domain::run::starts::OfferedPulls;
@@ -46,7 +47,7 @@ impl Asked {
             if let Some(told) = self.asks(sought, now) {
                 return told;
             }
-            std::thread::sleep(Duration::from_millis(5));
+            thread::sleep(Duration::from_millis(5));
         }
         panic!("{sought:?} has no answer");
     }
@@ -82,7 +83,7 @@ fn what_nobody_was_told_in_time_is_looked_for_again() {
         if asked.begun.len() == 2 {
             break;
         }
-        std::thread::sleep(Duration::from_millis(5));
+        thread::sleep(Duration::from_millis(5));
     }
     asked.ends(1, &found("New."));
     assert_eq!(asked.answer("", later), found("New."));

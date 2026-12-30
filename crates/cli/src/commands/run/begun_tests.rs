@@ -4,6 +4,7 @@
 use time::Duration;
 use yw_domain::commit::CommitSha;
 use yw_domain::review::PrRef;
+use yw_run::PublicationPhase::BeganIn;
 use yw_run::{RunKey, Spent};
 
 use super::super::journal::record::tests::{attempt, found};
@@ -213,8 +214,6 @@ fn a_run_that_goes_on_from_a_commit_of_others_vouches_for_what_it_published_and_
 /// The commit there has a story only where another run told one, which is not this run's to tell.
 #[test]
 fn a_run_tells_no_story_of_a_pull_request_that_it_only_began_in() {
-    use yw_run::PublicationPhase::BeganIn;
-
     let pull = PrRef::parse("acme/widgets#7").unwrap();
     for (phase, is_told) in [(found(), true), (BeganIn { pull }, false)] {
         let mut record = record(vec![], true);

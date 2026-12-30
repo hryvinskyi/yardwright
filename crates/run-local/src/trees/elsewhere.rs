@@ -12,8 +12,9 @@ use yw_domain::run::copied::{CopiedPath, is_gits_own};
 
 use super::cleared::standing_at;
 use super::found_before::Note;
+use super::git::{answered, git_command, run};
 use super::kept_out::fed;
-use super::{TreeError, Trees, answered, git_command, run};
+use super::{TreeError, Trees};
 
 /// The name git has for what a file holds.
 type Id = Vec<u8>;

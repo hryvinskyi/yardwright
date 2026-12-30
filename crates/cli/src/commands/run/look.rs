@@ -1,6 +1,8 @@
 //! What a run writes down of its open pull request while a reviewer looks at the work for its person.
 //! Such a review changes nothing of the run, so all of it is put back once the review is over.
 
+use std::mem;
+
 use serde::{Deserialize, Serialize};
 
 use yw_domain::commit::CommitSha;
@@ -41,8 +43,8 @@ impl Record {
             unshown: at != *observed,
             at,
             told: self.told,
-            shown: std::mem::replace(&mut self.shown, shown),
-            standing: std::mem::replace(&mut self.standing, published),
+            shown: mem::replace(&mut self.shown, shown),
+            standing: mem::replace(&mut self.standing, published),
         });
         self.told = false;
     }
@@ -50,7 +52,7 @@ impl Record {
     /// Has the pull request stand as it did before the review.
     pub fn end_look(&mut self) {
         if let Some(look) = self.look.take() {
-            self.publication = std::mem::replace(&mut self.standing, look.standing);
+            self.publication = mem::replace(&mut self.standing, look.standing);
             self.shown = look.shown;
             self.told = look.told;
         }

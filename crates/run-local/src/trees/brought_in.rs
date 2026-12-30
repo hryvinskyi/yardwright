@@ -8,7 +8,8 @@ use std::path::Path;
 use yw_domain::commit::CommitSha;
 use yw_run::{Bringing, Conflict, Workplace, commit_message};
 
-use super::{TreeError, Trees, git, is_within, run};
+use super::git::{git, is_within, run};
+use super::{TreeError, Trees};
 
 /// How this machine settled the same conflict before is no part of a run: its agent settles it, and
 /// the checks and the review see how.

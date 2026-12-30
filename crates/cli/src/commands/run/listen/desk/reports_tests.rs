@@ -1,5 +1,6 @@
 use std::sync::mpsc;
 
+use time::OffsetDateTime;
 use yw_client::private_file::Principal;
 use yw_run::Step;
 
@@ -42,7 +43,7 @@ fn a_run_that_is_over_and_told_is_due_until_its_member_has_their_claim() {
     let dir = tempfile::tempdir().unwrap();
     let journal = Journal::of(dir.path(), &key(FIRST), Principal::from_env(&|_| None));
     let mut over = record(vec![Step::Stopped], true);
-    let at = time::OffsetDateTime::UNIX_EPOCH;
+    let at = OffsetDateTime::UNIX_EPOCH;
     for (stands, is_due) in [(ClaimStands::GoesBack, true), (ClaimStands::Back, false)] {
         over.taken_on = Some(TakenOn {
             claimed_at: at,

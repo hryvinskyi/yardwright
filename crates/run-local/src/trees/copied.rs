@@ -21,9 +21,10 @@ use yw_domain::run::story::plain_line;
 
 use super::cleared::is_absence;
 use super::found_before::Note;
+use super::git::git;
 use super::known_to_git::Asking;
 use super::placed::{Placing, UNFINISHED};
-use super::{TreeError, Trees, git};
+use super::{TreeError, Trees};
 
 const MIB: u64 = 1024 * 1024;
 

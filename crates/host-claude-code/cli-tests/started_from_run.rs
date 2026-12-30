@@ -1,5 +1,7 @@
 //! `yw run --from`: a run that begins from the work another run of its member left.
 
+use std::path::Path;
+
 use super::super::run_reports;
 use super::*;
 
@@ -10,7 +12,7 @@ fn adds_more(lab: &Lab, n: u32) {
 }
 
 /// The commit at the tip of `branch` in the repository at `dir`.
-fn tip(dir: &std::path::Path, branch: &str) -> String {
+fn tip(dir: &Path, branch: &str) -> String {
     let name = format!("refs/heads/{branch}");
     git(dir, &["rev-parse", &name]).trim().to_owned()
 }

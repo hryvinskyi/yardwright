@@ -4,7 +4,6 @@ use std::borrow::Cow;
 use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
@@ -16,8 +15,6 @@ use yw_domain::radar::{BranchName, BranchNameError};
 use yw_domain::run::copied::CopiedPaths;
 use yw_run::{Bringing, PublicationTarget, Workplace};
 
-use crate::supervise::{CaptureError, NEVER, capture};
-
 mod brought_back;
 mod brought_in;
 mod cleared;
@@ -28,6 +25,7 @@ mod copied;
 mod copied_tests;
 mod elsewhere;
 mod found_before;
+mod git;
 mod gone_back;
 mod kept_out;
 mod known_to_git;
@@ -51,6 +49,8 @@ pub use brought_back::{Standing, branch_at};
 pub use conflicting::Conflicts;
 use copied::the_first;
 pub use copied::{CopyError, NotCopied, Unfit};
+pub(crate) use git::git_command;
+use git::{git, has_commit, run};
 pub use gone_back::GoneBack;
 pub use let_go::{LetGo, OnlyHere};
 pub use names::named_files;
@@ -361,47 +361,6 @@ impl Trees {
         .map(drop)
     }
 
-    fn git_remote<A: AsRef<OsStr>>(
-        &self,
-        dir: &Path,
-        operation: &'static str,
-        arguments: impl IntoIterator<Item = A>,
-    ) -> Result<String, TreeError> {
-        let mut command = git_command(dir);
-        command.args(arguments);
-        let output = self.within_budget(command, operation)?;
-        if !output.status.success() {
-            return Err(TreeError::Refused {
-                command: operation.to_owned(),
-                said: "the remote operation did not succeed".to_owned(),
-            });
-        }
-        Ok(String::from_utf8_lossy(&output.stdout)
-            .trim_end()
-            .to_owned())
-    }
-
-    /// Runs `command`, which can wait for the remote, until the run's time is up or it is stopped.
-    fn within_budget(
-        &self,
-        command: Command,
-        operation: &'static str,
-    ) -> Result<Output, TreeError> {
-        let (deadline, stop) = self.budget.as_ref().map_or_else(
-            || (Instant::now() + Duration::from_secs(120), &NEVER),
-            |(deadline, stop)| (*deadline, stop.as_ref()),
-        );
-        capture(command, None, deadline, stop).map_err(|failure| match failure.error {
-            CaptureError::Io(error) => TreeError::NotRun(error),
-            CaptureError::OutOfTime => TreeError::RemoteOutOfTime,
-            CaptureError::Stopped => TreeError::RemoteStopped,
-            CaptureError::TooLarge => TreeError::Refused {
-                command: operation.to_owned(),
-                said: "the remote operation exceeded its output limit".to_owned(),
-            },
-        })
-    }
-
     /// Puts the work of `tree` on top of `base` as it is now, or brings that into work which holds a
     /// merge or began from commits of others. Answers the commit it went onto when that moved the work,
     /// and none when the work was on top of it already. On a conflict the tree is left as it was before.
@@ -669,78 +628,4 @@ impl Trees {
         )?;
         Ok(())
     }
-}
-
-/// What git prints for `arguments` in `dir`, without the line's end.
-fn git<A: AsRef<OsStr>>(
-    dir: &Path,
-    arguments: impl IntoIterator<Item = A>,
-) -> Result<String, TreeError> {
-    let arguments: Vec<A> = arguments.into_iter().collect();
-    let output = run(dir, &arguments)?;
-    let command = arguments
-        .iter()
-        .map(|argument| argument.as_ref().to_string_lossy())
-        .find(|argument| !argument.starts_with('-') && !argument.contains('='))
-        .unwrap_or_default();
-    let said = answered(&command, output)?;
-    Ok(String::from_utf8_lossy(&said).trim_end().to_owned())
-}
-
-/// What git printed for its `command`.
-fn answered(command: &str, output: Output) -> Result<Vec<u8>, TreeError> {
-    if output.status.success() {
-        return Ok(output.stdout);
-    }
-    Err(TreeError::Refused {
-        command: command.to_owned(),
-        said: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
-    })
-}
-
-/// Runs git in `dir`, asking nobody anything.
-fn run<A: AsRef<OsStr>>(dir: &Path, arguments: impl IntoIterator<Item = A>) -> io::Result<Output> {
-    git_command(dir)
-        .args(arguments)
-        .stdin(Stdio::null())
-        .output()
-}
-
-/// Whether the repository of `dir` has `commit`.
-fn has_commit(dir: &Path, commit: &CommitSha) -> io::Result<bool> {
-    let look = ["cat-file", "-e", &format!("{commit}^{{commit}}")];
-    Ok(run(dir, look)?.status.success())
-}
-
-/// Whether `commit` is `head` or one of those before it. One that the repository of `dir` does not have
-/// is neither.
-fn is_within(dir: &Path, commit: &CommitSha, head: &CommitSha) -> io::Result<bool> {
-    let look = [
-        "merge-base",
-        "--is-ancestor",
-        commit.as_str(),
-        head.as_str(),
-    ];
-    Ok(run(dir, look)?.status.success())
-}
-
-/// Whether the repository of `dir` has the `setting` on.
-fn is_set(dir: &Path, setting: &str) -> io::Result<bool> {
-    let set = run(dir, ["config", "--type=bool", "--get", setting])?;
-    Ok(set.stdout.starts_with(b"true"))
-}
-
-/// Git in `dir`, which asks nobody anything. It starts no upkeep of its own behind a fetch, a commit
-/// or a rebase: that would clear away the record of a worktree that is still being added. No hook
-/// runs unless the command names where its hooks are: a repository may keep them among the files of
-/// the tree, where an agent writes, and git runs one for as little as a look at the tree.
-pub(crate) fn git_command(dir: &Path) -> Command {
-    let mut command = Command::new("git");
-    command
-        .args(["-c", "maintenance.auto=false", "-c", "gc.auto=0"])
-        .args(["-c", "core.hooksPath=/dev/null"])
-        .arg("-C")
-        .arg(dir)
-        .env("GIT_TERMINAL_PROMPT", "0");
-    command
 }

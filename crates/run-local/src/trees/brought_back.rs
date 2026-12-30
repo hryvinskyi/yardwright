@@ -8,7 +8,8 @@ use yw_domain::commit::CommitSha;
 use yw_domain::radar::BranchName;
 use yw_run::{PublicationTarget, Workplace};
 
-use super::{TreeError, Trees, git, is_within, run};
+use super::git::{git, is_within, run};
+use super::{TreeError, Trees};
 
 /// Where `branch` stands in the repository of `checkout`; none when there is no such branch.
 ///

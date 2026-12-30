@@ -372,15 +372,18 @@ fn what_a_person_types_is_the_name_of_a_pull_request_or_a_part_of_what_is_writte
         };
         offered_pulls(forge, Some(&sought), &open, offered, &[])
     };
-    let titles = |pulls: OfferedPulls| match pulls {
-        OfferedPulls::Listed {
+    let titles = |pulls: OfferedPulls| {
+        let OfferedPulls::Listed {
             pulls,
             rest: PullsRest::Nothing,
-        } => pulls
+        } = pulls
+        else {
+            panic!("{pulls:?}");
+        };
+        pulls
             .into_iter()
             .map(|pull| pull.title.to_string())
-            .collect::<Vec<_>>(),
-        other => panic!("{other:?}"),
+            .collect::<Vec<_>>()
     };
     let there = forge(Ok(PrState::Closed));
     assert_eq!(titles(pulls(&there, "7")), ["Round the rates"]);

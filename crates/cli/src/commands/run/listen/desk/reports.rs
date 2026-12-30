@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use tokio::time::timeout;
+
 use yw_domain::run::view::PictureDigest;
 use yw_run::RunKey;
 
@@ -120,7 +122,7 @@ impl Reports {
             self.told.insert(run.clone(), Instant::now());
             if journal.read().is_ok_and(|record| owes_it_back(&record)) {
                 let returned = give_back_later(connection, &journal);
-                if tokio::time::timeout(patience, returned).await.is_err() {
+                if timeout(patience, returned).await.is_err() {
                     tracing::debug!(%run, "a claim is still to be given back");
                 }
             }

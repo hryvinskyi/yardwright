@@ -1,8 +1,11 @@
+use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
+use std::thread;
 
 use yw_client::private_file::Principal;
 use yw_domain::run::RunReason;
+use yw_run::Step;
 
 use super::*;
 use crate::commands::run::sample::record;
@@ -12,19 +15,19 @@ use crate::commands::run::sample::record;
 fn over(dir: &Path) -> (Runs, RunKey) {
     let program = dir.join("yw");
     let script = "#!/bin/sh\necho \"$*\" >> begun\nuntil test -e may-end; do sleep 0.02; done\n";
-    std::fs::write(&program, script).unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(&program, script).unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
     let runs = Runs::new(dir.join("runs"), Principal::from_env(&|_| None), program);
     let run = RunKey::parse("r-0123456789ab").unwrap();
-    let mut record = record(vec![yw_run::Step::Stopped], true);
+    let mut record = record(vec![Step::Stopped], true);
     record.checkout = dir.to_owned();
-    std::fs::create_dir_all(runs.journal(&run).records()).unwrap();
+    fs::create_dir_all(runs.journal(&run).records()).unwrap();
     runs.journal(&run).write(&record).unwrap();
     (runs, run)
 }
 
 fn begun(dir: &Path) -> Vec<String> {
-    let begun = std::fs::read_to_string(dir.join("begun")).unwrap_or_default();
+    let begun = fs::read_to_string(dir.join("begun")).unwrap_or_default();
     begun.lines().map(str::to_owned).collect()
 }
 
@@ -50,12 +53,12 @@ fn note(agreed: Option<CommitSha>, ago: Duration) -> Deletion {
 
 /// Waits until the process that was begun ended, and answers what is told of it on the terminal.
 fn ended(dir: &Path, deletions: &mut Deletions, runs: &Runs) -> DeletionNews {
-    std::fs::write(dir.join("may-end"), "").unwrap();
+    fs::write(dir.join("may-end"), "").unwrap();
     loop {
         if let Some((_, news)) = deletions.news(runs).pop() {
             return news;
         }
-        std::thread::sleep(Duration::from_millis(5));
+        thread::sleep(Duration::from_millis(5));
     }
 }
 
@@ -106,7 +109,7 @@ fn a_listener_answers_for_the_process_that_the_one_before_it_began() {
     ] {
         let dir = tempfile::tempdir().unwrap();
         let (runs, run) = over(dir.path());
-        std::fs::write(dir.path().join("may-end"), "").unwrap();
+        fs::write(dir.path().join("may-end"), "").unwrap();
         runs.journal(&run).write_deletion(Some(&noted)).unwrap();
         let mut deletions = Deletions::new(dir.path().join("printed"));
         assert_eq!(deletions.asked(&run, None, &runs), answer, "{noted:?}");

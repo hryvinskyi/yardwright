@@ -5,6 +5,8 @@ use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use yw_domain::ids::RunOrderId;
+use yw_domain::run::start_point::PullWay;
+use yw_run::{Spent, Step};
 
 use super::super::journal::record::{Beginning, CiOutcome, Record};
 use super::super::sample::{asked_for_in_a_pull, published, record};
@@ -209,8 +211,6 @@ fn a_run_goes_on_in_no_pull_request_of_a_run_that_a_newer_yw_wrote_down_and_hear
 
 #[test]
 fn a_run_goes_on_in_no_pull_request_that_one_which_is_not_over_is_in_whatever_its_item_is() {
-    use yw_domain::run::start_point::PullWay;
-    use yw_run::{Spent, Step};
     let there = "acme/widgets#7".parse().unwrap();
     let begins = |way| {
         let Beginning::Pull(mut then) = asked_for_in_a_pull() else {

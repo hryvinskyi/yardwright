@@ -15,10 +15,11 @@ use std::str;
 use nix::libc::{O_NOFOLLOW, O_NONBLOCK};
 use unicode_normalization::UnicodeNormalization as _;
 
+use super::TreeError;
 use super::cleared::{not_cleared, standing_at};
 use super::copied::CopyError;
+use super::git::{answered, git_command, run};
 use super::known_to_git::Asking;
-use super::{TreeError, answered, git_command, run};
 
 /// The note's name in the directory that git keeps for the tree: no commit takes it there, and it goes
 /// with the tree.

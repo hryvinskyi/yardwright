@@ -3,9 +3,10 @@
 use yw_domain::commit::CommitSha;
 use yw_domain::run::tree_files::TreeFiles;
 
+use super::git::has_commit;
 use super::names::{cut, offered};
 use super::remade_merges::{Made, merging_in_a_tree, remakes_merges};
-use super::{TreeError, Trees, has_commit};
+use super::{TreeError, Trees};
 
 /// What becomes of work when its base is merged into it.
 #[derive(Debug, PartialEq, Eq)]

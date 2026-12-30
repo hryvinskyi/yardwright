@@ -9,7 +9,8 @@ use std::path::{Path, PathBuf};
 
 use yw_domain::commit::CommitSha;
 
-use super::{TreeError, Trees, git};
+use super::git::git;
+use super::{TreeError, Trees};
 
 /// What became of a tree that was to be closed.
 #[derive(Debug, PartialEq, Eq)]

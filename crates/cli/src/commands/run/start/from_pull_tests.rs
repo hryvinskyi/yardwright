@@ -1,14 +1,18 @@
 //! What a start in a pull request makes of what the forge, the project and the server say.
 
-use serde_json::json;
+use serde_json::{Value, json};
 use yw_client::api::Status;
 use yw_domain::commit::CommitSha;
 use yw_domain::handle::Handle;
 use yw_domain::ids::ItemId;
 use yw_domain::radar::BranchName;
 use yw_domain::repo::RepoId;
+use yw_domain::run::foreign_line::ForeignLine;
 use yw_domain::run::start_point::{Agreed, FromPull, PullWay};
-use yw_run::{NamedPullError, NamedPullRequest, RunKey};
+use yw_run::{
+    ForgeBranch, ForgeError, HeadRepository, NamedPullError, NamedPullRequest, PrState,
+    PullRequest, RunKey,
+};
 
 use super::super::super::passing::{ItsClaim, whose};
 use super::super::fork_code::tests::that_published;
@@ -22,21 +26,21 @@ fn commit(digit: &str) -> CommitSha {
 
 /// Alice's pull request, open and at the commit `bbb…`, as she reads it signed in as `who`.
 pub(in super::super) fn named(who: &str, is_of_default: bool) -> NamedPullRequest {
-    let branch = |name| yw_run::ForgeBranch::Named(BranchName::parse(name).unwrap());
+    let branch = |name| ForgeBranch::Named(BranchName::parse(name).unwrap());
     NamedPullRequest {
-        pull_request: yw_run::PullRequest {
+        pull_request: PullRequest {
             reference: PULL.parse().unwrap(),
-            title: yw_domain::run::foreign_line::ForeignLine::of("Round the rates"),
+            title: ForeignLine::of("Round the rates"),
             author: Some("alice".parse().unwrap()),
             head: branch("alice/rates"),
-            head_repository: yw_run::HeadRepository::Own,
+            head_repository: HeadRepository::Own,
             commit: commit("b"),
             base: branch("release/2"),
             draft: false,
             is_of_default,
         },
         text: "Half a cent is lost.".to_owned(),
-        state: yw_run::PrState::Open,
+        state: PrState::Open,
         signed_in: who.parse().unwrap(),
     }
 }
@@ -79,7 +83,7 @@ const FORK_CODE: Agreed = Agreed {
 /// The same pull request with its branch in a fork.
 fn from_a_fork(who: &str) -> NamedPullRequest {
     let mut named = named(who, false);
-    named.pull_request.head_repository = yw_run::HeadRepository::Gone;
+    named.pull_request.head_repository = HeadRepository::Gone;
     named
 }
 
@@ -250,7 +254,7 @@ fn a_name_that_leads_to_no_pull_request_is_refused_before_anything_is_read_of_it
         (nothing.code.as_str(), nothing.told),
         ("pull_unnamed", None)
     );
-    let program = unread(NamedPullError::Forge(yw_run::ForgeError::Refused {
+    let program = unread(NamedPullError::Forge(ForgeError::Refused {
         program: "gh".to_owned(),
         said: "/home/alice/.config/gh is unreadable".to_owned(),
     }));
@@ -264,7 +268,7 @@ fn a_name_that_leads_to_no_pull_request_is_refused_before_anything_is_read_of_it
 }
 
 /// A claim of `holder` on the item numbered `item`, as the server's status lists it.
-fn held(item: u64, holder: &str, more: serde_json::Value) -> serde_json::Value {
+fn held(item: u64, holder: &str, more: Value) -> Value {
     let mut claim = json!({
         "item": item, "holder": holder, "session_id": 1, "host": "laptop", "areas": [],
         "claimed_at": "2026-03-02T09:00:00Z", "renewed_at": "2026-03-02T10:00:00Z",
@@ -280,13 +284,13 @@ fn held(item: u64, holder: &str, more: serde_json::Value) -> serde_json::Value {
     json!({"item": item, "claim": claim})
 }
 
-fn status(live: &[serde_json::Value]) -> Status {
+fn status(live: &[Value]) -> Status {
     serde_json::from_value(json!({"live": live, "stale": [], "holds": []})).unwrap()
 }
 
 /// With the claims `live`, who has item 1 for a run that begins from the pull request so: `free`, `own`,
 /// or the refusal.
-fn told(way: PullWay, from_fork: bool, live: &[serde_json::Value]) -> String {
+fn told(way: PullWay, from_fork: bool, live: &[Value]) -> String {
     let choice = here(false, NOTHING);
     let there = judged(
         named("alice", false),
@@ -310,7 +314,7 @@ fn told(way: PullWay, from_fork: bool, live: &[serde_json::Value]) -> String {
     }
 }
 
-fn in_review(pull: &str) -> serde_json::Value {
+fn in_review(pull: &str) -> Value {
     let since = "2026-03-02T10:00:00Z";
     json!({"state": "in_review", "review": {"prs": [pull], "since": since, "more": false}})
 }

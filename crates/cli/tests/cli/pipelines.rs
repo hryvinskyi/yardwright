@@ -1,5 +1,6 @@
 //! `yw run pipelines`: what a run in a checkout can follow, and where its run settings lead.
 
+use std::fs;
 use std::process::{Command, Output};
 
 use serde_json::json as fields;
@@ -41,7 +42,7 @@ fn every_pipeline_is_listed_and_where_the_settings_lead_with_why_one_cannot_be_f
     let why = unset["unusable_settings"].as_str().unwrap();
     assert!(why.contains("run.toml does not exist"), "{why}");
 
-    std::fs::remove_file(api.join(own_plan)).unwrap();
+    fs::remove_file(api.join(own_plan)).unwrap();
     write(
         &api,
         ".git/yw/run.toml",

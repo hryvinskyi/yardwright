@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use yw_domain::commit::CommitSha;
 use yw_domain::radar::BranchName;
 use yw_run::{PublicationTarget, Workplace};
-use yw_run_local::{CheckedPrStatus, GhForge, RunSettings, Standing, TreeError, Trees};
+use yw_run_local::{CheckedPrStatus, GhForge, RunSettings, Standing, TreeError, Trees, branch_at};
 
 use super::super::agents::programs;
 use super::super::journal::Journal;
@@ -326,7 +326,7 @@ pub(super) fn left_here(record: &Record, pull: &OpenPull) -> Option<KeptWork> {
 
 /// Where the run's branch stands on this machine, when git says.
 pub(super) fn stands_at(checkout: &Path, branch: &BranchName) -> Option<CommitSha> {
-    yw_run_local::branch_at(checkout, branch).unwrap_or_else(|error| {
+    branch_at(checkout, branch).unwrap_or_else(|error| {
         tracing::debug!(%error, "where the run's branch stands could not be read");
         None
     })

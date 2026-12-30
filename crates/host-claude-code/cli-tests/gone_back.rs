@@ -1,6 +1,8 @@
 //! A run that its person has go back to an earlier turn of its agent, or to before such a return.
 
 use std::fs;
+use std::path::Path;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use yw_domain::run::RunState;
@@ -33,9 +35,12 @@ fn steps_of(lab: &Lab, key: &str) -> (Vec<FilesWentBack>, Vec<u32>) {
     let steps = lab.server.run_steps(&lab.alice, key).unwrap();
     let turns = steps.iter().filter_map(|step| step.turn);
     let turns = turns.map(TurnNumber::get).collect();
-    let went = steps.iter().filter_map(|step| match &step.body {
-        RunStepBody::WentBack { files, .. } => Some(*files),
-        _ => None,
+    let went = steps.iter().filter_map(|step| {
+        if let RunStepBody::WentBack { files, .. } = &step.body {
+            Some(*files)
+        } else {
+            None
+        }
     });
     (went.collect(), turns)
 }
@@ -112,7 +117,7 @@ fn a_run_between_two_pieces_of_its_work_goes_back_once_the_file_in_the_way_that_
         let started = Instant::now();
         while !is_so() {
             assert!(started.elapsed() < Duration::from_secs(60), "never {what}");
-            std::thread::sleep(Duration::from_millis(50));
+            thread::sleep(Duration::from_millis(50));
         }
     };
     let first = published(&lab, &item);
@@ -252,7 +257,7 @@ fn a_return_that_was_killed_between_two_files_waits_for_the_lock_it_left_and_the
     let tree = tree(&lab, &key);
     let ask = ["rev-parse", "--path-format=absolute", "--git-path"];
     let lock = git(&tree, &[&ask[..], &["index.lock"]].concat());
-    let lock = std::path::Path::new(lock.trim());
+    let lock = Path::new(lock.trim());
     let stands = || {
         let file = |name: &str| fs::read_to_string(tree.join(name)).unwrap();
         let head = git(&tree, &["rev-parse", "HEAD"]).trim().to_owned();

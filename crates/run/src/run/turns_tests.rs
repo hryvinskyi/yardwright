@@ -1,5 +1,7 @@
 //! The turns of a run, and what holds in it once its person had it go back to one of them.
 
+use std::slice;
+
 use serde_json::{Value, json};
 use time::OffsetDateTime;
 
@@ -354,7 +356,7 @@ fn an_approval_holds_after_a_return_only_when_it_was_given_before_that_turn_ende
 
     let build = back(built.clone(), "w-1", after(2), false);
     assert_eq!(stands_on(&build), Some("build"));
-    assert_eq!(build.step_answers(), std::slice::from_ref(&approved_plan));
+    assert_eq!(build.step_answers(), slice::from_ref(&approved_plan));
     assert_eq!(
         *worked(build, 1, [Step::Implemented]).state(),
         State::Checking

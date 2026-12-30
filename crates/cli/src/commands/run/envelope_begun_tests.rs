@@ -1,5 +1,6 @@
 //! The form in which a run is written down that began from other work than its base.
 
+use serde::Deserialize;
 use yw_run::{AsItIs, Run, StartCommit, TakenUp, Workplace};
 
 use super::*;
@@ -8,7 +9,7 @@ use crate::commands::run::sample::{asked_for_in_a_pull, begun_in_a_pull, place, 
 
 /// What the yw before this contract makes of a journal: it knows contracts 1 and 2, and a run that stands
 /// alone.
-#[derive(serde::Deserialize)]
+#[derive(Deserialize)]
 struct ReadBefore {
     contract: Option<u64>,
     run: Option<RunKey>,

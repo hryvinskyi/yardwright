@@ -7,6 +7,7 @@ use std::thread;
 
 use nix::pty::openpty;
 use serde_json::json;
+use tokio::runtime::Builder;
 use yw_client::api::{ListenRequest, RunOrdersGiven};
 use yw_client::checkout::Checkout;
 use yw_client::credentials::CredentialKey;
@@ -325,10 +326,7 @@ fn said_to_listen(lab: &Lab, browser: &Browser, machine: RunMachine) -> RunOrder
     };
     let checkout = control(browser)["listeners"][0]["listener"].clone();
     let checkout = CheckoutToken::parse(checkout.as_str().unwrap()).unwrap();
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
+    let runtime = Builder::new_current_thread().enable_all().build().unwrap();
     let given = runtime.block_on(client.listen_for_runs(&checkout, &listening));
     given.unwrap()
 }

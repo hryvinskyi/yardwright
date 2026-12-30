@@ -9,8 +9,9 @@ use yw_domain::radar::{BranchName, BranchNameError, is_no_branch};
 use yw_run::{RunKey, StartCommit, Workplace};
 
 use super::brought_back::branch_at;
+use super::git::{git, has_commit, run};
 use super::remotes::{BranchPlace, NotBeside};
-use super::{TreeError, Trees, git, has_commit, run};
+use super::{TreeError, Trees};
 
 /// How many branches one item may have from attempts before this one.
 const MOST_ATTEMPTS: u32 = 100;

@@ -11,6 +11,10 @@ use time::OffsetDateTime;
 use yw_client::ClientOptions;
 use yw_domain::item::SendingKey;
 use yw_domain::run::agents::{AgentProgramName, RunAgent};
+use yw_domain::run::sessions::WhyPutOff::{
+    BranchesApart, CommitGone, FileInTheWay, NoAgents, NotReady, OthersCameIn, SubmoduleMoved,
+    TooManySessions,
+};
 use yw_domain::run::setup::RunRole;
 use yw_domain::run::tools::VariableValue;
 use yw_domain::run::turns::{GoBack, GoBackTo, TurnNumber};
@@ -329,10 +333,6 @@ fn a_reviewer_that_was_found_and_not_named_is_named_once_another_agent_does_the_
 /// The work brings together what went apart. Whatever else is in the way of the words is there after it.
 #[test]
 fn work_on_something_else_lifts_only_that_the_branches_went_apart() {
-    use WhyPutOff::{
-        BranchesApart, CommitGone, FileInTheWay, NoAgents, NotReady, OthersCameIn, SubmoduleMoved,
-        TooManySessions,
-    };
     for (why, outlasts) in [
         (NoAgents, true),
         (NotReady, true),

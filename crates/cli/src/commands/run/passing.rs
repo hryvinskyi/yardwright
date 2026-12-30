@@ -3,6 +3,8 @@
 //! review with that pull request passes to the run, and is theirs again once the run ended before it
 //! published anything there.
 
+use std::iter;
+
 use time::OffsetDateTime;
 
 use yw_client::api::{Claim, ClaimOutcome, HeldItem, PassBackRequest, Status, TakeOnRequest};
@@ -187,7 +189,7 @@ fn began_in(
             base,
             branch: place.branch.clone(),
             head: then.asked.head.clone(),
-            items: std::iter::once(record.item())
+            items: iter::once(record.item())
                 .chain(record.related.iter().map(|link| link.item))
                 .collect(),
             issues: Vec::new(),

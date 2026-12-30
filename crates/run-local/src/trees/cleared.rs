@@ -12,8 +12,9 @@ use std::path::Path;
 use super::copied::shown;
 use super::elsewhere::{all_in, place_of};
 use super::found_before::{EVERY_FILE_GIT_DOES_NOT_TRACK, Note, not_tracked, take_away};
+use super::git::git;
 use super::kept_out::{among, listed, untracked};
-use super::{TreeError, Trees, git};
+use super::{TreeError, Trees};
 
 impl Trees {
     /// Removes what was copied into `tree`, with all else that stands there and no commit holds, and the

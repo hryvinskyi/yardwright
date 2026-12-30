@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
+use time::OffsetDateTime;
 
 use yw_domain::item::SendingKey;
 use yw_domain::run::agents::{AgentProgramName, RunAgent};
@@ -68,7 +69,7 @@ fn in_its_first(mut record: Record) -> Record {
         model: None,
         effort: None,
     };
-    let began_at = time::OffsetDateTime::UNIX_EPOCH;
+    let began_at = OffsetDateTime::UNIX_EPOCH;
     record.progress.sessions = Some(RunSessions::begun(None, agent, began_at));
     record
 }

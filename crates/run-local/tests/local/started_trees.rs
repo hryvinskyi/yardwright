@@ -1,5 +1,6 @@
 //! The trees of runs that begin from work that is there already, made with real git.
 
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use yw_domain::commit::CommitSha;
@@ -24,7 +25,7 @@ pub(crate) fn bob_pushes(bench: &Bench, name: &str, file: &str, message: &str) -
         git(&bob, &["config", "user.email", "bob@example.com"]);
         git(&bob, &["switch", "-q", "-c", name]);
     }
-    std::fs::write(bob.join(file), "fn bobs() {}\n").unwrap();
+    fs::write(bob.join(file), "fn bobs() {}\n").unwrap();
     git(&bob, &["add", "."]);
     git(&bob, &["commit", "-q", "-m", message]);
     git(

@@ -3,9 +3,10 @@
 
 use std::fs;
 use std::process::Stdio;
+use std::thread;
 use std::time::{Duration, Instant};
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use yw_domain::run::RunState;
 use yw_domain::run::agents::ProfileName;
@@ -594,7 +595,7 @@ fn words_said_instead_while_the_run_made_its_tree_are_worked_on_in_the_new_sessi
     let tell = ["--json", "run", "tell", &key, "Keep the old button."];
     let told = lab.yw(&[&tell[..], &["--new-session"]].concat());
     assert!(told.status.success(), "{}", text(&told.stdout));
-    let told: serde_json::Value = serde_json::from_slice(&told.stdout).unwrap();
+    let told: Value = serde_json::from_slice(&told.stdout).unwrap();
     fs::write(
         lab.bin.join("writes-2"),
         "fn refund() { skip_zero(); keep_buttons() }\n",
@@ -651,7 +652,7 @@ fn words_for_an_agent_this_machine_does_not_have_wait_with_the_reason_and_are_st
     let words = ["--json", "run", "tell", &key, "Keep the old button."];
     let told = lab.yw(&[&words[..], &["--profile", "fast"]].concat());
     assert!(told.status.success(), "{}", text(&told.stdout));
-    let told: serde_json::Value = serde_json::from_slice(&told.stdout).unwrap();
+    let told: Value = serde_json::from_slice(&told.stdout).unwrap();
 
     let refused = lab.yw(&["run", "resume", &key]);
     assert!(!refused.status.success(), "{}", text(&refused.stdout));
@@ -695,7 +696,7 @@ fn a_run_under_way_leaves_words_for_an_agent_it_cannot_have_to_be_changed_and_th
     let started = Instant::now();
     while sessions_of(&lab, &item, &key).2.is_none() {
         assert!(started.elapsed() < Duration::from_secs(60), "never told");
-        std::thread::sleep(Duration::from_millis(50));
+        thread::sleep(Duration::from_millis(50));
     }
     says(&["--instead", "--profile", "fast"]);
     wait_for(&lab, "implement-args-2");

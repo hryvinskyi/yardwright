@@ -2,6 +2,7 @@
 //! reviewer looks at the branch as it stands on this machine, and the pull request is its person's again as
 //! it was.
 
+use std::iter;
 use std::sync::atomic::Ordering;
 
 use yw_agent_host::text::Text;
@@ -223,7 +224,7 @@ fn found(record: &Record) -> String {
         let finding = Text::new(finding.to_string());
         format!("- {}\n", finding.one_line())
     });
-    std::iter::once("The reviewer found:\n".to_owned())
+    iter::once("The reviewer found:\n".to_owned())
         .chain(found)
         .collect()
 }

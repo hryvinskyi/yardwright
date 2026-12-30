@@ -17,9 +17,10 @@ use super::cleared::{id, standing_at};
 use super::compared::changes;
 use super::copied::the_first;
 use super::found_before::{composed, gits_own_of};
+use super::git::{answered, run};
 use super::kept_out::{in_words, listed, untracked};
 use super::known_to_git::Index;
-use super::{TreeError, Trees, answered, run};
+use super::{TreeError, Trees};
 
 /// Why the files of a commit cannot come into a tree, with the paths where it is so.
 #[derive(Debug, Clone, PartialEq, Eq)]

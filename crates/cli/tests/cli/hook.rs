@@ -4,6 +4,7 @@
 
 use std::path::Path;
 use std::process::Output;
+use std::thread;
 use std::time::{Duration as StdDuration, Instant};
 
 use serde_json::{Value, json};
@@ -256,7 +257,7 @@ fn a_due_heartbeat_starts_one_background_sync_and_the_hook_does_not_wait_for_it(
     );
     let again = setup.hook("bob", &api, "after-tool", &input(&api, None));
     assert_eq!(decision(&again), "no_objection");
-    std::thread::sleep(delay + StdDuration::from_secs(1));
+    thread::sleep(delay + StdDuration::from_secs(1));
     assert_eq!(
         setup.server.requests_to("/v1/heartbeat"),
         1,

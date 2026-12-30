@@ -7,7 +7,8 @@ use std::path::Path;
 use yw_domain::commit::CommitSha;
 use yw_domain::radar::BranchName;
 
-use super::{TreeError, Trees, answered, git, run};
+use super::git::{answered, git, run};
+use super::{TreeError, Trees};
 
 /// Where a tree stands all of whose work is in a commit.
 #[derive(Debug)]

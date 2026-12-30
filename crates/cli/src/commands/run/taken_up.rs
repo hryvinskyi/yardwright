@@ -2,6 +2,7 @@
 //! back into a tree, brings in what its base got meanwhile where they ask for that, has its agent do
 //! what they said on the same pull request, and gives it back to them.
 
+use std::iter;
 use std::sync::atomic::Ordering;
 
 use yw_domain::commit::CommitSha;
@@ -374,7 +375,7 @@ fn comes(
     if let (Some(to), Some(before), Some(policy)) = (to, run.workplace(), &record.policy) {
         let old = &policy.settings.base;
         let stands_at = stands_at(&record.checkout, &standing.target.branch);
-        let heads: Vec<_> = std::iter::once(standing.head).chain(&stands_at).collect();
+        let heads: Vec<_> = iter::once(standing.head).chain(&stands_at).collect();
         to.takes_along(trees, with.journal, run.item(), old, before, &heads)?;
     }
     coming(trees, standing, is_beside, aim).map_err(not_brought_back)

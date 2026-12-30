@@ -12,7 +12,7 @@ use yw_domain::commit::CommitSha;
 use yw_domain::paths::RelPath;
 use yw_domain::run::tree_files::{SoughtName, TreeFiles};
 
-use super::git_command;
+use super::git::git_command;
 use super::known_to_git::SUBMODULE;
 use crate::supervise::{NEVER, capture_into};
 

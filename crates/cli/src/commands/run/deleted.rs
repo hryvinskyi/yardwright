@@ -7,6 +7,7 @@
 //! done. The next run of the item can have the name of that branch, so the run writes down that its own is
 //! gone.
 
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -609,7 +610,7 @@ fn branch_kept(branch: &BranchName, error: &TreeError) -> Failure {
     )
 }
 
-fn unprinted(error: &std::io::Error) -> Failure {
+fn unprinted(error: &io::Error) -> Failure {
     Failure::config(
         "run_outputs_unread",
         format!("What the programs of the run printed cannot be looked at: {error}."),

@@ -8,8 +8,9 @@ use thiserror::Error;
 use yw_domain::radar::{BranchName, is_no_branch};
 use yw_domain::run::setup::BranchPrefix;
 
+use super::git::{git, run};
 use super::names::as_compared;
-use super::{TreeError, Trees, git, run};
+use super::{TreeError, Trees};
 
 /// The remotes of a checkout, by their names.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

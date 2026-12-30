@@ -1,0 +1,133 @@
+//! How git is run for the trees: what it never does by itself, what is said of a refusal, and how long
+//! a command that can wait for the remote is waited for.
+
+use std::ffi::OsStr;
+use std::io;
+use std::path::Path;
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
+
+use yw_domain::commit::CommitSha;
+
+use super::{TreeError, Trees};
+use crate::supervise::{CaptureError, NEVER, capture};
+
+impl Trees {
+    pub(super) fn git_remote<A: AsRef<OsStr>>(
+        &self,
+        dir: &Path,
+        operation: &'static str,
+        arguments: impl IntoIterator<Item = A>,
+    ) -> Result<String, TreeError> {
+        let mut command = git_command(dir);
+        command.args(arguments);
+        let output = self.within_budget(command, operation)?;
+        if !output.status.success() {
+            return Err(TreeError::Refused {
+                command: operation.to_owned(),
+                said: "the remote operation did not succeed".to_owned(),
+            });
+        }
+        Ok(String::from_utf8_lossy(&output.stdout)
+            .trim_end()
+            .to_owned())
+    }
+
+    /// Runs `command`, which can wait for the remote, until the run's time is up or it is stopped.
+    pub(super) fn within_budget(
+        &self,
+        command: Command,
+        operation: &'static str,
+    ) -> Result<Output, TreeError> {
+        let (deadline, stop) = self.budget.as_ref().map_or_else(
+            || (Instant::now() + Duration::from_secs(120), &NEVER),
+            |(deadline, stop)| (*deadline, stop.as_ref()),
+        );
+        capture(command, None, deadline, stop).map_err(|failure| match failure.error {
+            CaptureError::Io(error) => TreeError::NotRun(error),
+            CaptureError::OutOfTime => TreeError::RemoteOutOfTime,
+            CaptureError::Stopped => TreeError::RemoteStopped,
+            CaptureError::TooLarge => TreeError::Refused {
+                command: operation.to_owned(),
+                said: "the remote operation exceeded its output limit".to_owned(),
+            },
+        })
+    }
+}
+
+/// What git prints for `arguments` in `dir`, without the line's end.
+pub(super) fn git<A: AsRef<OsStr>>(
+    dir: &Path,
+    arguments: impl IntoIterator<Item = A>,
+) -> Result<String, TreeError> {
+    let arguments: Vec<A> = arguments.into_iter().collect();
+    let output = run(dir, &arguments)?;
+    let command = arguments
+        .iter()
+        .map(|argument| argument.as_ref().to_string_lossy())
+        .find(|argument| !argument.starts_with('-') && !argument.contains('='))
+        .unwrap_or_default();
+    let said = answered(&command, output)?;
+    Ok(String::from_utf8_lossy(&said).trim_end().to_owned())
+}
+
+/// What git printed for its `command`.
+pub(super) fn answered(command: &str, output: Output) -> Result<Vec<u8>, TreeError> {
+    if output.status.success() {
+        return Ok(output.stdout);
+    }
+    Err(TreeError::Refused {
+        command: command.to_owned(),
+        said: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+    })
+}
+
+/// Runs git in `dir`, asking nobody anything.
+pub(super) fn run<A: AsRef<OsStr>>(
+    dir: &Path,
+    arguments: impl IntoIterator<Item = A>,
+) -> io::Result<Output> {
+    git_command(dir)
+        .args(arguments)
+        .stdin(Stdio::null())
+        .output()
+}
+
+/// Whether the repository of `dir` has `commit`.
+pub(super) fn has_commit(dir: &Path, commit: &CommitSha) -> io::Result<bool> {
+    let look = ["cat-file", "-e", &format!("{commit}^{{commit}}")];
+    Ok(run(dir, look)?.status.success())
+}
+
+/// Whether `commit` is `head` or one of those before it. One that the repository of `dir` does not have
+/// is neither.
+pub(super) fn is_within(dir: &Path, commit: &CommitSha, head: &CommitSha) -> io::Result<bool> {
+    let look = [
+        "merge-base",
+        "--is-ancestor",
+        commit.as_str(),
+        head.as_str(),
+    ];
+    Ok(run(dir, look)?.status.success())
+}
+
+/// Whether the repository of `dir` has the `setting` on.
+pub(super) fn is_set(dir: &Path, setting: &str) -> io::Result<bool> {
+    let set = run(dir, ["config", "--type=bool", "--get", setting])?;
+    Ok(set.stdout.starts_with(b"true"))
+}
+
+/// Git in `dir`, which asks nobody anything. It starts no upkeep of its own behind a fetch, a commit
+/// or a rebase: that would clear away the record of a worktree that is still being added. No hook
+/// runs unless the command names where its hooks are: a repository may keep them among the files of
+/// the tree, where an agent writes, and git runs one for as little as a look at the tree.
+pub(crate) fn git_command(dir: &Path) -> Command {
+    let mut command = Command::new("git");
+    command
+        .args(["-c", "maintenance.auto=false", "-c", "gc.auto=0"])
+        .args(["-c", "core.hooksPath=/dev/null"])
+        .arg("-C")
+        .arg(dir)
+        .env("GIT_TERMINAL_PROMPT", "0");
+    command
+}

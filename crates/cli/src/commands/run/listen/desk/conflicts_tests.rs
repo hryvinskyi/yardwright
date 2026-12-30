@@ -1,5 +1,6 @@
 use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
+use std::thread;
 
 use yw_domain::commit::CommitSha;
 use yw_domain::review::PrRef;
@@ -50,7 +51,7 @@ impl Reckoned {
     fn ends(&mut self, own: &str, now: Instant, answer: BaseConflicts) {
         self.begun.last().unwrap().send(answer.clone()).unwrap();
         while self.asked(own, now) != answer {
-            std::thread::sleep(Duration::from_millis(5));
+            thread::sleep(Duration::from_millis(5));
         }
     }
 }

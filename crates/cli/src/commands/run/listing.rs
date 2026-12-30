@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
+use std::iter;
 use std::path::PathBuf;
 
 use serde::Serialize;
@@ -132,7 +133,7 @@ impl Listing {
             )
         })?;
         let described: BTreeSet<_> = files.iter().filter_map(|(file, _)| name_in(file)).collect();
-        let built_in = std::iter::once(Pipeline::feature())
+        let built_in = iter::once(Pipeline::feature())
             .chain(Pipeline::replaceable().filter(|own| !described.contains(own.name())))
             .map(|own| Listed::fit(own, None));
         let files = files

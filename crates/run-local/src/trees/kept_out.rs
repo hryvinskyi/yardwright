@@ -16,8 +16,9 @@ use yw_run::{StartCommit, Workplace};
 use super::brought_in::named;
 use super::copied::shown;
 use super::elsewhere::held_by;
+use super::git::{answered, git, git_command, is_set, run};
 use super::placed::UNFINISHED;
-use super::{TreeError, Trees, answered, git, git_command, is_set, run};
+use super::{TreeError, Trees};
 
 impl Trees {
     /// Has the trees keep what `paths` name out of every commit: files that [`Self::copy_into`] puts

@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use super::cleared::standing_at;
 use super::copied::{CopyError, TimeGiven, Why};
 use super::found_before::composed;
-use super::git_command;
+use super::git::git_command;
 use crate::supervise::{CaptureError, capture_into};
 
 /// How long git may take for one answer, when the run has longer.

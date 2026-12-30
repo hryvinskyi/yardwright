@@ -9,8 +9,9 @@ use yw_domain::run::deletion::LostCommit;
 use yw_domain::run::foreign_line::ForeignLine;
 
 use super::brought_back::branch_at;
+use super::git::git;
 use super::started::is_same_place;
-use super::{TreeError, Trees, git};
+use super::{TreeError, Trees};
 
 /// The commits that one branch of the checkout holds and no other branch, no branch of a remote as that
 /// was last fetched, and no tag.

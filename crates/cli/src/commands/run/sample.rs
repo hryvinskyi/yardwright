@@ -1,8 +1,10 @@
 //! Runs as a journal holds them, for the tests of what is told of them.
 
 use std::collections::BTreeMap;
+use std::iter;
 
 use serde_json::json;
+use time::OffsetDateTime;
 use yw_domain::commit::CommitSha;
 use yw_domain::ids::ItemId;
 use yw_domain::item::SendingKey;
@@ -179,7 +181,7 @@ pub(super) fn asked_to_look(mut record: Record, steps: Vec<Step>) -> Record {
     record.begin_look("Reader", &shown, at);
     let request = request(None);
     let asked = Step::LookOver(Box::new(LookOver { place, request }));
-    for step in std::iter::once(asked).chain(steps) {
+    for step in iter::once(asked).chain(steps) {
         let next = record.progress.run.after(step, Spent::default());
         record.progress.run = next.unwrap();
     }
@@ -204,7 +206,7 @@ pub(super) fn worked(number: usize, session: u32, account: &str) -> Worked {
         from: commit(number - 1),
         to: commit(number),
         account: account.to_owned(),
-        at: time::OffsetDateTime::UNIX_EPOCH,
+        at: OffsetDateTime::UNIX_EPOCH,
     }
 }
 
@@ -227,9 +229,8 @@ pub(super) fn after_turns(mut record: Record, turns: &[(u32, &str)]) -> Record {
 /// The same record once the run is to go `back`, and nothing of that is done.
 pub(super) fn to_go_back(mut record: Record, back: GoBack) -> Record {
     let run = &record.progress.run;
-    let there = match run.files_of(back.to) {
-        Some(FilesOf::Can(commit)) => commit,
-        other => panic!("{other:?}"),
+    let Some(FilesOf::Can(there)) = run.files_of(back.to) else {
+        panic!("{:?}", run.files_of(back.to));
     };
     let going = GoingBack {
         request: BackRequest::try_from(said("w-back", "Try it by hand.", Some(back))).unwrap(),
@@ -246,7 +247,7 @@ pub(super) fn to_go_back(mut record: Record, back: GoBack) -> Record {
 
 /// The same record once the run went back, which did that to its `files`.
 pub(super) fn went_back(mut record: Record, files: FilesWentBack) -> Record {
-    let at = time::OffsetDateTime::UNIX_EPOCH;
+    let at = OffsetDateTime::UNIX_EPOCH;
     let went = Step::WentBack { at };
     record.progress.run = record.progress.run.after(went, Spent::default()).unwrap();
     record.progress.landed = Some(Landed {
@@ -271,7 +272,7 @@ fn new_run() -> Run {
 }
 
 fn record_of(new: Run, place: Workplace, checkout: &str, steps: Vec<Step>, safe: bool) -> Record {
-    let run = std::iter::once(Step::Prepared(place))
+    let run = iter::once(Step::Prepared(place))
         .chain(steps)
         .fold(new, |run, step| run.after(step, Spent::default()).unwrap());
     let claim =

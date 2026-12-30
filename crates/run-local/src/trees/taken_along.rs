@@ -2,7 +2,8 @@
 
 use yw_domain::commit::CommitSha;
 
-use super::{TreeError, Trees, git};
+use super::git::git;
+use super::{TreeError, Trees};
 
 /// The base that a branch is to leave for another one, in the form of the settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

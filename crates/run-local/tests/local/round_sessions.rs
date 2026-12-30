@@ -2,6 +2,8 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
+use time::Duration;
+
 use yw_domain::radar::BranchName;
 use yw_domain::run::agents::ProfileName;
 use yw_domain::run::wishes::{ChosenAgents, WordsWish};
@@ -140,12 +142,8 @@ fn a_new_session_asked_for_while_an_agent_works_begins_once_that_is_done_and_is_
 fn a_new_session_begins_only_where_its_agent_may_start() {
     for (budget, begun, calls) in [(2000, (1, 1), 1), (4000, (2, 2), 2)] {
         let mut factory = Factory::new(RIGHT_THEN_THE_BUTTON, APPROVE, 0);
-        factory.settings.limits = Limits::new(
-            time::Duration::hours(1),
-            0,
-            Some(Money::from_micros(budget)),
-        )
-        .unwrap();
+        factory.settings.limits =
+            Limits::new(Duration::hours(1), 0, Some(Money::from_micros(budget))).unwrap();
         let progress = factory.work();
         let asks = anew("Keep the old button.");
         let progress = factory.go_on(taken_up_for(progress, asks), |_| {});

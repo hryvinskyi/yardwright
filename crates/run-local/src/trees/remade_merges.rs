@@ -7,7 +7,8 @@ use std::process::{Command, Output, Stdio};
 use yw_domain::commit::CommitSha;
 use yw_run::PublicationTarget;
 
-use super::{TreeError, Trees, git, git_command};
+use super::git::{git, git_command};
+use super::{TreeError, Trees};
 
 impl Trees {
     /// Whether the commit `at` does nothing but join `own` and `brought`, in this order: it holds just

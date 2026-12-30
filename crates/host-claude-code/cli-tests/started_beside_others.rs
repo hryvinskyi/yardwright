@@ -1,5 +1,7 @@
 //! `yw run --pull` where somebody else opened the pull request, in the repository or from a fork of it.
 
+use std::process::Output;
+
 use super::super::diagnostics::settings;
 use super::super::run_reports;
 use super::started_from_pull::carried_out;
@@ -69,7 +71,7 @@ fn proposes(lab: &Lab, number: u32, branch: &str, fork: Option<&str>) -> String 
 }
 
 /// All that a run printed.
-fn said(ran: &std::process::Output) -> String {
+fn said(ran: &Output) -> String {
     format!("{}{}", text(&ran.stdout), text(&ran.stderr))
 }
 

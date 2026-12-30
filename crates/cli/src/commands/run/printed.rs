@@ -4,6 +4,7 @@ use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{self, Read as _, Write as _};
 
+use serde_json::Value;
 use yw_run::RunKey;
 use yw_run::output::{OutputEnd, OutputNumber, OutputStage, OutputStream, RunOutput};
 use yw_run_local::ViewFiles;
@@ -47,7 +48,7 @@ pub fn log(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
         answer["views"] = serde_json::json!(views);
     }
     let turns = serde_json::json!(run.record.progress.run.turns());
-    if let (Some(answer), serde_json::Value::Object(turns)) = (answer.as_object_mut(), turns) {
+    if let (Some(answer), Value::Object(turns)) = (answer.as_object_mut(), turns) {
         answer.extend(turns);
     }
     ctx.printer.show(&answer, || {

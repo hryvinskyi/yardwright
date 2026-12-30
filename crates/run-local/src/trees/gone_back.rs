@@ -12,9 +12,10 @@ use yw_run::Workplace;
 
 use super::compared::{Change, Held, changes};
 use super::found_before::{composed, gits_own_of, take_away};
+use super::git::{answered, git, git_command};
 use super::kept_out::{fed, in_words, listed};
 use super::obstacles::{Disk, Obstacle, locked};
-use super::{TreeError, Trees, answered, git, git_command};
+use super::{TreeError, Trees};
 
 /// An index of its own, in the directory that git keeps for the tree, by which files are compared.
 const COMPARED: &str = "yw-going-back";

@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 use std::io::Write as _;
 
 use serde::Serialize;
+use time::{OffsetDateTime, UtcOffset};
 
 use yw_agent_host::wording::regenerate_with;
 use yw_client::api::{
@@ -217,8 +218,8 @@ pub fn claim_text(claim: &Claim) -> String {
 }
 
 /// A moment in UTC, `2026-03-02 09:05 UTC`.
-pub fn moment(at: time::OffsetDateTime) -> String {
-    let at = at.to_offset(time::UtcOffset::UTC);
+pub fn moment(at: OffsetDateTime) -> String {
+    let at = at.to_offset(UtcOffset::UTC);
     format!(
         "{:04}-{:02}-{:02} {:02}:{:02} UTC",
         at.year(),

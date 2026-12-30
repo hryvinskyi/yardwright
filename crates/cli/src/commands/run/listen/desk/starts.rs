@@ -4,6 +4,8 @@
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use tokio::runtime::Builder;
+
 use yw_domain::run::starts::{SoughtPull, Starts};
 
 use super::super::super::journal::Journal;
@@ -33,7 +35,7 @@ impl Desk {
 
 /// Looks what a run can begin from by the runs in `journals`; `None` when nothing could be asked at all.
 fn found(ctx: &Context, journals: Vec<Journal>, sought: Option<&SoughtPull>) -> Option<Starts> {
-    let runtime = tokio::runtime::Builder::new_current_thread()
+    let runtime = Builder::new_current_thread()
         .enable_all()
         .build()
         .inspect_err(|error| tracing::debug!(%error, "what runs can begin from was not told"))
