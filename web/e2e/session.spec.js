@@ -213,10 +213,12 @@ test('what is read keeps its place when older steps come before it and new ones 
 
   const read = steps(page).getByText('Step number 160.');
   await read.evaluate((element) => element.scrollIntoView({ block: 'start' }));
+  await read.selectText();
   const place = async () => Math.round((await read.boundingBox())?.y ?? 0);
   const before = await place();
   await expect(steps(page).getByText('Step number 60.')).toHaveCount(1);
   expect(Math.abs(await place() - before)).toBeLessThan(3);
+  expect(await page.evaluate(() => document.getSelection()?.toString())).toContain('Step number 160.');
 
   await sendSteps(yw.url, yw.adminToken, RUN, 251, [said('Step number 251.')]);
   const below = page.getByRole('button', { name: 'New steps below' });

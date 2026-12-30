@@ -261,10 +261,12 @@ export function Steps({ kanban, item, run, part, feed, control, live, working, i
           : null,
         entries.length === 0 ? h(NoSteps, { kanban, run, part, isHere, feed }) : null,
         entries.length > 0 && seen.length === 0 ? h('p', { class: 'dim', role: 'status' }, 'No step matches.') : null,
-        seen.map(({ seq, at, what }) => {
+        // One flat list, as a list within it is told from the next by its place and not by a key: older steps
+        // above would then draw all the others anew, and what a person selected in them would be lost.
+        seen.flatMap(({ seq, at, what }) => {
           const mark = marks.get(seq);
           return [
-            mark === undefined ? null : h(AsideMark, { key: `aside ${seq}`, words: mark }),
+            ...(mark === undefined ? [] : [h(AsideMark, { key: `aside ${seq}`, words: mark })]),
             h(EntryView, { key: seq, seq, at, what, drawing }),
           ];
         }),
