@@ -61,7 +61,7 @@ import { createSeen } from './run-seen.js';
  * @typedef {object} KanbanState
  * @property {import('./kanban-cards.js').Board | null} board `null` until it is read
  * @property {boolean} failed whether the last read of the board failed
- * @property {import('./live-stream.js').StreamState} stream
+ * @property {boolean} isOver whether the session has ended
  * @property {import('./kanban-filter.js').Filter} filter
  * @property {import('./kanban-list.js').Layout} layout
  * @property {import('./kanban-hidden-columns.js').Hidden} hidden the columns the person keeps off the board
@@ -101,6 +101,7 @@ import { createSeen } from './run-seen.js';
  * @property {() => string} newKey a name nobody else gives to a sending
  * @property {() => import('./tab-keep.js').Texts} storage where the tab keeps things
  * @property {() => Date} now
+ * @property {(isRead: boolean) => void} onRead told whether the board shown could be read
  * @property {() => void} onSignedOut
  */
 
@@ -110,7 +111,7 @@ import { createSeen } from './run-seen.js';
  * @template H
  * @param {StoreDeps<H>} deps
  */
-export function createKanban({ gateway, address, timer, hidden, opensFiles, hiddenColumns, hiddenParts, newKey, storage, now, onSignedOut }) {
+export function createKanban({ gateway, address, timer, hidden, opensFiles, hiddenColumns, hiddenParts, newKey, storage, now, onRead, onSignedOut }) {
   const control = openControlFeed({
     read: gateway.control,
     timer,
@@ -125,7 +126,7 @@ export function createKanban({ gateway, address, timer, hidden, opensFiles, hidd
   let state = {
     board: null,
     failed: false,
-    stream: 'live',
+    isOver: false,
     ...shownFirst(address.href()),
     hidden: hiddenColumns(),
     hiddenParts: hiddenParts(),
@@ -173,12 +174,12 @@ export function createKanban({ gateway, address, timer, hidden, opensFiles, hidd
 
   /** The page is told once, whichever of the reads under way finds it first. */
   const signedOut = () => {
-    if (state.stream === 'ended') {
+    if (state.isOver) {
       return;
     }
     reads.run.stop();
     control.stop();
-    set({ stream: 'ended' });
+    set({ isOver: true });
     onSignedOut();
   };
 
@@ -199,6 +200,7 @@ export function createKanban({ gateway, address, timer, hidden, opensFiles, hidd
     opensFiles,
     state: () => state,
     set,
+    onRead,
     onSignedOut: signedOut,
   });
 
@@ -325,14 +327,8 @@ export function createKanban({ gateway, address, timer, hidden, opensFiles, hidd
     ...marking,
     ...together,
 
-    /** @param {import('./live-stream.js').StreamState} stream */
-    follow(stream) {
-      if (stream === 'ended') {
-        signedOut();
-      } else if (state.stream !== 'ended') {
-        set({ stream });
-      }
-    },
+    /** Ends with a session that the page found ended. */
+    end: signedOut,
 
     /** Reads the steps that come before the first one shown. */
     readOlderSteps() {

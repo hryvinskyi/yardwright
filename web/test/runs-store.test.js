@@ -39,6 +39,8 @@ function page(path, { change = () => ({ kind: 'ok', body: {} }) } = {}) {
   };
   const machines = { asked: 0 };
   let signedOut = 0;
+  /** Whether each read of the list shown came, as the page was told. @type {boolean[]} */
+  const told = [];
   const runs = createRuns({
     gateway: {
       runs: (asked) => new Promise((resolve) => reads.push({ asked, answer: resolve })),
@@ -62,7 +64,7 @@ function page(path, { change = () => ({ kind: 'ok', body: {} }) } = {}) {
     },
     timer: { set: (run, ms) => timers.push({ run, ms }), clear: () => {} },
     hidden: () => false,
-    now: () => new Date('2026-03-01T12:00:00Z'),
+    onRead: (isRead) => told.push(isRead),
     onSignedOut: () => {
       signedOut += 1;
     },
@@ -78,6 +80,7 @@ function page(path, { change = () => ({ kind: 'ok', body: {} }) } = {}) {
     pushed,
     bar,
     machines,
+    told,
     signedOut: () => signedOut,
     /** Answers the read made last. @param {ListOutcome} [given] */
     async answers(given = answer()) {
@@ -156,17 +159,19 @@ test('more runs are asked for by the page, to the most there can be, and another
   assert.equal(reads.at(-1)?.asked.limit, 50);
 });
 
-test('a read that fails leaves the list as it was, and one of another list shows none', async () => {
-  const { runs, answers } = page('/ui/agents?view=runs');
+test('a read that fails leaves the list as it was, and the page is told; one of another list shows none', async () => {
+  const { runs, answers, told } = page('/ui/agents?view=runs');
   runs.refresh();
   await answers();
   runs.refresh();
   await answers({ kind: 'failed' });
   assert.deepEqual([runs.state().failed, runs.state().current], [true, true]);
+  assert.deepEqual(told, [true, false]);
   runs.narrow({ whose: 'all' });
   assert.equal(runs.state().failed, false);
   await answers({ kind: 'failed' });
   assert.deepEqual([runs.state().failed, runs.state().current], [true, false]);
+  assert.equal(told.length, 2);
 });
 
 test('what a member keeps of a run is sent, said, and read again', async () => {
@@ -241,7 +246,7 @@ test('a session that ended is told once, whichever request finds it', async () =
   runs.mark(listed(), { pinned: true });
   await settle();
   await answers({ kind: 'signed-out' });
-  runs.follow('ended');
+  runs.end();
   assert.equal(signedOut(), 1);
-  assert.equal(runs.state().stream, 'ended');
+  assert.equal(runs.state().isOver, true);
 });

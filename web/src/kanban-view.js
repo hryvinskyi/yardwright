@@ -62,7 +62,7 @@ export function KanbanView({ kanban, state, root, page, now }) {
   const [folded, setFolded] = useState(/** @type {ReadonlySet<string>} */ (new Set(FOLDED_AT_FIRST)));
   const heading = useRef(/** @type {HTMLHeadingElement | null} */ (null));
   const row = useRef('');
-  const writable = board?.writable === true && state.stream !== 'ended';
+  const writable = board?.writable === true && !state.isOver;
   const focusCard = (/** @type {number} */ id) => giveFocus(root, { id, row: row.current }, heading.current);
 
   useEffect(() => {
@@ -79,8 +79,8 @@ export function KanbanView({ kanban, state, root, page, now }) {
   if (board === null) {
     return [
       h('div', { class: 'bar-top' }, h('h1', { tabIndex: -1 }, 'Kanban')),
-      state.failed || state.stream === 'ended'
-        ? h(Standing, { kanban, state })
+      state.failed || state.isOver
+        ? h(Standing, { kanban, state, now })
         : h('p', { class: 'note', role: 'status' }, 'Reading the board…'),
     ];
   }
@@ -115,7 +115,7 @@ export function KanbanView({ kanban, state, root, page, now }) {
     };
   });
   const waiting = board.cards.filter(needsViewer).length;
-  const notices = [h(Standing, { kanban, state }), h(RefusedMove, { kanban, state })];
+  const notices = [h(Standing, { kanban, state, now }), h(RefusedMove, { kanban, state })];
 
   return [
     h(
@@ -129,7 +129,6 @@ export function KanbanView({ kanban, state, root, page, now }) {
         waiting === 0
           ? null
           : h('button', { type: 'button', class: 'needs-count', onClick: () => kanban.narrow({ who: 'needs' }) }, 'Needs you ', h('b', {}, String(waiting))),
-        state.stream === 'reconnecting' ? h('span', { class: 'conn', role: 'status' }, 'Reconnecting…') : null,
         h(AlertSwitch, { kanban, alerts: page.alerts }),
         writable
           ? h('button', { type: 'button', class: 'btn btn--pri board-new', onClick: () => kanban.ask('new', null) }, 'New item')
@@ -177,7 +176,7 @@ export function KanbanView({ kanban, state, root, page, now }) {
     writable ? h(TogetherBar, { key: 'marked', kanban, state }) : null,
     opened === null
       ? null
-      : h(ItemWindow, { key: 'window', kanban, state, opened, actions, desk: deskOn(page, kanban), menu, setMenu, clock: page.now, now, refusal: h(RefusedMove, { kanban, state }), notice: h(Standing, { kanban, state, inWindow: true }) }),
+      : h(ItemWindow, { key: 'window', kanban, state, opened, actions, desk: deskOn(page, kanban), menu, setMenu, clock: page.now, now, refusal: h(RefusedMove, { kanban, state }), notice: h(Standing, { kanban, state, now, inWindow: true }) }),
     asked !== null && hasDialog(asked.ask)
       ? h(RequestDialog, {
         key: `${asked.ask} ${asked.id ?? ''} ${asked.pick}`,

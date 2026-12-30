@@ -6,6 +6,7 @@
 
 import { AskFirst } from './ask-first.js';
 import { clockText } from './clock-text.js';
+import { SendButton } from './connection-view.js';
 import { ChoiceRows } from './kanban-choice-rows.js';
 import { filledWith } from './kanban-filled.js';
 import { Field } from './kanban-form-parts.js';
@@ -96,7 +97,7 @@ const Row = ({ one: { role, by, until, mailedTo }, isBusy, withdraw }) => {
   return [
     h('span', { class: 'present__who' }, h('b', {}, whose), role === 'admin' ? h('span', { class: 'tag' }, 'Admin') : null),
     h('span', { class: 'r' }, `by ${by} · ${untilText(until)}`),
-    h('button', { type: 'button', class: 'btn btn--small', 'aria-disabled': isBusy ? 'true' : undefined, onClick: withdraw }, 'Withdraw'),
+    h(SendButton, { type: 'button', class: 'btn btn--small', 'aria-disabled': isBusy ? 'true' : undefined, onClick: withdraw }, 'Withdraw'),
   ];
 };
 

@@ -2,9 +2,10 @@
 /**
  * A live screen: while events of the kinds the screen names arrive, the page at the address shown
  * is fetched again, and its title and its regions (the rail, the notice over the page, the list, the
- * inspector) are applied, region by region. The screen follows the page's one event stream and hands every event, state and resync
- * to its subscribers too. A screen that follows no change answers a form: it never asks for the
- * address shown, which only a POST answers, and follows the stream only for the session's end.
+ * inspector) are applied, region by region. The screen follows the page's one event stream and hands every
+ * event, every resync and the session's end to its subscribers too. A screen that follows no change answers
+ * a form: it never asks for the address shown, which only a POST answers, and follows the stream only for the
+ * session's end.
  *
  * Each job lives in a module of its own, wired here: the configuration (`screen-config.js`), which
  * changes ask for a refresh and which address a refresh and the change notice use
@@ -44,6 +45,7 @@ const SCREEN_REGIONS = Object.freeze(['rail', 'standing', 'list', 'inspector']);
  * @property {Pick<Location, 'href'>} location
  * @property {() => boolean} backgroundAlerts whether a hidden tab needs new questions
  * @property {(region: Element) => void} onSwap called with each region swapped in
+ * @property {Pick<import('./page-connection.js').PageConnection, 'stream' | 'part' | 'over'>} connection
  */
 
 /**
@@ -84,7 +86,7 @@ export function mountScreen(app, deps) {
     return inert();
   }
   mounted.add(app);
-  const { fetchRegions, location, onSwap } = deps;
+  const { fetchRegions, location, onSwap, connection } = deps;
   const { kinds } = config;
   const refreshing = asksItsAddress(kinds);
   const doc = app.ownerDocument;
@@ -122,8 +124,9 @@ export function mountScreen(app, deps) {
     refreshes.stop();
     inflight?.abort();
     stream.abort();
+    connection.over();
     notices.showEnded();
-    listeners.each((listener) => listener.onState?.('ended'));
+    listeners.each((listener) => listener.onEnded?.());
   };
 
   const regions = regionApplier(app, {
@@ -138,7 +141,8 @@ export function mountScreen(app, deps) {
    */
   const unanswered = {
     'signed-out': end,
-    failed: showChanged,
+    failed: () => part.read(false),
+    unanswered: () => part.read(false),
   };
 
   const refresh = async () => {
@@ -158,7 +162,7 @@ export function mountScreen(app, deps) {
         return;
       }
       console.error('yw: the screen could not be refreshed', error);
-      showChanged();
+      part.read(false);
       return;
     } finally {
       if (inflight === mine) {
@@ -173,6 +177,7 @@ export function mountScreen(app, deps) {
       return;
     }
     if (answer.kind === 'ok') {
+      part.read(true);
       doc.title = answer.title;
       if (regions.apply(answer.regions, names)) {
         showChanged();
@@ -190,8 +195,11 @@ export function mountScreen(app, deps) {
     }
   }, { signal });
 
+  const part = connection.part(refresh);
+
   follow({
     config: config.stream,
+    link: connection.stream,
     backgroundAlerts: deps.backgroundAlerts,
     signal: AbortSignal.any([signal, stream.signal]),
     onEvent: (event) => {
@@ -200,13 +208,7 @@ export function mountScreen(app, deps) {
       }
       listeners.each((listener) => listener.onEvent?.(event));
     },
-    onState: (state) => {
-      if (state === 'ended') {
-        end();
-        return;
-      }
-      listeners.each((listener) => listener.onState?.(state));
-    },
+    onEnded: end,
     onResync: (from) => {
       if (refreshing) {
         refreshes.request();
@@ -218,6 +220,7 @@ export function mountScreen(app, deps) {
   return {
     teardown: () => {
       controller.abort();
+      part.leave();
       refreshes.stop();
       inflight?.abort();
       listeners.clear();

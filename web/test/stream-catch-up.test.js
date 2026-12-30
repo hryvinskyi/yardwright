@@ -11,7 +11,7 @@ import { catchingUp, createBacklog, createCursor } from '../src/stream-catch-up.
 const event = (id) => ({ id, kind: 'claimed', message: null, ack: null });
 
 /**
- * A stream driven by hand: what `deliver`, `resync` and `state` send reaches every subscriber.
+ * A stream driven by hand: what `deliver`, `resync` and `end` send reaches every subscriber.
  */
 function handStream() {
   /** @type {Set<import('../src/stream-catch-up.js').StreamListener>} */
@@ -28,8 +28,7 @@ function handStream() {
     deliver: (id) => [...listeners].forEach((listener) => listener.onEvent?.(event(id))),
     /** @param {number} [from] */
     resync: (from) => [...listeners].forEach((listener) => listener.onResync?.(from)),
-    /** @param {import('../src/live-stream.js').StreamState} state */
-    state: (state) => [...listeners].forEach((listener) => listener.onState?.(state)),
+    end: () => [...listeners].forEach((listener) => listener.onEnded?.()),
     count: () => listeners.size,
   };
 }
@@ -40,17 +39,18 @@ function handStream() {
 function recorder() {
   /** @type {number[]} */
   const applied = [];
-  /** @type {string[]} */
-  const states = [];
   let resyncs = 0;
+  let ends = 0;
   return {
     applied,
-    states,
+    ends: () => ends,
     resyncs: () => resyncs,
     /** @type {import('../src/stream-catch-up.js').StreamListener} */
     listener: {
       onEvent: (received) => applied.push(received.id),
-      onState: (state) => states.push(state),
+      onEnded: () => {
+        ends += 1;
+      },
       onResync: () => {
         resyncs += 1;
       },
@@ -188,21 +188,20 @@ test('a view whose cursor the memory no longer reaches back to reads its state a
   assert.deepEqual(view.applied, []);
 });
 
-test("a view is handed the stream's states and resyncs, and nothing once it unsubscribed", () => {
+test("a view is handed the stream's resyncs and its end, and nothing once it unsubscribed", () => {
   const stream = handStream();
   const subscribe = catchingUp(stream.subscribe, 64);
   const view = recorder();
   const unsubscribe = subscribe(view.listener, 0);
-  stream.state('reconnecting');
   stream.resync();
-  assert.deepEqual(view.states, ['reconnecting']);
-  assert.equal(view.resyncs(), 1);
+  stream.end();
+  assert.deepEqual([view.resyncs(), view.ends()], [1, 1]);
 
   unsubscribe();
   stream.deliver(5);
-  stream.state('live');
+  stream.end();
   assert.deepEqual(view.applied, []);
-  assert.deepEqual(view.states, ['reconnecting']);
+  assert.equal(view.ends(), 1);
   assert.equal(stream.count(), 1);
 });
 

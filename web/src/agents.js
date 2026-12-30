@@ -8,12 +8,13 @@
 import { AgentsPage } from './agents-page.js';
 import { createAgents } from './agents-store.js';
 import { isRelevant } from './change-following.js';
+import { connected } from './connection-view.js';
 import { kanbanGateway } from './kanban-gateway.js';
 import { PAGE_TIMER } from './page-timer.js';
 import { h, render } from './preact.js';
 import { scheduleRefreshes } from './refresh-scheduler.js';
 import { createRuns } from './runs-store.js';
-import { doorOf, parseScreenConfig } from './screen-config.js';
+import { parseScreenConfig } from './screen-config.js';
 
 /** How long the events of one burst are gathered before the board is read, in milliseconds. */
 const BURST_MS = 500;
@@ -26,6 +27,8 @@ const AGES_MS = 60_000;
  * @typedef {object} AgentsPageDeps
  * @property {{ now(): Date }} clock
  * @property {import('./stream-catch-up.js').SubscribeAfter} subscribe
+ * @property {import('./page-connection.js').PageConnection} connection
+ * @property {import('./server-door.js').DoorOptions} door
  * @property {Window} window
  * @property {Pick<import('./look.js').PageLook, 'isDark' | 'subscribe'>} look
  * @property {() => void} onSignedOut
@@ -34,16 +37,16 @@ const AGES_MS = 60_000;
 /**
  * Draws the agents into their element and keeps them current; answers its teardown.
  * @param {HTMLElement} root the element of the page
- * @param {HTMLElement} app the `.app` element, which says what the screen follows and through what door
+ * @param {HTMLElement} app the `.app` element, which says what the screen follows
  * @param {AgentsPageDeps} deps
  * @returns {() => void}
  * @throws {import('./shape.js').ContractError} when the page lacks its configuration
  */
-export function mountAgents(root, app, { clock, subscribe, window, look, onSignedOut }) {
+export function mountAgents(root, app, { clock, subscribe, connection, door, window, look, onSignedOut }) {
   const { stream, kinds } = parseScreenConfig(app.dataset);
   const { document, history, location } = window;
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
-  const gateway = kanbanGateway(doorOf(app.dataset));
+  const gateway = kanbanGateway(door);
   const controller = new AbortController();
   const { signal } = controller;
   const onError = (/** @type {unknown} */ error) => {
@@ -56,8 +59,8 @@ export function mountAgents(root, app, { clock, subscribe, window, look, onSigne
   const signedOut = () => {
     if (!isOver) {
       isOver = true;
-      agents.follow('ended');
-      runs.follow('ended');
+      agents.end();
+      runs.end();
       onSignedOut();
     }
   };
@@ -70,7 +73,7 @@ export function mountAgents(root, app, { clock, subscribe, window, look, onSigne
     },
     timer: PAGE_TIMER,
     hidden: () => document.hidden,
-    now: () => clock.now(),
+    onRead: (isRead) => part.read(isRead),
     onSignedOut: signedOut,
     onError,
   });
@@ -79,18 +82,23 @@ export function mountAgents(root, app, { clock, subscribe, window, look, onSigne
     gateway,
     timer: PAGE_TIMER,
     hidden: () => document.hidden || !isOffice(),
-    now: () => clock.now(),
+    onRead: (isRead) => {
+      if (isOffice()) {
+        part.read(isRead);
+      }
+    },
     onSignedOut: signedOut,
   });
   const refresh = async () => {
     await Promise.all([runs.refresh(), isOffice() ? agents.refresh() : null]);
   };
+  const part = connection.part(refresh);
   /** Reads what the page turned to, and goes on with the steps of the office. */
   const turned = () => {
     refresh().catch(onError);
     agents.seenAgain();
   };
-  const draw = () => render(h(AgentsPage, {
+  const draw = () => render(connected(connection, h(AgentsPage, {
     agents,
     runs,
     turnTo: (view) => {
@@ -100,11 +108,11 @@ export function mountAgents(root, app, { clock, subscribe, window, look, onSigne
     follow: (path) => location.assign(path),
     sight: { calm: calm.matches, dark: look.isDark() },
     now: clock.now(),
-  }), root);
+  })), root);
   const refreshes = scheduleRefreshes({
     windowMs: BURST_MS,
     timer: PAGE_TIMER,
-    state: () => ({ ended: agents.state().stream === 'ended', hidden: document.hidden }),
+    state: () => ({ ended: agents.state().isOver, hidden: document.hidden }),
     run: refresh,
     onError,
   });
@@ -120,10 +128,7 @@ export function mountAgents(root, app, { clock, subscribe, window, look, onSigne
         refreshes.request();
       }
     },
-    onState: (state) => {
-      agents.follow(state);
-      runs.follow(state);
-    },
+    onEnded: signedOut,
     onResync: refreshes.request,
   }, stream.after);
   document.addEventListener('visibilitychange', () => {
@@ -139,12 +144,15 @@ export function mountAgents(root, app, { clock, subscribe, window, look, onSigne
   }, { signal });
   calm.addEventListener('change', draw, { signal });
   const leaveLook = look.subscribe(draw);
+  const leaveConnection = connection.subscribe(draw);
   const ages = setInterval(draw, AGES_MS);
 
   return () => {
     controller.abort();
     clearInterval(ages);
     leaveLook();
+    leaveConnection();
+    part.leave();
     unsubscribe();
     refreshes.stop();
     agents.stop();

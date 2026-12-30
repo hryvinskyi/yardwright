@@ -4,6 +4,7 @@
  * the person needs to know beside it, and the ways to ask again or to take the request away.
  */
 
+import { SendButton } from './connection-view.js';
 import { isOpen } from './kanban-control.js';
 import { orderLine } from './kanban-orders.js';
 import { filledWith } from './kanban-filled.js';
@@ -59,7 +60,7 @@ export function OrderView({ kanban, card, order, control, writable }) {
         'div',
         { class: 'acts' },
         again === null ? null : h('button', { type: 'button', class: 'btn', onClick: () => kanban.ask(again, card.id, PICKS[order.kind]?.(order.id)) }, 'Try again…'),
-        undo === null ? null : h('button', { type: 'button', class: 'btn', 'aria-disabled': sending ? 'true' : undefined, onClick: takeAway }, undo),
+        undo === null ? null : h(SendButton, { type: 'button', class: 'btn', 'aria-disabled': sending ? 'true' : undefined, onClick: takeAway }, undo),
       ),
     h(Refusal, { why: sending ? '' : refusal?.why ?? '' }),
   );

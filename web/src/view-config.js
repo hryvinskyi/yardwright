@@ -20,9 +20,11 @@ import { ContractError } from './shape.js';
  */
 
 /**
- * `sender` is the handle of the member who started the thread, `''` for a thread yw started;
- * `systemAuthor` is how a message yw wrote names its author.
- * @typedef {StreamConfig & {
+ * `after` is the last event the conversation already shows, 0 for none; `sender` is the handle of the member
+ * who started the thread, `''` for a thread yw started; `systemAuthor` is how a message yw wrote names its
+ * author.
+ * @typedef {{
+ *   after: number,
  *   thread: number,
  *   me: string,
  *   sender: string,
@@ -64,18 +66,6 @@ function integer(data, name, min) {
 }
 
 /**
- * @param {DataAttributes} data
- * @returns {StreamConfig}
- */
-function streamConfig(data) {
-  return {
-    streamUrl: required(data, 'streamUrl'),
-    sessionUrl: required(data, 'sessionUrl'),
-    after: integer(data, 'after', 0),
-  };
-}
-
-/**
  * The configuration of a thread page.
  * @param {DataAttributes} data
  * @returns {ThreadConfig}
@@ -83,7 +73,7 @@ function streamConfig(data) {
  */
 export function parseThreadConfig(data) {
   return {
-    ...streamConfig(data),
+    after: integer(data, 'after', 0),
     thread: integer(data, 'threadId', 1),
     me: required(data, 'me'),
     sender: (data.sender ?? '').trim(),

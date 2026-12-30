@@ -5,6 +5,7 @@
  * person cancels, also when what it changes is gone by then.
  */
 
+import { SendButton } from './connection-view.js';
 import { isFocusLost } from './focus-lost.js';
 import { filledWith } from './kanban-filled.js';
 import { Lock, Refusal, entriesOf } from './kanban-form-sending.js';
@@ -99,7 +100,7 @@ export function keptPart(kind) {
       h(
         'div',
         { class: 'acts' },
-        h('button', { type: 'submit', class: 'btn btn--pri', disabled: busy }, 'Save'),
+        h(SendButton, { type: 'submit', class: 'btn btn--pri', disabled: busy }, 'Save'),
         h('button', { type: 'button', class: 'btn', disabled: busy, onClick: onCancel }, 'Cancel'),
       ),
     );

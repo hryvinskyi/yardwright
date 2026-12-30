@@ -5,6 +5,7 @@
  */
 
 import { nameOn } from './agents-crew.js';
+import { useConnection } from './connection-view.js';
 import { backAskOf } from './kanban-back.js';
 import { ChangesView, PLAINLY } from './kanban-changes-view.js';
 import { contextWords } from './kanban-context.js';
@@ -95,6 +96,7 @@ export function RunPartView({ kanban, state, item, part, desk, clock, now }) {
   const [withFiles, setWithFiles] = useState(false);
   const [advised, setAdvised] = useState(0);
   const [handed, setHanded] = useState(/** @type {string | null} */ (null));
+  const isLive = useConnection().link === 'live';
   const { feed, control } = state;
   const run = item.runs.find((one) => one.run === part.run);
   const card = kanban.card(item.id);
@@ -148,7 +150,7 @@ export function RunPartView({ kanban, state, item, part, desk, clock, now }) {
         part,
         feed: feed ?? NOT_READ,
         control,
-        live: state.stream === 'live' && feed?.status !== 'failed',
+        live: isLive && !state.isOver && feed?.status !== 'failed',
         working: working && isHere,
         isHere,
         picks: canTell && canPickFindings(run, words, claim) ? picks : null,

@@ -4,6 +4,7 @@
  * the pictures that go with it and what the person asks for together with it.
  */
 
+import { SendButton } from './connection-view.js';
 import { filesOfRun } from './files-place.js';
 import { ChosenFiles, KeptFiles, PickFiles, useDropZone } from './kanban-attach-view.js';
 import { PICTURE_KINDS } from './kanban-attaching.js';
@@ -217,7 +218,7 @@ export function Write({ instead, close, control, advised, handed, onTaken, askRe
     h(
       'div',
       { class: 'acts' },
-      h('button', { type: 'submit', class: 'btn btn--pri', disabled: busy }, close === null ? 'Tell it' : 'Save'),
+      h(SendButton, { type: 'submit', class: 'btn btn--pri', disabled: busy }, close === null ? 'Tell it' : 'Save'),
       close === null
         ? null
         : h('button', {

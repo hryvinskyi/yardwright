@@ -5,6 +5,7 @@
  */
 
 import { isRelevant } from './change-following.js';
+import { connected } from './connection-view.js';
 import { linkOf } from './join-link.js';
 import { newKeyOf } from './new-key.js';
 import { newProjectDesk } from './new-project-desk.js';
@@ -14,7 +15,7 @@ import { projectDesk } from './project-desk.js';
 import { projectGateway } from './project-gateway.js';
 import { ProjectView } from './project-view.js';
 import { scheduleRefreshes } from './refresh-scheduler.js';
-import { doorOf, parseScreenConfig } from './screen-config.js';
+import { parseScreenConfig } from './screen-config.js';
 import { copyingWith } from './secret-text.js';
 import { openDoor } from './server-door.js';
 import { forgetPerson, keepsWordsOf } from './sign-out.js';
@@ -25,6 +26,8 @@ import { required } from './view-config.js';
  * @typedef {object} ProjectPageDeps
  * @property {Window} window
  * @property {import('./stream-catch-up.js').SubscribeAfter} subscribe
+ * @property {import('./page-connection.js').PageConnection} connection
+ * @property {import('./server-door.js').DoorOptions} door
  * @property {() => void} onSignedOut
  */
 
@@ -40,14 +43,13 @@ const BURST_MS = 500;
 /**
  * Draws the project into its element and keeps it current; answers its teardown.
  * @param {HTMLElement} root the element of the page
- * @param {HTMLElement} app the `.app` element, which names the server's door and the stream
+ * @param {HTMLElement} app the `.app` element, which names the stream
  * @param {ProjectPageDeps} deps
  * @returns {() => void}
  * @throws {import('./shape.js').ContractError} when the page lacks its configuration
  */
-export function mountProject(root, app, { window, subscribe, onSignedOut }) {
+export function mountProject(root, app, { window, subscribe, connection, door, onSignedOut }) {
   const { document } = window;
-  const door = doorOf(app.dataset);
   const newKey = newKeyOf(window);
   const tab = () => window.sessionStorage;
   let stands = true;
@@ -72,7 +74,7 @@ export function mountProject(root, app, { window, subscribe, onSignedOut }) {
   /** An answer can come after the teardown: it draws nothing then. */
   const draw = () => {
     if (stands) {
-      render(h(ProjectView, { ports }), root);
+      render(connected(connection, h(ProjectView, { ports })), root);
     }
   };
   const unread = (/** @type {unknown} */ error) => console.error('yw: the project could not be read', error);
@@ -100,12 +102,16 @@ export function mountProject(root, app, { window, subscribe, onSignedOut }) {
     },
     onResync: changes.request,
   }, parseScreenConfig(app.dataset).stream.after);
+  const part = connection.part(desk.read);
+  const leaveConnection = connection.subscribe(draw);
   document.addEventListener('visibilitychange', seen);
 
   return () => {
     stands = false;
     document.removeEventListener('visibilitychange', seen);
     leaveStream();
+    part.leave();
+    leaveConnection();
     changes.stop();
     render(null, root);
   };

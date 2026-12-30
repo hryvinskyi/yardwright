@@ -9,6 +9,7 @@
  * sent stays in sight when the form goes, as it does when words come from another place.
  */
 
+import { SendButton } from './connection-view.js';
 import { BACK_BECOMES, whenBack } from './kanban-back-words.js';
 import { ToRun } from './kanban-claim-agents.js';
 import { WishLine, WordPictures } from './kanban-entry-view.js';
@@ -112,7 +113,7 @@ function Waiting({ words, room, tended, steps, change, now, ...props }) {
       { class: 'acts' },
       room === 'rests' ? h('button', { type: 'button', class: 'btn btn--pri', disabled: sending, onClick: goOn }, GO_ON.label) : null,
       isReview || isTooLate(room) || room === 'held' ? null : h('button', { type: 'button', class: 'btn', disabled: sending, onClick: change }, 'Change it'),
-      h('button', { type: 'button', class: 'btn', disabled: sending, onClick: undo }, isTooLate(room) ? 'Put it away' : 'Take it back'),
+      h(SendButton, { type: 'button', class: 'btn', disabled: sending, onClick: undo }, isTooLate(room) ? 'Put it away' : 'Take it back'),
     ),
   ];
 }

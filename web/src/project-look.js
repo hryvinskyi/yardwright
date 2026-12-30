@@ -1,6 +1,7 @@
 // @ts-check
 /** The part of the project's page with its name and its colour, which an admin changes for everybody. */
 
+import { SendButton } from './connection-view.js';
 import { Field } from './kanban-form-parts.js';
 import { Lock, Refusal } from './kanban-form-sending.js';
 import { COLOURS } from './kanban-labels.js';
@@ -112,7 +113,7 @@ function LookForm({ desk, project }) {
     h(
       'div',
       { class: 'acts' },
-      h('button', { type: 'submit', class: 'btn btn--pri', key: 'save', disabled: busy, 'aria-disabled': isIdle ? 'true' : undefined }, isMoved ? 'Save mine' : 'Save'),
+      h(SendButton, { type: 'submit', class: 'btn btn--pri', key: 'save', disabled: busy, 'aria-disabled': isIdle ? 'true' : undefined }, isMoved ? 'Save mine' : 'Save'),
       isMoved ? h('button', {
         type: 'button',
         class: 'btn',

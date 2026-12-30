@@ -34,9 +34,8 @@ const NUMBER_ONLY = Object.freeze({ place: FIRST, limit: 1 });
  * @property {import('./run-list.js').RunList | null} list `null` until it is read
  * @property {boolean} current whether the list is of this place, and not yet of the one before it
  * @property {boolean} failed whether the last read of this place failed
- * @property {Date | null} readAt when the list was read last
  * @property {number} unseen how many of the viewer's runs are new to them
- * @property {import('./live-stream.js').StreamState} stream
+ * @property {boolean} isOver whether the session has ended
  * @property {import('./kanban-control.js').Known} control what the viewer's machines do
  * @property {import('./run-changes.js').Naming | null} naming the form of a run's name, while one is open
  * @property {ReturnType<ReturnType<typeof createDeletion>['known']>} deletion the dialog that deletes the work of a run
@@ -52,11 +51,11 @@ const NUMBER_ONLY = Object.freeze({ place: FIRST, limit: 1 });
  * @param {import('./kanban-place.js').Address} deps.address
  * @param {import('./coalesce.js').Timer<H>} deps.timer
  * @param {() => boolean} deps.hidden whether nobody can see the page
- * @param {() => Date} deps.now
+ * @param {(isRead: boolean) => void} deps.onRead told whether the list shown could be read
  * @param {() => void} deps.onSignedOut
  * @param {(error: unknown) => void} deps.onError told of what no answer of the server explains
  */
-export function createRuns({ gateway, address, timer, hidden, now, onSignedOut, onError }) {
+export function createRuns({ gateway, address, timer, hidden, onRead, onSignedOut, onError }) {
   /** @type {RunsState} */
   let state = {
     place: placeOf(address.href()),
@@ -64,9 +63,8 @@ export function createRuns({ gateway, address, timer, hidden, now, onSignedOut, 
     list: null,
     current: false,
     failed: false,
-    readAt: null,
     unseen: 0,
-    stream: 'live',
+    isOver: false,
     control: NOT_KNOWN,
     naming: null,
     deletion: { of: null, told: NOBODY_ASKED },
@@ -87,10 +85,10 @@ export function createRuns({ gateway, address, timer, hidden, now, onSignedOut, 
 
   /** The page is told once, whichever of the requests under way finds it first. */
   const signedOut = () => {
-    if (state.stream !== 'ended') {
+    if (!state.isOver) {
       typing.cancel();
       control.stop();
-      set({ stream: 'ended' });
+      set({ isOver: true });
       onSignedOut();
     }
   };
@@ -109,12 +107,16 @@ export function createRuns({ gateway, address, timer, hidden, now, onSignedOut, 
     } else if (answer.kind !== 'ok') {
       if (isAsked && isList()) {
         set({ failed: true });
+        if (state.current) {
+          onRead(false);
+        }
       }
     } else {
       turn.isShown();
       const { value: list } = answer;
       if (isAsked && isList()) {
-        set({ list, current: true, failed: false, readAt: now(), unseen: list.unseen });
+        set({ list, current: true, failed: false, unseen: list.unseen });
+        onRead(true);
         control.wake();
       } else {
         set({ unseen: list.unseen });
@@ -124,7 +126,7 @@ export function createRuns({ gateway, address, timer, hidden, now, onSignedOut, 
 
   /** Reads it, unless the session is over or the page is left. It never fails: `onError` is told. */
   const read = async () => {
-    if (state.stream === 'ended') {
+    if (state.isOver) {
       return;
     }
     try {
@@ -227,14 +229,8 @@ export function createRuns({ gateway, address, timer, hidden, now, onSignedOut, 
       read();
     },
 
-    /** Shows how the page's event stream stands; a session it finds ended is over for the list too. @param {import('./live-stream.js').StreamState} stream */
-    follow(stream) {
-      if (stream === 'ended') {
-        signedOut();
-      } else if (state.stream !== 'ended') {
-        set({ stream });
-      }
-    },
+    /** Ends with a session that the page found ended. */
+    end: signedOut,
 
     /** Stops every read under way. */
     stop() {

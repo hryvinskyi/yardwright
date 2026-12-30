@@ -7,6 +7,7 @@
 import { labelOf, talliesOf, whyOf } from './agents-crew.js';
 import { Office } from './agents-office.js';
 import { feedOf, helpersOf, wayOf } from './agents-steps.js';
+import { useConnection } from './connection-view.js';
 import { doingWords } from './kanban-doing.js';
 import { doingNow, entriesOf } from './kanban-entries.js';
 import { Icon, Reference, StateLabel, When, Who } from './kanban-parts.js';
@@ -98,34 +99,20 @@ function AgentRow({ agent, feed, live: followed, dark, pointed, point, now }) {
   );
 }
 
-/** What the page says when it does not follow the work. @param {{ state: AgentsState, agents: Agents, now: Date }} props */
-function StandsStill({ state: { stream, failed, readAt }, agents, now }) {
-  if (stream === 'live' && !failed) {
-    return null;
-  }
-  return h(
-    'p',
-    { class: 'note office__note', role: 'status' },
-    'The office stands still. ',
-    readAt === null ? null : ['This is how it was at ', h(When, { at: readAt, now }), '. '],
-    stream === 'reconnecting' ? 'Reconnecting…' : null,
-    stream === 'live' ? h('button', { type: 'button', class: 'mini', onClick: () => agents.refresh() }, 'Read it again') : null,
-  );
-}
-
 /**
  * What stands beside the title of the page over the office: how many are here, and the button that halts
  * them.
  * @param {{ state: AgentsState, calm: boolean, halted: boolean, setHalted: (halted: boolean) => void }} props
  */
-export function OfficeTop({ state: { board, crew, stream, failed }, calm, halted, setHalted }) {
+export function OfficeTop({ state: { board, crew, isOver }, calm, halted, setHalted }) {
+  const isLive = useConnection().link === 'live' && !isOver;
   if (board === null) {
     return null;
   }
   const { busy, waiting } = talliesOf(crew);
   return [
     crew.length === 0 ? null : h('p', { class: 'dim agents__sum' }, `${busy} at work, ${waiting} waiting for you`),
-    calm || stream !== 'live' || failed
+    calm || !isLive
       ? null
       : h('button', { type: 'button', class: 'btn agents__halt', onClick: () => setHalted(!halted) }, h(Icon, { name: halted ? 'play' : 'pause' }), halted ? 'Play' : 'Pause'),
   ];
@@ -136,11 +123,11 @@ export function OfficeTop({ state: { board, crew, stream, failed }, calm, halted
  */
 export function OfficeView({ agents, state, sight: { calm, dark }, halted, now }) {
   const [pointed, setPointed] = useState(/** @type {string | null} */ (null));
-  const { board, crew, feeds, stream, failed } = state;
-  const live = stream === 'live' && !failed;
+  const { board, crew, feeds, isOver, failed } = state;
+  const live = useConnection().link === 'live' && !isOver;
   if (board === null) {
-    return failed || stream === 'ended'
-      ? h('p', { class: 'note', role: 'alert' }, 'The agents could not be read. ', stream === 'ended' ? null : h('button', { type: 'button', class: 'mini', onClick: () => agents.refresh() }, 'Read them again'))
+    return failed || isOver
+      ? h('p', { class: 'note', role: 'alert' }, 'The agents could not be read. ', isOver ? null : h('button', { type: 'button', class: 'mini', onClick: () => agents.refresh() }, 'Read them again'))
       : h('p', { class: 'note', role: 'status' }, 'Looking who is here…');
   }
   return h(
@@ -150,7 +137,6 @@ export function OfficeView({ agents, state, sight: { calm, dark }, halted, now }
       'div',
       { class: 'office' },
       h(Office, { state, moves: live && !calm && !halted, dark, pointed, point: setPointed }),
-      h(StandsStill, { state, agents, now }),
     ),
     crew.length === 0
       ? h(Nobody, {})

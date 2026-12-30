@@ -154,7 +154,7 @@ export function sendAtOnce(sending, entries = []) {
  * @param {Entries} [entries] what is sent with it
  */
 export const pressSends = (sending, entries) => ({
-  'aria-disabled': isOnItsWay(sending) ? 'true' : undefined,
+  'aria-disabled': isOnItsWay(sending) ? /** @type {const} */ ('true') : undefined,
   onClick: () => sendAtOnce(sending, entries),
 });
 

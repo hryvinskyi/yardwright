@@ -1,14 +1,15 @@
 // @ts-check
 /**
- * The listeners a page's one event stream is handed to: each is called for every event, state and
- * resync until it unsubscribes, and one that throws does not keep the others from theirs.
+ * The listeners a page's one event stream is handed to: each is called for every event and
+ * resync, and for the end of the session, until it unsubscribes, and one that throws does not keep the
+ * others from theirs.
  */
 
 /**
  * The callbacks of `live-stream.js`'s `follow`, each optional.
  * @typedef {object} StreamListener
  * @property {(event: import('./events.js').StreamEvent) => void} [onEvent]
- * @property {(state: import('./live-stream.js').StreamState) => void} [onState]
+ * @property {() => void} [onEnded] called once the session has ended
  * @property {(from?: number) => void} [onResync] given the cursor the stream resumed from, when known
  */
 

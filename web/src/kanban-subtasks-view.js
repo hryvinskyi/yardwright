@@ -4,6 +4,7 @@
  * it: moving it past the next one, and taking it out.
  */
 
+import { SendButton } from './connection-view.js';
 import { pressSends } from './kanban-form-sending.js';
 import { Block, Hidden } from './kanban-parts.js';
 import { Mini, RelatedRow } from './kanban-related-row.js';
@@ -56,7 +57,7 @@ const Moves = ({ kanban, of, subtasks, part: { id, ticket } }) => WAYS.map(({ wa
     return null;
   }
   const where = `${way === 'earlier' ? 'before' : 'after'} ${move.past.ticket.label}`;
-  return h('button', {
+  return h(SendButton, {
     key: way,
     type: 'button',
     class: 'mini',

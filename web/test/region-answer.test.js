@@ -139,14 +139,14 @@ test('a 500, a 403, and a 200 that is not HTML, fail', async (t) => {
   }
 });
 
-test('a network error fails', async (t) => {
+test('a network error is no answer', async (t) => {
   t.mock.method(console, 'error', () => {});
   /** @type {typeof fetch} */
   const fetchImpl = async () => {
     throw new TypeError('network down');
   };
   const result = await requestRegions(PAGE, WANTED, pageWith(WANTED), { fetchImpl, ...LOGIN });
-  assert.deepEqual(result, { kind: 'failed' });
+  assert.deepEqual(result, { kind: 'unanswered' });
 });
 
 /** A fetch that answers only when its signal aborts, with the signal's reason. @type {typeof fetch} */
@@ -156,14 +156,14 @@ const fetchHanging = (_input, init) =>
     signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
   });
 
-test('a request that outlasts its deadline fails', async (t) => {
+test('a request that outlasts its deadline got no answer', async (t) => {
   t.mock.method(console, 'error', () => {});
   const result = await requestRegions(PAGE, WANTED, pageWith(WANTED), {
     fetchImpl: fetchHanging,
     timeoutMs: 5,
     ...LOGIN,
   });
-  assert.deepEqual(result, { kind: 'failed' });
+  assert.deepEqual(result, { kind: 'unanswered' });
 });
 
 test('an abort by the caller rejects with the AbortError, so a newer navigation drops the older one', async () => {

@@ -10,7 +10,8 @@
  * whoever is signed in, as it does when a link to it is followed.
  *
  * A read that fails can be made again. A change that got no answer cannot be told from one that was
- * made, so it is never sent again here: the outcome is `unknown`, and the person looks first.
+ * made, so it is never sent again here: the outcome is `unknown`, and the person looks first. While the
+ * server does not answer at all no change goes to it, and that is refused here: nothing was made.
  */
 
 import { ContractError, isRecord } from './shape.js';
@@ -31,7 +32,7 @@ const MEMBER_HEADER = 'x-page-member';
  */
 
 /**
- * What a change came to: made, with the answer's body; refused for a reason the server words;
+ * What a change came to: made, with the answer's body; refused for a reason in words, so nothing was made;
  * `signed-out`, because the session ended; or `unknown`, because no answer came.
  * @typedef {{ kind: 'ok', body: unknown }
  *   | { kind: 'refused', code: string, message: string, details: Readonly<Record<string, unknown>> }
@@ -51,6 +52,7 @@ const MEMBER_HEADER = 'x-page-member';
  * @property {string} token the token of the page's form
  * @property {string} member the member the page was drawn for
  * @property {typeof fetch} [fetchImpl]
+ * @property {() => boolean} [isLost] whether the server is known not to answer
  * @property {number} [timeoutMs]
  */
 
@@ -60,6 +62,14 @@ const MEMBER_HEADER = 'x-page-member';
  */
 
 /** @typedef {ReturnType<typeof openDoor>} Door */
+
+/** What becomes of a change while the server does not answer. */
+const UNSENT = Object.freeze({
+  kind: /** @type {const} */ ('refused'), code: 'not_sent', message: 'Nothing was sent: there was no connection.', details: Object.freeze({}),
+});
+
+/** Whether a change did not go to the server at all. @param {ChangeOutcome} outcome */
+export const isUnsent = (outcome) => outcome.kind === 'refused' && outcome.code === UNSENT.code;
 
 /** The failures after which the change may have been made all the same. */
 const UNSETTLED = new Set(['timeout', 'internal']);
@@ -89,7 +99,7 @@ function refusalOf(body) {
  * The door of a page that belongs to no member, which only asks for changes.
  * @param {Omit<DoorOptions, 'member'>} options
  */
-export function changesDoor({ base, token, fetchImpl = fetch, timeoutMs = TIMEOUT_MS }) {
+export function changesDoor({ base, token, fetchImpl = fetch, isLost = () => false, timeoutMs = TIMEOUT_MS }) {
   /**
    * Asks for a change, once.
    * @param {string} path
@@ -97,6 +107,9 @@ export function changesDoor({ base, token, fetchImpl = fetch, timeoutMs = TIMEOU
    * @returns {Promise<ChangeOutcome>}
    */
   const ask = async (path, { method, type, body, signal }) => {
+    if (isLost()) {
+      return UNSENT;
+    }
     try {
       const response = await fetchImpl(`${base}${path}`, {
         method,
@@ -130,7 +143,7 @@ export function changesDoor({ base, token, fetchImpl = fetch, timeoutMs = TIMEOU
 }
 
 /** @param {DoorOptions} options */
-export function openDoor({ base, token, member, fetchImpl = fetch, timeoutMs = TIMEOUT_MS }) {
+export function openDoor({ base, token, member, fetchImpl = fetch, isLost, timeoutMs = TIMEOUT_MS }) {
   /**
    * @template T
    * @param {string} url
@@ -172,5 +185,5 @@ export function openDoor({ base, token, member, fetchImpl = fetch, timeoutMs = T
    */
   const read = (path, parse, signal) => get(`${base}${path}`, 'application/json', async (response) => parse(await response.json()), signal);
 
-  return { get, read, ...changesDoor({ base, token, fetchImpl, timeoutMs }) };
+  return { get, read, ...changesDoor({ base, token, fetchImpl, isLost, timeoutMs }) };
 }

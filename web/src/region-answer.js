@@ -6,6 +6,8 @@
  * proxy's answer or the page of somebody who signed in with the same browser since never reaches the page.
  */
 
+import { isFromServer } from './heard-fetch.js';
+
 /** How long a page may take to answer, in milliseconds, when the caller does not say. */
 const DEFAULT_TIMEOUT_MS = 5000;
 
@@ -21,10 +23,10 @@ const DEFAULT_TIMEOUT_MS = 5000;
  */
 
 /**
- * The regions of an answer by name, with the title of its page; the session ended; or the answer
- * cannot be shown.
+ * The regions of an answer by name, with the title of its page; the session ended; the answer cannot be
+ * shown; or the server gave none.
  * @template {RegionNode} E
- * @typedef {{ kind: 'ok', regions: Map<string, E>, title: string } | { kind: 'signed-out' } | { kind: 'failed' }} RegionsAnswerOf
+ * @typedef {{ kind: 'ok', regions: Map<string, E>, title: string } | { kind: 'signed-out' } | { kind: 'failed' } | { kind: 'unanswered' }} RegionsAnswerOf
  */
 
 /** @typedef {RegionsAnswerOf<Element>} RegionsAnswer */
@@ -144,6 +146,10 @@ export async function requestRegions(url, names, parse, options = {}) {
       headers: { Accept: 'text/html' },
       signal: caller === undefined ? deadline : AbortSignal.any([caller, deadline]),
     });
+    if (!isFromServer(response)) {
+      caller?.throwIfAborted();
+      return { kind: 'unanswered' };
+    }
     const verdict = answerVerdict(
       {
         status: response.status,
@@ -175,7 +181,7 @@ export async function requestRegions(url, names, parse, options = {}) {
       throw error;
     }
     console.error('yw: a page could not be read', url, error);
-    return { kind: 'failed' };
+    return { kind: 'unanswered' };
   }
 }
 

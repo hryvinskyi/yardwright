@@ -19,18 +19,13 @@ const SESSION_CHECK_MS = 5000;
 const SEEN_LIMIT = 512;
 
 /**
- * `live` while events arrive, `reconnecting` while the connection is being restored, `ended` once
- * the page's session has ended; nothing is followed after `ended`.
- * @typedef {'live' | 'reconnecting' | 'ended'} StreamState
- */
-
-/**
  * @typedef {object} FollowOptions
  * @property {import('./view-config.js').StreamConfig} config
+ * @property {import('./page-connection.js').StreamLink} link what is told how the stream stands
  * @property {AbortSignal} signal ends the stream and every listener
  * @property {(event: import('./events.js').StreamEvent) => void} onEvent called once per event id
  * @property {() => boolean} [backgroundAlerts] whether to follow while hidden
- * @property {(state: StreamState) => void} onState
+ * @property {() => void} onEnded told once the session has ended: nothing is followed then
  * @property {(from: number) => void} onResync called when what the page shows may have missed events the
  *   log no longer holds, with the cursor the stream resumes from: the page reads its state again
  */
@@ -40,7 +35,7 @@ const SEEN_LIMIT = 512;
  * @param {FollowOptions} options
  * @returns {void}
  */
-export function follow({ config, signal, backgroundAlerts = () => false, onEvent, onState, onResync }) {
+export function follow({ config, link, signal, backgroundAlerts = () => false, onEvent, onEnded, onResync }) {
   const paused = () => document.hidden && !backgroundAlerts();
   const seen = createSeen(SEEN_LIMIT);
   let after = config.after;
@@ -85,20 +80,20 @@ export function follow({ config, signal, backgroundAlerts = () => false, onEvent
     }
     const url = new URL(config.streamUrl, window.location.href);
     url.searchParams.set('after', String(after));
+    link.opening();
     const opened = new EventSource(url);
     source = opened;
     opened.addEventListener('open', () => {
       attempt = 0;
-      onState('live');
+      link.follows();
     }, { signal });
     opened.addEventListener('message', receive, { signal });
     opened.addEventListener('error', () => {
+      link.broke();
       if (opened.readyState === EventSource.CLOSED) {
         checkSession().catch((error) => {
           console.error('yw: the session could not be checked', error);
         });
-      } else {
-        onState('reconnecting');
       }
     }, { signal });
   };
@@ -111,7 +106,7 @@ export function follow({ config, signal, backgroundAlerts = () => false, onEvent
     try {
       const url = new URL(config.sessionUrl, window.location.href);
       url.searchParams.set('after', String(after));
-      const response = await fetch(url, {
+      const response = await link.fetch(url, {
         credentials: 'same-origin',
         redirect: 'error',
         cache: 'no-store',
@@ -130,7 +125,7 @@ export function follow({ config, signal, backgroundAlerts = () => false, onEvent
     const verdict = sessionVerdict(status, body);
     if (verdict.kind === 'ended') {
       ended = true;
-      onState('ended');
+      onEnded();
       return;
     }
     if (verdict.kind === 'resync') {
@@ -140,7 +135,6 @@ export function follow({ config, signal, backgroundAlerts = () => false, onEvent
       open();
       return;
     }
-    onState('reconnecting');
     if (!paused()) {
       retry = setTimeout(open, reconnectDelay(attempt, Math.random));
       attempt += 1;
@@ -150,11 +144,16 @@ export function follow({ config, signal, backgroundAlerts = () => false, onEvent
   document.addEventListener('visibilitychange', () => {
     if (paused()) {
       close();
+      link.rests();
     } else if (source === null && retry === undefined) {
       open();
     }
   }, { signal });
   signal.addEventListener('abort', close, { once: true });
+  link.onReopen(() => {
+    attempt = 0;
+    open();
+  });
 
   if (!paused()) {
     open();

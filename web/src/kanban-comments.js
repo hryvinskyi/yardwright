@@ -5,6 +5,7 @@
  */
 
 import { plural } from './amount-text.js';
+import { SendButton } from './connection-view.js';
 import { CommentText, EditNoteForm, LostChange, NoteForm } from './kanban-comment-forms.js';
 import { isGone, withEdited } from './kanban-comment-order.js';
 import { FileRow } from './kanban-files.js';
@@ -38,7 +39,7 @@ const Reactions = ({ kanban, item, note, writable, all }) => note.reactions
       return h('span', { class: 'react', key: name, title }, shown);
     }
     const subject = { id: item.id, label: item.ticket.label };
-    return h('button', {
+    return h(SendButton, {
       type: 'button',
       class: 'react',
       key: name,

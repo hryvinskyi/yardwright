@@ -203,6 +203,16 @@ test('without an answer the rest is not sent, and the item in question says that
   assert.match(kanban.state().together?.why ?? '', /The rest were not sent/);
 });
 
+test('without a connection nothing more is sent, and no item is said to be in question', async () => {
+  const cards = [card({ id: 1 }), card({ id: 2 }), card({ id: 3 })];
+  const { kanban, sent, marked, sent_ } = await asking('drop', cards, [MADE, { kind: 'refused', code: 'not_sent', message: 'Nothing was sent.', details: {} }]);
+  await sent_([card({ id: 2 }), card({ id: 3 })]);
+  assert.equal(sent.length, 2);
+  assert.deepEqual(marked(), [2, 3]);
+  assert.deepEqual(undone(kanban), [[2, 'Not sent.'], [3, 'Not sent.']]);
+  assert.equal(kanban.state().together?.why, 'There was no connection. 2 items were not sent.');
+});
+
 test('a session that ends in the middle ends the sending, and nothing is read again', async () => {
   const cards = [card({ id: 1 }), card({ id: 2 })];
   const { kanban, sent, boards, signedOut } = await asking('drop', cards, [{ kind: 'signed-out' }]);

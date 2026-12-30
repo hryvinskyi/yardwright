@@ -1,23 +1,18 @@
 // @ts-check
 /**
  * A live conversation: messages posted to it are appended as they arrive, an acknowledgement marks
- * its recipient in the message's list, a pill counts the messages appended and links to the first,
- * and a notice shows while the connection is restored. When the log no longer reaches back to what
- * the page shows, the page loads again from the address it is read from, unless a reply is being
- * written. What each message and
- * acknowledgement shows is decided by `message-view.js`, built by `message-elements.js`, and later
- * replaced by its rendered form by `message-rerender.js`; times are written against the clock given.
+ * its recipient in the message's list, and a pill counts the messages appended and links to the first.
+ * When the log no longer reaches back to what the page shows, the page loads again from the address it is
+ * read from, unless a reply is being written. What each message and acknowledgement shows is decided by
+ * `message-view.js`, built by `message-elements.js`, and later replaced by its rendered form by
+ * `message-rerender.js`; times are written against the clock given.
  *
  * The conversation starts from the cursor its markup was rendered at (`data-after`): every event
  * after it is applied once, those the page's stream delivered before the conversation was mounted
  * as well as those it delivers later, and a message the page already shows is not appended again.
- *
- * Given the screen's stream, the conversation follows it; without it, the conversation follows the
- * stream itself. That the session ended is for the page's notices to say.
  */
 
 import { ackOf, messageOf } from './events.js';
-import { follow } from './live-stream.js';
 import { buildMessage, showAck } from './message-elements.js';
 import { createRerender } from './message-rerender.js';
 import { ackEntryView, messageView } from './message-view.js';
@@ -27,8 +22,7 @@ import { countLabel, parseThreadConfig } from './view-config.js';
  * What a conversation is given.
  * @typedef {object} ThreadDeps
  * @property {{ now(): Date }} clock the time the conversation's times are written against
- * @property {import('./stream-catch-up.js').SubscribeAfter} [subscribe] the screen's stream, from a
- *   cursor on; without it, the conversation follows the stream itself
+ * @property {import('./stream-catch-up.js').SubscribeAfter} subscribe the screen's stream, from a cursor on
  * @property {import('./region-answer.js').FetchRegions} [fetchRegions] reads the conversation's page
  *   again for the rendered form of the messages appended live; without it, they stay as appended
  * @property {import('./readable-address.js').PageAddress} [address] the address the page is read from
@@ -72,14 +66,12 @@ export function mount(root, deps) {
   const ackTemplate = find(root, 'template[data-ack-done-template]', HTMLTemplateElement);
   const pill = find(root, '[data-live-pill]', HTMLAnchorElement);
   const pillText = find(root, '[data-live-pill-text]', HTMLElement);
-  const notice = find(root, '[data-conn]', HTMLElement);
   if (
     list === null ||
     template === null ||
     ackTemplate === null ||
     pill === null ||
-    pillText === null ||
-    notice === null
+    pillText === null
   ) {
     console.error('yw: the thread page is missing a part the live view needs');
     return () => {};
@@ -130,14 +122,6 @@ export function mount(root, deps) {
     }
   };
 
-  /** @param {import('./live-stream.js').StreamState} state */
-  const onState = (state) => {
-    notice.hidden = state !== 'reconnecting';
-    if (state === 'ended') {
-      rerender.cancel();
-    }
-  };
-
   const onResync = () => {
     const draft = find(root, 'textarea[name="body"]', HTMLTextAreaElement);
     if (draft !== null && draft.value.trim() !== '') {
@@ -150,13 +134,7 @@ export function mount(root, deps) {
     }
   };
 
-  /** @type {() => void} */
-  let unsubscribe = () => {};
-  if (subscribe === undefined) {
-    follow({ config, signal, onEvent, onState, onResync });
-  } else {
-    unsubscribe = subscribe({ onEvent, onState, onResync }, config.after);
-  }
+  const unsubscribe = subscribe({ onEvent, onEnded: rerender.cancel, onResync }, config.after);
 
   return () => {
     unsubscribe();

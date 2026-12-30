@@ -54,6 +54,7 @@ const PROBLEMS = Object.freeze({
   silent: (host) => `Nothing came from ${host} in time, and it may have begun. ${GOES_ON}`,
   missing: () => 'The server has no such run of yours.',
   busy: () => 'The server was busy with another change. Ask again.',
+  unsent: () => 'Nothing was asked: there was no connection. Ask again.',
   refused: (host, says) => says ?? `The server does not ask ${host} for this now.`,
   failed: () => `The server did not answer, and the machine may have begun. ${GOES_ON}`,
   'signed-out': () => 'Your session ended, so nothing was asked.',
@@ -68,6 +69,7 @@ const PROBLEMS = Object.freeze({
  */
 const WHILE_AT_IT = Object.freeze({
   busy: (host) => `The server was busy with another change. What ${host} began goes on there. Ask again to see how far it is.`,
+  unsent: (host) => `There was no connection. What ${host} began goes on there. Ask again to see how far it is.`,
   'signed-out': (host) => `${SESSION_ENDED} What ${host} began goes on there.`,
   'cut-off': (host) => `${SESSION_ENDED} What ${host} began goes on there.`,
 });

@@ -5,6 +5,7 @@
  * of a form go with it.
  */
 
+import { SendButton } from './connection-view.js';
 import { madeMeanwhile, notMade, useAwaitedLabels } from './kanban-awaited-labels.js';
 import { DropList } from './kanban-drop-list.js';
 import { filledWith } from './kanban-filled.js';
@@ -127,7 +128,7 @@ function LabelPicker({ kanban, labels, chosen, isBusy = () => false, turn, onMak
       }),
       h(Label, { label }),
     ))),
-    isNew ? h('button', { type: 'button', class: 'mini', 'aria-disabled': sending ? 'true' : undefined, onClick: make }, `Create “${name}”`) : null,
+    isNew ? h(SendButton, { type: 'button', class: 'mini', 'aria-disabled': sending ? 'true' : undefined, onClick: make }, `Create “${name}”`) : null,
     h(Refusal, { why: sending || !isNew || asked !== name ? '' : refusal?.why ?? '' }),
   );
 }

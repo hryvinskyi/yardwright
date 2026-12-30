@@ -30,7 +30,7 @@ const room = (page, name) => page.locator('.office__rooms span').filter({ hasTex
 const placeOf = (page) => page.locator('.office__name').filter({ hasText: NAME }).boundingBox();
 
 /** What the page says when it does not follow the work. @param {Page} page */
-const stillness = (page) => page.getByRole('status').filter({ hasText: 'The office stands still.' });
+const strip = (page) => page.locator('[data-connection]');
 
 /** Whether the picture is another one a moment later. @param {Page} page */
 const moves = (page) => page.evaluate(async () => {
@@ -245,12 +245,12 @@ test('an office whose events do not arrive stands still until they do again', as
   await page.route('**/ui/events/stream*', (route) => route.fulfill({ status: 503 }));
   await openAgents(page, yw.url, yw.memberToken);
   await expect(agents(page)).toHaveCount(1);
-  await expect(stillness(page)).toContainText('Reconnecting…');
+  await expect(strip(page)).toContainText('This page does not follow the work by itself.', { timeout: 10_000 });
   await expect(page.getByRole('button', { name: 'Pause' })).toHaveCount(0);
   await expect.poll(() => moves(page)).toBe(false);
 
   await page.unroute('**/ui/events/stream*');
-  await expect(stillness(page)).toHaveCount(0, { timeout: 15_000 });
+  await expect(strip(page)).toBeEmpty({ timeout: 15_000 });
   await expect.poll(() => moves(page)).toBe(true);
 });
 
@@ -263,7 +263,7 @@ test('an office that cannot be read again stands still and says from when it is'
 
   await page.route('**/ui/api/kanban', (route) => route.fulfill({ status: 503 }));
   await report({ state: 'checking' });
-  const note = stillness(page);
+  const note = strip(page);
   await expect(note).toContainText('This is how it was at');
   await expect(page.getByRole('button', { name: 'Pause' })).toHaveCount(0);
   await expect(room(page, 'Working')).toHaveText('Working1');
@@ -271,7 +271,7 @@ test('an office that cannot be read again stands still and says from when it is'
   await page.unroute('**/ui/api/kanban');
   await note.getByRole('button', { name: 'Read it again' }).click();
   await expect(room(page, 'Checks')).toHaveText('Checks1');
-  await expect(note).toHaveCount(0);
+  await expect(note).toBeEmpty();
 });
 
 test('on a desktop the office is the wide one, however little room the window leaves it', async ({ page, yw }) => {
