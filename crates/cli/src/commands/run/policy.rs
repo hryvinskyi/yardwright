@@ -293,16 +293,18 @@ mod tests {
         }
     }
 
+    /// Also that there are none, which is how the code of a fork is kept from them.
     #[test]
     fn a_run_keeps_the_files_to_copy_that_it_began_with() {
-        let record = initial().persist(|_| Ok(())).unwrap();
-        let mut policy = record.policy.unwrap();
         let copied = |file: &str| CopiedPaths::parse(vec![file.to_owned()]).unwrap();
-        policy.settings.copy = copied("config/local.toml");
-        let mut current = policy.settings.clone();
-        current.copy = copied("fixtures/private");
-        keep_what_it_started_with(&mut current, &policy);
-        assert_eq!(current, policy.settings);
+        for began in [copied("config/local.toml"), CopiedPaths::default()] {
+            let record = initial().persist(|_| Ok(())).unwrap();
+            let mut policy = record.policy.unwrap();
+            policy.settings.copy = began;
+            let mut current = policy.settings.clone();
+            current.copy = copied("fixtures/private");
+            assert_eq!(held_to(&policy, current), policy.settings);
+        }
     }
 
     #[test]

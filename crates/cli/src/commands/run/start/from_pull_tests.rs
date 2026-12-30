@@ -7,7 +7,7 @@ use yw_domain::handle::Handle;
 use yw_domain::ids::ItemId;
 use yw_domain::radar::BranchName;
 use yw_domain::repo::RepoId;
-use yw_domain::run::start_point::{FromPull, PullWay};
+use yw_domain::run::start_point::{Agreed, FromPull, PullWay};
 use yw_run::{NamedPullError, NamedPullRequest};
 
 use super::super::super::passing::{ItsClaim, whose};
@@ -53,51 +53,153 @@ fn free(_: &BranchName) -> bool {
     false
 }
 
+/// What a person says of the pull request in a terminal.
+fn here(beside: bool, agreed: Agreed) -> PullChoice {
+    PullChoice {
+        name: "12".to_owned(),
+        beside,
+        agreed,
+    }
+}
+
+const NOTHING: Agreed = Agreed {
+    their_branch: false,
+    fork_code: false,
+};
+const THEIR_BRANCH: Agreed = Agreed {
+    their_branch: true,
+    ..NOTHING
+};
+const FORK_CODE: Agreed = Agreed {
+    fork_code: true,
+    ..NOTHING
+};
+
+/// The same pull request with its branch in a fork.
+fn from_a_fork(who: &str) -> NamedPullRequest {
+    let mut named = named(who, false);
+    named.pull_request.head_repository = yw_run::HeadRepository::Gone;
+    named
+}
+
 #[test]
 fn a_start_named_in_a_terminal_goes_on_from_the_commit_that_the_pull_request_shows_then() {
-    let there = judged(named("alice", false), None, free).unwrap();
+    let choice = here(false, NOTHING);
+    let there = judged(named("alice", false), &Asks::Here(&choice), free).unwrap();
     assert_eq!(there.base.as_str(), "release/2");
+    assert_eq!(there.beside, None);
     let then = there.then;
     assert_eq!(then.asked, seen("b"));
     assert_eq!(then.branch.as_str(), "alice/rates");
     assert_eq!(then.title, "Round the rates");
     assert_eq!(then.text, "Half a cent is lost.");
+    assert!(!then.from_fork);
+}
+
+/// Bob reads the pull request of alice.
+#[test]
+fn a_start_in_a_terminal_works_beside_what_somebody_else_opened_unless_they_may_push_there() {
+    for (named, choice, way, says) in [
+        (
+            named("bob", false),
+            here(false, NOTHING),
+            PullWay::Beside,
+            Some("alice opened acme/widgets#12"),
+        ),
+        (
+            named("bob", false),
+            here(false, THEIR_BRANCH),
+            PullWay::GoOn,
+            None,
+        ),
+        (
+            named("bob", false),
+            here(true, NOTHING),
+            PullWay::Beside,
+            None,
+        ),
+        (
+            named("alice", false),
+            here(true, NOTHING),
+            PullWay::Beside,
+            None,
+        ),
+        (
+            from_a_fork("alice"),
+            here(false, FORK_CODE),
+            PullWay::Beside,
+            Some("acme/widgets#12 is from a fork"),
+        ),
+    ] {
+        let is_fork = named.pull_request.is_from_a_fork();
+        let there = judged(named, &Asks::Here(&choice), free).unwrap();
+        assert_eq!(there.then.asked.way, way, "{says:?}");
+        assert_eq!(there.then.asked.agreed, choice.agreed, "{says:?}");
+        assert_eq!(there.then.from_fork, is_fork, "{says:?}");
+        let told = there.beside.unwrap_or_default();
+        assert!(told.starts_with(says.unwrap_or_default()), "{told}");
+        assert_eq!(told.is_empty(), says.is_none(), "{told}");
+    }
 }
 
 /// Which pull requests a run may begin from is decided elsewhere; here is what that is told, and what
 /// becomes of the answer.
 #[test]
-fn a_pull_request_that_a_run_may_not_go_on_in_is_refused_by_its_name_and_the_reason() {
+fn a_pull_request_that_a_run_may_not_begin_from_is_refused_by_its_name_and_the_reason() {
     let is_alices = |branch: &BranchName| branch.as_str() == "alice/rates";
+    let beside = FromPull {
+        way: PullWay::Beside,
+        ..seen("b")
+    };
+    let elsewhere = FromPull {
+        pr: "acme/api#12".parse().unwrap(),
+        ..seen("b")
+    };
     for (named, asked, protected, code, says) in [
-        (named("alice", true), None, false, REFUSED, "default branch"),
-        (named("alice", false), None, true, REFUSED, "is protected"),
+        (
+            named("alice", true),
+            seen("b"),
+            false,
+            REFUSED,
+            "default branch",
+        ),
         (
             named("alice", false),
-            Some(seen("c")),
+            seen("b"),
+            true,
+            REFUSED,
+            "is protected",
+        ),
+        (
+            named("alice", false),
+            seen("c"),
             false,
             MOVED,
             "look at it again",
         ),
         (
             named("alice", false),
-            Some(FromPull {
-                pr: "acme/api#12".parse().unwrap(),
-                ..seen("b")
-            }),
+            elsewhere,
             false,
             REFUSED,
             "of another repository",
         ),
         (
             named("bob", false),
-            None,
+            seen("b"),
             false,
             OF_ANOTHER,
-            "goes on in your own pull requests alone",
+            "alice opened it, and you did not agree",
+        ),
+        (
+            from_a_fork("alice"),
+            beside,
+            false,
+            REFUSED,
+            "you did not agree that its code runs",
         ),
     ] {
-        let refused = judged(named, asked.as_ref(), |branch| {
+        let refused = judged(named, &Asks::Elsewhere(&asked), |branch| {
             protected && is_alices(branch)
         });
         let refused = refused.err().unwrap();
@@ -148,9 +250,14 @@ fn status(live: &[serde_json::Value]) -> Status {
     serde_json::from_value(json!({"live": live, "stale": [], "holds": []})).unwrap()
 }
 
-/// With the claims `live`, who has item 1 for a run in the pull request: `free`, `own`, or the refusal.
-fn told(live: &[serde_json::Value]) -> String {
-    let then = judged(named("alice", false), None, free).unwrap().then;
+/// With the claims `live`, who has item 1 for a run that begins from the pull request so: `free`, `own`,
+/// or the refusal.
+fn told(way: PullWay, from_fork: bool, live: &[serde_json::Value]) -> String {
+    let choice = here(false, NOTHING);
+    let there = judged(named("alice", false), &Asks::Here(&choice), free).unwrap();
+    let mut then = there.then;
+    then.asked.way = way;
+    then.from_fork = from_fork;
     let me = Handle::parse("alice").unwrap();
     let repo = RepoId::parse("api").unwrap();
     match whose(&status(live), &me, ItemId(1), &then, &repo) {
@@ -163,26 +270,22 @@ fn told(live: &[serde_json::Value]) -> String {
     }
 }
 
+fn in_review(pull: &str) -> serde_json::Value {
+    let since = "2026-03-02T10:00:00Z";
+    json!({"state": "in_review", "review": {"prs": [pull], "since": since, "more": false}})
+}
+
 #[test]
-fn a_run_goes_on_in_a_pull_request_only_where_no_other_claim_is_in_its_way() {
-    let review = |pull: &str| {
-        let since = "2026-03-02T10:00:00Z";
-        json!({"state": "in_review", "review": {"prs": [pull], "since": since, "more": false}})
-    };
-    let mut at_work = review(PULL);
+fn a_run_begins_from_a_pull_request_only_where_no_other_claim_is_in_its_way() {
+    let mut at_work = in_review(PULL);
     at_work["run"] = json!("r-0123456789ab");
     let on_branch = json!({"branches": {"api": "alice/rates"}});
     let elsewhere = json!({"branches": {"web": "alice/rates"}});
     for (what, live, says) in [
         ("nobody has it", vec![], "free"),
         (
-            "in review with it",
-            vec![held(1, "alice", review(PULL))],
-            "own",
-        ),
-        (
             "in review with another",
-            vec![held(1, "alice", review("acme/widgets#13"))],
+            vec![held(1, "alice", in_review("acme/widgets#13"))],
             "run_item_held You hold this item yourself",
         ),
         (
@@ -202,7 +305,7 @@ fn a_run_goes_on_in_a_pull_request_only_where_no_other_claim_is_in_its_way() {
         ),
         (
             "bob recorded it for another item",
-            vec![held(2, "bob", review(PULL))],
+            vec![held(2, "bob", in_review(PULL))],
             "run_pull_held bob",
         ),
         (
@@ -221,10 +324,33 @@ fn a_run_goes_on_in_a_pull_request_only_where_no_other_claim_is_in_its_way() {
             "free",
         ),
     ] {
-        let told = told(&live);
-        assert!(told.starts_with(says), "{what}: {told}");
-        if says.starts_with("run_pull_held") {
-            assert!(told.contains("#2"), "{what}: {told}");
+        for way in [PullWay::GoOn, PullWay::Beside] {
+            let told = told(way, false, &live);
+            assert!(told.starts_with(says), "{what}, {way:?}: {told}");
+            if says.starts_with("run_pull_held") {
+                assert!(told.contains("#2"), "{what}, {way:?}: {told}");
+            }
         }
     }
+}
+
+/// The claim would go on naming the branch of the pull request, on which such a run does not work.
+#[test]
+fn a_claim_in_review_with_the_pull_request_passes_to_a_run_in_it_and_to_none_beside_it() {
+    let own = [held(1, "alice", in_review(PULL))];
+    assert_eq!(told(PullWay::GoOn, false, &own), "own");
+    let beside = told(PullWay::Beside, false, &own);
+    assert!(beside.starts_with("run_item_held"), "{beside}");
+    assert!(beside.contains("in the pull request itself"), "{beside}");
+    let from_fork = told(PullWay::Beside, true, &own);
+    assert!(from_fork.starts_with("run_item_held"), "{from_fork}");
+    assert!(!from_fork.contains("in the pull request itself"));
+}
+
+#[test]
+fn a_branch_of_somebody_here_is_not_that_of_a_fork_which_is_called_the_same() {
+    let on_branch = json!({"branches": {"api": "alice/rates"}});
+    let beside = |claim| told(PullWay::Beside, true, &[held(2, "bob", claim)]);
+    assert_eq!(beside(on_branch), "free");
+    assert!(beside(in_review(PULL)).starts_with("run_pull_held bob"));
 }

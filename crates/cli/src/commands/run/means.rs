@@ -8,6 +8,7 @@ use yw_client::api::{Item, ItemDetail};
 use yw_client::git_dirs::GitDirs;
 use yw_domain::radar::BranchName;
 use yw_domain::run::agents::ProfileName;
+use yw_domain::run::copied::CopiedPaths;
 use yw_domain::run::pipeline::PipelineName;
 use yw_domain::run::start_point::OpensAs;
 use yw_run::Pipeline;
@@ -132,6 +133,12 @@ impl Means {
         self.settings.base = base;
         self.destination = destination(trees, &self.settings)?;
         Ok(self)
+    }
+
+    /// The same without the files that git does not keep, which the code of a fork does not get.
+    pub(super) fn copying_nothing(mut self) -> Self {
+        self.settings.copy = CopiedPaths::default();
+        self
     }
 
     /// The same with the pull request of the run opened as its person chose for it; `None` leaves that to

@@ -7,7 +7,7 @@ use time::OffsetDateTime;
 use yw_domain::commit::CommitSha;
 use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
-use yw_domain::run::start_point::{Began, BeganFrom, FromPull, StartsFrom};
+use yw_domain::run::start_point::{Began, BeganFrom, FromPull, PullWay, StartsFrom};
 use yw_run::RunKey;
 use yw_run_local::{PullSaid, StartBranch};
 
@@ -17,19 +17,22 @@ use super::Record;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Beginning {
-    /// In an open pull request, which the run goes on in.
+    /// From an open pull request, which the run goes on in or leaves as it is.
     Pull(PullThen),
     /// From the work that another run left, on a branch of its own.
     Run(RunThen),
 }
 
-/// A pull request as it was when a run was asked to go on in it.
+/// A pull request as it was when a run was asked to begin from it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PullThen {
     /// What was asked, with the commit that the run begins from.
     pub asked: FromPull,
-    /// Its branch.
+    /// Its branch, which is in the fork when it is from one.
     pub branch: BranchName,
+    /// Whether it is from a fork, whose code no file of `run.copy` may stand beside.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub from_fork: bool,
     /// Its title.
     pub title: String,
     /// Its text.
@@ -38,7 +41,7 @@ pub struct PullThen {
 }
 
 impl PullThen {
-    /// The branch of the run, at the commit it begins from.
+    /// The branch of a run that goes on in it, at the commit where the run begins.
     pub const fn start(&self) -> StartBranch<'_> {
         StartBranch::OfPull {
             name: &self.branch,
@@ -92,6 +95,27 @@ pub enum ClaimStands {
     Back,
 }
 
+impl Beginning {
+    /// The pull request that the run begins from; none for one that begins elsewhere.
+    pub const fn pull(&self) -> Option<&PullThen> {
+        match self {
+            Self::Pull(then) => Some(then),
+            Self::Run(_) => None,
+        }
+    }
+
+    /// The pull request that the run goes on in; none for a run with a branch of its own.
+    pub const fn goes_on_in(&self) -> Option<&PullThen> {
+        match self {
+            Self::Pull(then) => match then.asked.way {
+                PullWay::GoOn => Some(then),
+                PullWay::Beside => None,
+            },
+            Self::Run(_) => None,
+        }
+    }
+}
+
 impl Record {
     /// What the run was started with. A yw that did not write down a profile or a place told nobody of
     /// them either.
@@ -117,18 +141,22 @@ impl Record {
 
     /// The pull request that the run was asked to go on in; none for any other run.
     pub fn begins_in(&self) -> Option<&PullThen> {
-        match self.beginning.as_ref()? {
-            Beginning::Pull(then) => Some(then),
-            Beginning::Run(_) => None,
-        }
+        self.beginning.as_ref()?.goes_on_in()
     }
 
-    /// What the pull request said that the run goes on in; none for any other run.
-    pub fn goes_on_in(&self) -> Option<PullSaid<'_>> {
-        self.begins_in().map(|then| PullSaid {
+    /// What the pull request said that the run began from; none for any other run.
+    pub fn pull_there(&self) -> Option<PullSaid<'_>> {
+        let then = self.beginning.as_ref()?.pull()?;
+        Some(PullSaid {
             title: &then.title,
             text: &then.text,
         })
+    }
+
+    /// Whether the run works with the code of a fork.
+    pub fn is_from_a_fork(&self) -> bool {
+        let then = self.beginning.as_ref().and_then(Beginning::pull);
+        then.is_some_and(|then| then.from_fork)
     }
 
     /// Whether the claim that the run took on is its member's again.

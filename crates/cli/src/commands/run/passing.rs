@@ -1,6 +1,7 @@
-//! The claim of a run that goes on in a pull request of its member. An item that nobody holds is claimed
-//! and its pull request recorded. A claim that its member has in review with that pull request passes to
-//! the run, and is theirs again once the run ended before it published anything there.
+//! The claims that a run which begins from a pull request finds, and the claim of one that goes on in it.
+//! There, an item that nobody holds is claimed and its pull request recorded. A claim that its member has in
+//! review with that pull request passes to the run, and is theirs again once the run ended before it
+//! published anything there.
 
 use time::OffsetDateTime;
 
@@ -9,6 +10,7 @@ use yw_domain::handle::Handle;
 use yw_domain::ids::ItemId;
 use yw_domain::radar::BranchName;
 use yw_domain::repo::RepoId;
+use yw_domain::run::start_point::PullWay;
 use yw_run::{PublicationAttempt, PublicationPhase, PublicationTarget, State, Workplace};
 
 use super::super::journal::Journal;
@@ -24,7 +26,7 @@ use crate::commands::check::Governed;
 use crate::context::Connection;
 use crate::failure::{Failure, Kind, sentence};
 
-/// Who has the item of a run that is to go on in a pull request.
+/// Who has the item of a run that is to begin from a pull request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum ItsClaim {
     /// Nobody.
@@ -33,11 +35,12 @@ pub(super) enum ItsClaim {
     Own(TakenOn),
 }
 
-/// Whose claim there is on `item` for a run of `me` that goes on in the pull request `then` of the
-/// repository `repo`.
+/// Whose claim there is on `item` for a run of `me` that begins from the pull request `then` of the
+/// repository `repo`. The branch of a fork is none that a claim names here.
 ///
 /// # Errors
-/// The refusal that names who has the item, or who else is at the pull request.
+/// The refusal that names who has the item, or who else is at the pull request. No claim passes to a run
+/// beside the pull request.
 pub(super) fn whose(
     status: &Status,
     me: &Handle,
@@ -49,13 +52,16 @@ pub(super) fn whose(
         let review = claim.review.as_ref();
         claim.in_review() && review.is_some_and(|review| review.prs.contains(&then.asked.pr))
     };
-    let is_there = |claim: &Claim| records(claim) || claim.branches.get(repo) == Some(&then.branch);
+    let is_there = |claim: &Claim| {
+        let is_on_it = claim.branches.get(repo) == Some(&then.branch);
+        records(claim) || (is_on_it && !then.from_fork)
+    };
     let mut others = status.live.iter().filter(|held| held.claim.holder != *me);
     if let Some(held) = others.find(|held| held.item.id != item && is_there(&held.claim)) {
         return Err(Failure::refused(
             "run_pull_held",
             format!(
-                "{} is at {} for #{}, so no run was started in it.",
+                "{} is at {} for #{}, so no run was started from it.",
                 held.claim.holder, then.asked.pr, held.item.id
             ),
         ));
@@ -76,12 +82,32 @@ pub(super) fn whose(
     if !records(claim) {
         return Err(held_already());
     }
+    match then.asked.way {
+        PullWay::GoOn => {}
+        PullWay::Beside => return Err(held_with(then)),
+    }
     Ok(ItsClaim::Own(TakenOn {
         claimed_at: claim.claimed_at,
         renewed_at: claim.renewed_at,
         pull: then.asked.pr.clone(),
         stands: ClaimStands::Asked,
     }))
+}
+
+/// That the member has the item in review with the pull request `then`, beside which the run would work.
+fn held_with(then: &PullThen) -> Failure {
+    let instead = if then.from_fork {
+        "Release the item first."
+    } else {
+        "Have the run go on in the pull request itself, or release the item first."
+    };
+    Failure::refused(
+        HELD,
+        format!(
+            "You hold this item yourself, in review with {}, so no run was started beside that. {instead}",
+            then.asked.pr
+        ),
+    )
 }
 
 /// Has the server say [`whose`] claim there is.

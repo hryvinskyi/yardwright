@@ -135,6 +135,7 @@ pub(super) fn asked_for_in_a_pull() -> Beginning {
             agreed: Agreed::default(),
         },
         branch: BranchName::parse("alice/1-work").unwrap(),
+        from_fork: false,
         title: "Round the rates".to_owned(),
         text: "Half a cent is lost.".to_owned(),
     })

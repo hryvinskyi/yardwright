@@ -203,8 +203,8 @@ impl AtWork<'_> {
         let shown = publication::replaced(record);
         let began_at = kept.map(|kept| kept.head.clone()).or_else(|| shown.clone());
         let home = std::env::home_dir().unwrap_or_default();
-        let goes_on_in = record
-            .goes_on_in()
+        let pull_there = record
+            .pull_there()
             .map(|said| (said.title.to_owned(), said.text.to_owned()));
         let rounds = Rounds {
             agents: &agents,
@@ -225,7 +225,7 @@ impl AtWork<'_> {
             words: self.words,
             began_at: began_at.as_ref(),
             shown: shown.as_ref(),
-            goes_on_in: goes_on_in
+            pull_there: pull_there
                 .as_ref()
                 .map(|(title, text)| PullSaid { title, text }),
             home: &home,

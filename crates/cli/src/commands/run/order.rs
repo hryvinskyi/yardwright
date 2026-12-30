@@ -24,9 +24,7 @@ use yw_domain::run::RunReason;
 use yw_domain::run::agents::ProfileName;
 use yw_domain::run::order::ItemDigest;
 use yw_domain::run::pipeline::PipelineName;
-use yw_domain::run::start_point::{
-    Agreed, FromPull, NewBranchName, OpensAs, PullWay, StartsFrom, go_together,
-};
+use yw_domain::run::start_point::{NewBranchName, OpensAs, StartsFrom, go_together};
 use yw_domain::session::CheckoutToken;
 use yw_run::RunKey;
 
@@ -96,22 +94,6 @@ impl Wanted {
             | Self::Resume { run }
             | Self::BringInBase { run } => run,
         }
-    }
-}
-
-/// The pull request that a run is to go on in, as whoever asked for the run saw it; none for a run that
-/// begins from another run.
-///
-/// # Errors
-/// The refusal of what this yw does not do: to begin from a pull request in any other way.
-pub(super) fn goes_on_in(from: &StartsFrom) -> Result<Option<&FromPull>, Failure> {
-    match from {
-        StartsFrom::Pull(pull) if pull.agreed == Agreed::default() => match pull.way {
-            PullWay::GoOn => Ok(Some(pull)),
-            PullWay::Beside => Err(unknown()),
-        },
-        StartsFrom::Pull(_) => Err(unknown()),
-        StartsFrom::Run(_) => Ok(None),
     }
 }
 

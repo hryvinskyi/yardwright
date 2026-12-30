@@ -165,6 +165,25 @@ fn work_in_the_branch_of_another_and_the_code_of_a_fork_each_need_a_word_of_thei
 }
 
 #[test]
+fn a_run_goes_on_unasked_only_in_the_pull_request_of_its_person_on_a_branch_that_is_here() {
+    let bobs = PullFacts {
+        author: Some(login("bob")),
+        ..alices()
+    };
+    let own_from_a_fork = PullFacts {
+        home: PullHome::Fork,
+        ..alices()
+    };
+    for (pull, way) in [
+        (alices(), PullWay::GoOn),
+        (bobs, PullWay::Beside),
+        (own_from_a_fork, PullWay::Beside),
+    ] {
+        assert_eq!(pull.usual_way(), way, "{pull:?}");
+    }
+}
+
+#[test]
 fn a_new_branch_is_called_so_that_git_takes_the_name_for_nothing_else_and_a_person_sees_all_of_it()
 {
     let good = "alice/42-round+half";

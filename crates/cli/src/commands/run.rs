@@ -57,6 +57,8 @@ mod words;
 #[cfg(unix)]
 mod work;
 
+use yw_domain::run::start_point::Agreed;
+
 use crate::cli::RunArgs;
 use crate::context::Context;
 use crate::failure::Failure;
@@ -179,7 +181,14 @@ pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
                 areas: args.areas,
                 related: args.related,
                 base: args.base,
-                pull: args.pull,
+                pull: args.pull.map(|name| work::PullChoice {
+                    name,
+                    beside: args.beside,
+                    agreed: Agreed {
+                        their_branch: args.push_to_their_branch,
+                        fork_code: args.run_fork_code,
+                    },
+                }),
                 from: args.from,
                 branch: args.branch,
                 profile: args.profile,

@@ -1,10 +1,10 @@
 //! What an order wants done, and the command of a person that does it.
 
 use yw_client::api::RunOrderWork;
-use yw_domain::run::start_point::{OpensAs, StartsFrom};
+use yw_domain::run::start_point::{FromPull, OpensAs, PullWay, StartsFrom};
 use yw_run::RunKey;
 
-use super::super::super::order::{Wanted, fit_together, goes_on_in, unknown};
+use super::super::super::order::{Wanted, fit_together, unknown};
 use super::super::super::work::new_key;
 use crate::failure::Failure;
 
@@ -21,8 +21,8 @@ pub(super) fn begins(wanted: &Wanted) -> Option<&RunKey> {
 /// What an order wants, a run that is to begin named by a new key.
 ///
 /// # Errors
-/// A [`Failure`] for a start that this yw does not do, and for what only a machine is asked that says it
-/// does it; and when no key can be made.
+/// A [`Failure`] for a start whose choices do not go together, and for what only a machine is asked that
+/// says it does it; and when no key can be made.
 pub(super) fn wanted(work: &RunOrderWork) -> Result<Wanted, Failure> {
     Ok(match work {
         RunOrderWork::Start {
@@ -38,7 +38,6 @@ pub(super) fn wanted(work: &RunOrderWork) -> Result<Wanted, Failure> {
             run: _,
         } => {
             fit_together(base.as_ref(), from.as_ref(), branch.as_ref(), *opens)?;
-            from.as_ref().map(goes_on_in).transpose()?;
             Wanted::Start {
                 item: *item,
                 areas: areas.clone(),
@@ -83,9 +82,9 @@ pub(super) fn arguments(wanted: &Wanted) -> Vec<String> {
             .chain(base.iter().map(|base| format!("--base={base}")))
             .chain(profile.iter().map(|name| format!("--profile={name}")))
             .chain(pipeline.iter().map(|name| format!("--pipeline={name}")))
-            .chain(from.as_deref().map(|from| match from {
-                StartsFrom::Pull(pull) => format!("--pull={}", pull.pr),
-                StartsFrom::Run(run) => format!("--from={run}"),
+            .chain(from.iter().flat_map(|from| match &**from {
+                StartsFrom::Pull(pull) => from_pull(pull),
+                StartsFrom::Run(run) => vec![format!("--from={run}")],
             }))
             .chain(branch.iter().map(|name| format!("--branch={name}")))
             .chain(opens.iter().map(|opens| match opens {
@@ -97,6 +96,21 @@ pub(super) fn arguments(wanted: &Wanted) -> Vec<String> {
         Wanted::Resume { run } => vec!["resume".to_owned(), run.to_string()],
         Wanted::BringInBase { run } => vec!["bring-in-base".to_owned(), run.to_string()],
     }
+}
+
+/// The options for a start from `pull`. The process reads from the order itself what was seen and agreed
+/// to. Beside a pull request the word for its branch says nothing, so it is left out.
+fn from_pull(pull: &FromPull) -> Vec<String> {
+    let way = match pull.way {
+        PullWay::Beside => Some("--beside"),
+        PullWay::GoOn if pull.agreed.their_branch => Some("--push-to-their-branch"),
+        PullWay::GoOn => None,
+    };
+    let fork_code = pull.agreed.fork_code.then_some("--run-fork-code");
+    let agreed = way.into_iter().chain(fork_code).map(str::to_owned);
+    std::iter::once(format!("--pull={}", pull.pr))
+        .chain(agreed)
+        .collect()
 }
 
 #[cfg(test)]

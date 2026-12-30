@@ -10,7 +10,7 @@ use yw_domain::item::ItemKey;
 use yw_domain::radar::BranchName;
 use yw_domain::run::agents::ProfileName;
 use yw_domain::run::pipeline::PipelineName;
-use yw_domain::run::start_point::{NewBranchName, OpensAs, StartsFrom};
+use yw_domain::run::start_point::{Agreed, NewBranchName, OpensAs, StartsFrom};
 use yw_run::{Run, RunKey, State};
 use yw_run_local::AgentEnvironments;
 
@@ -18,9 +18,7 @@ use super::super::item_files;
 use super::super::journal::Journal;
 use super::super::journal::envelope::Unread;
 use super::super::journal::record::{Beginning, LinkedClaim};
-use super::super::order::{
-    Carrying, Refusal, fit_together, goes_on_in, may_begin, may_begin_beside, places,
-};
+use super::super::order::{Carrying, Refusal, fit_together, may_begin, may_begin_beside, places};
 use super::super::settings::path_of_settings;
 use super::super::setup::SettingsTurn;
 use super::super::wording::why;
@@ -46,7 +44,7 @@ mod from_run;
 #[path = "start/initial.rs"]
 mod initial;
 
-use from_pull::There;
+use from_pull::{Asks, There};
 use initial::InitialRun;
 #[cfg(test)]
 pub(super) use initial::initial_journal;
@@ -61,8 +59,8 @@ pub struct Start {
     pub related: Vec<ItemKey>,
     /// The branch it works from; `None` for the one the settings name.
     pub base: Option<BranchName>,
-    /// The open pull request it goes on in, as its person named it; `None` for a run from its base.
-    pub pull: Option<String>,
+    /// The open pull request it begins from; `None` for a run from its base.
+    pub pull: Option<PullChoice>,
     /// The run of this machine whose work it begins from; `None` for a run from anywhere else.
     pub from: Option<RunKey>,
     /// The name of its branch; `None` for the name yw gives.
@@ -75,6 +73,16 @@ pub struct Start {
     pub pipeline: Option<PipelineName>,
     /// Whether it goes on by itself once a question of its agent is answered.
     pub wait_for_answers: bool,
+}
+
+/// The pull request that a run is to begin from, as a person says it in a terminal.
+pub struct PullChoice {
+    /// What they call it.
+    pub name: String,
+    /// Whether the run is to work beside it, whoever opened it.
+    pub beside: bool,
+    /// What they agree to for this run.
+    pub agreed: Agreed,
 }
 
 /// Starts a run. One that an `order` asks for takes the order's key and begins only on an item that
@@ -97,12 +105,12 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
         pipeline,
         wait_for_answers,
     } = start;
-    // Whoever ordered the run saw a commit there, which the command does not name.
-    let ordered = order.and_then(Carrying::begins_from).cloned();
-    let from = ordered.or(from.map(StartsFrom::Run));
+    // Whoever ordered the run saw a commit there and agreed to things, and only the order says to which.
+    let (from, pull) = match order {
+        Some(order) => (order.begins_from().cloned(), None),
+        None => (from.map(StartsFrom::Run), pull),
+    };
     fit_together(base.as_ref(), from.as_ref(), branch.as_ref(), opens)?;
-    let seen = from.as_ref().map(goes_on_in).transpose()?.flatten();
-    let pull = seen.map(|seen| seen.pr.to_string()).or(pull);
     let means = Means::here(ctx, base.as_ref(), profile.as_ref(), pipeline.as_ref())?;
     let mut means = means.opening(opens);
     let connection = ctx.connect().await?;
@@ -118,7 +126,12 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
     if let Some(order) = order {
         order.unchanged(detail.digest.as_ref())?;
     }
-    let beginning = match (pull, &from) {
+    let asks = match &from {
+        Some(StartsFrom::Pull(seen)) => Some(Asks::Elsewhere(seen)),
+        Some(StartsFrom::Run(_)) | None => pull.as_ref().map(Asks::Here),
+    };
+    let mut works_beside = None;
+    let beginning = match (asks, &from) {
         (None, Some(StartsFrom::Run(run))) => {
             let journal = Journal::of(connection.state.runs(), run, principal(ctx));
             let (then, onto) = from_run::read(&journal, means).await?;
@@ -126,14 +139,18 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
             Some(Beginning::Run(then))
         }
         (None, Some(StartsFrom::Pull(_)) | None) => None,
-        (Some(named), _) => {
+        (Some(asks), _) => {
             let governed = Governed::of(&connection, &connection.me)?;
             let protects = |branch: &BranchName| governed.protects(branch);
-            let There { then, base } = from_pull::read(named, seen, &means, protects).await?;
+            let There { then, base, beside } = from_pull::read(&asks, &means, protects).await?;
+            works_beside = beside;
             // A terminal names the pull request alone, so what it is comes with what was read.
             let from = StartsFrom::Pull(then.asked.clone());
             fit_together(None, Some(&from), branch.as_ref(), opens)?;
             means = means.onto(&base)?;
+            if then.from_fork {
+                means = means.copying_nothing();
+            }
             who_has(&connection, item, &then).await?;
             Some(Beginning::Pull(then))
         }
@@ -235,7 +252,11 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
     };
     let journal = Journal::of(connection.state.runs(), &key, principal(ctx));
     let (turn, environments) = turn_to_begin(&initial, ctx).await?;
-    let goes_on = matches!(initial.beginning, Some(Beginning::Pull(_)));
+    let begins_from_a_pull = initial
+        .beginning
+        .as_ref()
+        .and_then(Beginning::pull)
+        .is_some();
     let driving = lock_run(&connection, &journal, &key).await?;
     let record = initial
         .persist(|record| journal.write(record))
@@ -245,6 +266,9 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
     let agents = profile.map_or_else(String::new, |name| format!(" with the profile {name}"));
     journal.note(&format!("started for #{item}{agents}{by}"));
     println!("Run {key} of #{item} started{by}; yw run log {key} shows what it does.");
+    if let Some(works_beside) = works_beside {
+        println!("{works_beside}");
+    }
     let (stop, _signals) = stop_on_signals(&journal);
     let caller = Caller {
         stop: Arc::clone(&stop),
@@ -268,7 +292,7 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
         let ended = end_unbegun(&connection, &journal, failure, Some(order), ctx).await;
         return driven.and(ended);
     }
-    if goes_on && let Err(failure) = &driven {
+    if begins_from_a_pull && let Err(failure) = &driven {
         // The start is asked for again as a whole: the pull request may be another one by then.
         let record = read(&journal, &key)?;
         let run = &record.progress.run;

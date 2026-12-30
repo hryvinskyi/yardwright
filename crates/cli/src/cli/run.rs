@@ -56,11 +56,31 @@ pub struct RunArgs {
     /// name. It is a branch of the same remote.
     #[arg(long, value_parser = BranchName::parse)]
     pub base: Option<BranchName>,
-    /// Your open pull request to go on in, by its number or its address. The run works on top of what it
-    /// shows, on its branch and towards its base, and publishes there. It leaves the title and the text as
-    /// they are. The item is free, or yours with this pull request recorded on it.
+    /// An open pull request to begin from, by its number or its address. In your own, the run goes on: it
+    /// works on top of what that shows, on its branch and towards its base, and publishes there. It leaves
+    /// the title and the text as they are. The item is free, or yours with this pull request recorded on it.
+    /// From one that somebody else opened, or that is from a fork, the run works beside it, as with
+    /// `--beside`.
     #[arg(long, conflicts_with = "base")]
     pub pull: Option<String>,
+    /// Leave the pull request of `--pull` as it is: the run takes its commits to a new branch and opens a
+    /// pull request of its own, towards the same base. The item is free.
+    #[arg(long, requires = "pull", conflicts_with = "push_to_their_branch")]
+    pub beside: bool,
+    /// Have the run go on in the pull request of `--pull` though somebody else opened it, and push to their
+    /// branch. This holds for this run only. Their commits stay: when they push meanwhile, the run pushes
+    /// nothing. A run never pushes to a fork.
+    #[arg(long, requires = "pull")]
+    pub push_to_their_branch: bool,
+    /// Agree that the code of a fork runs on this machine, when the pull request of `--pull` is from one.
+    /// The commands that prepare and check the work, and the agents, then work with the code of somebody
+    /// outside the repository, with your rights: it can read what you can read here, your home directory
+    /// included, and has the variables that the run settings give. Settings for agents among its files can
+    /// change what the agents do. The run pushes the code to a branch of the repository, whose CI then runs
+    /// it with the secrets of the repository. The files of `run.copy` are not copied. This holds for this
+    /// run only, at the commit that the pull request shows now. Without it, nothing of the fork is fetched.
+    #[arg(long, requires = "pull")]
+    pub run_fork_code: bool,
     /// Another run of this machine to begin from, by its key. While its pull request is open, the run
     /// proposes its own work to the branch of that one. A run that ended without a pull request leaves its
     /// commits to this one, which takes them to a new branch and the same base.

@@ -83,8 +83,8 @@ pub struct Rounds<'a> {
     pub began_at: Option<&'a CommitSha>,
     /// The commit that the run's open pull request held when the work began.
     pub shown: Option<&'a CommitSha>,
-    /// The pull request that the run goes on in, where that was open before it.
-    pub goes_on_in: Option<PullSaid<'a>>,
+    /// The pull request that the run began from, where there is one.
+    pub pull_there: Option<PullSaid<'a>>,
     /// The home directory of the person who runs it.
     pub home: &'a Path,
 }

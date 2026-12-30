@@ -71,12 +71,23 @@ fn is_the_claim(claim: &Value, seen: &Value) -> bool {
     same("claimed_at") && same("review") && same("branches") && claim["state"] == "in_review"
 }
 
-/// Carries out an order to start a run of the item in the pull request, seen at the commit `head`, as
-/// `yw run listen` does: the run's key and how the order went.
+/// Carries out an order to start a run of the item in the pull request, seen at the commit `head`.
 fn ordered(lab: &Lab, item: u64, head: &str, number: u32) -> (String, Value) {
+    let from = json!({"pull": {"pr": PULL, "head": head, "way": "go_on"}});
+    carried_out(lab, item, &from, &["--pull=12"], number)
+}
+
+/// Carries out an order to start a run of the item `from` there, as `yw run listen` does with a command of
+/// these `options`: the run's key and how the order went.
+pub(super) fn carried_out(
+    lab: &Lab,
+    item: u64,
+    from: &Value,
+    options: &[&str],
+    number: u32,
+) -> (String, Value) {
     let read = browser(lab).read(&format!("/ui/api/kanban/items/{item}"));
     let key = format!("r-{number:012}");
-    let from = json!({"pull": {"pr": PULL, "head": head, "way": "go_on"}});
     let order = json!({
         "listener": "a".repeat(32), "kind": "start", "item": item, "areas": [],
         "seen": read.unwrap()["digest"], "from": from, "run": key,
@@ -84,7 +95,7 @@ fn ordered(lab: &Lab, item: u64, head: &str, number: u32) -> (String, Value) {
     let dir = lab.root.path().join(format!("order-{number}"));
     write(&dir, "order.json", &order.to_string());
     let path = format!("--order={}", dir.display());
-    lab.yw(&["run", &item.to_string(), "--pull=12", &path]);
+    lab.yw(&[&["run", &item.to_string(), &path], options].concat());
     let word = fs::read(dir.join("word.json")).unwrap();
     (key, serde_json::from_slice(&word).unwrap())
 }

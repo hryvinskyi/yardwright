@@ -65,14 +65,24 @@ fn a_start_whose_choices_do_not_go_together_is_refused_with_what_does_not_fit() 
     assert!(why.contains("has the branch of that"), "{why}");
 }
 
+/// What a person agreed to is in the order alone; the command says it again for whoever reads that.
 #[test]
-fn a_start_that_this_yw_does_not_do_is_refused_and_not_done_in_another_way() {
-    for more in [
-        from_pull("beside", &json!({})),
-        from_pull("go_on", &json!({"their_branch": true})),
-        from_pull("go_on", &json!({"fork_code": true})),
+fn the_way_and_the_words_of_a_start_from_a_pull_request_reach_the_command_as_they_were_given() {
+    for (way, agreed, says) in [
+        ("beside", json!({}), &["--beside"][..]),
+        (
+            "go_on",
+            json!({"their_branch": true}),
+            &["--push-to-their-branch"],
+        ),
+        (
+            "beside",
+            json!({"fork_code": true}),
+            &["--beside", "--run-fork-code"],
+        ),
     ] {
-        let refused = wanted(&start(&more)).unwrap_err();
-        assert_eq!(refused.code, "run_order_unknown", "{more}");
+        let wanted = wanted(&start(&from_pull(way, &agreed))).unwrap();
+        let command = [&["1", "--pull=acme/widgets#12"][..], says].concat();
+        assert_eq!(arguments(&wanted), command);
     }
 }

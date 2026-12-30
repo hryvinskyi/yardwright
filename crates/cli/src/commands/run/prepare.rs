@@ -74,20 +74,22 @@ pub(super) async fn prepare(
                 name,
             ))
         };
-        let made = match (&then, &record.branch) {
-            (Some(then), _) => trees
-                .bring_commit(&settings.base, &then.reference(), &then.asked.head)
-                .and_then(|()| start(&then.branch)),
-            (None, Some(chosen)) => start(chosen.branch()),
+        let name = match (&then, &record.branch) {
+            (Some(then), _) => Ok(then.branch.clone()),
+            (None, Some(chosen)) => Ok(chosen.branch().clone()),
             (None, None) => branch_for(
                 &connection.me.member.handle,
                 settings.branch_prefix.as_ref(),
                 &run.item().to_string(),
                 "work",
             )
-            .map_err(TreeError::from)
-            .and_then(|branch| start(&branch)),
+            .map_err(TreeError::from),
         };
+        let brought = match beginning.as_ref().and_then(Beginning::pull) {
+            Some(pull) => trees.bring_commit(&settings.base, &pull.reference(), &pull.asked.head),
+            None => Ok(()),
+        };
+        let made = brought.and(name).and_then(|name| start(&name));
         let place = match made {
             Ok(place) => place,
             Err(error) => {
@@ -212,25 +214,19 @@ const fn begins_at(beginning: &Beginning) -> Option<&CommitSha> {
     }
 }
 
-/// The start of a run of this `beginning` on the branch `name`, which is new unless it is that of a pull
-/// request. A name that its person chose is had as it is or not at all.
+/// The start of a run of this `beginning` on the branch `name`, which is new unless the run goes on in that
+/// of a pull request. A name that its person chose is had as it is or not at all.
 fn start_on<'a>(
     settings: &'a RunSettings,
     beginning: Option<&'a Beginning>,
     is_chosen: bool,
     name: &'a BranchName,
 ) -> TreeStart<'a> {
-    let new = |from| {
-        if is_chosen {
-            StartBranch::Exact { name, from }
-        } else {
-            StartBranch::Free { name, from }
-        }
-    };
-    let branch = match beginning {
-        Some(Beginning::Pull(then)) => then.start(),
-        Some(beginning @ Beginning::Run(_)) => new(begins_at(beginning)),
-        None => new(None),
+    let from = beginning.and_then(begins_at);
+    let branch = match beginning.and_then(Beginning::goes_on_in) {
+        Some(then) => then.start(),
+        None if is_chosen => StartBranch::Exact { name, from },
+        None => StartBranch::Free { name, from },
     };
     TreeStart {
         base: &settings.base,

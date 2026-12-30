@@ -139,10 +139,12 @@ pub(super) async fn intent(
                         false
                     };
                     if !matched {
-                        record.progress.run = settle(
-                            &record.progress.run,
-                            broken("the destination branch was taken during the run".to_owned()),
-                        );
+                        let why = if replaces.is_some() {
+                            OTHERS_COMMIT
+                        } else {
+                            "the destination branch was taken during the run"
+                        };
+                        record.progress.run = settle(&record.progress.run, broken(why.to_owned()));
                         return checkpoint(journal, record);
                     }
                     PublicationPhase::Create

@@ -322,6 +322,15 @@ impl PullFacts {
             .is_some_and(|author| author.is_same_as(&self.signed_in))
     }
 
+    /// Whose branch a run works on that begins from it when its person did not say: that of their own pull
+    /// request, and one beside what somebody else opened or what is in a fork.
+    pub fn usual_way(&self) -> PullWay {
+        match self.home {
+            PullHome::Own if self.is_own() => PullWay::GoOn,
+            PullHome::Own | PullHome::Fork | PullHome::Elsewhere => PullWay::Beside,
+        }
+    }
+
     /// Whether a run can begin from it at all, whatever a person agrees to. The names of branches in a
     /// fork say nothing of those here.
     ///

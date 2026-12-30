@@ -2,8 +2,8 @@
 
 use yw_run::{HeadRepository, PrState, Run, Spent, Step};
 
-use super::super::super::super::journal::record::{CiOutcome, Destination};
-use super::super::super::super::sample::{published, record};
+use super::super::super::super::journal::record::{Beginning, CiOutcome, Destination};
+use super::super::super::super::sample::{asked_for_in_a_pull, published, record};
 use super::super::from_pull::tests::named;
 use super::*;
 
@@ -50,6 +50,30 @@ fn a_run_with_no_work_for_another_one_is_named_with_what_is_missing() {
         let why = refused.message;
         assert!(why.contains("r-0123456789ab"), "{why}");
     }
+}
+
+/// What its person agreed to was for that run. A pull request of it is on a branch of the repository, as
+/// any other is.
+#[test]
+fn work_with_the_code_of_a_fork_is_begun_from_only_where_its_pull_request_shows_it() {
+    let Beginning::Pull(mut then) = asked_for_in_a_pull() else {
+        panic!("it begins from a pull request");
+    };
+    then.from_fork = true;
+    let from_a_fork = |mut record: Record| {
+        record.beginning = Some(Beginning::Pull(then.clone()));
+        of_widgets(record)
+    };
+    let ended = from_a_fork(record(vec![Step::Stopped], true));
+    let refused = left(&ended, REPOSITORY).unwrap_err();
+    assert_eq!(refused.code, OF_A_FORK);
+    assert!(
+        refused.message.contains("acme/widgets#7"),
+        "{}",
+        refused.message
+    );
+    let shown = from_a_fork(published(CiOutcome::Accepted, false));
+    assert!(matches!(left(&shown, REPOSITORY), Ok(Left::Shown(_))));
 }
 
 /// The forge is asked, as the journal may not have heard of it.

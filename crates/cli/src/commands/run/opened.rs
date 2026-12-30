@@ -10,6 +10,7 @@ use std::time::Duration;
 use yw_client::git_dirs::GitDirs;
 use yw_domain::commit::CommitSha;
 use yw_domain::run::RunReason;
+use yw_domain::run::copied::CopiedPaths;
 use yw_domain::run::output::OutputStage;
 use yw_domain::run::tree::{OpenedTree, RunTrees, TreePath};
 use yw_run::RunKey;
@@ -566,11 +567,16 @@ fn with(failure: Failure, uncleaned: Option<Failure>, ctx: &Context) -> Failure 
     }
 }
 
-/// The settings of the project's runs as they are now, which hold for a tree opened for a person.
+/// The settings of the project's runs as they are now, which hold for a tree opened for a person. The
+/// code of a fork gets no file of the checkout there either.
 fn settings_now(run: &Found) -> Result<RunSettings, Failure> {
     let dirs = GitDirs::at(&run.record.checkout)
         .ok_or_else(|| unready("The checkout of the run is not there any more."))?;
-    Ok(run_file(&dirs)?.settings)
+    let mut settings = run_file(&dirs)?.settings;
+    if run.record.is_from_a_fork() {
+        settings.copy = CopiedPaths::default();
+    }
+    Ok(settings)
 }
 
 /// Whether the process that made the tree ended before it was there. Asked by whoever has the tree in

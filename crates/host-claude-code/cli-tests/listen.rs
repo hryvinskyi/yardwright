@@ -30,6 +30,8 @@ mod pipeline_orders;
 mod setups;
 #[path = "started_as_chosen.rs"]
 mod started_as_chosen;
+#[path = "started_beside_others.rs"]
+mod started_beside_others;
 #[path = "started_from_pull.rs"]
 mod started_from_pull;
 #[path = "started_from_run.rs"]

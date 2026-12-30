@@ -7,7 +7,7 @@ use yw_domain::review::PrRef;
 use yw_run::{ForgeBranch, HeadRepository, NamedPullRequest, PrState, RunKey};
 
 use super::super::super::journal::Journal;
-use super::super::super::journal::record::{Record, RunThen};
+use super::super::super::journal::record::{Beginning, Record, RunThen};
 use super::super::means::Means;
 use super::super::open_pull::stands_at;
 use super::super::saved;
@@ -20,6 +20,8 @@ const AT_WORK: &str = "run_from_at_work";
 const GONE: &str = "run_from_gone";
 /// Its work goes to another repository.
 const ELSEWHERE: &str = "run_from_elsewhere";
+/// Its work is on the code of a fork, and only here.
+const OF_A_FORK: &str = "run_from_fork";
 /// Its pull request takes no more work.
 const OVER: &str = "run_from_over";
 
@@ -90,6 +92,14 @@ fn left<'a>(record: &'a Record, repository: &str) -> Result<Left<'a>, Failure> {
             "No run was started from run {key}: it has not ended and shows nothing yet, so its work can still change. Wait until it has a pull request, or stop it."
         );
         return Err(Failure::refused(AT_WORK, why));
+    }
+    let begun_from = record.beginning.as_ref().and_then(Beginning::pull);
+    if let Some(then) = begun_from.filter(|then| then.from_fork) {
+        let pull = &then.asked.pr;
+        let why = format!(
+            "No run was started from run {key}: it worked with the code of the fork that {pull} is from, which you let run for that run alone. Begin from {pull} again."
+        );
+        return Err(Failure::refused(OF_A_FORK, why));
     }
     let place = run.workplace();
     let place = place.ok_or_else(|| gone(key, "it ended before it had a branch"))?;

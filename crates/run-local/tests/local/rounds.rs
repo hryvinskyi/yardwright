@@ -452,7 +452,7 @@ impl Factory {
             words: &self.desk,
             began_at: self.began_at.as_ref(),
             shown: self.shown.as_ref(),
-            goes_on_in: None,
+            pull_there: None,
             home: Path::new("/home/alice"),
         };
         let item = ItemBrief {
