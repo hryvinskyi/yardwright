@@ -204,6 +204,8 @@ export const itemRun = (over = {}) => ({
   sessions: [],
   sessionNames: new Map(),
   wishes: null,
+  turns: [],
+  returns: [],
   reason: null,
   story: null,
   started: new Date('2026-03-01T09:30:00Z'),
@@ -211,6 +213,21 @@ export const itemRun = (over = {}) => ({
   steps: 'none',
   ...over,
 });
+
+/** A turn of a run, in its first session and in force, unless told otherwise. @param {number} number @param {Partial<import('../src/kanban-turns.js').Turn>} [over] @returns {import('../src/kanban-turns.js').Turn} */
+export const turn = (number, over = {}) => ({
+  number, session: 1, at: new Date(Date.UTC(2026, 2, 1, 10, number)), canBring: true, leftTalk: false, leftWork: false, ...over,
+});
+
+/**
+ * That a run went back, after this turn had ended.
+ * @param {number} number
+ * @param {import('../src/kanban-turns.js').Place} to
+ * @param {number} after
+ * @param {boolean} [canBring]
+ * @returns {import('../src/kanban-turns.js').Return}
+ */
+export const goneBack = (number, to, after, canBring = true) => ({ number, at: new Date(Date.UTC(2026, 2, 1, 10, after, number)), to, canBring });
 
 /** A text of a step that is told whole. @param {string} start @returns {import('../src/kanban-steps.js').StepText} */
 export const text = (start) => ({ start, leftOut: 0, end: '' });
@@ -223,5 +240,6 @@ export const text = (start) => ({ start, leftOut: 0, end: '' });
 export const stepsOf = (...bodies) => bodies.map((body, at) => ({
   seq: at + 1,
   at: new Date(Date.UTC(2026, 2, 1, 10, 0, at + 1)),
+  turn: null,
   body: /** @type {import('../src/kanban-steps.js').StepBody} */ (body),
 }));

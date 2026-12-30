@@ -6,18 +6,23 @@
  */
 
 import { plural, runningText } from './amount-text.js';
+import { placesAt } from './kanban-back.js';
 import { takesCommandsOf } from './kanban-control.js';
 import { helperStateOf } from './kanban-crew.js';
 import { doingWords } from './kanban-doing.js';
 import { doingNow, entriesOf } from './kanban-entries.js';
 import { groupSizes, isNarrowed, ownWordsOf, seenOf } from './kanban-entry-filter.js';
 import { EntryView } from './kanban-entry-view.js';
+import { placeOfRunPicked } from './kanban-filled.js';
 import { Icon } from './kanban-parts.js';
 import { pathOf, wordPicturePath } from './kanban-paths.js';
 import { useReadingPlace } from './kanban-reading-place.js';
 import { RunWhy } from './kanban-run-view.js';
 import { isAtWork } from './kanban-runs.js';
-import { h, useEffect, useRef, useState } from './preact.js';
+import { marksOver, setAsideOf } from './kanban-set-aside.js';
+import { placeNamed } from './kanban-turns.js';
+import { AsideMark } from './kanban-went-back-view.js';
+import { h, useEffect, useMemo, useRef, useState } from './preact.js';
 
 /** @typedef {import('./kanban-entry-filter.js').Group} Group */
 /** @typedef {import('./kanban-entries.js').Entry} Entry */
@@ -31,6 +36,9 @@ const NEAR_START = 400;
 
 /** Where a person changes the commands of their machines. @type {import('./kanban-references.js').Link} */
 const COMMANDS = Object.freeze({ href: '/ui/settings#settings-machines', outside: false });
+
+/** The turns of a helper. @type {Run['turns']} */
+const NO_TURNS = Object.freeze([]);
 
 /** How often the running clock is worded again, in milliseconds. */
 const TICK_MS = 1000;
@@ -172,16 +180,21 @@ function useEntries(steps, helper) {
  *   isHere: boolean,
  *   picks: import('./kanban-findings-view.js').Picks | null,
  *   askReview: (() => void) | null,
+ *   back: import('./kanban-back.js').BackAsk | null,
  *   folds: Map<number, boolean>,
  *   clock: () => Date,
  *   now: Date,
  * }} props `isHere` whether the agent of the run is among these steps, and not in a session after them
  */
-export function Steps({ kanban, item, run, part, feed, control, live, working, isHere, picks, askReview, folds, clock, now }) {
+export function Steps({ kanban, item, run, part, feed, control, live, working, isHere, picks, askReview, back, folds, clock, now }) {
   const [asked, setAsked] = useState(/** @type {import('./kanban-entry-filter.js').Asked} */ ({ group: 'all', find: '' }));
   const entries = useEntries(feed.steps, part.helper);
   const seen = seenOf(entries, asked);
   const own = ownWordsOf(seen);
+  // A helper has steps of its own, and the run's turns are not among them.
+  const turns = part.helper === null ? run.turns : NO_TURNS;
+  const aside = useMemo(() => setAsideOf(feed.steps, turns, feed.older), [feed.steps, turns, feed.older]);
+  const marks = marksOver(seen, aside);
   const narrowed = isNarrowed(asked);
   const goesOn = feed.older && !feed.readingOlder && feed.status === 'shown';
   const { box, below, onScroll, toEnd, stay, at, goAmong } = useReadingPlace(feed.steps.at(-1)?.seq ?? 0, {
@@ -215,6 +228,9 @@ export function Steps({ kanban, item, run, part, feed, control, live, working, i
     open: kanban.open,
     picks,
     askReview,
+    aside,
+    places: placesAt(back, feed.steps),
+    goBack: (place) => kanban.ask('go-back', item, placeOfRunPicked(run.run, placeNamed(place))),
   };
 
   return [
@@ -245,7 +261,13 @@ export function Steps({ kanban, item, run, part, feed, control, live, working, i
           : null,
         entries.length === 0 ? h(NoSteps, { kanban, run, part, isHere, feed }) : null,
         entries.length > 0 && seen.length === 0 ? h('p', { class: 'dim', role: 'status' }, 'No step matches.') : null,
-        seen.map(({ seq, at, what }) => h(EntryView, { key: seq, seq, at, what, drawing })),
+        seen.map(({ seq, at, what }) => {
+          const mark = marks.get(seq);
+          return [
+            mark === undefined ? null : h(AsideMark, { key: `aside ${seq}`, words: mark }),
+            h(EntryView, { key: seq, seq, at, what, drawing }),
+          ];
+        }),
         feed.full ? h('p', { class: 'entry entry--note' }, 'The run did more than is kept of one run. What came after this is only on its machine.') : null,
         part.helper === null && isHere ? h(RunWhy, { run, control }) : null,
       ),

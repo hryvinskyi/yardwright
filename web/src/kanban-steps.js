@@ -5,6 +5,7 @@
  */
 
 import { RUN_STATES } from './kanban-runs.js';
+import { placeTold } from './kanban-turns.js';
 import { askedFor } from './kanban-wishes.js';
 import { count, flag, id, instant, list, nullable, oneOf, record, text } from './shape.js';
 
@@ -53,7 +54,14 @@ import { count, flag, id, instant, list, nullable, oneOf, record, text } from '.
  */
 
 /**
- * What happened in a step.
+ * What became of the files as a run went back: they became what they were there, they were that already, or
+ * they stayed as they were.
+ * @typedef {'brought' | 'same' | 'kept'} FilesThen
+ */
+
+/**
+ * What happened in a step. A run went back `to` a place, `null` for one not known here; `reply` is how the
+ * answer begins that it went to.
  * @typedef {{ kind: 'entered', state: import('./kanban-runs.js').RunState, round: number, program: string | null }
  *   | { kind: 'said', text: StepText, review: Review | null }
  *   | { kind: 'not_reviewed', why: WhyNotReviewed }
@@ -67,6 +75,7 @@ import { count, flag, id, instant, list, nullable, oneOf, record, text } from '.
  *   | { kind: 'checked', name: string, passed: boolean, hadToFail: boolean, output: StepText, whole: number | null }
  *   | { kind: 'asked', text: StepText }
  *   | { kind: 'told', text: StepText, pictures: readonly WordPicture[] } & import('./kanban-wishes.js').AskedFor
+ *   | { kind: 'went_back', number: number, to: import('./kanban-turns.js').Place | null, files: FilesThen, reply: StepText | null }
  *   | { kind: 'cut_off' }
  *   | { kind: 'lost' }} StepBody
  */
@@ -76,6 +85,7 @@ import { count, flag, id, instant, list, nullable, oneOf, record, text } from '.
  * @typedef {object} Step
  * @property {number} seq its number in the run
  * @property {Date} at when its machine wrote it down
+ * @property {number | null} turn the turn of the run that ended with it
  * @property {StepBody} body
  */
 
@@ -100,6 +110,8 @@ import { count, flag, id, instant, list, nullable, oneOf, record, text } from '.
  * @property {import('./kanban-wishes.js').Wish} wish what the viewer asks of the agent together with them
  * @property {import('./kanban-wishes.js').ReviewWish | null} forReviewer the review they ask for, when they
  *   go to a reviewer
+ * @property {import('./kanban-turns.js').GoingBack | null} back where the run goes back to before the agent
+ *   hears them, when they ask for that
  * @property {boolean} picturesNotTaken whether a yw came for them that does not take all that goes with them,
  *   their pictures or their wish, and so was not given them
  */
@@ -158,6 +170,8 @@ const REFUSALS = ['can_allow', 'never', 'unknown'];
 const DECISIONS = ['approve', 'revise'];
 /** @type {readonly WhyNotReviewed[]} */
 const WHYS_NOT_REVIEWED = ['stopped', 'limit', 'work_changed', 'failed'];
+/** @type {readonly FilesThen[]} */
+const FILES_THEN = ['brought', 'same', 'kept'];
 
 /** @type {import('./shape.js').Parse<Finding>} */
 const finding = (value, path) => {
@@ -260,6 +274,17 @@ const BODIES = {
     pictures: wordPictures(raw.pictures, `${path}.pictures`),
     ...askedFor(raw.wish, `${path}.wish`),
   }),
+  // What became of the files is said only in words known here: that they are back is not said on a guess.
+  went_back: (raw, path) => {
+    const files = text(raw.files, `${path}.files`);
+    return {
+      kind: 'went_back',
+      number: id(raw.return, `${path}.return`),
+      to: placeTold(raw.to, `${path}.to`),
+      files: FILES_THEN.find((known) => known === files) ?? 'kept',
+      reply: nullable(stepText)(raw.reply, `${path}.reply`),
+    };
+  },
   cut_off: () => ({ kind: 'cut_off' }),
   lost: () => ({ kind: 'lost' }),
 };
@@ -267,7 +292,7 @@ const BODIES = {
 /** @type {readonly StepBody['kind'][]} */
 const KINDS = [
   'entered', 'said', 'thought', 'planned', 'called', 'answered', 'edited', 'helper_started', 'helper_ended', 'checked',
-  'asked', 'told', 'not_reviewed', 'cut_off', 'lost',
+  'asked', 'told', 'not_reviewed', 'went_back', 'cut_off', 'lost',
 ];
 
 /** @type {import('./shape.js').Parse<Step>} */
@@ -276,6 +301,7 @@ const step = (value, path) => {
   return {
     seq: id(raw.seq, `${path}.seq`),
     at: instant(raw.at, `${path}.at`),
+    turn: nullable(id)(raw.turn, `${path}.turn`),
     body: BODIES[oneOf(KINDS)(raw.kind, `${path}.kind`)](raw, path),
   };
 };

@@ -5,7 +5,7 @@ import { currentSession } from '../src/kanban-context.js';
 import { filledWith } from '../src/kanban-filled.js';
 import { choiceOf, isNewSessionAdvised, putOffWords, startWish, wishEntries, wishIn } from '../src/kanban-tell-wish.js';
 import { NO_WISH, runWishes, wishWords } from '../src/kanban-wishes.js';
-import { MAC, known, machine, pair } from './kanban-sample.js';
+import { MAC, RUN, known, machine, pair } from './kanban-sample.js';
 
 /** @typedef {import('../src/kanban-wishes.js').Wish} Wish */
 /** @typedef {import('../src/kanban-control.js').Pair} Pair */
@@ -176,17 +176,17 @@ const PUT_OFF = [
 
 for (const [why, wish, says] of PUT_OFF) {
   test(`words that the machine put off say why and what to do: ${why}, ${wishWords(wish)}`, () => {
-    assert.match(putOffWords(putOff(why), { key: 'w-1', wish, forReviewer: null }, 'waits') ?? '', says);
+    assert.match(putOffWords(putOff(why), { key: 'w-1', wish, forReviewer: null, back: null }, 'waits', RUN) ?? '', says);
   });
 }
 
 test('words are said to be put off only when they are the ones the machine saw, and can still be changed', () => {
-  const words = { key: 'w-1', wish: asks('fast'), forReviewer: null };
+  const words = { key: 'w-1', wish: asks('fast'), forReviewer: null, back: null };
   /** @type {readonly import('../src/kanban-words.js').RoomOfWords[]} */
   const rooms = ['waits', 'rests', 'held', 'taken', 'unheard', 'gone'];
-  assert.deepEqual(rooms.filter((room) => putOffWords(putOff('no_agents'), words, room) !== null), ['waits', 'rests']);
-  assert.equal(putOffWords(putOff('no_agents'), { ...words, key: 'w-2' }, 'waits'), null);
-  assert.equal(putOffWords(null, words, 'waits'), null);
+  assert.deepEqual(rooms.filter((room) => putOffWords(putOff('no_agents'), words, room, RUN) !== null), ['waits', 'rests']);
+  assert.equal(putOffWords(putOff('no_agents'), { ...words, key: 'w-2' }, 'waits', RUN), null);
+  assert.equal(putOffWords(null, words, 'waits', RUN), null);
 });
 
 /** @type {[string, object, object, import('../src/kanban-words.js').Room, boolean][]} */

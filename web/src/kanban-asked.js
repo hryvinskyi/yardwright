@@ -5,6 +5,7 @@
  * item its form reads.
  */
 
+import { FIELDS } from './kanban-back.js';
 import { holdToLift } from './kanban-card-work.js';
 import { copyPicked } from './kanban-new-item.js';
 import { ownRun } from './kanban-whose.js';
@@ -12,17 +13,31 @@ import { ownRun } from './kanban-whose.js';
 /** @typedef {import('./kanban-requests.js').Ask} Ask */
 
 /** The requests whose form asks something of a machine of the viewer's. @type {ReadonlySet<Ask>} */
-export const ASKS_MACHINE = new Set(/** @type {const} */ (['claim', 'stop', 'resume', 'bring-in-base', 'ask-review']));
+export const ASKS_MACHINE = new Set(/** @type {const} */ (['claim', 'stop', 'resume', 'bring-in-base', 'ask-review', 'go-back']));
 
 /** The requests that only the steps of a run show. @type {ReadonlySet<Ask>} */
-export const OF_STEPS = new Set(/** @type {const} */ (['tell', 'untell', 'remark', 'ask-review']));
+export const OF_STEPS = new Set(/** @type {const} */ (['tell', 'untell', 'remark', 'ask-review', 'go-back']));
 
 /**
- * The request that one press sends after another, once that one is made: a run hears of a review only when it
- * goes on.
+ * The request that one press sends after another, once that one is made: a run hears of a review, or that it
+ * is to go back, only when it goes on.
  * @type {Readonly<Partial<Record<Ask, 'resume'>>>}
  */
-export const THEN = Object.freeze({ 'ask-review': 'resume' });
+export const THEN = Object.freeze({ 'ask-review': 'resume', 'go-back': 'resume' });
+
+/**
+ * Whether a filled form means the request that can follow it, for those that do not always: a run at work
+ * goes back by itself.
+ * @type {Readonly<Partial<Record<Ask, (filled: import('./kanban-filled.js').Filled) => boolean>>>}
+ */
+const IS_MEANT = Object.freeze({ 'go-back': (filled) => filled.text(FIELDS.goesOn) !== '' });
+
+/**
+ * What is sent right after a filled form, once that is made; `undefined` when nothing is.
+ * @param {Ask} ask
+ * @param {import('./kanban-filled.js').Filled} filled
+ */
+export const followedBy = (ask, filled) => (IS_MEANT[ask]?.(filled) === false ? undefined : THEN[ask]);
 
 /**
  * What each request is about when nothing was picked with it, for those that depend on what the card

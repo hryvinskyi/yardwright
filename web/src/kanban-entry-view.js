@@ -13,6 +13,8 @@ import { cutText, refusalWords } from './kanban-entry-words.js';
 import { Anchor, Hidden, Icon, Linked, blocksOf } from './kanban-parts.js';
 import { NotReviewed, ReviewFound } from './kanban-review-found.js';
 import { stateWords } from './kanban-runs.js';
+import { isMuted } from './kanban-set-aside.js';
+import { WayBack, WentBack } from './kanban-went-back-view.js';
 import { askedWords } from './kanban-wishes.js';
 import { h, useMemo, useState } from './preact.js';
 
@@ -45,6 +47,10 @@ import { h, useMemo, useState } from './preact.js';
  * @property {import('./kanban-findings-view.js').Picks | null} picks the findings chosen for the agent;
  *   `null` while none can go to it
  * @property {(() => void) | null} askReview asks for a review; `null` while none can be asked for
+ * @property {ReadonlyMap<number, import('./kanban-set-aside.js').Aside>} aside the steps the agent goes on without
+ * @property {ReadonlyMap<number, import('./kanban-turns.js').Place>} places where the run can go back to now, by
+ *   the numbers of the steps that say so
+ * @property {(place: import('./kanban-turns.js').Place) => void} goBack
  * @property {import('./kanban-parts.js').Open} open
  */
 
@@ -339,13 +345,14 @@ const VIEWS = {
     now,
     children: [h(Words, { text, open }), waits ? h('a', { class: 'btn btn--pri', href: '/ui/questions' }, 'Answer it') : null],
   }),
-  told: ({ at, what: { text, pictures, wish, forReviewer }, drawing: { now, open, pictureAt } }) => h(Box, {
+  told: ({ at, what: { text, pictures, wish, forReviewer, back }, drawing: { now, open, pictureAt } }) => h(Box, {
     name: forReviewer === null ? 'You said' : 'You asked for a review',
     at,
     now,
     class: 'entry--told',
-    children: [h(Words, { text, open }), h(WordPictures, { pictures, at: pictureAt }), h(WishLine, { asked: { wish, forReviewer }, class: 'hint' })],
+    children: [h(Words, { text, open }), h(WordPictures, { pictures, at: pictureAt }), h(WishLine, { asked: { wish, forReviewer, back }, class: 'hint' })],
   }),
+  went_back: WentBack,
   cut: () => h('p', { class: 'entry entry--note' }, 'The agent broke off here, and the run started it again.'),
   lost: () => h('p', { class: 'entry entry--note' }, 'Some steps before this point were not written down.'),
 };
@@ -358,5 +365,11 @@ const VIEWS = {
 export function EntryView(props) {
   /** @type {(props: Props<K>) => Children} */
   const view = VIEWS[props.what.kind];
-  return h('div', { class: `step${props.drawing.at === props.seq ? ' is-here' : ''}`, 'data-seq': String(props.seq) }, h(view, props));
+  const { seq, at, what, drawing } = props;
+  return h(
+    'div',
+    { class: `step${drawing.at === seq ? ' is-here' : ''}${isMuted(drawing.aside.get(seq)) ? ' dim' : ''}`, 'data-seq': String(seq) },
+    h(view, props),
+    what.kind === 'went_back' ? null : h(WayBack, { seq, at, drawing }),
+  );
 }

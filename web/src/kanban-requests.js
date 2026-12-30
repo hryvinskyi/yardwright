@@ -4,6 +4,7 @@
  * is proven without a page.
  */
 
+import { backSent } from './kanban-back.js';
 import { formValues, touched } from './kanban-filled.js';
 import { reviewSent } from './kanban-review-request.js';
 import { wishSent } from './kanban-tell-wish.js';
@@ -15,11 +16,11 @@ import { marksPath } from './run-marks.js';
  * `react` are about one comment; `remove-file` about one file, of the item or of a comment; `follow` and
  * `unfollow` begin and end the news of an item; `label` puts a label on it or takes it off, and
  * `make-label` keeps a new one for the project; `tell` and `untell` say something to the agent of a run
- * and take it back, `remark` says what a person remarked on the lines it changed, and `ask-review` has a
- * reviewer look at its pull request; `name-run`, `name-session` and `note-run` are what the viewer keeps of
- * a run of theirs.
+ * and take it back, `remark` says what a person remarked on the lines it changed, `ask-review` has a
+ * reviewer look at its pull request, and `go-back` has it go on from an earlier place; `name-run`,
+ * `name-session` and `note-run` are what the viewer keeps of a run of theirs.
  * @typedef {import('./kanban-moves.js').Request | 'new' | 'edit' | 'note' | 'edit-note' | 'delete-note' | 'react' | 'remove-file' | 'withdraw'
- *   | 'follow' | 'unfollow' | 'label' | 'make-label' | 'tell' | 'untell' | 'remark' | 'ask-review' | 'name-run' | 'name-session' | 'note-run'
+ *   | 'follow' | 'unfollow' | 'label' | 'make-label' | 'tell' | 'untell' | 'remark' | 'ask-review' | 'go-back' | 'name-run' | 'name-session' | 'note-run'
  *   | 'part-of' | 'apart' | 'wait' | 'wait-no-more' | 'link' | 'unlink' | 'drop-pr'} Ask
  */
 
@@ -296,6 +297,10 @@ const CHANGES = Object.freeze({
   'ask-review': (_, filled) => (filled.text('run') === ''
     ? null
     : { makes: true, method: 'PUT', path: wordsPath(filled), body: reviewSent(filled) }),
+  'go-back': (_, filled) => {
+    const body = backSent(filled);
+    return filled.text('run') === '' || body === null ? null : { makes: true, method: 'PUT', path: wordsPath(filled), body };
+  },
   untell: (_, filled) => ({ method: 'DELETE', path: `${wordsPath(filled)}?${new URLSearchParams({ key: filled.text('key') })}` }),
   'name-run': keptOfRun('name', 'name'),
   'name-session': (_, filled) => (filled.text('run') === '' || filled.text('session') === ''

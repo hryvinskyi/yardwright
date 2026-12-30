@@ -53,6 +53,7 @@
  *   | { kind: 'check', name: string, passed: boolean, hadToFail: boolean, output: StepText, whole: number | null }
  *   | { kind: 'asked', text: StepText }
  *   | { kind: 'told', text: StepText, pictures: readonly import('./kanban-steps.js').WordPicture[] } & import('./kanban-wishes.js').AskedFor
+ *   | Body<'went_back'>
  *   | { kind: 'cut' }
  *   | { kind: 'lost' }} What
  */
@@ -187,6 +188,7 @@ function reading(helper) {
       asked = body.forReviewer ?? asked;
       add(step, body);
     },
+    went_back: (body, step) => divide(step, body),
     cut_off: (_, step) => divide(step, { kind: 'cut' }),
     lost: (_, step) => divide(step, { kind: 'lost' }),
   };

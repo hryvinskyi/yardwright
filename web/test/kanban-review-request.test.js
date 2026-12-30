@@ -116,18 +116,18 @@ const PUT_OFF = [
 for (const [why, profile, says] of PUT_OFF) {
   test(`a request that the machine put off says why and what to do: ${why}, ${profile ?? 'the usual reviewer'}`, () => {
     const { putOff } = told({ put_off: { key: 'w-1', why } });
-    assert.match(putOffWords(putOff, { key: 'w-1', wish: NO_WISH, forReviewer: { agents: { profile } } }, 'rests') ?? '', says);
+    assert.match(putOffWords(putOff, { key: 'w-1', wish: NO_WISH, forReviewer: { agents: { profile } }, back: null }, 'rests', RUN) ?? '', says);
   });
 }
 
 test('a request that named nobody and was put off is told of the reviewer of the run', () => {
   const { putOff } = told({ put_off: { key: 'w-1', why: 'not_ready' } });
-  const says = putOffWords(putOff, { key: 'w-1', wish: NO_WISH, forReviewer: { agents: null } }, 'rests');
+  const says = putOffWords(putOff, { key: 'w-1', wish: NO_WISH, forReviewer: { agents: null }, back: null }, 'rests', RUN);
   assert.match(says ?? '', /^The reviewer of the run cannot work on this machine now/);
 });
 
 test('a request that waits for a newer yw says so of the review, and not of the agent', () => {
-  const says = oldYwText({ pictures: [], wish: NO_WISH, forReviewer: { agents: null } }, 'rests', { key: RUN, isDriven: false });
+  const says = oldYwText({ pictures: [], wish: NO_WISH, forReviewer: { agents: null }, back: null }, 'rests', { key: RUN, isDriven: false });
   assert.match(says, /too old to review what waits, so no reviewer has looked\..*without the review\.$/);
 });
 

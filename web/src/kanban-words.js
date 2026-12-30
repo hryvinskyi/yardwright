@@ -106,17 +106,18 @@ const listed = (parts, word) => (parts.length < 2 ? parts.join('') : `${parts.sl
  * its part and goes on in a new process. Words that were changed keep what else was asked for with them, so
  * a way without the update is to say them anew. A yw that waits for an answer in a terminal and is ended
  * leaves nobody there to go on with it, until another waits.
- * @param {Pick<WaitingWords, 'pictures' | 'wish' | 'forReviewer'>} words
+ * @param {Pick<WaitingWords, 'pictures' | 'wish' | 'forReviewer' | 'back'>} words
  * @param {RoomOfWords} room
  * @param {{ key: string, isDriven: boolean }} run its key, and whether a process is at it
  * @returns {string}
  */
-export function oldYwText({ pictures, wish: { newSession, agents }, forReviewer }, room, { key, isDriven }) {
+export function oldYwText({ pictures, wish: { newSession, agents }, forReviewer, back }, room, { key, isDriven }) {
   const lacks = [
     ...(pictures.length > 0 ? [{ does: 'take pictures', part: 'the picture' }] : []),
     ...(newSession ? [{ does: 'start a new session', part: 'the new session' }] : []),
     ...(agents === null ? [] : [{ does: 'have another agent go on', part: 'the other agent' }]),
     ...(forReviewer === null ? [] : [{ does: 'review what waits', part: 'the review' }]),
+    ...(back === null ? [] : [{ does: 'go back', part: 'going back' }]),
   ];
   const why = `The yw that runs this is too old to ${listed(lacks.map(({ does }) => does), 'or')}, so ${forReviewer === null ? 'the agent has not heard this' : 'no reviewer has looked'}.`;
   const anew = `say it again without ${listed(lacks.map(({ part }) => part), 'and')}`;
@@ -217,6 +218,18 @@ export function picturesOf(held, words) {
     kept: isFree ? words.pictures.filter(({ key }) => held.includes(key)) : [],
     stayBehind: !isFree && held.length > 0,
   };
+}
+
+/**
+ * That a change goes on its own, since the words it is of wait no longer, and what of them does not go with
+ * it; `''` when nothing of theirs is lost by that.
+ * @param {{ pictures: boolean, back: boolean }} lost whether they have pictures, and whether the run was to
+ *   go back with them
+ * @returns {string}
+ */
+export function aloneText({ pictures, back }) {
+  const without = `${pictures ? ', without their pictures' : ''}${back ? ', and the run does not go back with it' : ''}`;
+  return without === '' ? '' : `The words you were changing do not wait any more. This goes on its own${without}.`;
 }
 
 /**

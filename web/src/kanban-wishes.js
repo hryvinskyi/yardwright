@@ -2,12 +2,14 @@
 /**
  * What the viewer can ask of a run of theirs together with their words, as the server tells it, parsed:
  * that its agent goes on in a new session, or that other agents do, or that a reviewer looks at its pull
- * request; what the yw of the run can do of that, and which words its machine did not take. Pure.
+ * request, or that the run goes back to an earlier place; what the yw of the run can do of that, and which
+ * words its machine did not take. Pure.
  */
 
+import { goingBack } from './kanban-turns.js';
 import { list, nullable, record, text } from './shape.js';
 
-/** One thing that can be asked for. @typedef {'new_session' | 'agents' | 'review'} WishKind */
+/** One thing that can be asked for. @typedef {'new_session' | 'agents' | 'review' | 'back'} WishKind */
 
 /**
  * What is asked for with words.
@@ -28,14 +30,21 @@ export const NO_WISH = Object.freeze({ newSession: false, agents: null });
  */
 
 /**
- * What is asked for with words: something of how the work goes on, or a review and nothing of that.
- * @typedef {{ wish: Wish, forReviewer: ReviewWish | null }} AskedFor
+ * What is asked for with words: something of how the work goes on, or a review, or to go back, and nothing
+ * beside either of these two.
+ * @typedef {{ wish: Wish, forReviewer: ReviewWish | null, back: import('./kanban-turns.js').GoingBack | null }} AskedFor
  */
 
 /**
  * Why a machine did not take words. The branches are apart when the run has work beside what its pull
  * request shows, which it has to bring together first.
- * @typedef {'no_agents' | 'not_ready' | 'too_many_sessions' | 'branches_apart' | 'other'} WhyPutOff
+ * @typedef {'no_agents' | 'not_ready' | 'too_many_sessions' | 'branches_apart' | 'other' | WhyNotBack} WhyPutOff
+ */
+
+/**
+ * Why a machine did not have a run go back with its files: a file that git does not keep lies in the way, a
+ * submodule was at another commit, the commit that held them is gone, or work of others came in.
+ * @typedef {'file_in_the_way' | 'submodule_moved' | 'commit_gone' | 'others_came_in'} WhyNotBack
  */
 
 /**
@@ -50,11 +59,23 @@ export const NO_WISH = Object.freeze({ newSession: false, agents: null });
 /** The most sessions a run can have. */
 export const MOST_SESSIONS = 100;
 
+/** What stands in the way while the branches of a run are apart. */
+export const APART = 'The run has work beside what the pull request shows. It has to bring the two together first.';
+
+/** What is said of a reason that came from a newer yw. */
+export const UNKNOWN_WHY = 'This machine did not take this, and did not say why in words this page knows.';
+
 /** @type {readonly WishKind[]} */
-const KINDS = ['new_session', 'agents', 'review'];
+const KINDS = ['new_session', 'agents', 'review', 'back'];
+
+/** @type {readonly WhyNotBack[]} */
+const OF_BACK = ['file_in_the_way', 'submodule_moved', 'commit_gone', 'others_came_in'];
 
 /** @type {readonly WhyPutOff[]} */
-const WHYS = ['no_agents', 'not_ready', 'too_many_sessions', 'branches_apart'];
+const WHYS = ['no_agents', 'not_ready', 'too_many_sessions', 'branches_apart', ...OF_BACK];
+
+/** Whether only words to go back by are put off so. @param {WhyPutOff} why @returns {why is WhyNotBack} */
+export const isOfBack = (why) => OF_BACK.some((one) => one === why);
 
 /** Agents, by the name of their profile. @type {import('./shape.js').Parse<{ profile: string | null }>} */
 const chosenAgents = (value, path) => ({ profile: nullable(text)(record(value, path).profile, `${path}.profile`) });
@@ -67,13 +88,15 @@ const chosenAgents = (value, path) => ({ profile: nullable(text)(record(value, p
 export const askedFor = (value, path) => {
   const raw = nullable(record)(value, path);
   if (raw === null) {
-    return { wish: NO_WISH, forReviewer: null };
+    return { wish: NO_WISH, forReviewer: null, back: null };
   }
   const agents = nullable(chosenAgents)(raw.agents, `${path}.agents`);
   const to = nullable(text)(raw.to, `${path}.to`);
+  const back = nullable(goingBack)(raw.back, `${path}.back`);
   return {
-    wish: to === null ? { newSession: raw.new_session === true, agents } : NO_WISH,
+    wish: to === null && back === null ? { newSession: raw.new_session === true, agents } : NO_WISH,
     forReviewer: to === 'reviewer' ? { agents } : null,
+    back,
   };
 };
 
@@ -118,5 +141,22 @@ export function reviewerWords({ agents }) {
   return agents.profile === null ? 'By the usual reviewer of its machine.' : `By the reviewer of the agents called ${agents.profile}.`;
 }
 
+/** Whether the files go back too. @param {boolean} files */
+export const filesWords = (files) => (files ? 'with its files' : 'without its files');
+
+/** @type {Readonly<Record<import('./kanban-turns.js').Place['kind'], string>>} */
+const WHERE = Object.freeze({ turn: 'an earlier answer', return: 'where it was before' });
+
+/** A place in the middle of a sentence. @param {import('./kanban-turns.js').Place | null} to */
+export const whereWords = (to) => (to === null ? 'an earlier place' : WHERE[to.kind]);
+
+/** That a run is to go back, in a sentence of its own. @param {import('./kanban-turns.js').GoingBack} asked @returns {string} */
+export const goingBackWords = ({ to, files }) => `Going back to ${whereWords(to)}, ${filesWords(files)}.`;
+
 /** What is asked for with words, whoever they go to; `''` for nothing. @param {AskedFor} asked @returns {string} */
-export const askedWords = ({ wish, forReviewer }) => (forReviewer === null ? wishWords(wish) : reviewerWords(forReviewer));
+export function askedWords({ wish, forReviewer, back }) {
+  if (back !== null) {
+    return goingBackWords(back);
+  }
+  return forReviewer === null ? wishWords(wish) : reviewerWords(forReviewer);
+}

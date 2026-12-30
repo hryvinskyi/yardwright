@@ -12,7 +12,7 @@ import { Left, Lock, Refusal, entriesOf, useSending } from './kanban-form-sendin
 import { withFindings } from './kanban-findings.js';
 import { startWish } from './kanban-tell-wish.js';
 import { WishButton, WishChoices, useWish } from './kanban-tell-wish-view.js';
-import { LONGEST, heldOf, picturesOf, startOf } from './kanban-words.js';
+import { LONGEST, aloneText, heldOf, picturesOf, startOf } from './kanban-words.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
 import { WritingBar } from './writing-bar.js';
 
@@ -58,9 +58,13 @@ function hintOf({ standing: { state }, wishes }) {
     : 'It hears you between two pieces of its work.';
 }
 
+/** The field that says that the words a form changes are to have the run go back. */
+const GOES_BACK = 'goes_back';
+
 /**
  * The form. What waited when it was opened to change it is replaced, with the pictures that were left of it;
- * when the run took that meanwhile, the new words are said on their own.
+ * when the run took that meanwhile, the new words are said on their own. A change of words that the run goes
+ * back with says nothing of that, so the run still does.
  * @param {TellProps & Asking & Handing & {
  *   instead: WaitingWords | null, close: (() => void) | null, askReview: (() => void) | null,
  * }} props `askReview` asks for a review; `null` while none can be asked for
@@ -72,10 +76,14 @@ export function Write({ instead, close, control, advised, handed, onTaken, askRe
   const button = useRef(/** @type {HTMLButtonElement | null} */ (null));
   const [begun] = useState(() => {
     const typed = filledWith(kanban.draft('tell', item.id, run.run));
-    return { text: startOf(typed, instead), held: heldOf(typed, instead), wish: startWish(typed, instead) };
+    return { text: startOf(typed, instead), held: heldOf(typed, instead), wish: startWish(typed, instead), goesBack: typed.text(GOES_BACK) !== '' && typed.text('text') !== '' };
   });
   const [held, setHeld] = useState(begun.held);
   const { kept, stayBehind } = picturesOf(held, instead);
+  const isBack = instead !== null && !instead.taken && instead.back !== null;
+  const wasBack = useRef(begun.goesBack);
+  wasBack.current ||= isBack;
+  const alone = aloneText({ pictures: stayBehind, back: wasBack.current && !isBack });
   const { busy, waits, why, left, lacking, onTyped, onSubmit } = useSending(about(props, 'tell'));
 
   /** Keeps what stands in the form, without the pictures that go out of it now. @param {readonly string[]} [out] their keys */
@@ -161,7 +169,8 @@ export function Write({ instead, close, control, advised, handed, onTaken, askRe
         h('input', { type: 'hidden', name: 'run', value: run.run }),
         h('input', { type: 'hidden', name: 'instead_of', value: instead !== null && !instead.taken ? instead.key : '' }),
         kept.map(({ key }) => h('input', { key, type: 'hidden', name: 'picture', value: key })),
-        entries.map(([name, value]) => h('input', { key: `${name} ${value}`, type: 'hidden', name, value })),
+        wasBack.current ? h('input', { type: 'hidden', name: GOES_BACK, value: 'yes' }) : null,
+        isBack ? null : entries.map(([name, value]) => h('input', { key: `${name} ${value}`, type: 'hidden', name, value })),
         h('textarea', {
           ref: field,
           class: 'textarea',
@@ -180,9 +189,7 @@ export function Write({ instead, close, control, advised, handed, onTaken, askRe
     }),
     h(KeptFiles, { files: kept, locked: busy, take: (key) => takeOut([key]), button }),
     h(ChosenFiles, { attaching, button }),
-    stayBehind
-      ? h('p', { class: 'hint', role: 'status' }, 'The words you were changing do not wait any more. This goes on its own, without their pictures.')
-      : null,
+    alone === '' ? null : h('p', { class: 'hint', role: 'status' }, alone),
     h(Left, { words: left }),
     h(Refusal, { why }),
     h(
@@ -199,12 +206,12 @@ export function Write({ instead, close, control, advised, handed, onTaken, askRe
             close();
           },
         }, 'Cancel'),
-      h(WishButton, { choice, open: asking.open, turn, disabled: busy }),
+      isBack ? null : h(WishButton, { choice, open: asking.open, turn, disabled: busy }),
       h(WritingBar, { field, disabled: busy }),
       h(PickFiles, { attaching, words: 'Add a picture', button, accept: PICTURE_KINDS.join(',') }),
       askReview === null ? null : h('button', { type: 'button', class: 'mini', onClick: askReview }, 'Ask for a review…'),
-      h('span', { class: 'hint', id: 'kb-tell-hint' }, hintOf(run)),
+      h('span', { class: 'hint', id: 'kb-tell-hint' }, isBack ? 'Where the run goes back to stays as you chose it.' : hintOf(run)),
     ),
-    h(WishChoices, { choice, ...asking, disabled: busy }),
+    isBack ? null : h(WishChoices, { choice, ...asking, disabled: busy }),
   );
 }

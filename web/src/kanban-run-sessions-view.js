@@ -8,7 +8,7 @@ import { sessionPicked } from './kanban-filled.js';
 import { Anchor } from './kanban-parts.js';
 import { pathOf } from './kanban-paths.js';
 import { sessionTitle } from './kanban-run-sessions.js';
-import { h } from './preact.js';
+import { h, useLayoutEffect, useRef } from './preact.js';
 
 /** @typedef {import('./kanban-item.js').Run} Run */
 /** @typedef {import('./kanban-run-sessions.js').Chosen} Chosen */
@@ -27,12 +27,24 @@ export const NameIt = ({ kanban, item, run, chosen }) => (chosen.kind === 'one'
   ? h('button', { type: 'button', class: 'mini', onClick: () => kanban.ask('name-session', item, sessionPicked(run.run, chosen.session.number)) }, 'Name this session…')
   : null);
 
-/** Where the person is heard while they read a session the agent is not in. @param {{ kanban: Kanban, item: number, run: Run }} props */
-export const HeardElsewhere = ({ kanban, item, run }) => (run.agentSession === null
-  ? null
-  : h(
+/**
+ * Where the person is heard while they read a session the agent is not in. The focus of a form to go back
+ * stays here when the button that opened it went with it.
+ * @param {{ kanban: Kanban, item: number, run: Run }} props
+ */
+export function HeardElsewhere({ kanban, item, run }) {
+  const box = useRef(/** @type {HTMLDivElement | null} */ (null));
+  const isAsking = kanban.state().asked?.ask === 'go-back';
+  const wasAsking = useRef(isAsking);
+  useLayoutEffect(() => {
+    if (wasAsking.current && !isAsking && document.activeElement === document.body) {
+      box.current?.focus();
+    }
+    wasAsking.current = isAsking;
+  }, [isAsking]);
+  return run.agentSession === null ? null : h(
     'div',
-    { class: 'tell' },
+    { class: 'tell', ref: box, tabIndex: -1 },
     h(
       'p',
       { class: 'hint' },
@@ -45,7 +57,8 @@ export const HeardElsewhere = ({ kanban, item, run }) => (run.agentSession === n
       }),
       ' now, and hears you there.',
     ),
-  ));
+  );
+}
 
 /** What stands in place of the steps of a session that the run does not have. @param {{ kanban: Kanban, item: number, run: Run, number: number }} props */
 export const NoSuchSession = ({ kanban, item, run, number }) => h(

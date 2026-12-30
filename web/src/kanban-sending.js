@@ -68,7 +68,7 @@ const UNSENT = Object.freeze({ sending: false, refusal: null, done: 0 });
  */
 const OF_PICK = new Set(/** @type {const} */ ([
   'new', 'lift', 'stop', 'resume', 'bring-in-base', 'withdraw', 'apart', 'wait-no-more', 'unlink', 'drop-pr', 'write', 'edit-note', 'delete-note', 'react',
-  'label', 'make-label', 'remove-file', 'tell', 'untell', 'remark', 'ask-review', 'name-run', 'name-session', 'note-run',
+  'label', 'make-label', 'remove-file', 'tell', 'untell', 'remark', 'ask-review', 'go-back', 'name-run', 'name-session', 'note-run',
 ]));
 
 /**
@@ -76,7 +76,7 @@ const OF_PICK = new Set(/** @type {const} */ ([
  * run, are others by now, or gone: what the window shows is read again then.
  * @type {ReadonlySet<Ask>}
  */
-const OF_WORDS = new Set(/** @type {const} */ (['edit', 'edit-note', 'delete-note', 'react', 'tell', 'untell', 'remark', 'ask-review']));
+const OF_WORDS = new Set(/** @type {const} */ (['edit', 'edit-note', 'delete-note', 'react', 'tell', 'untell', 'remark', 'ask-review', 'go-back']));
 
 /**
  * The request a form is about. Each hold of an item is lifted by a request of its own, and so are its

@@ -11,6 +11,7 @@ import { runMachine, standing } from './kanban-runs.js';
 import { spending } from './kanban-spending.js';
 import { story } from './kanban-story.js';
 import { qa } from './kanban-qa.js';
+import { runTurns } from './kanban-turns.js';
 import { runWishes } from './kanban-wishes.js';
 import { runMarks } from './run-marks.js';
 import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js';
@@ -102,6 +103,8 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  * @property {ReadonlyMap<number, string>} sessionNames what the viewer calls them, by their numbers
  * @property {import('./kanban-wishes.js').RunWishes | null} wishes what can be asked of it with words, when
  *   the viewer runs it and the machine told of its sessions
+ * @property {readonly import('./kanban-turns.js').Turn[]} turns the last of its turns, as `wishes` is told
+ * @property {readonly import('./kanban-turns.js').Return[]} returns the last times it went back, as `wishes` is told
  * @property {string | null} reason why it stopped or waits, when the viewer runs it
  * @property {import('./kanban-story.js').Story | null} story what the change it published is about, when
  *   the viewer is told that
@@ -300,6 +303,7 @@ const run = (value, path) => {
     sessions: nullable(runSessions)(raw.sessions, `${path}.sessions`) ?? [],
     sessionNames: nullable(sessionNames)(raw.session_names, `${path}.session_names`) ?? new Map(),
     wishes: nullable(runWishes)(raw.sessions, `${path}.sessions`),
+    ...(nullable(runTurns)(raw.sessions, `${path}.sessions`) ?? { turns: [], returns: [] }),
     reason: nullable(text)(raw.reason, `${path}.reason`),
     story: nullable(story)(raw.story, `${path}.story`),
     started: moment(raw.started_at, `${path}.started_at`),

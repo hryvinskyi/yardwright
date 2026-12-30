@@ -12,9 +12,11 @@ import { useClaim } from './kanban-claim-form.js';
 import { DeleteNote } from './kanban-comment-forms.js';
 import { useDropZone } from './kanban-attach-view.js';
 import { RemoveFile } from './kanban-files.js';
+import { placeOfRunIn } from './kanban-filled.js';
 import { FormDialog } from './kanban-form-dialog.js';
 import { Why } from './kanban-form-parts.js';
 import { Left, Lock, Refusal, entriesOf, useSending } from './kanban-form-sending.js';
+import { useGoBack } from './kanban-go-back.js';
 import { useNewItem } from './kanban-new-form.js';
 import { titleOfNew } from './kanban-new-item.js';
 import { HoldItem, LiftHold, Reorder } from './kanban-queue-forms.js';
@@ -47,6 +49,7 @@ import { h, useLayoutEffect, useRef, useState } from './preact.js';
  * @property {Entries} draft what was typed before the form was closed unsent
  * @property {readonly import('./kanban-requests.js').Similar[]} similar the items to answer about
  * @property {import('./kanban-uploads.js').Attaching} attaching the files that go with it
+ * @property {Date} now
  */
 
 /**
@@ -108,6 +111,13 @@ const DIALOGS = Object.freeze({
     made: 'Your request is there, and the run did not go on yet.',
     useFields: useAskReview,
   },
+  'go-back': {
+    title: (label) => `Go back in the run of ${label}`,
+    send: 'Go back',
+    keeps: true,
+    made: 'Your request is there, and the run did not go on yet.',
+    useFields: useGoBack,
+  },
   'bring-in-base': { title: (label) => `Bring the base into the branch of ${label}`, send: 'Bring it in', useFields: aboutRun('bring_in_base') },
   'name-run': { title: (label) => `Rename the run of ${label}`, send: 'Save', useFields: always(NameRun) },
   'name-session': { title: () => 'Name this session', send: 'Save', useFields: always(NameSession) },
@@ -151,7 +161,7 @@ const DIALOGS = Object.freeze({
 
 /**
  * How far a dialog is whose request another one follows. Once the first is there and the second was
- * refused, only the second is left to send.
+ * refused, only the second is left to send. That one is about the run alone, whatever else was picked.
  * @param {Pick<import('./kanban-store.js').Kanban, 'progress'>} kanban
  * @param {Asking} ask
  * @param {number | null} id
@@ -161,8 +171,9 @@ const DIALOGS = Object.freeze({
  */
 function useWhatIsLeft(kanban, ask, id, pick) {
   const next = THEN[ask];
+  const { run } = placeOfRunIn(pick);
   const { done } = kanban.progress(ask, id, pick);
-  const refusal = next === undefined ? null : kanban.progress(next, id, pick).refusal;
+  const refusal = next === undefined ? null : kanban.progress(next, id, run).refusal;
   const [opened] = useState({ done, refusal });
   const isLeft = useRef(false);
   const isMade = next !== undefined && done !== opened.done;
@@ -184,9 +195,10 @@ function useWhatIsLeft(kanban, ask, id, pick) {
  *   ask: Asking,
  *   id: number | null,
  *   pick: string,
+ *   now: Date,
  * }} props
  */
-export function RequestDialog({ kanban, board, item, control, looked, brief, ask, id, pick }) {
+export function RequestDialog({ kanban, board, item, control, looked, brief, ask, id, pick, now }) {
   const form = useRef(/** @type {HTMLFormElement | null} */ (null));
   const dialog = DIALOGS[ask];
   const card = id === null ? null : kanban.card(id);
@@ -194,13 +206,14 @@ export function RequestDialog({ kanban, board, item, control, looked, brief, ask
   const [draft] = useState(() => kanban.draft(ask, id, pick));
   const { asks, isBetween } = useWhatIsLeft(kanban, ask, id, pick);
   const isMade = asks !== ask;
-  const { busy: sending, waits, why, left, similar, onTyped, onSubmit } = useSending({ kanban, ask: asks, subject, pick });
+  const { run } = placeOfRunIn(pick);
+  const { busy: sending, waits, why, left, similar, onTyped, onSubmit } = useSending({ kanban, ask: asks, subject, pick: isMade ? run : pick });
   const busy = sending || isBetween;
   const attaching = kanban.attaching(ask, id, pick);
-  const props = { kanban, board, id, card, item, pick, control, looked, brief, draft, similar, attaching };
+  const props = { kanban, board, id, card, item, pick, control, looked, brief, draft, similar, attaching, now };
   const first = dialog.useFields(props);
   const next = THEN[ask];
-  const second = next === undefined ? first : DIALOGS[next].useFields(props);
+  const second = next === undefined ? first : DIALOGS[next].useFields({ ...props, pick: run });
   const { fields, stops, title = card?.title } = isMade ? second : first;
   const { over, takes } = useDropZone(dialog.attaches === true ? attaching : null);
 

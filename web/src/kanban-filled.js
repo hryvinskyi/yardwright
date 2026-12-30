@@ -88,6 +88,24 @@ export const linkPicked = ({ from, to, kind }) => `${from} ${to} ${kind}`;
 export const sessionPicked = (run, session) => `${run} ${session}`;
 
 /**
+ * A place that a run goes back to as it is picked.
+ * @param {string} run
+ * @param {string} place as `placeNamed` names it
+ * @returns {string}
+ */
+export const placeOfRunPicked = (run, place) => `${run} ${place}`;
+
+/**
+ * What was picked for a request to go back, apart: the run, and the name of the place.
+ * @param {string} pick
+ * @returns {{ run: string, place: string }}
+ */
+export function placeOfRunIn(pick) {
+  const [run = '', ...place] = pick.split(' ');
+  return { run, place: place.join(' ') };
+}
+
+/**
  * What a filled form picked of what its request can be asked for with, for those that can.
  * @type {Readonly<Partial<Record<Ask, (filled: Filled) => string>>>}
  */
@@ -106,6 +124,7 @@ const PICKED = Object.freeze({
   resume: (filled) => filled.text('run'),
   'bring-in-base': (filled) => filled.text('run'),
   'ask-review': (filled) => filled.text('run'),
+  'go-back': (filled) => placeOfRunPicked(filled.text('run'), filled.text('to')),
   'name-run': (filled) => filled.text('run'),
   'name-session': (filled) => sessionPicked(filled.text('run'), filled.text('session')),
 });

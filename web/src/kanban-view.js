@@ -189,6 +189,7 @@ export function KanbanView({ kanban, state, root, page, now }) {
         ask: asked.ask,
         id: asked.id,
         pick: asked.pick,
+        now,
       })
       : null,
     together === null ? null : h(TogetherForm, { key: `together ${together.act}`, kanban, state, board, together }),

@@ -35,7 +35,7 @@ import { tabKeep } from './tab-keep.js';
  */
 
 /** The forms whose words are kept in the tab. @type {ReadonlySet<Ask>} */
-const LASTING = new Set(/** @type {const} */ (['note', 'edit-note', 'note-run', 'tell', 'ask-review', 'new', 'edit', 'write']));
+const LASTING = new Set(/** @type {const} */ (['note', 'edit-note', 'note-run', 'tell', 'ask-review', 'go-back', 'new', 'edit', 'write']));
 
 /** The fields a person writes in; the others are picked, ticked or filled in for them. */
 const WORDS = new Set(['text', 'title', 'summary', 'body']);

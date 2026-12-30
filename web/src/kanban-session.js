@@ -5,6 +5,7 @@
  */
 
 import { nameOn } from './agents-crew.js';
+import { backAskOf } from './kanban-back.js';
 import { ChangesView, PLAINLY } from './kanban-changes-view.js';
 import { contextWords } from './kanban-context.js';
 import { tending } from './kanban-control.js';
@@ -128,6 +129,7 @@ export function RunPartView({ kanban, state, item, part, desk, clock, now }) {
   const isAdvised = canTell && feed.words === null && !kanban.progress('tell', item.id, run.run).sending
     && isNewSessionAdvised(run, roomToSay(run, claim));
   const review = canTell ? reviewAskOf(run, words, claim) : null;
+  const goingBack = canSay ? backAskOf(run, words, claim) : null;
   const askReview = () => kanban.ask('ask-review', item.id, run.run);
   /** What is shown of a run of the viewer. @type {Readonly<Record<'steps' | NonNullable<RunPart['shows']>, () => Children>>} */
   const views = {
@@ -145,6 +147,7 @@ export function RunPartView({ kanban, state, item, part, desk, clock, now }) {
         isHere,
         picks: canTell && canPickFindings(run, words, claim) ? picks : null,
         askReview: review?.kind === 'can' ? askReview : null,
+        back: goingBack,
         folds: folds.current,
         clock,
         now,
@@ -152,7 +155,7 @@ export function RunPartView({ kanban, state, item, part, desk, clock, now }) {
       canTell ? [
         h(FindingsBar, { key: 'findings', kanban, item: item.id, run: run.run, words, picks, hand: setHanded }),
         h(Tell, {
-          key: `tell ${part.run}`, kanban, item, run, tended, words, claim, now, control, advised, review, askReview, handed, onTaken: () => setHanded(null),
+          key: `tell ${part.run}`, kanban, item, run, tended, words, claim, now, control, advised, review, askReview, goingBack, steps: feed.steps, handed, onTaken: () => setHanded(null),
         }),
       ] : null,
       isHeardElsewhere ? h(HeardElsewhere, { kanban, item: item.id, run }) : null,

@@ -8,7 +8,8 @@
  * talk of the agent is stands above, and among the steps what it was refused and what a reviewer found.
  * Pictures go to the agent with the person's words, and so does what they ask for: a new session, or other
  * agents. While the pull request waits, another agent looks at it on request, and what a reviewer found goes
- * to the agent once the person has chosen and sent it. The person goes between their own words, and from a
+ * to the agent once the person has chosen and sent it. The person sends the run back to an earlier answer, and
+ * from there to where it was before. The person goes between their own words, and from a
  * file in a step to all the run changed in it.
  * The steps of an earlier run are still there, and a teammate is told whose run it is and shown none.
  */
@@ -628,6 +629,147 @@ test('another agent is asked for a review from the keyboard once the pull reques
   await review.last().getByRole('button', { name: 'Ask again…' }).click();
   await expect(form).toBeVisible();
   await silence();
+});
+
+/** A turn of a run in its first session. @param {number} number @param {object} [over] */
+const ended = (number, over = {}) => ({ number, session: 1, at: `2026-03-02T10:0${number}:00Z`, files: 'can', ...over });
+
+/** What a yw can be asked for that knows how to go back. */
+const TAKES_BACK = [...TAKES_REVIEWS, 'back'];
+
+test('a run is sent back to an earlier answer from the keyboard, with its files, and what waits says where to', async ({ page, yw }) => {
+  const { url, adminToken: token } = yw;
+  const seeded = await seedWidgets(yw);
+  /** @type {{ id: number, kind: string }[]} */
+  let orders = [];
+  const silence = await keepsAsking(async () => {
+    orders = (await hearAll(url, token, CHECKOUT, MACHINE)).waiting;
+  });
+  const report = await startRun(url, token, seeded.queued, MACHINE.host, RUN);
+  /** @param {readonly object[]} turns */
+  const standing = (turns) => ({ state: 'waiting_for_person', machine: MACHINE, sessions: { current: 1, list: [talks()], takes: TAKES_BACK, turns } });
+  const turns = [ended(1), ended(2), ended(3)];
+  await report(standing(turns));
+  await sendSteps(url, token, RUN, 1, [
+    STARTED, { ...said('Both are rounded once.'), turn: 1 }, { kind: 'told', text: { start: 'Round up' } }, { ...said('I round up.'), turn: 2 }, { ...said('And the label.'), turn: 3 },
+  ]);
+  await signIn(page, url, token);
+  await page.goto(`${url}/ui/kanban/items/${seeded.queued}/runs/${RUN}`);
+  const from = steps(page).getByRole('button', { name: 'Go on from here…' });
+  await expect(from, 'the last answer needs no such way').toHaveCount(2);
+  await from.first().press('Enter');
+  const form = page.getByRole('dialog', { name: 'Go back in the run of widgets#3' });
+  const field = form.getByRole('textbox', { name: 'What to do instead' });
+  await expect(field).toBeFocused();
+  await expect(form).toContainText('“Both are rounded once.”');
+  await expect(form).toContainText('2 later answers of the agent are set aside.');
+  await page.keyboard.press('Escape');
+  await expect(from.first(), 'the focus is back where it was').toBeFocused();
+
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Round down.');
+  await page.keyboard.press('Tab');
+  await expect(form.getByRole('checkbox', { name: 'Bring the files back too' })).toBeFocused();
+  await expect(form).toContainText('The files stay as they are now');
+  await page.keyboard.press('Space');
+  await expect(form).toContainText('The files become again what they were there.');
+  await expect(form).not.toContainText('The files stay as they are now');
+
+  const send = form.getByRole('button', { name: 'Go back' });
+  await report(standing([ended(2), ended(3)]));
+  await expect(form).toContainText('The run does not name this place any more');
+  await expect(send).toHaveAttribute('aria-disabled', 'true');
+  await expect(field, 'what was typed stays').toHaveValue('Round down.');
+  await report(standing(turns));
+  await expect(send).not.toHaveAttribute('aria-disabled', 'true');
+
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await expect(send, 'after the button that puts it away').toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(form).toHaveCount(0);
+  const tell = page.getByRole('group', { name: 'Tell the agent' });
+  await expect(tell, 'the button is gone, and the focus is beside what waits').toBeFocused();
+  await expect(from).toHaveCount(0);
+  await expect(tell).toContainText(/Going back to the answer of .*“Both are rounded once\.”, with its files\./);
+  await expect.poll(() => orders.map(({ kind }) => kind)).toEqual(['resume']);
+
+  await tell.getByRole('button', { name: 'Change it' }).click();
+  await expect(tell.getByRole('button', { name: /session/ }), 'no other wish goes with a return').toHaveCount(0);
+  await tell.getByRole('textbox').fill('Round it down.');
+  await tell.getByRole('button', { name: 'Save' }).click();
+  await expect(tell).toContainText('Round it down.');
+  await expect(tell).toContainText('with its files.');
+  const { text, wish } = await seeWords(url, token, RUN);
+  expect({ text, wish }).toEqual({ text: 'Round it down.', wish: { back: { turn: 1, files: true } } });
+  await silence();
+});
+
+test('after a run went back its later answers are marked as set aside, and it goes to where it was before in the same way', async ({ page, yw }) => {
+  const { url, adminToken: token } = yw;
+  const seeded = await seedWidgets(yw);
+  const report = await startRun(url, token, seeded.queued, MACHINE.host, RUN);
+  const left = { left_talk: true, left_work: true };
+  await report({
+    state: 'checking',
+    machine: MACHINE,
+    sessions: {
+      current: 2,
+      list: [talks(), talks({ number: 2 })],
+      takes: TAKES_BACK,
+      turns: [ended(1), ended(2, left), ended(4, { session: 2 })],
+      returns: [{ number: 1, at: '2026-03-02T10:03:00Z', to: { turn: 1 }, files: true, files_before: 'others_came_in' }],
+    },
+  });
+  const back = { turn: 1, files: true };
+  await sendSteps(url, token, RUN, 1, [
+    { ...STARTED, session: 1 },
+    { ...said('Both are rounded once.'), turn: 1, session: 1 },
+    { ...ran('c-1', 'cargo test'), session: 1 },
+    { ...said('I round up.'), turn: 2, session: 1 },
+    { kind: 'told', text: { start: 'Round down.' }, wish: { back }, session: 2 },
+    { kind: 'went_back', return: 1, to: { turn: 1 }, files: 'brought', reply: { start: 'Both are rounded once.' }, session: 2 },
+    { ...said('I round down.'), turn: 4, session: 2 },
+  ]);
+  await signIn(page, url, token);
+  await page.goto(`${url}/ui/kanban/items/${seeded.queued}/runs/${RUN}`);
+  const mark = steps(page).getByText('Set aside: the agent goes on without this');
+  await expect(mark).toHaveCount(1);
+  /** The colour of a step, by a text in it. @param {string} text */
+  const colour = (text) => steps(page).locator('.step').filter({ hasText: text }).last().evaluate((step) => getComputedStyle(step).color);
+  const aside = await colour('I round up.');
+  expect(await colour('cargo test')).toBe(aside);
+  expect(await colour('I round down.')).not.toBe(aside);
+  const top = async (/** @type {import('@playwright/test').Locator} */ one) => (await one.boundingBox())?.y ?? 0;
+  expect(await top(mark)).toBeLessThan(await top(steps(page).getByText('cargo test')));
+  expect(await top(mark)).toBeGreaterThan(await top(steps(page).getByText('Both are rounded once.').first()));
+
+  const row = steps(page).locator('.entry').filter({ hasText: 'You went back to an earlier answer' });
+  await expect(row).toContainText('“Both are rounded once.”');
+  await expect(row).toContainText('With its files.');
+  await row.getByRole('button', { name: 'Go to where it was before' }).click();
+  const form = page.getByRole('dialog', { name: 'Go back in the run of widgets#3' });
+  const files = form.getByRole('checkbox', { name: 'Bring the files back too' });
+  await expect(files).toBeDisabled();
+  await expect(form).toContainText('Work of others came into the branch since.');
+  await expect(form).toContainText('The run goes back once it is done with what it does now.');
+  await form.getByRole('textbox', { name: 'What to do instead' }).fill('Round up after all.');
+  await form.getByRole('button', { name: 'Go back' }).click();
+  await expect(form).toHaveCount(0);
+  const tell = page.getByRole('group', { name: 'Tell the agent' });
+  await expect(tell).toContainText('Going back to where it was before');
+  const { text, wish } = await seeWords(url, token, RUN);
+  expect({ text, wish }).toEqual({ text: 'Round up after all.', wish: { back: { return: 1, files: false } } });
+
+  await tell.getByRole('button', { name: 'Take it back' }).click();
+  await expect(tell).not.toContainText('Going back to');
+  await page.goto(`${url}/ui/kanban/items/${seeded.queued}/runs/${RUN}/sessions/1`);
+  const from = steps(page).getByRole('button', { name: 'Go on from here…' });
+  await from.first().press('Enter');
+  await page.keyboard.type('Round to even.');
+  await form.getByRole('button', { name: 'Go back' }).press('Enter');
+  await expect(from, 'one thing waits already').toHaveCount(0);
+  await expect(page.locator('.tell'), 'the focus stays beside where the agent hears the person').toBeFocused();
 });
 
 test('findings that are ticked go into the form under what stands there, and to the agent only once the person sends them', async ({ page, yw }) => {

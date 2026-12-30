@@ -83,6 +83,12 @@ const awaited = (pending) => {
  */
 const asked = (order, does) => `${text(record(order, '$.order').host, '$.order.host')} ${does}.`;
 
+/** What is said of words that were taken back and were not for the agent alone, by what they were for. @type {Readonly<Record<string, string>>} */
+const TAKEN_BACK = Object.freeze({
+  reviewer: 'Taken back. No reviewer looks at it.',
+  back: 'Taken back. The run does not go back.',
+});
+
 /**
  * What the board says once a change is made.
  * @type {Readonly<{ [A in Ask]: (subject: Subject, body: Record<string, unknown>, filled: Filled, nameOf: NameOf) => string }>}
@@ -115,9 +121,10 @@ const SAID = Object.freeze({
   'bring-in-base': ({ label }, body) => asked(body.order, `brings the base into the branch of ${label}`),
   withdraw: () => 'The request is cleared.',
   tell: () => '',
-  untell: (_, __, filled) => (filled.text('to') === 'reviewer' ? 'Taken back. No reviewer looks at it.' : 'Taken back. The agent did not hear it.'),
+  untell: (_, __, filled) => TAKEN_BACK[filled.text('to')] ?? 'Taken back. The agent did not hear it.',
   remark: () => 'Your remarks wait for the agent now.',
   'ask-review': () => '',
+  'go-back': () => '',
   'name-run': (_, __, filled) => nameSaid(filled.text('name')),
   'name-session': (_, __, filled) => sessionNameSaid(filled.text('name')),
   'note-run': (_, __, filled) => (filled.text('text') === '' ? 'Your note is gone.' : 'Your note is saved.'),
@@ -182,6 +189,7 @@ const UNSEEN = Object.freeze({
   tell: 'No answer came, so the agent may or may not be told. Send it again as it is: it is told once.',
   remark: 'No answer came, so the agent may or may not have them. Send them again as they are: it is told once.',
   'ask-review': 'No answer came, so your request may or may not be there. Send it again as it is: it is made once.',
+  'go-back': 'No answer came, so your request may or may not be there. Send it again as it is: it is made once.',
   write: 'No answer came, so the message may or may not be sent. Send it again as it is: it is sent once.',
 });
 
@@ -256,6 +264,8 @@ const REFUSALS = Object.freeze({
   run_words_not_understood: () => 'The yw that runs this has not said that it can do what you ask for. Wait until its agent works, update yw there, or send this without asking for that.',
   too_many_sessions: () => `This run has had ${MOST_SESSIONS} sessions, the most it can have. Send this to go on in the same session.`,
   run_not_waiting: () => 'The pull request does not wait for you now, so no review can be asked for.',
+  run_turn_unknown: () => 'The run does not name this place any more. Choose a later one.',
+  run_files_moved: () => 'Work of others came into the branch since. Send this without the files.',
   note_edited_meanwhile: () => 'This comment was changed after you began. Read what it says now, then save again.',
   item_edited_meanwhile: () => DESCRIBED_MEANWHILE,
   run_session_unknown: () => 'This run does not have this session any more, so it got no name.',

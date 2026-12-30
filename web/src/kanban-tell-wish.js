@@ -5,10 +5,11 @@
  * worth it. Pure: the form only draws what is said here.
  */
 
+import { BACK_PUT_OFF } from './kanban-back-words.js';
 import { LISTEN } from './kanban-control.js';
 import { agentWords, titleOf } from './kanban-pairs.js';
 import { repositoriesOf } from './kanban-start.js';
-import { MOST_SESSIONS } from './kanban-wishes.js';
+import { APART, MOST_SESSIONS, UNKNOWN_WHY, isOfBack } from './kanban-wishes.js';
 
 /** @typedef {import('./kanban-wishes.js').Wish} Wish */
 /** @typedef {import('./kanban-wishes.js').ReviewWish} ReviewWish */
@@ -267,18 +268,14 @@ export function startWish(typed, words) {
     : { newSession: chosen.newSession || words.wish.newSession, agents: chosen.agents ?? words.wish.agents };
 }
 
-/** What stands in the way while the branches of a run are apart. */
-const APART = 'The run has work beside what the pull request shows. It has to bring the two together first.';
-
-/** What is said of a reason that came from a newer yw. */
-const UNKNOWN_WHY = 'This machine did not take this, and did not say why in words this page knows.';
+/** Why a machine puts off words that go on from where the run is. @typedef {Exclude<import('./kanban-wishes.js').WhyPutOff, import('./kanban-wishes.js').WhyNotBack>} WhyNotNow */
 
 /** The agents that were asked for by a name, in the middle of a sentence. @param {Pick<Wish, 'agents'>} asked */
 const askedByName = ({ agents }) => (agents === null || agents.profile === null ? null : `agents called “${agents.profile}”`);
 
 /**
  * Why a machine did not take words, and what to do.
- * @type {Readonly<Record<import('./kanban-wishes.js').WhyPutOff, (wish: Wish) => string>>}
+ * @type {Readonly<Record<WhyNotNow, (wish: Wish) => string>>}
  */
 const PUT_OFF = Object.freeze({
   no_agents: (wish) => `This machine has no ${askedByName(wish) ?? 'usual agents'} any more. Choose others, or take it back.`,
@@ -304,7 +301,7 @@ function whoCannotLook(asked) {
 /**
  * Why a machine did not have a reviewer look, and what to do. A request for a review is not changed: it is
  * taken back, and another one is made.
- * @type {Readonly<Record<import('./kanban-wishes.js').WhyPutOff, (asked: ReviewWish) => string>>}
+ * @type {Readonly<Record<WhyNotNow, (asked: ReviewWish) => string>>}
  */
 const REVIEW_PUT_OFF = Object.freeze({
   no_agents: (asked) => `This machine has no ${askedByName(asked) ?? 'usual agents'} any more. Take this back, and ask another reviewer.`,
@@ -318,15 +315,20 @@ const REVIEW_PUT_OFF = Object.freeze({
  * Why words wait that their machine saw and did not take; `null` when it did not say so of these, or when
  * they cannot be changed now.
  * @param {import('./kanban-wishes.js').RunWishes['putOff']} putOff
- * @param {Pick<WaitingWords, 'key' | 'wish' | 'forReviewer'>} words
+ * @param {Pick<WaitingWords, 'key' | 'wish' | 'forReviewer' | 'back'>} words
  * @param {import('./kanban-words.js').RoomOfWords} room
+ * @param {string} run its key
  * @returns {string | null}
  */
-export function putOffWords(putOff, { key, wish, forReviewer }, room) {
+export function putOffWords(putOff, { key, wish, forReviewer, back }, room, run) {
   if (putOff === null || putOff.key !== key || (room !== 'waits' && room !== 'rests')) {
     return null;
   }
-  return forReviewer === null ? PUT_OFF[putOff.why](wish) : REVIEW_PUT_OFF[putOff.why](forReviewer);
+  if (back !== null) {
+    return BACK_PUT_OFF[putOff.why](run);
+  }
+  const why = isOfBack(putOff.why) ? 'other' : putOff.why;
+  return forReviewer === null ? PUT_OFF[why](wish) : REVIEW_PUT_OFF[why](forReviewer);
 }
 
 /** From which part of its window on, in hundredths, a session is nearly full. */

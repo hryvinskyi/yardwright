@@ -4,7 +4,7 @@
  * and the move that was refused in place of one. One form is open at a time.
  */
 
-import { ASKS_MACHINE, MEANT, READ_FOR, THEN } from './kanban-asked.js';
+import { ASKS_MACHINE, MEANT, READ_FOR, THEN, followedBy } from './kanban-asked.js';
 import { pickedIn } from './kanban-filled.js';
 import { planMove } from './kanban-moves.js';
 import { startedFrom } from './kanban-new-item.js';
@@ -65,13 +65,13 @@ export function createOpenForm({ state, set, card, readMachines, readBrief, send
   const sendFilled = async (ask, subject, filled, similar, pick = '') => {
     const { asked: sender } = state();
     const sent = await send(ask, subject, filled, similar, pick);
-    const next = THEN[ask];
+    const next = followedBy(ask, filled);
     if (sent.kind === 'done' && next !== undefined) {
-      return sendFilled(next, subject, filled, [], pick);
+      return sendFilled(next, subject, filled, [], pickedIn(next, filled));
     }
     const { asked: form } = state();
     const isOfForm = form !== null && (form.ask === ask || THEN[form.ask] === ask) && form.id === (subject?.id ?? null);
-    const answered = form === sender || (form?.pick === '' && form.id !== null) || form?.pick === pickedIn(ask, filled);
+    const answered = form === sender || (form?.pick === '' && form.id !== null) || (form !== null && form.pick === pickedIn(form.ask, filled));
     if (sent.kind === 'done' && isOfForm && answered) {
       set({ asked: null, ...focusOn(state(), subject?.id ?? createdItem(sent.body)) });
     }
