@@ -35,6 +35,8 @@ fn shown_by(step: &Step, run: &Run, proven: Option<&CommitSha>) -> Option<(Side,
         | Step::Told(_)
         | Step::TakenUp(_)
         | Step::LookOver(_)
+        | Step::GoesBack(_)
+        | Step::WentBack { .. }
         | Step::BroughtIn
         | Step::Conflicts(_)
         | Step::Checked(_)

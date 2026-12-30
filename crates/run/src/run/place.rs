@@ -139,7 +139,7 @@ impl Run {
     }
 
     /// Moves it to `place`. In the usual pipeline the state it comes to says the same.
-    fn stand_at(&mut self, place: usize) {
+    pub(super) fn stand_at(&mut self, place: usize) {
         if let Some(follows) = &mut self.follows {
             follows.place = place;
         }

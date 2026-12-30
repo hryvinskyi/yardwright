@@ -221,6 +221,7 @@ fn work_on_an_open_pull_request_is_pictured_after_it_and_never_as_what_was_there
             wish: None,
         }),
         brings: None,
+        goes_back: None,
     };
     let up = Step::TakenUp(Box::new(up));
     progress.run = progress.run.after(up, Spent::default()).unwrap();

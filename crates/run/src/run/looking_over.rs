@@ -159,6 +159,8 @@ impl Step {
             | Self::Asked(_)
             | Self::Answered(_)
             | Self::LookOver(_)
+            | Self::GoesBack(_)
+            | Self::WentBack { .. }
             | Self::BroughtIn
             | Self::Conflicts(_)
             | Self::Checked(_)
@@ -197,14 +199,16 @@ impl Run {
     }
 
     /// Whether the run takes what is said to its agent now. While a reviewer looks at the work for the
-    /// person, no agent works that could hear it, so it waits.
+    /// person, no agent works that could hear it, so it waits. Before the run went back it waits too: only
+    /// the words that asked for that go with it.
     pub const fn hears_words(&self) -> bool {
-        self.looks.now.is_none()
+        self.looks.now.is_none() && self.going_back().is_none()
     }
 
-    /// The run once its person asked for a review, which it takes while its pull request waits for them.
+    /// The run once its person asked for a review, which it takes while its pull request waits for them
+    /// and it is not to go back.
     pub(super) fn asked_to_look(mut self, look: LookOver) -> Result<Self, StepRefused> {
-        let State::WaitingForPerson(pull_request) = &self.state else {
+        let (State::WaitingForPerson(pull_request), None) = (&self.state, self.going_back()) else {
             return Err(StepRefused {
                 state: self.state.name(),
                 step: Step::LookOver(Box::new(look)).name(),

@@ -2,14 +2,17 @@
 
 mod answers;
 mod given;
+mod going_back;
 mod looking_over;
 mod place;
+mod turns;
 mod words;
 mod workplace;
 mod written;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use time::OffsetDateTime;
 
 use yw_domain::commit::CommitSha;
 use yw_domain::ids::ItemId;
@@ -24,9 +27,12 @@ use crate::outcome::{Checks, Decision, Review};
 use crate::state::{Assignment, Failure, State, Unfinished};
 
 pub use answers::{StepAnswer, UnreadAnswer, Verdict};
+pub use going_back::{BackRequest, GoingBack, NoBackRequest, PutBack};
 use looking_over::Looks;
 pub use looking_over::{LookOver, LookedOver, NoReviewRequest, ReviewRequest};
 use place::{Following, OwnChecks};
+use turns::Turns;
+pub use turns::{FilesOf, FilesSince, Worked};
 pub use words::GoesOnIn;
 pub use workplace::{Bringing, Conflict, Workplace};
 
@@ -62,6 +68,13 @@ pub enum Step {
     TakenUp(Box<TakenUp>),
     /// The pull request was theirs already, and they ask a reviewer to look at it.
     LookOver(Box<LookOver>),
+    /// They want the run to go back to an earlier turn, and what that takes is known.
+    GoesBack(Box<GoingBack>),
+    /// The run went back: its files are what they are to be there.
+    WentBack {
+        /// When.
+        at: OffsetDateTime,
+    },
     /// What was to come into the branch is in it.
     BroughtIn,
     /// What was to come into the branch conflicts with the work in these files, and the conflicts
@@ -102,6 +115,8 @@ pub struct TakenUp {
     pub said: Option<SaidToRun>,
     /// What comes into the branch before anything else.
     pub brings: Option<Bringing>,
+    /// Where the run goes back to, which nothing else goes with.
+    pub goes_back: Option<GoingBack>,
 }
 
 impl Step {
@@ -119,6 +134,8 @@ impl Step {
             Self::Told(_) => "told",
             Self::TakenUp(_) => "taken_up",
             Self::LookOver(_) => "look_over",
+            Self::GoesBack(_) => "goes_back",
+            Self::WentBack { .. } => "went_back",
             Self::BroughtIn => "brought_in",
             Self::Conflicts(_) => "conflicts",
             Self::Checked(_) => "checked",
@@ -212,6 +229,9 @@ pub struct Run {
     /// The reviews of its open pull request that its person asked for.
     #[serde(default, skip_serializing_if = "Looks::is_empty")]
     looks: Looks,
+    /// The turns of its agent, and how its person had it go back to them.
+    #[serde(default, skip_serializing_if = "Turns::is_empty")]
+    turns: Turns,
     /// An agent started and its answer has not been accounted for.
     #[serde(default)]
     agent_in_flight: bool,
@@ -265,6 +285,7 @@ impl Run {
             untold: false,
             bringing: None,
             looks: Looks::default(),
+            turns: Turns::default(),
             agent_in_flight: false,
             agent_head: None,
             cuts: 0,
@@ -325,6 +346,14 @@ impl Run {
     /// them again and nothing else of the run is another: [`Run::looked_over`] says how it ended. Until
     /// then the run hears no words ([`Run::hears_words`]).
     ///
+    /// What the agent did from an assignment to its finished answer is a turn, which [`Run::after_agent`]
+    /// writes down, and the person can have the run go back to any of them, also while it works. The talk
+    /// of the run ends there then, and the files become what they were, or stay as they are. Going back is
+    /// asked for first and done after that, so that a run that ends in between knows what it was at. Nothing
+    /// is removed: the turns after that place stay, and so does the way back to them. The checks, the review
+    /// and each approval that came after it are asked for again, while what the run spent, its fix rounds
+    /// and its pull request stay.
+    ///
     /// A command held up by something other than the work leaves the run in its state, with
     /// [`Run::held_up`] saying why, so the same work is done again once a person has it go on.
     ///
@@ -353,13 +382,17 @@ impl Run {
                 next.workplace = Some(workplace);
                 State::Preparing
             }
-            (State::Preparing, Step::Prepared(workplace)) if self.bringing.is_none() => {
+            (State::Preparing, Step::Prepared(workplace))
+                if self.bringing.is_none() && self.going_back().is_none() =>
+            {
                 next.workplace = Some(workplace);
-                State::Implementing(if self.published.is_some() {
-                    Assignment::Words
-                } else {
-                    Assignment::Item
-                })
+                State::Implementing(
+                    if self.published.is_some() || self.turns.since().is_some() {
+                        Assignment::Words
+                    } else {
+                        Assignment::Item
+                    },
+                )
             }
             (State::Implementing(_) | State::Reviewing, Step::CutOff) => next.cut_off(),
             (
@@ -401,11 +434,12 @@ impl Run {
                     });
                 };
                 bringing.conflicts = files;
+                next.turns.files_changed();
                 if *state == State::Preparing {
                     State::Implementing(Assignment::Conflicts)
                 } else {
                     // The agent left some of them, and goes on with those in the session it told so in.
-                    next.untold = false;
+                    next.agent_was_told();
                     next.back_to_the_agent(Assignment::Conflicts)
                 }
             }
@@ -455,7 +489,9 @@ impl Run {
                     Assignment::Answers
                 })
             }
-            (state @ (State::Preparing | State::Implementing(_)), Step::Told(said)) => {
+            (state @ (State::Preparing | State::Implementing(_)), Step::Told(said))
+                if self.going_back().is_none() =>
+            {
                 next.hear(Some(said));
                 state.clone()
             }
@@ -471,16 +507,19 @@ impl Run {
                 next.work_on(Some(said));
                 State::Implementing(Assignment::Words)
             }
-            (State::WaitingForPerson(_), Step::TakenUp(up))
-                if up.said.is_some() || up.brings.is_some() || !self.told.is_empty() =>
-            {
+            (State::WaitingForPerson(_), Step::TakenUp(up)) if self.is_worth_taking_up(&up) => {
                 next.workplace = Some(up.place);
                 next.bringing = up.brings;
                 next.agent_head = None;
                 next.back_to_the_nearest_agent();
                 next.work_on(up.said);
+                if let Some(going) = up.goes_back {
+                    next.turns.intend(going);
+                }
                 State::Preparing
             }
+            (_, Step::GoesBack(going)) if self.can_go_back(&going) => next.is_to_go_back(*going),
+            (State::Preparing, Step::WentBack { at }) => next.went_back(at)?,
             (State::Checking | State::Rechecking, Step::Checked(checks)) => {
                 let passed = checks.passed();
                 next.keep_what_was_checked(checks);
@@ -511,9 +550,10 @@ impl Run {
             (State::Publishing, Step::Published(pr)) => {
                 next.published = Some(pr.clone());
                 next.unshown = 0;
+                next.turns.are_shown();
                 State::WaitingForPerson(pr)
             }
-            (State::WaitingForPerson(pr), Step::AwaitsCi) => {
+            (State::WaitingForPerson(pr), Step::AwaitsCi) if self.going_back().is_none() => {
                 if !self.tree_changed() {
                     next.unfinished = None;
                 }
@@ -577,6 +617,9 @@ impl Run {
             if let Some(why) = unfinished {
                 next.state = State::WaitingForPerson(pr.clone());
                 next.bringing = None;
+                if self.state.is_an_agents() {
+                    next.turns.files_changed();
+                }
                 next.leave_what_was_said(&why);
                 if !next.tree_changed() {
                     next.unfinished = Some(why);
@@ -588,6 +631,9 @@ impl Run {
         }
         if !next.state.is_open() {
             next.leave_the_steps();
+            if !matches!(next.state, State::WaitingForPerson(_)) {
+                next.turns.forget_the_intent();
+            }
         }
         Ok(next)
     }
@@ -595,6 +641,7 @@ impl Run {
     /// Counts an agent that ended before its answer: its work begins again where the run stands, or the
     /// run ends when that happened too often in a row.
     fn cut_off(&mut self) -> State {
+        self.turns.files_changed();
         self.cuts += 1;
         if self.cuts > Self::MOST_CUTS {
             State::Failed(Failure::AgentFailed)
@@ -604,10 +651,14 @@ impl Run {
     }
 
     /// Forgets what the checks and the review said, for the work is another now: on top of `base`,
-    /// when that is another one too.
+    /// when that is another one too, as it is once work of others came in.
     fn work_changed_from(&mut self, base: Option<CommitSha>) {
-        if let (Some(place), Some(base)) = (&mut self.workplace, base) {
-            place.base = base;
+        if let Some(base) = base {
+            if let Some(place) = &mut self.workplace {
+                place.base = base;
+            }
+            self.turns.others_came_in();
+            self.turns.files_changed();
         }
         self.checks = None;
         self.checked_head = None;

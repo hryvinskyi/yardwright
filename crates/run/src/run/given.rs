@@ -19,6 +19,7 @@ impl Run {
             said: self.told(),
             word_pictures: None,
             handing_over: self.untold.then(|| self.handing_over()),
+            went_back: self.turns.since(),
             bringing: self.bringing(),
             template: None,
             views: &[],
@@ -30,11 +31,13 @@ impl Run {
     /// changed and what was said of the change is not among it.
     fn handing_over(&self) -> HandingOver<'_> {
         HandingOver {
-            heard: self.heard(),
-            clarifications: self.clarifications(),
+            heard: self.heard_in_talk(),
+            clarifications: self.clarified_in_talk(),
             unread_answers: &self.unread_answers,
             changed: None,
             account: LastAccount::default(),
+            went_back_to: self.went_back_to(),
+            holds_more: self.holds_more_than_its_talk(),
         }
     }
 

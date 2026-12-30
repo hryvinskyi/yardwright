@@ -27,6 +27,7 @@ fn taken_up(mut progress: Progress, brings: Bringing) -> Progress {
         place: progress.run.workplace().unwrap().clone(),
         said: None,
         brings: Some(brings),
+        goes_back: None,
     };
     progress.run = progress
         .run

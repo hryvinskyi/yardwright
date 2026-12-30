@@ -158,6 +158,7 @@ async fn work_on(
                     place,
                     said: waits,
                     brings,
+                    goes_back: None,
                 };
                 work_for(with, &record.progress, up, &takeovers).await
             }

@@ -58,8 +58,9 @@ pub use publication::{
 };
 pub use report::{IMPLEMENT_SCHEMA, NamedView, Report, ReportUnreadable, read_report};
 pub use run::{
-    Bringing, Conflict, Exchange, GoesOnIn, LookOver, LookedOver, NoReviewRequest, ReviewRequest,
-    Run, Step, StepAnswer, StepRefused, TakenUp, UnreadAnswer, Verdict, Workplace,
+    BackRequest, Bringing, Conflict, Exchange, FilesOf, FilesSince, GoesOnIn, GoingBack, LookOver,
+    LookedOver, NoBackRequest, NoReviewRequest, PutBack, ReviewRequest, Run, Step, StepAnswer,
+    StepRefused, TakenUp, UnreadAnswer, Verdict, Worked, Workplace,
 };
 pub use state::{Assignment, Failure, State, Unfinished};
 pub use steps::{Silent, StepReader, StepSink, ToldStep};

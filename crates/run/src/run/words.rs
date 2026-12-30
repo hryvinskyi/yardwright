@@ -1,5 +1,7 @@
 //! What the person who runs a run says to its agent, and what the agent asks them.
 
+use std::collections::BTreeSet;
+
 use yw_domain::item::SendingKey;
 use yw_domain::run::wishes::{ChosenAgents, WordsWish};
 use yw_domain::run::words::{SaidToRun, WordPicture};
@@ -64,21 +66,26 @@ impl Run {
         &self.heard
     }
 
-    /// The pictures that go with all they said, in the order of the words, and at the end those of a
-    /// request for a review that is under way.
+    /// The pictures that go with all they said, each once: in the order of the words, then those of a
+    /// request for a review that is under way, and at the end those of words that the run left when it went
+    /// back or that ask for it. It can go back to where it was told them.
     pub fn word_pictures(&self) -> impl Iterator<Item = &WordPicture> {
         let request = self.review_request().map(ReviewRequest::said);
+        let mut known = BTreeSet::new();
         self.heard
             .iter()
             .chain(&self.told)
             .chain(request)
+            .chain(self.turns.words())
             .flat_map(|said| said.pictures.all())
+            .filter(move |picture| known.insert(&picture.key))
     }
 
-    /// Whether the words sent under `key` are the run's already, those that asked for a review included.
+    /// Whether the words sent under `key` are the run's already, those included that asked for a review or
+    /// to go back, and those that it went back before.
     pub fn knows(&self, key: &SendingKey) -> bool {
         let mut said = self.told.iter().chain(&self.heard);
-        said.any(|said| said.key == *key) || self.looks.know(key)
+        said.any(|said| said.key == *key) || self.looks.know(key) || self.turns.know(key)
     }
 
     /// Whether the agent's work is done when it leaves the published work as it is: its person said
@@ -128,9 +135,15 @@ impl Run {
         }
     }
 
+    /// Notes that the agent at work knows the run now: what it did before, and where it went back to.
+    pub(super) fn agent_was_told(&mut self) {
+        self.untold = false;
+        self.turns.is_told();
+    }
+
     /// Notes that the agent at work came to its answer, and so was told all that it was given.
     pub(super) fn record_what_was_heard(&mut self) {
-        self.untold = false;
+        self.agent_was_told();
         self.clarifications.extend(self.exchange.take());
         self.unshown += self.told.len();
         self.heard.append(&mut self.told);

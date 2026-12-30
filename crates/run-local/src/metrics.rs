@@ -186,6 +186,8 @@ impl StageResult {
             | Step::Told(_)
             | Step::TakenUp(_)
             | Step::LookOver(_)
+            | Step::GoesBack(_)
+            | Step::WentBack { .. }
             | Step::BroughtIn
             | Step::Checked(_)
             | Step::Reviewed(_)

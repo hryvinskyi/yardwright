@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use time::Duration;
+use time::{Duration, OffsetDateTime};
 
 use yw_domain::commit::CommitSha;
 use yw_domain::ids::ItemId;
@@ -12,6 +12,7 @@ use yw_domain::paths::RelPath;
 use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
 use yw_domain::run::RunState;
+use yw_domain::run::turns::{GoBack, GoBackTo, TurnNumber};
 use yw_domain::run::wishes::WordsWish;
 use yw_domain::run::words::{RunWords, SaidToRun, WordPictures};
 
@@ -135,6 +136,7 @@ fn taken_up_for(said: Option<SaidToRun>, brings: Option<Bringing>) -> Step {
         place,
         said,
         brings,
+        goes_back: None,
     }))
 }
 
@@ -143,6 +145,20 @@ fn look_over() -> Step {
     Step::LookOver(Box::new(LookOver {
         place: workplace(),
         request: review_request(said("w-9", "Look at the rounding.")),
+    }))
+}
+
+/// The person asks to go back to a turn, which none of these runs wrote down.
+fn goes_back_to_nothing() -> Step {
+    let to = GoBackTo::After(TurnNumber::new(1).unwrap());
+    let words = SaidToRun {
+        wish: Some(WordsWish::to_go_back(GoBack { to, files: false })),
+        ..said("w-9", "Try it by hand.")
+    };
+    Step::GoesBack(Box::new(GoingBack {
+        request: BackRequest::try_from(words).unwrap(),
+        from: sha("cccc3333"),
+        put_back: None,
     }))
 }
 
@@ -254,6 +270,10 @@ fn each_state_takes_its_own_steps_and_refuses_every_other() {
         told(),
         taken_up(),
         look_over(),
+        goes_back_to_nothing(),
+        Step::WentBack {
+            at: OffsetDateTime::UNIX_EPOCH,
+        },
         Step::BroughtIn,
         conflicts(),
         checked(&[true]),

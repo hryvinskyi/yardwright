@@ -84,14 +84,16 @@ pub(super) fn prompt(item: &ItemBrief<'_>, assignment: Assignment, given: Given<
             changes_block(given.answers, is_new, step.beside_words()),
         ),
         Assignment::Words => format!(
-            "{}{}\nAnswer as they say, and give the whole answer anew: nobody read the one {} gave \
-             before they said it.{}\n\n",
+            "{}{}\nAnswer as they say, and give the whole answer anew{}.{}\n\n",
             step.again(),
             words_block(given.said, given.word_pictures),
-            if is_new {
-                "the agent before you"
-            } else {
-                "you"
+            match (given.went_back, is_new) {
+                // They read the answer that they went back to, or the ones after it.
+                (Some(_), _) => "",
+                (None, true) => {
+                    ": nobody read the one the agent before you gave before they said it"
+                }
+                (None, false) => ": nobody read the one you gave before they said it",
             },
             step.beside_words(),
         ),

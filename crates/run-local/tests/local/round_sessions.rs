@@ -33,6 +33,7 @@ fn taken_up_with(mut progress: Progress, said: SaidToRun, brings: Option<Bringin
         place: progress.run.workplace().unwrap().clone(),
         said: Some(said),
         brings,
+        goes_back: None,
     };
     let up = Step::TakenUp(Box::new(up));
     progress.run = progress.run.after(up, Spent::default()).unwrap();
