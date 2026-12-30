@@ -24,7 +24,13 @@ fn the_branch_of_a_run_is_another_ones_once_a_later_run_of_the_same_clone_has_it
     for (case, clone, minute, other, is_passed_on) in [
         ("a later run", "widgets", Some(6), stopped(), true),
         ("an earlier run", "widgets", Some(4), stopped(), false),
-        ("an earlier run", "widgets", Some(4), cut_off, true),
+        (
+            "an earlier run that got its name later",
+            "widgets",
+            Some(4),
+            cut_off,
+            true,
+        ),
         (
             "a run of nobody knows when",
             "widgets",

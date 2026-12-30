@@ -70,6 +70,21 @@ fn proposes(lab: &Lab, number: u32, branch: &str, fork: Option<&str>) -> String 
     commit
 }
 
+/// Has each run copy a file of the checkout that git ignores into its tree, and write down whether that is
+/// there while its tree is prepared, with these `lines` after it: what they wrote.
+fn copies_a_private_file(lab: &Lab, lines: &str) -> PathBuf {
+    write(&lab.api, ".git/info/exclude", "config/\n");
+    write(&lab.api, "config/local.toml", "key = 1\n");
+    settings(lab, "copy = ['config/local.toml']");
+    let told = lab.bin.join("prepared");
+    let prepares = format!(
+        "[[run.prepare]]\nname = 'looks'\ncommand = '''\nif [ -e config ]; then echo private; else echo none; fi >> '{}'\n{lines}'''\n",
+        told.display()
+    );
+    append(lab, &prepares);
+    told
+}
+
 /// All that a run printed.
 fn said(ran: &Output) -> String {
     format!("{}{}", text(&ran.stdout), text(&ran.stderr))
@@ -159,19 +174,14 @@ fn nothing_of_a_fork_is_had_before_its_code_may_run_and_no_tree_with_it_gets_a_p
     before_git(&lab, &format!("echo \"$*\" >> '{}'\n", log.display()));
     let asked = || fs::read_to_string(&log).unwrap();
     let theirs = proposes(&lab, 14, "carol/fees", Some("carol/api"));
-    let told = lab.bin.join("prepared");
     let crash = lab.bin.join("crash-prepare");
-    write(&lab.api, ".git/info/exclude", "config/\n");
-    write(&lab.api, "config/local.toml", "key = 1\n");
-    write(&lab.api, "config/more.toml", "key = 2\n");
-    let copied = "copy = ['config/local.toml'";
-    settings(&lab, &format!("{copied}]"));
-    let prepares = format!(
-        "[[run.prepare]]\nname = 'looks'\ncommand = '''\nif [ -e config ]; then echo private; else echo none; fi >> '{}'\nif [ -f '{1}' ]; then rm '{1}'; kill -9 $PPID; fi'''\n",
-        told.display(),
+    let cuts_off = format!(
+        "if [ -f '{0}' ]; then rm '{0}'; kill -9 $PPID; fi",
         crash.display()
     );
-    append(&lab, &prepares);
+    let told = copies_a_private_file(&lab, &cuts_off);
+    write(&lab.api, "config/more.toml", "key = 2\n");
+    let copied = "copy = ['config/local.toml'";
     let (reference, item) = new_item(&lab, 283);
     let trees = git(&lab.api, &["worktree", "list"]);
 
@@ -286,4 +296,74 @@ fn nothing_of_a_fork_is_had_before_its_code_may_run_and_no_tree_with_it_gets_a_p
     let [_, from_the_base] = &ran;
     let refused = text(&lab.yw(&["run", &other, "--from", from_the_base]).stderr);
     assert!(refused.contains("--run-fork-code"), "{refused}");
+}
+
+/// The journal that tells of such code can be on another machine, or gone.
+#[test]
+fn a_run_with_the_consent_to_the_code_of_a_fork_gets_no_private_file_where_nobody_knows_of_such_code()
+ {
+    let lab = lab(true);
+    let told = copies_a_private_file(&lab, "");
+    let (item, _) = new_item(&lab, 287);
+    let ran = lab.yw(&["run", &item, "--base", "main", "--run-fork-code"]);
+    let says = said(&ran);
+    assert!(says.contains("waits for you on acme/api#7"), "{says}");
+    assert_eq!(fs::read_to_string(&told).unwrap(), "none\n");
+    assert!(says.contains("yw knows of no code of a fork"), "{says}");
+    let (next, _) = new_item(&lab, 288);
+    let refused = said(&lab.yw(&["run", &next, "--from", &Lab::key(&ran)]));
+    assert!(refused.contains("--run-fork-code"), "{refused}");
+}
+
+/// Each of them began from a branch without such code, whose name a run with such code has since.
+#[test]
+fn a_run_gets_no_code_of_a_fork_that_came_into_its_base_after_it_began() {
+    let lab = lab(true);
+    proposes(&lab, 14, "carol/fees", Some("carol/api"));
+    let remote = lab.remote();
+    let to = remote.to_str().unwrap();
+    git(&lab.api, &["branch", "release/3", "main"]);
+    git(&lab.api, &["push", "-q", to, "release/3"]);
+    let [waits, at_work, cut, with_it] = [289, 290, 291, 292].map(|number| new_item(&lab, number));
+    let crash = cut_off(&lab, "cut-off", &is_written_down(&lab));
+    fs::write(&crash, "").unwrap();
+    let begins = |(item, _): &(String, u64)| lab.yw(&["run", item, "--base", "release/3"]);
+    let cut_off = Lab::key(&begins(&cut));
+    assert!(!crash.exists());
+    let ran = begins(&waits);
+    assert!(said(&ran).contains("waits for you on acme/api#8"));
+    let waits = Lab::key(&ran);
+    fs::write(lab.bin.join("crash-implement"), "").unwrap();
+    let interrupted = Lab::key(&begins(&at_work));
+
+    git(&lab.api, &["push", "-q", to, ":release/3"]);
+    git(&lab.api, &["branch", "-D", "release/3"]);
+    // One file holds the base of every pull request there.
+    let opened = |holds: &str| write(&lab.bin, "opened", holds);
+    opened("release/2 before");
+    let options = ["--pull", "14", "--run-fork-code", "--branch", "release/3"];
+    let ran = lab.yw(&[&["run", with_it.0.as_str()][..], &options].concat());
+    assert!(
+        said(&ran).contains("waits for you on acme/api#9"),
+        "{}",
+        said(&ran)
+    );
+    let left_there = Lab::key(&ran);
+    opened("release/3 ready");
+    let shown = || git(&remote, &["for-each-ref", "refs/heads"]);
+    let before = shown();
+    let another = format!("yw run retarget {waits} --base <BRANCH>");
+    let anew = format!("yw run {} --base 'release/3' --run-fork-code", cut.1);
+    let from_its_work = format!("yw run {} --from {interrupted} --run-fork-code", at_work.1);
+    for (command, way_on) in [
+        (["run", "bring-in-base", waits.as_str()], another),
+        (["run", "resume", &interrupted], from_its_work),
+        (["run", "resume", &cut_off], anew),
+    ] {
+        let says = said(&lab.yw(&command));
+        for part in [&left_there, "the code of a fork", &way_on] {
+            assert!(says.contains(part), "{part}: {command:?}: {says}");
+        }
+        assert_eq!(shown(), before, "{command:?}");
+    }
 }

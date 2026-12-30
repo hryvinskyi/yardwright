@@ -21,6 +21,7 @@ use super::open_pull::{Taking, has_limits_left, left_here, not_brought_back};
 use super::rescue::can_rescue_ending_tree;
 use super::resume::Aim;
 use super::saved::checkpoint;
+use super::start::may_take_its_base;
 use super::stepping::{broken, settle};
 use super::told_apart::goes_elsewhere;
 use super::tree::owned_tree;
@@ -53,6 +54,8 @@ pub(super) async fn take_a_look(
     if pull.base != pull.target.base {
         return Err(goes_elsewhere(record.progress.run.key(), &pull));
     }
+    // The forge can have brought that base into what the pull request shows.
+    may_take_its_base(record, with.journal)?;
     let instead = without_its_agent(record);
     has_limits_left(record, "have its work reviewed", &instead)?;
     let team = with.team(record)?;

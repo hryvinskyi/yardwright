@@ -72,6 +72,15 @@ pub struct RunThen {
     pub fork_code: bool,
 }
 
+/// The code of a fork that the person of a run agreed to without the place it begins from telling of any.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgreedCode {
+    /// The run of this machine that worked with such code and whose work the base held then; none where no
+    /// journal tells of one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<RunKey>,
+}
+
 /// The claim that a run asked its member for, as they had it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TakenOn {
@@ -181,17 +190,18 @@ impl Record {
         })
     }
 
-    /// Whether the run works with the code of a fork.
+    /// Whether the run works with the code of a fork, as far as anybody knows or its person agreed to.
     pub fn works_with_fork_code(&self) -> bool {
         let beginning = self.beginning.as_ref();
-        beginning.is_some_and(Beginning::has_fork_code) || self.base_of_fork_run.is_some()
+        beginning.is_some_and(Beginning::has_fork_code) || self.agreed_fork_code.is_some()
     }
 
     /// The run of this machine that worked with the code of a fork and from whose work this one got it.
     pub fn fork_run(&self) -> Option<&RunKey> {
         let beginning = self.beginning.as_ref();
         let there = beginning.and_then(Beginning::fork_run);
-        there.or(self.base_of_fork_run.as_ref())
+        let agreed = self.agreed_fork_code.as_ref();
+        there.or_else(|| agreed?.run.as_ref())
     }
 
     /// Whether the claim that the run took on is its member's again.

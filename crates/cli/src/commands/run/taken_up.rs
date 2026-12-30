@@ -33,7 +33,7 @@ use super::questions::{lift_question, said_beside};
 use super::rescue::rescue_work;
 use super::resume::Aim;
 use super::saved::checkpoint;
-use super::start::{ForkRuns, may_go_onto};
+use super::start::{ForkRuns, may_go_onto, may_take_its_base};
 use super::stepping::settle;
 use super::taken_words::{Judge, can_be_next, is_beside, judged};
 use super::told_apart::goes_elsewhere;
@@ -155,14 +155,18 @@ async fn work_on(
     let to = match aim {
         Aim::Retarget { base } => {
             let trees = with.looking(record, &pull);
-            let chosen = Chosen::of(base, &key, &settings.base, &pull, &trees)?;
-            may_go_onto(base, record, &ForkRuns::of(&journal.beside()))?;
+            let mut chosen = Chosen::of(base, &key, &settings.base, &pull, &trees)?;
+            chosen.has_fork_code = may_go_onto(base, record, &ForkRuns::of(&journal.beside()))?;
             Some(chosen)
         }
         // They agree to the commit first where the base is another one too.
-        Aim::GoOnFrom { .. } => None,
+        Aim::GoOnFrom { .. } => {
+            may_take_its_base(record, journal)?;
+            None
+        }
         Aim::GoOn | Aim::BringInBase | Aim::Publish => {
             goes_as_before(&key, &pull)?;
+            may_take_its_base(record, journal)?;
             None
         }
     };

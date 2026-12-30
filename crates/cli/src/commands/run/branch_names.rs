@@ -8,6 +8,7 @@ use time::OffsetDateTime;
 use yw_client::git_dirs::GitDirs;
 use yw_domain::radar::BranchName;
 use yw_run::RunKey;
+use yw_run_local::branch_at;
 
 use super::super::journal::Journal;
 use super::super::journal::record::Record;
@@ -19,9 +20,9 @@ pub(super) struct Named {
     branch: BranchName,
     checkout: PathBuf,
     /// When the run got it; none where its journal does not tell.
-    at: Option<OffsetDateTime>,
+    pub at: Option<OffsetDateTime>,
     /// Whether the branch is the run's own, and not that of a pull request which it went on in.
-    is_its_own: bool,
+    pub is_its_own: bool,
 }
 
 impl Named {
@@ -37,13 +38,24 @@ impl Named {
         })
     }
 
-    /// Whether the run gave its own branch the name of the `other` one, in the same clone of the repository.
+    /// Whether the run gave its own branch the name that the `other` one has.
     pub fn is_that_of(&self, other: &Self) -> bool {
-        let is_the_same = self.is_its_own && self.branch == other.branch && self.run != other.run;
-        is_the_same && {
-            let here = GitDirs::at(&self.checkout);
-            let both = here.zip(GitDirs::at(&other.checkout));
-            both.is_some_and(|(here, there)| here.same_repository(&there))
+        self.is_its_own && self.branch == other.branch && self.run != other.run
+    }
+
+    /// Whether the two worked in the same clone of the repository.
+    pub fn shares_a_clone_with(&self, other: &Self) -> bool {
+        let here = GitDirs::at(&self.checkout);
+        let both = here.zip(GitDirs::at(&other.checkout));
+        both.is_some_and(|(here, there)| here.same_repository(&there))
+    }
+
+    /// Whether nothing of the branch is left in the clone, or nothing of the clone itself.
+    pub fn is_gone(&self) -> bool {
+        match self.checkout.try_exists() {
+            Ok(false) => true,
+            Ok(true) => matches!(branch_at(&self.checkout, &self.branch), Ok(None)),
+            Err(_) => false,
         }
     }
 
@@ -78,7 +90,9 @@ impl BranchNames {
             return false;
         };
         self.0.iter().any(|named| {
-            named.is_later_than(&its_own).unwrap_or(true) && named.is_that_of(&its_own)
+            named.is_later_than(&its_own).unwrap_or(true)
+                && named.is_that_of(&its_own)
+                && named.shares_a_clone_with(&its_own)
         })
     }
 }

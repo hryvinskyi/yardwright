@@ -16,14 +16,14 @@ use yw_domain::run::RunState;
 use yw_domain::run::agents::ProfileName;
 use yw_domain::run::start_point::NewBranchName;
 use yw_domain::run::story::PublishedStory;
-use yw_run::{PublicationAttempt, PublicationTarget, RunKey, State, StepAnswer, Workplace};
+use yw_run::{PublicationAttempt, PublicationTarget, State, StepAnswer, Workplace};
 use yw_run_local::{Progress, RunSettings, StageEvent, StageMetric, StageResult};
 
 use crate::commands::run::lease::Lease;
 
 #[path = "beginning.rs"]
 mod beginning;
-pub use beginning::{Beginning, ClaimStands, PullThen, RunThen, TakenOn};
+pub use beginning::{AgreedCode, Beginning, ClaimStands, PullThen, RunThen, TakenOn};
 #[path = "look.rs"]
 mod look;
 pub use look::Look;
@@ -51,11 +51,9 @@ pub struct Record {
     /// Where it was asked to begin; none for a run from its base.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub beginning: Option<Beginning>,
-    /// The run of this machine whose work the base of this one held when it began, where that worked with the
-    /// code of a fork: its person agreed to such code for this run too. None where that is known of the place
-    /// that the run begins from.
+    /// The code of a fork that its person agreed to where the place that the run begins from tells of none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub base_of_fork_run: Option<RunKey>,
+    pub agreed_fork_code: Option<AgreedCode>,
     /// The name its person chose for its branch; none for the name yw gives.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<NewBranchName>,
@@ -67,7 +65,8 @@ pub struct Record {
     /// The tree successfully created before the run received its claim.
     #[serde(default)]
     pub preparing_tree: Option<Workplace>,
-    /// When the run got the name of its branch; none before that, and in a journal that does not say.
+    /// When the run was last seen to have the branch of its name; none before that, and in a journal that does
+    /// not say.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",

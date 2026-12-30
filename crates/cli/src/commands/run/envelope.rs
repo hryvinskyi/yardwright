@@ -1,5 +1,6 @@
-//! The form in which a run is written down. The record of a run that began from its base, follows the
-//! usual pipeline in its first session and was asked for no review stands alone, as every yw reads it.
+//! The form in which a run is written down. The record of a run that began from its base as the settings have
+//! it, follows the usual pipeline in its first session and was asked for no review stands alone, as every yw
+//! reads it.
 //! That of any other run stands in an envelope with the number of the contract it is written by: a yw
 //! that knows no envelope finds no record there and leaves the run alone, and one that does not know the
 //! contract still reads whose run it is. Each run is written by the lowest contract that has all of it,
@@ -35,8 +36,10 @@ const SESSIONS: u64 = 2;
 /// open before it, whatever else it is. A yw that knows no such run would take the work of others for its
 /// own, end the run in that pull request with its item not done, and say of a commit that it had checked
 /// what it never looked at. So is a run that is to get another base, or whose work is judged as it is: such
-/// a yw would do the one against the old base, and send the other to an agent. And so is a run whose person
-/// chose the name of its branch, for as long as it has no branch: such a yw would make one by another name.
+/// a yw would do the one against the old base, and send the other to an agent. So is a run whose person agreed
+/// to the code of a fork that its base may hold: such a yw would let others begin from that code without a word
+/// about it. And so is a run whose person chose the name of its branch, for as long as it has no branch: such a
+/// yw would make one by another name.
 const FROM_OTHER_WORK: u64 = 3;
 
 /// The highest contract this yw knows. It reads the records of all up to it.
@@ -99,15 +102,15 @@ impl<'a> Written<'a> {
     }
 }
 
-/// Whether anything in `record` says that the run began from work that its base does not hold, or from a base
-/// with the code of a fork in it, is to get another base or have its work judged as it is, or is still to get
-/// a branch by the name that its person chose.
+/// Whether anything in `record` says that the run began from work that its base does not hold, or with the
+/// consent to the code of a fork in that, is to get another base or have its work judged as it is, or is still
+/// to get a branch by the name that its person chose.
 fn began_as_chosen(record: &Record) -> bool {
     let run = &record.progress.run;
     let being_made = record.preparing_tree.as_ref();
     let has_a_branch = being_made.is_some() || run.workplace().is_some();
     record.beginning.is_some()
-        || record.base_of_fork_run.is_some()
+        || record.agreed_fork_code.is_some()
         || (record.branch.is_some() && !has_a_branch)
         || run.began_from_other_work()
         || run.owes_its_item()

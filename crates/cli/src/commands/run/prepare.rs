@@ -16,6 +16,7 @@ use super::layout::runs_root;
 use super::passing::have_in_pull;
 use super::saved::checkpoint;
 use super::start::from_pull::MOVED;
+use super::start::may_take_its_base;
 use super::stepping::broken;
 use super::tree::{owned_tree, standalone_tree};
 use crate::commands::check::push::{PushedTo, check_push};
@@ -46,6 +47,11 @@ pub(super) async fn prepare(
             tell(failure);
         }
     };
+    // Its base can have got other work since the run was asked for.
+    if let Err(failure) = may_take_its_base(record, journal) {
+        tell(&failure);
+        return Ok(broken(failure.message));
+    }
     let begins_at = beginning.as_ref().and_then(begins_at);
     let begins_at = begins_at.as_ref();
     if let Some(name) = &record.branch {
@@ -122,7 +128,6 @@ pub(super) async fn prepare(
             }
         };
         record.preparing_tree = Some(place.clone());
-        record.named_at = Some(OffsetDateTime::now_utc());
         checkpoint(journal, record)?;
         place
     };
@@ -147,6 +152,9 @@ pub(super) async fn prepare(
             )));
         }
     }
+    // Until here the branch was only planned, and another run could get its name meanwhile.
+    record.named_at = Some(OffsetDateTime::now_utc());
+    checkpoint(journal, record)?;
     if !has_chosen_name {
         let from = place.from.as_ref().map(StartCommit::commit);
         if let Some(ended) =

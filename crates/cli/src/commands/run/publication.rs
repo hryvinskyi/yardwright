@@ -20,6 +20,7 @@ use super::account::told_of_the_work;
 use super::claims::verify_claims;
 use super::resume::Aim;
 use super::saved::{begin_stage, checkpoint};
+use super::start::may_take_its_base;
 use super::stepping::{broken, limit_reached, settle, stepped};
 use crate::context::Connection;
 use crate::failure::{Failure, sentence};
@@ -88,6 +89,10 @@ pub(super) async fn intent(
     }
     let base = BranchName::parse(base)
         .map_err(|error| Failure::config("forge_target", sentence(&error.to_string())))?;
+    if let Err(refused) = may_take_its_base(record, journal) {
+        record.progress.run = settle(&record.progress.run, broken(refused.message));
+        return checkpoint(journal, record);
+    }
     let (account, story) = told_of_the_work(record, rounds, place, checks);
     let target = PublicationTarget {
         run: run.key().clone(),
@@ -496,6 +501,10 @@ fn dispatch(
         }
         if !takes_update(journal, record, forge, clock)? {
             return Ok(());
+        }
+        if let Err(refused) = may_take_its_base(record, journal) {
+            let step = broken(refused.message);
+            return stop_publication(journal, record, step, Spent::default());
         }
         match clock.account(
             publisher.push_checked(

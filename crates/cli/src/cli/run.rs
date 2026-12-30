@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use clap::{Args, Subcommand};
+use clap::{ArgGroup, Args, Subcommand};
 
 use yw_domain::commit::CommitSha;
 use yw_domain::item::ItemKey;
@@ -36,9 +36,13 @@ fn return_number(text: &str) -> Result<ReturnNumber, String> {
         .ok_or_else(|| "a return is named by its number, from 1".to_owned())
 }
 
+/// The options that say where a run begins, of which it takes one.
+const WHERE_IT_BEGINS: &str = "where_it_begins";
+
 /// `yw run`.
 #[derive(Debug, Args)]
 #[command(args_conflicts_with_subcommands = true, subcommand_negates_reqs = true)]
+#[command(group(ArgGroup::new(WHERE_IT_BEGINS).args(["base", "pull", "from"])))]
 pub struct RunArgs {
     /// What to do with runs on this machine, in place of starting one.
     #[command(subcommand)]
@@ -55,14 +59,14 @@ pub struct RunArgs {
     pub related: Vec<ItemKey>,
     /// The branch to work from and to propose the work to, in place of the one the run settings
     /// name. It is a branch of the same remote.
-    #[arg(long, value_parser = BranchName::parse, group = "where_it_begins")]
+    #[arg(long, value_parser = BranchName::parse)]
     pub base: Option<BranchName>,
     /// An open pull request to begin from, by its number or its address. In your own, the run goes on: it
     /// works on top of what that shows, on its branch and towards its base, and publishes there. It leaves
     /// the title and the text as they are. The item is free, or yours with this pull request recorded on it.
     /// From one that somebody else opened, or that is from a fork, the run works beside it, as with
     /// `--beside`.
-    #[arg(long, group = "where_it_begins")]
+    #[arg(long)]
     pub pull: Option<String>,
     /// Leave the pull request of `--pull` as it is: the run takes its commits to a new branch and opens a
     /// pull request of its own, towards the same base. The item is free.
@@ -82,15 +86,16 @@ pub struct RunArgs {
     /// it finds elsewhere. It has the variables that the run settings give. The agents read the title, the text
     /// and the changes of the pull request, and settings for agents among its files: any of these can change
     /// what they do. The run pushes the code to a branch of the repository, whose CI then runs it with the
-    /// secrets of the repository. The files of `run.copy` are not copied. This holds for this run only, at the
-    /// commit that is there now: whoever begins from its work is asked again. Without it, nothing of the fork
-    /// is fetched.
-    #[arg(long, requires = "where_it_begins")]
+    /// secrets of the repository. The files of `run.copy` are not copied. With `--pull` this holds for the commit
+    /// that the pull request shows now. With `--base` and `--from` it holds for whatever the branch has each
+    /// time the run takes it. It holds for this run only: whoever begins from its work is asked again. Without
+    /// it, nothing of the fork is fetched.
+    #[arg(long, requires = WHERE_IT_BEGINS)]
     pub run_fork_code: bool,
     /// Another run of this machine to begin from, by its key. While its pull request is open, the run
     /// proposes its own work to the branch of that one. A run that ended without a pull request leaves its
     /// commits to this one, which takes them to a new branch and the same base.
-    #[arg(long, value_name = "RUN", value_parser = RunKey::parse, group = "where_it_begins")]
+    #[arg(long, value_name = "RUN", value_parser = RunKey::parse)]
     pub from: Option<RunKey>,
     /// The name of the branch that the run makes, in place of the one yw gives it. No branch may have it
     /// yet, here or at the remote.

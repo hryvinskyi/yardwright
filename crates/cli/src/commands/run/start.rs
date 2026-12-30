@@ -10,18 +10,15 @@ use yw_domain::item::ItemKey;
 use yw_domain::radar::BranchName;
 use yw_domain::run::agents::ProfileName;
 use yw_domain::run::pipeline::PipelineName;
-use yw_domain::run::start_point::{Agreed, NewBranchName, OpensAs, PullWay, StartsFrom};
+use yw_domain::run::start_point::{Agreed, NewBranchName, OpensAs, StartsFrom};
 use yw_run::{Run, RunKey, State};
 use yw_run_local::AgentEnvironments;
 
 use super::super::item_files;
 use super::super::journal::Journal;
 use super::super::journal::envelope::{NewerRun, Unread};
-use super::super::journal::record::{Beginning, LinkedClaim, PullThen, Record};
-use super::super::order::{
-    Carrying, Refusal, fit_together, may_begin, may_begin_beside, may_go_on_beside, may_go_on_in,
-    places,
-};
+use super::super::journal::record::{Beginning, Record};
+use super::super::order::{Carrying, Refusal, fit_together, may_begin, may_begin_beside, places};
 use super::super::settings::path_of_settings;
 use super::super::setup::SettingsTurn;
 use super::super::wording::why;
@@ -29,14 +26,12 @@ use super::caller::Caller;
 use super::crew::{Crew, Team};
 use super::drive::drive;
 use super::means::{Followed, Means};
-use super::passing::who_has;
 use super::policy::{policy, verify_unchanged};
 use super::refusals::unwritable;
 use super::saved::{lock_run, principal, read};
 use super::stepping::broken;
 use super::stop::stop_on_signals;
 use super::{end_here, watch};
-use crate::commands::check::Governed;
 use crate::context::{Connection, Context};
 use crate::failure::{Failure, sentence};
 
@@ -50,14 +45,22 @@ mod from_run;
 mod initial;
 #[path = "start/offered.rs"]
 mod offered;
+#[path = "start/related.rs"]
+mod related;
+#[path = "start/source.rs"]
+mod source;
 
-pub(super) use fork_code::{ForkRuns, may_go_onto};
-use fork_code::{agreed_to, in_the_base};
-use from_pull::{Asks, There};
+pub(super) use fork_code::{ForkRuns, may_go_onto, may_take_its_base};
+use fork_code::{agreed_beside, agreed_to};
 use initial::InitialRun;
 #[cfg(test)]
 pub(super) use initial::initial_journal;
 pub(in crate::commands::run) use offered::offered_here;
+use related::claims_on;
+use source::{Asking, Found, Source, alone_in};
+
+/// What a person is told who agreed to the code of a fork where no journal tells of any.
+const UNKNOWN_CODE: &str = "yw knows of no code of a fork there. As you agreed to such code, the run gets no private file of the checkout, and whoever begins from its work is asked again.";
 
 /// A run to start.
 pub struct Start {
@@ -127,7 +130,7 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
     };
     fit_together(base.as_ref(), from.as_ref(), branch.as_ref(), opens)?;
     let means = Means::here(ctx, base.as_ref(), profile.as_ref(), pipeline.as_ref())?;
-    let mut means = means.opening(opens);
+    let means = means.opening(opens);
     let connection = ctx.connect().await?;
     if wait_for_answers {
         watch::supported(&connection).await?;
@@ -141,100 +144,44 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
     if let Some(order) = order {
         order.unchanged(detail.digest.as_ref())?;
     }
-    let asks = match &from {
-        Some(StartsFrom::Pull(seen)) => Some(Asks::Elsewhere(seen)),
-        Some(StartsFrom::Run(_)) | None => pull.as_ref().map(Asks::Here),
-    };
     let runs_here = Journal::on_this_machine(ctx.locations()?.state_dir(), &principal(ctx));
     let fork_runs = ForkRuns::of(&runs_here);
-    let mut works_beside = None;
-    let beginning = match (asks, &from) {
-        (None, Some(StartsFrom::Run(run))) => {
-            let journal = Journal::of(connection.state.runs(), run, principal(ctx));
-            let (then, onto) = from_run::read(&journal, means).await?;
-            means = onto;
-            Some(Beginning::Run(then))
-        }
-        (None, Some(StartsFrom::Pull(_)) | None) => None,
-        (Some(asks), _) => {
-            let governed = Governed::of(&connection, &connection.me)?;
-            let protects = |branch: &BranchName| governed.protects(branch);
-            let There { then, base, beside } =
-                from_pull::read(&asks, &means, &fork_runs, protects).await?;
-            alone_in(&then, &connection, ctx)?;
-            works_beside = beside;
-            // A terminal names the pull request alone, so what it is comes with what was read.
-            let from = StartsFrom::Pull(then.asked.clone());
-            fit_together(None, Some(&from), branch.as_ref(), opens)?;
-            means = means.onto(&base)?;
-            who_has(&connection, item, &then).await?;
-            Some(Beginning::Pull(then))
-        }
+    let asking = Asking {
+        connection: &connection,
+        ctx,
+        item,
+        fork_runs: &fork_runs,
+        branch: branch.as_ref(),
+        opens,
     };
+    let Found {
+        beginning,
+        means,
+        told: works_beside,
+    } = Source::of(from, pull).read(means, &asking).await?;
     if let Some(beginning) = &beginning {
         agreed_to(beginning, agrees_to_fork_code, item)?;
     }
+    let agreed_fork_code = agreed_beside(
+        &means.destination,
+        &fork_runs,
+        beginning.as_ref(),
+        agrees_to_fork_code,
+        item,
+    )?;
     let has_fork_code = beginning.as_ref().is_some_and(Beginning::has_fork_code);
-    let base_of_fork_run = if has_fork_code {
-        None
+    let means = if has_fork_code || agreed_fork_code.is_some() {
+        means.copying_nothing()
     } else {
-        let to = &means.destination;
-        let by = in_the_base(
-            to,
-            &fork_runs,
-            beginning.as_ref(),
-            agrees_to_fork_code,
-            item,
-        )?;
-        by.cloned()
+        means
     };
-    if has_fork_code || base_of_fork_run.is_some() {
-        means = means.copying_nothing();
-    }
     let Means {
         checkout,
         settings,
         destination,
         follows,
     } = means;
-    let mut seen = BTreeSet::from([item]);
-    let mut linked = Vec::new();
-    let live = if related.is_empty() {
-        Vec::new()
-    } else {
-        connection
-            .client
-            .status()
-            .await
-            .map_err(|error| connection.failed(error))?
-            .live
-    };
-    for key in related {
-        let item = connection.resolve(&key).await?;
-        if !seen.insert(item) {
-            continue;
-        }
-        let held = live
-            .iter()
-            .find(|held| held.item.id == item && held.claim.holder == connection.me.member.handle)
-            .ok_or_else(|| {
-                Failure::refused(
-                    "related_claim_required",
-                    format!("Claim related work item #{item} before adding it to a run."),
-                )
-            })?;
-        if held.claim.run.is_some() {
-            return Err(Failure::refused(
-                "related_claim_managed",
-                format!("Work item #{item} belongs to another managed run."),
-            ));
-        }
-        linked.push(LinkedClaim {
-            item,
-            issue: held.item.external_ref.clone(),
-            claimed_at: held.claim.claimed_at,
-        });
-    }
+    let related = claims_on(related, item, &connection).await?;
     let declared: BTreeSet<String> = detail
         .item
         .areas_hint
@@ -277,10 +224,10 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
         areas: declared.into_iter().collect(),
         run: Run::new(key.clone(), item, settings.limits).following(pipeline),
         policy: policy(&settings, &programs, base.is_some() || beginning.is_some()),
-        related: linked,
+        related,
         destination,
         beginning,
-        base_of_fork_run,
+        agreed_fork_code,
         branch,
         profile: profile.clone(),
     };
@@ -302,7 +249,10 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
     let agents = profile.map_or_else(String::new, |name| format!(" with the profile {name}"));
     journal.note(&format!("started for #{item}{agents}{by}"));
     println!("Run {key} of #{item} started{by}; yw run log {key} shows what it does.");
-    for told in [works_beside, perhaps_there].into_iter().flatten() {
+    let agreed = record.agreed_fork_code.as_ref();
+    let is_unknown = agreed.is_some_and(|code| code.run.is_none());
+    let unknown = is_unknown.then(|| UNKNOWN_CODE.to_owned());
+    for told in [works_beside, perhaps_there, unknown].into_iter().flatten() {
         println!("{told}");
     }
     let (stop, _signals) = stop_on_signals(&journal);
@@ -344,27 +294,6 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
         watch::wait(&key, &connection, &journal, ctx, stop, true).await?;
     }
     Ok(())
-}
-
-/// Proves that no run of this machine that is not over is in the pull request `then`, where the new one is
-/// to go on in it; what to tell of those that a newer yw wrote down and that may be there. A journal that
-/// cannot be read names no pull request, so its run may be there as well, and nobody hears of it.
-///
-/// # Errors
-/// The refusal that names the run that is there.
-fn alone_in(
-    then: &PullThen,
-    connection: &Connection,
-    ctx: &Context,
-) -> Result<Option<String>, Failure> {
-    match then.asked.way {
-        PullWay::Beside => Ok(None),
-        PullWay::GoOn => {
-            let (records, newer) = written_here(connection, ctx);
-            may_go_on_in(&then.asked.pr, records)?;
-            may_go_on_beside(&then.asked.pr, &newer)
-        }
-    }
 }
 
 /// What is written down of the runs of this machine, as far as it can be read, and what is known of those

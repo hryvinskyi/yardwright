@@ -150,6 +150,27 @@ fn before_git(lab: &Lab, lines: &str) {
     fs::write(path, with_lines).unwrap();
 }
 
+/// Has yw killed at the first command for git that comes `when` a shell says so, once the file is there that
+/// this returns. It is called `name`, and goes with that.
+fn cut_off(lab: &Lab, name: &str, when: &str) -> PathBuf {
+    let crash = lab.bin.join(name);
+    let cuts_off = format!(
+        "if [ -f '{0}' ] && {when}; then rm '{0}'; kill -9 $PPID; exit 1; fi\n",
+        crash.display()
+    );
+    before_git(lab, &cuts_off);
+    crash
+}
+
+/// What a shell says once a run is written down.
+fn is_written_down(lab: &Lab) -> String {
+    let runs = lab.root.path().join("alice/state/runs");
+    format!(
+        "find '{}' -name run.json 2>/dev/null | grep -q .",
+        runs.display()
+    )
+}
+
 /// The tree of run `key`.
 fn tree(lab: &Lab, key: &str) -> std::path::PathBuf {
     lab.root.path().join("api-runs").join(key)

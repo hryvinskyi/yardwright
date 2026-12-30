@@ -2735,9 +2735,11 @@ terminal are not passed on, a GitHub token for example. The [README](../README.m
 those that are, and the variables by which an agent's program signs in are among them. Neither is a wall: the run has no
 container of its own.
 
-- **How long the consent holds.** For this run alone, at the commit that the pull request shows when you start it. In
-  the browser it is the commit you saw. When the fork gets another commit first, the run does not start. No setting in
-  `run.toml` gives this consent.
+- **How long the consent holds.** For this run alone. With `--pull` it holds for the commit that the pull request shows
+  when you start it, and in the browser for the commit you saw: when the fork gets another commit first, the run does
+  not start. With `--base` and `--from` no commit is fixed. The run takes what the branch holds when its worktree is
+  made, and what the branch got since each time it brings its base in and before each push. No setting in `run.toml`
+  gives this consent.
 - **What the run never does.** It does not push to the fork, and the pull request from the fork stays as it is.
 - **In a [pool](#repositories-requiring-a-pool).** The code finds what lies in the worktree already: files that git
   ignores and that the pool's `prepare`, an earlier run or you left there, private ones included. yw deletes only what
@@ -2758,12 +2760,25 @@ that code when it begins:
 
 yw refuses each of these with `run_from_fork` until you agree again with `--run-fork-code`, and the run then gets no
 files of `copy`. Start it in a terminal, with the command that the refusal prints. The browser does not begin such a
-run, and does not offer such a branch. The same holds for the work of the runs that begin so. A run that works without
-such code cannot get it later either: `yw run retarget` refuses such a branch.
+run, and does not offer such a branch. The same holds for the work of the runs that begin so.
+
+A run that began without your consent does not get such code later:
+
+- `yw run retarget` refuses a branch that holds it.
+- When its base got such code since, the run does not go on. A run whose pull request waits for you stays as it is, and
+  `yw run retarget` gives it another base. A run that was at work ends before its push and keeps its branch. The
+  refusal prints the command that begins another run from there with your consent.
 
 yw knows this from the runs of this machine alone, by their pull requests and by the names of their branches. It does
-not recognise the work of a run on another machine, a branch that somebody made from such a branch by hand, or a pull
-request that goes into one of those. Look at where the code comes from before you begin from it.
+not recognise:
+
+- the work of a run on another machine;
+- a branch that somebody made from such a branch by hand, or a pull request that goes into one of those;
+- such code that came into a base by a merge on GitHub.
+
+Look at where the code comes from before you begin from it. When you know that such code is there and yw does not, add
+`--run-fork-code` all the same. The run then gets no files of `copy`, the terminal says that yw knows of no such code
+there, and whoever begins from the work of this run is asked again.
 
 #### From the work of another run
 
@@ -3092,7 +3107,7 @@ commits it is about. Unless a row, or what stands below the table, says otherwis
 | `run_from_at_work` | The run you named has not ended and shows no pull request yet. | Wait for its pull request, or stop it. |
 | `run_from_gone` | Its branch or its checkout is not there any more, its work was deleted, it ended before it had a branch, or the branch holds no commit that its base does not have. | Start from the base. |
 | `run_from_elsewhere` | Its work goes to another repository than the one of this checkout, or is only in another clone of it. | Start in the checkout of that repository, or in the clone that the sentence names. |
-| `run_from_fork` | The run you named worked with the code of a fork, or the pull request or the base has the work of such a run in it. Your consent was for that run alone. | Read [what you agree to](#in-a-pull-request-from-a-fork), then use the command that the sentence prints, or choose another base. |
+| `run_from_fork` | The run you named worked with the code of a fork, or the pull request or the base has the work of such a run in it. The base can have got it after your run began. Your consent was for that run alone. | Read [what you agree to](#in-a-pull-request-from-a-fork), then use the command that the sentence prints, or choose another base. |
 | `run_copies_left` | Files that another run copied into the worktree of the pool could not be deleted. | Delete them there, then start again. |
 | `run_from_over` | Its pull request is merged or closed, or its branch is not in this repository. | Start from the base. |
 | `server_too_old` | The server cannot pass your claim to a run. | Upgrade the server, or release the item and start again. |

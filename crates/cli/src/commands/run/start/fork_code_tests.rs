@@ -1,9 +1,14 @@
 //! How far the code of a fork goes from run to run, and what a person agrees to.
 
+use std::fs;
+
+use tempfile::TempDir;
 use yw_run::StartCommit;
 
 use super::super::super::super::journal::record::{CiOutcome, RunThen};
-use super::super::super::super::sample::{asked_for_in_a_pull, begun_in_a_pull, clones, published};
+use super::super::super::super::sample::{
+    asked_for_in_a_pull, begun_in_a_pull, clones, has_branch, published,
+};
 use super::super::from_pull::tests::named;
 use super::*;
 
@@ -66,11 +71,11 @@ fn a_run_works_with_fork_code_when_it_begins_from_a_fork_or_from_a_run_that_work
     }
     let from_its_base = of(&begun_in_a_pull(), run, 7, None);
     assert!(!from_its_base.works_with_fork_code());
-    let with_it_in_there = Record {
-        base_of_fork_run: Some(run.parse().unwrap()),
+    let agreed_to = Record {
+        agreed_fork_code: Some(AgreedCode { run: None }),
         ..from_its_base
     };
-    assert!(with_it_in_there.works_with_fork_code());
+    assert!(agreed_to.works_with_fork_code());
 }
 
 #[test]
@@ -116,64 +121,107 @@ fn of_widgets(run: &str, beginning: Option<Beginning>) -> Record {
     record
 }
 
-/// A run gets only a name that is free in its clone, so the branch with such code was gone there before the
-/// later one had it.
+/// A run gets only a name that is free in its clone and at the remote. So the branch with such code was gone
+/// there before a later run had it, and once that one published it, whatever another clone still has can only
+/// be told from it by looking there.
 #[test]
 fn a_branch_has_fork_code_when_a_run_left_it_there_until_a_later_run_has_the_name() {
-    let minute = |minute: i64| {
-        let began = OffsetDateTime::UNIX_EPOCH + time::Duration::minutes(minute);
-        Some(began)
-    };
+    let minute = |minute: i64| Some(OffsetDateTime::UNIX_EPOCH + time::Duration::minutes(minute));
     let with_it = || from_a_pull(|then| then.from_fork = true);
+    let (first, later) = ("r-00000000000a", "r-00000000000b");
+    let [gone, stands] = [(); 2].map(|()| tempfile::tempdir().unwrap());
+    for state in [&gone, &stands] {
+        clones(state.path());
+    }
+    has_branch(&stands.path().join("widgets"), "alice/1-work");
+    let removed = tempfile::tempdir().unwrap();
+    clones(removed.path());
+    fs::remove_dir_all(removed.path().join("widgets")).unwrap();
+    let run = |state: &TempDir, clone: &str, key: &str, beginning| Record {
+        checkout: state.path().join(clone),
+        ..of_widgets(key, beginning)
+    };
+    let left = |state: &TempDir| (run(state, "widgets", first, Some(with_it())), minute(5));
+    let ordinary = |state: &TempDir, clone: &str| run(state, clone, later, None);
+    let unpublished = |state: &TempDir| Record {
+        publication: None,
+        ..ordinary(state, "gadgets")
+    };
     let mut showed_nothing = begun_in_a_pull();
     showed_nothing.beginning = Some(with_it());
     showed_nothing.destination = Some(Destination::new("acme/widgets", "main"));
-    let run = "r-00000000000a";
-    let state = tempfile::tempdir().unwrap();
-    clones(state.path());
-    let worked_in = |clone: &str, record: Record| Record {
-        checkout: state.path().join(clone),
-        ..record
+    let from_the_first = from_a_pull(|then| then.fork_run = Some(first.parse().unwrap()));
+    let on_in_its_pull = run(&gone, "widgets", later, Some(from_the_first));
+    let beside = |then: &mut PullThen| {
+        then.from_fork = true;
+        then.asked.way = PullWay::Beside;
     };
-    let left = || {
-        let left = worked_in("widgets", of_widgets(run, Some(with_it())));
-        (left, minute(5))
+    let with_it_too = |clone| run(&gone, clone, later, Some(from_a_pull(beside)));
+    let first_beside = |state: &TempDir| {
+        let first = run(state, "widgets", first, Some(from_a_pull(beside)));
+        (first, minute(5))
     };
-    let ordinary = |clone: &str, began| {
-        let ordinary = worked_in(clone, of_widgets("r-00000000000b", None));
-        (ordinary, began)
-    };
-    for (case, runs, is_known) in [
-        ("alone", vec![left()], true),
+    for (case, runs, known) in [
+        ("alone", vec![left(&gone)], Some(first)),
         (
             "a later run",
-            vec![left(), ordinary("widgets", minute(6))],
-            false,
-        ),
-        (
-            "a later run in another clone",
-            vec![left(), ordinary("gadgets", minute(6))],
-            true,
+            vec![left(&gone), (ordinary(&gone, "widgets"), minute(6))],
+            None,
         ),
         (
             "an earlier run",
-            vec![ordinary("widgets", minute(4)), left()],
-            true,
+            vec![(ordinary(&gone, "widgets"), minute(4)), left(&gone)],
+            Some(first),
         ),
         (
             "nobody knows when",
-            vec![left(), ordinary("widgets", None)],
-            true,
+            vec![left(&gone), (ordinary(&gone, "widgets"), None)],
+            Some(first),
+        ),
+        (
+            "in another clone, and published nothing",
+            vec![left(&gone), (unpublished(&gone), minute(6))],
+            Some(first),
+        ),
+        (
+            "in another clone, and the branch is still here",
+            vec![left(&stands), (ordinary(&stands, "gadgets"), minute(6))],
+            Some(first),
+        ),
+        (
+            "in another clone, and the branch is gone here",
+            vec![left(&gone), (ordinary(&gone, "gadgets"), minute(6))],
+            None,
+        ),
+        (
+            "in another clone, and this one is gone",
+            vec![left(&removed), (ordinary(&removed, "gadgets"), minute(6))],
+            None,
+        ),
+        (
+            "a later run with such code",
+            vec![first_beside(&gone), (with_it_too("widgets"), minute(6))],
+            Some(later),
+        ),
+        (
+            "one with such code in another clone",
+            vec![(with_it_too("gadgets"), minute(6)), first_beside(&stands)],
+            Some(later),
+        ),
+        (
+            "one that went on in its pull request",
+            vec![(on_in_its_pull, minute(6)), first_beside(&gone)],
+            Some(first),
         ),
         (
             "it left nothing there",
             vec![(showed_nothing, minute(5))],
-            false,
+            None,
         ),
     ] {
         let runs = ForkRuns::among(&runs);
         let by = runs.on("Acme/Widgets", "alice/1-work").map(RunKey::as_str);
-        assert_eq!(by, is_known.then_some(run), "{case}");
+        assert_eq!(by, known, "{case}");
         assert_eq!(runs.on("acme/gadgets", "alice/1-work"), None, "{case}");
         assert_eq!(runs.on("acme/widgets", "main"), None, "{case}");
     }
@@ -192,8 +240,11 @@ fn only_a_run_that_began_from_work_with_fork_code_may_have_its_pull_request_go_w
         Beginning::Run(RunThen { run, ..then })
     };
     let first = of_widgets("r-00000000000a", Some(of_a_fork.clone()));
-    let mut next = of_widgets("r-00000000000b", None);
-    next.base_of_fork_run = Some("r-00000000000a".parse().unwrap());
+    let next = serde_json::to_string(&of_widgets("r-00000000000b", None)).unwrap();
+    let next = next.replace("alice/1-work", "alice/2-work");
+    let mut next: Record = serde_json::from_str(&next).unwrap();
+    let run = Some("r-00000000000a".parse().unwrap());
+    next.agreed_fork_code = Some(AgreedCode { run });
     let runs = ForkRuns::among(&[(first, None), (next, None)]);
     let goes = |to: &str, beginning| {
         let run = of_widgets("r-00000000000c", beginning);
@@ -204,10 +255,10 @@ fn only_a_run_that_began_from_work_with_fork_code_may_have_its_pull_request_go_w
         assert_eq!(refused.code, OF_A_FORK, "{beginning:?}");
         let command = "yw run <ITEM> --base 'alice/1-work' --run-fork-code";
         assert!(refused.message.contains(command), "{}", refused.message);
-        goes("release/2", beginning).unwrap();
+        assert!(!goes("release/2", beginning).unwrap());
     }
     for beginning in [from("r-00000000000a"), from("r-00000000000b")] {
-        goes("alice/1-work", Some(beginning)).unwrap();
+        assert!(goes("alice/1-work", Some(beginning)).unwrap());
     }
 }
 
@@ -247,4 +298,37 @@ fn a_run_begins_from_work_with_fork_code_only_once_its_person_agreed_to_that_for
     for ordinary in [from_a_run(false), from_a_pull(|_| {})] {
         agreed_to(&ordinary, false, ItemId(42)).unwrap();
     }
+}
+
+/// What the base has is told only by the journals of this machine, so the word of the person counts without them.
+#[test]
+fn what_a_person_agrees_to_beside_the_place_a_run_begins_from_is_written_down_with_or_without_a_known_run()
+ {
+    let first = "r-00000000000a";
+    let runs = that_left("alice/1-work", None, first);
+    let towards = |base: &str, beginning: Option<&Beginning>, is_agreed| {
+        let to = Destination::new("acme/widgets", base);
+        agreed_beside(&to, &runs, beginning, is_agreed, ItemId(42))
+    };
+    let by = |run: Option<&str>| {
+        let run = run.map(|run| run.parse().unwrap());
+        Some(AgreedCode { run })
+    };
+    let from_a_run_without = from_a_run(false);
+    for (beginning, options) in [
+        (None, "--base 'alice/1-work'"),
+        (Some(&from_a_run_without), "--from r-00000000000a"),
+    ] {
+        let refused = towards("alice/1-work", beginning, false).unwrap_err();
+        assert_eq!(refused.code, OF_A_FORK);
+        let command = format!("yw run 42 {options} --run-fork-code");
+        assert!(refused.message.contains(&command), "{}", refused.message);
+        let agreed = |base| towards(base, beginning, true).unwrap();
+        assert_eq!(agreed("alice/1-work"), by(Some(first)), "{options}");
+        assert_eq!(agreed("release/2"), by(None), "{options}");
+        let unasked = towards("release/2", beginning, false).unwrap();
+        assert_eq!(unasked, None, "{options}");
+    }
+    let with_it = from_a_run(true);
+    assert_eq!(towards("release/2", Some(&with_it), true).unwrap(), None);
 }

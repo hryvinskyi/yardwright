@@ -35,6 +35,19 @@ pub(super) fn clones(at: &Path) {
     }
 }
 
+/// Makes the branch `name` in this `clone`, with a commit.
+pub(super) fn has_branch(clone: &Path, name: &str) {
+    let who = ["user.name=Alice", "user.email=alice@example.com"];
+    let commit = ["commit", "-q", "--allow-empty", "-m", "Work"];
+    for args in [&["checkout", "-q", "-b", name][..], &commit] {
+        let mut git = Command::new("git");
+        let git = git.arg("-C").arg(clone);
+        let git = git.args(who.iter().flat_map(|its| ["-c", its]));
+        let done = git.args(["-c", "commit.gpgsign=false"]).args(args).status();
+        assert!(done.unwrap().success());
+    }
+}
+
 /// The record of a run of item 1, with item 2 beside it, after `steps`.
 pub(super) fn record(steps: Vec<Step>, safe: bool) -> Record {
     record_at(place(), "widgets", steps, safe)

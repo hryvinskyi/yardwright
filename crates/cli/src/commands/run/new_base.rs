@@ -21,6 +21,8 @@ pub(super) struct Chosen {
     pub is_there: bool,
     /// The branch that the run works against until then.
     before: BranchName,
+    /// Whether the branch holds the code of a fork that the run works with.
+    pub has_fork_code: bool,
 }
 
 impl Chosen {
@@ -60,6 +62,7 @@ impl Chosen {
             branch: branch.clone(),
             is_there,
             before: pull.target.base.clone(),
+            has_fork_code: false,
         })
     }
 
@@ -102,13 +105,24 @@ impl Chosen {
             journal.note(&told);
             return Ok(());
         }
-        let base = quoted(branch.as_str());
+        let anew = self.anew(item);
         Err(Failure::refused(
             "run_base_floods",
             format!(
-                "The pull request of run {key} stays as it is: it would bring {commits} into {branch}. Choose a base that has them. Or have the work done anew from {branch}: close the pull request, use yw run status, then yw release {item} and yw run {item} --base {base}."
+                "The pull request of run {key} stays as it is: it would bring {commits} into {branch}. Choose a base that has them. Or have the work done anew from {branch}: close the pull request, use yw run status, then {anew}."
             ),
         ))
+    }
+
+    /// The commands by which the work for `item` is done anew from this base.
+    fn anew(&self, item: ItemId) -> String {
+        let base = quoted(self.branch.as_str());
+        let agrees = if self.has_fork_code {
+            " --run-fork-code"
+        } else {
+            ""
+        };
+        format!("yw release {item} and yw run {item} --base {base}{agrees}")
     }
 
     /// What is written down of it for a run whose branch `began` at that commit and whose work was in `place`.
@@ -120,5 +134,28 @@ impl Chosen {
             began,
             counted_from: place.base.clone(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Without the consent, the second command would be refused.
+    #[test]
+    fn work_is_done_anew_with_the_consent_to_the_code_of_a_fork_where_the_base_holds_that() {
+        let by = |has_fork_code| {
+            let chosen = Chosen {
+                base: "origin/release/2".to_owned(),
+                branch: "release/2".parse().unwrap(),
+                is_there: false,
+                before: "main".parse().unwrap(),
+                has_fork_code,
+            };
+            chosen.anew(ItemId(42))
+        };
+        let commands = "yw release 42 and yw run 42 --base 'release/2'";
+        assert_eq!(by(false), commands);
+        assert_eq!(by(true), format!("{commands} --run-fork-code"));
     }
 }
