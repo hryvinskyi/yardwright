@@ -46,6 +46,7 @@ import { mountRailFold } from './rail-fold.js';
 import { mountRailMenu } from './rail-menu.js';
 import { pageAddress } from './readable-address.js';
 import { fetchRegions } from './region-answer.js';
+import { mountReleaseNews, releaseNews } from './release-news.js';
 import { savedTexts } from './saved-texts.js';
 import { doorOf } from './screen-config.js';
 import { mountScreen } from './screen-view.js';
@@ -258,11 +259,12 @@ function startScreen(app, look) {
   subscribe = catchingUp(screen.subscribe, CATCH_UP_EVENTS);
   const newsRead = newsReadNotice(window, screen.refresh);
   const ofPage = { connection, door, onSignedOut: signedOut };
+  const releases = releaseNews(window, required(app.dataset, 'release'));
   /** What draws and refreshes itself, by the element it is drawn in. @type {Readonly<Record<string, (element: HTMLElement) => void>>} */
   const ownScreens = {
     '[data-kanban]': (board) => startBoard(board, app, { ...ofPage, subscribe, alerts, editors: editorChoice(window), keyHelp, commands, offerActions: actions.offer }),
     '[data-agents]': (office) => startOffice(office, app, { ...ofPage, subscribe, look }),
-    '[data-settings]': (settings) => startSettings(settings, app, { ...ofPage, subscribe, look, sends, editors: editorChoice(window), alerts, showHelp }),
+    '[data-settings]': (settings) => startSettings(settings, app, { ...ofPage, subscribe, look, releases, sends, editors: editorChoice(window), alerts, showHelp }),
     '[data-project-page]': (project) => startProject(project, app, { ...ofPage, subscribe }),
   };
   /** Wires a page whose regions the server draws. */
@@ -295,6 +297,7 @@ function startScreen(app, look) {
     return element instanceof HTMLElement ? [() => begin(element)] : [];
   });
   (own.length === 0 ? [startServed] : own).forEach((begin) => begin());
+  mountReleaseNews(app, releases);
   const firstSteps = app.querySelector('[data-first-steps]');
   if (firstSteps instanceof HTMLElement) {
     startFirstSteps(firstSteps, { ...ofPage, editors: editorChoice(window), alerts });

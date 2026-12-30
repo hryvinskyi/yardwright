@@ -70,6 +70,8 @@ pub enum Screen {
     Project,
     /// What the viewer sets for their browser, and what their machines are set to.
     Settings,
+    /// What the releases of yw brought.
+    Releases,
 }
 
 impl Screen {
@@ -88,6 +90,7 @@ impl Screen {
             Self::Item => "item",
             Self::Project => "project",
             Self::Settings => "settings",
+            Self::Releases => "releases",
         }
     }
 
@@ -106,6 +109,7 @@ impl Screen {
             Self::Item => "/ui/items",
             Self::Project => "/ui/project",
             Self::Settings => "/ui/settings",
+            Self::Releases => "/ui/new",
         }
     }
 
@@ -124,6 +128,7 @@ impl Screen {
             Self::Item => "Item",
             Self::Project => "Project",
             Self::Settings => "Settings",
+            Self::Releases => "What is new",
         }
     }
 
@@ -140,7 +145,7 @@ impl Screen {
             Self::Questions => Some('u'),
             Self::Project => Some('p'),
             Self::Settings => Some('s'),
-            Self::Search | Self::Item => None,
+            Self::Search | Self::Item | Self::Releases => None,
         }
     }
 
@@ -156,6 +161,7 @@ impl Screen {
                 | Self::Item
                 | Self::Project
                 | Self::Settings
+                | Self::Releases
         )
     }
 
@@ -182,7 +188,8 @@ impl Screen {
             | Self::Inbox
             | Self::Questions
             | Self::Search
-            | Self::Settings => "",
+            | Self::Settings
+            | Self::Releases => "",
         }
     }
 }
@@ -229,7 +236,7 @@ mod tests {
             .collect()
     }
 
-    const ALL: [Screen; 12] = [
+    const ALL: [Screen; 13] = [
         Screen::Now,
         Screen::Kanban,
         Screen::Agents,
@@ -242,6 +249,7 @@ mod tests {
         Screen::Item,
         Screen::Project,
         Screen::Settings,
+        Screen::Releases,
     ];
 
     /// The kinds that change nothing a screen or the rail shows.

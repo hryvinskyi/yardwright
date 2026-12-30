@@ -1,0 +1,262 @@
+//! The texts that ship with the server, drawn from their Markdown.
+//!
+//! Headings of four levels, paragraphs, lists of one level, blocks of code, and inside a line code, bold
+//! and links. Anything else, HTML above all, stays the text it is. A link leads to an `https` address or
+//! to a page of this server; one that leads elsewhere stays text too. What a member wrote is never drawn
+//! here: its marks have a parser of their own in the browser.
+
+use askama::filters::{Html, escape};
+
+/// How deep the headings go.
+const LEVELS: usize = 4;
+
+/// What begins and ends a block of code.
+const FENCE: &str = "```";
+
+/// Whether the items of a list are counted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum List {
+    Dotted,
+    Counted,
+}
+
+impl List {
+    const fn tag(self) -> &'static str {
+        match self {
+            Self::Dotted => "ul",
+            Self::Counted => "ol",
+        }
+    }
+}
+
+/// A part of a text, with its words as they are written.
+#[derive(Debug)]
+enum Block {
+    Heading(usize, String),
+    Paragraph(String),
+    List(List, Vec<String>),
+    Code(String),
+}
+
+/// `text` as HTML.
+pub fn html(text: &str) -> String {
+    let mut out = String::new();
+    for block in blocks(text) {
+        match block {
+            Block::Heading(level, words) => {
+                let tag = format!("h{level}");
+                element(&mut out, &tag, &marked(&words));
+            }
+            Block::Paragraph(words) => element(&mut out, "p", &marked(&words)),
+            Block::List(list, items) => {
+                let mut inner = String::new();
+                for item in &items {
+                    element(&mut inner, "li", &marked(item));
+                }
+                element(&mut out, list.tag(), &inner);
+            }
+            Block::Code(code) => {
+                let mut inner = String::new();
+                element(&mut inner, "code", &escaped(&code));
+                element(&mut out, "pre", &inner);
+            }
+        }
+    }
+    out
+}
+
+/// The blocks of `text`. A line that begins nothing goes on with the paragraph or the item before it.
+fn blocks(text: &str) -> Vec<Block> {
+    let mut blocks = Vec::new();
+    let mut goes_on = false;
+    let mut lines = text.lines();
+    while let Some(line) = lines.next() {
+        let line = line.trim_end();
+        if line.is_empty() {
+            goes_on = false;
+        } else if line.starts_with(FENCE) {
+            let code: Vec<&str> = lines
+                .by_ref()
+                .take_while(|line| line.trim_end() != FENCE)
+                .collect();
+            blocks.push(Block::Code(code.join("\n")));
+            goes_on = false;
+        } else if let Some((level, words)) = heading(line) {
+            blocks.push(Block::Heading(level, words.to_owned()));
+            goes_on = false;
+        } else {
+            if let Some((list, words)) = item(line) {
+                begin_item(&mut blocks, list, words, goes_on);
+            } else if let Some(words) = blocks.last_mut().filter(|_| goes_on).and_then(open_words) {
+                words.push(' ');
+                words.push_str(line.trim_start());
+            } else {
+                blocks.push(Block::Paragraph(line.trim_start().to_owned()));
+            }
+            goes_on = true;
+        }
+    }
+    blocks
+}
+
+/// Puts an item into the list that is being read, or begins one with it.
+fn begin_item(blocks: &mut Vec<Block>, list: List, words: &str, goes_on: bool) {
+    let words = words.to_owned();
+    if goes_on
+        && let Some(Block::List(open, items)) = blocks.last_mut()
+        && *open == list
+    {
+        items.push(words);
+    } else {
+        blocks.push(Block::List(list, vec![words]));
+    }
+}
+
+/// The words that the next line may go on with.
+fn open_words(block: &mut Block) -> Option<&mut String> {
+    match block {
+        Block::Paragraph(words) => Some(words),
+        Block::List(_, items) => items.last_mut(),
+        Block::Heading(..) | Block::Code(_) => None,
+    }
+}
+
+fn heading(line: &str) -> Option<(usize, &str)> {
+    let words = line.trim_start_matches('#');
+    let level = line.len() - words.len();
+    let words = words.strip_prefix(' ')?;
+    (1..=LEVELS).contains(&level).then_some((level, words))
+}
+
+fn item(line: &str) -> Option<(List, &str)> {
+    if let Some(words) = line.strip_prefix("- ") {
+        return Some((List::Dotted, words));
+    }
+    let (number, words) = line.split_once(". ")?;
+    let is_number = !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit());
+    is_number.then_some((List::Counted, words))
+}
+
+/// `words` with their marks drawn.
+fn marked(words: &str) -> String {
+    let mut out = String::new();
+    let mut rest = words;
+    while let Some(at) = rest.find(['`', '*', '[']) {
+        let (before, from_mark) = rest.split_at(at);
+        out.push_str(&escaped(before));
+        if let Some((drawn, after)) = mark(from_mark) {
+            out.push_str(&drawn);
+            rest = after;
+        } else {
+            let mut letters = from_mark.chars();
+            out.extend(letters.next());
+            rest = letters.as_str();
+        }
+    }
+    out.push_str(&escaped(rest));
+    out
+}
+
+/// The mark that `text` begins with, drawn, and what stands after it; `None` when it is a mere letter.
+fn mark(text: &str) -> Option<(String, &str)> {
+    let mut out = String::new();
+    if let Some(inner) = text.strip_prefix('`') {
+        let (code, after) = inner.split_once('`')?;
+        element(&mut out, "code", &escaped(code));
+        return Some((out, after));
+    }
+    if let Some(inner) = text.strip_prefix("**") {
+        let (bold, after) = inner.split_once("**")?;
+        element(&mut out, "strong", &marked(bold));
+        return Some((out, after));
+    }
+    let (words, after) = text.strip_prefix('[')?.split_once("](")?;
+    let (address, after) = after.split_once(')')?;
+    let outside = if address.starts_with("https://") {
+        r#" rel="noopener noreferrer""#
+    } else if address.starts_with("/ui/") {
+        ""
+    } else {
+        return None;
+    };
+    if words.contains('[') {
+        return None;
+    }
+    let address = escaped(address);
+    let words = marked(words);
+    Some((
+        format!(r#"<a href="{address}"{outside}>{words}</a>"#),
+        after,
+    ))
+}
+
+fn element(out: &mut String, tag: &str, inner: &str) {
+    for part in ["<", tag, ">", inner, "</", tag, ">"] {
+        out.push_str(part);
+    }
+}
+
+fn escaped(text: &str) -> String {
+    match escape(text, Html) {
+        Ok(safe) => safe.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::html;
+
+    #[test]
+    fn a_text_is_read_as_blocks_and_a_line_goes_on_with_the_one_before_it() {
+        let text = "## 1.0.0\n\nIt is\n  here.\n### New\n- One\n  thing\n- Two\n\n- Apart\n1. First\n2. Then\n\n```sh\n# a **line**\n\nyw login\n```\nAfter";
+        assert_eq!(
+            html(text),
+            "<h2>1.0.0</h2><p>It is here.</p><h3>New</h3><ul><li>One thing</li><li>Two</li></ul>\
+             <ul><li>Apart</li></ul><ol><li>First</li><li>Then</li></ol>\
+             <pre><code># a **line**\n\nyw login</code></pre><p>After</p>"
+        );
+    }
+
+    #[test]
+    fn marks_are_drawn_inside_each_other_and_not_inside_code() {
+        let cases = [
+            ("Run `yw **now**`.", "Run <code>yw **now**</code>."),
+            (
+                "**Read [`the` page](/ui/new)**",
+                r#"<strong>Read <a href="/ui/new"><code>the</code> page</a></strong>"#,
+            ),
+            (
+                "[a] and [b](https://example.com/?a=1&b=2)",
+                r#"[a] and <a href="https://example.com/?a=1&#38;b=2" rel="noopener noreferrer">b</a>"#,
+            ),
+            ("2 * 3 and `open", "2 * 3 and `open"),
+        ];
+        for (text, drawn) in cases {
+            assert_eq!(html(text), format!("<p>{drawn}</p>"), "{text}");
+        }
+    }
+
+    #[test]
+    fn html_and_a_link_that_leads_elsewhere_stay_text() {
+        let cases = [
+            (
+                "<script>alert(1)</script>",
+                "&#60;script&#62;alert(1)&#60;/script&#62;",
+            ),
+            (
+                "`<b>` **<i>**",
+                "<code>&#60;b&#62;</code> <strong>&#60;i&#62;</strong>",
+            ),
+            ("[x](javascript:alert)", "[x](javascript:alert)"),
+            ("[x](http://example.com)", "[x](http://example.com)"),
+            ("[x](//example.com/ui/)", "[x](//example.com/ui/)"),
+            (
+                r#"[x](/ui/" onclick="a)"#,
+                r#"<a href="/ui/&#34; onclick=&#34;a">x</a>"#,
+            ),
+        ];
+        for (text, drawn) in cases {
+            assert_eq!(html(text), format!("<p>{drawn}</p>"), "{text}");
+        }
+    }
+}

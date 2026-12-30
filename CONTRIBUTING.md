@@ -50,6 +50,7 @@ scripts/check-clean.sh
 cargo xtask integrations --check
 cargo xtask layers
 cargo xtask surface --check
+cargo xtask release-notes          # what CHANGELOG.md says of the workspace's version
 cargo run -p yw -- ratchet --base origin/main
 npm --prefix web ci
 npm --prefix web run typecheck
@@ -78,6 +79,8 @@ npm --prefix web run e2e
   `docs/run-settings.md`, the page of every key of `run.toml`, from the doc comments of the types the file is read into.
   Say there what a person has to know to write the key, its bounds and what holds without it: a key without a doc
   comment is refused.
+- `cargo xtask release-notes` prints what [the changelog](#the-changelog) says of the workspace's version, and fails
+  when it says nothing.
 - `yw ratchet` refuses a change that raises a count of `.yw-ratchet.toml`, by the rules of the commit the change starts
   from. See [Keep a count from growing](docs/ratchet.md).
 - `tests/e2e/` runs the built `yw-server` and `yw` as separate processes on an ephemeral port with a temporary database
@@ -129,6 +132,18 @@ configuration parser is a pure function over an injected lookup (`impl Fn(&str) 
 
 Add a dependency with `cargo add <crate>`, which takes the latest stable version, not a version written from memory.
 `cargo deny check` must pass: licences from the allowed list, no advisory, no yanked crate.
+
+## The changelog
+
+`CHANGELOG.md` tells the people who use yw what a release brings them. The server shows it at `/ui/new`, and the
+release on GitHub takes its description from it.
+
+- A change that a user notices adds a line under `## Unreleased`, in *New*, *Changed* or *Fixed*. What somebody has to
+  do or know when they upgrade goes under *Upgrading*. The server does not show this part.
+- The commit that raises the workspace's version renames that heading to the version and the day, as in
+  `## 1.2.3 (2026-03-02)`. Without such a heading CI and the release workflow fail.
+- The page draws headings, paragraphs, lists of one level, blocks of code, `code`, **bold** and links to `https`
+  addresses. Everything else stays the text it is.
 
 ## Release signing
 

@@ -35,6 +35,7 @@ use crate::ui::now;
 use crate::ui::screen::{Screen, changed_kinds};
 use crate::ui::session::UiSession;
 use crate::ui::slots::{SlotRow, SlotState};
+use crate::versions::RELEASE;
 
 /// Where a page was asked for: its address with its query, and the slot the query opens in the
 /// rail. A query that does not read leaves every slot closed.
@@ -102,6 +103,8 @@ pub struct Loaded {
 pub struct ShellView {
     /// The bundle directory the page loads its stylesheet and script from.
     pub assets: &'static str,
+    /// The release of yw the server is.
+    pub release: &'static str,
     /// The project.
     pub project: ProjectMark,
     /// The member signed in.
@@ -348,6 +351,7 @@ pub async fn load(
     let project = &loaded.me.project;
     let shell = ShellView {
         assets: BUNDLE_HASH,
+        release: RELEASE,
         project: ProjectMark {
             shown: project.look.shown(&project.slug).to_owned(),
             slug: project.slug.clone(),

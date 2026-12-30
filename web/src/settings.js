@@ -40,6 +40,7 @@ import { textDesk } from './text-desk.js';
  * @property {import('./send-key.js').SendKey} sends
  * @property {import('./editors.js').EditorChoice} editors
  * @property {import('./browser-alerts.js').BrowserAlerts} alerts
+ * @property {import('./release-news.js').ReleaseNews} releases
  * @property {() => void} showHelp
  * @property {() => void} onSignedOut
  */
@@ -66,7 +67,7 @@ const BURST_MS = 500;
  * @returns {() => void}
  * @throws {import('./shape.js').ContractError} when the page lacks its configuration
  */
-export function mountSettings(root, app, { window, subscribe, connection, door, look, sends, editors, alerts, showHelp, onSignedOut }) {
+export function mountSettings(root, app, { window, subscribe, connection, door, look, sends, editors, alerts, releases, showHelp, onSignedOut }) {
   const { document } = window;
   const commandKey = commandKeyOf(window);
   const account = accountOf(root.dataset);
@@ -92,7 +93,7 @@ export function mountSettings(root, app, { window, subscribe, connection, door, 
   const pools = poolDesk({ ...ofSealed, hidden: () => document.hidden });
   const tools = toolsDesk(ofSealed);
   const firstSteps = firstStepsCard(window);
-  const ports = { look, firstSteps, sends, editors, alerts, texts, labels, setups, commands, pools, tools, showHelp };
+  const ports = { look, firstSteps, sends, editors, alerts, texts, labels, setups, commands, pools, tools, releases, showHelp };
   /** An answer can come after the teardown: it draws nothing then. */
   const draw = () => {
     if (stands) {
@@ -138,6 +139,7 @@ export function mountSettings(root, app, { window, subscribe, connection, door, 
   const leaveConnection = connection.subscribe(draw);
   const leaveLook = look.subscribe(draw);
   const leaveFirstSteps = firstSteps.subscribe(draw);
+  const leaveReleases = releases.subscribe(draw);
   const leaveSends = sends.subscribe(draw);
   const leaveEditors = editors.subscribe(draw);
   const leaveAlerts = alerts.subscribe(draw);
@@ -152,6 +154,7 @@ export function mountSettings(root, app, { window, subscribe, connection, door, 
     leaveConnection();
     leaveLook();
     leaveFirstSteps();
+    leaveReleases();
     leaveSends();
     leaveEditors();
     leaveAlerts();

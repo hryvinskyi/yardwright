@@ -1760,7 +1760,8 @@ drawn in one frame:
   every claim by who holds it and for how long, and what happened today. Until a run of yours has reached a pull
   request, the card *Get started* stands above it all: sign in with `yw`, have a computer listen, have an agent ready
   there, take a run to a pull request. Each step says what to run or where to go, and ticks itself off while the page is
-  open. *Hide* takes the card away in this browser; *Settings*, under *Appearance*, shows it again.
+  open. *Hide* takes the card away in this browser; *Settings*, under *Appearance*, shows it again. After the server
+  was upgraded, a line leads to what the release brought, until you read it or press *Hide*.
 - **Kanban** (`/ui/kanban`): every open item as a card, in the column of how far its work got: *Ready*, *Working*,
   *Checks* (the checks of a managed run are at work), *Review* (a pull request in review, or a run whose work another
   agent reviews), *Needs you* (work that waits for a person: a decision, an answer to an agent, the review of a run's
@@ -1932,6 +1933,8 @@ drawn in one frame:
   [what they execute](docs/operations.md#change-the-commands-of-runs-from-the-browser), *Worktrees…*
   [the pool they work in](docs/operations.md#change-the-worktree-pool-from-the-browser) and *Agent tools…*
   [what their agents are given](docs/operations.md#change-what-agents-are-given-from-the-browser).
+- **What is new** (`/ui/new`): what each release of yw brought, from 0.9.0 on, and what to do when you upgrade. The
+  same text is in [`CHANGELOG.md`](CHANGELOG.md). *Settings*, under *Release*, says which one your server runs.
 - **Keys**: `?` shows the keys of the page you are on. `g` and then a letter goes to a screen: `g` `k` to Kanban, `g` `i`
   to Inbox. No such key acts while you write in a field. A keyboard set to another alphabet works too: a letter counts by
   its place then.

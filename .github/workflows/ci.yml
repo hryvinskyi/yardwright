@@ -54,6 +54,8 @@ jobs:
         run: cargo xtask layers
       - name: The keys, routes and codes that others rely on are the recorded ones
         run: cargo xtask surface --check
+      - name: The changelog tells of the version that is being built
+        run: cargo xtask release-notes
       - name: No count that may only go down is raised, by the program the tests built
         run: target/debug/yw ratchet --base origin/main
 

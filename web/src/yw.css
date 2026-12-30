@@ -337,6 +337,8 @@ kbd { margin-left: auto; padding: 0 5px; border: 1px solid var(--line-2); border
 /* Screen: now */
 .now { max-width: 1240px; margin: 0 auto; padding: 36px 32px 56px; display: grid; gap: 36px; }
 [data-screen="now"] .banner--standing { width: min(1176px, 100% - 64px); margin-left: auto; margin-right: auto; }
+.news-strip { max-width: 1240px; margin: 0 auto; padding: 24px 32px 0; }
+.news-strip[hidden] { display: none; }
 .first-steps { max-width: 1240px; margin: 0 auto; padding: 36px 32px 0; }
 .first-steps:empty { display: none; }
 .first { display: grid; gap: 18px; padding: 20px 22px 22px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); }
@@ -359,6 +361,17 @@ kbd { margin-left: auto; padding: 0 5px; border: 1px solid var(--line-2); border
 .first__command { width: min(360px, 100%); margin-top: 2px; }
 .first__link { color: var(--accent); font-size: 13px; }
 .first__link:hover { text-decoration: underline; text-underline-offset: 2px; }
+.doc { display: grid; gap: 10px; max-width: 736px; padding: 20px 24px 56px; line-height: 1.55; }
+.doc h2 { margin-top: 28px; padding-top: 24px; border-top: 1px solid var(--line); font-size: 18px; font-weight: 600; letter-spacing: -.01em; }
+.doc h3 { margin-top: 12px; font-size: 14px; font-weight: 600; }
+.doc :is(ul, ol) { display: grid; gap: 8px; padding-left: 20px; color: var(--text-2); }
+.doc ul { list-style: disc; }
+.doc ol { list-style: decimal; }
+.doc li::marker { color: var(--text-3); }
+.doc strong { font-weight: 600; color: var(--text); }
+.doc code { font: 400 .92em var(--mono); color: var(--text); overflow-wrap: anywhere; }
+.doc a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.doc pre { padding: 10px 12px; border-radius: 8px; background: var(--sunk); overflow-x: auto; }
 .hello h1 { font-size: 28px; font-weight: 600; letter-spacing: -.02em; }
 .hello p { margin-top: 4px; color: var(--text-2); }
 .needs { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
@@ -394,7 +407,8 @@ a.sq:hover { transform: scale(1.2); }
 }
 @media (max-width: 760px) {
   .now { padding: 24px 16px 40px; }
-  .first-steps { padding: 16px 16px 0; }
+  .news-strip, .first-steps { padding: 16px 16px 0; }
+  .doc { padding: 16px 16px 40px; }
   .first { padding: 16px; }
   .first__cols { grid-template-columns: minmax(0, 1fr); }
   [data-screen="now"] .banner--standing { width: calc(100% - 32px); }

@@ -3691,7 +3691,7 @@ project writable there again. Export it once more after such a restore, and dele
 
 ## Upgrading
 
-1. Read the release's notes.
+1. Read the release's notes, on GitHub or in [`CHANGELOG.md`](../CHANGELOG.md): *Upgrading* says what to do.
 2. Take a snapshot: `docker compose exec yw /yw-server admin snapshot`.
 3. Set `YW_VERSION` in `.env` to the new release, then `docker compose pull && docker compose up -d`.
 

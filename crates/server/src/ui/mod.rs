@@ -72,6 +72,7 @@ mod kanban;
 mod links;
 mod live;
 mod look;
+mod markdown;
 mod matching;
 mod moments;
 mod news;
@@ -80,6 +81,7 @@ mod now;
 mod project;
 mod questions;
 mod queue;
+mod release_news;
 mod render;
 mod return_to;
 mod run_control;
@@ -159,6 +161,7 @@ pub fn routes(state: AppState) -> Router<AppState> {
         .route("/ui/project", get(project::page))
         .route("/ui/project/keep", post(project::keep))
         .route("/ui/settings", get(settings::page))
+        .route("/ui/new", get(release_news::page))
         .route("/ui/claims", get(claims::list))
         .route("/ui/claims/{item}", get(claims::inspect))
         .route("/ui/items/{id}", get(item::page))

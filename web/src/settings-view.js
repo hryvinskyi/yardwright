@@ -1,8 +1,8 @@
 // @ts-check
 /**
  * The page of the settings: who the person is for the project, how the pages look, which key sends what
- * is typed, which editor files are opened in, what calls the person, the texts the person saved, the labels
- * of the project, and what the person's machines are set to. Each choice acts at once; only a text, a
+ * is typed, which editor files are opened in, what calls the person, which yw the server runs, the texts
+ * the person saved, the labels of the project, and what the person's machines are set to. Each choice acts at once; only a text, a
  * label and what a machine's runs do are saved.
  *
  * What the server is asked for stands last: it grows when the answer comes, and so moves nothing that a
@@ -34,6 +34,7 @@ import { SavedTexts } from './settings-texts.js';
  * @property {import('./machine-commands-desk.js').CommandsDesk} commands
  * @property {import('./machine-pool-desk.js').PoolDesk} pools
  * @property {import('./machine-tools-desk.js').ToolsDesk} tools
+ * @property {Pick<import('./release-news.js').ReleaseNews, 'release' | 'isNew'>} releases
  * @property {() => void} showHelp
  */
 
@@ -163,6 +164,13 @@ function Alerts({ alerts }) {
   );
 }
 
+/** @param {Pick<SettingsPorts, 'releases'>} props */
+const Release = ({ releases }) => h(
+  Part,
+  { id: 'settings-release', title: 'Release', says: `This server runs yw ${releases.release}.` },
+  h('p', {}, h('a', { class: 'lnk lnk--named', href: '/ui/new' }, 'What is new'), releases.isNew() ? h('span', { class: 'hint' }, ' · not read yet') : null),
+);
+
 /** @param {{ ports: SettingsPorts, account: import('./account.js').Account, known: Known, commandKey: string }} props */
 export const SettingsView = ({ ports, account, known, commandKey }) => [
   h('div', { class: 'bar-top' }, h('h1', { tabIndex: -1 }, 'Settings')),
@@ -174,6 +182,7 @@ export const SettingsView = ({ ports, account, known, commandKey }) => [
     h(Keys, { sends: ports.sends, commandKey, showHelp: ports.showHelp }),
     h(Editor, { editors: ports.editors }),
     h(Alerts, { alerts: ports.alerts }),
+    h(Release, { releases: ports.releases }),
     h(SavedTexts, { desk: ports.texts }),
     h(Labels, { desk: ports.labels }),
     h(Machines, { known, desks: ports }),

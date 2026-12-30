@@ -34,6 +34,7 @@ async fn every_screen_answers_in_the_frame_with_its_own_entry_current() {
         ("/ui/areas", "areas", true),
         ("/ui/inbox", "inbox", true),
         ("/ui/search", "search", false),
+        ("/ui/new", "releases", false),
     ];
     for (path, name, split) in screens {
         let page = browser.get(&world, path).await;
@@ -62,8 +63,8 @@ async fn every_screen_answers_in_the_frame_with_its_own_entry_current() {
             "{path}"
         );
         let current = page.text.matches(r#"aria-current="page""#).count();
-        if name == "search" {
-            assert_eq!(current, 0, "Search is no entry of the navigation");
+        if ["search", "releases"].contains(&name) {
+            assert_eq!(current, 0, "{path} is no entry of the navigation");
         } else {
             assert_eq!(current, 1, "{path}");
             assert!(page.is_at(path), "{path}: {}", page.text);

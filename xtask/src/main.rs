@@ -7,7 +7,9 @@
 //!   `xtask/layers.toml` says;
 //! - `surface` renders `docs/surface.txt`, the keys, routes and codes that others rely on, and
 //!   `docs/run-settings.md`, what each key of `run.toml` says;
-//! - `surface --check` fails, naming the lines, when the code says otherwise than these files.
+//! - `surface --check` fails, naming the lines, when the code says otherwise than these files;
+//! - `release-notes` prints what `CHANGELOG.md` says of the workspace's version, and fails when it says
+//!   nothing.
 
 #![cfg_attr(
     not(test),
@@ -22,6 +24,7 @@
 
 mod integrations;
 mod layers;
+mod release_notes;
 mod surface;
 
 use std::path::{Path, PathBuf};
@@ -29,7 +32,8 @@ use std::process::ExitCode;
 
 const USAGE: &str = "usage: cargo xtask integrations [--check]
        cargo xtask layers
-       cargo xtask surface [--check]";
+       cargo xtask surface [--check]
+       cargo xtask release-notes";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -54,6 +58,7 @@ fn main() -> ExitCode {
         ["layers"] => hold_layers(&root),
         ["surface"] => write_surface(&root),
         ["surface", "--check"] => check_surface(&root),
+        ["release-notes"] => tell_release(&root),
         _ => {
             eprintln!("{USAGE}");
             ExitCode::from(2)
@@ -129,6 +134,19 @@ fn hold_layers(root: &Path) -> ExitCode {
         }
         Err(error) => {
             eprintln!("xtask layers: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn tell_release(root: &Path) -> ExitCode {
+    match release_notes::of_this_version(root) {
+        Ok(notes) => {
+            println!("{notes}");
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("xtask release-notes: {error}");
             ExitCode::FAILURE
         }
     }
