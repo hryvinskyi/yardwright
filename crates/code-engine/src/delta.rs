@@ -156,9 +156,30 @@ fn only_in<'p>(
 /// A dependency by what names it.
 type Needed<'p> = (&'p RelativePath, &'p Ecosystem, &'p str);
 
-/// The versions of every dependency: the locked ones, or else what the manifest admits.
-fn versions(packages: &[Package]) -> BTreeMap<Needed<'_>, BTreeSet<&str>> {
-    let mut all: BTreeMap<Needed<'_>, BTreeSet<&str>> = BTreeMap::new();
+/// The versions of a dependency, over all packages that need it.
+#[derive(Default, PartialEq, Eq)]
+struct Versions<'p> {
+    locked: BTreeSet<&'p str>,
+    /// Those that the manifest admits.
+    required: BTreeSet<&'p str>,
+}
+
+impl Versions<'_> {
+    /// The versions as an answer tells them beside those of the other state.
+    fn told(&self, other: Option<&Self>) -> Vec<String> {
+        // Where the lock file holds the same, only the manifest says what is other.
+        let is_locked_alike = other.is_some_and(|other| other.locked == self.locked);
+        let told = if self.locked.is_empty() || is_locked_alike {
+            &self.required
+        } else {
+            &self.locked
+        };
+        told.iter().map(|one| (*one).to_owned()).collect()
+    }
+}
+
+fn versions(packages: &[Package]) -> BTreeMap<Needed<'_>, Versions<'_>> {
+    let mut all: BTreeMap<Needed<'_>, Versions<'_>> = BTreeMap::new();
     for package in packages {
         for dependency in &package.dependencies {
             let needed = (
@@ -167,11 +188,10 @@ fn versions(packages: &[Package]) -> BTreeMap<Needed<'_>, BTreeSet<&str>> {
                 dependency.name.as_str(),
             );
             let versions = all.entry(needed).or_default();
-            if dependency.locked.is_empty() {
-                versions.extend(dependency.requirement.as_deref());
-            } else {
-                versions.extend(dependency.locked.iter().map(String::as_str));
-            }
+            versions.required.extend(dependency.requirement.as_deref());
+            versions
+                .locked
+                .extend(dependency.locked.iter().map(String::as_str));
         }
     }
     all
@@ -183,19 +203,17 @@ fn changed_dependencies(
 ) -> Vec<(RelativePath, DependencyChange)> {
     let (before, after) = (versions(before), versions(after));
     let needed: BTreeSet<&Needed<'_>> = before.keys().chain(after.keys()).collect();
-    let told = |versions: Option<&BTreeSet<&str>>| -> Option<Vec<String>> {
-        versions.map(|all| all.iter().map(|one| (*one).to_owned()).collect())
-    };
     needed
         .into_iter()
         .filter(|needed| before.get(*needed) != after.get(*needed))
         .map(|needed| {
             let (manifest, ecosystem, package) = *needed;
+            let (old, new) = (before.get(needed), after.get(needed));
             let change = DependencyChange {
                 ecosystem: ecosystem.clone(),
                 package: package.to_owned(),
-                before: told(before.get(needed)),
-                after: told(after.get(needed)),
+                before: old.map(|old| old.told(new)),
+                after: new.map(|new| new.told(old)),
             };
             (manifest.clone(), change)
         })

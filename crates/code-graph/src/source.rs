@@ -73,6 +73,12 @@ impl<'g> Files<'g> {
         self.texts.read(path, &chosen.text)
     }
 
+    /// The text of a file that is too large to be read as code.
+    pub(crate) fn large_text(&self, path: &RelativePath) -> Result<Vec<u8>> {
+        let large = self.selection.large.get(path).ok_or(Error::Moved)?;
+        self.texts.read(path, &large.text)
+    }
+
     /// The working tree, when these are the files of something else.
     pub(crate) fn working_tree(&self) -> Option<WorkingTree<'g>> {
         match self.view {

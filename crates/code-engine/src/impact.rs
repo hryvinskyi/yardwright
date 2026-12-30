@@ -15,6 +15,7 @@ use crate::explore::Bound;
 use crate::fates::{FateOf, Fates};
 use crate::federation::Beside;
 use crate::limits::Limits;
+use crate::needs;
 use crate::telling::{Ending, MOST_VISITED, Patience, Piece, Telling, Told};
 use crate::view::Joint;
 use crate::views::{Sight, Views};
@@ -118,7 +119,7 @@ pub(crate) fn impact_beside<R: GraphReader + ?Sized>(
     let mut telling = Telling::new(*limits, MOST_VISITED, from, size, &has_begun);
     let sights = (Sight::home(&views.0), Sight::home(&views.1));
     let gaps = beside.gaps();
-    let walked = tell_all(sights, &mut telling, (&comparison, gaps), &fate_of);
+    let walked = tell_all(sights, &mut telling, (&comparison, delta, gaps), &fate_of);
     let Ending { reason, next } = telling.ending(walked)?;
 
     let mut part = telling.part;
@@ -143,7 +144,7 @@ pub(crate) fn impact_beside<R: GraphReader + ?Sized>(
 fn tell_all<R: GraphReader + ?Sized>(
     (before, after): (Sight<'_, R>, Sight<'_, R>),
     telling: &mut Telling<'_>,
-    (comparison, gaps): (&Comparison, Vec<Gap>),
+    (comparison, delta, gaps): (&Comparison, &Delta, Vec<Gap>),
     fate_of: &FateOf<'_>,
 ) -> Result<(), EngineError> {
     let own = comparison.gaps.iter().cloned();
@@ -160,6 +161,7 @@ fn tell_all<R: GraphReader + ?Sized>(
         telling.tell(Piece::of(change, old.chain(new).collect()))?;
     }
     telling.finish();
+    needs::tell((before.view, after.view), delta, telling)?;
     let mut walk = Walk::new(telling, fate_of);
     for altered in &comparison.all {
         match (&altered.before, &altered.after) {

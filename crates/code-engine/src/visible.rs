@@ -1,7 +1,7 @@
 //! A graph as a caller sees it of whom a part is closed.
 
 mod conditions;
-mod pages;
+pub(crate) mod pages;
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
@@ -14,8 +14,8 @@ use yw_code_model::names::{Directory, RelativePath};
 use yw_code_model::packages::{Dependency, Package};
 use yw_code_model::reader::{
     Binding, BindingTarget, Coverage, DeclarationRow, FileId, FileRow, GapScope, GraphReader,
-    ImportRow, Observation, Page, ReadError, ReferenceId, ReferenceRow, Resolution, SourceFile,
-    SymbolId,
+    ImportRow, Moved, Observation, Page, ReadError, ReferenceId, ReferenceRow, Resolution,
+    SourceFile, SymbolId,
 };
 use yw_code_model::snapshot::Version;
 
@@ -193,13 +193,15 @@ impl Part {
         seen.filter_map(Result::transpose).collect()
     }
 
-    /// Whether both ends of a binding are open. One that leads out of the repository has one end.
+    /// Whether both ends of a binding are open and it holds. One that leads out of the repository has
+    /// one end.
     fn binds<R: GraphReader + ?Sized>(
         &self,
         reader: &R,
         binding: &Binding,
     ) -> Result<bool, ReadError> {
         Ok(self.has(reader, binding.reference.file)?
+            && reader.moved(binding.reference)?.is_none()
             && match &binding.target {
                 BindingTarget::Here(target) => self.has(reader, target.file)?,
                 BindingTarget::Outside(_) => true,
@@ -488,6 +490,15 @@ impl<R: GraphReader + ?Sized> GraphReader for Visible<'_, R> {
         match &self.part {
             None => Ok(bindings),
             Some(part) => part.bindings(self.reader, bindings),
+        }
+    }
+
+    /// What changed may be closed. So nothing is said of it, and a binding that it touches is not
+    /// given.
+    fn moved(&self, reference: ReferenceId) -> Result<Option<Moved>, ReadError> {
+        match &self.part {
+            None => self.reader.moved(reference),
+            Some(_) => Ok(None),
         }
     }
 

@@ -64,7 +64,7 @@ pub(super) fn first_of<T>(
 }
 
 /// Bindings up to the end of those of one reference: a page never ends between two of them.
-pub(super) fn whole_references(mut rows: Vec<Binding>, most: usize) -> Page<Binding> {
+pub(crate) fn whole_references(mut rows: Vec<Binding>, most: usize) -> Page<Binding> {
     let end = match most.checked_sub(1).map(|last| rows.get(last)) {
         None => 0,
         Some(None) => rows.len(),

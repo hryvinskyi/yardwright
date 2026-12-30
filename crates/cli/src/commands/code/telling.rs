@@ -16,7 +16,7 @@ use yw_secret::model::shown;
 
 pub(super) use answers::{exploration, types};
 pub(super) use changes::impact;
-pub(super) use state::{anchors, artifact, census, status, synchronised};
+pub(super) use state::{anchors, artifact, census, files, observed, status, synchronised};
 
 /// A text of parts, each below its heading and apart from the next by an empty line.
 struct Parts(String);

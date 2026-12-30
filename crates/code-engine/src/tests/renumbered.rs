@@ -9,7 +9,7 @@ use yw_code_model::interfaces::InterfaceFact;
 use yw_code_model::names::RelativePath;
 use yw_code_model::packages::Package;
 use yw_code_model::reader::{
-    Binding, Coverage, DeclarationRow, FileId, FileRow, GapScope, GraphReader, ImportRow,
+    Binding, Coverage, DeclarationRow, FileId, FileRow, GapScope, GraphReader, ImportRow, Moved,
     Observation, Page, ReadError, ReferenceId, ReferenceRow, Resolution, SourceFile, SymbolId,
 };
 use yw_code_model::snapshot::Version;
@@ -218,6 +218,10 @@ impl GraphReader for Renumbered {
 
     fn bindings_from(&self, _: ReferenceId) -> Result<Vec<Binding>, ReadError> {
         Ok(Vec::new())
+    }
+
+    fn moved(&self, _: ReferenceId) -> Result<Option<Moved>, ReadError> {
+        Ok(None)
     }
 
     fn bindings_to(

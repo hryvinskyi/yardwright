@@ -68,6 +68,18 @@ impl ManifestReader for CargoReader {
     }
 }
 
+/// What each feature switches on besides.
+fn features(manifest: &Manifest<'_>) -> BTreeMap<String, Vec<String>> {
+    let table = manifest.root().table("features");
+    let entries = table.iter().flat_map(|table| table.entries());
+    let mut features = BTreeMap::new();
+    for entry in entries {
+        let on = entry.texts().into_iter().map(|(name, _)| name.to_owned());
+        features.insert(entry.key().to_owned(), on.collect());
+    }
+    features
+}
+
 impl<'f> Repository<'f> {
     fn package(
         &self,
@@ -106,6 +118,7 @@ impl<'f> Repository<'f> {
             manifest: manifest.path().clone(),
             roots: roots(self.files, directory, manifest, gaps),
             dependencies: dependencies(self, directory, manifest, workspace, locked, gaps),
+            features: features(manifest),
         })
     }
 

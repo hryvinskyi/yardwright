@@ -14,8 +14,8 @@ use crate::names::{RelativePath, RepositoryId};
 use crate::packages::Package;
 use crate::reader::{
     Binding, BindingTarget, Coverage, DeclarationRow, FileId, FileRow, GapScope, GraphReader,
-    ImportRow, Observation, Page, ReadError, ReferenceId, ReferenceRow, Resolution, SourceFile,
-    SymbolId,
+    ImportRow, Moved, Observation, Page, ReadError, ReferenceId, ReferenceRow, Resolution,
+    SourceFile, SymbolId,
 };
 use crate::snapshot::{Layer, Revision, Version};
 
@@ -522,6 +522,10 @@ impl GraphReader for MemoryGraph {
             .filter(|binding| binding.reference == reference)
             .cloned()
             .collect())
+    }
+
+    fn moved(&self, _: ReferenceId) -> Result<Option<Moved>, ReadError> {
+        Ok(None)
     }
 
     fn bindings_to(

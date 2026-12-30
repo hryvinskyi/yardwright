@@ -214,6 +214,17 @@ impl Binding {
     }
 }
 
+/// What builds said of a reference in another state of the code, from which something changed that may
+/// lead it elsewhere.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Moved {
+    /// The revision that they saw.
+    pub from: Revision,
+    /// Whether the text that holds the reference, or one that holds what it led to, is another. A
+    /// binding between such texts is not given.
+    pub ends: bool,
+}
+
 /// A run of a declaration that a report of coverage saw.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Observation {

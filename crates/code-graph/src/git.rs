@@ -4,6 +4,7 @@
 mod disk;
 mod listing;
 mod objects;
+mod remotes;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

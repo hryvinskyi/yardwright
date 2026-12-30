@@ -86,6 +86,7 @@ impl ManifestReader for NpmReader {
                 manifest: manifest.path().clone(),
                 roots: roots(&repository, directory, manifest, &mut gaps),
                 dependencies: dependencies(&repository, directory, manifest),
+                features: BTreeMap::new(),
             });
         let packages = packages.collect();
         gaps.sort_by(|one, other| (&one.path, one.site).cmp(&(&other.path, other.site)));

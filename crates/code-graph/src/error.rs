@@ -9,6 +9,8 @@ use yw_code_model::names::RelativePath;
 use yw_code_model::place::Place;
 use yw_code_store::{SourceError, StoreError};
 
+use crate::mismatch::Mismatch;
+
 /// Why the graph of a checkout could not do what it was asked.
 #[derive(Debug, Error)]
 pub enum Error {
@@ -50,9 +52,9 @@ pub enum Error {
         /// The place that was asked for.
         place: Place,
     },
-    /// The index of a build is not what its manifest says, or not of this code.
-    #[error("The semantic index does not match the requested revision, sources or encoding.")]
-    Artifact,
+    /// What a build or its tests handed over is not what its manifest says, or not of this code.
+    #[error("Nothing was taken in: {0}.")]
+    Artifact(Mismatch),
     /// The list of citations cannot be read.
     #[error("Supply a JSON list of up to 4096 code references with an id, path, symbol and part.")]
     Anchors,
@@ -60,6 +62,12 @@ pub enum Error {
 
 /// What a graph gives, or why it does not.
 pub type Result<T> = std::result::Result<T, Error>;
+
+impl From<Mismatch> for Error {
+    fn from(mismatch: Mismatch) -> Self {
+        Self::Artifact(mismatch)
+    }
+}
 
 impl From<Error> for SourceError {
     fn from(error: Error) -> Self {

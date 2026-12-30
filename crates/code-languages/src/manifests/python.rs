@@ -111,6 +111,7 @@ impl ManifestReader for PythonReader {
                     manifest: own.manifest.clone(),
                     roots: roots(files, directory),
                     dependencies: found.collect(),
+                    features: BTreeMap::new(),
                 }
             })
             .collect();

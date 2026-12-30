@@ -62,7 +62,15 @@ and constants that keep values of the type, and how many more there are. It says
 reaches the caller.
 
 `yw impact` prints what changed, the uses that lead nowhere now, who else depends on the change, and the same parts
-for implementations, tests and code.
+for implementations, tests and code. Besides definitions, these can be changed:
+
+| Told as | What it means | Who depends on it |
+|---|---|---|
+| `dependency changed` | A package was added or removed, or its version changed. The versions are the locked ones. They are the required ones when none is locked, or when the lock file holds the same version before and after | The imports that lead to the package, in the files of the package whose manifest needs it |
+| `configuration changed` | A manifest says something else that is not about a dependency | The files in which a name leads to another module by the new manifest, and those with code under a feature of `Cargo.toml` that switches on something else |
+| `evidence changed` | The file is the same in both states, and the builds of the two say something else of it | Nobody: the code is the same |
+
+A use of a package by its full path, without an import, is not listed.
 
 An empty answer has two forms. "There is no such definition" means that everything was looked at. "No such definition
 was found, and not everything is known" means that a part named under "Not known" may hide one. Neither is a failure:
@@ -169,8 +177,12 @@ yw code prune --rev HEAD
   state, the files left out by reason, and how much will be known of each language. It writes nothing.
 - `sync` reuses unchanged per-file facts. A reference records a symbolic target once. Queries resolve it against
   the chosen set of files, so adding a second definition can make an old call ambiguous without reparsing its file.
+  With `--require <language>=<level>`, such as `--require rust=semantic`, it names each file of the language that is
+  covered below the level, and the exit status is 1. The levels are `syntax`, `declared` and `semantic`. Repeat the
+  option for more languages.
 - `status` names the requested commit and the indexed one and says whether the graph is current. It shows the coverage
-  of each language and why files were last read anew. It counts the places that a file does not tell by itself, by
+  of each language, the builds and the reports of coverage that were imported, the files that a build no longer covers,
+  and why files were last read anew. It counts the places that a file does not tell by itself, by
   reason. Where a name leads in other files is settled only when a question asks for it, so `status` does not count
   those.
 - `index` forces a fresh parse. A rebuild invalidates imported bindings that use the rebuilt files. Reimport
@@ -197,21 +209,35 @@ file when it holds the name that was asked for.
 
 A trusted build can supply an `index.scip` and a JSON manifest captured from the same inputs. Run the import
 locally with a full commit ID in the manifest. Each document path must be relative to the repository root.
-The project URI must match the one recorded by the indexer. Use a distinct build name per configuration.
+The project URI must match the one recorded by the indexer.
 
 ```json
 {
   "revision": "<full Git commit ID>",
+  "repository": "example.com/acme/widgets",
   "project_root": "file:///build/example",
   "indexer": "example-indexer",
   "version": "1.0.0",
   "build": "linux-debug",
+  "configuration": "--features fast",
   "sha256": "<lowercase SHA-256 of index.scip>",
+  "inputs": {
+    "Cargo.lock": "<lowercase SHA-256 of the Git blob contents>"
+  },
   "files": {
     "src/lib.rs": "<lowercase SHA-256 of the Git blob contents>"
   }
 }
 ```
+
+Three fields are optional:
+
+- `repository` is the host and the path of the repository. It is compared with the remotes of the checkout, when there
+  are any.
+- `configuration` is what the build was told apart from its sources. It becomes a part of the build's name, so two
+  configurations of one build stand beside each other.
+- `inputs` names manifests and lock files that the build read. Each must have the same contents at the commit, and be
+  a file that the graph reads.
 
 ```sh
 yw code import-scip index.scip --manifest build.json
@@ -220,11 +246,66 @@ yw explore 'Transport::send' --rev HEAD
 
 The importer checks the manifest, tool metadata, source bytes, artifact digest and ranges. It reads one
 document at a time with a 16 MiB limit per message and accepts explicit UTF-8, UTF-16 and UTF-32 position
-encodings. It links exact ranges already recognized by the syntax parser. Unmatched occurrences cannot create
-new declarations. The binding count shows how many references matched. A rejected import rolls back. Successful
-imports replace the same build name and coexist with other builds for the selected commit. Conflicting targets
-remain ambiguous. Switching the selected revision drops its previous imports. Working and staged views use
-syntax alone.
+encodings. An index that does not say its encoding is accepted while every line it names up to the column is plain
+ASCII. It links exact ranges already recognized by the syntax parser. Unmatched occurrences cannot create
+new declarations. The binding count shows how many references matched. A rejected import says why, rolls back and
+leaves the earlier bindings. Successful imports replace the same build name and coexist with other builds for the
+selected commit. When the new index lacks files that the one before it covered, the import and `yw code status` name
+them. Conflicting targets remain ambiguous. Switching the selected revision drops its previous imports.
+
+### Bindings and local changes
+
+Working and staged views use the bindings of the commit at `HEAD`, once that commit was indexed and a build was
+imported for it. They count between files that are the same as in that commit. A use in a changed file, or of a
+definition in one, is read from the code alone.
+
+Such a binding stays proven until something else changed that its place can depend on: another file of its package or
+of a package that this one needs, or a manifest. Then the old target is shown under "Possible uses", and "Not known"
+names the commit that the build saw. These changes leave the binding proven:
+
+- a change inside the body of a function whose result type the code states;
+- a change in a package that the caller's package does not depend on.
+
+Code that Git tracks in a directory that `census` leaves out, such as a vendored package, is not compared. After a
+change there by hand, a binding can still be shown as proven.
+
+## Show which tests ran a definition
+
+A build can also supply an LCOV report of its tests, with a manifest:
+
+```json
+{
+  "revision": "<full Git commit ID>",
+  "build": "linux-debug",
+  "tool": "example-coverage",
+  "version": "1.0.0",
+  "sha256": "<lowercase SHA-256 of lcov.info>",
+  "project_root": "/build/example",
+  "result": "passed",
+  "tests": {
+    "sends_once": "passed"
+  },
+  "files": {
+    "src/lib.rs": "<lowercase SHA-256 of the Git blob contents>"
+  }
+}
+```
+
+```sh
+yw code import-coverage lcov.info --manifest coverage.json
+yw explore 'Transport::send' --rev HEAD
+```
+
+- `project_root`, `result`, `tests` and `files` are optional. `project_root` is needed when the report names whole
+  paths of another machine.
+- The name of a test is the `TN` line of the report. A report without test names says only that a definition ran.
+- `tests` says how each test ended, and `result` how the whole run ended: `passed` or `failed`. A test that `tests`
+  does not name has passed when the whole run passed. When the run failed, its result is unknown.
+
+Under "Tests", `sends_once  ran send: passed` comes from a report. A test that is there only because calls lead from it
+to the definition says that nothing shows that it ran it. A line that two functions share counts for neither, unless
+the report counts the functions themselves. For a working or staged view, a report counts for each file that is the
+same as in the commit at `HEAD`.
 
 ## Give a trusted agent local access
 

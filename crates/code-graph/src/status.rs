@@ -9,9 +9,14 @@ use yw_code_model::digest::Digest;
 use yw_code_model::facts::FactsVersion;
 use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::names::{Language, RelativePath};
-use yw_code_model::reader::{BindingSource, Coverage, GapScope, GraphReader, ReadError};
+use yw_code_model::publication::Requirements;
+use yw_code_model::reader::{
+    BindingSource, Coverage, CoverageLevel, GapScope, GraphReader, ReadError,
+};
 use yw_code_model::snapshot::{Layer, ResolverVersion, Revision, Version};
-use yw_code_store::{Extractor, Listing, Reader, SyncReport, Versions, ViewStatus, Witness};
+use yw_code_store::{
+    CoveredAt, Extractor, Listing, Reader, Report, SyncReport, Versions, ViewStatus, Witness,
+};
 
 use crate::error::{Error, Result};
 use crate::extractor::Adapters;
@@ -53,8 +58,38 @@ pub struct Kept {
     pub last: SyncReport,
     /// The builds and the programs outside that spoke of the view.
     pub witnesses: Vec<Witnessed>,
+    /// The reports of coverage that were taken in for the view.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub reports: Vec<Reported>,
     /// The size of the whole cache, in bytes.
     pub bytes: u64,
+}
+
+/// A file that is covered below what is required of its language.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Below {
+    /// The file.
+    pub path: RelativePath,
+    /// Its language.
+    pub language: Language,
+    /// How well it is covered.
+    pub level: CoverageLevel,
+}
+
+/// The files that fall short of what is required, in the order of their paths.
+pub(crate) fn below(files: Vec<CoveredAt>, required: &Requirements) -> Vec<Below> {
+    let falls_short = |file: &CoveredAt| {
+        let least = required.languages.get(&file.language);
+        least.is_some_and(|least| file.level < *least)
+    };
+    let short = files.into_iter().filter(falls_short);
+    short
+        .map(|file| Below {
+            path: file.path,
+            language: file.language,
+            level: file.level,
+        })
+        .collect()
 }
 
 /// A build or a program outside that spoke of a view.
@@ -72,6 +107,19 @@ pub struct Witnessed {
     pub lost: Vec<RelativePath>,
 }
 
+/// A report of coverage that was taken in for a view.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Reported {
+    /// The digest of the report.
+    pub digest: Digest,
+    /// The commit that ran.
+    pub revision: Revision,
+    /// In how many files of the view it saw a run that holds.
+    pub files: u64,
+    /// How many of its runs hold.
+    pub runs: u64,
+}
+
 impl Kept {
     pub(crate) fn new(status: ViewStatus, mut coverage: Coverage, unknown: &[Gap]) -> Self {
         let ViewStatus {
@@ -80,7 +128,7 @@ impl Kept {
             files,
             last,
             witnesses,
-            reports: _,
+            reports,
             bytes,
         } = status;
         if let Some(texts) = coverage.languages.remove(&Language::text()) {
@@ -97,6 +145,7 @@ impl Kept {
             gaps,
             last,
             witnesses: witnesses.into_iter().map(Witnessed::from).collect(),
+            reports: reports.into_iter().map(Reported::from).collect(),
             bytes,
         }
     }
@@ -117,6 +166,23 @@ impl From<Witness> for Witnessed {
             files,
             pairs,
             lost,
+        }
+    }
+}
+
+impl From<Report> for Reported {
+    fn from(report: Report) -> Self {
+        let Report {
+            digest,
+            revision,
+            files,
+            runs,
+        } = report;
+        Self {
+            digest,
+            revision,
+            files,
+            runs,
         }
     }
 }

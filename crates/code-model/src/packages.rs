@@ -1,5 +1,7 @@
 //! Packages as their manifests and lock files state them.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::names::{Directory, Ecosystem, RelativePath};
@@ -25,6 +27,10 @@ pub struct Package {
     /// What it is built from.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dependencies: Vec<Dependency>,
+    /// The parts that a build can switch on, each with what it switches on besides, as the manifest
+    /// writes it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub features: BTreeMap<String, Vec<String>>,
 }
 
 /// A directory from which the modules of a package are counted.

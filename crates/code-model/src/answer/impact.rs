@@ -161,7 +161,8 @@ pub struct DependencyChange {
     pub ecosystem: Ecosystem,
     /// The name of the package.
     pub package: String,
-    /// The versions before the change: the locked ones, or where none is locked the requirement.
+    /// The versions before the change: the locked ones, or the requirement where none is locked or
+    /// the same ones are locked before and after.
     /// None when the package was not needed, and an empty list when it was needed and no version is
     /// stated.
     #[serde(default, skip_serializing_if = "Option::is_none")]

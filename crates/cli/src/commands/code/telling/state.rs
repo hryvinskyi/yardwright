@@ -1,7 +1,8 @@
 //! What is known of a checkout, and how current that is.
 
 use yw_code_graph::{
-    Adapter, AnchorReport, Artifact, Census, Evidence, Kept, Part, Status, Synchronised, Verdict,
+    Adapter, AnchorReport, Artifact, Census, Evidence, Kept, Observed, Part, Status, Synchronised,
+    Verdict,
 };
 use yw_code_model::reader::BindingSource;
 use yw_secret::model::shown;
@@ -74,7 +75,21 @@ pub(in crate::commands::code) fn synchronised(done: &Synchronised) -> String {
         did.parsed, did.reused, did.removed
     ));
     kept(&mut told, &done.kept);
+    told.add(
+        "Covered below what is required",
+        done.below.iter().map(|file| {
+            let path = shown(file.path.as_str());
+            format!("{path}  {}: {}", file.language, file.level.words())
+        }),
+    );
     told.end()
+}
+
+/// So many files and the verb that follows them.
+pub(in crate::commands::code) fn files(number: usize) -> String {
+    let verb = if number == 1 { "is" } else { "are" };
+    let number = u64::try_from(number).unwrap_or(u64::MAX);
+    format!("{} {verb}", count(number, "file"))
 }
 
 pub(in crate::commands::code) fn status(status: &Status) -> String {
@@ -124,17 +139,23 @@ fn kept(told: &mut Parts, kept: &Kept) {
     told.add("Coverage", languages.chain(unread));
     told.add(
         "Builds",
-        kept.witnesses.iter().map(|witness| {
-            let who = match &witness.source {
-                BindingSource::Build {
-                    build,
-                    indexer,
-                    version,
-                    ..
-                } => format!("{build} · {indexer} {version}"),
-                BindingSource::Adapter { id, version } => format!("{id} {version}"),
-            };
-            format!("{} · {} bound names", shown(&who), witness.pairs)
+        kept.witnesses
+            .iter()
+            .map(|witness| format!("{} · {} bound names", who(&witness.source), witness.pairs)),
+    );
+    told.add(
+        "No longer covered by a build",
+        kept.witnesses.iter().flat_map(|witness| {
+            let who = who(&witness.source);
+            let lost = witness.lost.iter();
+            lost.map(move |path| format!("{}  {who}", shown(path.as_str())))
+        }),
+    );
+    told.add(
+        "Reports of coverage",
+        kept.reports.iter().map(|report| {
+            let (runs, files) = (count(report.runs, "run"), count(report.files, "file"));
+            format!("{:.12} · {runs} in {files}", report.digest.to_string())
         }),
     );
     told.add(
@@ -155,8 +176,39 @@ fn kept(told: &mut Parts, kept: &Kept) {
     );
 }
 
+/// Who spoke of a view.
+fn who(source: &BindingSource) -> String {
+    let who = match source {
+        BindingSource::Build {
+            build,
+            indexer,
+            version,
+            ..
+        } => format!("{build} · {indexer} {version}"),
+        BindingSource::Adapter { id, version } => format!("{id} {version}"),
+    };
+    shown(&who)
+}
+
+pub(in crate::commands::code) fn observed(taken: &Observed) -> String {
+    let mut told = Parts::new(format!(
+        "{} · {} · {} in {}",
+        shown(taken.build.as_str()),
+        shown(&taken.tool),
+        count(taken.runs, "run"),
+        count(taken.files, "file")
+    ));
+    if taken.foreign > 0 {
+        let files = count(taken.foreign, "file");
+        told.say(&format!(
+            "The report also speaks of {files} that the graph does not have at that commit."
+        ));
+    }
+    told.end()
+}
+
 pub(in crate::commands::code) fn artifact(taken: &Artifact) -> String {
-    format!(
+    let mut told = Parts::new(format!(
         "{} · {} · {} files · {} occurrences · {} bound references · {} into other packages · {} unexplained",
         shown(&taken.build.to_string()),
         shown(&taken.indexer.to_string()),
@@ -165,7 +217,12 @@ pub(in crate::commands::code) fn artifact(taken: &Artifact) -> String {
         taken.bindings,
         taken.outside,
         taken.unexplained
-    )
+    ));
+    told.add(
+        "Covered by the index before this one and not by it",
+        taken.lost.iter().map(|path| shown(path.as_str())),
+    );
+    told.end()
 }
 
 pub(in crate::commands::code) fn anchors(report: &AnchorReport) -> String {

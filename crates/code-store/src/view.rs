@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use yw_code_model::digest::{Digest, EncodeError, digest_of_rows};
@@ -12,7 +12,7 @@ use yw_code_model::interfaces::InterfaceFact;
 use yw_code_model::names::{BuildId, Language, RelativePath, RepositoryId};
 use yw_code_model::packages::Package;
 use yw_code_model::publication::{FileEntry, Manifest, PackKind};
-use yw_code_model::reader::Coverage;
+use yw_code_model::reader::{Coverage, CoverageLevel};
 use yw_code_model::snapshot::{
     Layer, ResolverVersion, Revision, SelectionVersion, Shelf, SnapshotInputs, Version,
 };
@@ -21,7 +21,7 @@ use crate::codec::{Hash, Json, Text, digest, json, text};
 use crate::error::StoreError;
 use crate::evidence;
 use crate::key::ViewKey;
-use crate::report::{SyncReport, ViewStatus};
+use crate::report::{CoveredAt, SyncReport, ViewStatus};
 use crate::rows::ends;
 use crate::source::{Listing, Versions};
 
@@ -319,26 +319,49 @@ pub(crate) fn coverage(db: &Connection, view: i64) -> rusqlite::Result<Coverage>
         })?,
         ..Coverage::default()
     };
-    let mut statement = db.prepare_cached(COVERAGE)?;
+    let mut statement = db.prepare_cached(&format!(
+        "SELECT language, level, count(*) FROM ({LEVELS}) GROUP BY 1, 2"
+    ))?;
     let mut rows = statement.query([view])?;
     while let Some(row) = rows.next()? {
         let of = coverage.languages.entry(text(row, 0)?).or_default();
         let files: u64 = row.get(2)?;
-        match row.get(1)? {
-            0_u32 => of.syntax += files,
-            1 => of.declared += files,
-            _ => of.semantic += files,
+        match level(row, 1)? {
+            CoverageLevel::Syntax => of.syntax += files,
+            CoverageLevel::Declared => of.declared += files,
+            CoverageLevel::Semantic => of.semantic += files,
         }
     }
     Ok(coverage)
 }
 
-/// How many files of each language are covered by a build (2), read whole (1) or read in part (0).
-const COVERAGE: &str = "SELECT f.language, CASE
+/// How well each file of a view is covered, in the order of the paths.
+pub(crate) fn levels(db: &Connection, view: i64) -> rusqlite::Result<Vec<CoveredAt>> {
+    db.prepare_cached(&format!("{LEVELS} ORDER BY f.path"))?
+        .query_map([view], |row| {
+            Ok(CoveredAt {
+                path: text(row, 0)?,
+                language: text(row, 1)?,
+                level: level(row, 2)?,
+            })
+        })?
+        .collect()
+}
+
+fn level(row: &Row<'_>, column: usize) -> rusqlite::Result<CoverageLevel> {
+    Ok(match row.get(column)? {
+        0_u32 => CoverageLevel::Syntax,
+        1 => CoverageLevel::Declared,
+        _ => CoverageLevel::Semantic,
+    })
+}
+
+/// Whether each file of a view is covered by a build (2), read whole (1) or read in part (0).
+const LEVELS: &str = "SELECT f.path, f.language, CASE
         WHEN EXISTS (SELECT 1 FROM bound_files b JOIN covered c ON c.file = b.id
             WHERE b.view = f.view AND b.file = f.id) THEN 2
-        ELSE o.whole END AS level, count(*)
-    FROM files f JOIN outlines o ON o.facts = f.facts WHERE f.view = ?1 GROUP BY 1, 2";
+        ELSE o.whole END AS level
+    FROM files f JOIN outlines o ON o.facts = f.facts WHERE f.view = ?1";
 
 /// Everything that the snapshot of a view depends on.
 pub(crate) fn inputs(

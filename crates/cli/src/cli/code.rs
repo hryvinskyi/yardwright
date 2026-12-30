@@ -2,10 +2,11 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use clap::{Args, Subcommand};
-use yw_code_graph::{Limits, View};
+use yw_code_graph::{Languages, Limits, View};
 use yw_code_model::answer::Continuation;
-use yw_code_model::names::RelativePath;
+use yw_code_model::names::{Language, RelativePath};
 use yw_code_model::place::Place;
+use yw_code_model::reader::CoverageLevel;
 
 #[derive(Debug, Subcommand)]
 pub enum CodeOperation {
@@ -42,7 +43,14 @@ pub enum CodeCommand {
     /// Rebuild the selected view, including unchanged files.
     Index(Source),
     /// Refresh the selected view and reuse unchanged files.
-    Sync(Source),
+    Sync {
+        #[command(flatten)]
+        source: Source,
+        /// How well the files of a language have to be covered: syntax, declared or semantic. When a
+        /// file falls short, it is named and the exit status is 1.
+        #[arg(long, value_name = "LANGUAGE=LEVEL", value_parser = required)]
+        require: Vec<(Language, CoverageLevel)>,
+    },
     /// Show what is kept of the selected view, whether it is current, and what is not known.
     Status(Source),
     /// Keep only this view and compact the cache. Drops other cached views and their SCIP data.
@@ -69,6 +77,12 @@ pub enum CodeCommand {
     /// Verify a SCIP file against a build manifest and use its resolved occurrences at that commit.
     ImportScip {
         artifact: PathBuf,
+        #[arg(long)]
+        manifest: PathBuf,
+    },
+    /// Verify an LCOV report against a build manifest and tell which tests ran a definition.
+    ImportCoverage {
+        report: PathBuf,
         #[arg(long)]
         manifest: PathBuf,
     },
@@ -141,6 +155,25 @@ impl Time {
     pub const fn most(&self) -> Duration {
         Duration::from_secs(self.seconds)
     }
+}
+
+fn required(text: &str) -> Result<(Language, CoverageLevel), String> {
+    let form = || "give a language and a level, as in rust=semantic".to_owned();
+    let (language, level) = text.split_once('=').ok_or_else(form)?;
+    let level = match level {
+        "syntax" => CoverageLevel::Syntax,
+        "declared" => CoverageLevel::Declared,
+        "semantic" => CoverageLevel::Semantic,
+        _ => return Err("the level is syntax, declared or semantic".to_owned()),
+    };
+    let language = Language::parse(language).map_err(|error| error.to_string())?;
+    let languages = Languages::standard().census().languages;
+    if !languages.iter().any(|known| known.language == language) {
+        return Err(format!(
+            "no adapter reads {language}: yw code census lists the languages"
+        ));
+    }
+    Ok((language, level))
 }
 
 /// A place in a file of the checkout.

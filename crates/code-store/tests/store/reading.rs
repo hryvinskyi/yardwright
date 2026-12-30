@@ -1,6 +1,6 @@
 //! A kept graph answers every question as a graph in memory does, which looks at every row.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Debug;
 
 use yw_code_model::digest::Digest;
@@ -156,6 +156,7 @@ pub fn both() -> Both {
         manifest: path("Cargo.toml"),
         roots: Vec::new(),
         dependencies: Vec::new(),
+        features: BTreeMap::new(),
     }];
     let gaps = vec![
         Gap {

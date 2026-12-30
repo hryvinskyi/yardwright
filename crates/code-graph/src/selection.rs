@@ -34,6 +34,8 @@ pub(crate) struct Selection {
     pub(crate) files: BTreeMap<RelativePath, Chosen>,
     /// The files that are not, or not as source code.
     pub(crate) left: BTreeMap<RelativePath, Left>,
+    /// The files that are too large to be read.
+    pub(crate) large: BTreeMap<RelativePath, Large>,
     /// How many files have a path that is none.
     nameless: u64,
 }
@@ -45,6 +47,14 @@ pub(crate) struct Chosen {
     pub(crate) language: Option<Language>,
     /// Whether it says something of the packages.
     pub(crate) is_manifest: bool,
+    pub(crate) text: Text,
+}
+
+/// A file that is over a limit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Large {
+    pub(crate) limit: Limit,
+    pub(crate) size: u64,
     pub(crate) text: Text,
 }
 
@@ -117,6 +127,7 @@ impl Selection {
             revision,
             files: BTreeMap::new(),
             left: BTreeMap::new(),
+            large: BTreeMap::new(),
             nameless: 0,
         };
         let mut stored = Vec::new();
@@ -187,14 +198,18 @@ impl Selection {
                 return Ok(());
             }
         };
+        let mut leave = |limit| {
+            self.left.insert(path.clone(), Left::TooLarge(limit));
+            let text = text.clone();
+            let large = Large { limit, size, text };
+            self.large.insert(path.clone(), large);
+        };
         if is_manifest && size > MOST_MANIFEST_BYTES {
-            self.left
-                .insert(path.clone(), Left::TooLarge(Limit::Manifest));
+            leave(Limit::Manifest);
             is_manifest = false;
         }
         if language.is_some() && !is_small {
-            self.left
-                .insert(path.clone(), Left::TooLarge(Limit::Source));
+            leave(Limit::Source);
         }
         let language = language.filter(|_| is_small);
         if language.is_some() || is_manifest {

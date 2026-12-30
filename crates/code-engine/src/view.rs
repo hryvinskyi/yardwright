@@ -119,7 +119,7 @@ impl<'v, R: GraphReader + ?Sized> View<'v, R> {
     }
 
     /// The code of a file outside every definition, as an answer shows it.
-    fn top_of(&self, file: &SourceFile) -> Result<Node, EngineError> {
+    pub fn top_of(&self, file: &SourceFile) -> Result<Node, EngineError> {
         let row = self.engine.question().lookups.file(&file.path)?;
         let (facts, length) = row.map_or((file.content, 0), |row| (row.facts, row.lines.length()));
         let start = Site {

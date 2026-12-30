@@ -1,0 +1,164 @@
+//! Which files a change of a package or of its manifest reaches.
+
+use yw_code_model::facts::DeclarationKind;
+use yw_code_model::names::{Ecosystem, RepositoryId};
+use yw_code_model::packages::Package;
+use yw_code_model::reader::GraphReader;
+
+use super::programs::{consumers, wide};
+use super::support::{
+    Endless, Graph, Repository, a_dependency, a_package, a_root, absolute, directory, imported,
+    under,
+};
+use crate::{Delta, Engine, Scope, Visible, impact};
+
+/// A package at a directory that needs `mail`.
+fn needing(name: &str, needs: Option<(&str, &str)>) -> Package {
+    let mut package = a_package(name, Ecosystem::cargo(), name);
+    package.roots = vec![a_root(&format!("{name}/src"), "")];
+    package
+        .dependencies
+        .extend(needs.map(|(requirement, locked)| {
+            let mut mail = a_dependency("mail", &[]);
+            mail.manifest = package.manifest.clone();
+            mail.requirement = Some(requirement.to_owned());
+            mail.locked = vec![locked.to_owned()];
+            mail
+        }));
+    package
+}
+
+/// Two packages with a file each that imports `mail::Letter`, and one with a file that does not.
+fn world(shop: Package, more: &[&str]) -> Graph {
+    let importing = |at: &'static str, module: &'static str| {
+        move |all: Repository| {
+            all.file(at, module, "use", |file| {
+                file.import("use", None, imported(absolute("mail"), "Letter"));
+            })
+        }
+    };
+    let all = importing("shop/src/a.rs", "shop::src::a")(Repository::default());
+    let all = importing("stock/src/b.rs", "stock::src::b")(all);
+    let all = all.file("shop/src/idle.rs", "shop::src::idle", "", |_| {});
+    let all = more.iter().fold(all, |all, module| {
+        let at = format!("{}.rs", module.replace("::", "/"));
+        all.file(&at, module, "", |_| {})
+    });
+    all.package(shop)
+        .package(needing("stock", Some(("^1", "1.0"))))
+        .graph()
+}
+
+type Versions = Option<Vec<String>>;
+
+/// The versions of each package that is needed otherwise, and who is told of it.
+fn told<R: GraphReader>(before: &R, after: &R) -> (Vec<(Versions, Versions)>, Vec<String>) {
+    let delta = Delta::between(before, after).unwrap();
+    let (old, new) = (Engine::new(before, &Endless), Engine::new(after, &Endless));
+    let answer = impact(&old, &new, &delta, &wide(), None).unwrap();
+    let changes = answer.result.changes.iter();
+    let versions = changes.filter_map(|change| {
+        let needed = change.dependency.as_ref()?;
+        Some((needed.before.clone(), needed.after.clone()))
+    });
+    (versions.collect(), consumers(&answer.result))
+}
+
+fn version(text: &str) -> Versions {
+    Some(vec![text.to_owned()])
+}
+
+const READER: &str = "shop/src/a#<file> depends on shop/manifest#mail";
+
+#[test]
+fn a_package_that_is_needed_otherwise_reaches_the_files_of_that_manifest_that_import_it() {
+    let base = world(needing("shop", Some(("^1", "1.0"))), &[]);
+    // The lock file can hold the same version when the manifest admits others.
+    let widened = world(needing("shop", Some((">=1", "1.0"))), &[]);
+    assert_eq!(
+        told(&base.reader, &widened.reader),
+        (
+            vec![(version("^1"), version(">=1"))],
+            vec![format!("before 1 {READER}")]
+        )
+    );
+    // The import is still there, and leads nowhere now.
+    let without = world(needing("shop", None), &[]);
+    assert_eq!(
+        told(&base.reader, &without.reader),
+        (
+            vec![(version("1.0"), None)],
+            vec![format!("broken before 1 {READER}")]
+        )
+    );
+    // A module of the package itself stands before another package of that name.
+    let own = |locked| world(needing("shop", Some(("^1", locked))), &["shop::src::mail"]);
+    let (changed, reached) = told(&own("1.0").reader, &own("1.1").reader);
+    assert_eq!((changed.len(), reached), (1, Vec::new()));
+}
+
+#[test]
+fn a_manifest_that_counts_modules_from_elsewhere_reaches_the_files_whose_names_it_moves() {
+    let rooted = |root: &str| {
+        let mut shop = needing("shop", None);
+        shop.roots = vec![a_root(root, "")];
+        world(shop, &["shop::old::mail", "shop::new::mail"])
+    };
+    let (before, after) = (rooted("shop/old"), rooted("shop/new"));
+    assert_eq!(
+        told(&before.reader, &after.reader).1,
+        ["before 1 shop/src/a#<file> depends on shop/manifest#shop"]
+    );
+}
+
+#[test]
+fn a_feature_reaches_what_stands_under_it_and_under_what_it_switches_on_now() {
+    let with = |fast: &[&str]| {
+        let mut shop = a_package("shop", Ecosystem::cargo(), "shop");
+        let named = |own: &str, on: &[&str]| {
+            let on = on.iter().map(|one| (*one).to_owned()).collect();
+            (own.to_owned(), on)
+        };
+        shop.features = [named("fast", fast), named("loud", &[]), named("quiet", &[])].into();
+        let mut all = Repository::default();
+        for feature in ["fast", "loud", "quiet"] {
+            let at = format!("shop/src/{feature}.rs");
+            let module = format!("shop::src::{feature}");
+            all = all.file(&at, &module, "fn a", |file| {
+                let own = file.declare(DeclarationKind::Function, "fn a", "a");
+                own.conditions = under(&[&format!("feature = \"{feature}\"")]);
+            });
+        }
+        all.package(shop).graph()
+    };
+    let (before, after) = (with(&[]), with(&["quiet"]));
+    let link = |file| format!("before 1 shop/src/{file}#<file> depends on shop/manifest#shop");
+    assert_eq!(
+        told(&before.reader, &after.reader).1,
+        [link("fast"), link("quiet")]
+    );
+}
+
+#[test]
+fn a_package_that_only_closed_code_needs_otherwise_is_no_change_for_who_may_not_read_it() {
+    let (before, after) = (
+        world(needing("shop", Some(("^1", "1.0"))), &[]),
+        world(needing("shop", Some(("^2", "2.0"))), &[]),
+    );
+    let seen = |open: &str| {
+        let repository = RepositoryId::parse("widgets").unwrap();
+        let scope = Scope::default().open_below(repository, directory(open));
+        let before = Visible::of(Some(&before.reader), &scope).unwrap();
+        let after = Visible::of(Some(&after.reader), &scope).unwrap();
+        told(&before, &after)
+    };
+    assert_eq!(seen("stock"), (Vec::new(), Vec::new()));
+    // What the lock file holds may stand where nobody may look.
+    assert_eq!(
+        seen("shop"),
+        (
+            vec![(version("^1"), version("^2"))],
+            vec![format!("before 1 {READER}")]
+        )
+    );
+}

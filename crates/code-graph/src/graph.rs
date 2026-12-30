@@ -8,17 +8,19 @@ use yw_code_engine::EngineError;
 use yw_code_languages::Languages;
 use yw_code_model::digest::Digest;
 use yw_code_model::names::RepositoryId;
-use yw_code_model::reader::{GapScope, GraphReader};
+use yw_code_model::publication::Requirements;
+use yw_code_model::reader::{CoverageLevel, GapScope, GraphReader};
 use yw_code_model::snapshot::Shelf;
-use yw_code_store::{Reader, SyncReport, ViewKey, ViewStatus};
+use yw_code_store::{CoveredAt, Reader, SyncReport, ViewKey, ViewStatus};
 
+use crate::base::levels;
 use crate::cache::Cache;
 use crate::census::Census;
 use crate::error::{Error, Result};
 use crate::extractor::Adapters;
 use crate::git::Repo;
 use crate::source::Files;
-use crate::status::{Kept, Status, is_current};
+use crate::status::{Below, Kept, Status, below, is_current};
 use crate::view::{Fixed, View};
 
 /// The name under which a machine keeps the code of a checkout. Which project and which repository of a
@@ -43,6 +45,9 @@ pub struct Synchronised {
     pub did: SyncReport,
     /// The view as it is kept.
     pub kept: Kept,
+    /// The files that are covered below what was required.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub below: Vec<Below>,
 }
 
 /// The name of a checkout on this machine, by which its cache is told from that of every other one: two
@@ -102,9 +107,22 @@ impl Graph {
     /// [`Error`] when the files cannot be read or the cache cannot be written. The view stays as it
     /// was then.
     pub fn synchronise(&self, view: &View) -> Result<Synchronised> {
+        self.synchronise_requiring(view, &Requirements::default())
+    }
+
+    /// The same, and says which files are covered below a level.
+    ///
+    /// # Errors
+    /// Those of [`Graph::synchronise`]. That a file falls short is none.
+    pub fn synchronise_requiring(
+        &self,
+        view: &View,
+        required: &Requirements,
+    ) -> Result<Synchronised> {
         let view = self.fix(view)?;
-        let did = self.bring_up_to_date(&view)?;
-        self.told(&view, did)
+        let files = self.files(&view)?;
+        let did = self.take_in(&view, &files)?;
+        self.told(&view, &files, did, required)
     }
 
     /// The same, with every file parsed anew.
@@ -119,7 +137,7 @@ impl Graph {
             .store()?
             .rebuild(&self.key(&view), &files, &Adapters(&self.languages))
             .map_err(|error| self.cache.failed(error))?;
-        self.told(&view, did)
+        self.told(&view, &files, did, &Requirements::default())
     }
 
     /// What is kept of a view, and whether it is still what the checkout holds. Nothing is written.
@@ -133,7 +151,9 @@ impl Graph {
             Some((status, reader)) => {
                 let adapters = Adapters(&self.languages);
                 let current = is_current(&status, &reader, &files, &view, &adapters)?;
-                (Some(self.describe(status, &reader)?), current)
+                let base = self.base_of(&view, &files)?;
+                let levels = levels(&reader, base.as_ref())?;
+                (Some(self.describe(status, &reader, &levels)?), current)
             }
             None => (None, false),
         };
@@ -154,13 +174,14 @@ impl Graph {
     /// Those of [`Graph::synchronise`].
     pub fn prune(&self, view: &View) -> Result<Synchronised> {
         let view = self.fix(view)?;
-        let did = self.bring_up_to_date(&view)?;
+        let files = self.files(&view)?;
+        let did = self.take_in(&view, &files)?;
         self.cache
             .store()?
             .prune(&[self.key(&view)])
             .map_err(|error| self.cache.failed(error))?;
         self.cache.delete_earlier()?;
-        self.told(&view, did)
+        self.told(&view, &files, did, &Requirements::default())
     }
 
     pub(crate) fn fix(&self, view: &View) -> Result<Fixed> {
@@ -215,8 +236,17 @@ impl Graph {
         }
     }
 
-    fn describe(&self, status: ViewStatus, reader: &Reader) -> Result<Kept> {
-        let coverage = reader.coverage().map_err(EngineError::from)?;
+    fn describe(&self, status: ViewStatus, reader: &Reader, levels: &[CoveredAt]) -> Result<Kept> {
+        let mut coverage = reader.coverage().map_err(EngineError::from)?;
+        coverage.languages.clear();
+        for file in levels {
+            let language = coverage.languages.entry(file.language.clone()).or_default();
+            match file.level {
+                CoverageLevel::Syntax => language.syntax += 1,
+                CoverageLevel::Declared => language.declared += 1,
+                CoverageLevel::Semantic => language.semantic += 1,
+            }
+        }
         let gaps = reader.gaps(GapScope::Everything, usize::MAX);
         Ok(Kept::new(
             status,
@@ -225,10 +255,22 @@ impl Graph {
         ))
     }
 
-    fn told(&self, view: &Fixed, did: SyncReport) -> Result<Synchronised> {
+    fn told(
+        &self,
+        view: &Fixed,
+        files: &Files<'_>,
+        did: SyncReport,
+        required: &Requirements,
+    ) -> Result<Synchronised> {
         // Somebody else may have deleted the view since it was written.
         let (status, reader) = self.kept(view)?.ok_or(Error::Moved)?;
-        let kept = self.describe(status, &reader)?;
-        Ok(Synchronised { did, kept })
+        let base = self.base_of(view, files)?;
+        let levels = levels(&reader, base.as_ref())?;
+        let kept = self.describe(status, &reader, &levels)?;
+        Ok(Synchronised {
+            did,
+            kept,
+            below: below(levels, required),
+        })
     }
 }

@@ -12,6 +12,7 @@ use yw_client::locations::Locations;
 use yw_code_graph::{Anchor, Asking, Error, Graph, Languages, Synchronised, View, worktree_key};
 use yw_code_model::answer::Continuation;
 use yw_code_model::gaps::StopReason;
+use yw_code_model::publication::Requirements;
 use yw_code_model::reader::Budget;
 use yw_secret::model::shown;
 
@@ -100,7 +101,21 @@ fn maintain(command: CodeCommand, graph: Graph, printer: Printer) -> Result<(), 
             printer.show_foreign(&census, || telling::census(&census));
         }
         CodeCommand::Index(source) => synchronised(Graph::rebuild, &source.view())?,
-        CodeCommand::Sync(source) => synchronised(Graph::synchronise, &source.view())?,
+        CodeCommand::Sync { source, require } => {
+            let mut required = Requirements::default();
+            for (language, level) in require {
+                let least = required.languages.entry(language).or_insert(level);
+                *least = level.max(*least);
+            }
+            let done = graph.synchronise_requiring(&source.view(), &required);
+            let done = done.map_err(failure)?;
+            printer.show_foreign(&done, || telling::synchronised(&done));
+            if !done.below.is_empty() {
+                let files = telling::files(done.below.len());
+                let told = format!("{files} covered below the level that --require asks for.");
+                return Err(Failure::refused("coverage_required", told).after_answer());
+            }
+        }
         CodeCommand::Prune(source) => synchronised(Graph::prune, &source.view())?,
         CodeCommand::Status(source) => {
             let status = graph.status(&source.view()).map_err(failure)?;
@@ -126,6 +141,10 @@ fn maintain(command: CodeCommand, graph: Graph, printer: Printer) -> Result<(), 
         CodeCommand::ImportScip { artifact, manifest } => {
             let imported = graph.import_scip(&artifact, &manifest).map_err(failure)?;
             printer.show_foreign(&imported, || telling::artifact(&imported));
+        }
+        CodeCommand::ImportCoverage { report, manifest } => {
+            let observed = graph.import_coverage(&report, &manifest).map_err(failure)?;
+            printer.show_foreign(&observed, || telling::observed(&observed));
         }
         CodeCommand::Mcp => return tools::serve(graph),
     }

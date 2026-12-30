@@ -8,8 +8,8 @@ pub use resolution::{
 };
 pub use rows::{
     Binding, BindingSource, BindingTarget, Coverage, CoverageLevel, DeclarationRow, FileId,
-    FileRow, ImportRow, LanguageCoverage, Observation, Page, ReferenceId, ReferenceRow, SourceFile,
-    SymbolId,
+    FileRow, ImportRow, LanguageCoverage, Moved, Observation, Page, ReferenceId, ReferenceRow,
+    SourceFile, SymbolId,
 };
 
 use std::sync::Arc;
@@ -228,6 +228,13 @@ pub trait GraphReader {
     /// # Errors
     /// [`ReadError`] when the graph cannot be read.
     fn bindings_from(&self, reference: ReferenceId) -> Result<Vec<Binding>, ReadError>;
+
+    /// Whether the bindings of a reference are of another state of the code, from which something
+    /// changed that may lead it elsewhere; none when they hold as they are given.
+    ///
+    /// # Errors
+    /// [`ReadError`] when the graph cannot be read.
+    fn moved(&self, reference: ReferenceId) -> Result<Option<Moved>, ReadError>;
 
     /// The references for which builds and programs outside name this target, in the order of the
     /// references. All bindings of one reference stand on one page.

@@ -10,6 +10,7 @@ use yw_code_model::reader::{Budget, GraphReader};
 use yw_code_store::Reader;
 
 use crate::asking::Asking;
+use crate::base::{Base, over};
 use crate::error::{Error, Result};
 use crate::graph::Graph;
 use crate::view::{Fixed, View};
@@ -32,8 +33,9 @@ impl Graph {
         let fixed = self.fix(view)?;
         let files = self.files(&fixed)?;
         self.take_in(&fixed, &files)?;
-        let reader = self.reader(&fixed)?;
-        let engine = Engine::new(&reader, asking.budget);
+        let (reader, base) = (self.reader(&fixed)?, self.base_of(&fixed, &files)?);
+        let known = over(&reader, base.as_ref());
+        let engine = Engine::new(&known, asking.budget);
         let mut answer = engine.explore(&question, &[], &limits, asking.more)?;
         let Exploration {
             nodes,
@@ -41,7 +43,7 @@ impl Graph {
             implementations,
             ..
         } = &mut answer.result;
-        choosing::tell(&engine, &reader, nodes, links.iter(), implementations)?;
+        choosing::tell(&engine, &known, nodes, links.iter(), implementations)?;
         end(reader);
         if asking.texts && answer.found() != Found::Ambiguous {
             let Exploration { roots, nodes, .. } = &answer.result;
@@ -63,14 +65,18 @@ impl Graph {
         place: Place,
         budget: &dyn Budget,
     ) -> Result<Answer<TypeAnswer>> {
-        let reader = self.current(&self.fix(view)?)?;
+        let fixed = self.fix(view)?;
+        let files = self.files(&fixed)?;
+        self.take_in(&fixed, &files)?;
+        let (reader, base) = (self.reader(&fixed)?, self.base_of(&fixed, &files)?);
         let file = reader.file(path).map_err(EngineError::from)?;
         let file = file.ok_or_else(|| EngineError::NoSuchFile(path.clone()))?;
         let offset = file.lines.offset(place).ok_or_else(|| Error::Place {
             path: path.clone(),
             place,
         })?;
-        let answer = Engine::new(&reader, budget).type_at(path, offset)?;
+        let known = over(&reader, base.as_ref());
+        let answer = Engine::new(&known, budget).type_at(path, offset)?;
         end(reader);
         Ok(told(answer, view))
     }
@@ -93,9 +99,21 @@ impl Graph {
         for (old, new) in &renamed {
             delta = delta.with_renamed(old, new);
         }
-        let engine = Engine::new(&after, asking.budget);
+        let base = self.base_of(&new, &files)?;
+        let known = (over(&before, None), over(&after, base.as_ref()));
+        // What builds say of local files they said of the commit under them.
+        let spoken_of = base.as_ref().map_or(&after, Base::reader);
+        for path in spoken_of
+            .bound_otherwise(&before)
+            .map_err(EngineError::from)?
+        {
+            if base.is_none() || known.1.holds(&path).map_err(EngineError::from)? {
+                delta.evidence.push(path);
+            }
+        }
+        let engine = Engine::new(&known.1, asking.budget);
         let mut answer = impact(
-            &Engine::new(&before, asking.budget),
+            &Engine::new(&known.0, asking.budget),
             &engine,
             &delta,
             &limits,
@@ -109,7 +127,7 @@ impl Graph {
         } = &mut answer.result;
         let uses = consumers.iter().filter(|one| one.side == ViewSide::After);
         let uses = uses.map(|one| &one.link);
-        choosing::tell(&engine, &after, nodes, uses, implementations)?;
+        choosing::tell(&engine, &known.1, nodes, uses, implementations)?;
         end(before);
         end(after);
         if asking.texts {
@@ -118,12 +136,6 @@ impl Graph {
             answer.result.fragments = fragments::of(described(changed, nodes), &files);
         }
         Ok(told(answer, view))
-    }
-
-    /// The view as it is now.
-    fn current(&self, view: &Fixed) -> Result<Reader> {
-        self.bring_up_to_date(view)?;
-        self.reader(view)
     }
 }
 

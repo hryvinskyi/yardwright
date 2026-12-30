@@ -173,6 +173,7 @@ pub fn a_package(name: &str, ecosystem: Ecosystem, at: &str) -> Package {
         manifest: path(&manifest),
         roots: Vec::new(),
         dependencies: Vec::new(),
+        features: BTreeMap::new(),
     }
 }
 

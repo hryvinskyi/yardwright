@@ -239,6 +239,7 @@ impl World {
             manifest: path("Cargo.toml"),
             roots: Vec::new(),
             dependencies: Vec::new(),
+            features: BTreeMap::new(),
         }];
     }
 

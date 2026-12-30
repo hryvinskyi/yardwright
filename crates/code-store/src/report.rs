@@ -2,8 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 use yw_code_model::digest::Digest;
-use yw_code_model::names::RelativePath;
-use yw_code_model::reader::BindingSource;
+use yw_code_model::names::{Language, RelativePath};
+use yw_code_model::reader::{BindingSource, CoverageLevel};
 use yw_code_model::snapshot::{Revision, SnapshotInputs, Version};
 
 /// What a synchronisation did. The files of the view are those parsed, those reused and those from the
@@ -116,6 +116,17 @@ pub struct Report {
     pub files: u64,
     /// How many of its runs hold.
     pub runs: u64,
+}
+
+/// How well one file of a view is covered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CoveredAt {
+    /// The file.
+    pub path: RelativePath,
+    /// The language it was read as.
+    pub language: Language,
+    /// The highest level it reaches.
+    pub level: CoverageLevel,
 }
 
 /// What became of the word of a build or of a program outside.

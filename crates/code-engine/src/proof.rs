@@ -7,8 +7,8 @@ use yw_code_model::evidence::{Confidence, Evidence};
 use yw_code_model::facts::{Condition, Import, ReferenceRole, Target};
 use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::reader::{
-    Binding, BindingSource, BindingTarget, DeclarationRow, GraphReader, OutsideTarget, ReferenceId,
-    ReferenceRow, Resolution, ResolvedTarget, SymbolId,
+    Binding, BindingSource, BindingTarget, DeclarationRow, GraphReader, Moved, OutsideTarget,
+    ReferenceId, ReferenceRow, Resolution, ResolvedTarget, SymbolId,
 };
 use yw_code_model::terms::Origin;
 
@@ -48,10 +48,13 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         let place = conditions_of(row);
         let stated = self.stated(leads, &Spot::of_reference(row), &place);
         let word = self.word(row)?;
-        Ok(if word.targets.is_empty() && word.outside.is_empty() {
-            by_the_text(row.id(), stated)
-        } else {
-            by_the_builds(row, stated, word)
+        let is_silent = word.targets.is_empty() && word.outside.is_empty();
+        Ok(match self.lookups.moved(row)? {
+            // What the text proves needs no word of another state.
+            Some(_) if stated.is_proven => by_the_text(row.id(), stated),
+            Some(moved) => by_a_moved_word(row, stated, word, &moved),
+            None if is_silent => by_the_text(row.id(), stated),
+            None => by_the_builds(row, stated, word),
         })
     }
 
@@ -325,6 +328,39 @@ fn by_the_builds(row: &ReferenceRow, stated: Stated, word: Word) -> Resolution {
         },
         used: BTreeSet::new(),
     }
+}
+
+/// What builds said of another state is a candidate beside those of the text, and proves nothing.
+fn by_a_moved_word(row: &ReferenceRow, stated: Stated, word: Word, moved: &Moved) -> Resolution {
+    let mut resolution = by_the_text(row.id(), stated);
+    let mut reasons = Vec::new();
+    if moved.ends {
+        reasons.push(GapReason::NoSemanticIndex);
+    }
+    if !word.targets.is_empty() || !word.outside.is_empty() {
+        reasons.push(GapReason::BaseMoved);
+    }
+    for (symbol, (_, evidence)) in word.targets {
+        let known = resolution.targets.iter_mut();
+        match known.into_iter().find(|target| target.symbol == symbol) {
+            Some(known) => known.evidence.extend(evidence),
+            None => resolution.targets.push(ResolvedTarget {
+                symbol,
+                confidence: Confidence::Possible,
+                evidence,
+            }),
+        }
+    }
+    resolution.targets.sort_by_key(|target| target.symbol);
+    resolution.outside.extend(word.outside);
+    resolution.outside.sort();
+    resolution.outside.dedup();
+    let at = Spot::of_reference(row);
+    let seen = format!("a build saw revision {}", moved.from);
+    let gaps = reasons.into_iter();
+    let gaps = gaps.map(|reason| at.gap(reason, Some(seen.clone())));
+    resolution.gaps.extend(gaps);
+    resolution
 }
 
 pub(crate) const fn confidence(is_proven: bool) -> Confidence {

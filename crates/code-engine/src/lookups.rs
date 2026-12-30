@@ -14,7 +14,7 @@ use yw_code_model::packages::Package;
 use yw_code_model::place::{LineStarts, Site, Span};
 use yw_code_model::reader::{
     Binding, Budget, DeclarationRow, FileId, FileRow, GapScope, GraphReader, ImportRow,
-    ModuleDigest, Observation, Page, ReferenceId, ReferenceRow, Resolution, SourceFile,
+    ModuleDigest, Moved, Observation, Page, ReferenceId, ReferenceRow, Resolution, SourceFile,
     SymbolAddressDigest, SymbolId, Used,
 };
 use yw_code_model::snapshot::Version;
@@ -422,6 +422,11 @@ impl<'a, R: GraphReader + ?Sized> Lookups<'a, R> {
     pub fn bindings(&self, row: &ReferenceRow) -> Result<Vec<Binding>, EngineError> {
         let used = Used::Bindings(row.file.path.clone());
         Ok(self.ask([used])?.bindings_from(row.id())?)
+    }
+
+    /// Whether what builds say of one reference is of another state of the code.
+    pub fn moved(&self, row: &ReferenceRow) -> Result<Option<Moved>, EngineError> {
+        Ok(self.ask([])?.moved(row.id())?)
     }
 
     /// The bindings to a declaration, of whatever files. Nothing says which files those are, so no

@@ -205,6 +205,16 @@ impl<'a> Lines<'a> {
         start.checked_add(within)
     }
 
+    /// Whether a part of the text is there and holds only characters of one byte, which every encoding
+    /// counts alike.
+    pub fn is_ascii(&self, span: Span) -> bool {
+        let part = usize::try_from(span.start)
+            .ok()
+            .zip(usize::try_from(span.end).ok())
+            .and_then(|(start, end)| self.text.get(start..end));
+        part.is_some_and(<[u8]>::is_ascii)
+    }
+
     /// Where a line, counted from zero, starts, and its bytes without its end.
     fn content(&self, line: u32) -> Option<(u32, &'a [u8])> {
         let (start, end) = self.starts.line(line)?;

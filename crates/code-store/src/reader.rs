@@ -18,8 +18,8 @@ use yw_code_model::packages::Package;
 use yw_code_model::place::Span;
 use yw_code_model::reader::{
     Binding, BindingTarget, Coverage, DeclarationRow, FileId, FileRow, GapScope, GraphReader,
-    ImportRow, Observation, Page, ReadError, ReferenceId, ReferenceRow, Resolution, SourceFile,
-    SymbolId, Used,
+    ImportRow, Moved, Observation, Page, ReadError, ReferenceId, ReferenceRow, Resolution,
+    SourceFile, SymbolId, Used,
 };
 use yw_code_model::snapshot::{ResolverVersion, Version};
 
@@ -31,6 +31,7 @@ use crate::facts;
 use crate::kept::{self, Offered};
 use crate::key::ViewKey;
 use crate::lean;
+use crate::report::CoveredAt;
 use crate::rows::Lead;
 use crate::view::{self, View};
 use crate::words;
@@ -175,6 +176,34 @@ impl Reader {
             Err(StoreError::Busy) => Ok(0),
             kept => kept,
         }
+    }
+
+    /// How well each file is covered, in the order of the paths.
+    ///
+    /// # Errors
+    /// [`ReadError`] when the graph cannot be read.
+    pub fn levels(&self) -> Result<Vec<CoveredAt>, ReadError> {
+        view::levels(&self.db, self.view.id).map_err(unread)
+    }
+
+    /// Whether a build, a program outside or a report of coverage spoke of the view.
+    ///
+    /// # Errors
+    /// [`ReadError`] when the graph cannot be read.
+    pub fn is_spoken_of(&self) -> Result<bool, ReadError> {
+        let spoken = self.one(statements::IS_SPOKEN_OF, [self.view.id], |row| row.get(0))?;
+        Ok(spoken.unwrap_or(false))
+    }
+
+    /// The files that are the same in an earlier view of the store and that builds cover in both,
+    /// where they do not say the same of them. What leads to a file that is not the same is left out,
+    /// for there the code is other and not what is known of it.
+    ///
+    /// # Errors
+    /// [`ReadError`] when the graph cannot be read.
+    pub fn bound_otherwise(&self, before: &Self) -> Result<Vec<RelativePath>, ReadError> {
+        let of = [before.view.id, self.view.id];
+        self.all(statements::BOUND_OTHERWISE, of, |row| text(row, 0))
     }
 
     /// The first `most` rows of a statement that gives one more when there are more.
@@ -491,6 +520,10 @@ impl GraphReader for Reader {
         bindings.extend(self.all(statements::BINDINGS_OUTSIDE, of, binding_outside)?);
         sort(&mut bindings);
         Ok(bindings)
+    }
+
+    fn moved(&self, _: ReferenceId) -> Answer<Option<Moved>> {
+        Ok(None)
     }
 
     fn bindings_to(

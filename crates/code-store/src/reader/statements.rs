@@ -209,3 +209,38 @@ pub(super) const SEARCH: &str = concat!(
         CROSS JOIN files f ON f.view = ?1 AND f.id = p.file
         CROSS JOIN outlines o ON o.facts = f.facts ORDER BY p.rank, p.file, r.local"
 );
+
+pub(super) const IS_SPOKEN_OF: &str = "SELECT EXISTS (SELECT 1 FROM witnesses WHERE view = ?1)
+    OR EXISTS (SELECT 1 FROM reports WHERE view = ?1)";
+
+/// Of every reference in a file that both views have and that builds cover in both: the pairs of each
+/// view once, and whether the target is in such a file or outside. A pair of both views stands there
+/// twice.
+pub(super) const BOUND_OTHERWISE: &str = "WITH same AS MATERIALIZED (
+        SELECT a.path AS path, a.id AS old, n.id AS new FROM files a
+            JOIN files n ON n.view = ?2 AND n.path = a.path
+            WHERE a.view = ?1 AND n.content = a.content AND n.facts = a.facts),
+    ends AS MATERIALIZED (
+        SELECT b.id AS id, s.path AS path, 0 AS side FROM same s
+            JOIN bound_files b ON b.view = ?1 AND b.file = s.old
+        UNION ALL SELECT b.id, s.path, 1 FROM same s
+            JOIN bound_files b ON b.view = ?2 AND b.file = s.new),
+    both AS MATERIALIZED (
+        SELECT e.path AS path FROM ends e
+            WHERE EXISTS (SELECT 1 FROM covered c WHERE c.file = e.id)
+            GROUP BY e.path HAVING count(DISTINCT e.side) = 2),
+    pairs AS (
+        SELECT DISTINCT r.side, r.path AS path, b.reference AS reference, t.path AS target_path,
+                b.target AS target, NULL AS outside, t.path IS NOT NULL AS known
+            FROM both CROSS JOIN ends r ON r.path = both.path
+            CROSS JOIN bindings b ON b.reference_file = r.id
+            LEFT JOIN ends t ON t.id = b.target_file
+        UNION ALL SELECT DISTINCT r.side, r.path, b.reference, NULL, NULL, o.target, 1
+            FROM both CROSS JOIN ends r ON r.path = both.path
+            CROSS JOIN bindings_outside b ON b.reference_file = r.id
+            JOIN outsides o ON o.id = b.outside),
+    told AS (
+        SELECT path, reference, count(*) AS times, min(known) AS known FROM pairs
+            GROUP BY path, reference, target_path, target, outside)
+    SELECT DISTINCT path FROM (SELECT path FROM told
+        GROUP BY path, reference HAVING min(times) = 1 AND min(known) = 1) ORDER BY path";

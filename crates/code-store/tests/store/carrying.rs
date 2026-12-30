@@ -1,5 +1,6 @@
 //! Snapshots that are carried from one store to another as packs.
 
+use std::collections::BTreeMap;
 use std::io;
 
 use yw_code_model::digest::Digest;
@@ -168,6 +169,7 @@ fn long_lists() -> Machine {
         manifest: path("Cargo.toml"),
         roots: Vec::new(),
         dependencies: Vec::new(),
+        features: BTreeMap::new(),
     });
     let mut checkout = Checkout {
         packages: packages.collect(),

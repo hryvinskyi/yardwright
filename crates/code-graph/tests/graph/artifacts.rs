@@ -1,143 +1,20 @@
 //! The index of a build binds names at the commit that it was built from.
 
-use std::collections::BTreeMap;
-use std::fs;
-use std::path::PathBuf;
-
-use prost::Message;
-use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
-use yw_code_graph::{Artifact, Error, Limits, View};
+use serde_json::json;
+use yw_code_graph::{Limits, View};
 use yw_code_model::answer::{Answer, Exploration};
-use yw_code_model::evidence::{Evidence, Relation};
+use yw_code_model::evidence::Relation;
 
-use crate::support::{Checkout, gaps, label, links, roots, uses, written};
-
-fn digest(data: &[u8]) -> String {
-    let bytes = Sha256::digest(data);
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
-/// An index as the program of a build writes it. Its form stands here once more, apart from that of the
-/// importer, with the older field for a range.
-#[derive(Message)]
-struct WireIndex {
-    #[prost(bytes = "vec", tag = "1")]
-    metadata: Vec<u8>,
-    #[prost(message, repeated, tag = "2")]
-    documents: Vec<WireDocument>,
-}
-
-#[derive(Clone, Message)]
-struct WireDocument {
-    #[prost(string, tag = "1")]
-    path: String,
-    #[prost(message, repeated, tag = "2")]
-    occurrences: Vec<WireOccurrence>,
-    #[prost(int32, tag = "6")]
-    encoding: i32,
-}
-
-#[derive(Clone, Message)]
-struct WireOccurrence {
-    #[prost(int32, repeated, tag = "1")]
-    range: Vec<i32>,
-    #[prost(string, tag = "2")]
-    symbol: String,
-    #[prost(int32, tag = "3")]
-    roles: i32,
-}
-
-const UTF8: i32 = 1;
-const UTF16: i32 = 2;
-const DEFINITION: i32 = 1;
-
-/// The first line in which a word stands, and the nth place of it there, in the units of an encoding.
-fn occurrence(
-    text: &str,
-    word: &str,
-    nth: usize,
-    encoding: i32,
-    symbol: &str,
-    roles: i32,
-) -> WireOccurrence {
-    let lines = || text.lines().enumerate();
-    let (line, content) = lines().find(|(_, line)| line.contains(word)).unwrap();
-    let (at, _) = content.match_indices(word).nth(nth).unwrap();
-    let before = &content[..at];
-    let start = if encoding == UTF16 {
-        before.encode_utf16().count()
-    } else {
-        before.len()
-    };
-    let count = |number: usize| i32::try_from(number).unwrap();
-    WireOccurrence {
-        range: vec![count(line), count(start), count(start + word.len())],
-        symbol: symbol.into(),
-        roles,
-    }
-}
-
-fn document(path: &str, encoding: i32, occurrences: Vec<WireOccurrence>) -> WireDocument {
-    WireDocument {
-        path: path.into(),
-        occurrences,
-        encoding,
-    }
-}
-
-/// What a build hands over: the index and the manifest beside it.
-struct Build {
-    index: PathBuf,
-    manifest: PathBuf,
-    said: Value,
-}
-
-impl Build {
-    fn new(checkout: &Checkout, name: &str, revision: &str, documents: &[WireDocument]) -> Self {
-        let index = WireIndex {
-            // The tool `x` of version `1`, and the root `file:///p`.
-            metadata: b"\x12\x06\x0a\x01x\x12\x011\x1a\x09file:///p".to_vec(),
-            documents: documents.to_vec(),
-        }
-        .encode_to_vec();
-        let files: BTreeMap<_, _> = documents
-            .iter()
-            .map(|one| {
-                let bytes = fs::read(checkout.root.join(&one.path)).unwrap();
-                (one.path.clone(), digest(&bytes))
-            })
-            .collect();
-        let said = json!({
-            "revision": revision, "project_root": "file:///p", "build": name, "indexer": "x",
-            "version": "1", "sha256": digest(&index), "files": files,
-        });
-        let build = Self {
-            index: checkout.temp.path().join(format!("{name}.scip")),
-            manifest: checkout.temp.path().join(format!("{name}.json")),
-            said,
-        };
-        fs::write(&build.index, index).unwrap();
-        build
-    }
-
-    fn import(&self, checkout: &Checkout) -> yw_code_graph::Result<Artifact> {
-        fs::write(&self.manifest, self.said.to_string()).unwrap();
-        checkout.graph.import_scip(&self.index, &self.manifest)
-    }
-}
+use crate::builds::{
+    Build, DEFINITION, UNSAID, UTF8, UTF16, UTF32, WireDocument, builds_of, digest, document,
+    occurrence,
+};
+use crate::support::{Checkout, gaps, label, links, place, roots, uses, written};
 
 /// How many links rest on the word of a build.
 fn bound(answer: &Answer<Exploration>) -> usize {
     let links = answer.result.links.iter();
-    links
-        .filter(|link| {
-            let mut evidence = link.evidence().iter();
-            evidence.any(
-                |one| matches!(one, Evidence::Build { build, .. } if build.as_str() == "debug"),
-            )
-        })
-        .count()
+    links.filter(|link| !builds_of(link).is_empty()).count()
 }
 
 #[test]
@@ -192,90 +69,208 @@ fn a_build_joins_two_languages_and_is_seen_from_both_ends() {
     }
 }
 
+/// An index in which one file declares `send` and `seal`, and another calls them by names that nobody
+/// declares, behind letters that no two encodings count alike.
+fn renamed_calls(checkout: &Checkout, encoding: i32) -> Vec<WireDocument> {
+    let at = |path: &str, of: &[(&str, &str, i32)]| {
+        let text = std::fs::read_to_string(checkout.root.join(path)).unwrap();
+        let of = of.iter();
+        let of =
+            of.map(|(word, symbol, roles)| occurrence(&text, word, 0, encoding, symbol, *roles));
+        document(path, encoding, of.collect())
+    };
+    vec![
+        at(
+            "api.php",
+            &[
+                ("send", "api/send", DEFINITION),
+                ("seal", "api/seal", DEFINITION),
+            ],
+        ),
+        at(
+            "client.php",
+            &[("deliver", "api/send", 0), ("close", "api/seal", 0)],
+        ),
+    ]
+}
+
+const API: &str = "<?php\r\nfunction send() {}\r\nfunction seal() {}\r\nfunction pack() {}\r\n";
+const CLIENT: &str =
+    "<?php\r\nfunction run() { pack(); $s = 'Привіт 🌍'; deliver(); close(); }\r\n";
+
 #[test]
-fn a_binding_stands_at_the_place_of_the_text_and_a_refused_artifact_changes_nothing() {
-    let api = "<?php\nfunction send() {}\n";
-    let client = "<?php\nfunction run() { $s = 'Привіт 🌍'; deliver(); }\n";
-    let files = [("api.php", api), ("client.php", client)];
-    let checkout = Checkout::of(&files);
+fn columns_in_any_unit_bind_the_same_places_behind_letters_of_many_bytes() {
+    let checkout = Checkout::of(&[("api.php", API), ("client.php", CLIENT)]);
     let revision = checkout.commit();
     let view = View::Revision(revision.clone());
-    let mut build = Build::new(
-        &checkout,
-        "debug",
-        &revision,
-        &[
-            document(
-                "api.php",
-                UTF16,
-                vec![occurrence(api, "send", 0, UTF16, "api/send", DEFINITION)],
-            ),
-            document(
-                "client.php",
-                UTF16,
-                vec![occurrence(client, "deliver", 0, UTF16, "api/send", 0)],
-            ),
-        ],
-    );
+    for encoding in [UTF8, UTF16, UTF32] {
+        let documents = renamed_calls(&checkout, encoding);
+        let build = Build::new(&checkout, "debug", &revision, &documents);
+        assert_eq!(build.import(&checkout).unwrap().bindings, 2, "{encoding}");
+        for (word, target) in [("deliver", "send"), ("close", "seal")] {
+            let answer = checkout.explore_in(&view, &place("client.php", CLIENT, 2, word, 0));
+            let target = format!("api.php#{target}");
+            assert_eq!(roots(&answer), [target.as_str()], "{encoding}");
+            assert_eq!(
+                uses(&answer),
+                [format!("client.php#run calls {target}")],
+                "{encoding}"
+            );
+            assert_eq!(written(&answer, &[("client.php", CLIENT)]), [word]);
+        }
+    }
+}
+
+#[test]
+fn an_index_that_does_not_say_what_it_counts_in_is_read_by_its_program_or_not_at_all() {
+    let api = "export function send() {}\n";
+    let plain = "export function run() { deliver(); const s = 'Привіт 🌍'; }\n";
+    let behind = "export function late() { const s = 'Привіт 🌍'; deliver(); }\n";
+    let checkout = Checkout::of(&[("api.ts", api), ("plain.ts", plain), ("behind.ts", behind)]);
+    let revision = checkout.commit();
+    let documents = |counted: i32| {
+        let call = |text| vec![occurrence(text, "deliver", 0, counted, "api/send", 0)];
+        let send = occurrence(api, "send", 0, counted, "api/send", DEFINITION);
+        [
+            document("api.ts", UNSAID, vec![send]),
+            document("plain.ts", UNSAID, call(plain)),
+            document("behind.ts", UNSAID, call(behind)),
+        ]
+    };
+    // What this program counts in is known.
+    let known = documents(UTF16);
+    let build = Build::by("scip-typescript", &checkout, "known", &revision, &known);
+    assert_eq!(build.import(&checkout).unwrap().bindings, 2);
+
+    // Of another one it is not, and it does not matter where everything before a place is ASCII.
+    let unknown = documents(UTF8);
+    let build = Build::new(&checkout, "plain", &revision, &unknown[..2]);
     assert_eq!(build.import(&checkout).unwrap().bindings, 1);
+    let build = Build::new(&checkout, "behind", &revision, &unknown);
+    let refused = build.import(&checkout).unwrap_err().to_string();
+    assert!(refused.contains("behind.ts"), "{refused}");
+    assert!(refused.contains("line 1"), "{refused}");
+}
+
+#[test]
+fn a_refused_artifact_names_what_does_not_match_and_changes_nothing() {
+    let lock = "version = 4\n";
+    let checkout = Checkout::of(&[
+        ("api.php", API),
+        ("client.php", CLIENT),
+        ("Cargo.lock", lock),
+    ]);
+    let revision = checkout.commit();
+    let view = View::Revision(revision.clone());
+    let documents = renamed_calls(&checkout, UTF16);
+    let mut build = Build::new(&checkout, "debug", &revision, &documents);
+    // Neither the checkout nor the manifest has to know the repository.
+    build.said["repository"] = json!("example.com/acme/widgets");
+    build.said["inputs"] = json!({ "Cargo.lock": digest(lock.as_bytes()) });
+    assert_eq!(build.import(&checkout).unwrap().bindings, 2);
+    let remote = "ssh://git@example.com:22/acme/widgets.git";
+    checkout.git(&["remote", "add", "origin", remote]);
+    assert_eq!(build.import(&checkout).unwrap().bindings, 2);
 
     let right = build.said.clone();
     let wrong = json!("0".repeat(64));
-    for (what, refused) in [
+    let files = |change: &dyn Fn(&mut serde_json::Value)| {
+        let mut files = right["files"].clone();
+        change(&mut files);
+        files
+    };
+    let without = |files: &mut serde_json::Value| {
+        files.as_object_mut().unwrap().remove("api.php");
+    };
+    let other = "f".repeat(40);
+    for (what, refused, named) in [
+        ("revision", json!("HEAD"), &["HEAD"][..]),
+        ("revision", json!(other), &[&other]),
         (
-            "files",
-            json!({ "api.php": wrong, "client.php": right["files"]["client.php"] }),
+            "repository",
+            json!("example.com/acme/gadgets"),
+            &["example.com/acme/gadgets", "example.com/acme/widgets"],
+        ),
+        ("inputs", json!({ "Cargo.lock": wrong }), &["Cargo.lock"]),
+        ("inputs", json!({ "yarn.lock": wrong }), &["yarn.lock"]),
+        ("indexer", json!("y"), &["y 1", "x 1"]),
+        ("version", json!("2"), &["x 2", "x 1"]),
+        (
+            "project_root",
+            json!("file:///q"),
+            &["file:///q", "file:///p"],
         ),
         (
             "files",
-            json!({ "client.php": right["files"]["client.php"] }),
+            files(&|files| files["api.php"] = wrong.clone()),
+            &["api.php"],
         ),
-        // The index says nothing of a file that the manifest names.
+        ("files", files(&without), &["api.php"]),
         (
             "files",
-            json!({
-                "api.php": right["files"]["api.php"],
-                "client.php": right["files"]["client.php"],
-                "gone.php": wrong,
-            }),
+            files(&|files| files["gone.php"] = wrong.clone()),
+            &["gone.php"],
         ),
-        ("sha256", wrong),
-        ("version", json!("2")),
-        ("project_root", json!("file:///q")),
-        ("revision", json!("HEAD")),
+        (
+            "files",
+            files(&|files| files["../out.php"] = wrong.clone()),
+            &["../out.php"],
+        ),
+        ("sha256", wrong.clone(), &["digest"]),
+        ("other", json!(1), &["manifest"]),
     ] {
         build.said[what] = refused;
-        let answer = build.import(&checkout);
-        assert!(matches!(answer, Err(Error::Artifact)), "{what}: {answer:?}");
+        let told = build.import(&checkout).unwrap_err().to_string();
+        assert!(
+            named.iter().all(|name| told.contains(name)),
+            "{what}: {told}"
+        );
         build.said = right.clone();
+    }
+    // What the index itself says is held to the same.
+    let mut twice = documents.clone();
+    twice.push(documents[0].clone());
+    let mut elsewhere = documents.clone();
+    elsewhere[1].occurrences[0].range = vec![40, 0, 7];
+    let mut in_another_case = documents;
+    in_another_case[0].path = "API.php".into();
+    for (documents, named) in [
+        (twice, "api.php"),
+        (elsewhere, "client.php"),
+        (in_another_case, "API.php"),
+    ] {
+        let mut build = Build::new(&checkout, "debug", &revision, &documents);
+        if named == "API.php" {
+            build.said["files"]["API.php"] = json!(digest(API.as_bytes()));
+        }
+        let told = build.import(&checkout).unwrap_err().to_string();
+        assert!(told.contains(named), "{told}");
     }
 
     let answer = checkout.explore_in(&view, "send()");
     assert_eq!(links(&answer), ["client.php#run calls api.php#send"]);
     assert_eq!(bound(&answer), 1);
-    assert_eq!(written(&answer, &files), ["deliver"]);
-    let witnesses = checkout
-        .graph
-        .status(&view)
-        .unwrap()
-        .kept
-        .unwrap()
-        .witnesses;
-    assert_eq!(
-        (witnesses.len(), witnesses[0].files, witnesses[0].pairs),
-        (1, 2, 1)
-    );
+    let by_the_text = checkout.explore_in(&view, "pack()");
+    assert_eq!(uses(&by_the_text), ["client.php#run calls api.php#pack"]);
+    assert_eq!(bound(&by_the_text), 0);
+}
 
-    // The build spoke of the commit and of nothing else.
-    assert_eq!(uses(&checkout.explore("send()")), [""; 0]);
+#[test]
+fn a_use_that_only_a_build_states_depends_on_a_definition_that_changed() {
+    let checkout = Checkout::of(&[("api.php", API), ("client.php", CLIENT)]);
+    let revision = checkout.commit();
+    let documents = renamed_calls(&checkout, UTF8);
+    let build = Build::new(&checkout, "debug", &revision, &documents);
+    build.import(&checkout).unwrap();
     checkout.write("api.php", "<?php\nfunction send() { return 1; }\n");
     let next = View::Revision(checkout.commit());
     let impact = checkout.impact(&revision, &next, Limits::default());
-    let consumers = &impact.result.consumers;
-    assert_eq!(consumers.len(), 1);
-    assert_eq!(label(consumers[0].link.from()), "client.php#run");
-    assert_eq!(consumers[0].link.relation(), Relation::Calls);
-    assert_eq!(uses(&checkout.explore_in(&next, "send()")), [""; 0]);
+    let consumers = impact.result.consumers.iter();
+    let of_send = consumers.filter(|one| label(one.link.to()) == "api.php#send");
+    let of_send: Vec<_> = of_send
+        .map(|one| (label(one.link.from()), one.link.relation()))
+        .collect();
+    assert_eq!(of_send, [("client.php#run", Relation::Calls)]);
 }
 
 #[test]
