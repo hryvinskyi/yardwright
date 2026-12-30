@@ -360,10 +360,14 @@ python_requires = >=3.9
 [options.extras_require]
 mail = acme-mail==1.0; attrs
 ";
-    let report = python(&[("setup.cfg", setup)]);
     let expected = "acme-old: requests >=2,<3 setup.cfg:7, flask any setup.cfg:9, \
                     acme-mail ==1.0 setup.cfg:13, attrs any setup.cfg:13";
-    assert_eq!(needs(&report), [expected]);
+    // The older spelling of a key has a dash.
+    let older = setup.replace("l_r", "l-r").replace("s_r", "s-r");
+    for setup in [setup, &older] {
+        let report = python(&[("setup.cfg", setup)]);
+        assert_eq!(needs(&report), [expected], "{setup}");
+    }
 }
 
 #[test]

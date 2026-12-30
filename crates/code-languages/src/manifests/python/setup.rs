@@ -38,7 +38,10 @@ impl Setup {
             gaps: Vec::new(),
         };
         for value in values(text.all()) {
-            match (value.section, value.key) {
+            // The older spelling of these names has a dash.
+            let section = value.section.replace('-', "_");
+            let key = value.key.replace('-', "_");
+            match (section.as_str(), key.as_str()) {
                 ("metadata", "name") => own.name = own.name.or_else(|| value.name()),
                 ("options", "install_requires") | ("options.extras_require", _) => {
                     own.take_in(&value, &text);

@@ -2,6 +2,7 @@
 
 use tree_sitter::Node;
 use yw_code_model::facts::{Import, ModuleRef, NameGround, NamePath, ReferenceRole, Target};
+use yw_code_model::terms::{Term, TermKind};
 
 use super::super::outline::{Kind, taken};
 use super::Reader;
@@ -17,7 +18,7 @@ impl<'t> Reader<'t, '_> {
         let listed = self.outline.listed.as_ref();
         for taken in taken(node, self.file, self.source) {
             let is_passed_on = match taken.name {
-                Some(name) => listed.is_none_or(|listed| listed.contains(name)),
+                Some(name) => self.is_listed(name),
                 // A star passes on what the file does not bind itself.
                 None => listed.is_none_or(|listed| {
                     listed
@@ -53,6 +54,58 @@ impl<'t> Reader<'t, '_> {
                 let name = taken.imported.name;
                 self.refer(ReferenceRole::Import, name, Target::Path(path), span);
             }
+        }
+    }
+}
+
+impl<'t> Reader<'t, '_> {
+    /// Whether a star import elsewhere brings a name of this module.
+    fn is_listed(&self, name: &str) -> bool {
+        let listed = self.outline.listed.as_ref();
+        listed.is_none_or(|listed| listed.contains(name))
+    }
+
+    /// Learns where the module gives something else to a name that it takes in.
+    pub(super) fn find_instead(&mut self) {
+        let given = self.blocks.first().map(|root| {
+            let given = self.outline.given_instead(*root);
+            given.into_iter().map(|one| (one.at, None)).collect()
+        });
+        self.instead = given.unwrap_or_default();
+    }
+
+    /// Keeps where the value leads that such a name is given.
+    pub(super) fn note_instead(&mut self, name: Node<'t>, value: &Term) {
+        if let Some(path) = self.instead.get_mut(&name.start_byte())
+            && let TermKind::ValueOf(of) = &value.kind
+        {
+            *path = Some(of.clone());
+        }
+    }
+
+    /// Tells what the module gives the names that it takes in, beside what they were taken from:
+    /// whoever asks the module for one gets whichever of the two is there by then. A name that the
+    /// module declares as a variable too says so itself.
+    pub(super) fn tell_instead(&mut self) {
+        let Some(root) = self.blocks.first().copied() else {
+            return;
+        };
+        for one in self.outline.given_instead(root) {
+            let end = one.at.saturating_add(one.name.len());
+            let site = self.source.site(self.source.between(one.at, end));
+            let Some(site) = site.filter(|_| !self.variables.contains_key(one.name)) else {
+                continue;
+            };
+            let path = self.instead.remove(&one.at).flatten();
+            self.facts.import(Import {
+                name: Some(one.name.to_owned()),
+                // What a function gives a name of the module is of the module, listed or not.
+                exported: one.is_called || self.is_listed(one.name),
+                path: path.unwrap_or_else(|| nowhere(one.name)),
+                everything: false,
+                conditions: one.conditions.clone(),
+                site,
+            });
         }
     }
 }

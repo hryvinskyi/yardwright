@@ -39,6 +39,9 @@ pub enum Portion {
     Separator,
     /// A comment, or a token that says nothing wherever it stands.
     Nothing,
+    /// Something that ends by itself, by whatever sign or by none. Its tokens are one part, so that
+    /// they are told from the same ones that end at another place.
+    Whole,
     /// Tokens of the part that the node above it belongs to.
     Tokens,
 }
@@ -72,6 +75,7 @@ pub fn digests<'t>(
         declarations: Vec::new(),
         parts: Vec::new(),
         attributes: None,
+        wholes: Vec::new(),
     };
     match walk(root, &mut reading, budget) {
         Walked::Whole | Walked::Ended => Some(reading.found),
@@ -138,6 +142,8 @@ enum Part {
     Members,
     /// Attributes of something that comes yet.
     Attributes,
+    /// Something that ends by itself.
+    Whole,
 }
 
 /// Tokens that were read.
@@ -165,6 +171,8 @@ struct Reading<'s, 'p, 't> {
     parts: Vec<Part>,
     /// Attributes, and how deep they stand.
     attributes: Option<(usize, Tokens<'s>)>,
+    /// What the walk is inside of that ends by itself, each with the part that it is in.
+    wholes: Vec<(Part, Tokens<'s>)>,
 }
 
 impl<'s> Tokens<'s> {
@@ -201,6 +209,7 @@ impl<'s> Reading<'s, '_, '_> {
             Part::Signature => self.declarations.last_mut().map(|own| &mut own.signature),
             Part::Body => self.declarations.last_mut().map(|own| &mut own.body),
             Part::Attributes => self.attributes.as_mut().map(|(_, tokens)| tokens),
+            Part::Whole => self.wholes.last_mut().map(|(_, tokens)| tokens),
             Part::Members => None,
         }
     }
@@ -249,13 +258,39 @@ impl<'s> Reading<'s, '_, '_> {
                 }
                 Part::Attributes
             }
+            Portion::Whole if own != Part::Members => {
+                let around = match (own, self.wholes.last()) {
+                    (Part::Whole, Some((around, _))) => *around,
+                    _ => own,
+                };
+                self.wholes.push((around, Tokens::default()));
+                Part::Whole
+            }
+            // What stands in the body already is there in its place.
+            Portion::Body if own == Part::Whole && self.is_in_body() => own,
             Portion::Body => Part::Body,
             Portion::Members => Part::Members,
             Portion::Name
             | Portion::Literal
             | Portion::Separator
             | Portion::Nothing
+            | Portion::Whole
             | Portion::Tokens => own,
+        }
+    }
+
+    /// Whether what ends by itself, and holds this place, stands in the body of a declaration.
+    fn is_in_body(&self) -> bool {
+        let around = self.wholes.last().map(|(around, _)| *around);
+        around == Some(Part::Body)
+    }
+
+    /// Ends the innermost of what ends by itself, and counts it as one part where it stands.
+    fn finish_whole(&mut self) {
+        if let Some((_, own)) = self.wholes.pop()
+            && let Some(tokens) = self.tokens()
+        {
+            tokens.add_all(own);
         }
     }
 
@@ -316,6 +351,7 @@ impl<'t> Visitor<'t> for Reading<'_, '_, 't> {
                     return Way::Past;
                 }
             }
+            Portion::Whole => self.settle_attributes(),
         }
         let part = self.part(portion);
         self.parts.push(part);
@@ -329,10 +365,20 @@ impl<'t> Visitor<'t> for Reading<'_, '_, 't> {
 
     fn leave(&mut self, left: Open<'t, ()>, above: Option<&Open<'t, ()>>) -> Option<()> {
         self.settle_attributes();
-        self.parts.pop();
+        let part = self.parts.pop();
         let above = above.map(|above| above.node);
-        if (self.portion)(left.node, left.field, above) == Portion::Declaration {
-            self.finish(left.node);
+        match (self.portion)(left.node, left.field, above) {
+            Portion::Declaration => self.finish(left.node),
+            Portion::Whole if part == Some(Part::Whole) => self.finish_whole(),
+            Portion::Name
+            | Portion::Body
+            | Portion::Members
+            | Portion::Attribute
+            | Portion::Literal
+            | Portion::Separator
+            | Portion::Nothing
+            | Portion::Whole
+            | Portion::Tokens => {}
         }
         None
     }

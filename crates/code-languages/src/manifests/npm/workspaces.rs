@@ -2,13 +2,17 @@
 
 use std::collections::BTreeMap;
 
+use yw_code_model::gaps::Gap;
 use yw_code_model::names::{Directory, RelativePath};
 
-use super::listed;
-use crate::manifests::json::Json;
+use super::{MANIFEST, listed};
+use crate::manifests::ManifestFiles;
 use crate::manifests::manifest::Manifest;
-use crate::manifests::paths::{above, resolved};
+use crate::manifests::paths::{above, child, resolved};
 use crate::manifests::patterns::matches_path;
+
+/// The signs by which a pattern says more than which text stands for its `*`.
+const UNREAD: [char; 4] = ['{', '[', '(', '?'];
 
 /// The packages of a repository by the one around them that lists them.
 pub(super) struct Workspaces {
@@ -24,11 +28,15 @@ struct Members {
 }
 
 impl Workspaces {
-    pub(super) fn of(manifests: &BTreeMap<Directory, Manifest<'_>>) -> Self {
+    pub(super) fn of(
+        files: &ManifestFiles,
+        manifests: &BTreeMap<Directory, Manifest<'_>>,
+        gaps: &mut Vec<Gap>,
+    ) -> Self {
         let mut members = BTreeMap::new();
         for (directory, manifest) in manifests {
-            if let Some(own) = manifest.root().get("workspaces") {
-                members.insert(directory, Members::of(directory, own));
+            if manifest.root().get("workspaces").is_some() {
+                members.insert(directory, Members::of(files, directory, manifest, gaps));
             }
         }
         let mut roots = BTreeMap::new();
@@ -67,16 +75,32 @@ impl Workspaces {
 }
 
 impl Members {
-    fn of(directory: &Directory, own: &Json<'_>) -> Self {
-        let listed = listed(own.get("packages").or(Some(own))).into_iter();
-        let patterns = listed.filter_map(|(text, _)| {
-            let kept = text.strip_prefix('!');
-            let own = resolved(directory, kept.unwrap_or(text))?;
-            Some((kept.is_none(), parts(&own)))
-        });
-        Self {
-            patterns: patterns.collect(),
+    fn of(
+        files: &ManifestFiles,
+        directory: &Directory,
+        manifest: &Manifest<'_>,
+        gaps: &mut Vec<Gap>,
+    ) -> Self {
+        let own = manifest.root().get("workspaces");
+        let own = own.and_then(|own| own.get("packages")).or(own);
+        let mut patterns = Vec::new();
+        for (text, at) in listed(own) {
+            let left_out = text.strip_prefix('!');
+            let own = resolved(directory, left_out.unwrap_or(text));
+            let is_there = |own| child(own, MANIFEST).is_some_and(|path| files.has_file(&path));
+            if text.contains(UNREAD) {
+                gaps.push(manifest.unread_names(text, at));
+            } else if left_out.is_none()
+                && !text.contains('*')
+                && !own.as_ref().is_some_and(is_there)
+            {
+                gaps.push(manifest.missing(text, at));
+            }
+            if let Some(own) = own {
+                patterns.push((left_out.is_none(), parts(&own)));
+            }
         }
+        Self { patterns }
     }
 
     fn holds(&self, directory: &[String]) -> bool {

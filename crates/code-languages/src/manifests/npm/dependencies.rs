@@ -6,7 +6,7 @@ use yw_code_model::names::Directory;
 use yw_code_model::packages::Dependency;
 
 use super::Repository;
-use super::roots::segments;
+use super::modules::segments;
 use crate::manifests::json::Json;
 use crate::manifests::manifest::Manifest;
 use crate::manifests::paths::resolved;
@@ -81,6 +81,20 @@ pub(super) fn dependencies(
         (&one.name, &one.imported_as).cmp(&(&other.name, &other.imported_as))
     });
     found
+}
+
+/// Whether the code of a package means this dependency by a name.
+pub(super) fn is_imported_as(dependency: &Dependency, name: &str) -> bool {
+    match dependency.imported_as.as_slice() {
+        [] => dependency.name == name,
+        names => names.contains(&segments(name)),
+    }
+}
+
+/// Whether a dependency is asked for by the directory where it stands.
+pub(super) fn names_a_place(dependency: &Dependency) -> bool {
+    let requirement = dependency.requirement.as_deref().unwrap_or_default();
+    matches!(wanted(&dependency.name, requirement), Wanted::Place(_))
 }
 
 fn wanted<'m>(name: &'m str, requirement: &'m str) -> Wanted<'m> {

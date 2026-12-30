@@ -16,10 +16,16 @@ pub(super) fn portion<'t>(
     let around = above.map_or("", |above| above.kind());
     let kind = node.kind();
     match (kind, field, around) {
-        // A comment, and what stands between the parts of a program.
-        ("comment" | "php_tag" | "?>", _, _) => Portion::Nothing,
-        (";", _, _) if above.is_none_or(|above| ends_as_any(node, above)) => Portion::Nothing,
-        (",", _, _) => Portion::Separator,
+        ("comment", _, _) => Portion::Nothing,
+        // `<?=` writes what follows it, and the other ones only begin a part of the program.
+        ("php_tag", _, _) if source.text(node) != "<?=" => Portion::Nothing,
+        (";", _, _) if says_nothing_is_done(node, above) => Portion::Tokens,
+        // A declaration ends with it whatever stands behind that.
+        (";", _, _) if is_declaration(around) => Portion::Nothing,
+        // What follows could go on with what was written before, as `[`, `(` and an operator do, or
+        // belong to a word that may stand alone, as `yield` does. Where a block closes nothing does.
+        // `?>` ends a statement too, with a `;` before it or without one.
+        ("," | ";" | "php_end_tag", _, _) => Portion::Separator,
         ("string" | "string_content" | "nowdoc_string" | "text", _, _) => Portion::Literal,
         ("name", Some("name"), _) if is_declaration(around) => Portion::Name,
         ("compound_statement", Some("body"), "function_definition" | "method_declaration")
@@ -41,26 +47,15 @@ pub(super) fn portion<'t>(
     }
 }
 
-/// Whether a `;` ends a statement that would be the same with whatever followed it. In the head of a
-/// loop it says which part is which, in the place of the body or by itself it says that nothing is
-/// done, and behind a word that may stand alone it says that nothing belongs to that word.
-fn ends_as_any(mark: Node<'_>, statement: Node<'_>) -> bool {
-    let holds_nothing = |node: Node<'_>| {
-        let mut cursor = node.walk();
-        node.named_children(&mut cursor).all(|own| own.is_extra())
-    };
-    match statement.kind() {
-        "for_statement" | "foreach_statement" => mark
+/// Whether a `;` says by itself that nothing is done: as a statement, in the place of the body of a
+/// loop, or between the parts of the head of one, each of which may be left out.
+fn says_nothing_is_done(mark: Node<'_>, above: Option<Node<'_>>) -> bool {
+    match above.map(|above| above.kind()) {
+        Some("for_statement" | "foreach_statement") => mark
             .prev_sibling()
-            .is_some_and(|before| matches!(before.kind(), "endfor" | "endforeach")),
-        "empty_statement" => false,
-        "return_statement" | "break_statement" | "continue_statement" | "exit_statement" => {
-            !holds_nothing(statement)
-        }
-        "expression_statement" => statement
-            .named_child(0)
-            .is_none_or(|own| own.kind() != "yield_expression" || !holds_nothing(own)),
-        _ => true,
+            .is_none_or(|before| !matches!(before.kind(), "endfor" | "endforeach")),
+        Some("empty_statement") => true,
+        _ => false,
     }
 }
 

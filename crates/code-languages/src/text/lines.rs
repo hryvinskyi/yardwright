@@ -1,5 +1,7 @@
 //! How a line of a text stands among the others.
 
+use super::kinds::Kind;
+
 /// How far a line is indented.
 pub(super) fn depth(line: &str) -> usize {
     let blank = line.chars().take_while(|letter| letter.is_whitespace());
@@ -24,8 +26,25 @@ pub(super) fn first_name(line: &str) -> (usize, &str) {
     }
 }
 
-/// Whether a line is empty or a comment, so that it ends nothing.
-pub(super) fn is_beside(line: &str) -> bool {
+/// What a line says that is a comment as a whole; none for every other line.
+pub(super) fn comment(line: &str, kind: Kind) -> Option<&str> {
     let line = line.trim_start();
-    line.is_empty() || line.starts_with(['#', ';']) || line.starts_with("//")
+    let is_apart = |rest: &&str| rest.is_empty() || rest.starts_with(char::is_whitespace);
+    let marked = |mark: &str| line.strip_prefix(mark);
+    match kind {
+        Kind::Settings => marked("#")
+            .or_else(|| marked(";"))
+            .or_else(|| marked("//"))
+            .or_else(|| marked("--").filter(is_apart)),
+        // The sign `#` begins a line for the compiler too, and `*` a pointer.
+        Kind::Program => marked("//")
+            .or_else(|| marked("/*"))
+            .or_else(|| marked("#").filter(is_apart))
+            .or_else(|| marked("*").filter(is_apart)),
+    }
+}
+
+/// Whether a line of settings is empty or a comment, so that it ends nothing.
+pub(super) fn is_beside(line: &str) -> bool {
+    line.trim().is_empty() || comment(line, Kind::Settings).is_some()
 }

@@ -79,6 +79,18 @@ pub(super) fn tuple_of_any(held: Term, at: Span) -> Term {
     nameless(TUPLE, vec![held, any_number(at)], at)
 }
 
+/// A tuple with a type for each of its places, of which each says whether a star stands before it. A
+/// star puts any number of values there, so that what stands behind it, and before it from the end, is
+/// at no place that could be told.
+pub(super) fn tuple_of(places: Vec<(Term, bool)>, at: Span) -> Term {
+    let is_told = places.iter().all(|(_, is_starred)| !is_starred);
+    let held = places.into_iter().map(|(term, _)| term);
+    if is_told {
+        return nameless(TUPLE, held.collect(), at);
+    }
+    tuple_of_any(union(held, at).unwrap_or_else(|| unknown(at)), at)
+}
+
 /// What going through a value gives.
 pub(super) fn element(term: &Term, at: Span) -> Term {
     if let Some((held, _)) = row(term) {

@@ -1,11 +1,12 @@
 //! The modules of a repository, and what the paths in manifests lead to.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use yw_code_model::names::{Directory, RelativePath};
 
 use crate::manifests::ManifestFiles;
 use crate::manifests::paths::{child, resolved};
+use crate::manifests::patterns::matches_part;
 use crate::typescript::{is_source, module_of};
 
 /// Every file of a repository that holds code.
@@ -37,8 +38,37 @@ impl<'f> Modules<'f> {
     /// The directory that a path in a manifest names; none when nothing stands there.
     pub(super) fn directory(&self, directory: &Directory, path: &str) -> Option<Directory> {
         let own = resolved(directory, path)?;
-        self.files.below(&own).next()?;
-        Some(own)
+        self.has_files(&own).then_some(own)
+    }
+
+    /// Whether anything stands in a directory.
+    pub(super) fn has_files(&self, directory: &Directory) -> bool {
+        self.files.below(directory).next().is_some()
+    }
+
+    /// Whether a file is this module, which is written as a directory.
+    pub(super) fn is_module(&self, own: &Directory) -> bool {
+        let own = own.path().map_or("", RelativePath::as_str);
+        self.modules.contains(own)
+    }
+
+    /// The names that a pattern describes among those of the modules in a directory. A `*` stands for
+    /// any text, also for one that goes on in the next directory.
+    pub(super) fn described(&self, directory: &Directory, pattern: &str) -> BTreeSet<Vec<String>> {
+        let own = RelativePath::parse(pattern).ok();
+        // The name of a module is written with the ending of its file or without it.
+        let bare = own.map(|own| module_of(&own).join("/"));
+        let depth = directory.path().map_or(0, |path| path.parts().count());
+        let files = self.files.below(directory);
+        let code = files.filter(|path| is_source(path.file_name()));
+        let names = code.filter_map(|path| Some(module_of(path).get(depth..)?.to_vec()));
+        names
+            .filter(|name| {
+                let written = name.join("/");
+                let mut patterns = [Some(pattern), bare.as_deref()].into_iter().flatten();
+                !name.is_empty() && patterns.any(|own| matches_part(own, &written))
+            })
+            .collect()
     }
 
     /// The directory of all modules that a path with one `*` stands for; none when there is no such
@@ -58,6 +88,12 @@ pub(super) fn all_in(path: &str) -> Option<&str> {
         path.is_some_and(|path| module_of(&path) == ["module"])
     };
     (is_module && (above.is_empty() || above.ends_with('/'))).then_some(above)
+}
+
+/// The parts of a path.
+pub(super) fn segments(path: &str) -> Vec<String> {
+    let parts = path.split('/').filter(|part| !part.is_empty());
+    parts.map(str::to_owned).collect()
 }
 
 /// Whether a path in a manifest speaks of code. One without an ending may.

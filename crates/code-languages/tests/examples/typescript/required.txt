@@ -32,3 +32,37 @@ import second from './spreading';
 first(); second();
 ~ first may_call lib/compiled.js#default
 ~ second may_call lib/compiled.js#default
+==> lib/store.js
+module.exports = class Store { open() {} };
+==> lib/names.js
+exports.go = function () {};
+==> lib/listing.js
+const Store = require('./store');
+const make = require('./make');
+const names = require('./names');
+module.exports = { Store, make, names };
+~ make references lib/make.js#default
+==> lib/listed.js
+const { Store, make, names } = require('./listing');
+~ make references lib/make.js#default
+new Store().open(); make(); names.go();
+~ open may_call lib/store.js#default::open
+~ make may_call lib/make.js#default
+~ go calls lib/names.js#go
+==> lib/direct.js
+module.exports = { build: require('./make') };
+module.exports.Shop = require('./store');
+==> lib/reaching.js
+const { build, Shop } = require('./direct');
+~ build references lib/make.js#default
+build(); new Shop().open();
+~ build may_call lib/make.js#default
+~ open may_call lib/store.js#default::open
+==> lib/lost.js
+module.exports = require('./gone');
+==> lib/losing.js
+module.exports = { lost: require('./lost') };
+==> lib/asking.js
+const { lost } = require('./losing');
+lost();
+~ lost gap unresolved_name

@@ -407,6 +407,8 @@ fn a_comment_states_parameters_properties_and_variables_too() {
         class Own {
             /** @var Shop[] */
             private array $shops;
+            /** @var $this */
+            public $me;
             /**
              * @param mixed $u
              * @param array<string,
@@ -437,6 +439,7 @@ fn a_comment_states_parameters_properties_and_variables_too() {
         term(&declared(&facts, "Own::shops").result),
         "array<ns:#Shop~>~"
     );
+    assert_eq!(term(&declared(&facts, "Own::me").result), "this~");
     // Of two tags for one name that for a tool, which says more, counts.
     assert_eq!(at("$u@4"), "array<ns:#Mail~>~");
     assert_eq!(at("$all@3"), "array<ns:#Shop~>~");
@@ -459,6 +462,16 @@ fn a_comment_states_parameters_properties_and_variables_too() {
             "rest array<?UnknownReceiver>"
         ]
     );
+    // Of a parameter and of the object of a template too the name may stand first.
+    let shop = "ns:#Shop~ . open";
+    let told = [
+        "/** @param $shop Shop */ function run($shop) { $shop->open(); }",
+        "/** @var $this Shop */ $this->open();",
+        // What goes on behind the first word describes the parameter and states no type.
+        "/** @param $id Product identifier */ function run($id) { $id->open(); }",
+    ]
+    .map(|text| leads_from(&format!("<?php {text}"), "open"));
+    assert_eq!(told, [shop, shop, "?UnknownReceiver . open"]);
 }
 
 #[test]
@@ -1111,7 +1124,11 @@ fn a_digest_changes_with_what_users_depend_on_and_with_what_runs() {
     let constant = "<?php const MAIN = new Shop;";
     let ends = "<?php function run(): mixed {
         for ($i = 0; $i < 3; ) { go($i); } yield; go(1); return; go(2) ?><?php }";
+    let page = "<?php function run($a) { ?><?= $a ?><?php }";
+    let lines = "<?php function run($s, $a, $f, $z) {
+        $x = yield; $s->go(); $x = $a; [$y] = $z; echo $a; ($f)(); }";
     // Whether the signature and the body of the declaration stay as they are.
+    let mut wrong = Vec::new();
     for (base, name, from, to, signature, body) in [
         (base, "get", ") {", ")\n{ // why\n", true, true),
         (base, "get", "function get", "function other", true, true),
@@ -1142,19 +1159,38 @@ fn a_digest_changes_with_what_users_depend_on_and_with_what_runs() {
         (ends, "run", "0; $i < 3; )", "0; ; $i < 3)", true, false),
         (ends, "run", "return; go", "return go", true, false),
         (ends, "run", "yield; go", "yield go", true, false),
+        // What follows would go on with the statement.
+        (lines, "run", "yield; $s", "yield $s", true, false),
+        (lines, "run", "$a; [$y]", "$a [$y]", true, false),
+        (lines, "run", "$a; ($f)", "$a ($f)", true, false),
+        // One of the marks that begin a part of the program writes what follows it.
+        (page, "run", "<?= $a", "<?php $a", true, false),
+        // What stands behind a declaration is no part of it.
+        (
+            class,
+            "Own::TOP",
+            "TOP = 1;",
+            "TOP = 1; const END = 1;",
+            true,
+            true,
+        ),
+        // Before the end nothing can, whatever is said there.
+        (ends, "run", "go(2) ?>", "go(2); /* why */ ?>", true, true),
     ] {
         let changed = base.replace(from, to);
         assert_ne!(base, changed);
         let (before, after) = (facts(base), facts(&changed));
         let renamed = if to.contains("other") { "other" } else { name };
         let (before, after) = (declared(&before, name), declared(&after, renamed));
-        assert_eq!(
+        let same = (
             before.signature == after.signature,
-            signature,
-            "{from} to {to}: signature"
+            before.body == after.body,
         );
-        assert_eq!(before.body == after.body, body, "{from} to {to}: body");
+        if same != (signature, body) {
+            wrong.push(format!("{from} to {to}: the same are {same:?}"));
+        }
     }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 #[test]

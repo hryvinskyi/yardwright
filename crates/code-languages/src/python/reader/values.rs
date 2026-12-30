@@ -117,6 +117,17 @@ impl<'t> Reader<'t, '_> {
                 one_of(sides.collect(), at)
             }
             "binary_operator" | "unary_operator" => operated(node, &terms_of(left.parts), at),
+            "decorator" => {
+                self.decorates(&left);
+                return None;
+            }
+            // What decorates a function that names the object of the method may run it at once.
+            "decorated_definition" => {
+                if self.is_handed_by(node) {
+                    self.forget_object();
+                }
+                return None;
+            }
             "augmented_assignment" => {
                 self.augment(left);
                 return None;

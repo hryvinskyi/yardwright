@@ -4,7 +4,7 @@ use tree_sitter::Node;
 
 use super::super::written::parts;
 use super::Reading;
-use super::names::What;
+use super::names::Given;
 
 impl<'t> Reading<'_, 't> {
     /// The names that a pattern of a `case` takes the value in.
@@ -16,16 +16,14 @@ impl<'t> Reading<'_, 't> {
                     if let [name] = parts(node).as_slice()
                         && !is_head
                     {
-                        let own = self.text(*name);
-                        self.bind(own, What::Value, name.start_byte());
+                        self.capture(*name, pattern);
                     }
                 }
                 "identifier" => {}
                 "as_pattern" | "splat_pattern" => {
                     for child in parts(node) {
                         if child.kind() == "identifier" {
-                            let own = self.text(child);
-                            self.bind(own, What::Value, child.start_byte());
+                            self.capture(child, pattern);
                         } else {
                             waiting.push((child, false));
                         }
@@ -39,5 +37,10 @@ impl<'t> Reading<'_, 't> {
                 }
             }
         }
+    }
+
+    fn capture(&mut self, node: Node<'t>, pattern: Node<'t>) {
+        let name = self.text(node);
+        self.give(name, node.start_byte(), Given::Anything, pattern);
     }
 }

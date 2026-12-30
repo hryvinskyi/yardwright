@@ -122,7 +122,7 @@ impl<'t> Reader<'t, '_> {
     }
 
     /// Whether an expression is the name by which the present method names its object.
-    pub(super) fn is_receiver(&self, object: Node<'t>) -> bool {
+    pub(super) fn is_receiver(&self, object: Node<'_>) -> bool {
         let frame = self.frames.last();
         let receiver = frame.and_then(|frame| frame.receiver);
         object.kind() == "identifier" && receiver == Some(self.source.text(object))

@@ -45,13 +45,17 @@ impl<'t> Reader<'t, '_> {
         walk(root, &mut broken, self.budget);
         for node in broken.found {
             self.gap(GapReason::GrammarError, self.source.span(node));
-            let text = self.source.text(node);
-            for word in text.split(|letter: char| {
-                letter.is_ascii() && !letter.is_ascii_alphanumeric() && letter != '_'
-            }) {
-                if !word.starts_with(|letter: char| letter.is_ascii_digit()) {
-                    self.facts.word(word);
-                }
+            self.keep_words(self.source.text(node));
+        }
+    }
+
+    /// Keeps the names in a text that is not read.
+    pub(super) fn keep_words(&mut self, text: &str) {
+        for word in text.split(|letter: char| {
+            letter.is_ascii() && !letter.is_ascii_alphanumeric() && letter != '_'
+        }) {
+            if !word.starts_with(|letter: char| letter.is_ascii_digit()) {
+                self.facts.word(word);
             }
         }
     }

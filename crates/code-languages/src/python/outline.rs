@@ -3,7 +3,9 @@
 //! A name that a function gives a value anywhere is its own in all of it, and a name of a module may
 //! be declared behind the place that uses it. Both have to be known before the facts are read.
 
+mod anew;
 mod captures;
+mod carried;
 mod changes;
 mod classes;
 mod exports;
@@ -12,10 +14,12 @@ mod imports;
 mod names;
 mod objects;
 
+use anew::Anew;
+use carried::Carrying;
 pub(super) use classes::{FieldSite, Shape, parameter_name};
 pub(super) use imports::taken;
-use names::What;
 pub(super) use names::{Block, Bound, Imported, Kind};
+use names::{Given, What};
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -55,6 +59,8 @@ pub(super) struct Outline<'t> {
     pub(super) patched: HashMap<&'t str, HashSet<&'t str>>,
     /// The bases that the classes of a name name by a name alone.
     bases: HashMap<&'t str, Vec<&'t str>>,
+    /// Where the module gives which name something else, in the order of the text.
+    anew: Vec<Anew<'t>>,
     /// How often each name is that of a function or a class.
     definitions: HashMap<&'t str, u32>,
     /// The type variables, each with what bounds it.
@@ -76,12 +82,14 @@ impl<'t> Outline<'t> {
             file,
             outline: Self::default(),
             open: Vec::new(),
+            carrying: Carrying::default(),
             standing: Standing::default(),
             depth: 0,
         };
         if walk(root, &mut reading, budget) == Walked::Stopped {
             return None;
         }
+        reading.settle_handed();
         let mut outline = reading.outline;
         for block in outline.blocks.values_mut() {
             block.changes.sort_by_key(|(at, _)| *at);
@@ -138,6 +146,8 @@ struct Reading<'s, 't> {
     outline: Outline<'t>,
     /// The blocks that the walk is inside of, each by its node.
     open: Vec<usize>,
+    /// What methods hand on that may change their objects.
+    carrying: Carrying<'t>,
     standing: Standing,
     /// How many indented blocks are around the present node.
     depth: u32,
@@ -163,7 +173,7 @@ impl<'t> Visitor<'t> for Reading<'_, 't> {
     fn enter(
         &mut self,
         node: Node<'t>,
-        _field: Option<&'t str>,
+        field: Option<&'t str>,
         above: Option<&Open<'t, ()>>,
     ) -> Way<'t> {
         let above = above.map(|above| above.node);
@@ -182,6 +192,16 @@ impl<'t> Visitor<'t> for Reading<'_, 't> {
             "block" => self.depth = self.depth.saturating_add(1),
             "function_definition" => self.function(node, above),
             "class_definition" => self.class_definition(node),
+            "decorated_definition" => self.handed_to_decorators(node),
+            "type_alias_statement" => self.type_alias(node),
+            // What stands behind a dot or before the value of an argument is no name of its own.
+            "identifier"
+                if field != Some("attribute")
+                    && !(field == Some("name")
+                        && above.is_some_and(|above| above.kind() == "keyword_argument")) =>
+            {
+                self.named(node);
+            }
             "lambda" => self.open_block(node, Kind::Lambda, ""),
             "list_comprehension"
             | "set_comprehension"
@@ -191,7 +211,7 @@ impl<'t> Visitor<'t> for Reading<'_, 't> {
                 for parameter in parts(node) {
                     if let Some(name) = parameter_name(parameter) {
                         let own = self.text(name);
-                        self.bind(own, What::Value, name.start_byte());
+                        self.bind(own, What::Value(Given::Anything), name.start_byte());
                     }
                 }
             }
@@ -253,7 +273,10 @@ impl<'t> Visitor<'t> for Reading<'_, 't> {
                         own.is_some_and(|own| own.kind != Kind::Comprehension)
                     });
                     if let Some(block) = block.copied() {
-                        self.bind_at(block, own, What::Value, name.start_byte());
+                        self.give_at(block, own, name.start_byte(), Given::Anything, node);
+                    }
+                    if let Some(value) = node.child_by_field_name("value") {
+                        self.holds(own, value);
                     }
                 }
             }
@@ -279,6 +302,7 @@ impl<'t> Visitor<'t> for Reading<'_, 't> {
         self.standing.leave(left.node);
         if self.open.last() == Some(&left.node.id()) {
             self.open.pop();
+            self.leave_code(left.node.id());
         }
         None
     }

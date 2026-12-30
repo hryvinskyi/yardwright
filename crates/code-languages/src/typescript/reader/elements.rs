@@ -104,7 +104,7 @@ impl<'t> Reader<'t, '_> {
                 (ReferenceRole::Value, None)
             };
             let within = value.within.as_ref();
-            if let Some(within) = within.filter(|within| self.is_within(within, name)) {
+            if let Some(within) = within.filter(|within| self.is_within(within, false, name)) {
                 value = self.read_from(within, name, (at, at), role, condition);
                 continue;
             }

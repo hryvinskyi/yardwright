@@ -260,13 +260,18 @@ fn the_roots_of_a_package_are_where_its_programs_and_its_library_stand() {
 
 #[test]
 fn a_file_that_is_no_entry_by_its_name_leaves_a_gap_when_a_manifest_makes_it_one() {
-    let manifest = "[package]\nname = \"a\"\n[lib]\npath = \"src/start.rs\"\n";
-    let report = cargo(&[("Cargo.toml", manifest), ("src/start.rs", "")]);
-    assert_eq!(report.packages[0].roots.len(), 1);
-    assert_eq!(report.gaps.len(), 1);
-    assert_eq!(report.gaps[0].reason, GapReason::UnresolvedName);
-    assert_eq!(report.gaps[0].detail.as_deref(), Some("src/start.rs"));
-    assert_eq!(report.gaps[0].site.map(|site| site.place.line), Some(4));
+    for (entry, file, line) in [
+        ("[lib]\npath = \"src/start.rs\"", "src/start.rs", 4),
+        ("build = \"make.rs\"", "make.rs", 3),
+    ] {
+        let manifest = format!("[package]\nname = \"a\"\n{entry}\n");
+        let report = cargo(&[("Cargo.toml", &manifest), (file, "")]);
+        assert_eq!(report.packages[0].roots.len(), 1, "{entry}");
+        assert_eq!(report.gaps.len(), 1, "{entry}");
+        assert_eq!(report.gaps[0].reason, GapReason::UnresolvedName, "{entry}");
+        assert_eq!(report.gaps[0].detail.as_deref(), Some(file));
+        assert_eq!(report.gaps[0].site.map(|site| site.place.line), Some(line));
+    }
 }
 
 #[test]

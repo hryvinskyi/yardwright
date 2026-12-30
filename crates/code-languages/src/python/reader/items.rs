@@ -50,6 +50,15 @@ struct Decorated<'t> {
     adds_to: Option<&'t str>,
 }
 
+/// A type parameter that can be seen, with its bounds.
+#[derive(Debug)]
+pub(super) struct TypeParameter {
+    pub(super) name: String,
+    pub(super) bounds: Vec<NamePath>,
+    /// Whether it is a variable of the file, which is declared where that is given its value.
+    pub(super) is_variable: bool,
+}
+
 impl<'t> Reader<'t, '_> {
     /// Adds a declaration; its parts are not read yet.
     pub(super) fn declare(
@@ -135,16 +144,20 @@ impl<'t> Reader<'t, '_> {
         if self.property_of(expression).is_some() {
             return false;
         }
-        let (module, name) = self.decorator_name(expression);
-        let is_known = match &module {
-            Some(module) => keeps(Some(module), name),
-            None => keeps(None, name) && is_builtin(name),
-        };
-        if !is_known {
+        if !self.keeps_what_it_decorates(expression) {
             self.gap(GapReason::DynamicRegistration, self.source.span(node));
             self.is_wrapped = true;
         }
         true
+    }
+
+    /// Whether a decorator is one of the language or of its library that gives back what it stands on.
+    pub(super) fn keeps_what_it_decorates(&self, expression: Node<'t>) -> bool {
+        let (module, name) = self.decorator_name(expression);
+        match &module {
+            Some(module) => keeps(Some(module), name),
+            None => keeps(None, name) && is_builtin(name),
+        }
     }
 
     fn property_of(&self, expression: Node<'t>) -> Option<&'t str> {
@@ -190,13 +203,12 @@ impl<'t> Reader<'t, '_> {
         own.is_some_and(|own| own.has_implementation)
     }
 
-    /// The type parameters that stand in brackets behind a name, with their bounds.
-    pub(super) fn type_parameters(&mut self, node: Node<'t>) -> Vec<(String, Vec<NamePath>)> {
-        let Some(list) = node.child_by_field_name("type_parameters") else {
-            return Vec::new();
-        };
-        let mut found = Vec::new();
-        for one in parts(list) {
+    /// The type parameters that stand in brackets behind a name. They can be seen from here on, also in
+    /// each other's bounds.
+    pub(super) fn type_parameters(&mut self, list: Option<Node<'t>>) -> Vec<String> {
+        let mut names = Vec::new();
+        let mut stated = Vec::new();
+        for one in list.map(parts).unwrap_or_default() {
             let inner = only(one).filter(|_| one.kind() == "type").unwrap_or(one);
             let (name, bound) = match inner.kind() {
                 "constrained_type" => {
@@ -209,10 +221,19 @@ impl<'t> Reader<'t, '_> {
             };
             if let Some(name) = name.and_then(|name| self.source.name(name)) {
                 let bounds = self.bounds(bound);
-                found.push((name.to_owned(), bounds));
+                names.push(name.to_owned());
+                self.generics.push(TypeParameter {
+                    name: name.to_owned(),
+                    bounds,
+                    is_variable: false,
+                });
             }
+            stated.extend(bound);
         }
-        found
+        for bound in stated {
+            self.annotation(bound, Depth::TOLD);
+        }
+        names
     }
 
     pub(super) fn enter_function(&mut self, node: Node<'t>, above: Option<Node<'t>>) {
@@ -298,10 +319,8 @@ impl<'t> Reader<'t, '_> {
         if let Some(id) = declaration {
             self.sources.push(id);
         }
-        let mut generics = self.type_parameters(node);
-        let names: Vec<String> = generics.iter().map(|(name, _)| name.clone()).collect();
         let kept_generics = self.generics.len();
-        self.generics.append(&mut generics);
+        let names = self.type_parameters(node.child_by_field_name("type_parameters"));
         self.defaults(node);
         // Annotations too are read around the function: its own names mean nothing in them.
         let stated = self.stated_by_parameters(node);

@@ -12,14 +12,14 @@ use crate::typescript::written::{Fixed, is_optional};
 
 /// How a member is taken.
 #[derive(Debug, Clone, Copy)]
-struct Way<'t> {
-    name: &'t str,
+pub(super) struct Way<'t> {
+    pub(super) name: &'t str,
     /// Where the name stands, and all of the expression.
-    place: Span,
-    at: Span,
+    pub(super) place: Span,
+    pub(super) at: Span,
     /// Whether nothing is done when the object is missing.
-    is_optional: bool,
-    role: ReferenceRole,
+    pub(super) is_optional: bool,
+    pub(super) role: ReferenceRole,
 }
 
 impl<'t> Reader<'t, '_> {
@@ -117,10 +117,10 @@ impl<'t> Reader<'t, '_> {
         }
     }
 
-    fn member_of(&mut self, of: Value<'t>, way: Way<'t>) -> Value<'t> {
+    pub(super) fn member_of(&mut self, of: Value<'t>, way: Way<'t>) -> Value<'t> {
         let Way { name, at, .. } = way;
         let within = of.within.as_ref();
-        if let Some(within) = within.filter(|within| self.is_within(within, name)) {
+        if let Some(within) = within.filter(|within| self.is_within(within, false, name)) {
             return self.read_from(within, name, (at, way.place), way.role, None);
         }
         // Behind a `?.` that gave nothing the rest of the chain does not run.

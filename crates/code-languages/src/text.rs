@@ -1,8 +1,13 @@
 //! What stands for a file that no adapter reads: the names in its text. That nothing more is known of it is
 //! said by its language, and by no gap. Of the value of a secret no name is told, and a gap says so.
 
+mod carried;
+mod configuration;
 mod entries;
+mod kinds;
 mod lines;
+mod names;
+mod programs;
 mod secrets;
 mod settings;
 
@@ -18,6 +23,9 @@ use crate::adapter::{Capabilities, ExtractError, LanguageAdapter};
 use crate::parts::gathering::Gathering;
 use crate::parts::limits::{MOST_FILE_BYTES, is_name};
 use crate::parts::source::Unread;
+use entries::Entries;
+use kinds::Kind;
+pub use kinds::is_program;
 use secrets::Secrets;
 
 /// How many bytes at the beginning of a file tell whether it is data.
@@ -72,7 +80,7 @@ impl LanguageAdapter for TextAdapter {
         let facts = if is_data(text) {
             Gathering::new()
         } else {
-            gather(text, &lines, budget)
+            gather(text, Kind::of(path.file_name()), &lines, budget)
         };
         // With its ending, so that it is never the module of a source file beside it.
         let parts = path.parts().filter(|part| is_name(part));
@@ -83,21 +91,30 @@ impl LanguageAdapter for TextAdapter {
     }
 }
 
-fn gather(text: &[u8], lines: &Lines<'_>, budget: &dyn Budget) -> Gathering {
+fn gather(text: &[u8], kind: Kind, lines: &Lines<'_>, budget: &dyn Budget) -> Gathering {
     if text.len() > MOST_FILE_BYTES {
         return Gathering::unread(TOO_LARGE);
     }
+    let rows = || text.split_inclusive(|byte| *byte == b'\n');
+    // A name may stand behind the value that it tells about.
+    let mut entries = Entries::of(kind);
+    for line in rows() {
+        if budget.stop().is_some() {
+            return Gathering::unread(Unread::STOPPED);
+        }
+        entries.read(row(&String::from_utf8_lossy(line)));
+    }
     let mut words = BTreeSet::new();
-    let mut secrets = Secrets::default();
+    let mut secrets = Secrets::of(kind, entries.finish());
     let mut first_secret = None;
     let mut start = 0;
-    for line in text.split_inclusive(|byte| *byte == b'\n') {
+    for line in rows() {
         if budget.stop().is_some() {
             return Gathering::unread(Unread::STOPPED);
         }
         // Bytes that are no UTF-8 end a name, and the names around them are known all the same.
         let read = String::from_utf8_lossy(line);
-        let told = secrets.read(read.trim_end_matches(['\n', '\r']));
+        let told = secrets.read(row(&read));
         for name in names(told.text) {
             if !words.contains(name) {
                 words.insert(name.to_owned());
@@ -128,6 +145,11 @@ fn gather(text: &[u8], lines: &Lines<'_>, budget: &dyn Budget) -> Gathering {
         facts.word(&word);
     }
     facts
+}
+
+/// A line without its end.
+fn row(line: &str) -> &str {
+    line.trim_end_matches(['\n', '\r'])
 }
 
 /// Where the text of a line stands that begins at this offset. Of one that is no UTF-8 it may be known only

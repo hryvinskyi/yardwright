@@ -13,6 +13,7 @@ mod items;
 mod members;
 mod names;
 mod patterns;
+mod quoted;
 mod values;
 mod variables;
 
@@ -36,7 +37,7 @@ use crate::parts::trees::TreeParser;
 use crate::parts::walk::{Open, Visitor, Walked, Way, walk};
 use classes::ClassFrame;
 use flow::Closer;
-use items::Frame;
+use items::{Frame, TypeParameter};
 use values::Value;
 
 /// How many walks may lie inside each other, where a part of the text is read before the text in
@@ -83,10 +84,13 @@ pub(super) struct Reader<'t, 'a> {
     targets: HashSet<usize>,
     /// What the objects of the attributes that are given values are.
     owners: HashMap<usize, Value>,
+    /// Where the module gives something else to a name that it takes in, each with where the value
+    /// leads when that is told.
+    instead: HashMap<usize, Option<NamePath>>,
     /// The variables of the module that were declared.
     variables: HashMap<&'t str, LocalId>,
     /// The type parameters that can be seen, with their bounds.
-    generics: Vec<(String, Vec<NamePath>)>,
+    generics: Vec<TypeParameter>,
     /// The attributes of modules and classes that other files declare, and that this one changes,
     /// each with the module and the name of its owner.
     patched: HashSet<(ModuleRef, String, String)>,
@@ -143,6 +147,7 @@ impl<'t, 'a> Reader<'t, 'a> {
             closers: Vec::new(),
             targets: HashSet::new(),
             owners: HashMap::new(),
+            instead: HashMap::new(),
             variables: HashMap::new(),
             generics: Vec::new(),
             patched: HashSet::new(),
@@ -167,11 +172,13 @@ impl<'t, 'a> Reader<'t, 'a> {
         self.blocks.push(root.id());
         self.tell_broken(root);
         self.find_patches();
+        self.find_instead();
         let budget = self.budget;
         if walk(root, &mut self, budget) == Walked::Stopped {
             return None;
         }
         self.settle_doubts();
+        self.tell_instead();
         Some((self.facts, self.told))
     }
 

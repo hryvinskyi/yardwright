@@ -4,30 +4,166 @@ use std::borrow::Cow;
 
 use tree_sitter::Node;
 
-use super::super::written::{literal, parts, removed};
+use super::super::written::{literal, only, parts, removed};
 use super::Reading;
 use super::classes::FieldSite;
-use super::names::{Kind, What};
+use super::names::{Given, Kind, What};
+
+/// The words by which an annotation says that a value is itself a type.
+const TYPES: [&str; 3] = ["type", "Type", "TypeAlias"];
+
+/// How many targets in a row, and how many brackets around a value, are gone through to it.
+const MOST_AROUND: usize = 32;
+
+/// The value that an assignment gives each of its targets: `value` in `a = b = value`.
+fn value_of(statement: Node<'_>) -> Option<Node<'_>> {
+    let mut value = statement;
+    for _ in 0..MOST_AROUND {
+        value = value.child_by_field_name("right")?;
+        if value.kind() != "assignment" {
+            return Some(value);
+        }
+    }
+    None
+}
+
+fn without_brackets(mut value: Node<'_>) -> Node<'_> {
+    for _ in 0..MOST_AROUND {
+        match only(value).filter(|_| value.kind() == "parenthesized_expression") {
+            Some(inner) => value = inner,
+            None => break,
+        }
+    }
+    value
+}
+
+/// The parts of a value that is written out, one for each of so many targets; none when the text
+/// does not tell which part goes where.
+fn one_for_each<'t>(value: Node<'t>, targets: &[Node<'t>]) -> Option<Vec<Node<'t>>> {
+    let value = without_brackets(value);
+    if !matches!(value.kind(), "expression_list" | "tuple" | "list") {
+        return None;
+    }
+    let values = parts(value);
+    let is_star = |node: &Node<'_>| matches!(node.kind(), "list_splat" | "list_splat_pattern");
+    let is_told = values.len() == targets.len() && !values.iter().chain(targets).any(is_star);
+    is_told.then_some(values)
+}
+
+/// Whether what an expression gives cannot be a type, whatever its names stand for.
+fn is_no_type(value: Node<'_>) -> bool {
+    matches!(
+        value.kind(),
+        "true"
+            | "false"
+            | "integer"
+            | "float"
+            | "string"
+            | "concatenated_string"
+            | "ellipsis"
+            | "list"
+            | "tuple"
+            | "expression_list"
+            | "dictionary"
+            | "set"
+            | "list_comprehension"
+            | "dictionary_comprehension"
+            | "set_comprehension"
+            | "generator_expression"
+            | "lambda"
+            | "comparison_operator"
+            | "not_operator"
+            | "unary_operator"
+    )
+}
 
 impl<'t> Reading<'_, 't> {
     /// The names that a statement gives values.
     pub(super) fn targets(&mut self, node: Node<'t>, statement: Node<'t>) {
-        let mut waiting = vec![node];
-        while let Some(node) = waiting.pop() {
+        let value = match statement.kind() {
+            "assignment" => value_of(statement),
+            _ => None,
+        };
+        // Each round of a loop gives one of what it goes over.
+        let over = match statement.kind() {
+            "for_statement" | "for_in_clause" => statement.child_by_field_name("right"),
+            _ => None,
+        };
+        // Beside the value of each target stands what that value is one of.
+        let mut waiting = vec![(node, value, value.or(over))];
+        while let Some((node, value, of)) = waiting.pop() {
             match node.kind() {
                 "identifier" => {
                     let name = self.text(node);
-                    self.bind(name, What::Value, node.start_byte());
+                    let given = self.what_is_given(name, value, statement);
+                    self.give(name, node.start_byte(), given, statement);
                     self.field(name, node, statement, None);
+                    if let Some(of) = of {
+                        self.holds(name, of);
+                    }
                 }
                 "attribute" => self.attribute_target(node, statement),
                 "pattern_list" | "tuple_pattern" | "list_pattern" | "tuple" | "list"
                 | "list_splat_pattern" | "as_pattern_target" => {
-                    waiting.extend(parts(node).into_iter().rev());
+                    let targets = parts(node);
+                    let values = value.and_then(|value| one_for_each(value, &targets));
+                    let mut values = values.unwrap_or_default().into_iter();
+                    // Where the parts are not told apart, any of them may be in any target.
+                    let inner = targets.into_iter().map(|one| {
+                        let value = values.next();
+                        (one, value, value.or(of))
+                    });
+                    let inner: Vec<_> = inner.collect();
+                    waiting.extend(inner.into_iter().rev());
                 }
                 _ => {}
             }
         }
+    }
+
+    /// What a statement gives a name, as far as it shows that. An annotation in which the name itself
+    /// stands says what the value is an object of, unless it says that it is a type.
+    fn what_is_given(&self, name: &str, value: Option<Node<'t>>, statement: Node<'t>) -> Given {
+        if statement.kind() != "assignment" {
+            return Given::Anything;
+        }
+        if statement.child_by_field_name("right").is_none() {
+            return Given::Nothing;
+        }
+        let value = value.map(without_brackets);
+        if value.is_some_and(|value| value.kind() == "none") {
+            return Given::Null;
+        }
+        let stated = statement.child_by_field_name("type");
+        let stated = stated.map_or("", |stated| self.text(stated));
+        let has = |wanted: &[&str]| {
+            let mut words = stated.split(|one: char| !one.is_alphanumeric() && one != '_');
+            words.any(|word| wanted.contains(&word))
+        };
+        if !has(&TYPES) && (has(&[name]) || value.is_some_and(is_no_type)) {
+            Given::NoType
+        } else {
+            Given::Anything
+        }
+    }
+
+    /// Gives a name of the present block a value.
+    pub(super) fn give(&mut self, name: &'t str, at: usize, given: Given, statement: Node<'t>) {
+        if let Some(block) = self.binder(name) {
+            self.give_at(block, name, at, given, statement);
+        }
+    }
+
+    pub(super) fn give_at(
+        &mut self,
+        block: usize,
+        name: &'t str,
+        at: usize,
+        given: Given,
+        statement: Node<'t>,
+    ) {
+        self.bind_at(block, name, What::Value(given), at);
+        self.gives_anew(block, (name, at), given, statement);
     }
 
     /// An attribute that is given a value, of the object of a method or of anything else.
@@ -117,17 +253,21 @@ impl<'t> Reading<'_, 't> {
             }
         }
         self.targets(left, node);
-        // `Row = models.Row`: what an annotation states is a type of a value and no other name.
-        let names_another = right.is_some_and(|right| {
-            matches!(
-                right.kind(),
-                "identifier" | "attribute" | "subscript" | "binary_operator"
-            )
+    }
+
+    /// `type Row = models.Row`, whose name is that of a type as the name of a class is.
+    pub(super) fn type_alias(&mut self, statement: Node<'t>) {
+        let left = statement.child_by_field_name("left").and_then(only);
+        let name = left.and_then(|left| match left.kind() {
+            "identifier" => Some(left),
+            "generic_type" => only(left),
+            // The grammar takes `type(self).name = value` for an alias too.
+            _ => None,
         });
-        let written = node.child_by_field_name("type");
-        let is_alias = written.is_none_or(|written| self.text(written).ends_with("TypeAlias"));
-        if names_another && is_alias && left.kind() == "identifier" {
-            self.may_name_type(self.text(left));
+        if let Some(name) = name {
+            let name = self.text(name);
+            self.bind(name, What::Class, statement.start_byte());
+            *self.outline.definitions.entry(name).or_default() += 1;
         }
     }
 
@@ -153,8 +293,11 @@ impl<'t> Reading<'_, 't> {
             if target.kind() == "attribute" {
                 self.attribute_target(target, statement);
             } else {
-                let name = self.text(target);
-                self.bind(name, What::Deleted, target.start_byte());
+                let (name, at) = (self.text(target), target.start_byte());
+                self.bind(name, What::Deleted, at);
+                if let Some(block) = self.binder(name) {
+                    self.gives_anew(block, (name, at), Given::Anything, statement);
+                }
             }
         }
     }

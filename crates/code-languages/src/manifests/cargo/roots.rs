@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::names::{Directory, RelativePath};
-use yw_code_model::packages::{Reach, SourceRoot};
+use yw_code_model::packages::{Reach, ReachedNames, SourceRoot};
 
 use crate::manifests::ManifestFiles;
 use crate::manifests::paths::{child, resolved};
@@ -25,6 +25,9 @@ const LISTS: [(&str, bool); 4] = [
     ("example", false),
     ("bench", true),
 ];
+
+/// The program that Cargo runs before it builds a package whose manifest names no other.
+const SCRIPT: &str = "build.rs";
 
 /// The name by which code names the library of a package; none when the package has no name.
 pub(super) fn code_name(manifest: &Manifest<'_>) -> Option<String> {
@@ -70,6 +73,11 @@ pub(super) fn roots(
             let at = Some(entry.span());
             gaps.push(manifest.gap(GapReason::UnresolvedName, at, written));
         }
+        // Only the library has a name by which others import it.
+        let is_program = prefix.is_empty();
+        if let Some(path) = path.as_ref().filter(|_| !is_known && is_program) {
+            roots.add_program(path, test);
+        }
         let above = path.map(|path| path.directory());
         if above
             .as_ref()
@@ -102,13 +110,30 @@ pub(super) fn roots(
             roots.add(Some(own), Vec::new(), false, test);
         }
     }
+    let script = table.table("package").and_then(|own| own.get("build"));
+    let written = script.as_ref().and_then(|entry| entry.text());
+    let path = child(directory, written.unwrap_or(SCRIPT)).filter(|path| files.has_file(path));
+    let is_known = path
+        .as_ref()
+        .is_some_and(|path| matches!(path.file_name(), SCRIPT | "main.rs"));
+    if let (Some(entry), Some(written), false) = (&script, written, is_known) {
+        gaps.push(manifest.gap(GapReason::UnresolvedName, Some(entry.span()), written));
+    }
+    if let Some(path) = path {
+        if path.file_name() == "main.rs" {
+            roots.add(Some(path.directory()), Vec::new(), false, false);
+        } else {
+            roots.add_program(&path, false);
+        }
+    }
     roots.0
 }
 
 struct Roots(Vec<SourceRoot>);
 
 impl Roots {
-    /// Adds a root, unless its directory is one already.
+    /// Adds a root, unless its directory is one already. A single file is none, although its module is
+    /// called like the directory.
     fn add(
         &mut self,
         directory: Option<Directory>,
@@ -117,7 +142,10 @@ impl Roots {
         test: bool,
     ) {
         if let Some(directory) = directory
-            && !self.0.iter().any(|root| root.directory == directory)
+            && !self
+                .0
+                .iter()
+                .any(|root| root.directory == directory && root.reach.names != ReachedNames::Itself)
         {
             self.0.push(SourceRoot {
                 directory,
@@ -127,6 +155,26 @@ impl Roots {
                 reach: Reach::default(),
             });
         }
+    }
+
+    /// Adds a file that is a program of its own, whatever stands beside it.
+    fn add_program(&mut self, path: &RelativePath, test: bool) {
+        let module = path.as_str();
+        let module = module.strip_suffix(".rs").unwrap_or(module).to_owned();
+        self.0.extend(
+            Directory::try_from(module)
+                .ok()
+                .map(|directory| SourceRoot {
+                    directory,
+                    prefix: Vec::new(),
+                    each_file_alone: true,
+                    test,
+                    reach: Reach {
+                        names: ReachedNames::Itself,
+                        own_only: false,
+                    },
+                }),
+        );
     }
 }
 

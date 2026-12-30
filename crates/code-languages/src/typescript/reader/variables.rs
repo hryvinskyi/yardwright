@@ -354,7 +354,8 @@ impl<'t> Reader<'t, '_> {
                 continue;
             };
             let within = of.within.as_ref();
-            let share = if let Some(within) = within.filter(|within| self.is_within(within, name)) {
+            let within = within.filter(|within| self.is_within(within, false, name));
+            let share = if let Some(within) = within {
                 let own = self.read_from(within, name, (at, place), ReferenceRole::Value, None);
                 Share {
                     term: own.term,

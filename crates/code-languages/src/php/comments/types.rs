@@ -73,6 +73,12 @@ impl<'t, 'm> Types<'t, 'm> {
         (!name.is_empty()).then_some(name)
     }
 
+    /// Whether nothing more stands on the present line.
+    pub(super) fn ends_line(&self) -> bool {
+        let line = self.rest().lines().next();
+        line.is_none_or(|line| line.trim().is_empty())
+    }
+
     /// Where the last word stands.
     pub(super) fn last(&self) -> Span {
         self.span_from(self.last)

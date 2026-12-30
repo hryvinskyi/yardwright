@@ -127,6 +127,9 @@ impl<'t> Reader<'t, '_> {
     ) {
         let name = self.source.text(node);
         let at = self.source.span(node);
+        if let Some(value) = &value {
+            self.note_instead(node, value);
+        }
         match self.block_kind() {
             Kind::Module => self.settle_variable(name, value, annotation),
             Kind::Class => {

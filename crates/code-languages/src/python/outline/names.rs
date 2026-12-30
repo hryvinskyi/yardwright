@@ -22,6 +22,19 @@ pub(in crate::python) struct Imported<'t> {
     pub(in crate::python) module: Option<ModuleRef>,
 }
 
+/// What a name is given, as far as the statement that gives it shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::python) enum Given {
+    /// Nothing: only its type is stated.
+    Nothing,
+    /// `None`.
+    Null,
+    /// Something that is no type.
+    NoType,
+    /// Anything, which may be a type.
+    Anything,
+}
+
 /// What a block does with a name.
 #[derive(Debug, Clone)]
 pub(in crate::python) enum What<'t> {
@@ -29,7 +42,7 @@ pub(in crate::python) enum What<'t> {
         is_overload: bool,
     },
     Class,
-    Value,
+    Value(Given),
     /// A `del`, behind which it holds nothing.
     Deleted,
     Import(Imported<'t>),
@@ -43,7 +56,7 @@ pub(in crate::python) struct Bound<'t> {
     pub(in crate::python) values: usize,
     /// Whether it is the name of a function or of a class.
     pub(in crate::python) is_defined: bool,
-    /// Whether it is the name of a class, or of a value that may name one.
+    /// Whether it is the name of a class, or of a value that may be one.
     may_be_class: bool,
     /// Whether a function of the name is no signature of an overload.
     pub(in crate::python) has_implementation: bool,
@@ -53,6 +66,10 @@ pub(in crate::python) struct Bound<'t> {
     pub(in crate::python) is_deleted: bool,
     /// Whether something is imported under it behind a function or a class of the name.
     is_imported_behind: bool,
+    /// Where something is imported under it last.
+    pub(super) last_import: Option<usize>,
+    /// Where the module binds it last in a statement that runs whenever the module does.
+    pub(super) always: Option<usize>,
     /// Where it is bound last.
     pub(in crate::python) last: usize,
     /// Where it is bound last whatever else holds.
@@ -81,10 +98,17 @@ impl<'t> Bound<'t> {
                 self.is_defined = true;
                 self.may_be_class = true;
             }
-            What::Value => self.values += 1,
+            What::Value(given) => {
+                self.values += 1;
+                self.may_be_class |= match given {
+                    Given::Anything => true,
+                    Given::Nothing | Given::Null | Given::NoType => false,
+                };
+            }
             What::Deleted => self.is_deleted = true,
             What::Import(import) => {
                 self.is_imported_behind |= self.is_defined;
+                self.last_import = self.last_import.max(Some(at));
                 if self.imports.len() <= MOST_CANDIDATES {
                     self.imports.push(import);
                 }
@@ -201,23 +225,22 @@ impl<'t> Reading<'_, 't> {
     pub(super) fn bind_at(&mut self, block: usize, name: &'t str, what: What<'t>, at: usize) {
         // Only a star import can have given a name of the module before something that may not run.
         let is_behind_star = self.is_at_module() && !self.outline.globs.is_empty();
-        let only_in = self.standing.innermost().filter(|_| is_behind_star);
+        let only_in = self.standing.innermost();
+        // What gives it a value is noted with the statement that does it.
+        let is_sure = self.is_at_module()
+            && only_in.is_none()
+            && matches!(what, What::Function { .. } | What::Class | What::Import(_));
+        let only_in = only_in.filter(|_| is_behind_star);
         let Some(block) = self.outline.blocks.get_mut(&block) else {
             return;
         };
-        if matches!(what, What::Value | What::Deleted) {
+        if matches!(what, What::Value(_) | What::Deleted) {
             block.changes.push((at, Cow::Borrowed(name)));
         }
         let own = block.bindings.entry(name).or_default();
         own.take(what, at, only_in);
-    }
-
-    /// Notes that a name of the present block is given a value that may be a type.
-    pub(super) fn may_name_type(&mut self, name: &str) {
-        let block = self.binder(name);
-        let block = block.and_then(|block| self.outline.blocks.get_mut(&block));
-        if let Some(own) = block.and_then(|block| block.bindings.get_mut(name)) {
-            own.may_be_class = true;
+        if is_sure {
+            own.always = own.always.max(Some(at));
         }
     }
 
@@ -228,6 +251,7 @@ impl<'t> Reading<'_, 't> {
     }
 
     pub(super) fn open_block(&mut self, node: Node<'t>, kind: Kind, name: &'t str) {
+        self.enter_code(node.id());
         self.open.push(node.id());
         self.outline
             .blocks

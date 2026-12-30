@@ -1,5 +1,7 @@
 //! Declarations of a file or a namespace that are no functions and no variables.
 
+use std::collections::HashSet;
+
 use tree_sitter::Node;
 use yw_code_model::digest::Digest;
 use yw_code_model::facts::{Declaration, DeclarationKind, LocalId, SupertypeRole, Visibility};
@@ -10,13 +12,13 @@ use yw_code_model::terms::Term;
 use super::flow::Opened;
 use super::members::{Class, Shape};
 use super::variables::seen;
-use super::{Reader, terms};
+use super::{Reader, Variants, terms};
 use crate::parts::digests::Portion;
 use crate::parts::limits::is_name;
 use crate::parts::scopes::Reach;
 use crate::typescript::comments::Comment;
 use crate::typescript::outline::Kind;
-use crate::typescript::written::{child_of, literal, named_children};
+use crate::typescript::written::{child_of, literal, member_name, named_children};
 
 /// What makes two parts of the text one declaration.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -249,6 +251,17 @@ impl<'t> Reader<'t, '_> {
         let own = name.and_then(|name| self.lookup(self.source.text(name), false));
         let path = own.map(|own| self.path(own));
         self.tell_namespace_beside(name);
+        if let Some(id) = id {
+            let named = body.map(named_children).unwrap_or_default().into_iter();
+            let named = named.map(|own| own.child_by_field_name("name").unwrap_or(own));
+            let named = named.filter_map(|own| member_name(own, self.source));
+            let depth = self.functions.len();
+            let own = self.variants.entry(id).or_insert_with(|| Variants {
+                names: HashSet::new(),
+                depth,
+            });
+            own.names.extend(named.map(|own| own.text));
+        }
         self.hold(
             node,
             body,

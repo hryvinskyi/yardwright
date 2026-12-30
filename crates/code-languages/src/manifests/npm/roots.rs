@@ -9,14 +9,15 @@ use yw_code_model::packages::{Reach, ReachedNames, SourceRoot};
 
 use super::Repository;
 use super::config::Names;
-use super::modules::{all_in, is_code};
+use super::modules::{all_in, is_code, segments};
+use super::said::{Said, Unread, led};
 use crate::manifests::json::Json;
 use crate::manifests::manifest::Manifest;
-use crate::manifests::paths::{child, resolved};
+use crate::manifests::paths::child;
 use crate::typescript::module_of;
 
 /// The entry that says what a package offers to others, and that nothing else is offered.
-const EXPORTS: &str = "exports";
+pub(super) const EXPORTS: &str = "exports";
 
 /// The entries that name the file by which a package is imported, the first one first.
 const ENTRIES: [&str; 3] = ["main", "module", "types"];
@@ -35,9 +36,7 @@ pub(super) fn roots(
     manifest: &Manifest<'_>,
     gaps: &mut Vec<Gap>,
 ) -> Vec<SourceRoot> {
-    let names = repository
-        .configs
-        .names(&repository.modules, directory, gaps);
+    let names = repository.configs.names(repository, directory, gaps);
     let mut found = Vec::new();
     if let Some(name) = manifest.name() {
         let own = segments(name);
@@ -56,40 +55,41 @@ pub(super) fn roots(
             directory,
             names: &names,
         };
+        let mut said = Vec::new();
         let mut unread = Vec::new();
         for offer in reading.offers(manifest) {
-            let there = match offer.leads {
-                Leads::To(there) => Some(there),
-                Leads::Astray(path, at) => {
-                    gaps.push(manifest.missing(path, at));
-                    None
+            match offer {
+                Offer::Unread(pattern, entry, at) => {
+                    gaps.push(manifest.unread_names(entry, at));
+                    unread.push(pattern);
                 }
-                Leads::Unread(pattern, at) => {
-                    gaps.push(manifest.unread_names(pattern, at));
-                    // One that offers nothing opens nothing.
-                    if offer.names != ReachedNames::Nothing {
-                        unread.push(offer.inside);
-                    }
-                    continue;
-                }
-                Leads::Nowhere => None,
-            };
-            match there {
-                Some(there) => found.push(root(&offer.inside, there, offer.names)),
-                // What the name of the package itself leads to is said last.
-                None if offer.inside.is_empty() => {}
-                None => {
-                    let nothing = ReachedNames::Nothing;
-                    found.push(root(&offer.inside, directory.clone(), nothing));
+                Offer::Names {
+                    inside,
+                    names,
+                    leads,
+                } => {
+                    let leads = match leads {
+                        Leads::To(there) => vec![there],
+                        Leads::Astray(path, at) => {
+                            gaps.push(manifest.missing(path, at));
+                            Vec::new()
+                        }
+                        Leads::Nowhere => Vec::new(),
+                    };
+                    said.push(Said {
+                        prefix: inside,
+                        names,
+                        leads,
+                    });
                 }
             }
         }
-        // Such a name may be one of the pattern or of none, so it is taken for the path of a file.
-        for inside in unread {
-            if let Some(there) = resolved(directory, &inside.join("/")) {
-                found.push(root(&inside, there, ReachedNames::Inside));
-            }
-        }
+        let led = led(&repository.modules, directory, said, &unread);
+        found.extend(
+            led.into_iter()
+                .map(|own| root(&own.prefix, own.directory, own.names)),
+        );
+        // What the name of the package itself leads to is said last.
         let others = if manifest.root().get(EXPORTS).is_some() {
             ReachedNames::Nothing
         } else {
@@ -104,11 +104,16 @@ pub(super) fn roots(
     found
 }
 
-/// What a manifest says of a name inside a package, or of all names behind one.
-struct Offer<'m> {
-    inside: Vec<String>,
-    names: ReachedNames,
-    leads: Leads<'m>,
+/// What an entry of a manifest offers.
+enum Offer<'m> {
+    /// A name inside a package, or all names behind one.
+    Names {
+        inside: Vec<String>,
+        names: ReachedNames,
+        leads: Leads<'m>,
+    },
+    /// The names of a pattern that is not understood, with the entry as it is written.
+    Unread(Unread, &'m str, Range<usize>),
 }
 
 /// Where the paths of an entry lead.
@@ -117,8 +122,6 @@ enum Leads<'m> {
     To(Directory),
     /// To a path where nothing stands.
     Astray(&'m str, Range<usize>),
-    /// To what a pattern stands for that takes a name apart in the middle of a part.
-    Unread(&'m str, Range<usize>),
     /// To no code.
     Nowhere,
 }
@@ -132,7 +135,7 @@ struct Reading<'r> {
 impl Reading<'_> {
     fn offers<'m>(&self, manifest: &'m Manifest<'_>) -> Vec<Offer<'m>> {
         let root = manifest.root();
-        let itself = |paths| Offer {
+        let itself = |paths| Offer::Names {
             inside: Vec::new(),
             names: ReachedNames::Itself,
             leads: self.first(paths),
@@ -154,25 +157,21 @@ impl Reading<'_> {
             let name = entry.key().trim_start_matches('.').trim_start_matches('/');
             let offer = if name.contains('*') {
                 let is_closed = paths.is_empty();
-                let leads = if all_in(name).is_some() {
-                    self.first_of_all(paths)
-                } else if is_closed || paths.iter().any(|(path, _)| is_code(path)) {
-                    Leads::Unread(entry.key(), entry.key_span())
+                if let Some(above) = all_in(name) {
+                    Offer::Names {
+                        inside: segments(above),
+                        names: ReachedNames::Inside,
+                        leads: self.first_of_all(paths),
+                    }
+                } else if is_closed || is_code(name) || paths.iter().any(|(path, _)| is_code(path))
+                {
+                    let own = Unread::of(name, is_closed);
+                    Offer::Unread(own, entry.key(), entry.key_span())
                 } else {
                     continue;
-                };
-                let above = name.split('*').next().unwrap_or_default();
-                Offer {
-                    inside: segments(above.rsplit_once('/').map_or("", |(whole, _)| whole)),
-                    names: if is_closed {
-                        ReachedNames::Nothing
-                    } else {
-                        ReachedNames::Inside
-                    },
-                    leads,
                 }
             } else {
-                Offer {
+                Offer::Names {
                     inside: module_in(name),
                     names: ReachedNames::Itself,
                     leads: self.first(paths),
@@ -262,11 +261,6 @@ fn targets<'m>(own: &'m Json<'_>) -> Vec<(&'m str, Range<usize>)> {
 fn module_in(name: &str) -> Vec<String> {
     let own = RelativePath::parse(name);
     own.map(|own| module_of(&own)).unwrap_or_default()
-}
-
-pub(super) fn segments(path: &str) -> Vec<String> {
-    let parts = path.split('/').filter(|part| !part.is_empty());
-    parts.map(str::to_owned).collect()
 }
 
 /// What stands behind a directory in a path below it.

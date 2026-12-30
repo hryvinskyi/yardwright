@@ -100,7 +100,19 @@ impl<'t> Comment<'t> {
         source: &Source<'t>,
         meaning: &Meaning<'_>,
     ) -> Heard<'t, Vec<Said<'t>>> {
-        self.said(&["param"], source, meaning)
+        let mut said = Vec::new();
+        let mut names = Vec::new();
+        for tag in self.named(&["param"]) {
+            let mut own = NameFirst::of(tag, source, meaning);
+            // `$id Product identifier` describes the parameter and states no type.
+            if own.is_alone {
+                names.append(&mut own.names);
+                said.extend(own.said);
+            } else {
+                said.push(typed_first(tag, source, meaning, &mut names));
+            }
+        }
+        Heard { said, names }
     }
 
     /// The variables or the property that the comment states. Of a variable the name may stand
@@ -114,30 +126,15 @@ impl<'t> Comment<'t> {
         let mut names = Vec::new();
         for tag in self.named(&["var"]) {
             let first = tag.text.split_whitespace().next().unwrap_or_default();
-            // `$this` is a type too.
-            if !first.starts_with('$') || first == "$this" {
+            let mut own = NameFirst::of(tag, source, meaning);
+            // `$this` is a type too, behind which a description may stand.
+            let is_name = first.starts_with('$') && (first != "$this" || own.is_alone);
+            if is_name {
+                names.append(&mut own.names);
+                said.extend(own.said);
+            } else {
                 said.push(typed_first(tag, source, meaning, &mut names));
-                continue;
             }
-            let mut types = Types::new(tag.text, tag.start, source, meaning);
-            let name = types.variable();
-            let term = types.read();
-            names.append(&mut types.names);
-            said.extend(term.map(|term| Said { name, term }));
-        }
-        Heard { said, names }
-    }
-
-    fn said(
-        &self,
-        tags: &'static [&'static str],
-        source: &Source<'t>,
-        meaning: &Meaning<'_>,
-    ) -> Heard<'t, Vec<Said<'t>>> {
-        let mut said: Vec<Said<'t>> = Vec::new();
-        let mut names = Vec::new();
-        for tag in self.named(tags) {
-            said.push(typed_first(tag, source, meaning, &mut names));
         }
         Heard { said, names }
     }
@@ -148,11 +145,12 @@ impl<'t> Comment<'t> {
         source: &Source<'t>,
         meaning: &Meaning<'_>,
     ) -> Heard<'t, Option<Term>> {
-        let heard = self.said(&["return"], source, meaning);
-        Heard {
-            said: heard.said.into_iter().last().map(|said| said.term),
-            names: heard.names,
+        let mut said = None;
+        let mut names = Vec::new();
+        for tag in self.named(&["return"]) {
+            said = Some(typed_first(tag, source, meaning, &mut names).term);
         }
+        Heard { said, names }
     }
 
     /// The parameters of the type that is declared, in their order.
@@ -212,6 +210,27 @@ impl<'t> Comment<'t> {
             }
         }
         Heard { said, names }
+    }
+}
+
+/// What a tag states when the name in it stands before the type.
+struct NameFirst<'t> {
+    said: Option<Said<'t>>,
+    /// Whether it states a type and says nothing more on the line of that.
+    is_alone: bool,
+    names: Vec<&'t str>,
+}
+
+impl<'t> NameFirst<'t> {
+    fn of(tag: &Tag<'t>, source: &Source<'t>, meaning: &Meaning<'_>) -> Self {
+        let mut types = Types::new(tag.text, tag.start, source, meaning);
+        let name = types.variable();
+        let term = types.read().filter(|_| name.is_some());
+        Self {
+            is_alone: term.is_some() && types.ends_line(),
+            said: term.map(|term| Said { name, term }),
+            names: types.names,
+        }
     }
 }
 

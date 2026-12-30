@@ -67,12 +67,20 @@ fn foreign(term: &Term) -> Option<(&str, &[Term])> {
         .then_some((path.written.as_str(), arguments))
 }
 
+/// Whether only the graph tells what a value holds. A type that a file declares may be another name
+/// of a list.
+fn is_told_by_the_graph(term: &Term) -> bool {
+    let is_declared =
+        matches!(&term.kind, TermKind::Named { path, .. } if !path.candidates.is_empty());
+    is_declared || is_deferred(term)
+}
+
 /// What going through a value gives.
 pub(super) fn element(term: &Term, at: Span) -> Term {
     if is_unknown(term) {
         return term.clone();
     }
-    if is_deferred(term) {
+    if is_told_by_the_graph(term) {
         return stated(TermKind::Element(Box::new(term.clone())), at);
     }
     let held = match foreign(term) {
@@ -92,7 +100,7 @@ pub(super) fn at_index(term: &Term, index: usize, at: Span) -> Term {
         Some((ARRAY, _)) => element(term, at),
         Some(_) => unknown(at),
         None => match u32::try_from(index) {
-            Ok(place) if is_deferred(term) => {
+            Ok(place) if is_told_by_the_graph(term) => {
                 let of = Box::new(term.clone());
                 stated(TermKind::Place { of, at: place }, at)
             }

@@ -8,6 +8,7 @@ mod dependencies;
 mod lock;
 mod modules;
 mod roots;
+mod said;
 mod workspaces;
 
 use std::collections::BTreeMap;
@@ -18,9 +19,10 @@ use yw_code_model::packages::Package;
 
 use super::json::{Form, Json};
 use super::manifest::Manifest;
+use super::paths::above;
 use super::{ManifestFiles, ManifestReader, ManifestReport};
 use config::Configs;
-use dependencies::dependencies;
+use dependencies::{dependencies, is_imported_as, names_a_place};
 use lock::Locks;
 use modules::Modules;
 use roots::roots;
@@ -42,6 +44,39 @@ struct Repository<'f> {
     configs: Configs<'f>,
     locks: Locks,
     workspaces: Workspaces,
+}
+
+/// Where a package of a name stands.
+enum Standing {
+    /// In this directory.
+    Here(Directory),
+    /// Several, or one that is not built together with the code that names it. It may be another one.
+    Unsure,
+    /// Not in the repository.
+    Outside,
+}
+
+impl Repository<'_> {
+    /// Where the package stands that the files of a directory mean by a name.
+    fn standing(&self, directory: &Directory, name: &str) -> Standing {
+        let mut around = std::iter::once(directory.clone()).chain(above(directory));
+        let own = around.find_map(|own| self.manifests.get_key_value(&own));
+        let needed = own.and_then(|(directory, manifest)| {
+            let needed = dependencies(self, directory, manifest);
+            needed.into_iter().find(|one| is_imported_as(one, name))
+        });
+        let (package, there) = match (&needed, own) {
+            (Some(needed), _) => (needed.name.as_str(), needed.local.as_ref()),
+            (None, Some((directory, _))) => (name, self.workspaces.member(directory, name)),
+            (None, None) => (name, None),
+        };
+        let is_place = needed.as_ref().is_some_and(names_a_place);
+        match there {
+            Some(there) => Standing::Here(there.clone()),
+            None if is_place || !self.workspaces.all(package).is_empty() => Standing::Unsure,
+            None => Standing::Outside,
+        }
+    }
 }
 
 impl ManifestReader for NpmReader {
@@ -69,7 +104,7 @@ impl ManifestReader for NpmReader {
             modules: Modules::of(files),
             configs: Configs::read(files, &manifests, &mut gaps),
             locks: Locks::read(files, &mut gaps),
-            workspaces: Workspaces::of(&manifests),
+            workspaces: Workspaces::of(files, &manifests, &mut gaps),
             manifests,
         };
         let packages = repository

@@ -43,7 +43,8 @@ pub struct SourceRoot {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub prefix: Vec<String>,
     /// Whether each file directly in the directory is a program or a library of its own, so that
-    /// none of them sees the modules of another.
+    /// none of them sees the modules of another. With [`ReachedNames::Itself`] the root is one such file, and
+    /// its directory is the module of that file.
     #[serde(default)]
     pub each_file_alone: bool,
     /// Whether the code is there for tests only.

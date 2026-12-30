@@ -50,29 +50,42 @@ fn conditions(own: &[Condition]) -> Vec<&str> {
 #[test]
 fn a_file_is_the_module_its_path_says_and_finds_its_children_beside_it() {
     let text = "mod leaf; mod inner { mod deep; }";
-    for (file, own, children) in [
-        ("src/lib.rs", "src", ["src/leaf", "src/inner/deep"]),
-        ("src/main.rs", "src", ["src/leaf", "src/inner/deep"]),
-        ("src/a.rs", "src/a", ["src/a/leaf", "src/a/inner/deep"]),
-        ("src/a/mod.rs", "src/a", ["src/a/leaf", "src/a/inner/deep"]),
+    let beside: [(&str, &str, &[&str]); 11] = [
+        ("src/lib.rs", "src", &["src/"]),
+        ("src/main.rs", "src", &["src/"]),
+        ("src/a.rs", "src/a", &["src/a/"]),
+        ("src/a/mod.rs", "src/a", &["src/a/"]),
         // Each of these is a program of its own, so its modules stand beside it.
         (
             "crates/app/tests/smoke.rs",
             "crates/app/tests/smoke",
-            ["crates/app/tests/leaf", "crates/app/tests/inner/deep"],
+            &["crates/app/tests/"],
         ),
-        (
-            "src/bin/tool.rs",
-            "src/bin/tool",
-            ["src/bin/leaf", "src/bin/inner/deep"],
-        ),
-        // Below `src` a directory of this name is a module like any other.
+        ("crates/app/build.rs", "crates/app/build", &["crates/app/"]),
+        ("src/bin/tool.rs", "src/bin/tool", &["src/bin/"]),
+        // Below `src` each of these is such a program of a package that stands there, or a module.
         (
             "src/tests/smoke.rs",
             "src/tests/smoke",
-            ["src/tests/smoke/leaf", "src/tests/smoke/inner/deep"],
+            &["src/tests/", "src/tests/smoke/"],
         ),
-    ] {
+        (
+            "src/examples/show.rs",
+            "src/examples/show",
+            &["src/examples/", "src/examples/show/"],
+        ),
+        (
+            "src/benches/speed.rs",
+            "src/benches/speed",
+            &["src/benches/", "src/benches/speed/"],
+        ),
+        (
+            "src/mail/build.rs",
+            "src/mail/build",
+            &["src/mail/", "src/mail/build/"],
+        ),
+    ];
+    for (file, own, places) in beside {
         let facts = facts_of(file, text.as_bytes());
         let FileModule::Tree(segments) = &facts.module else {
             panic!("{file} is a namespace");
@@ -82,6 +95,10 @@ fn a_file_is_the_module_its_path_says_and_finds_its_children_beside_it() {
             .children
             .iter()
             .map(|one| module(&one.module))
+            .collect();
+        let children = ["leaf", "inner/deep"].iter();
+        let children: Vec<String> = children
+            .flat_map(|child| places.iter().map(move |place| format!("{place}{child}")))
             .collect();
         assert_eq!(told, children, "{file}");
     }
@@ -139,6 +156,182 @@ fn a_test_of_a_package_that_stands_below_src_is_a_program_of_its_own() {
         called_in(&program, "src/mail/tests/smoke.rs", "help"),
         ["Proven src/mail/tests/common/mod.rs"]
     );
+}
+
+#[test]
+fn a_build_script_is_a_program_of_its_own_wherever_its_package_stands() {
+    let text = "mod gen; fn own() {} fn main() { gen::write_it(); crate::own(); }";
+    for place in ["", "src/mail/"] {
+        let [manifest, script, made] =
+            ["Cargo.toml", "build.rs", "gen.rs"].map(|file| format!("{place}{file}"));
+        let files = [
+            (manifest.as_str(), MAIL),
+            (script.as_str(), text),
+            (made.as_str(), "pub fn write_it() {}"),
+        ];
+        let led = ["write_it", "own@2"].map(|call| called_in(&files, &script, call));
+        let expected = [&made, &script].map(|file| vec![format!("Proven {file}")]);
+        assert_eq!(led, expected, "{script}");
+    }
+}
+
+/// A manifest, the other files, the one that asks, and where it is led.
+type Counted<'t> = (String, &'t [(&'t str, &'t str)], &'t str, &'t [&'t str]);
+
+#[test]
+fn a_name_is_counted_from_the_program_that_takes_the_file_in() {
+    let manifest = |entries: &str| format!("{MAIL}{entries}");
+    let library = "[lib]\npath = \"lib.rs\"\n";
+    let tool = "[[bin]]\nname = \"tool\"\npath = \"tool.rs\"\n";
+    let asks = "fn own() {} pub fn go() { crate::own(); }";
+    let holds = "mod helper; fn own() {}";
+    let cases: [Counted; 15] = [
+        // A script or a program beside a library is not of it.
+        (
+            manifest(library),
+            &[("lib.rs", "fn own() {}"), ("build.rs", asks)],
+            "build.rs",
+            &["Proven build.rs"],
+        ),
+        (
+            manifest(&format!("{library}{tool}")),
+            &[("lib.rs", "fn own() {}"), ("tool.rs", asks)],
+            "tool.rs",
+            &["Proven tool.rs"],
+        ),
+        // A module beside them is of the one that declares it, or of both.
+        (
+            manifest(""),
+            &[("build.rs", holds), ("helper.rs", asks)],
+            "helper.rs",
+            &["Proven build.rs"],
+        ),
+        (
+            manifest(library),
+            &[
+                ("lib.rs", "fn own() {}"),
+                ("build.rs", holds),
+                ("helper.rs", asks),
+            ],
+            "helper.rs",
+            &["Proven build.rs"],
+        ),
+        (
+            manifest(library),
+            &[
+                ("lib.rs", holds),
+                ("build.rs", "fn own() {}"),
+                ("helper.rs", asks),
+            ],
+            "helper.rs",
+            &["Proven lib.rs"],
+        ),
+        (
+            manifest(library),
+            &[("lib.rs", holds), ("build.rs", holds), ("helper.rs", asks)],
+            "helper.rs",
+            &["Possible build.rs", "Possible lib.rs"],
+        ),
+        (
+            manifest(tool),
+            &[("tool.rs", holds), ("helper.rs", asks)],
+            "helper.rs",
+            &["Proven tool.rs"],
+        ),
+        // A file among tests is a program, and a module besides when another one declares it.
+        (
+            manifest(""),
+            &[("tests/smoke.rs", "fn own() {}"), ("tests/helper.rs", asks)],
+            "tests/helper.rs",
+            &["Proven tests/helper.rs"],
+        ),
+        (
+            manifest(""),
+            &[
+                ("tests/other.rs", "fn own() {}"),
+                ("tests/smoke.rs", holds),
+                ("tests/helper.rs", asks),
+            ],
+            "tests/helper.rs",
+            &["Possible tests/helper.rs", "Possible tests/smoke.rs"],
+        ),
+        (
+            manifest(""),
+            &[
+                ("tests/smoke.rs", holds),
+                ("tests/helper.rs", "pub fn go() { crate::own(); }"),
+            ],
+            "tests/helper.rs",
+            &["Proven tests/smoke.rs"],
+        ),
+        // A program may be called like the directory of the tests.
+        (
+            manifest("[[test]]\nname = \"tests\"\npath = \"tests.rs\"\n"),
+            &[("tests.rs", "fn own() {}"), ("tests/helper.rs", asks)],
+            "tests/helper.rs",
+            &["Proven tests/helper.rs"],
+        ),
+        // A module of one name in both is another one in each.
+        (
+            manifest(""),
+            &[
+                ("tests/smoke.rs", "mod helper; mod deep { pub fn own() {} }"),
+                (
+                    "tests/helper.rs",
+                    "mod deep { pub fn own() {} } pub fn go() { crate::deep::own(); }",
+                ),
+            ],
+            "tests/helper.rs",
+            &["Possible tests/helper.rs", "Possible tests/smoke.rs"],
+        ),
+        // The files of the library are of it, whatever stands beside their directory.
+        (
+            manifest(""),
+            &[
+                ("src/lib.rs", "mod helper; fn own() {}"),
+                ("src/helper.rs", asks),
+                ("build.rs", "fn own() {}"),
+            ],
+            "src/helper.rs",
+            &["Proven src/lib.rs"],
+        ),
+        // What the other one of a library and a program keeps to itself is not seen.
+        (
+            manifest(""),
+            &[
+                ("src/lib.rs", "mod helper;"),
+                ("src/main.rs", "fn own() {}"),
+                ("src/helper.rs", "pub fn go() { crate::own(); }"),
+            ],
+            "src/helper.rs",
+            &["UnresolvedName"],
+        ),
+        (
+            manifest(""),
+            &[
+                ("src/lib.rs", "fn own() {}"),
+                ("src/main.rs", "mod helper;"),
+                ("src/helper.rs", "pub fn go() { crate::own(); }"),
+            ],
+            "src/helper.rs",
+            &["UnresolvedName"],
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (manifest, others, from, expected) in &cases {
+        let mut files = vec![("Cargo.toml", manifest.as_str())];
+        files.extend(*others);
+        let (_, text) = others.iter().find(|(file, _)| file == from).unwrap();
+        let nth = text.matches("own").count();
+        let mut led = called_in(&files, from, &format!("own@{nth}"));
+        led.sort();
+        if led != *expected {
+            wrong.push(format!(
+                "{from} leads to {led:?}, not {expected:?}: {others:?}"
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
 
 #[test]

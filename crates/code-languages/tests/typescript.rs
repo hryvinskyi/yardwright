@@ -366,6 +366,13 @@ fn a_namespace_adds_what_it_exports_to_whatever_else_has_its_name() {
             "make@2",
             "value src/file#Panel . make",
         ),
+        // What is called is no type, so a type of the same name is not meant.
+        (
+            "class Panel { static of() {} } namespace Panel { export interface of {} }",
+            "Panel.of();",
+            "of@3",
+            "value src/file#Panel . of",
+        ),
         // A namespace is no type, so the name stands for the other one where a type stands.
         (
             "interface Tone { go(): void } namespace Tone { export function parse() {} }",
@@ -2152,6 +2159,78 @@ fn a_digest_changes_with_what_its_part_says_and_with_nothing_else() {
             TS,
             "function f(a, b) { for (let c = a; (b); a) { b(); } }",
             "function f(a, b) { for (let c = a(b);; a) { b(); } }",
+            "f",
+            (false, true),
+        ),
+        // The end of a line ends a statement too, where what follows does not go on with it.
+        (
+            TS,
+            "function f(a) { return\n a(); }",
+            "function f(a) { return;\n a(); }",
+            "f",
+            (false, false),
+        ),
+        (
+            TS,
+            "function f(a, b) { a\n ++b; }",
+            "function f(a, b) { a;\n ++b; }",
+            "f",
+            (false, false),
+        ),
+        (
+            TS,
+            "function f(a, z) { let x = a; [a] = z; }",
+            "function f(a, z) { let x = a[a] = z; }",
+            "f",
+            (false, true),
+        ),
+        (
+            TS,
+            "function f(a, b) { a; (b)(); }",
+            "function f(a, b) { a(b)(); }",
+            "f",
+            (false, true),
+        ),
+        (
+            TS,
+            "function f(a, b) { a; `b`; }",
+            "function f(a, b) { a`b`; }",
+            "f",
+            (false, true),
+        ),
+        (
+            TS,
+            "function f(a, b) { a; +b; }",
+            "function f(a, b) { a + b; }",
+            "f",
+            (false, true),
+        ),
+        // The same words, parted at another place.
+        (
+            TS,
+            "function f(a, b) { a; ++b; }",
+            "function f(a, b) { a++; b; }",
+            "f",
+            (false, true),
+        ),
+        (
+            TS,
+            "function f() { q: for (;;) { break; q; } }",
+            "function f() { q: for (;;) { break q; } }",
+            "f",
+            (false, true),
+        ),
+        (
+            TS,
+            "function* f(a) { yield; a(); }",
+            "function* f(a) { yield a(); }",
+            "f",
+            (false, true),
+        ),
+        (
+            TS,
+            "function f() { let a: { b; (): A }; }",
+            "function f() { let a: { b(): A }; }",
             "f",
             (false, true),
         ),

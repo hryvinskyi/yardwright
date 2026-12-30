@@ -7,13 +7,16 @@ use yw_code_model::place::Span;
 use yw_code_model::terms::{Term, TermKind};
 
 use super::super::terms;
-use super::super::written::{literal, parts, standard};
+use super::super::written::{literal, only, parts, standard};
 use super::Reader;
-use super::annotations::{Depth, joined};
+use super::annotations::joined;
 use super::names::Meaning;
 use super::values::Value;
 use crate::parts::paths::NamePathBuilder;
 use crate::parts::walk::Open;
+
+/// The method by which an object is called.
+const CALL: &str = "__call__";
 
 /// The role of what stands here: a call where it is what is called, or decorates.
 fn role(field: Option<&str>, above: Option<&Open<'_, Value>>) -> ReferenceRole {
@@ -101,6 +104,17 @@ impl<'t> Reader<'t, '_> {
             self.owners.insert(node.id(), owner);
             return Value::unknown(whole);
         }
+        self.attribute_of(node, owner, role(left.field, above))
+    }
+
+    /// An attribute that is read of a value.
+    pub(super) fn attribute_of(
+        &mut self,
+        node: Node<'_>,
+        owner: Value,
+        role: ReferenceRole,
+    ) -> Value {
+        let whole = self.source.span(node);
         let (Some(object), Some(attribute)) = (
             node.child_by_field_name("object"),
             node.child_by_field_name("attribute"),
@@ -109,7 +123,6 @@ impl<'t> Reader<'t, '_> {
         };
         let name = self.source.text(attribute);
         let at = self.source.span(attribute);
-        let role = role(left.field, above);
         if self.is_patched(&owner.term, name) {
             let receiver = Term::unknown(GapReason::DynamicRegistration, Some(at));
             return self.member_of(receiver, name, at, role);
@@ -143,7 +156,7 @@ impl<'t> Reader<'t, '_> {
     /// declares.
     fn module_member(
         &mut self,
-        node: Node<'t>,
+        node: Node<'_>,
         module: &ModuleRef,
         name: &str,
         at: Span,
@@ -153,13 +166,7 @@ impl<'t> Reader<'t, '_> {
         let path = NamePathBuilder::new(written)
             .candidate(NameGround::Import, 0, module.clone(), name, &[])
             .build();
-        let inside = joined(module, name).filter(|inside| match inside {
-            ModuleRef::Absolute(segments) => self.outline.submodules.contains(&segments.join(".")),
-            ModuleRef::Tree(_)
-            | ModuleRef::Root(_)
-            | ModuleRef::Named(_)
-            | ModuleRef::Package { .. } => false,
-        });
+        let inside = joined(module, name).filter(|inside| self.is_submodule(inside));
         if inside.is_none() {
             self.refer(role, name, Target::Path(path.clone()), at);
         }
@@ -167,6 +174,18 @@ impl<'t> Reader<'t, '_> {
             called: Some(terms::result_of(path.clone(), at)),
             module: inside,
             ..Value::of(terms::value_of(path, at))
+        }
+    }
+
+    /// Whether the file imports a module by its whole name, so that the name in the module around it is
+    /// known to be a module.
+    pub(super) fn is_submodule(&self, module: &ModuleRef) -> bool {
+        match module {
+            ModuleRef::Absolute(segments) => self.outline.submodules.contains(&segments.join(".")),
+            ModuleRef::Tree(_)
+            | ModuleRef::Root(_)
+            | ModuleRef::Named(_)
+            | ModuleRef::Package { .. } => false,
         }
     }
 
@@ -193,15 +212,7 @@ impl<'t> Reader<'t, '_> {
         let is_builtin = named.kind() == "identifier"
             && matches!(self.meaning(name, named.start_byte()), Meaning::Builtin);
         if !is_builtin {
-            let is_cast = self
-                .library(named)
-                .is_some_and(|(module, name)| standard(&module) == "typing" && name == "cast");
-            let stated = written.first().filter(|_| is_cast && written.len() == 2);
-            let term = match stated {
-                Some(stated) => terms::assumed(self.annotation(*stated, Depth::UNTOLD)),
-                None => self.call_of_object(node, named, &function, at),
-            };
-            return Value::of(term);
+            return Value::of(self.call_of_named(node, named, &function, at));
         }
         let term = match name {
             "getattr" => {
@@ -232,21 +243,85 @@ impl<'t> Reader<'t, '_> {
         Value::of(term)
     }
 
-    /// What calling a value gives. An object is called by its method `__call__`, whose name the text
-    /// does not write: that use stands at the bracket that opens the call, as every name of what is
-    /// called has a use of its own at its place.
-    fn call_of_object(
+    /// What calling something that the language does not bring gives. `cast` gives what it is told.
+    pub(super) fn call_of_named(
         &mut self,
-        call: Node<'t>,
-        named: Node<'t>,
+        call: Node<'_>,
+        named: Node<'_>,
         function: &Value,
         at: Span,
     ) -> Term {
-        const CALL: &str = "__call__";
+        let is_cast = self
+            .library(named)
+            .is_some_and(|(module, name)| standard(&module) == "typing" && name == "cast");
+        let written = call.child_by_field_name("arguments").map(parts);
+        match written.as_deref() {
+            Some([stated, _]) if is_cast => terms::assumed(self.type_as_value(*stated)),
+            _ => self.call_of_object(call, named, function, at),
+        }
+    }
+
+    /// What calling a value gives. An object is called by its method `__call__`, whose name the text
+    /// does not write: that use stands at the bracket that opens the call, as every name of what is
+    /// called has a use of its own at its place.
+    pub(super) fn call_of_object(
+        &mut self,
+        call: Node<'_>,
+        named: Node<'_>,
+        function: &Value,
+        at: Span,
+    ) -> Term {
+        let bracket = call.child_by_field_name("arguments");
+        let Some(bracket) = bracket.filter(|_| self.is_object(named, function)) else {
+            return called(function, at);
+        };
+        self.runs_object(function, bracket.start_byte());
+        if function.called.is_some() || terms::is_unknown(&function.term) {
+            return called(function, at);
+        }
+        terms::result_of_member(function.term.clone(), CALL, at)
+    }
+
+    /// A decorator is called with what stands under it, and one that is an object by its `__call__`.
+    /// No bracket opens that call, so the use stands at the sign before the decorator.
+    pub(super) fn decorates(&mut self, left: &Open<'t, Value>) {
+        let Some(written) = only(left.node) else {
+            return;
+        };
+        let is_builtin = written.kind() == "identifier"
+            && matches!(
+                self.meaning(self.source.text(written), written.start_byte()),
+                Meaning::Builtin
+            );
+        // What the language and its library bring to decorate with is no object of the program.
+        if is_builtin || self.keeps_what_it_decorates(written) {
+            return;
+        }
+        let given = left.parts.iter().find(|part| part.node == written);
+        if let Some(function) = given.map(|part| part.gives.clone())
+            && self.is_object(written, &function)
+        {
+            self.runs_object(&function, left.node.start_byte());
+        }
+    }
+
+    /// States that `__call__` of an object runs, at one byte of the text.
+    fn runs_object(&mut self, object: &Value, start: usize) {
+        let target = Target::Member {
+            receiver: object.term.clone(),
+            name: CALL.to_owned(),
+        };
+        let mark = self.source.between(start, start.saturating_add(1));
+        self.refer(ReferenceRole::Call, CALL, target, mark);
+    }
+
+    /// Whether what is called is an object, as far as nothing says that it is a function or a class,
+    /// whose own name has the use then.
+    fn is_object(&self, named: Node<'_>, function: &Value) -> bool {
         let is_name = named.kind() == "identifier";
         let is_variable =
             is_name && self.is_module_variable(self.source.text(named), named.start_byte());
-        let is_object = is_variable
+        is_variable
             || function.called.is_none()
                 && match &function.term.kind {
                     TermKind::Unknown(_)
@@ -271,22 +346,7 @@ impl<'t> Reader<'t, '_> {
                     | TermKind::Parent
                     | TermKind::Class(_)
                     | TermKind::Function { .. } => false,
-                };
-        let bracket = call.child_by_field_name("arguments");
-        let Some(bracket) = bracket.filter(|_| is_object) else {
-            return called(function, at);
-        };
-        let start = bracket.start_byte();
-        let target = Target::Member {
-            receiver: function.term.clone(),
-            name: CALL.to_owned(),
-        };
-        let bracket = self.source.between(start, start.saturating_add(1));
-        self.refer(ReferenceRole::Call, CALL, target, bracket);
-        if function.called.is_some() || terms::is_unknown(&function.term) {
-            return called(function, at);
-        }
-        terms::result_of_member(function.term.clone(), CALL, at)
+                }
     }
 
     /// Whether the present class gives a name a value and no method.

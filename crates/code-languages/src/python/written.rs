@@ -56,6 +56,14 @@ pub(super) fn only(node: Node<'_>) -> Option<Node<'_>> {
     parts(node).into_iter().next()
 }
 
+/// The child that says something, when no other one does.
+pub(super) fn single(node: Node<'_>) -> Option<Node<'_>> {
+    match parts(node).as_slice() {
+        [one] => Some(*one),
+        _ => None,
+    }
+}
+
 /// The names of a dotted name, each with its node.
 pub(super) fn dotted<'n, 's>(node: Node<'n>, source: &Source<'s>) -> Vec<(&'s str, Node<'n>)> {
     let names = parts(node).into_iter();

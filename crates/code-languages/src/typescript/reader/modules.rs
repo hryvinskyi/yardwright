@@ -18,7 +18,7 @@ use crate::parts::limits::is_name;
 use crate::parts::walk::Way;
 use crate::typescript::comments::Comment;
 use crate::typescript::modules::module_named;
-use crate::typescript::outline::{Kind, What, imported, taken_names};
+use crate::typescript::outline::{Imported, Kind, What, imported, taken_names};
 use crate::typescript::passing::{Gift, MARK, Passed, gifts_to_any, passed, says_new, through};
 use crate::typescript::written::{
     DEFAULT, Holds, child_of, has_token, holds, inner, literal, member_name, module_taken,
@@ -256,20 +256,48 @@ impl<'t> Reader<'t, '_> {
             }
             return;
         };
-        let (path, everything) = if let Kind::Import(import) = &own.kind {
-            let is_whole = !matches!(import.what, What::Named(_));
-            if own.is_changed {
-                (nowhere(name), false)
-            } else {
-                (path_of_import(import, name), is_whole)
+        let path = if let Kind::Import(import) = &own.kind {
+            if !own.is_changed {
+                self.offer_import(outer, import, name, at);
+                return;
             }
+            nowhere(name)
         } else if name == outer && !outline.is_open(outer) {
             // It is there for others as what it is.
             return;
         } else {
-            (self.path(id), false)
+            self.path(id)
         };
-        self.offer(outer, path, everything, at);
+        self.offer(outer, path, false, at);
+    }
+
+    /// Passes on what an import takes in. Only the other module tells whether `require` gives its
+    /// names or the one thing that it consists of, so both are passed on.
+    fn offer_import(&mut self, outer: &'t str, import: &Imported<'t>, written: &str, at: Span) {
+        let is_whole = !matches!(import.what, What::Named(_));
+        self.offer(outer, path_of_import(import, written), is_whole, at);
+        if matches!(import.what, What::Required) {
+            let path = imported_from(import.module.as_ref(), DEFAULT, written);
+            self.offer(outer, path, false, at);
+        }
+    }
+
+    /// Passes on a module that is taken in where it is given a name for others. False when the value
+    /// is something else.
+    fn offer_taken(&mut self, outer: &'t str, value: Node<'t>, at: Span) -> bool {
+        let Some(text) = module_taken(value, self.source) else {
+            return false;
+        };
+        let import = Imported {
+            module: self.module(text),
+            what: if value.kind() == "await_expression" {
+                What::Whole
+            } else {
+                What::Required
+            },
+        };
+        self.offer_import(outer, &import, self.source.text(text), at);
+        true
     }
 
     /// States one value of a name that is passed on. Other files find each of them. A name whose
@@ -378,7 +406,7 @@ impl<'t> Reader<'t, '_> {
         }
         if value.kind() == "identifier" {
             self.pass_own(value, name);
-        } else {
+        } else if !self.offer_taken(name, value, at) {
             let path = self.path_of_member(value);
             self.offer(name, path, false, at);
         }
@@ -540,7 +568,9 @@ impl<'t> Reader<'t, '_> {
             self.pass_own(value, name);
             return;
         }
-        if self.outline.is_given(name) && !says_new(name, value, self.source) {
+        if self.outline.is_given(name) && !says_new(name, value, self.source)
+            || self.offer_taken(name, value, at)
+        {
             return;
         }
         let held = holds(value);

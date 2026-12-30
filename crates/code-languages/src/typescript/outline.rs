@@ -178,18 +178,17 @@ impl<'t> Outline<'t> {
         self.space_of.get(&node.id()).copied()
     }
 
-    /// Something that a namespace holds.
+    /// A type or a value that a namespace holds. A type and a value may have one name and be two
+    /// things.
     pub(super) fn held(&self, space: usize, is_type: bool, name: &str) -> Option<BindingId> {
         let names = &self.spaces.get(space)?.names;
-        // What a type and a value share is found as either.
-        let own = names.get(&(is_type, name));
-        own.or_else(|| names.get(&(!is_type, name))).copied()
+        names.get(&(is_type, name)).copied()
     }
 
-    /// Whether a namespace gives others something under a name.
-    pub(super) fn gives(&self, space: usize, name: &str) -> bool {
+    /// Whether a namespace gives others a type or a value under a name.
+    pub(super) fn gives(&self, space: usize, is_type: bool, name: &str) -> bool {
         match self
-            .held(space, false, name)
+            .held(space, is_type, name)
             .and_then(|id| self.binding(id))
         {
             Some(own) => own.is_exported,

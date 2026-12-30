@@ -36,10 +36,7 @@ impl<'t> Reader<'t, '_> {
             "type_identifier" | "identifier" => {
                 self.type_named(self.source.text(node), Vec::new(), at)
             }
-            "nested_type_identifier" => {
-                let path = self.path_of_nested(node);
-                terms::named(path, Vec::new(), at)
-            }
+            "nested_type_identifier" => self.type_nested(node, Vec::new(), at),
             "generic_type" => self.generic(node, depth, at),
             "predefined_type" => match self.source.text(node) {
                 "any" | "unknown" => terms::unknown(at),
@@ -152,7 +149,7 @@ impl<'t> Reader<'t, '_> {
         let given = given.take(MOST_TERM_NODES);
         let given = given.map(|own| self.type_within(own, depth)).collect();
         if name.kind() == "nested_type_identifier" {
-            return terms::named(self.path_of_nested(name), given, at);
+            return self.type_nested(name, given, at);
         }
         self.type_named(self.source.text(name), given, at)
     }
@@ -226,9 +223,50 @@ impl<'t> Reader<'t, '_> {
         known.unwrap_or_else(|| terms::unknown(at))
     }
 
-    /// What a name with a module or a namespace before it stands under.
-    fn within_of(&self, node: Node<'t>) -> Option<Within> {
-        let mut parts = self.source.text(node).split('.').map(str::trim);
+    /// The type that a name with others before it states. A member of an enum is a value of it.
+    fn type_nested(&self, node: Node<'t>, given: Vec<Term>, at: Span) -> Term {
+        let path = self.path_of_nested(node);
+        let module = node.child_by_field_name("module");
+        let holder = module.filter(|_| path.candidates.is_empty());
+        let holder = holder.and_then(|own| self.holder_of(self.source.text(own), at));
+        match holder.map(|own| own.kind) {
+            Some(TermKind::Class(of)) => *of,
+            _ => terms::named(path, given, at),
+        }
+    }
+
+    /// What names with dots between them stand for whose members only the graph finds in a type: an
+    /// enum, or something of another file.
+    fn holder_of(&self, names: &str, at: Span) -> Option<Term> {
+        let mut parts = names.split('.').map(str::trim);
+        if parts.clone().nth(DEEPEST_TERM).is_some() {
+            return None;
+        }
+        let mut id = self.lookup(parts.next()?, false)?;
+        loop {
+            let own = self.outline.binding(id)?;
+            let Some(name) = parts.next() else {
+                let is_open = matches!(own.kind, Kind::Enum | Kind::Import(_));
+                return self.term_of(id, at).filter(|_| is_open);
+            };
+            if let Kind::Import(import) = &own.kind {
+                let first = match import.what {
+                    What::Named(_) => terms::member(self.term_of(id, at)?, name, at),
+                    What::Whole | What::Required => {
+                        let path = imported_from(import.module.as_ref(), name, name);
+                        terms::value_of(path, at)
+                    }
+                };
+                return Some(parts.fold(first, |of, name| terms::member(of, name, at)));
+            }
+            let space = self.within_named(own)?.space?;
+            id = self.outline.held(space, false, name)?;
+        }
+    }
+
+    /// What names with dots between them stand under when they name a module or a namespace.
+    fn within_of(&self, names: &str) -> Option<Within> {
+        let mut parts = names.split('.').map(str::trim);
         let first = self.lookup(parts.next()?, false)?;
         let own = self.outline.binding(first)?;
         let mut within = match &own.kind {
@@ -263,33 +301,62 @@ impl<'t> Reader<'t, '_> {
             return nowhere(written);
         };
         let name = self.source.text(name);
-        let within = self.within_of(module);
-        match within.filter(|within| self.is_within(within, name)) {
-            Some(Within {
-                space: Some(space), ..
-            }) => self.own_path(space, name),
-            Some(Within { module, .. }) => imported_from(Some(&module), name, name),
-            None => nowhere(name),
-        }
+        self.path_within(self.source.text(module), true, name)
+            .unwrap_or_else(|| nowhere(name))
+    }
+
+    /// Where a type or a value leads that names of a module or a namespace stand before.
+    fn path_within(&self, names: &str, is_type: bool, name: &str) -> Option<NamePath> {
+        let within = self.within_of(names);
+        let within = within.filter(|within| self.is_within(within, is_type, name))?;
+        Some(match within.space {
+            Some(space) => self.own_path(space, name),
+            None => imported_from(Some(&within.module), name, name),
+        })
     }
 
     pub(super) fn refer_to_nested_type(&mut self, node: Node<'t>) {
         let role = self.roles.remove(&node.id());
-        let path = self.path_of_nested(node);
-        if let Some(module) = node.child_by_field_name("module") {
-            let name = self.source.text(module).split('.').next().unwrap_or("");
-            if let Some(id) = self.lookup(name, false) {
-                let own = Target::Path(self.path(id));
-                let start = module.start_byte();
-                let at = self.source.between(start, start + name.len());
-                self.refer(ReferenceRole::Value, name, own, at);
+        let role = role.unwrap_or(ReferenceRole::Type);
+        let text = self.source.text(node);
+        let mut start = 0;
+        for part in text.split('.') {
+            let name = part.trim();
+            let from = node.start_byte() + start + (part.len() - part.trim_start().len());
+            let at = self.source.between(from, from + name.len());
+            // The dot stands between what is before the name and the name.
+            let before = start.checked_sub(1).and_then(|end| text.get(..end));
+            start += part.len() + 1;
+            if start > text.len() {
+                let own = before.and_then(|before| self.target_within(before, true, name, at));
+                let own = own.unwrap_or_else(|| Target::Path(nowhere(name)));
+                self.refer(role, name, own, at);
+                return;
+            }
+            let own = match before {
+                None => {
+                    let own = self.lookup(name, false);
+                    own.map(|id| Target::Path(self.path(id)))
+                }
+                Some(before) => self.target_within(before, false, name, at),
+            };
+            match own {
+                Some(own) => self.refer(ReferenceRole::Value, name, own, at),
+                None => self.facts.word(name),
             }
         }
-        if let Some(name) = node.child_by_field_name("name") {
-            let role = role.unwrap_or(ReferenceRole::Type);
-            let (text, at) = (self.source.text(name), self.source.span(name));
-            self.refer(role, text, Target::Path(path), at);
+    }
+
+    /// Where a name in a type leads that others stand before.
+    fn target_within(&self, before: &str, is_type: bool, name: &str, at: Span) -> Option<Target> {
+        if let Some(path) = self.path_within(before, is_type, name) {
+            return Some(Target::Path(path));
         }
+        let receiver = self.holder_of(before, at)?;
+        Some(Target::Member {
+            receiver,
+            name: name.to_owned(),
+        })
     }
 
     /// States a name of a type, unless it is declared there or is a parameter.
@@ -427,13 +494,7 @@ impl<'t> Reader<'t, '_> {
                 let object = own.child_by_field_name("object")?;
                 let name = own.child_by_field_name("property")?;
                 let name = member_name(name, self.source)?.text;
-                let within = self.within_of(object)?;
-                match Some(within).filter(|within| self.is_within(within, name))? {
-                    Within {
-                        space: Some(space), ..
-                    } => self.own_path(space, name),
-                    Within { module, .. } => imported_from(Some(&module), name, name),
-                }
+                self.path_within(self.source.text(object), false, name)?
             }
             _ => {
                 let name = self.source.text(own);

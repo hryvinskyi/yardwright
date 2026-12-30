@@ -85,7 +85,7 @@ impl Standing {
 }
 
 /// What a statement or a clause says in front of its block.
-fn head<'s>(node: Node<'_>, source: &Source<'s>) -> &'s str {
+pub(super) fn head<'s>(node: Node<'_>, source: &Source<'s>) -> &'s str {
     let mut cursor = node.walk();
     let colon = node
         .children(&mut cursor)

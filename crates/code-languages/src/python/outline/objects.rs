@@ -3,9 +3,9 @@
 
 use tree_sitter::Node;
 
-use super::super::written::{literal, only, parts};
+use super::super::written::{literal, only};
 use super::Reading;
-use super::names::Kind;
+use super::carried::{Carried, given_to};
 
 /// How many attributes of its object are followed through one method.
 const MOST_CHECKED: usize = 64;
@@ -33,14 +33,12 @@ const LOOKING: [&str; 16] = [
 impl<'t> Reading<'_, 't> {
     /// The method whose object a name stands for here, also in a lambda and in a comprehension of it.
     fn method_of(&self, object: Node<'t>) -> Option<usize> {
-        let around = self.open.iter().rev().find(|block| {
-            let own = self.outline.blocks.get(block);
-            own.is_some_and(|own| !matches!(own.kind, Kind::Lambda | Kind::Comprehension))
-        });
-        let method = *around?;
-        let receiver = self.outline.blocks.get(&method)?.receiver?;
-        let is_it = object.kind() == "identifier" && self.text(object) == receiver;
-        is_it.then_some(method)
+        let (method, own) = self.present_method()?;
+        self.is_named(object, own).then_some(method)
+    }
+
+    fn is_named(&self, node: Node<'t>, name: &str) -> bool {
+        node.kind() == "identifier" && self.text(node) == name
     }
 
     /// Keeps the first place where a method checks an attribute of its object.
@@ -71,71 +69,50 @@ impl<'t> Reading<'_, 't> {
     }
 
     /// Notes a call by which the object of the present method may get other attributes: one of its own
-    /// methods, or anything that is given the object.
+    /// methods, code of the method that names the object, or anything that is given one of these or
+    /// the object.
     pub(super) fn handed(&mut self, call: Node<'t>) {
-        if !self.may_change_object(call) {
-            return;
-        }
-        // It changes nothing outside a lambda, which runs at another time.
-        let block = self.open.iter().rev().find(|block| {
-            let own = self.outline.blocks.get(block);
-            own.is_some_and(|own| own.kind != Kind::Comprehension)
-        });
-        if let Some(block) = block.copied()
-            && let Some(block) = self.outline.blocks.get_mut(&block)
-        {
-            block.handed.push(call.start_byte());
+        if let Some((_, object)) = self.present_method() {
+            let what = self.handed_by(call, object);
+            self.hands(call.start_byte(), what);
         }
     }
 
-    fn may_change_object(&self, call: Node<'t>) -> bool {
-        let is_object = |node: Node<'t>| self.method_of(node).is_some();
+    /// A function of a method that is decorated is handed to what decorates it.
+    pub(super) fn handed_to_decorators(&mut self, definition: Node<'t>) {
+        if let Some(own) = definition.child_by_field_name("definition") {
+            self.hands(definition.start_byte(), vec![Carried::Code(own.id())]);
+        }
+    }
+
+    fn handed_by(&self, call: Node<'t>, object: &str) -> Vec<Carried<'t>> {
         let Some(function) = call.child_by_field_name("function") else {
-            return false;
+            return Vec::new();
         };
-        let written = call.child_by_field_name("arguments");
-        let written = written.map(parts).unwrap_or_default();
-        let is_on_it = match function.kind() {
-            "attribute" => function.child_by_field_name("object").is_some_and(|of| {
-                let above = of.child_by_field_name("function");
-                is_object(of) || above.is_some_and(|above| self.text(above) == "super")
-            }),
-            "identifier" => is_object(function),
-            _ => false,
+        let run = match function.kind() {
+            "attribute" => {
+                let of = function.child_by_field_name("object");
+                let above = of.and_then(|of| of.child_by_field_name("function"));
+                if of.is_some_and(|of| self.is_named(of, object))
+                    || above.is_some_and(|above| self.text(above) == "super")
+                {
+                    return vec![Carried::Object];
+                }
+                // What a name holds is run by its methods as well: `later.start()`.
+                of.filter(|of| of.kind() == "identifier")
+            }
+            "identifier" if LOOKING.contains(&self.text(function)) => return Vec::new(),
+            _ => Some(function),
         };
-        if is_on_it {
-            return true;
-        }
-        let name = self.text(function);
-        if LOOKING.contains(&name) {
-            return false;
-        }
+        let written = given_to(call);
         // What these write by a name that the text gives is told as an assignment.
-        if matches!(name, "setattr" | "delattr")
+        if matches!(self.text(function), "setattr" | "delattr")
             && written
                 .get(1)
                 .is_some_and(|name| literal(*name, self.source).is_some())
         {
-            return false;
+            return Vec::new();
         }
-        let mut waiting = written;
-        while let Some(given) = waiting.pop() {
-            match given.kind() {
-                "identifier" if is_object(given) => return true,
-                "keyword_argument" => waiting.extend(given.child_by_field_name("value")),
-                "parenthesized_expression"
-                | "tuple"
-                | "list"
-                | "set"
-                | "dictionary"
-                | "pair"
-                | "list_splat"
-                | "dictionary_splat"
-                | "conditional_expression"
-                | "boolean_operator" => waiting.extend(parts(given)),
-                _ => {}
-            }
-        }
-        false
+        self.carried(written.into_iter().chain(run).collect(), object, false)
     }
 }

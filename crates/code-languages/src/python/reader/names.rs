@@ -70,7 +70,7 @@ impl<'t> Reader<'t, '_> {
 
     /// The block that binds a name where it is read, by its place among the blocks, and what it
     /// does with the name.
-    fn binding(&self, name: &str) -> Option<(usize, &Bound<'t>)> {
+    pub(super) fn binding(&self, name: &str) -> Option<(usize, &Bound<'t>)> {
         self.binding_below(name, self.blocks.len())
     }
 

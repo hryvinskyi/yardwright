@@ -54,26 +54,22 @@ enum Stands {
     Program,
     /// A module of a program or a library.
     Module,
-    /// One of the two: below `src` a directory `tests` is that of a module, or that of a package
-    /// which stands there.
+    /// One of the two: below `src` a directory `tests` or a file `build.rs` is that of a module, or
+    /// that of a package which stands there.
     Either,
 }
 
 impl Stands {
     fn of(directory: &[String], stem: &str) -> Self {
-        let in_source = directory.iter().any(|part| part == "src");
+        let of_a_package = if directory.iter().any(|part| part == "src") {
+            Self::Either
+        } else {
+            Self::Program
+        };
         match directory {
             [.., source, last] if source == "src" && last == "bin" => Self::Program,
-            [above @ .., last] if matches!(last.as_str(), "tests" | "examples" | "benches") => {
-                if !in_source {
-                    Self::Program
-                } else if above.last().is_some_and(|part| part == "src") {
-                    Self::Module
-                } else {
-                    Self::Either
-                }
-            }
-            _ if stem == "build" && !in_source => Self::Program,
+            [.., last] if matches!(last.as_str(), "tests" | "examples" | "benches") => of_a_package,
+            _ if stem == "build" => of_a_package,
             _ => Self::Module,
         }
     }

@@ -31,6 +31,37 @@ pub(super) fn portion(
         "," => Portion::Separator,
         "string" | "regex" => Portion::Literal,
         _ if field == Some("body") && is_function(around) => Portion::Body,
+        kind if may_end_a_line(kind) || is_member_of_type(kind, around) => Portion::Whole,
         _ => Portion::Tokens,
     }
+}
+
+/// Whether the end of a line may stand for the `;` behind a node of this kind. Where one ends and
+/// the next one begins is then told by no token.
+fn may_end_a_line(kind: &str) -> bool {
+    matches!(
+        kind,
+        "expression_statement"
+            | "lexical_declaration"
+            | "variable_declaration"
+            | "return_statement"
+            | "throw_statement"
+            | "break_statement"
+            | "continue_statement"
+            | "debugger_statement"
+            | "do_statement"
+    )
+}
+
+/// Whether a node is a member of a type that is written out, which ends with a line just so.
+fn is_member_of_type(kind: &str, around: &str) -> bool {
+    matches!(around, "object_type" | "interface_body")
+        && matches!(
+            kind,
+            "property_signature"
+                | "method_signature"
+                | "call_signature"
+                | "construct_signature"
+                | "index_signature"
+        )
 }

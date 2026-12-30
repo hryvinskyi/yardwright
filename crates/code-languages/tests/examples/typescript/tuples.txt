@@ -4,6 +4,8 @@ What stands at each place of a tuple, also where only the graph knows that a val
 ==> src/pairs.ts
 export class Foo { hit(): void {} }
 export class Bar { hit(): void {} }
+export type Pair = [Foo, Bar];
+export type Both<T> = [T, Bar];
 export function pair(): [Foo, Bar] { return [new Foo(), new Bar()]; }
 export function named(): [first: Foo, second?: Bar] { return [new Foo()]; }
 export function longer(): [Foo, ...Bar[]] { return [new Foo()]; }
@@ -25,6 +27,24 @@ export function run(p: [Foo, Bar], q: [Foo, ...Bar[]], n: number): void {
 ~ hit may_call src/pairs.ts#Bar::hit
 ~ hit@2 may_call src/pairs.ts#Foo::hit
 ~ hit@2 may_call src/pairs.ts#Bar::hit
+}
+==> src/named.ts
+import { Both, Foo, Pair } from './pairs';
+export function run(p: Pair, [, q]: Pair, r: Both<Foo>): void {
+  const [a, b] = p;
+  a.hit(); b.hit(); p[1].hit(); q.hit(); r[0].hit();
+~ hit calls src/pairs.ts#Foo::hit
+~ hit@2 calls src/pairs.ts#Bar::hit
+~ hit@3 calls src/pairs.ts#Bar::hit
+~ hit@4 calls src/pairs.ts#Bar::hit
+~ hit@5 calls src/pairs.ts#Foo::hit
+  const [, ...rest] = p;
+  rest[0].hit();
+~ hit may_call src/pairs.ts#Foo::hit
+~ hit may_call src/pairs.ts#Bar::hit
+  for (const one of p) one.hit();
+~ hit may_call src/pairs.ts#Foo::hit
+~ hit may_call src/pairs.ts#Bar::hit
 }
 ==> src/given.ts
 import { listed, longer, named, pair } from './pairs';

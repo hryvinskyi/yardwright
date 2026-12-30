@@ -8,8 +8,10 @@ use yw_code_model::gaps::Gap;
 use yw_code_model::names::{Directory, RelativePath};
 use yw_code_model::packages::{Reach, ReachedNames, SourceRoot};
 
-use super::modules::{Modules, all_in};
-use super::roots::segments;
+use super::modules::{Modules, all_in, segments};
+use super::roots::EXPORTS;
+use super::said::{Said, Unread, led};
+use super::{Repository, Standing};
 use crate::manifests::ManifestFiles;
 use crate::manifests::json::{Form, Json};
 use crate::manifests::manifest::Manifest;
@@ -41,8 +43,16 @@ pub(super) struct Configs<'f> {
 /// The names that an alias speaks of: what they begin with, and which of those that do.
 type Aliased = (Vec<String>, ReachedNames);
 
-/// Names that modules are imported by, and the directories or modules that they may stand for.
+/// Names that modules are imported by, and the directories or modules that they may stand for. There
+/// are none when nothing stands where the alias points.
 type Alias = (Aliased, Vec<Directory>);
+
+/// What one configuration says of names.
+#[derive(Default)]
+struct Aliases {
+    known: Vec<Alias>,
+    unread: Vec<Unread>,
+}
 
 /// What the configurations say to one package.
 #[derive(Debug, Default)]
@@ -56,12 +66,20 @@ pub(super) struct Names {
 /// What a configuration says together with those that it is made of.
 #[derive(Default)]
 struct Settled<'c> {
-    /// The aliases, with the configuration that states them.
-    paths: Option<(&'c Json<'c>, &'c Manifest<'c>)>,
+    paths: Option<Paths<'c>>,
     /// The directory from which names without a dot are counted.
     base: Option<Directory>,
     written: Option<Directory>,
     read: Option<Directory>,
+}
+
+/// The aliases, with the configuration that states them.
+struct Paths<'c> {
+    stated: &'c Json<'c>,
+    config: &'c Manifest<'c>,
+    /// What is said besides of an alias that is not understood: that the configuration of the package
+    /// extends this one. None where the place of this one tells already that it holds for the package.
+    beside: Option<Gap>,
 }
 
 impl<'f> Configs<'f> {
@@ -98,10 +116,11 @@ impl<'f> Configs<'f> {
     /// The names that modules have for the code of a package.
     pub(super) fn names(
         &self,
-        modules: &Modules<'_>,
+        repository: &Repository<'_>,
         package: &Directory,
         gaps: &mut Vec<Gap>,
     ) -> Names {
+        let modules = &repository.modules;
         let mut around = std::iter::once(package.clone()).chain(above(package));
         let own = around.find_map(|directory| nearest_in(self.files, &directory));
         let mut names = Names::default();
@@ -109,16 +128,19 @@ impl<'f> Configs<'f> {
         // Where each name stands among those that were found.
         let mut known: HashMap<Aliased, usize> = HashMap::new();
         let mut unclear: HashSet<Aliased> = HashSet::new();
+        let mut unread = Vec::new();
         let inside = self.inside.get(package).into_iter().flatten();
         for (place, config) in own.iter().chain(inside).enumerate() {
-            let settled = self.settled(config, gaps);
+            let settled = self.settled(repository, config, gaps);
             if place == 0 && own.is_some() {
                 names.built = settled.written.clone().map(|written| {
                     let read = settled.read.clone();
                     (written, read.unwrap_or_else(|| config.directory()))
                 });
             }
-            for (aliased, directories) in aliases(modules, &settled, gaps) {
+            let own = aliases(modules, &settled, gaps);
+            unread.extend(own.unread);
+            for (aliased, directories) in own.known {
                 let other = known.get(&aliased).and_then(|place| found.get(*place));
                 match other {
                     None => {
@@ -135,38 +157,42 @@ impl<'f> Configs<'f> {
         }
         // The name that says more holds before the one that says less.
         found.sort_by_key(|((prefix, _), _)| Reverse(prefix.len()));
-        for (aliased, directories) in found {
+        let said = found.into_iter().map(|(aliased, directories)| {
             let is_unclear = unclear.contains(&aliased);
-            let (prefix, reached) = aliased;
-            let root = |directory, names| SourceRoot {
-                directory,
-                prefix: prefix.clone(),
-                each_file_alone: false,
-                test: false,
-                reach: Reach {
-                    names,
-                    own_only: true,
-                },
-            };
-            if !is_unclear {
-                let own = directories.into_iter();
-                names.roots.extend(own.map(|own| root(own, reached)));
-            } else if !prefix.is_empty() {
-                // An alias of fewer parts does not speak of these names.
-                names
-                    .roots
-                    .push(root(package.clone(), ReachedNames::Nothing));
+            let (prefix, names) = aliased;
+            Said {
+                prefix,
+                names,
+                leads: if is_unclear { Vec::new() } else { directories },
             }
-        }
+        });
+        let led = led(modules, package, said.collect(), &unread);
+        let roots = led.into_iter().map(|own| SourceRoot {
+            directory: own.directory,
+            prefix: own.prefix,
+            each_file_alone: false,
+            test: false,
+            reach: Reach {
+                names: own.names,
+                own_only: true,
+            },
+        });
+        names.roots = roots.collect();
         names
     }
 
     /// What a configuration says with those that it extends. Of several the last one holds.
-    fn settled(&self, config: &RelativePath, gaps: &mut Vec<Gap>) -> Settled<'_> {
+    fn settled(
+        &self,
+        repository: &Repository<'_>,
+        config: &RelativePath,
+        gaps: &mut Vec<Gap>,
+    ) -> Settled<'_> {
         let mut settled = Settled::default();
         let mut seen: HashSet<RelativePath> = HashSet::new();
-        let mut waiting = vec![config.clone()];
-        while let Some(path) = waiting.pop() {
+        // Each with what the first one says of the entry that leads there.
+        let mut waiting: Vec<(RelativePath, Option<Gap>)> = vec![(config.clone(), None)];
+        while let Some((path, through)) = waiting.pop() {
             let Some(own) = self
                 .configs
                 .get(&path)
@@ -175,25 +201,67 @@ impl<'f> Configs<'f> {
                 continue;
             };
             let directory = path.directory();
+            // A gap in a directory around the first one holds for the same files.
+            let beside = through.clone().filter(|_| !directory.holds(config));
             let options = own.root().get("compilerOptions");
             let option = |name| options.and_then(|options| options.get(name));
             let place = |name| resolved(&directory, option(name)?.text()?);
             settled.base = settled.base.or_else(|| place("baseUrl"));
             settled.written = settled.written.or_else(|| place("outDir"));
             settled.read = settled.read.or_else(|| place("rootDir"));
-            settled.paths = settled.paths.or_else(|| Some((option("paths")?, own)));
+            settled.paths = settled.paths.or_else(|| {
+                Some(Paths {
+                    stated: option("paths")?,
+                    config: own,
+                    beside: beside.clone(),
+                })
+            });
             for (text, at) in super::listed(own.root().get("extends")) {
-                // The others are packages.
-                if !text.starts_with('.') {
-                    continue;
-                }
-                match self.extended(&directory, text) {
-                    Some(path) => waiting.push(path),
-                    None => gaps.push(own.unread_names(text, at)),
+                let extended = if text.starts_with('.') {
+                    self.extended(&directory, text)
+                } else {
+                    let (name, inside) = parted(text);
+                    match repository.standing(&directory, name) {
+                        Standing::Here(package) => self.offered(repository, &package, inside),
+                        Standing::Unsure => None,
+                        // Most of these say only how strictly the code is checked.
+                        Standing::Outside => continue,
+                    }
+                };
+                let gap = own.unread_names(text, at);
+                // One that is broken is among the files and not among the configurations.
+                if let Some(path) = extended.filter(|path| self.configs.contains_key(path)) {
+                    waiting.push((path, through.clone().or(Some(gap))));
+                } else {
+                    gaps.push(gap);
+                    gaps.extend(beside.clone());
                 }
             }
         }
         settled
+    }
+
+    /// The configuration that a package offers under a path inside it, or as its own without one.
+    fn offered(
+        &self,
+        repository: &Repository<'_>,
+        package: &Directory,
+        inside: &str,
+    ) -> Option<RelativePath> {
+        let root = repository.manifests.get(package)?.root();
+        if let Some(exports) = root.get(EXPORTS) {
+            let name = if inside.is_empty() {
+                ".".to_owned()
+            } else {
+                format!("./{inside}")
+            };
+            return self.extended(package, exports.get(&name)?.text()?);
+        }
+        if inside.is_empty() {
+            let own = root.get("tsconfig").and_then(Json::text);
+            return self.extended(package, own.unwrap_or("tsconfig.json"));
+        }
+        self.extended(package, inside)
     }
 
     /// The configuration that another one names, with or without the ending of its file.
@@ -206,6 +274,15 @@ impl<'f> Configs<'f> {
     }
 }
 
+/// The name of a package at the beginning of a path, and what stands behind it.
+fn parted(path: &str) -> (&str, &str) {
+    let parts = if path.starts_with('@') { 2 } else { 1 };
+    let behind = path.match_indices('/').nth(parts - 1);
+    behind
+        .and_then(|(at, _)| Some((path.get(..at)?, path.get(at + 1..)?)))
+        .unwrap_or((path, ""))
+}
+
 /// The configuration that holds for the files of a directory by standing in it.
 fn nearest_in(files: &ManifestFiles, directory: &Directory) -> Option<RelativePath> {
     let mut own = NEAREST.iter().filter_map(|name| child(directory, name));
@@ -213,15 +290,19 @@ fn nearest_in(files: &ManifestFiles, directory: &Directory) -> Option<RelativePa
 }
 
 /// The names that a configuration gives to modules.
-fn aliases(modules: &Modules<'_>, settled: &Settled<'_>, gaps: &mut Vec<Gap>) -> Vec<Alias> {
-    let mut found: Vec<Alias> = Vec::new();
-    if let Some((paths, config)) = settled.paths {
+fn aliases(modules: &Modules<'_>, settled: &Settled<'_>, gaps: &mut Vec<Gap>) -> Aliases {
+    let mut found = Aliases::default();
+    let every = (Vec::new(), ReachedNames::Everything);
+    if let Some(paths) = &settled.paths {
+        let config = paths.config;
         let own = config.path().directory();
         let base = settled.base.as_ref().unwrap_or(&own);
-        for entry in paths.entries() {
+        for entry in paths.stated.entries() {
             let (pattern, at) = (entry.key(), entry.key_span());
             let Some(aliased) = beginning(pattern) else {
                 gaps.push(config.unread_names(pattern, at));
+                gaps.extend(paths.beside.clone());
+                found.unread.push(Unread::of(pattern, false));
                 continue;
             };
             let is_whole = aliased.1 == ReachedNames::Itself;
@@ -232,18 +313,19 @@ fn aliases(modules: &Modules<'_>, settled: &Settled<'_>, gaps: &mut Vec<Gap>) ->
                     None => tell(gaps, config, target, at),
                 }
             }
-            if directories.is_empty() {
-                continue;
-            }
             // Two patterns may be two spellings of one name.
-            match found.iter_mut().find(|(other, _)| *other == aliased) {
+            let mut known = found.known.iter_mut();
+            match known.find(|(other, _)| *other == aliased) {
                 Some((_, others)) => others.extend(directories),
-                None => found.push((aliased, directories)),
+                None => found.known.push((aliased, directories)),
             }
         }
     }
-    if let Some(base) = &settled.base {
-        found.push(((Vec::new(), ReachedNames::Everything), vec![base.clone()]));
+    // An alias of all names leaves none that are counted from the directory.
+    if let Some(base) = &settled.base
+        && !found.known.iter().any(|(aliased, _)| *aliased == every)
+    {
+        found.known.push((every, vec![base.clone()]));
     }
     found
 }
@@ -255,7 +337,13 @@ fn tell(gaps: &mut Vec<Gap>, config: &Manifest<'_>, target: &str, at: Range<usiz
 /// The names that a pattern describes. None when it takes a name apart in the middle of a part.
 fn beginning(pattern: &str) -> Option<Aliased> {
     if pattern.contains('*') {
-        return all_in(pattern).map(|above| (segments(above), ReachedNames::Inside));
+        let prefix = segments(all_in(pattern)?);
+        let names = if prefix.is_empty() {
+            ReachedNames::Everything
+        } else {
+            ReachedNames::Inside
+        };
+        return Some((prefix, names));
     }
     let own = RelativePath::parse(pattern).ok()?;
     let parts = own.parts().count();

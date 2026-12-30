@@ -68,6 +68,14 @@ struct Given<'t> {
     receiver: Receiver,
 }
 
+/// The members of an enum, however often it is written. Inside it each is seen by its name alone.
+#[derive(Debug)]
+struct Variants<'t> {
+    names: HashSet<&'t str>,
+    /// How many functions are around the enum.
+    depth: usize,
+}
+
 /// Reads one file.
 pub(super) struct Reader<'t, 'r> {
     source: &'r Source<'t>,
@@ -132,6 +140,7 @@ pub(super) struct Reader<'t, 'r> {
     /// How many classes without a name each place holds.
     nameless: HashMap<String, u32>,
     shapes: Shapes<'t>,
+    variants: HashMap<LocalId, Variants<'t>>,
 }
 
 type Left<'t> = Open<'t, Box<Value<'t>>>;
@@ -184,6 +193,7 @@ impl<'t, 'r> Reader<'t, 'r> {
             by_signature: HashSet::new(),
             nameless: HashMap::new(),
             shapes: Shapes::default(),
+            variants: HashMap::new(),
         }
     }
 

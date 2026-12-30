@@ -1,0 +1,61 @@
+What an annotation says beside a type is used as any other value is, and a class around a type is used with it. A type may be held by a variable, also by one of another file.
+==> pyproject.toml
+[project]
+name = "acme-asked"
+version = "1.0.0"
+==> kinds.py
+from enum import Enum
+from typing import NewType
+
+
+class Kind(Enum):
+    SMALL = 1
+
+
+class Outer:
+    class Inner:
+        pass
+
+
+def depends(of):
+    pass
+
+
+def session():
+    pass
+
+
+OwnerId = NewType("OwnerId", int)
+==> uses.py
+from typing import Annotated, Literal
+
+from kinds import Kind, Outer, OwnerId, depends, session
+~ OwnerId references kinds.py#OwnerId
+~ depends references kinds.py#depends
+~ session references kinds.py#session
+
+
+def written(x: Annotated[Outer.Inner, depends(session)]) -> None:
+~ Outer references kinds.py#Outer
+~ Inner references kinds.py#Outer::Inner
+~ depends calls kinds.py#depends
+~ session references kinds.py#session
+    pass
+
+
+def quoted(x: "Annotated[int, depends(session)]") -> None:
+~ depends calls kinds.py#depends
+~ session references kinds.py#session
+    pass
+
+
+def small(x: Literal[Kind.SMALL]) -> None:
+~ Kind references kinds.py#Kind
+~ SMALL references kinds.py#Kind::SMALL
+    pass
+
+
+def owned(x: OwnerId, y: "list[OwnerId]") -> None:
+~ OwnerId references kinds.py#OwnerId
+~ OwnerId@2 references kinds.py#OwnerId
+    pass

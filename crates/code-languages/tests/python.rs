@@ -27,6 +27,16 @@ fn leads_from(file: &str, text: &str, mark: &str) -> String {
     target(&first.target)
 }
 
+/// Fails with every row whose answer is not the one that is expected.
+fn assert_rows(rows: Vec<(&str, String, &str)>) {
+    let wrong: Vec<String> = rows
+        .iter()
+        .filter(|(_, told, expected)| told != expected)
+        .map(|(text, told, expected)| format!("{text}\n  told: {told}\n  expected: {expected}"))
+        .collect();
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
 #[test]
 fn a_file_of_python_is_the_module_of_its_path() {
     for (file, expected) in [
@@ -971,10 +981,99 @@ fn the_name_of_a_class_in_a_quoted_annotation_is_a_use_of_it() {
     assert_eq!(target(&used[0].target), "file app#Store");
 }
 
+/// The uses that a file states behind an offset, in the order of the text, each as what is named and how.
+fn uses_behind(facts: &FileFacts, offset: usize) -> String {
+    let behind = facts.references.iter();
+    let behind = behind.filter(|one| one.site.span.start as usize >= offset);
+    let told: Vec<_> = behind
+        .map(|one| format!("{} {:?}", one.name, one.role))
+        .collect();
+    told.join(", ")
+}
+
+#[test]
+fn every_name_in_an_annotation_is_a_use_once_also_where_no_type_is_known() {
+    let start = "\
+from typing import Annotated, Any, Callable, Concatenate, Deque, Literal, ParamSpec, TypeVar
+import limits
+from .db import Db, Kind, field, session
+class Store: pass
+P = ParamSpec('P')
+T = TypeVar('T')
+";
+    let rows = [
+        // A type of the library of which no more is known than its name.
+        ("Deque[Store]", "Store Type"),
+        (
+            "Callable[Concatenate[Store, P], Any]",
+            "Store Type, P Value",
+        ),
+        ("Db[[Store], int]", "Db Type, Store Type"),
+        ("list[T]", "T Value"),
+        ("Db.Row", "Db Value, Row Type"),
+        // What stands behind the type is no type, and is read as the value of a parameter is.
+        (
+            "Annotated[Store, field(session)]",
+            "Store Type, field Call, session Value",
+        ),
+        (
+            "Annotated[int, field(gt=limits.LOWEST)]",
+            "field Call, limits Value, LOWEST Value",
+        ),
+        (
+            "Annotated[int, lambda field: field(session)]",
+            "__call__ Call, session Value",
+        ),
+        (
+            "Annotated[int, [field(session) for session in Kind]]",
+            "field Call, Kind Value",
+        ),
+        // A text there names nothing.
+        ("Literal[Kind.SMALL, 'Store']", "Kind Value, SMALL Value"),
+    ];
+    let told = rows.iter().flat_map(|(written, expected)| {
+        // In a string it says the same.
+        [(*written).to_owned(), format!("\"{written}\"")].map(|written| {
+            let whole = format!("{start}def run(x: {written}): pass\n");
+            let facts = facts(&whole);
+            assert_eq!(gaps(&facts, &whole), [""; 0], "{written}");
+            (written, uses_behind(&facts, start.len()), *expected)
+        })
+    });
+    let told: Vec<_> = told.collect();
+    let told = told.iter();
+    let told = told.map(|(written, told, expected)| (written.as_str(), told.clone(), *expected));
+    assert_rows(told.collect());
+
+    let rows = [
+        ("def run[U: Store](x: U): pass", "Store Type"),
+        ("type Some[U: Store] = list[U]", "Store Type"),
+        ("class Shelf(Generic[T]): pass", "T Value"),
+        ("class Shelf(Db.Row): pass", "Db Value, Row Supertype"),
+        ("cast('Store', 1)", "cast Call, Store Type"),
+    ];
+    let start = format!("from typing import Generic, cast\n{start}");
+    let told = rows.map(|(text, expected)| {
+        let facts = facts(&format!("{start}{text}\n"));
+        (text, uses_behind(&facts, start.len()), expected)
+    });
+    assert_rows(told.into());
+}
+
+#[test]
+fn an_annotation_that_cannot_be_read_leaves_a_gap_where_it_stands() {
+    for written in ["'no type at all'", "'Store' 'Other'"] {
+        let text = format!("def run(x: {written}): pass\n");
+        let facts = facts(&text);
+        assert_eq!(gaps(&facts, &text), [format!("GrammarError {written}")]);
+    }
+}
+
 #[test]
 fn a_name_in_an_annotation_means_what_it_means_around_what_is_annotated() {
     let settings = "import abs:acme/config#Settings";
-    for (text, mark, expected) in [
+    let own = "nowhere (Row)";
+    let rows = [
         (
             "def run(config: config.Settings): pass",
             "Settings",
@@ -996,10 +1095,60 @@ fn a_name_in_an_annotation_means_what_it_means_around_what_is_annotated() {
             "Store@3",
             "nowhere (Store)",
         ),
-    ] {
-        let text = format!("from acme import config\n{text}\n");
-        assert_eq!(leads_from(FILE, &text, mark), expected, "{text}");
-    }
+        // So does whatever else the body may have made a type of, however it gives it the name.
+        (
+            "class Row: pass\nclass C:\n    Row = make()\n    row: Row",
+            "Row@3",
+            own,
+        ),
+        (
+            "class Row: pass\nclass C:\n    Row = X = make()\n    row: Row",
+            "Row@3",
+            own,
+        ),
+        (
+            "class Row: pass\nclass C:\n    X, Row = make()\n    row: Row",
+            "Row@3",
+            own,
+        ),
+        (
+            "class Row: pass\nclass C:\n    Row: type[Base] = make()\n    row: Row",
+            "Row@3",
+            own,
+        ),
+        (
+            "class Row: pass\nclass C:\n    type Row = Base\n    row: Row",
+            "Row@3",
+            own,
+        ),
+        (
+            "class Row: pass\nclass C:\n    for Row in kinds: pass\n    row: Row",
+            "Row@3",
+            own,
+        ),
+        // An alias is a type as a class is.
+        (
+            "type Row = Base\ndef run(row: Row): pass",
+            "Row@2",
+            "file app#Row",
+        ),
+        // A field whose value or annotation cannot be a type leaves the name to the module.
+        (
+            "class C:\n    config = None\n    def run(self, c: config.Settings): pass",
+            "Settings",
+            settings,
+        ),
+        (
+            "class C:\n    config: config.Settings = make()",
+            "Settings",
+            settings,
+        ),
+    ];
+    let told = rows.map(|(text, mark, expected)| {
+        let whole = format!("from acme import config\n{text}\n");
+        (text, leads_from(FILE, &whole, mark), expected)
+    });
+    assert_rows(told.into());
     // Where nothing tells what holds the type, a search for its name still finds this file.
     let held = "def outer(config):\n    def inner(x: config.Settings): pass\n";
     let words = facts(held).words;
@@ -1281,12 +1430,15 @@ class C(Up):
     def __init__(self, db: Db | None):
         self.db = db
 
+    def clear(self):
+        self.db = None
+
     def run(self, u):
 ";
     let checked = "if self.db is None:\n            return\n        ";
     let narrowed = "(this.db - null) . open";
     let stated = "this.db . open";
-    for (check, body, expected) in [
+    let rows = [
         (checked, "self.db.open()", narrowed),
         (checked, "self.db.ping()\n        self.db.open()", narrowed),
         (checked, "self.reset()\n        self.db.open()", stated),
@@ -1310,30 +1462,102 @@ class C(Up):
             "if u:\n            if self.db is None:\n                return\n        self.db.open()",
             stated,
         ),
-    ] {
+        // Whoever is given a method can run it, and one that no text here declares may be one.
+        (checked, "retry(self.clear)\n        self.db.open()", stated),
+        (checked, "retry(self.reset)\n        self.db.open()", stated),
+        // What a field holds is not the object.
+        (checked, "give(self.db)\n        self.db.open()", narrowed),
+        // Code that is written here and names the object changes it when it is run.
+        (
+            checked,
+            "retry(lambda: self.clear())\n        self.db.open()",
+            stated,
+        ),
+        (
+            checked,
+            "later = lambda: self.clear()\n        later()\n        self.db.open()",
+            stated,
+        ),
+        (
+            checked,
+            "retry(self.clear for _ in u)\n        self.db.open()",
+            stated,
+        ),
+        (
+            checked,
+            "def inner():\n            self.db = None\n        inner()\n        self.db.open()",
+            stated,
+        ),
+        (
+            checked,
+            "def inner():\n            self.db = None\n        retry(inner)\n        self.db.open()",
+            stated,
+        ),
+        (
+            checked,
+            "def inner():\n            pass\n        inner()\n        retry(lambda: u)\n        self.db.open()",
+            narrowed,
+        ),
+        // It does so by whatever name it is run, and whoever is given it on the way.
+        (
+            checked,
+            "later = partial(self.clear)\n        later()\n        self.db.open()",
+            stated,
+        ),
+        (
+            checked,
+            "for step in (self.clear,):\n            step()\n            self.db.open()",
+            stated,
+        ),
+        (
+            checked,
+            "self.fresh = lambda: self.clear()\n        retry(self.fresh)\n        self.db.open()",
+            stated,
+        ),
+        (
+            checked,
+            "def one():\n            self.clear()\n        def two():\n            one()\n        two()\n        self.db.open()",
+            stated,
+        ),
+        (
+            checked,
+            "@hook\n        def inner():\n            self.clear()\n        self.db.open()",
+            stated,
+        ),
+    ];
+    let told = rows.map(|(check, body, expected)| {
         let text = format!("{start}        {check}{body}\n");
-        assert_eq!(leads_from(FILE, &text, "open"), expected, "{check}{body}");
-    }
+        (body, leads_from(FILE, &text, "open"), expected)
+    });
+    assert_rows(told.into());
 }
 
 #[test]
 fn a_place_that_a_star_or_a_slice_moves_may_hold_any_of_the_values() {
     let start = "\
+from typing import Unpack
 from .db import A, B
-def f(a: A, b: A, rest: list[B], named: dict[str, B], p: tuple[A, B]):
+def f(a: A, b: A, rest: list[B], named: dict[str, B], p: tuple[A, B],
+      s: tuple[A, *tuple[B, ...], A], t: tuple[Unpack[tuple[A, ...]], B]):
 ";
     let any = "(db#A | db#B) . go";
-    for (body, expected) in [
+    let rows = [
         ("q = (a, *rest, b)\n    q[1].go()", any),
         // What stands before the star stays where it is.
         ("(a, *rest, b)[0].go()", "db#A . go"),
         ("[a, *rest][1].go()", any),
         ("{'a': a, **named}['b'].go()", any),
         ("p[1:][0].go()", any),
-    ] {
+        // An annotation has a star in either of two spellings.
+        ("s[2].go()", any),
+        ("s[-3].go()", any),
+        ("t[1].go()", any),
+    ];
+    let told = rows.map(|(body, expected)| {
         let text = format!("{start}    {body}\n");
-        assert_eq!(leads_from(FILE, &text, "go"), expected, "{body}");
-    }
+        (body, leads_from(FILE, &text, "go"), expected)
+    });
+    assert_rows(told.into());
 }
 
 #[test]
@@ -1524,7 +1748,7 @@ from typing import Callable
 class Handler:
     def __call__(self, n) -> Handler: ...
 ";
-    for (text, expected) in [
+    let rows = [
         (
             "def run(h: Handler):\n    h(1)",
             Some("app#Handler . __call__"),
@@ -1545,8 +1769,21 @@ class Handler:
             "class C:\n    def go(self): pass\n    def run(self):\n        self.go()",
             None,
         ),
-    ] {
-        let text = format!("{start}{text}\n");
+        // A decorator is called without a bracket. One that is a function or a class is called itself.
+        (
+            "h = Handler()\n@h\ndef run(): pass",
+            Some("value app#h . __call__"),
+        ),
+        (
+            "@Handler()\ndef run(): pass",
+            Some("app#Handler() . __call__"),
+        ),
+        ("def wrap(f): pass\n@wrap\ndef run(): pass", None),
+        ("@Handler\ndef run(): pass", None),
+        ("class C:\n    @property\n    def run(self): pass", None),
+    ];
+    let told = rows.map(|(row, expected)| {
+        let text = format!("{start}{row}\n");
         let facts = facts(&text);
         let told: Vec<_> = facts
             .references
@@ -1554,16 +1791,19 @@ class Handler:
             .filter(|one| one.name == "__call__")
             .map(|one| {
                 let (from, to) = (one.site.span.start as usize, one.site.span.end as usize);
-                (one.role, &text[from..to], target(&one.target))
+                assert_eq!(one.role, ReferenceRole::Call, "{row}");
+                format!("{} {}", &text[from..to], target(&one.target))
             })
             .collect();
         // Every name of what is called has a use of its own at its place.
-        let expected: Vec<_> = expected
-            .into_iter()
-            .map(|expected| (ReferenceRole::Call, "(", expected.to_owned()))
-            .collect();
-        assert_eq!(told, expected, "{text}");
-    }
+        let at = if row.contains('@') { "@" } else { "(" };
+        let expected = expected.map(|expected| format!("{at} {expected}"));
+        (row, told.join(", "), expected.unwrap_or_default())
+    });
+    let rows = told
+        .iter()
+        .map(|(row, told, expected)| (*row, told.clone(), expected.as_str()));
+    assert_rows(rows.collect());
     let given = format!("{start}def run(h: Handler):\n    h(1).stop()\n");
     assert_eq!(
         leads_from(FILE, &given, "stop"),

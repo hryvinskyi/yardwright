@@ -1,6 +1,8 @@
 //! The settings in a line of a text whose language nobody knows.
 
-/// A setting whose name speaks of a secret.
+use super::names::speaks_of_a_secret;
+
+/// A setting that has a value.
 pub(super) struct Setting<'l> {
     /// The line up to the sign, the name with it.
     pub(super) before: &'l str,
@@ -19,31 +21,8 @@ struct Sign<'l> {
     is_sure: bool,
 }
 
-/// What a name holds that speaks of a secret, in small letters.
-const OF_SECRETS: [&str; 6] = [
-    "password",
-    "passwd",
-    "passphrase",
-    "secret",
-    "token",
-    "credential",
-];
-
-/// The ends of a word that speaks of one. They stand inside of other words too, as in `keyboard`.
-const ENDS_OF_SECRETS: [&str; 4] = ["key", "keys", "pass", "pwd"];
-
 /// How many letters of the name of an entry are looked at.
 const MOST_OF_A_NAME: usize = 200;
-
-/// The first setting of a line whose name speaks of a secret.
-pub(super) fn secret_setting(line: &str) -> Option<Setting<'_>> {
-    signs(line)
-        .find(|sign| speaks_of_a_secret(sign.name))
-        .map(|sign| Setting {
-            before: sign.before,
-            value: sign.value,
-        })
-}
 
 /// Whether a line sets a value for any name.
 pub(super) fn sets_something(line: &str) -> bool {
@@ -57,17 +36,31 @@ pub(super) enum EntryName {
     Key,
 }
 
-/// The names of entries that a line sets, and of each whether it speaks of a secret.
-pub(super) fn entry_names(line: &str) -> impl Iterator<Item = (EntryName, bool)> {
+/// What a line says of an entry.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum OfEntry {
+    /// Its name, and whether that speaks of a secret.
+    Name(EntryName, bool),
+    /// Its value.
+    Value,
+}
+
+/// What a line says of entries, in the order of the line.
+pub(super) fn of_entries(line: &str) -> impl Iterator<Item = OfEntry> {
     signs(line).filter_map(|sign| {
         let name = if sign.name.eq_ignore_ascii_case("name") {
             EntryName::Name
         } else if sign.name.eq_ignore_ascii_case("key") {
             EntryName::Key
+        } else if sign.name.eq_ignore_ascii_case("value") {
+            return Some(OfEntry::Value);
         } else {
             return None;
         };
-        Some((name, speaks_of_a_secret(own_text(sign.value))))
+        Some(OfEntry::Name(
+            name,
+            speaks_of_a_secret(own_text(sign.value)),
+        ))
     })
 }
 
@@ -82,7 +75,7 @@ pub(super) fn value_setting(line: &str) -> Option<Setting<'_>> {
 }
 
 /// What stands behind a sign without the quotes around it and without what follows it.
-fn own_text(value: &str) -> &str {
+pub(super) fn own_text(value: &str) -> &str {
     let value = value.trim_start();
     // No more of a long line is read again for each of its names.
     let end = value.char_indices().nth(MOST_OF_A_NAME);
@@ -105,19 +98,14 @@ pub(super) fn section(line: &str) -> Option<&str> {
     let name = name.trim_start_matches('[').trim();
     let behind = behind.trim_start_matches(']').trim_start();
     let is_alone = behind.is_empty() || behind.starts_with(['#', ';']);
-    (is_alone && !name.is_empty() && !name.contains([',', '('])).then_some(name)
+    // A text in quotes is the only one of a list.
+    let is_name = !name.is_empty() && !name.starts_with(['"', '\'']) && !name.contains([',', '(']);
+    (is_alone && is_name).then_some(name)
 }
 
 /// Whether a line begins a section whose name speaks of a secret.
 pub(super) fn is_secret_section(line: &str) -> bool {
     section(line).is_some_and(speaks_of_a_secret)
-}
-
-/// Whether a line may stand right below the name of a section. Some languages put a word in brackets
-/// above a declaration, and that has several words and no `=`.
-pub(super) fn is_in_a_section(line: &str) -> bool {
-    let name = line.split_once(':').map_or(line, |(name, _)| name);
-    line.contains('=') || !name.trim().contains(char::is_whitespace)
 }
 
 fn signs(line: &str) -> impl Iterator<Item = Sign<'_>> {
@@ -189,32 +177,4 @@ fn tag_before(text: &str) -> Option<&str> {
         .next()?;
     let begins = name.starts_with(|first: char| first.is_alphabetic() || first == '_');
     (stands_alone && !is_whole && begins).then_some(name)
-}
-
-/// Whether a name speaks of a password, of a token, of a key or of another secret.
-fn speaks_of_a_secret(name: &str) -> bool {
-    let small = name.to_lowercase();
-    OF_SECRETS.iter().any(|word| small.contains(word))
-        || words(name).iter().any(|word| {
-            let mut ends = ENDS_OF_SECRETS.iter();
-            ends.any(|end| word.ends_with(end))
-        })
-}
-
-/// The words of a name in small letters: `smtpPass`, `smtp_pass` and `smtp-pass` have the same two.
-fn words(name: &str) -> Vec<String> {
-    let mut words = vec![String::new()];
-    let mut was_small = false;
-    for letter in name.chars() {
-        if !letter.is_alphanumeric() || (was_small && letter.is_uppercase()) {
-            words.push(String::new());
-        }
-        if letter.is_alphanumeric()
-            && let Some(word) = words.last_mut()
-        {
-            word.extend(letter.to_lowercase());
-        }
-        was_small = letter.is_lowercase();
-    }
-    words
 }

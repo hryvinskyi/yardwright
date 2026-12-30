@@ -15,6 +15,7 @@ use super::super::written::{is_builtin, only, parts, standard};
 use super::Reader;
 use super::annotations::Depth;
 use super::flow::Closer;
+use super::items::TypeParameter;
 use super::names::{Meaning, nowhere};
 
 /// How many types are kept of what a name is given.
@@ -97,9 +98,7 @@ impl<'t> Reader<'t, '_> {
             self.sources.push(id);
         }
         let kept_generics = self.generics.len();
-        let mut generics = self.type_parameters(node);
-        let mut names: Vec<String> = generics.iter().map(|(name, _)| name.clone()).collect();
-        self.generics.append(&mut generics);
+        let mut names = self.type_parameters(node.child_by_field_name("type_parameters"));
         let supertypes = self.bases(node, &mut names);
         if let Some(own) = declaration.and_then(|id| self.facts.declaration(id)) {
             own.generics = names;
@@ -275,10 +274,17 @@ impl<'t> Reader<'t, '_> {
                         generics.push(own.to_owned());
                         let bound = self.outline.type_variables.get(own).copied();
                         let bounds = self.bounds(bound.flatten());
-                        self.generics.push((own.to_owned(), bounds));
+                        self.generics.push(TypeParameter {
+                            name: own.to_owned(),
+                            bounds,
+                            is_variable: true,
+                        });
                     }
                 }
                 if name == "Generic" {
+                    for argument in arguments {
+                        self.annotation(argument, Depth::TOLD);
+                    }
                     continue;
                 }
             }
@@ -286,12 +292,20 @@ impl<'t> Reader<'t, '_> {
                 continue;
             }
             let (path, last) = match written.kind() {
-                "identifier" | "attribute" => self.type_path(written),
+                "identifier" | "attribute" => {
+                    let told = self.type_path(written);
+                    // What is taken of anything but a name is read as every other expression.
+                    if told.1.is_none() {
+                        self.evaluate(written);
+                    }
+                    told
+                }
                 _ => {
                     self.evaluate(written);
                     (nowhere(self.source.text(written)), None)
                 }
             };
+            self.tell_owners(written);
             for argument in arguments {
                 self.annotation(argument, Depth::TOLD);
             }
@@ -342,17 +356,10 @@ impl<'t> Reader<'t, '_> {
         if let Some(id) = id {
             self.sources.push(id);
         }
-        let parameters: Vec<Node<'t>> = parts(inner)
-            .into_iter()
-            .filter(|_| inner.kind() == "generic_type")
-            .skip(1)
-            .flat_map(parts)
-            .collect();
         let kept = self.generics.len();
-        for one in parameters {
-            let text = self.source.text(one);
-            self.generics.push((text.to_owned(), Vec::new()));
-        }
+        let parameters = parts(inner).into_iter();
+        let mut parameters = parameters.filter(|part| part.kind() == "type_parameter");
+        self.type_parameters(parameters.next());
         let term = self.annotation(right, Depth::TOLD);
         self.generics.truncate(kept);
         if let Some(own) = id.and_then(|id| self.facts.declaration(id)) {

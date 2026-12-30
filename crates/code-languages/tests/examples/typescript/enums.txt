@@ -2,7 +2,11 @@ The members of an enum belong to the enum itself, and what a namespace of its na
 ==> package.json
 {"name": "acme-tones", "version": "1.0.0"}
 ==> src/kind.ts
-export enum Kind { Big, Small = 2 }
+export enum Kind { Big, Small = 2, Mid = Small }
+~ Small@2 references src/kind.ts#Kind::Small
+const Low = 7;
+export enum Level { Low, High = Low }
+~ Low@2 references src/kind.ts#Level::Low
 export function first(): Kind { return Kind.Big; }
 ~ Big references src/kind.ts#Kind::Big
 ==> src/panel.ts
@@ -11,8 +15,12 @@ export namespace Panel { export function build(): void {} }
 export enum Tone { Low }
 export namespace Tone { export function parse(): Tone { return Tone.Low; } }
 ~ Low references src/panel.ts#Tone::Low
+export function low(): Tone.Low { return Tone.Low; }
+~ Low references src/panel.ts#Tone::Low
+~ Low@2 references src/panel.ts#Tone::Low
 ==> src/run.ts
 import { Kind } from './kind';
+import * as kinds from './kind';
 import { Panel, Tone } from './panel';
 export function run(kind: Kind): number {
   switch (kind) {
@@ -22,6 +30,11 @@ export function run(kind: Kind): number {
 ~ Small references src/kind.ts#Kind::Small
   }
 }
+export function is(kind: Kind): kind is Kind.Small { return kind === Kind.Small; }
+~ Small references src/kind.ts#Kind::Small
+~ Small@2 references src/kind.ts#Kind::Small
+export function only(kind: kinds.Kind.Small): void {}
+~ Small references src/kind.ts#Kind::Small
 export function draw(): void {
   Panel.make(); Panel.build(); Tone.parse();
 ~ make calls src/panel.ts#Panel::make

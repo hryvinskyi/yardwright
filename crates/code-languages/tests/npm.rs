@@ -100,10 +100,8 @@ fn made_in(files: &[(&str, &str)], from: &str, module: &str) -> Vec<String> {
         let facts = adapter.extract(&path(file), text.as_bytes(), &Unlimited);
         Some((path(file), facts.unwrap()))
     });
-    let report = npm(files);
-    assert_eq!(gaps(&report), [""; 0]);
     let graph = MemoryGraph::of(facts.collect()).unwrap();
-    let graph = graph.with_packages(report.packages);
+    let graph = graph.with_packages(npm(files).packages);
 
     let at = u32::try_from(text.find("make()").unwrap()).unwrap();
     let call = graph.reference_at(&path(from), at).unwrap().unwrap();
@@ -120,13 +118,17 @@ fn made_in(files: &[(&str, &str)], from: &str, module: &str) -> Vec<String> {
     targets.collect()
 }
 
-/// A manifest with the other files beside it, and where each name leads that is imported.
-type Imported<'a> = (&'a str, &'a [&'a str], &'a [(&'a str, &'a str)]);
+/// Names that are imported, and where each leads.
+type Leading<'a> = &'a [(&'a str, &'a str)];
+
+/// A manifest with the other files beside it, where each name leads that is imported, and what is
+/// not understood of the manifest.
+type Imported<'a> = (&'a str, &'a [&'a str], Leading<'a>, &'a [&'a str]);
 
 #[test]
 fn a_name_inside_a_package_leads_to_what_the_package_offers_under_it_and_nowhere_else() {
     let app = r#"{"name": "app", "dependencies": {"kit": "file:../kit", "bag": "file:../kit"}}"#;
-    let cases: [Imported<'_>; 5] = [
+    let cases: [Imported<'_>; 8] = [
         (
             r#"{"name": "kit", "exports": {
                 ".": "./src/index.ts", "./button": "./src/parts/button.ts"}}"#,
@@ -145,16 +147,72 @@ fn a_name_inside_a_package_leads_to_what_the_package_offers_under_it_and_nowhere
                 ("bag/button", "Proven kit/src/parts/button.ts"),
                 ("bag/other", "UnresolvedName"),
             ],
+            &[],
         ),
         // The most exact name counts, also when it closes a part of what another one opens.
         (
-            r#"{"name": "kit", "exports": {"./*": "./src/*.ts", "./inner/*": null}}"#,
-            &["kit/src/index.ts", "kit/src/a.ts", "kit/src/inner/a.ts"],
+            r#"{"name": "kit", "exports": {
+                "./*": "./src/*.ts", "./inner/*": null, "./shut": null}}"#,
+            &[
+                "kit/src/index.ts",
+                "kit/src/a.ts",
+                "kit/src/inner.ts",
+                "kit/src/inner/a.ts",
+                "kit/src/shut.ts",
+                "kit/src/shut/a.ts",
+            ],
             &[
                 ("kit", "UnresolvedName"),
                 ("kit/a", "Proven kit/src/a.ts"),
                 ("kit/inner/a", "UnresolvedName"),
+                ("kit/shut", "UnresolvedName"),
+                // What it closes are the names behind a name or that name alone, never both.
+                ("kit/inner", "Proven kit/src/inner.ts"),
+                ("kit/shut/a", "Proven kit/src/shut/a.ts"),
             ],
+            &[],
+        ),
+        // A pattern that is not understood leads elsewhere than to the file of that path.
+        (
+            r#"{"name": "kit", "exports": {".": "./index.js", "./*-icon": "./src/*.js"}}"#,
+            &[
+                "kit/index.js",
+                "kit/home-icon.js",
+                "kit/hidden.js",
+                "kit/src/home.js",
+            ],
+            &[
+                ("kit", "Proven kit/index.js"),
+                ("kit/home-icon", "UnresolvedName"),
+                ("kit/hidden", "UnresolvedName"),
+            ],
+            &["NamesUnread kit/package.json:1 ./*-icon"],
+        ),
+        // It takes the names that it describes from a pattern that says less, and no others.
+        (
+            r#"{"name": "kit", "exports": {"./*": "./src/*.js", "./*-icon": "./made/*.js"}}"#,
+            &[
+                "kit/src/a.js",
+                "kit/src/home-icon.js",
+                "kit/src/deep/home-icon.js",
+                "kit/made/home.js",
+            ],
+            &[
+                ("kit/a", "Proven kit/src/a.js"),
+                ("kit/home-icon", "UnresolvedName"),
+                ("kit/deep/home-icon", "UnresolvedName"),
+            ],
+            &["NamesUnread kit/package.json:1 ./*-icon"],
+        ),
+        // One that closes what it describes says nothing of the names beside these.
+        (
+            r#"{"name": "kit", "exports": {"./*": "./src/*.js", "./deep/*-icon": null}}"#,
+            &["kit/src/deep/a.js", "kit/src/deep/home-icon.js"],
+            &[
+                ("kit/deep/a", "Proven kit/src/deep/a.js"),
+                ("kit/deep/home-icon", "UnresolvedName"),
+            ],
+            &["NamesUnread kit/package.json:1 ./deep/*-icon"],
         ),
         // Without `exports` a name is the path of a file.
         (
@@ -164,25 +222,29 @@ fn a_name_inside_a_package_leads_to_what_the_package_offers_under_it_and_nowhere
                 ("kit", "Proven kit/src/index.js"),
                 ("kit/button.js", "Proven kit/button.js"),
             ],
+            &[],
         ),
         (
             r#"{"name": "kit", "main": "src/index.js"}"#,
             &["kit/src/index.js", "kit/src/button.js"],
             &[("kit/button", "UnresolvedName")],
+            &[],
         ),
         // What the configuration of a package says of names holds for its own files.
         (
             r#"{"name": "kit"}"#,
             &["kit/tsconfig.json", "kit/src/button.ts"],
             &[("kit/button", "UnresolvedName")],
+            &[],
         ),
     ];
     let mut wrong = Vec::new();
-    for (manifest, others, names) in cases {
+    for (manifest, others, names, unread) in cases {
         // Of these others only a configuration is read as it is written here.
         let config = r#"{"compilerOptions": {"baseUrl": "src"}}"#;
         let mut files = vec![("app/package.json", app), ("kit/package.json", manifest)];
         files.extend(others.iter().map(|file| (*file, config)));
+        assert_eq!(gaps(&npm(&files)), unread, "{manifest}");
         for (name, expected) in names {
             let led = made_in(&files, "app/a.ts", name);
             if led != [*expected] {
@@ -246,14 +308,14 @@ fn a_package_is_imported_by_its_name_from_the_files_that_its_manifest_names() {
             ],
             None,
         ),
-        // What such a pattern stands for is not known, so the names there are not told as closed.
+        // What such a pattern stands for is not known, which the gap says of the names there.
         (
             r#"{"name": "post", "exports": {
                 ".": "./send.js", "./icons/*-icon": "./src/*.ts"}}"#,
             vec!["lib/send.js", "lib/src/home.ts"],
             vec![
                 "post -> lib/send",
-                "post/icons/* -> lib/icons",
+                "post/icons/** -> nowhere",
                 "post/** -> nowhere",
             ],
             Some("NamesUnread lib/package.json:2 ./icons/*-icon"),
@@ -302,6 +364,7 @@ fn an_alias_of_the_configuration_leads_to_the_directory_or_the_file_that_it_stan
             "@/* -> web/src, for its own files",
             "@/* -> web/made, for its own files",
             "@post -> web/src/post, for its own files",
+            "~/** -> nowhere, for its own files",
             "/** -> web/src, for its own files",
         ]
     );
@@ -344,6 +407,80 @@ fn an_alias_of_one_name_and_one_of_all_names_behind_it_each_lead_to_their_own_pl
 }
 
 #[test]
+fn a_name_that_an_alias_speaks_of_is_not_looked_for_where_something_else_points() {
+    let files = [
+        "src/a.ts",
+        "src/gen/index.ts",
+        "src/gen/client.ts",
+        "src/gen-client.ts",
+        "src/post.ts",
+        "src/post/a.ts",
+    ];
+    // The options of a configuration, where each name leads, and the gap of the alias.
+    let cases: [(&str, Leading<'_>, &str); 5] = [
+        (
+            r#""paths": {"@/gen/*": ["./made/*"], "@/*": ["./src/*"]}"#,
+            &[
+                ("@/gen/client", "UnresolvedName"),
+                ("@/gen", "Proven src/gen/index.ts"),
+                ("@/a", "Proven src/a.ts"),
+            ],
+            "UnresolvedName tsconfig.json:1 ./made/*",
+        ),
+        (
+            r#""paths": {"@/post": ["./made/post.ts"], "@/*": ["./src/*"]}"#,
+            &[
+                ("@/post", "UnresolvedName"),
+                ("@/post/a", "Proven src/post/a.ts"),
+            ],
+            "UnresolvedName tsconfig.json:1 ./made/post.ts",
+        ),
+        (
+            r#""paths": {"@/gen-*": ["./made/*"], "@/*": ["./src/*"]}"#,
+            &[
+                ("@/gen-client", "UnresolvedName"),
+                ("@/a", "Proven src/a.ts"),
+            ],
+            "NamesUnread tsconfig.json:1 @/gen-*",
+        ),
+        // The directory from which names are counted is for those that no alias speaks of.
+        (
+            r#""baseUrl": "src", "paths": {"gen/*": ["../made/*"]}"#,
+            &[
+                ("gen/client", "UnresolvedName"),
+                ("gen", "Proven src/gen/index.ts"),
+                ("a", "Proven src/a.ts"),
+            ],
+            "UnresolvedName tsconfig.json:1 ../made/*",
+        ),
+        (
+            r#""baseUrl": "src", "paths": {"*": ["../made/*"]}"#,
+            &[("a", "UnresolvedName")],
+            "UnresolvedName tsconfig.json:1 ../made/*",
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (options, names, gap) in cases {
+        let config = format!(r#"{{"compilerOptions": {{{options}}}}}"#);
+        let mut all = vec![
+            ("package.json", r#"{"name": "shop"}"#),
+            ("tsconfig.json", config.as_str()),
+        ];
+        all.extend(files.iter().map(|file| (*file, "")));
+        assert_eq!(gaps(&npm(&all)), [gap], "{options}");
+        for (name, expected) in names {
+            let led = made_in(&all, "use.ts", name);
+            if led != [*expected] {
+                wrong.push(format!(
+                    "{name} leads to {led:?}, not {expected}: {options}"
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+#[test]
 fn the_configuration_of_a_package_is_the_nearest_one_with_what_it_extends() {
     let shared = r#"{"compilerOptions": {"paths": {"@/*": ["./shared/*"]}}}"#;
     let own = r#"{"compilerOptions": {"paths": {"@/*": ["./own/*"]}}}"#;
@@ -374,6 +511,170 @@ fn the_configuration_of_a_package_is_the_nearest_one_with_what_it_extends() {
     ];
     assert_eq!(told, expected);
     assert_eq!(gaps(&report), ["NamesUnread e/tsconfig.json:1 ./gone.json"]);
+}
+
+#[test]
+fn a_configuration_says_that_names_are_not_understood_in_those_it_extends() {
+    let unread = r#"{"compilerOptions": {"paths": {"@/m*l": ["./mail/*"]}}}"#;
+    let broken = "[]";
+    let between = r#"{"extends": "./tsconfig.base.json"}"#;
+    let (beside, above) = ("config/tsconfig.base.json", "tsconfig.base.json");
+    // What the configuration of the package extends, the last file of the chain with its text, and
+    // the gaps.
+    let cases: [(&str, &str, &str, &[&str]); 6] = [
+        (
+            "../config/tsconfig.base.json",
+            beside,
+            broken,
+            &[
+                "GrammarError config/tsconfig.base.json:1 the file holds no JSON object",
+                "NamesUnread web/tsconfig.json:1 ../config/tsconfig.base.json",
+            ],
+        ),
+        (
+            "../config/tsconfig.base.json",
+            beside,
+            unread,
+            &[
+                "NamesUnread config/tsconfig.base.json:1 @/m*l",
+                "NamesUnread web/tsconfig.json:1 ../config/tsconfig.base.json",
+            ],
+        ),
+        (
+            "../config/tsconfig.between.json",
+            beside,
+            broken,
+            &[
+                "GrammarError config/tsconfig.base.json:1 the file holds no JSON object",
+                "NamesUnread config/tsconfig.between.json:1 ./tsconfig.base.json",
+                "NamesUnread web/tsconfig.json:1 ../config/tsconfig.between.json",
+            ],
+        ),
+        (
+            "../config/tsconfig.between.json",
+            beside,
+            unread,
+            &[
+                "NamesUnread config/tsconfig.base.json:1 @/m*l",
+                "NamesUnread web/tsconfig.json:1 ../config/tsconfig.between.json",
+            ],
+        ),
+        // That a file is broken does not say of names that they are not understood.
+        (
+            "../tsconfig.base.json",
+            above,
+            broken,
+            &[
+                "GrammarError tsconfig.base.json:1 the file holds no JSON object",
+                "NamesUnread web/tsconfig.json:1 ../tsconfig.base.json",
+            ],
+        ),
+        // The gap of a directory above holds for the files of the package as well.
+        (
+            "../tsconfig.base.json",
+            above,
+            unread,
+            &["NamesUnread tsconfig.base.json:1 @/m*l"],
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (extended, last, text, expected) in cases {
+        let config = format!(r#"{{"extends": "{extended}"}}"#);
+        let told = gaps(&npm(&[
+            ("web/package.json", r#"{"name": "shop"}"#),
+            ("web/tsconfig.json", &config),
+            ("config/tsconfig.between.json", between),
+            (last, text),
+        ]));
+        if told != expected {
+            wrong.push(format!("{extended} to {text}: {told:?}, not {expected:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_configuration_extends_the_one_of_a_package_that_stands_in_the_repository() {
+    let together = r#"{"workspaces": ["*"]}"#;
+    let whole = r#"{"compilerOptions": {"paths": {"@/*": ["../whole/*"]}}}"#;
+    let base = r#"{"compilerOptions": {"paths": {"@/*": ["../base/*"]}}}"#;
+    // The manifest around the packages, what that of the extended one says besides its name, the
+    // name that is extended, and where the alias leads; nowhere when it is not understood.
+    for (around, says, extended, leads) in [
+        (together, "", "@acme/config", Some("whole")),
+        (together, "", "@acme/config/tsconfig.base", Some("base")),
+        (
+            together,
+            r#", "tsconfig": "./tsconfig.base.json""#,
+            "@acme/config",
+            Some("base"),
+        ),
+        (
+            together,
+            r#", "exports": {"./strict": "./tsconfig.base.json"}"#,
+            "@acme/config/strict",
+            Some("base"),
+        ),
+        (
+            together,
+            r#", "exports": {"./*": "./*"}"#,
+            "@acme/config/tsconfig.base.json",
+            None,
+        ),
+        (together, "", "@acme/config/gone.json", None),
+        // The name may be that of another package, which is not here.
+        ("{}", "", "@acme/config", None),
+    ] {
+        let config = format!(r#"{{"name": "@acme/config"{says}}}"#);
+        let own = format!(r#"{{"extends": "{extended}"}}"#);
+        let report = npm(&[
+            ("package.json", around),
+            ("config/package.json", &config),
+            ("config/tsconfig.json", whole),
+            ("config/tsconfig.base.json", base),
+            ("shop/package.json", r#"{"name": "shop"}"#),
+            ("shop/tsconfig.json", &own),
+            ("whole/a.ts", ""),
+            ("base/a.ts", ""),
+        ]);
+        let mut expected = vec!["shop/** -> shop".to_owned()];
+        expected.extend(leads.map(|own| format!("@/* -> {own}, for its own files")));
+        assert_eq!(
+            roots(package(&report, "shop")),
+            expected,
+            "{extended}{says}"
+        );
+        let gap = format!("NamesUnread shop/tsconfig.json:1 {extended}");
+        let missing: Vec<String> = leads.is_none().then_some(gap).into_iter().collect();
+        assert_eq!(gaps(&report), missing, "{extended}{says}");
+    }
+}
+
+#[test]
+fn the_package_that_is_extended_is_the_one_that_the_manifest_means_by_its_name() {
+    for (needed, extended, leads) in [
+        ("npm:@acme/config@1.0.0", "settled", Some("whole")),
+        // Another package under the name of one that stands here.
+        ("npm:strict-settings@1.0.0", "@acme/config", None),
+    ] {
+        let own = format!(r#"{{"name": "shop", "devDependencies": {{"{extended}": "{needed}"}}}}"#);
+        let extends = format!(r#"{{"extends": "{extended}"}}"#);
+        let report = npm(&[
+            ("package.json", r#"{"workspaces": ["*"]}"#),
+            ("config/package.json", r#"{"name": "@acme/config"}"#),
+            (
+                "config/tsconfig.json",
+                r#"{"compilerOptions": {"paths": {"@/*": ["../whole/*"]}}}"#,
+            ),
+            ("shop/package.json", &own),
+            ("shop/tsconfig.json", &extends),
+            ("whole/a.ts", ""),
+        ]);
+        let mut expected = vec!["shop/** -> shop".to_owned()];
+        expected.extend(leads.map(|own| format!("@/* -> {own}, for its own files")));
+        assert_eq!(roots(package(&report, "shop")), expected, "{needed}");
+        assert_eq!(gaps(&report), [""; 0], "{needed}");
+    }
 }
 
 #[test]
@@ -441,6 +742,28 @@ fn a_dependency_has_the_name_of_its_package_and_the_one_that_code_uses() {
             ("check", vec![], "*", true, 8),
             ("page", vec![], "18", false, 9),
             ("plain", vec![], "1.x", false, 6),
+        ]
+    );
+}
+
+#[test]
+fn a_member_that_is_not_found_by_what_lists_it_leaves_a_gap() {
+    let root = r#"{"workspaces": [
+        "packages/mail",
+        "packages/gone",
+        "!packages/old",
+        "none/*",
+        "tools/{lint,pack}"]}"#;
+    let report = npm(&[
+        ("package.json", root),
+        ("packages/mail/package.json", r#"{"name": "mail"}"#),
+        ("tools/lint/package.json", r#"{"name": "lint"}"#),
+    ]);
+    assert_eq!(
+        gaps(&report),
+        [
+            "UnresolvedName package.json:3 packages/gone",
+            "NamesUnread package.json:6 tools/{lint,pack}",
         ]
     );
 }

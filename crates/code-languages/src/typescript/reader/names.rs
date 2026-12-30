@@ -8,6 +8,7 @@ use yw_code_model::gaps::GapReason;
 use yw_code_model::place::Span;
 use yw_code_model::terms::{Origin, Term};
 
+use super::calls::Way;
 use super::flow::Opened;
 use super::values::Value;
 use super::{Left, Reader, terms};
@@ -239,11 +240,11 @@ impl<'t> Reader<'t, '_> {
         self.within_space(own.beside?, true)
     }
 
-    /// Whether a member of this name is one of a module or a namespace, and not of what shares its
-    /// name with it.
-    pub(super) fn is_within(&self, within: &Within, name: &str) -> bool {
+    /// Whether a type or a value of this name is one of a module or a namespace, and not of what
+    /// shares its name with it.
+    pub(super) fn is_within(&self, within: &Within, is_type: bool, name: &str) -> bool {
         let shared = within.space.filter(|_| within.is_beside);
-        shared.is_none_or(|space| self.outline.gives(space, name))
+        shared.is_none_or(|space| self.outline.gives(space, is_type, name))
     }
 
     /// A name of the file itself.
@@ -349,6 +350,17 @@ impl<'t> Reader<'t, '_> {
         role: ReferenceRole,
         is_object: bool,
     ) -> Value<'t> {
+        if let Some(around) = self.enum_with(name) {
+            let of = terms::class(terms::named(around, Vec::new(), at));
+            let way = Way {
+                name,
+                place: at,
+                at,
+                is_optional: false,
+                role,
+            };
+            return self.member_of(Value::of(of, at), way);
+        }
         let known = self.lookup(name, false);
         let Some((id, own)) = known.and_then(|id| Some((id, self.outline.binding(id)?))) else {
             self.refer(role, name, Target::Path(nowhere(name)), at);
@@ -414,6 +426,18 @@ impl<'t> Reader<'t, '_> {
             }
         }
         value
+    }
+
+    /// The enum around this place whose member a name is that stands there alone.
+    fn enum_with(&self, name: &str) -> Option<NamePath> {
+        let own = self.classes.last()?;
+        let variants = self.variants.get(&own.id?)?;
+        // A function in there may have a variable of that name.
+        let nearest = self.lookup(name, false);
+        let nearest = nearest.and_then(|id| self.outline.binding(id));
+        let is_nearer = nearest.is_some_and(|nearest| nearest.depth > variants.depth);
+        let is_meant = variants.names.contains(name) && !is_nearer;
+        own.path.clone().filter(|_| is_meant)
     }
 
     /// Something that a module or a namespace holds.
