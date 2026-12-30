@@ -1,24 +1,26 @@
 //! Packages of Python.
 //!
-//! A directory is a package when a `pyproject.toml` or a `setup.cfg` names it there, or when files
-//! of requirements stand in it.
+//! A directory is a package when a `pyproject.toml` or a `setup.cfg` there names it or says what it
+//! needs, or when files of requirements stand in it. Without a name it is called as its directory.
 
 mod lock;
 mod names;
 mod pyproject;
 mod requirements;
+mod setup;
 
 use std::collections::BTreeMap;
 
 use yw_code_model::gaps::Gap;
 use yw_code_model::names::{Directory, Ecosystem, RelativePath};
-use yw_code_model::packages::{Dependency, Package, SourceRoot};
+use yw_code_model::packages::{Dependency, Package, Reach, SourceRoot};
 
 use super::paths::resolved;
 use super::{ManifestFiles, ManifestReader, ManifestReport};
 use lock::Locks;
 use names::normalized;
 use pyproject::{Declared, Project, Source};
+use setup::Setup;
 
 const PYPROJECT: &str = "pyproject.toml";
 const SETUP: &str = "setup.cfg";
@@ -31,6 +33,19 @@ struct Named<'f> {
     name: String,
     version: Option<String>,
     manifest: &'f RelativePath,
+}
+
+impl<'f> Named<'f> {
+    /// A package that this manifest speaks of without a name, called as its directory.
+    fn as_directory(manifest: &'f RelativePath, version: Option<String>) -> Self {
+        let directory = manifest.directory();
+        let name = directory.path().map(RelativePath::file_name);
+        Self {
+            name: name.unwrap_or("root").to_owned(),
+            version,
+            manifest,
+        }
+    }
 }
 
 impl ManifestReader for PythonReader {
@@ -47,49 +62,66 @@ impl ManifestReader for PythonReader {
     fn packages(&self, files: &ManifestFiles) -> ManifestReport {
         let mut gaps = Vec::new();
         let mut named: BTreeMap<Directory, Named<'_>> = BTreeMap::new();
+        // What is a package without a name of its own, unless another manifest there states one.
+        let mut unnamed: BTreeMap<Directory, Named<'_>> = BTreeMap::new();
         let mut declared: BTreeMap<Directory, Vec<Declared>> = BTreeMap::new();
         let mut sources: BTreeMap<Directory, BTreeMap<String, Source>> = BTreeMap::new();
         for (path, bytes) in files.named(PYPROJECT) {
             match Project::read(path, bytes) {
                 Ok(project) => {
                     let directory = path.directory();
+                    let version = project.version;
                     if let Some(name) = project.name {
-                        let version = project.version;
                         let own = Named {
                             name,
                             version,
                             manifest: path,
                         };
                         named.insert(directory.clone(), own);
-                        declared.insert(directory.clone(), project.dependencies);
-                        sources.insert(directory, project.sources);
+                    } else if !project.dependencies.is_empty() {
+                        let own = Named::as_directory(path, version);
+                        unnamed.insert(directory.clone(), own);
                     }
+                    declared.insert(directory.clone(), project.dependencies);
+                    sources.insert(directory, project.sources);
                 }
                 Err(gap) => gaps.push(gap),
             }
         }
         for (path, bytes) in files.named(SETUP) {
-            if let Some(name) = requirements::setup_name(bytes) {
-                named.entry(path.directory()).or_insert(Named {
-                    name,
-                    version: None,
-                    manifest: path,
-                });
+            match Setup::read(path, bytes) {
+                Ok(setup) => {
+                    let directory = path.directory();
+                    if let Some(name) = setup.name {
+                        named.entry(directory.clone()).or_insert(Named {
+                            name,
+                            version: None,
+                            manifest: path,
+                        });
+                    } else if !setup.dependencies.is_empty() || !setup.gaps.is_empty() {
+                        let own = Named::as_directory(path, None);
+                        unnamed.entry(directory.clone()).or_insert(own);
+                    }
+                    let own = declared.entry(directory).or_default();
+                    own.extend(setup.dependencies);
+                    gaps.extend(setup.gaps);
+                }
+                Err(gap) => gaps.push(gap),
             }
         }
         for (path, bytes) in files.texts_of(requirements::is_requirements) {
             match requirements::read(path, bytes) {
                 Ok(found) => {
                     let directory = path.directory();
-                    declared.entry(directory.clone()).or_default().extend(found);
-                    named.entry(directory.clone()).or_insert(Named {
-                        name: directory_name(&directory),
-                        version: None,
-                        manifest: path,
-                    });
+                    let own = Named::as_directory(path, None);
+                    unnamed.entry(directory.clone()).or_insert(own);
+                    declared.entry(directory).or_default().extend(found);
                 }
                 Err(gap) => gaps.push(gap),
             }
+        }
+        for (directory, own) in unnamed {
+            named.entry(directory).or_insert(own);
         }
         let locks = Locks::read(files, &mut gaps);
         let members = members(&named);
@@ -120,12 +152,6 @@ impl ManifestReader for PythonReader {
         });
         ManifestReport { packages, gaps }
     }
-}
-
-/// The name of a package that no manifest names.
-fn directory_name(directory: &Directory) -> String {
-    let name = directory.path().map(RelativePath::file_name);
-    name.unwrap_or("root").to_owned()
 }
 
 /// The directories of the packages of the repository, by the names under which they are asked for.
@@ -175,5 +201,6 @@ fn roots(files: &ManifestFiles, directory: &Directory) -> Vec<SourceRoot> {
         prefix: Vec::new(),
         each_file_alone: false,
         test: false,
+        reach: Reach::default(),
     }]
 }

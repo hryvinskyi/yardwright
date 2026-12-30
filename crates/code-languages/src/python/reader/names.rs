@@ -1,7 +1,7 @@
 //! Where the names of a file lead.
 
 use yw_code_model::facts::{
-    Local, LocalId, ModuleRef, NameGround, NamePath, Reference, ReferenceRole, Target,
+    Condition, Local, LocalId, ModuleRef, NameGround, NamePath, Reference, ReferenceRole, Target,
 };
 use yw_code_model::gaps::GapReason;
 use yw_code_model::place::Span;
@@ -71,8 +71,13 @@ impl<'t> Reader<'t, '_> {
     /// The block that binds a name where it is read, by its place among the blocks, and what it
     /// does with the name.
     fn binding(&self, name: &str) -> Option<(usize, &Bound<'t>)> {
+        self.binding_below(name, self.blocks.len())
+    }
+
+    /// The same among so many of the blocks, the outer ones first.
+    fn binding_below(&self, name: &str, blocks: usize) -> Option<(usize, &Bound<'t>)> {
         let innermost = self.blocks.len().saturating_sub(1);
-        for position in (1..self.blocks.len()).rev() {
+        for position in (1..blocks).rev() {
             let Some(block) = self.block(position) else {
                 continue;
             };
@@ -94,7 +99,29 @@ impl<'t> Reader<'t, '_> {
 
     /// What a name stands for where it is read, at an offset of the text.
     pub(super) fn meaning(&self, name: &str, at: usize) -> Meaning {
-        match self.binding(name) {
+        self.meaning_of(name, self.binding(name), at)
+    }
+
+    /// The same where a type is named. What the body of a class only gives a value, as a field that
+    /// has the name of its type, is no type, so the name means what it means around the class.
+    pub(super) fn meaning_as_type(&self, name: &str, at: usize) -> Meaning {
+        let binding = self.binding(name);
+        let is_type = binding.is_none_or(|(_, own)| own.may_be_type());
+        match self.meaning_of(name, binding, at) {
+            Meaning::Member if !is_type => {
+                let around = self.blocks.len().saturating_sub(1);
+                self.meaning_of(name, self.binding_below(name, around), at)
+            }
+            meaning @ (Meaning::Member
+            | Meaning::Variable(_)
+            | Meaning::Builtin
+            | Meaning::Path { .. }
+            | Meaning::Several(_)) => meaning,
+        }
+    }
+
+    fn meaning_of(&self, name: &str, binding: Option<(usize, &Bound<'t>)>, at: usize) -> Meaning {
+        match binding {
             Some((position @ 1.., own)) => match self.block(position) {
                 Some(block) if block.kind == Kind::Class => Meaning::Member,
                 _ => self.local_meaning(name, position, own),
@@ -153,7 +180,8 @@ impl<'t> Reader<'t, '_> {
         if own.is_none() && is_builtin(name) {
             return Meaning::Builtin;
         }
-        let after = own.map(|own| own.last);
+        // Behind a binding that runs only sometimes, a star before it may still give the name.
+        let after = own.and_then(|own| own.surely_bound(at));
         let is_later = self.is_called_later(0);
         let globs = &self.outline.globs;
         // What the module runs as it is read sees only the stars above it.
@@ -165,12 +193,22 @@ impl<'t> Reader<'t, '_> {
         let globs = globs.get(..seen).unwrap_or_default().iter().rev();
         let globs = globs.take_while(|glob| after.is_none_or(|after| glob.at > after));
         let mut builder = NamePathBuilder::new(name);
+        // What comes later stands first, and one that runs only sometimes stands beside what is next.
         let mut rank = 0_u8;
+        let mut own_rank = None;
         for glob in globs.take(MOST_CANDIDATES + 1) {
+            if own.is_some_and(|own| own.last > glob.at) {
+                own_rank = own_rank.or(Some(rank));
+            }
             let module = glob.module.clone();
-            builder = builder.candidate(NameGround::Glob, rank, module, name, &[]);
-            rank = rank.saturating_add(1);
+            let under = glob.under.iter().filter(|under| !under.is_around(at));
+            let under: Vec<Condition> = under.map(|under| under.condition.clone()).collect();
+            builder = builder.candidate(NameGround::Glob, rank, module, name, &under);
+            if under.is_empty() {
+                rank = rank.saturating_add(1);
+            }
         }
+        let rank = own_rank.unwrap_or(rank);
         let mut module = None;
         if let Some(own) = own {
             if own.is_replaced() && !own.imports.is_empty() {
@@ -189,6 +227,15 @@ impl<'t> Reader<'t, '_> {
             path: builder.build(),
             module,
         }
+    }
+
+    /// Whether a name stands for a variable of the module and for nothing that is called by itself.
+    pub(super) fn is_module_variable(&self, name: &str, at: usize) -> bool {
+        let own = self.binding(name).filter(|(block, _)| *block == 0);
+        own.is_some_and(|(_, own)| {
+            let is_value = own.values > 0 && !own.is_defined && own.imports.is_empty();
+            is_value && matches!(self.meaning(name, at), Meaning::Path { .. })
+        })
     }
 
     /// A name that is read: the reference to it, or the variable of that name.
@@ -224,7 +271,10 @@ impl<'t> Reader<'t, '_> {
             Meaning::Several(path) => {
                 self.gap(GapReason::SeveralTargets, at);
                 self.refer(role, name, Target::Path(path), at);
-                Value::unknown(at)
+                Value {
+                    called: Some(terms::unknown(at)),
+                    ..Value::unknown(at)
+                }
             }
         }
     }
@@ -268,15 +318,27 @@ impl<'t> Reader<'t, '_> {
         let Some(site) = self.source.site(at).filter(|_| is_name(name)) else {
             return;
         };
+        let conditions = self.conditions_behind_star(usize::try_from(at.start).unwrap_or(0));
         self.facts.refer(Reference {
             id: LocalId(0),
             source: self.holder(),
             name: name.to_owned(),
             role,
             target,
-            conditions: Vec::new(),
+            conditions,
             site,
         });
+    }
+
+    /// Under what a place of the module stands, where a star import before it may have given its
+    /// names. Without one nothing else could give them.
+    pub(super) fn conditions_behind_star(&self, at: usize) -> Vec<Condition> {
+        let first = self.outline.globs.first();
+        if first.is_some_and(|glob| glob.at < at) {
+            self.standing.conditions()
+        } else {
+            Vec::new()
+        }
     }
 
     /// The module of the library and the name in it that an expression stands for, when an import

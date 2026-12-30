@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::digest::Digest;
+use crate::digest::{Digest, Digester};
 use crate::facts::{FactsVersion, GrammarVersion};
 use crate::names::{AdapterId, BuildId, Language, RepositoryId};
 use crate::text::validated_text;
@@ -100,7 +100,7 @@ pub struct ResolverVersion(pub u32);
 
 impl ResolverVersion {
     /// The present version. It is raised whenever the same facts would be answered otherwise.
-    pub const CURRENT: Self = Self(1);
+    pub const CURRENT: Self = Self(2);
 }
 
 /// Everything that a snapshot depends on. Two snapshots of equal inputs answer alike.
@@ -134,6 +134,15 @@ pub struct SnapshotInputs {
     pub packages: Digest,
     /// The digest of the interfaces.
     pub interfaces: Digest,
+    /// The digest of what builds, programs outside and reports said of these files, and of what is not
+    /// known and stands in the facts of no file.
+    #[serde(default = "nothing_said")]
+    pub evidence: Digest,
+}
+
+/// The digest of the evidence where nobody said anything.
+fn nothing_said() -> Digest {
+    Digester::new().finish()
 }
 
 /// The state of the code that an answer is about.

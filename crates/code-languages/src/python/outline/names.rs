@@ -2,6 +2,7 @@
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 
 use tree_sitter::Node;
 use yw_code_model::facts::ModuleRef;
@@ -42,6 +43,8 @@ pub(in crate::python) struct Bound<'t> {
     pub(in crate::python) values: usize,
     /// Whether it is the name of a function or of a class.
     pub(in crate::python) is_defined: bool,
+    /// Whether it is the name of a class, or of a value that may name one.
+    may_be_class: bool,
     /// Whether a function of the name is no signature of an overload.
     pub(in crate::python) has_implementation: bool,
     /// What is imported under it: no more than one past what a name may lead to, which tells that
@@ -52,17 +55,32 @@ pub(in crate::python) struct Bound<'t> {
     is_imported_behind: bool,
     /// Where it is bound last.
     pub(in crate::python) last: usize,
+    /// Where it is bound last whatever else holds.
+    surely: Option<usize>,
+    /// Where it is bound in a part of the module that runs only sometimes, with that part. Past a
+    /// limit none is added, and what stands there counts as not sure.
+    sometimes: Vec<(usize, Range<usize>)>,
 }
 
 impl<'t> Bound<'t> {
-    fn take(&mut self, what: What<'t>, at: usize) {
+    fn take(&mut self, what: What<'t>, at: usize, only_in: Option<Range<usize>>) {
         self.last = self.last.max(at);
+        match only_in {
+            None => self.surely = self.surely.max(Some(at)),
+            Some(part) if self.sometimes.len() < MOST_CANDIDATES => {
+                self.sometimes.push((at, part));
+            }
+            Some(_) => {}
+        }
         match what {
             What::Function { is_overload } => {
                 self.is_defined = true;
                 self.has_implementation |= !is_overload;
             }
-            What::Class => self.is_defined = true,
+            What::Class => {
+                self.is_defined = true;
+                self.may_be_class = true;
+            }
             What::Value => self.values += 1,
             What::Deleted => self.is_deleted = true,
             What::Import(import) => {
@@ -72,6 +90,18 @@ impl<'t> Bound<'t> {
                 }
             }
         }
+    }
+
+    /// Where the name is bound last by something that has run when a place is reached.
+    pub(in crate::python) fn surely_bound(&self, seen_from: usize) -> Option<usize> {
+        let same = self.sometimes.iter();
+        let same = same.filter(|(_, part)| part.contains(&seen_from));
+        self.surely.max(same.map(|(at, _)| *at).max())
+    }
+
+    /// Whether the name may be that of a type.
+    pub(in crate::python) fn may_be_type(&self) -> bool {
+        self.may_be_class || !self.imports.is_empty()
     }
 
     /// Whether the name is that of a function, a class or something imported that is also given a
@@ -104,6 +134,10 @@ pub(in crate::python) struct Block<'t> {
     pub(in crate::python) shared: HashSet<&'t str>,
     /// Where which name is given a value, in the order of the text.
     pub(super) changes: Vec<(usize, Cow<'t, str>)>,
+    /// Where the object of the method is handed to other code, in the order of the text.
+    pub(super) handed: Vec<usize>,
+    /// The attributes of its object that a method checks, each where it does so first.
+    pub(in crate::python) checked: Vec<(&'t str, Node<'t>)>,
     /// The name of a function.
     pub(super) name: &'t str,
     /// The name by which a method names its object or its class.
@@ -119,6 +153,8 @@ impl<'t> Block<'t> {
             nonlocals: HashSet::new(),
             shared: HashSet::new(),
             changes: Vec::new(),
+            handed: Vec::new(),
+            checked: Vec::new(),
             name,
             receiver: None,
         }
@@ -163,13 +199,26 @@ impl<'t> Reading<'_, 't> {
     }
 
     pub(super) fn bind_at(&mut self, block: usize, name: &'t str, what: What<'t>, at: usize) {
+        // Only a star import can have given a name of the module before something that may not run.
+        let is_behind_star = self.is_at_module() && !self.outline.globs.is_empty();
+        let only_in = self.standing.innermost().filter(|_| is_behind_star);
         let Some(block) = self.outline.blocks.get_mut(&block) else {
             return;
         };
         if matches!(what, What::Value | What::Deleted) {
             block.changes.push((at, Cow::Borrowed(name)));
         }
-        block.bindings.entry(name).or_default().take(what, at);
+        let own = block.bindings.entry(name).or_default();
+        own.take(what, at, only_in);
+    }
+
+    /// Notes that a name of the present block is given a value that may be a type.
+    pub(super) fn may_name_type(&mut self, name: &str) {
+        let block = self.binder(name);
+        let block = block.and_then(|block| self.outline.blocks.get_mut(&block));
+        if let Some(own) = block.and_then(|block| block.bindings.get_mut(name)) {
+            own.may_be_class = true;
+        }
     }
 
     pub(super) fn bind(&mut self, name: &'t str, what: What<'t>, at: usize) {

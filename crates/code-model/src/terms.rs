@@ -106,6 +106,13 @@ pub enum TermKind {
     },
     /// What a collection holds.
     Element(Box<Term>),
+    /// What stands at one place of a row of a fixed length, such as a tuple.
+    Place {
+        /// The type of the row.
+        of: Box<Term>,
+        /// The place, counted from 0.
+        at: u32,
+    },
     /// What waiting for a value gives.
     Awaited(Box<Term>),
     /// One of several types.
@@ -123,5 +130,12 @@ pub enum TermKind {
         term: Box<Term>,
         /// The part that the check keeps.
         kept: Box<Term>,
+    },
+    /// A type seen as one of the contracts that it fulfils: its members are those of the contract.
+    AsContract {
+        /// The type.
+        of: Box<Term>,
+        /// The contract.
+        contract: Box<Term>,
     },
 }

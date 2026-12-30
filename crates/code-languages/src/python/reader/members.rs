@@ -75,7 +75,7 @@ impl<'t> Reader<'t, '_> {
         is_annotated: bool,
         at: Span,
     ) {
-        if self.scopes.knows(place) {
+        if self.is_checked(place) {
             let term = value.clone().unwrap_or_else(|| terms::unknown(at));
             self.scopes.assign(place, term);
         }
@@ -198,10 +198,12 @@ impl<'t> Reader<'t, '_> {
             })
             | TermKind::Member { .. }
             | TermKind::Element(_)
+            | TermKind::Place { .. }
             | TermKind::Awaited(_)
             | TermKind::Union(_)
             | TermKind::Without { .. }
-            | TermKind::Only { .. } => return,
+            | TermKind::Only { .. }
+            | TermKind::AsContract { .. } => return,
         };
         let mut seen = 0;
         while let Some(class) = waiting.pop() {
@@ -264,10 +266,12 @@ impl<'t> Reader<'t, '_> {
             })
             | TermKind::Member { .. }
             | TermKind::Element(_)
+            | TermKind::Place { .. }
             | TermKind::Awaited(_)
             | TermKind::Union(_)
             | TermKind::Without { .. }
-            | TermKind::Only { .. } => None,
+            | TermKind::Only { .. }
+            | TermKind::AsContract { .. } => None,
         };
         let candidates = path.into_iter().flat_map(|path| &path.candidates);
         let mut patched = candidates.map(|candidate| {

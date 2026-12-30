@@ -111,6 +111,7 @@ impl<'t> Reader<'t, '_> {
 
     pub(super) fn enter_function_value(&mut self, node: Node<'t>, comment: Comment<'t>) {
         let mut given = self.given.remove(&node.id()).unwrap_or_default();
+        self.keep_own_name(node, given.id);
         if node.kind() == "arrow_function" {
             // It has the object of the place where it is written.
             let around = self.receivers.last().copied();
@@ -125,6 +126,19 @@ impl<'t> Reader<'t, '_> {
             take(&mut given.comment)
         };
         self.enter_body(node, &given, Part::Whole, &comment);
+    }
+
+    /// Keeps the name that a function or a class has of its own where it is a value, unless what it
+    /// is given to is declared under the same one.
+    pub(super) fn keep_own_name(&mut self, node: Node<'t>, id: Option<LocalId>) {
+        let Some(name) = node.child_by_field_name("name") else {
+            return;
+        };
+        let name = self.source.text(name);
+        let own = id.and_then(|id| self.facts.declaration(id));
+        if own.is_none_or(|own| own.name != name) {
+            self.facts.word(name);
+        }
     }
 
     pub(super) fn enter_method(
@@ -173,6 +187,12 @@ impl<'t> Reader<'t, '_> {
                 ..New::of(node, name, at, kind)
             })
         });
+        if !is_exported {
+            self.note_member(id);
+        }
+        if let (None, Some((_, (name, _)))) = (id, known) {
+            self.facts.word(name);
+        }
         let is_decorated = self.rebound.is_decorated(node);
         self.rebound.note(id, is_decorated);
         if let Some(id) = id {
@@ -373,7 +393,7 @@ impl<'t> Reader<'t, '_> {
             return;
         };
         let (text, container, shape) = (self.source.text(name), class.id, class.shape);
-        class.names.insert(text);
+        class.names.insert((false, text));
         self.declare(New {
             named: Some(name),
             container,

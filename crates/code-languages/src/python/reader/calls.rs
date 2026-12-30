@@ -46,11 +46,31 @@ fn called(function: &Value, at: Span) -> Term {
         | TermKind::ResultOf(_)
         | TermKind::ValueOf(_)
         | TermKind::Element(_)
+        | TermKind::Place { .. }
         | TermKind::Awaited(_)
         | TermKind::Union(_)
         | TermKind::Without { .. }
-        | TermKind::Only { .. } => terms::unknown(at),
+        | TermKind::Only { .. }
+        | TermKind::AsContract { .. } => terms::unknown(at),
     }
+}
+
+/// What a slice of a value gives: the same, but that a part of a tuple has any of its values at any of
+/// its places.
+fn sliced(term: Term, at: Span) -> Term {
+    let is_tuple = matches!(
+        &term.kind,
+        TermKind::Named { path, .. } if path.candidates.is_empty() && path.written == "tuple"
+    );
+    if is_tuple {
+        return terms::tuple_of_any(terms::element(&term, at), at);
+    }
+    if !terms::is_deferred(&term) {
+        return term;
+    }
+    // Only the graph knows whether it is a tuple.
+    let any = terms::tuple_of_any(terms::element(&term, at), at);
+    terms::union([term, any], at).unwrap_or_else(|| terms::unknown(at))
 }
 
 impl<'t> Reader<'t, '_> {
@@ -98,10 +118,10 @@ impl<'t> Reader<'t, '_> {
             return self.module_member(node, module, name, at, role);
         }
         // What a check left of an attribute of the own object is its type from there on.
-        let narrowed = self
-            .scopes
-            .get(self.source.text(node))
-            .filter(|_| self.is_receiver(object))
+        let place = self.source.text(node);
+        let narrowed = self.scopes.get(place);
+        let narrowed = narrowed
+            .filter(|_| self.is_receiver(object) && self.is_checked(place))
             .cloned();
         let mut value = self.member_of(owner.term, name, at, role);
         if let Some(narrowed) = narrowed {
@@ -153,6 +173,9 @@ impl<'t> Reader<'t, '_> {
     pub(super) fn call(&mut self, left: Open<'t, Value>, above: Option<&Open<'t, Value>>) -> Value {
         let node = left.node;
         let at = self.source.span(node);
+        if self.is_handed_by(node) {
+            self.forget_object();
+        }
         let function = left.gave("function").cloned();
         let function = function.unwrap_or_else(|| Value::unknown(at));
         let given = left
@@ -176,7 +199,7 @@ impl<'t> Reader<'t, '_> {
             let stated = written.first().filter(|_| is_cast && written.len() == 2);
             let term = match stated {
                 Some(stated) => terms::assumed(self.annotation(*stated, Depth::UNTOLD)),
-                None => called(&function, at),
+                None => self.call_of_object(node, named, &function, at),
             };
             return Value::of(term);
         }
@@ -207,6 +230,69 @@ impl<'t> Reader<'t, '_> {
             _ => terms::unknown(at),
         };
         Value::of(term)
+    }
+
+    /// What calling a value gives. An object is called by its method `__call__`, whose name the text
+    /// does not write: that use stands at the bracket that opens the call, as every name of what is
+    /// called has a use of its own at its place.
+    fn call_of_object(
+        &mut self,
+        call: Node<'t>,
+        named: Node<'t>,
+        function: &Value,
+        at: Span,
+    ) -> Term {
+        const CALL: &str = "__call__";
+        let is_name = named.kind() == "identifier";
+        let is_variable =
+            is_name && self.is_module_variable(self.source.text(named), named.start_byte());
+        let is_object = is_variable
+            || function.called.is_none()
+                && match &function.term.kind {
+                    TermKind::Unknown(_)
+                    | TermKind::Parameter { .. }
+                    | TermKind::This
+                    | TermKind::ResultOf(_)
+                    | TermKind::ValueOf(_)
+                    | TermKind::Element(_)
+                    | TermKind::Place { .. }
+                    | TermKind::Awaited(_)
+                    | TermKind::Union(_)
+                    | TermKind::Without { .. }
+                    | TermKind::Only { .. }
+                    | TermKind::AsContract { .. } => true,
+                    TermKind::Named { path, .. } => !path.candidates.is_empty(),
+                    // The use of the member tells which method is called, unless it is a field.
+                    TermKind::Member { receiver, name } => {
+                        is_name || receiver.kind == TermKind::This && self.is_own_field(name)
+                    }
+                    TermKind::Null
+                    | TermKind::Builtin(_)
+                    | TermKind::Parent
+                    | TermKind::Class(_)
+                    | TermKind::Function { .. } => false,
+                };
+        let bracket = call.child_by_field_name("arguments");
+        let Some(bracket) = bracket.filter(|_| is_object) else {
+            return called(function, at);
+        };
+        let start = bracket.start_byte();
+        let target = Target::Member {
+            receiver: function.term.clone(),
+            name: CALL.to_owned(),
+        };
+        let bracket = self.source.between(start, start.saturating_add(1));
+        self.refer(ReferenceRole::Call, CALL, target, bracket);
+        if function.called.is_some() || terms::is_unknown(&function.term) {
+            return called(function, at);
+        }
+        terms::result_of_member(function.term.clone(), CALL, at)
+    }
+
+    /// Whether the present class gives a name a value and no method.
+    fn is_own_field(&self, name: &str) -> bool {
+        let class = self.classes.last();
+        class.is_some_and(|class| class.fields.contains_key(name))
     }
 
     /// `getattr(owner, "name")` is a use of the member; with any other second argument it may be
@@ -277,7 +363,7 @@ impl<'t> Reader<'t, '_> {
             _ => None,
         };
         if index.is_some_and(|index| index.kind() == "slice") {
-            return Value::of(owner.term);
+            return Value::of(sliced(owner.term, at));
         }
         let number = index
             .filter(|index| index.kind() == "integer")
@@ -285,6 +371,7 @@ impl<'t> Reader<'t, '_> {
         if let Some(item) = number.and_then(|number| owner.items.get(number)) {
             return item.clone();
         }
-        Value::of(terms::item(&owner.term, number.is_some(), at))
+        let key = terms::Key::written(index.map(|index| self.source.text(index)));
+        Value::of(terms::item(&owner.term, key, at))
     }
 }

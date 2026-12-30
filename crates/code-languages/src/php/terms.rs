@@ -72,10 +72,12 @@ fn is_loose(term: &Term) -> bool {
         | TermKind::ValueOf(_)
         | TermKind::Member { .. }
         | TermKind::Element(_)
+        | TermKind::Place { .. }
         | TermKind::Awaited(_)
         | TermKind::Union(_)
         | TermKind::Without { .. }
-        | TermKind::Only { .. } => false,
+        | TermKind::Only { .. }
+        | TermKind::AsContract { .. } => false,
     }
 }
 

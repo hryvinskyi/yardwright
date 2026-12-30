@@ -78,18 +78,29 @@ impl<'t> Reader<'t, '_> {
                     self.bind_pattern(inner, value, depth);
                 }
             }
+            // The value is what any of those may be that the star takes.
             "list_splat_pattern" => {
-                let rest = terms::nameless("list", vec![terms::element(&value.term, at)], at);
+                let rest = terms::nameless("list", vec![value.term.clone()], at);
                 if let Some(inner) = only(node) {
                     self.bind_name(inner, Some(rest), None);
                 }
             }
             kind if is_pattern(kind) && depth < DEEPEST_PATTERN => {
                 let children = parts(node);
-                let is_paired = value.items.len() == children.len();
+                // How many values a star takes is not told, nor where those behind it stand.
+                let is_starred = children
+                    .iter()
+                    .any(|child| child.kind() == "list_splat_pattern");
+                let is_paired = !is_starred && value.items.len() == children.len();
                 for (position, child) in children.into_iter().enumerate() {
                     let item = value.items.get(position).filter(|_| is_paired).cloned();
-                    let item = item.unwrap_or_else(|| Value::of(terms::element(&value.term, at)));
+                    let item = item.unwrap_or_else(|| {
+                        Value::of(if is_starred {
+                            terms::element(&value.term, at)
+                        } else {
+                            terms::place(&value.term, position, at)
+                        })
+                    });
                     self.bind_pattern(child, &item, depth + 1);
                 }
             }

@@ -65,6 +65,8 @@ pub enum GapReason {
     /// A document of an interface could not be read whole, so that it may describe operations which
     /// are not known. What else is not known of a document hides none.
     OperationsUnread,
+    /// What an entry of a manifest says of the names of modules is not known.
+    NamesUnread,
     /// A reason this version does not know: something is not known, whatever it is.
     #[serde(other)]
     Other,
@@ -100,6 +102,7 @@ impl GapReason {
             | Self::TextUnavailable
             | Self::Restricted
             | Self::OperationsUnread
+            | Self::NamesUnread
             | Self::Other => false,
         }
     }
@@ -108,11 +111,11 @@ impl GapReason {
     pub const fn words(self) -> &'static str {
         match self {
             Self::UnknownLanguage => "no adapter reads this language",
-            Self::GrammarError => "the text could not be parsed here",
+            Self::GrammarError => "the text could not be read here",
             Self::FileTooLarge => "the file is too large to be read",
             Self::TooManyFacts => "the file holds more than is kept of one file",
             Self::TermTooLarge => "the type is too large to be followed",
-            Self::Conditional => "it is compiled only under a condition",
+            Self::Conditional => "it is there only under a condition",
             Self::MacroCall => "a macro hides what stands here",
             Self::DynamicName => "the name is computed at run time",
             Self::DynamicRegistration => "it is registered or replaced at run time",
@@ -134,6 +137,7 @@ impl GapReason {
             Self::TextUnavailable => "the text is not available here",
             Self::Restricted => "a part of the graph is closed to you",
             Self::OperationsUnread => "the document may describe more operations than were read",
+            Self::NamesUnread => "what is said of names here is not understood",
             Self::Other => "something is not known, for a reason this version has no words for",
         }
     }

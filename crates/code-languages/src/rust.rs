@@ -43,7 +43,7 @@ const GRAMMAR: &str = "tree-sitter-rust 0.24.2";
 
 /// The version of what is read out of a tree. It changes with every rule that gives a text other
 /// facts.
-const RULES: u32 = 2;
+const RULES: u32 = 3;
 
 /// Reads Rust.
 pub(crate) struct RustAdapter;

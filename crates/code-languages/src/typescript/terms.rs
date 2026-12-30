@@ -84,13 +84,20 @@ pub(super) fn element(term: &Term, at: Span) -> Term {
     held.unwrap_or_else(|| unknown(at))
 }
 
-/// The value at a place of a list.
+/// The value at a place of a list. Of one that only the graph knows, it is the graph too that tells
+/// whether each place has a type of its own.
 pub(super) fn at_index(term: &Term, index: usize, at: Span) -> Term {
     match foreign(term) {
         Some((TUPLE, held)) => held.get(index).cloned().unwrap_or_else(|| unknown(at)),
         Some((ARRAY, _)) => element(term, at),
         Some(_) => unknown(at),
-        None => element(term, at),
+        None => match u32::try_from(index) {
+            Ok(place) if is_deferred(term) => {
+                let of = Box::new(term.clone());
+                stated(TermKind::Place { of, at: place }, at)
+            }
+            Ok(_) | Err(_) => element(term, at),
+        },
     }
 }
 

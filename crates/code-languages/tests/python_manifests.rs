@@ -291,6 +291,101 @@ fn a_requirement_file_names_what_is_installed() {
     );
 }
 
+/// Every package by its name, with what it needs: the name, what is admitted, and where that stands.
+fn needs(report: &ManifestReport) -> Vec<String> {
+    let told = report.packages.iter().map(|package| {
+        let needs = package.dependencies.iter().map(|one| {
+            let wanted = one.requirement.as_deref().unwrap_or("any");
+            let line = one.site.map_or(0, |site| site.place.line);
+            format!("{} {wanted} {}:{line}", one.name, one.manifest)
+        });
+        format!("{}: {}", package.name, needs.collect::<Vec<_>>().join(", "))
+    });
+    told.collect()
+}
+
+#[test]
+fn a_manifest_that_names_no_package_still_says_what_the_code_beside_it_needs() {
+    let poetry = "\
+[tool.poetry]
+package-mode = false
+
+[tool.poetry.dependencies]
+requests = \"^2\"
+";
+    let groups = "\
+[dependency-groups]
+dev = [\"acme-core\"]
+
+[tool.uv.sources]
+acme-core = { path = \"core\" }
+";
+    let setup = "[options]\ninstall_requires =\n    requests>=2\n";
+    let named = "[metadata]\nname = acme-old\n";
+    let report = python(&[
+        ("job/pyproject.toml", poetry),
+        ("old/pyproject.toml", groups),
+        ("old/setup.cfg", named),
+        ("set/setup.cfg", setup),
+    ]);
+    assert_eq!(
+        needs(&report),
+        [
+            "job: requests ^2 job/pyproject.toml:5",
+            // The name that another manifest beside it states is the one of the package.
+            "acme-old: acme-core any old/pyproject.toml:2",
+            "set: requests >=2 set/setup.cfg:3",
+        ]
+    );
+    let old = package(&report, "acme-old");
+    let core = dependency(old, "acme-core");
+    assert_eq!(core.local, Some(directory("old/core")));
+    assert_eq!(gaps(&report), [""; 0]);
+}
+
+#[test]
+fn a_setup_file_says_what_its_package_needs() {
+    let setup = "\
+[metadata]
+name = acme-old
+
+[options]
+packages = find:
+install_requires =
+    requests>=2,<3
+    # the web
+    flask ; python_version < '4'
+python_requires = >=3.9
+
+[options.extras_require]
+mail = acme-mail==1.0; attrs
+";
+    let report = python(&[("setup.cfg", setup)]);
+    let expected = "acme-old: requests >=2,<3 setup.cfg:7, flask any setup.cfg:9, \
+                    acme-mail ==1.0 setup.cfg:13, attrs any setup.cfg:13";
+    assert_eq!(needs(&report), [expected]);
+}
+
+#[test]
+fn what_a_setup_file_leaves_to_another_file_is_a_gap() {
+    let setup = "[metadata]\nname = a\n[options]\ninstall_requires = file: needs.in\n";
+    let report = python(&[("setup.cfg", setup), ("needs.in", "requests\n")]);
+    assert_eq!(needs(&report), ["a: "]);
+    assert_eq!(gaps(&report), ["NotStated setup.cfg:4"]);
+}
+
+#[test]
+fn a_mark_of_the_byte_order_before_a_text_hides_nothing_of_it() {
+    let report = python(&[
+        ("a/setup.cfg", "\u{feff}[metadata]\nname = acme-a\n"),
+        ("b/requirements.txt", "\u{feff}requests==2\n"),
+    ]);
+    assert_eq!(
+        needs(&report),
+        ["acme-a: ", "b: requests ==2 b/requirements.txt:1"]
+    );
+}
+
 #[test]
 fn a_setup_file_gives_a_package_its_name() {
     let setup = "\

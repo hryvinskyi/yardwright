@@ -196,10 +196,12 @@ pub fn term(own: &Term) -> String {
         TermKind::ValueOf(path) => format!("value {}", named(path)),
         TermKind::Member { receiver, name } => format!("{}.{name}", term(receiver)),
         TermKind::Element(of) => format!("each {}", term(of)),
+        TermKind::Place { of, at } => format!("{}[{at}]", term(of)),
         TermKind::Awaited(of) => format!("await {}", term(of)),
         TermKind::Union(terms) => format!("({})", list(terms, " | ")),
         TermKind::Without { term: of, removed } => format!("({} - {})", term(of), term(removed)),
         TermKind::Only { term: of, kept } => format!("({} & {})", term(of), term(kept)),
+        TermKind::AsContract { of, contract } => format!("({} as {})", term(of), term(contract)),
     };
     let origin = match own.origin {
         Origin::Declared => "",

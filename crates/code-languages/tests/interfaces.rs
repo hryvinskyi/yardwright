@@ -401,6 +401,11 @@ fn what_is_over_a_limit_is_told() {
         ["TooManyFacts 0 2 operations behind the first 5000 are not kept"]
     );
 
+    assert_eq!(
+        gaps(&many(5001)),
+        ["TooManyFacts 0 1 operation behind the first 5000 is not kept"]
+    );
+
     let long = |bytes: usize| format!("/{}", "a".repeat(bytes - 1));
     let (name, route) = (long(256), long(512));
     let fits = with_paths([named(&route, &name)].into_iter());
@@ -416,6 +421,8 @@ fn what_is_over_a_limit_is_told() {
     let told = gaps(&with_paths((0..25).map(gone)));
     assert_eq!(told.len(), 21);
     assert_eq!(told[20], "TooManyFacts 0 5 more things are not known");
+    let told = gaps(&with_paths((0..21).map(gone)));
+    assert_eq!(told[20], "TooManyFacts 0 1 more thing is not known");
 
     let long = format!("openapi: 3.0.0\ninfo: {{version: '{}'}}\n", "1".repeat(257));
     let told = gaps(&read("openapi.yaml", &long));
@@ -451,11 +458,23 @@ paths:
     post: {operationId: add}
   /gadgets:
     get: {operationId: gadgets}
+  /parts:
+    get:
+      operationId: parts
+      security: [{spare: []}]
+      responses:
+        '200': {$ref: '#/components/schemas/Part'}
+        '400': {$ref: '#/components/schemas/Reason'}
 components:
+  securitySchemes:
+    key: {type: apiKey, in: header, name: X-A}
+    spare: {type: apiKey, in: header, name: X-C}
   responses:
     widgets: {content: {json: {schema: {$ref: '#/components/schemas/Widget'}}}}
   schemas:
     Widget: {type: object, properties: {next: {$ref: '#/components/schemas/Widget'}}}
+    Part: {type: string}
+    Reason: {type: integer}
     Other: {type: string}
 ";
 
@@ -470,7 +489,7 @@ fn changed(file: &str, before: &str, after: &str) -> Vec<String> {
 
 #[test]
 fn an_operation_is_described_otherwise_when_something_changed_that_it_is_built_of() {
-    let changes: [(&str, &str, &[&str]); 7] = [
+    let changes: [(&str, &str, &[&str]); 10] = [
         // What describes an operation is the same wherever it stands and in whatever order.
         (
             "\ninfo: {title: Shop, version: 1}",
@@ -486,13 +505,40 @@ fn an_operation_is_described_otherwise_when_something_changed_that_it_is_built_o
             "{operationId: add, deprecated: true}",
             &["add"],
         ),
+        // An operation that says itself who may ask it takes nothing of what is said for all.
         ("[{key: []}]", "[]", &["gadgets", "list", "add"]),
+        // What proves who asks is named, and not referred to.
+        ("name: X-A", "name: X-B", &["gadgets", "list", "add"]),
+        ("name: X-C", "name: X-D", &["parts"]),
+        // Two parts that take each other's place are two changes, not none.
+        (
+            "Part: {type: string}\n    Reason: {type: integer}",
+            "Part: {type: integer}\n    Reason: {type: string}",
+            &["parts"],
+        ),
     ];
+    let mut wrong = Vec::new();
     for (from, to, expected) in changes {
         assert!(DESCRIBED.contains(from), "{from}");
         let after = DESCRIBED.replace(from, to);
-        assert_eq!(changed("openapi.yaml", DESCRIBED, &after), expected, "{to}");
+        let found = changed("openapi.yaml", DESCRIBED, &after);
+        if found != expected {
+            wrong.push(format!("{to}: {found:?}, not {expected:?}"));
+        }
     }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+#[test]
+fn an_event_is_described_otherwise_when_something_changed_that_it_is_built_of() {
     let after = EVENTS.replace("payload: {type: object}", "payload: {type: string}");
     assert_eq!(changed("asyncapi.yaml", EVENTS, &after), ["OrderPlaced"]);
+
+    let secured = EVENTS.replace(
+        "operationId: onPayment\n",
+        "operationId: onPayment\n      security: [{user: []}]\n",
+    );
+    let secured = format!("{secured}  securitySchemes: {{user: {{type: plain}}}}\n");
+    let after = secured.replace("type: plain", "type: scramSha256");
+    assert_eq!(changed("asyncapi.yaml", &secured, &after), ["PaymentMade"]);
 }

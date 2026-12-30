@@ -19,6 +19,7 @@ impl SnapshotInputs {
             files,
             packages,
             interfaces,
+            evidence,
         } = self;
         let mut digester = Digester::new();
         digester
@@ -47,7 +48,7 @@ impl SnapshotInputs {
                 .iter()
                 .map(|(adapter, version)| (adapter.as_str(), version.as_bytes())),
         );
-        for digest in [files, packages, interfaces] {
+        for digest in [files, packages, interfaces, evidence] {
             digester.part(digest.as_bytes());
         }
         digester.finish()

@@ -34,7 +34,7 @@ use crate::parts::source::Source;
 use crate::parts::walk::{Open, Visitor, Walked, Way, walk};
 use flow::Opened;
 use functions::Frame;
-use items::{Class, Members};
+use items::{Class, Members, Nameless};
 use values::Value;
 
 /// Reads one file.
@@ -54,6 +54,8 @@ pub(super) struct Reader<'t, 'r> {
     /// The declarations that the walk is in.
     held: Vec<LocalId>,
     classes: Vec<Class<'t>>,
+    /// The classes without a name that the walk is in, from the word `class` on.
+    unnamed: Vec<Nameless>,
     /// The functions that the walk is in; the first is the file itself.
     functions: Vec<Frame<'t, 'r>>,
     /// The parameters of the types around this place, by name, with the types they stand under.
@@ -68,6 +70,9 @@ pub(super) struct Reader<'t, 'r> {
     said: Vec<(&'t str, Term)>,
     /// The collections that are gone through, each with what its values are given to.
     targets: Vec<(usize, Node<'t>)>,
+    /// For each `match` that the walk is in, whether its arms are taken by being true or by being
+    /// false; none where it compares with anything else.
+    matched: Vec<Option<bool>>,
     /// What the present list of properties or constants has in common.
     members: Members,
     /// Where each variable was last given a value.
@@ -126,6 +131,7 @@ impl<'t, 'r> Reader<'t, 'r> {
             space: 0,
             held: Vec::new(),
             classes: Vec::new(),
+            unnamed: Vec::new(),
             functions: Vec::new(),
             generics: Vec::new(),
             opened: Vec::new(),
@@ -133,6 +139,7 @@ impl<'t, 'r> Reader<'t, 'r> {
             defined: Vec::new(),
             said: Vec::new(),
             targets: Vec::new(),
+            matched: Vec::new(),
             members: Members::default(),
             given: HashMap::new(),
             nameless: HashMap::new(),
@@ -259,6 +266,12 @@ impl<'t> Reader<'t, '_> {
             | "trait_declaration"
             | "enum_declaration" => self.enter_class(node, comment),
             "anonymous_class" => self.enter_nameless_class(node),
+            "attribute_list" if around == "anonymous_class" => {
+                self.enter_part_of_nameless_class(node, None);
+            }
+            "declaration_list" if around == "anonymous_class" => {
+                self.enter_part_of_nameless_class(node, above.map(|above| above.node));
+            }
             "function_definition" => self.enter_function(node, comment),
             "method_declaration" => self.enter_method(node, comment),
             "anonymous_function" => self.enter_closure(node),
@@ -357,7 +370,7 @@ impl<'t> Reader<'t, '_> {
                 self.leave_constant(left);
                 None
             }
-            "anonymous_class" => self.nameless_class(left.node).map(Gives::Type),
+            "anonymous_class" => self.leave_nameless_class(left.node).map(Gives::Type),
             "namespace_definition" => {
                 if left.node.child_by_field_name("body").is_some() {
                     self.space = 0;

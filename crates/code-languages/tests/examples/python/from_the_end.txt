@@ -1,0 +1,37 @@
+A negative place counts from the end, and the three dots of a function are no value of a row.
+==> pyproject.toml
+[project]
+name = "acme-ends"
+version = "1.0.0"
+==> ends.py
+from typing import Callable
+
+
+class Foo:
+    def hit(self) -> None:
+        pass
+
+
+class Bar:
+    def hit(self) -> None:
+        pass
+
+
+def pair() -> tuple[Foo, Bar]: ...
+
+
+def counted(p: tuple[Foo, Bar], q: tuple[Foo, ...]) -> None:
+    p[-1].hit()
+~ hit calls ends.py#Bar::hit
+    p[-3].hit()
+~ hit gap unknown_receiver
+    q[-1].hit()
+~ hit calls ends.py#Foo::hit
+    pair()[-1].hit()
+~ hit may_call ends.py#Foo::hit
+~ hit may_call ends.py#Bar::hit
+
+
+def handed(make: Callable[..., Foo]) -> None:
+    make().hit()
+~ hit calls ends.py#Foo::hit

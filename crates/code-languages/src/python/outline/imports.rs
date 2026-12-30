@@ -161,7 +161,8 @@ impl<'t> Reading<'_, 't> {
                         && let Some(module) = taken.imported.from
                     {
                         let at = node.start_byte();
-                        self.outline.globs.push(Glob { at, module });
+                        let under = self.standing.around();
+                        self.outline.globs.push(Glob { at, module, under });
                     }
                 }
             }

@@ -64,14 +64,7 @@ impl<'t> Reader<'t, '_> {
                 terms::stated(TermKind::Only { term, kept }, at)
             }
             "array_type" => terms::array_of(first(), at),
-            "tuple_type" => {
-                let parts = named_children(node).into_iter().take(MOST_TERM_NODES);
-                let parts = parts.map(|part| {
-                    let own = part.child_by_field_name("type").unwrap_or(part);
-                    self.type_within(own, depth)
-                });
-                terms::tuple(parts.collect(), at)
-            }
+            "tuple_type" => self.tuple_type(node, depth, at),
             "function_type" => {
                 let result = node.child_by_field_name("return_type");
                 let result = result.map(|own| self.type_within(own, depth));
@@ -110,6 +103,32 @@ impl<'t> Reader<'t, '_> {
         }
         found.reverse();
         found
+    }
+
+    /// `[A, B]`. With `...` in it only what may stand at any place is told.
+    fn tuple_type(&self, node: Node<'t>, depth: usize, at: Span) -> Term {
+        let mut has_rest = false;
+        let mut parts = Vec::new();
+        for part in named_children(node).into_iter().take(MOST_TERM_NODES) {
+            let name = part.child_by_field_name("name");
+            let own = part.child_by_field_name("type").unwrap_or(part);
+            let term = self.type_within(own, depth);
+            let is_rest = part.kind() == "rest_type"
+                || name.is_some_and(|name| name.kind() == "rest_pattern");
+            has_rest |= is_rest;
+            parts.push(if is_rest {
+                terms::element(&term, at)
+            } else if part.kind() == "optional_parameter" {
+                terms::or_null(term, terms::null(at), at)
+            } else {
+                term
+            });
+        }
+        if !has_rest {
+            return terms::tuple(parts, at);
+        }
+        let any = terms::union(parts, at);
+        terms::array_of(any.unwrap_or_else(|| terms::unknown(at)), at)
     }
 
     fn literal_type(&self, node: Node<'t>, at: Span) -> Term {
@@ -211,22 +230,18 @@ impl<'t> Reader<'t, '_> {
     fn within_of(&self, node: Node<'t>) -> Option<Within> {
         let mut parts = self.source.text(node).split('.').map(str::trim);
         let first = self.lookup(parts.next()?, false)?;
-        let mut within = match &self.outline.binding(first)?.kind {
-            Kind::Namespace(space) => Within {
-                module: self.module_of_space(*space)?,
-                space: Some(*space),
-            },
-            Kind::Import(import) if !matches!(import.what, What::Named(_)) => Within {
-                module: import.module.clone()?,
-                space: None,
-            },
+        let own = self.outline.binding(first)?;
+        let mut within = match &own.kind {
+            Kind::Namespace(_) | Kind::Class | Kind::Function | Kind::Enum => {
+                self.within_named(own)?
+            }
+            Kind::Import(import) if !matches!(import.what, What::Named(_)) => {
+                Within::of_module(import.module.clone()?)
+            }
             Kind::Import(_)
             | Kind::Variable
-            | Kind::Function
-            | Kind::Class
             | Kind::Interface
             | Kind::Alias
-            | Kind::Enum
             | Kind::Parameter(_)
             | Kind::Said
             | Kind::Hidden => return None,
@@ -234,10 +249,7 @@ impl<'t> Reader<'t, '_> {
         for part in parts {
             // What another file holds in a namespace is not told apart from a class there.
             let next = self.outline.space_of_name(within.space?, part)?;
-            within = Within {
-                module: self.module_of_space(next)?,
-                space: Some(next),
-            };
+            within = self.within_space(next, false)?;
         }
         Some(within)
     }
@@ -251,7 +263,8 @@ impl<'t> Reader<'t, '_> {
             return nowhere(written);
         };
         let name = self.source.text(name);
-        match self.within_of(module) {
+        let within = self.within_of(module);
+        match within.filter(|within| self.is_within(within, name)) {
             Some(Within {
                 space: Some(space), ..
             }) => self.own_path(space, name),
@@ -414,7 +427,8 @@ impl<'t> Reader<'t, '_> {
                 let object = own.child_by_field_name("object")?;
                 let name = own.child_by_field_name("property")?;
                 let name = member_name(name, self.source)?.text;
-                match self.within_of(object)? {
+                let within = self.within_of(object)?;
+                match Some(within).filter(|within| self.is_within(within, name))? {
                     Within {
                         space: Some(space), ..
                     } => self.own_path(space, name),

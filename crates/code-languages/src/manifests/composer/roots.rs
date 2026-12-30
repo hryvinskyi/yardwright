@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use yw_code_model::gaps::Gap;
 use yw_code_model::names::Directory;
-use yw_code_model::packages::SourceRoot;
+use yw_code_model::packages::{Reach, SourceRoot};
 
 use super::namespaces::namespace;
 use crate::manifests::ManifestFiles;
@@ -43,6 +43,7 @@ pub(super) fn roots(
                     prefix,
                     each_file_alone: false,
                     test,
+                    reach: Reach::default(),
                 });
             }
         }

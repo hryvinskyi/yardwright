@@ -7,6 +7,7 @@ class Store {
 }
 function make() { return new Store(); }
 module.exports = { Store, make };
+~ make references lib/store.js#make
 ==> lib/run.cjs
 const { make: build, Store } = require('./store.js');
 ~ make references lib/store.js#make

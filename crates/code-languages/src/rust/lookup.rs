@@ -154,7 +154,7 @@ impl<'t, 'o> Lookup<'t, 'o> {
         let mut leads: Vec<&Lead<'t>> = leads.leads.iter().collect();
         leads.sort_by_key(|lead| lead.rank);
         for lead in leads {
-            let Some((module, name)) = self.stands(&lead.found) else {
+            let Some((modules, name)) = self.stands(&lead.found) else {
                 return NamePathBuilder::new(written).build();
             };
             let conditions: Vec<Condition> = lead
@@ -165,11 +165,13 @@ impl<'t, 'o> Lookup<'t, 'o> {
                 .collect();
             let ground = if self.is_child_item(&lead.found) {
                 // The file names it, and another one is it.
-                NameGround::Import
+                ground_of_child(&modules)
             } else {
                 lead.ground
             };
-            path = path.candidate(ground, lead.rank, module, name, &conditions);
+            for module in modules {
+                path = path.candidate(ground, lead.rank, module, name, &conditions);
+            }
         }
         path.build()
     }
@@ -257,12 +259,19 @@ impl<'t, 'o> Lookup<'t, 'o> {
         ModuleRef::Tree(path)
     }
 
-    /// The module above those of other files that a scope declares.
-    pub(super) fn above_children(&self, scope: usize) -> ModuleRef {
+    /// The module above those of other files that a scope declares; each that it may be when the
+    /// path of the file leaves that open.
+    pub(super) fn above_children(&self, scope: usize) -> Vec<ModuleRef> {
         let inside = self.outline.scopes.get(scope).map(|scope| &scope.path);
-        let mut path = self.outline.place.children.clone();
-        path.extend(inside.into_iter().flatten().map(|&part| part.to_owned()));
-        ModuleRef::Tree(path)
+        let inside: Vec<String> = inside
+            .into_iter()
+            .flatten()
+            .map(|&part| part.to_owned())
+            .collect();
+        let above = self.outline.place.children.iter();
+        above
+            .map(|above| ModuleRef::Tree([above.as_slice(), &inside].concat()))
+            .collect()
     }
 
     fn find_name(&self, name: &'t str, space: Space, scope: usize) -> Leads<'t> {
@@ -590,40 +599,71 @@ impl<'t, 'o> Lookup<'t, 'o> {
     fn places(&self, search: &mut Search, leads: Vec<Lead<'t>>) -> Vec<Spot> {
         let mut spots = Vec::new();
         for lead in leads {
+            let ground = match lead.ground {
+                NameGround::Glob => NameGround::Glob,
+                NameGround::SameModule => NameGround::SameModule,
+                NameGround::SameFile | NameGround::Import | NameGround::Ambient => {
+                    NameGround::Import
+                }
+            };
+            let spot = |place, ground| Spot {
+                place,
+                ground,
+                rank: lead.rank,
+                conditions: lead.conditions.clone(),
+            };
             let place = match &lead.found {
-                Found::Item(item) => self.place(*item),
+                Found::Item(item) => {
+                    if let Some(files) = self.files_of(*item) {
+                        let ground = match ground {
+                            NameGround::Glob => NameGround::Glob,
+                            NameGround::SameFile
+                            | NameGround::Import
+                            | NameGround::SameModule
+                            | NameGround::Ambient => ground_of_child(&files),
+                        };
+                        spots.extend(files.into_iter().map(|own| spot(Place::At(own), ground)));
+                        continue;
+                    }
+                    self.place(*item)
+                }
                 Found::Variant(..) => None,
                 Found::Elsewhere(module, name) => Some(Place::At(within(module, name))),
             };
             match place {
-                Some(place) => spots.push(Spot {
-                    place,
-                    ground: match lead.ground {
-                        NameGround::Glob => NameGround::Glob,
-                        NameGround::SameFile
-                        | NameGround::Import
-                        | NameGround::SameModule
-                        | NameGround::Ambient => NameGround::Import,
-                    },
-                    rank: lead.rank,
-                    conditions: lead.conditions,
-                }),
+                Some(place) => spots.push(spot(place, ground)),
                 None => search.lost = true,
             }
         }
         spots
     }
 
-    /// The module or the type that an item is.
+    /// The modules that a module in another file may be; none for any other item.
+    fn files_of(&self, item: usize) -> Option<Vec<ModuleRef>> {
+        let own = self.outline.items.get(item)?;
+        match own.kind {
+            ItemKind::Child { moved: false } => {
+                let above = self.above_children(own.scope).into_iter();
+                Some(above.map(|above| within(&above, own.name)).collect())
+            }
+            ItemKind::Child { moved: true }
+            | ItemKind::Inside(_)
+            | ItemKind::Struct(_)
+            | ItemKind::Enum(_)
+            | ItemKind::Trait
+            | ItemKind::Alias
+            | ItemKind::Function
+            | ItemKind::Constant(_)
+            | ItemKind::Macro => None,
+        }
+    }
+
+    /// The module of this file or the type that an item is.
     fn place(&self, item: usize) -> Option<Place> {
         let own = self.outline.items.get(item)?;
         match own.kind {
             ItemKind::Inside(scope) => Some(Place::Inside(scope)),
-            ItemKind::Child { moved: false } => {
-                let above = self.above_children(own.scope);
-                Some(Place::At(within(&above, own.name)))
-            }
-            ItemKind::Child { moved: true }
+            ItemKind::Child { .. }
             | ItemKind::Function
             | ItemKind::Constant(_)
             | ItemKind::Macro => None,
@@ -676,14 +716,14 @@ impl<'t, 'o> Lookup<'t, 'o> {
         }
     }
 
-    /// The module and the name under which something that was found is told; none when no fact can
-    /// tell it.
-    fn stands(&self, found: &Found<'t>) -> Option<(ModuleRef, &'t str)> {
+    /// The module, or each that it may be, and the name under which something that was found is told;
+    /// none when no fact can tell it.
+    fn stands(&self, found: &Found<'t>) -> Option<(Vec<ModuleRef>, &'t str)> {
         match found {
             Found::Item(item) if self.has_namesake(*item) => None,
             Found::Item(item) => {
                 let own = self.outline.items.get(*item)?;
-                let module = match own.kind {
+                let modules = match own.kind {
                     ItemKind::Child { moved: true } => return None,
                     ItemKind::Child { moved: false } => self.above_children(own.scope),
                     ItemKind::Inside(_)
@@ -693,13 +733,22 @@ impl<'t, 'o> Lookup<'t, 'o> {
                     | ItemKind::Alias
                     | ItemKind::Function
                     | ItemKind::Constant(_)
-                    | ItemKind::Macro => self.module(own.scope),
+                    | ItemKind::Macro => vec![self.module(own.scope)],
                 };
-                Some((module, own.name))
+                Some((modules, own.name))
             }
-            Found::Variant(item, name) => Some((self.module_of(&Place::Type(*item)), *name)),
-            Found::Elsewhere(module, name) => Some((module.clone(), *name)),
+            Found::Variant(item, name) => Some((vec![self.module_of(&Place::Type(*item))], *name)),
+            Found::Elsewhere(module, name) => Some((vec![module.clone()], *name)),
         }
+    }
+}
+
+/// How it is known where a module in another file stands. Of several places only one has to hold it,
+/// and that nothing is at another one leaves no doubt.
+const fn ground_of_child(modules: &[ModuleRef]) -> NameGround {
+    match modules {
+        [_] => NameGround::Import,
+        _ => NameGround::SameModule,
     }
 }
 
@@ -787,7 +836,7 @@ fn package(path: &[&str]) -> ModuleRef {
 }
 
 /// A module inside a module.
-fn within(module: &ModuleRef, name: &str) -> ModuleRef {
+pub(super) fn within(module: &ModuleRef, name: &str) -> ModuleRef {
     let mut module = module.clone();
     segments(&mut module).push(name.to_owned());
     module

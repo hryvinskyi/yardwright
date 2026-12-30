@@ -35,12 +35,18 @@ impl<'t> Reader<'t, '_> {
             let Some(site) = self.source.site(span) else {
                 continue;
             };
+            // Of a name that nothing else could give it is no matter when it is taken in.
+            let conditions = if taken.name.is_none() {
+                self.standing.conditions()
+            } else {
+                self.conditions_behind_star(node.start_byte())
+            };
             self.facts.import(Import {
                 name: taken.name.map(str::to_owned),
                 exported: is_at_module && is_passed_on,
                 path: path.clone(),
                 everything: taken.name.is_none(),
-                conditions: Vec::new(),
+                conditions,
                 site,
             });
             if taken.name.is_some() {

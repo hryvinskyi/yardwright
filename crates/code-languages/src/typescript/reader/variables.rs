@@ -2,7 +2,8 @@
 
 use tree_sitter::Node;
 use yw_code_model::facts::{
-    DeclarationKind, Local, LocalId, ReferenceRole, Supertype, SupertypeRole, Target, Visibility,
+    DeclarationKind, Local, LocalId, NamePath, ReferenceRole, Supertype, SupertypeRole, Target,
+    Visibility,
 };
 use yw_code_model::place::Span;
 use yw_code_model::terms::{Term, TermKind};
@@ -113,6 +114,9 @@ impl<'t> Reader<'t, '_> {
         let held = own.holds(self.source);
         let value = value.map(|value| inner(value, self.source));
         if !own.is_item {
+            if matches!(held, Some(Holds::Function | Holds::Class)) {
+                self.facts.word(own.name);
+            }
             if let (Some(Holds::Function), Some(value)) = (held, value) {
                 let given = Given {
                     comment,
@@ -187,6 +191,16 @@ impl<'t> Reader<'t, '_> {
             let written = self.source.text(node);
             (nowhere(written), node)
         });
+        self.add_supertype(id, role, path, at);
+    }
+
+    pub(super) fn add_supertype(
+        &mut self,
+        id: Option<LocalId>,
+        role: SupertypeRole,
+        path: NamePath,
+        at: Node<'t>,
+    ) {
         let site = self.source.site(self.source.span(at));
         if let (Some(site), Some(own)) = (site, id.and_then(|id| self.facts.declaration(id))) {
             own.supertypes.push(Supertype { role, path, site });
@@ -339,7 +353,8 @@ impl<'t> Reader<'t, '_> {
                 found.push((target, Share::of(terms::unknown(at))));
                 continue;
             };
-            let share = if let Some(within) = &of.within {
+            let within = of.within.as_ref();
+            let share = if let Some(within) = within.filter(|within| self.is_within(within, name)) {
                 let own = self.read_from(within, name, (at, place), ReferenceRole::Value, None);
                 Share {
                     term: own.term,

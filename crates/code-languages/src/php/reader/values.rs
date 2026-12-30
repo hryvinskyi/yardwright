@@ -302,14 +302,21 @@ impl<'t> Reader<'t, '_> {
         one_of([Value::of(term, at), other], at)
     }
 
-    /// The conditions of one arm of a `match`, of which any will do.
+    /// The conditions of one arm of a `match`, of which any will do. They say something by being
+    /// what the `match` compares them with.
     fn alternatives(&self, left: &mut Open<'t, Gives<'t>>) -> Value<'t> {
         let at = self.source.span(left.node);
+        let Some(is_true) = self.matched.last().copied().flatten() else {
+            return Value::unknown(at);
+        };
         let mut all = left
             .parts
             .drain(..)
             .filter_map(|part| part.gives.into_value())
-            .map(|value| self.checks(value).turned());
+            .map(|value| {
+                let checks = self.checks(value);
+                if is_true { checks.turned() } else { checks }
+            });
         let first = all.next().unwrap_or_default();
         Value {
             checks: all.fold(first, Checks::and).turned(),

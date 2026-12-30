@@ -54,6 +54,8 @@ pub(super) struct Binding<'t> {
     seen: Range<usize>,
     /// How many functions are around it.
     pub(super) depth: usize,
+    /// The namespace of the same name, which adds what it exports to what this declares.
+    pub(super) beside: Option<usize>,
 }
 
 #[derive(Debug, Clone)]
@@ -184,6 +186,33 @@ impl<'t> Outline<'t> {
         own.or_else(|| names.get(&(!is_type, name))).copied()
     }
 
+    /// Whether a namespace gives others something under a name.
+    pub(super) fn gives(&self, space: usize, name: &str) -> bool {
+        match self
+            .held(space, false, name)
+            .and_then(|id| self.binding(id))
+        {
+            Some(own) => own.is_exported,
+            // One that is written as `A.B` is declared by no name of its own.
+            None => self.space_of_name(space, name).is_some(),
+        }
+    }
+
+    /// Whether a namespace gives others anything that is there when the code runs.
+    pub(super) fn gives_values(&self, space: usize) -> bool {
+        let Some(own) = self.spaces.get(space) else {
+            return false;
+        };
+        let mut values = own.names.iter().filter(|((is_type, _), _)| !is_type);
+        let is_seen = |id: &BindingId| self.binding(*id).is_some_and(|own| own.is_exported);
+        let is_unnamed = |name: &str| !own.names.contains_key(&(false, name));
+        values.any(|(_, id)| is_seen(id))
+            || self
+                .inner
+                .keys()
+                .any(|(above, name)| *above == space && is_unnamed(name))
+    }
+
     /// A namespace inside another one.
     pub(super) fn space_of_name(&self, above: usize, name: &str) -> Option<usize> {
         self.inner.get(&(above, name)).copied()
@@ -247,12 +276,11 @@ impl<'t> Binding<'t> {
             | Kind::Interface
             | Kind::Alias
             | Kind::Enum
-            | Kind::Namespace(_)
             | Kind::Import(_)
             | Kind::Parameter(_)
             | Kind::Said
             | Kind::Hidden => true,
-            Kind::Variable | Kind::Function => false,
+            Kind::Variable | Kind::Function | Kind::Namespace(_) => false,
         }
     }
 }

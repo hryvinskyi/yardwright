@@ -38,6 +38,7 @@ fn announced() -> NewPublication {
                 files: Digest::of(b"files"),
                 packages: Digest::of(b"packages"),
                 interfaces: Digest::of(b"interfaces"),
+                evidence: Digest::of(b"evidence"),
             },
             packs: BTreeMap::from([(PackKind::Files, summary(1, 1))]),
             unread: 0,

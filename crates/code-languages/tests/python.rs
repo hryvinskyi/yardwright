@@ -275,6 +275,31 @@ fn an_import_leads_to_the_module_that_python_would_load() {
             "send",
             "glob abs:b#send or 1:glob abs:a#send",
         ),
+        // What runs only sometimes takes over nothing for sure, but where it has run.
+        (
+            "app.py",
+            "try:\n    from fast import *\nexcept ImportError:\n    from slow import *\nsend()",
+            "send",
+            "glob abs:slow#send if except ImportError or glob abs:fast#send if try",
+        ),
+        (
+            "app.py",
+            "def send(): pass\nif FAST:\n    from a import *\nsend()",
+            "send@2",
+            "glob abs:a#send if if FAST or file app#send",
+        ),
+        (
+            "app.py",
+            "from a import *\nif FAST:\n    def send(): pass\nsend()",
+            "send@2",
+            "glob abs:a#send or file app#send",
+        ),
+        (
+            "app.py",
+            "from a import *\nif FAST:\n    def send(): pass\n    send()",
+            "send@2",
+            "file app#send",
+        ),
         (
             "app.py",
             "try:\n    from fast import send\nexcept ImportError:\n    from slow import send\nsend()",
@@ -294,6 +319,60 @@ fn an_import_leads_to_the_module_that_python_would_load() {
 }
 
 #[test]
+fn what_a_star_may_give_too_says_under_which_condition_it_stands() {
+    let star = "from base import *\n";
+    for (text, expected) in [
+        ("from a import *", vec![]),
+        (
+            "try:\n    from a import *\nexcept E:\n    pass",
+            vec!["try"],
+        ),
+        (
+            "try:\n    pass\nexcept ImportError:\n    from a import *",
+            vec!["except ImportError"],
+        ),
+        ("try:\n    pass\nfinally:\n    from a import *", vec![]),
+        (
+            "if FAST:\n    pass\nelse:\n    from a import *",
+            vec!["else of if FAST"],
+        ),
+        (
+            "if FAST:\n    for one in names:\n        from a import *",
+            vec!["if FAST", "for one in names"],
+        ),
+        // Without a star before it nothing else could give the name.
+        ("if FAST:\n    from a import send", vec![]),
+        (
+            &format!("{star}if FAST:\n    from a import send"),
+            vec!["if FAST"],
+        ),
+    ] {
+        let facts = facts(&format!("{text}\n"));
+        let last = facts.imports.last().unwrap();
+        let told: Vec<_> = last.conditions.iter().map(|one| one.as_str()).collect();
+        assert_eq!(told, expected, "{text}");
+    }
+    for (text, expected) in [
+        ("if FAST:\n    def send(): pass".to_owned(), vec![]),
+        (format!("{star}def send(): pass"), vec![]),
+        (
+            format!("{star}if FAST:\n    def send(): pass"),
+            vec!["if FAST"],
+        ),
+        (
+            format!("{star}if FAST:\n    class send: pass"),
+            vec!["if FAST"],
+        ),
+        (format!("{star}if FAST:\n    send = 1"), vec!["if FAST"]),
+    ] {
+        let facts = facts(&format!("{text}\n"));
+        let own = &declared(&facts, "send").conditions;
+        let told: Vec<_> = own.iter().map(|one| one.as_str()).collect();
+        assert_eq!(told, expected, "{text}");
+    }
+}
+
+#[test]
 fn a_name_that_nothing_binds_leads_nowhere_and_one_of_the_language_is_not_told() {
     let text = "print(len(x))\nthing()\n";
     assert_eq!(leads_from(FILE, text, "thing"), "nowhere (thing)");
@@ -306,55 +385,63 @@ fn a_name_that_nothing_binds_leads_nowhere_and_one_of_the_language_is_not_told()
 
 #[test]
 fn a_name_that_a_function_binds_is_its_own_in_all_of_it() {
-    // Where the call of each text leads; none for a variable.
+    // Where the call of each text leads. What a variable holds is not known here.
+    let variable = "?UnknownReceiver . __call__";
     let cases = [
         (
             "def send(): pass\ndef run():\n    send()\n    send = None",
             "send@2",
-            None,
+            variable,
         ),
         (
             "def send(): pass\ndef run():\n    global send\n    send()",
             "send@3",
-            Some("file app#send"),
+            "file app#send",
         ),
         (
             "def send(): pass\ndef run(send):\n    send()",
             "send@3",
-            None,
+            variable,
         ),
         // The names of a class are not seen by its methods.
         (
             "def send(): pass\nclass C:\n    send = 1\n    def run(self):\n        send()",
             "send@3",
-            Some("file app#send"),
+            "file app#send",
         ),
         (
             "def send(): pass\nrows = [send() for send in items]",
             "send@2",
-            None,
+            variable,
         ),
         (
             "def send(): pass\ncall = lambda send: send()",
             "send@3",
-            None,
+            variable,
         ),
         (
             "def run():\n    def send(): pass\n    def go():\n        send()",
             "send@2",
-            Some("file app#send"),
+            "file app#send",
         ),
         (
             "def send(): pass\ndef run():\n    def send(): pass\n    send()",
             "send@3",
-            Some("nowhere (send)"),
+            "nowhere (send)",
         ),
     ];
     for (text, mark, expected) in cases {
         let facts = facts(text);
-        let found = references_at(&facts, text, mark);
-        let told = found.first().map(|one| target(&one.target));
-        assert_eq!(told.as_deref(), expected, "{text}");
+        // The use of `__call__` stands at the bracket, right behind the name.
+        let name = offset(text, mark);
+        let bracket = name + u32::try_from("send".len()).unwrap();
+        let told: Vec<_> = facts
+            .references
+            .iter()
+            .filter(|one| [name, bracket].contains(&one.site.span.start))
+            .map(|one| target(&one.target))
+            .collect();
+        assert_eq!(told, [expected], "{text}");
     }
 }
 
@@ -885,6 +972,41 @@ fn the_name_of_a_class_in_a_quoted_annotation_is_a_use_of_it() {
 }
 
 #[test]
+fn a_name_in_an_annotation_means_what_it_means_around_what_is_annotated() {
+    let settings = "import abs:acme/config#Settings";
+    for (text, mark, expected) in [
+        (
+            "def run(config: config.Settings): pass",
+            "Settings",
+            settings,
+        ),
+        (
+            "def run() -> config.Settings:\n    config = 1",
+            "Settings",
+            settings,
+        ),
+        (
+            "class C:\n    config: config.Settings",
+            "Settings",
+            settings,
+        ),
+        // A class that the body declares hides the one of the module.
+        (
+            "class Store: pass\nclass C:\n    class Store: pass\n    store: Store",
+            "Store@3",
+            "nowhere (Store)",
+        ),
+    ] {
+        let text = format!("from acme import config\n{text}\n");
+        assert_eq!(leads_from(FILE, &text, mark), expected, "{text}");
+    }
+    // Where nothing tells what holds the type, a search for its name still finds this file.
+    let held = "def outer(config):\n    def inner(x: config.Settings): pass\n";
+    let words = facts(held).words;
+    assert!(words.iter().any(|word| word == "Settings"), "{words:?}");
+}
+
+#[test]
 fn self_and_the_type_parameters_of_a_class_are_what_they_stand_for() {
     let text = "\
 from typing import Generic, Self, TypeVar
@@ -1104,6 +1226,38 @@ fn what_a_check_says_is_told_where_it_holds() {
         ("x = a.go() if a is not None else None", "a", not_null),
         ("[a.go() for _ in b if a]", "a", not_null),
         ("while a is not None:\n        a", "a@2", not_null),
+        // What was checked before a name is given another value says nothing of that value.
+        (
+            "if isinstance(b, A) and (b := B()):\n        b",
+            "b@3",
+            "((db#B() | db#A | db#B) - null)",
+        ),
+        (
+            "if isinstance(b, A) and use(b := B()):\n        b",
+            "b@3",
+            "(db#B() | db#A | db#B)",
+        ),
+        (
+            "if isinstance(b, B):\n        pass\n    elif (b := B()):\n        pass\n    else:\n        b",
+            "b@3",
+            "(db#A | db#B | ?UnknownReceiver)",
+        ),
+        (
+            "if isinstance(b, B):\n        return\n    elif (b := B()):\n        return\n    b",
+            "b@3",
+            "(db#A | db#B | ?UnknownReceiver)",
+        ),
+        // These conditions run before what stands to the left of them.
+        (
+            "b.go() if (b := B()) else None",
+            "b",
+            "((db#A | db#B | ?UnknownReceiver) - null)",
+        ),
+        (
+            "[b.go() for _ in a if (b := B())]",
+            "b",
+            "((db#A | db#B | ?UnknownReceiver) - null)",
+        ),
         // Where the ways meet, what was checked on one of them says nothing.
         ("if a is None:\n        pass\n    a", "a@2", "(db#A | null)"),
     ] {
@@ -1120,20 +1274,66 @@ fn what_a_check_says_is_told_where_it_holds() {
 }
 
 #[test]
-fn a_member_that_a_check_narrows_is_narrowed_as_a_variable_is() {
-    let text = "\
+fn a_member_that_a_check_narrows_stays_so_until_its_object_may_have_changed() {
+    let start = "\
 from .db import Db
-class C:
+class C(Up):
     def __init__(self, db: Db | None):
         self.db = db
 
-    def run(self):
-        if self.db is None:
-            return
-        self.db.open()
+    def run(self, u):
 ";
-    let used = leads_from(FILE, text, "open");
-    assert_eq!(used, "(this.db - null) . open");
+    let checked = "if self.db is None:\n            return\n        ";
+    let narrowed = "(this.db - null) . open";
+    let stated = "this.db . open";
+    for (check, body, expected) in [
+        (checked, "self.db.open()", narrowed),
+        (checked, "self.db.ping()\n        self.db.open()", narrowed),
+        (checked, "self.reset()\n        self.db.open()", stated),
+        (checked, "super().reset()\n        self.db.open()", stated),
+        (checked, "give(self)\n        self.db.open()", stated),
+        (
+            checked,
+            "while u:\n            self.db.open()\n            self.reset()",
+            stated,
+        ),
+        (
+            "",
+            "if self.db is not None and self.reset():\n            self.db.open()",
+            stated,
+        ),
+        // It runs at another time than the check.
+        (checked, "later = lambda: self.db.open()", stated),
+        // Checked on one of two ways only.
+        (
+            "",
+            "if u:\n            if self.db is None:\n                return\n        self.db.open()",
+            stated,
+        ),
+    ] {
+        let text = format!("{start}        {check}{body}\n");
+        assert_eq!(leads_from(FILE, &text, "open"), expected, "{check}{body}");
+    }
+}
+
+#[test]
+fn a_place_that_a_star_or_a_slice_moves_may_hold_any_of_the_values() {
+    let start = "\
+from .db import A, B
+def f(a: A, b: A, rest: list[B], named: dict[str, B], p: tuple[A, B]):
+";
+    let any = "(db#A | db#B) . go";
+    for (body, expected) in [
+        ("q = (a, *rest, b)\n    q[1].go()", any),
+        // What stands before the star stays where it is.
+        ("(a, *rest, b)[0].go()", "db#A . go"),
+        ("[a, *rest][1].go()", any),
+        ("{'a': a, **named}['b'].go()", any),
+        ("p[1:][0].go()", any),
+    ] {
+        let text = format!("{start}    {body}\n");
+        assert_eq!(leads_from(FILE, &text, "go"), expected, "{body}");
+    }
 }
 
 #[test]
@@ -1218,6 +1418,12 @@ fn a_value_that_comes_from_further_down_is_not_told_as_the_one_above() {
             "x = A()\n    try:\n        x = B()\n    finally:\n        x.go()",
             "x@3",
             "(db#B() | ?UnknownReceiver)",
+        ),
+        // Behind a body that went through, it is what the body made of it.
+        (
+            "x = A()\n    try:\n        x = B()\n    except E:\n        return\n    else:\n        x.go()",
+            "x@3",
+            "db#B()",
         ),
         (
             "x = A()\n    if u:\n        x = B()\n    x.go()",
@@ -1309,6 +1515,60 @@ fn a_member_read_by_a_name_that_the_text_gives_is_a_use_of_it() {
     let used = references_at(&facts, text, "open");
     assert_eq!(target(&used[0].target), "this . open");
     assert!(gaps(&facts, text).is_empty());
+}
+
+#[test]
+fn an_object_is_called_by_the_method_that_makes_it_callable() {
+    let start = "\
+from typing import Callable
+class Handler:
+    def __call__(self, n) -> Handler: ...
+";
+    for (text, expected) in [
+        (
+            "def run(h: Handler):\n    h(1)",
+            Some("app#Handler . __call__"),
+        ),
+        (
+            "def run():\n    h = Handler()\n    h(1)",
+            Some("app#Handler() . __call__"),
+        ),
+        (
+            "class C:\n    def __init__(self, h: Handler):\n        self.h = h\n    def run(self):\n        self.h(1)",
+            Some("this.h . __call__"),
+        ),
+        ("h = Handler()\nh(1)", Some("value app#h . __call__")),
+        // A function, a class and a method are called themselves.
+        ("def run(f: Callable[[], int]):\n    f()", None),
+        ("def run(kind: type[Handler]):\n    kind()", None),
+        (
+            "class C:\n    def go(self): pass\n    def run(self):\n        self.go()",
+            None,
+        ),
+    ] {
+        let text = format!("{start}{text}\n");
+        let facts = facts(&text);
+        let told: Vec<_> = facts
+            .references
+            .iter()
+            .filter(|one| one.name == "__call__")
+            .map(|one| {
+                let (from, to) = (one.site.span.start as usize, one.site.span.end as usize);
+                (one.role, &text[from..to], target(&one.target))
+            })
+            .collect();
+        // Every name of what is called has a use of its own at its place.
+        let expected: Vec<_> = expected
+            .into_iter()
+            .map(|expected| (ReferenceRole::Call, "(", expected.to_owned()))
+            .collect();
+        assert_eq!(told, expected, "{text}");
+    }
+    let given = format!("{start}def run(h: Handler):\n    h(1).stop()\n");
+    assert_eq!(
+        leads_from(FILE, &given, "stop"),
+        "app#Handler.__call__() . stop"
+    );
 }
 
 /// What of a declaration changes with a text: its signature and its body.

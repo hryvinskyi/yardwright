@@ -103,6 +103,7 @@ impl<'t> Reader<'t, '_> {
             }
             "binary_operator" | "union_type" => self.alternatives(node, deeper),
             "string" => self.quoted(node, deeper),
+            "ellipsis" => terms::any_number(at),
             _ => terms::unknown(at),
         }
     }
@@ -167,7 +168,10 @@ impl<'t> Reader<'t, '_> {
             return self.special(own, arguments, at, depth);
         }
         if node.kind() == "identifier"
-            && matches!(self.meaning(name, node.start_byte()), Meaning::Builtin)
+            && matches!(
+                self.meaning_as_type(name, node.start_byte()),
+                Meaning::Builtin
+            )
         {
             return match name {
                 "int" | "str" | "float" | "bool" | "bytes" => terms::builtin(name, at),
@@ -300,10 +304,11 @@ impl<'t> Reader<'t, '_> {
                 .collect();
         }
         if inner.kind() != "identifier" {
+            self.keep_last(&chain);
             return (nowhere(written), None);
         }
         let name = self.source.text(inner);
-        let meaning = self.meaning(name, inner.start_byte());
+        let meaning = self.meaning_as_type(name, inner.start_byte());
         let Some(last) = chain.first().copied() else {
             let path = match meaning {
                 Meaning::Path { path, .. } | Meaning::Several(path) => path,
@@ -312,6 +317,7 @@ impl<'t> Reader<'t, '_> {
             return (path, Some((name, self.source.span(inner))));
         };
         let Meaning::Path { path, module } = meaning else {
+            self.keep_last(&chain);
             return (nowhere(written), None);
         };
         let module = self.module_of(&path, module, &chain);
@@ -325,6 +331,14 @@ impl<'t> Reader<'t, '_> {
             },
         );
         (path, Some((own, self.source.span(last))))
+    }
+
+    /// Keeps the last name of a chain that leads nowhere, so that a search for it does not claim that
+    /// it is not there.
+    fn keep_last(&mut self, chain: &[Node<'_>]) {
+        if let Some(last) = chain.first() {
+            self.facts.word(self.source.text(*last));
+        }
     }
 
     /// The module that holds the last name of a chain, whose names stand from the last to the first.

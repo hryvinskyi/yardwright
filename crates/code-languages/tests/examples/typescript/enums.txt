@@ -1,0 +1,30 @@
+The members of an enum belong to the enum itself, and what a namespace of its name adds is known to that file alone.
+==> package.json
+{"name": "acme-tones", "version": "1.0.0"}
+==> src/kind.ts
+export enum Kind { Big, Small = 2 }
+export function first(): Kind { return Kind.Big; }
+~ Big references src/kind.ts#Kind::Big
+==> src/panel.ts
+export class Panel { static make(): void {} }
+export namespace Panel { export function build(): void {} }
+export enum Tone { Low }
+export namespace Tone { export function parse(): Tone { return Tone.Low; } }
+~ Low references src/panel.ts#Tone::Low
+==> src/run.ts
+import { Kind } from './kind';
+import { Panel, Tone } from './panel';
+export function run(kind: Kind): number {
+  switch (kind) {
+    case Kind.Big: return 1;
+~ Big references src/kind.ts#Kind::Big
+    default: return Kind.Small;
+~ Small references src/kind.ts#Kind::Small
+  }
+}
+export function draw(): void {
+  Panel.make(); Panel.build(); Tone.parse();
+~ make calls src/panel.ts#Panel::make
+~ build gap dynamic_registration
+~ parse gap dynamic_registration
+}

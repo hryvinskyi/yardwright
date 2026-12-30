@@ -1,0 +1,41 @@
+A path that names a type and a trait means the member of that trait, whatever the type has itself.
+==> Cargo.toml
+[package]
+name = "qualified"
+version = "0.1.0"
+==> src/lib.rs
+pub mod store;
+pub mod ways;
+==> src/store.rs
+pub struct Store;
+impl Store {
+    pub fn save(&self) {}
+    pub fn keep(&self) {}
+    pub fn flush(&mut self) {}
+}
+==> src/ways.rs
+use std::io::Write;
+use crate::store::Store;
+pub trait Ext { fn save(&self); fn keep(&self) {} }
+pub trait Other { fn save(&self); }
+impl Ext for Store { fn save(&self) {} }
+impl Other for Store { fn save(&self) {} }
+impl Ext for Vec<u8> { fn save(&self) {} }
+pub struct Here;
+impl Here { pub fn save(&self) {} }
+impl Ext for Here { fn save(&self) {} }
+pub fn run(store: &mut Store, bytes: &Vec<u8>, here: &Here) {
+    <Store as Ext>::save(store);
+~ save calls src/ways.rs#<Store as Ext>::save
+    <Store as Other>::save(store);
+~ save calls src/ways.rs#<Store as Other>::save
+    <Store as Ext>::keep(store);
+~ keep calls src/ways.rs#Ext::keep
+    <Store as Write>::flush(store);
+~ flush nowhere
+~ flush gap external_package
+    <Vec<u8> as Ext>::save(bytes);
+~ save may_call src/ways.rs#<Vec as Ext>::save
+    <Here as Ext>::save(here);
+~ save calls src/ways.rs#<Here as Ext>::save
+}

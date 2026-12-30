@@ -345,6 +345,7 @@ fn a_comment_states_a_type_that_is_only_assumed() {
         ("\\Shop|null", "(ns:#Shop~ | null~)~"),
         ("?M", "(ns:Other#Mail~ | null~)~"),
         ("Shop | int what it is", "(ns:Acme#Shop~ | int~)~"),
+        ("Shop.", "ns:Acme#Shop~"),
         ("One&Two", "(ns:Acme#One~ & ns:Acme#Two~)~"),
         ("Shop[]", "array<ns:Acme#Shop~>~"),
         ("(Shop|M)[]", "array<(ns:Acme#Shop~ | ns:Other#Mail~)~>~"),
@@ -420,6 +421,9 @@ fn a_comment_states_parameters_properties_and_variables_too() {
                 /** @var Shop $made */
                 $made = new Mail;
                 $made;
+                /** @var $late Shop */
+                $late = $u->pick();
+                $late;
             }
         }";
     let facts = facts(text);
@@ -438,6 +442,8 @@ fn a_comment_states_parameters_properties_and_variables_too() {
     assert_eq!(at("$all@3"), "array<ns:#Shop~>~");
     // What the expression says by itself is not lost: the engine takes the narrower of the two.
     assert_eq!(at("$one@3"), "(array<ns:#Mail~>~.pick() & ns:#Shop~)");
+    // The name may stand before the type.
+    assert_eq!(at("$late@3"), "(array<ns:#Mail~>~.pick() & ns:#Shop~)");
     // Nothing is known better than what was made here.
     assert_eq!(at("$made@3"), "ns:#Mail");
     let parameters: Vec<String> = declared(&facts, "Own::get")
@@ -509,11 +515,19 @@ fn a_property_without_a_type_is_what_its_class_puts_into_it() {
             private $shop = null; private $free; private $many; private $one = null;
             function __construct(Shop $shop) { $this->shop = $shop; $this->many[] = $shop; }
             function drop($u) { $this->shop = new Mail; foreach ($u as [$this->one]) {} }
+            private static $first = null; private static $second = null; private static $third = null;
+            static function fill() {
+                self::$first = new Mail; static::$second = new Mail; Own::$third = new Mail;
+                Other::$free = new Mail;
+            }
         }";
     assert_eq!(result(text, "Own::shop"), "(null | ns:#Shop | ns:#Mail)^");
     assert_eq!(result(text, "Own::free"), "?UnknownReceiver");
     assert_eq!(result(text, "Own::many"), "?UnknownReceiver");
     assert_eq!(result(text, "Own::one"), "(null | ?UnknownReceiver)^");
+    for name in ["Own::first", "Own::second", "Own::third"] {
+        assert_eq!(result(text, name), "(null | ns:#Mail)^", "{name}");
+    }
 }
 
 #[test]
@@ -690,6 +704,11 @@ fn a_check_narrows_the_variable_where_it_holds() {
             "$a@2",
             is_c,
         ),
+        (
+            "match (false) { $a instanceof C => $a->go() };",
+            "$a@2",
+            "((ns:#A | null) - ns:#C)",
+        ),
         ("$f = fn() => $a instanceof C && $a->go();", "$a@2", is_c),
         // A check that a program may be run without holds nothing.
         (
@@ -706,6 +725,17 @@ fn a_check_narrows_the_variable_where_it_holds() {
             "((ns:#B | ((ns:#A | null) - ns:#C)) - (null | false))",
         ),
         ("if ($a instanceof $u) { $a; }", "$a@2", "(ns:#A | null)"),
+        (
+            "match ($u) { $a instanceof C => $a->go() };",
+            "$a@2",
+            "(ns:#A | null)",
+        ),
+        // Any one of the conditions of an arm may be the one that does not hold.
+        (
+            "match (false) { $a instanceof C, $u => $a->go() };",
+            "$a@2",
+            "(ns:#A | null)",
+        ),
         (
             "switch ($u) { case 1: if (!$a) { break; } } $a;",
             "$a@2",
@@ -828,6 +858,7 @@ fn a_variable_that_something_else_can_change_is_not_known() {
             "$x@3",
             unknown,
         ),
+        ("$f = function () use (&$a) {}; $a;", "$a@2", unknown),
         ("$x = [new A]; foreach ($x as &$y) {} $x;", "$x@3", unknown),
         ("$x = [new A]; $y = [&$x]; $x;", "$x@3", unknown),
         ("$x = new A; f1($x); $x;", "$x@3", unknown),
@@ -841,7 +872,7 @@ fn a_variable_that_something_else_can_change_is_not_known() {
         // It is known again from the next value on.
         ("extract($u); $x = new A; $x;", "$x@2", "ns:#A"),
     ] {
-        let start = "<?php function f1(&$own) {} function f($u) { ";
+        let start = "<?php function f1(&$own) {} function f(A $a, $u) { ";
         let text = format!("{start}{body} }}");
         let facts = facts(&text);
         let at = u32::try_from(start.len()).unwrap() + offset(body, mark);
@@ -997,6 +1028,19 @@ fn an_anonymous_class_is_named_by_its_place_and_can_be_followed() {
     let call = references_at(&facts, text, "end")[0];
     assert_eq!(call.source, Some(declared(&facts, "class@App.run::go").id));
     assert!(!declared(&facts, "class@App.run::go").replaceable);
+    // What the class is made with is read where it is made.
+    let text = "<?php class App {
+        function run() { return new class($this->made(), self::TOP) extends Base {}; }
+    }";
+    let facts = facts_of("src/file.php", text.as_bytes());
+    let around = Some(declared(&facts, "App::run").id);
+    for (mark, expected) in [("made", "this . made"), ("TOP", "class ns:#App . TOP")] {
+        let used = references_at(&facts, text, mark)[0];
+        assert_eq!(
+            (used.source, target(&used.target)),
+            (around, expected.to_owned())
+        );
+    }
 }
 
 /// Without their class, its members would be told as functions and constants of the namespace.
@@ -1065,6 +1109,8 @@ fn a_digest_changes_with_what_users_depend_on_and_with_what_runs() {
     let class = "<?php class Own { use Loud; private int $size = 1; public Shop $shop { get => 1; } const TOP = 1; }";
     let free = "<?php function get() { return new Shop; }";
     let constant = "<?php const MAIN = new Shop;";
+    let ends = "<?php function run(): mixed {
+        for ($i = 0; $i < 3; ) { go($i); } yield; go(1); return; go(2) ?><?php }";
     // Whether the signature and the body of the declaration stay as they are.
     for (base, name, from, to, signature, body) in [
         (base, "get", ") {", ")\n{ // why\n", true, true),
@@ -1090,6 +1136,12 @@ fn a_digest_changes_with_what_users_depend_on_and_with_what_runs() {
         (class, "Own::shop", "=> 1", "=> 2", true, false),
         (class, "Own::TOP", "TOP = 1", "TOP = 2", true, false),
         (constant, "MAIN", "new Shop", "new Mail", false, false),
+        // The mark behind a statement says nothing, but for where it says what belongs to what.
+        (ends, "run", "go(2) ?>", "go(2); ?>", true, true),
+        (ends, "run", "3; ) {", "3; ); {", true, false),
+        (ends, "run", "0; $i < 3; )", "0; ; $i < 3)", true, false),
+        (ends, "run", "return; go", "return go", true, false),
+        (ends, "run", "yield; go", "yield go", true, false),
     ] {
         let changed = base.replace(from, to);
         assert_ne!(base, changed);

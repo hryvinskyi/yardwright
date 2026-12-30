@@ -2,11 +2,12 @@
 
 use tree_sitter::Node;
 
-use super::super::outline::parameter_name;
+use super::super::outline::{Kind, parameter_name};
 use super::super::terms;
 use super::super::written::{only, parts};
-use super::Reader;
+use super::changes::Changed;
 use super::values::Value;
+use super::{DEEPEST_WALKS, Reader};
 use crate::parts::checks::{Check, Checks};
 use crate::parts::scopes::Reach;
 use crate::parts::walk::Open;
@@ -38,6 +39,8 @@ pub(super) enum Closer<'t> {
     BranchJoin,
     If {
         falses: Vec<Check<'t>>,
+        /// What the conditions behind the first one change, which run on the ways that come yet.
+        changed: Changed<'t>,
         has_else: bool,
     },
     Loop,
@@ -58,8 +61,17 @@ impl<'t> Reader<'t, '_> {
 
     /// The same for a node that may be passed by.
     fn guard(&mut self, node: Node<'t>, checks: &[Check<'t>]) {
-        if !checks.is_empty() {
-            self.part(checks);
+        self.guard_behind(node, &Changed::default(), checks);
+    }
+
+    /// The same for a node that stands before a condition which runs before it, with what that
+    /// condition changes.
+    fn guard_behind(&mut self, node: Node<'t>, changed: &Changed<'t>, checks: &[Check<'t>]) {
+        if !changed.is_empty() || !checks.is_empty() {
+            self.scopes.fork();
+            self.scopes.branch();
+            self.widen_changed(changed);
+            self.apply(checks);
             self.closers.push((node.id(), Closer::BranchJoin));
         }
     }
@@ -73,6 +85,7 @@ impl<'t> Reader<'t, '_> {
                 self.part(&checks.when_true);
                 let closer = Closer::If {
                     falses: checks.when_false,
+                    changed: Changed::default(),
                     has_else: false,
                 };
                 self.closers.push((around.id(), closer));
@@ -81,12 +94,22 @@ impl<'t> Reader<'t, '_> {
             ("elif_clause", Some("consequence")) => {
                 let checks = self.condition(around);
                 self.apply(&checks.when_true);
-                if let Some((_, Closer::If { falses, .. })) = self
+                let condition = around.child_by_field_name("condition");
+                let anew = condition.map(|condition| self.changed_in(condition.byte_range()));
+                let anew = anew.unwrap_or_default();
+                if let Some((
+                    _,
+                    Closer::If {
+                        falses, changed, ..
+                    },
+                )) = self
                     .closers
                     .iter_mut()
                     .rev()
                     .find(|(_, closer)| matches!(closer, Closer::If { .. }))
                 {
+                    anew.drop_from(falses);
+                    changed.add(anew);
                     falses.extend(checks.when_false);
                     falses.truncate(MOST_FALSES);
                 }
@@ -136,10 +159,14 @@ impl<'t> Reader<'t, '_> {
                     if clause.kind() == "if_clause"
                         && let Some(condition) = only(clause)
                     {
+                        let changed = self.changed_in(condition.byte_range());
+                        changed.drop_from(&mut held);
                         held.extend(self.checks(condition).when_true);
                     }
                 }
-                self.guard(node, &held);
+                // Each round begins behind all that the rounds before it changed.
+                let changed = self.changed_in(around.byte_range());
+                self.guard_behind(node, &changed, &held);
             }
             _ => {}
         }
@@ -154,18 +181,24 @@ impl<'t> Reader<'t, '_> {
 
     /// The `elif` or the `else` of an `if`: what was false on the ways before holds on it.
     fn next_way(&mut self, statement: Node<'t>, clause: Node<'t>) {
-        let falses = self.closers.iter_mut().rev().find_map(|(node, closer)| {
+        let before = self.closers.iter_mut().rev().find_map(|(node, closer)| {
             if *node != statement.id() {
                 return None;
             }
-            let Closer::If { falses, has_else } = closer else {
+            let Closer::If {
+                falses,
+                changed,
+                has_else,
+            } = closer
+            else {
                 return None;
             };
             *has_else |= clause.kind() == "else_clause";
-            Some(falses.clone())
+            Some((falses.clone(), changed.clone()))
         });
-        if let Some(falses) = falses {
+        if let Some((falses, changed)) = before {
             self.scopes.branch();
+            self.widen_changed(&changed);
             self.apply(&falses);
         }
     }
@@ -177,21 +210,6 @@ impl<'t> Reader<'t, '_> {
             self.widen(body.byte_range());
         }
         self.closers.push((closed_at.id(), Closer::Loop));
-    }
-
-    /// Doubts every variable that is given a value in a part of the text.
-    fn widen(&mut self, range: std::ops::Range<usize>) {
-        if self.scopes.is_deep() {
-            return;
-        }
-        let Some(block) = self.blocks.last().copied() else {
-            return;
-        };
-        for name in self.outline.changed_in(block, range) {
-            if self.scopes.knows(&name) {
-                self.scopes.widen(&name);
-            }
-        }
     }
 
     /// The body of a `for`, with what its names are given by each round.
@@ -224,6 +242,7 @@ impl<'t> Reader<'t, '_> {
             }
             "except_clause" => {
                 if self.waits(statement, false) {
+                    self.go_on_with_else(statement);
                     self.scopes.branch();
                     self.widen(range);
                     self.scopes.fork();
@@ -233,10 +252,9 @@ impl<'t> Reader<'t, '_> {
                     self.scopes.branch();
                 }
             }
-            // It runs behind a body that did not break off.
             "else_clause" => {
                 self.end_catches(statement);
-                if self.waits(statement, false) {
+                if self.waits(statement, false) && !self.read_ahead.contains(&node.id()) {
                     self.scopes.branch();
                     self.widen(range);
                 }
@@ -250,6 +268,19 @@ impl<'t> Reader<'t, '_> {
                 self.widen(statement.start_byte()..node.start_byte());
             }
             _ => {}
+        }
+    }
+
+    /// Reads the `else` of a `try` on the way of the body, as it runs behind a body that did not break
+    /// off. The names of a module and of a class are not followed along the ways, and each is
+    /// declared where the text gives it first.
+    fn go_on_with_else(&mut self, statement: Node<'t>) {
+        let mut clauses = parts(statement).into_iter();
+        let clause = clauses.find(|part| part.kind() == "else_clause");
+        let is_followed = self.block_kind() == Kind::Function && self.walks < DEEPEST_WALKS;
+        if let Some(clause) = clause.filter(|_| is_followed) {
+            self.evaluate(clause);
+            self.read_ahead.insert(clause.id());
         }
     }
 
@@ -283,14 +314,12 @@ impl<'t> Reader<'t, '_> {
             return;
         }
         let checks = self.checks(*condition);
-        let held = if node.id() == first.id() {
-            checks.when_true
+        if node.id() == first.id() {
+            let changed = self.changed_in(condition.byte_range());
+            self.guard_behind(node, &changed, &checks.when_true);
         } else if node.id() == second.id() {
-            checks.when_false
-        } else {
-            return;
-        };
-        self.guard(node, &held);
+            self.guard(node, &checks.when_false);
+        }
     }
 
     /// Does what waits for the walk to leave a node.
@@ -314,9 +343,14 @@ impl<'t> Reader<'t, '_> {
                     self.scopes.branch();
                     self.scopes.join();
                 }
-                Closer::If { falses, has_else } => {
+                Closer::If {
+                    falses,
+                    changed,
+                    has_else,
+                } => {
                     if !has_else {
                         self.scopes.branch();
+                        self.widen_changed(&changed);
                         self.apply(&falses);
                     }
                     self.scopes.join();
@@ -361,6 +395,8 @@ impl<'t> Reader<'t, '_> {
             }
         }
         self.isolate(node);
+        // By the time that it runs, what is checked here may be so no longer.
+        self.hold_anew();
         for parameter in parameters {
             if let Some(name) = parameter_name(parameter) {
                 let at = self.source.span(name);

@@ -7,12 +7,11 @@ use yw_code_model::names::RelativePath;
 use yw_code_model::place::Site;
 
 use super::json::{Form, Json};
-use super::text;
-use crate::file_text::FileText;
+use super::text::ManifestText;
 
 /// A manifest or a lock file that could be parsed.
 pub(super) struct Manifest<'f> {
-    text: FileText<'f>,
+    text: ManifestText<'f>,
     root: Json<'f>,
 }
 
@@ -22,7 +21,7 @@ impl<'f> Manifest<'f> {
     /// # Errors
     /// The [`Gap`] that it leaves when it is no text or no table of JSON.
     pub(super) fn read(path: &'f RelativePath, bytes: &'f [u8], form: Form) -> Result<Self, Gap> {
-        let text = text::read(path, bytes)?;
+        let text = ManifestText::read(path, bytes)?;
         let broken = |at, detail: &str| text.gap(GapReason::GrammarError, Some(at), detail);
         let root = Json::parse(text.all(), form).map_err(|error| {
             let detail = error.to_string();
@@ -53,5 +52,10 @@ impl<'f> Manifest<'f> {
     /// Tells of a path in the manifest that leads to no file.
     pub(super) fn missing(&self, path: &str, at: Range<usize>) -> Gap {
         self.text.gap(GapReason::UnresolvedName, Some(at), path)
+    }
+
+    /// Tells of an entry that gives names to modules in a way that is not known here.
+    pub(super) fn unread_names(&self, entry: &str, at: Range<usize>) -> Gap {
+        self.text.gap(GapReason::NamesUnread, Some(at), entry)
     }
 }

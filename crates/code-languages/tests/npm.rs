@@ -1,9 +1,13 @@
 //! What the reader of npm states of the packages of a repository.
 #![cfg(test)]
 
+use yw_code_engine::Engine;
 use yw_code_languages::{Languages, ManifestFiles, ManifestReport};
+use yw_code_model::fakes::MemoryGraph;
+use yw_code_model::gaps::StopReason;
 use yw_code_model::names::{Directory, Ecosystem, RelativePath};
-use yw_code_model::packages::{Dependency, Package};
+use yw_code_model::packages::{Dependency, Package, ReachedNames};
+use yw_code_model::reader::{Budget, GraphReader};
 
 fn path(text: &str) -> RelativePath {
     RelativePath::parse(text).unwrap()
@@ -50,42 +54,174 @@ fn gaps(report: &ManifestReport) -> Vec<String> {
     told.collect()
 }
 
-/// The roots in their order, each as its prefix and the directory or the file that it stands for.
+/// The roots in their order, each as the names that it speaks of and the directory or the file that
+/// they lead to. `/*` stands for the names behind a prefix without the prefix itself, and `/**` for
+/// both.
 fn roots(package: &Package) -> Vec<String> {
     let told = package.roots.iter().map(|root| {
+        let prefix = root.prefix.join("/");
         let directory = root.directory.path().map_or(".", |path| path.as_str());
-        format!("{} -> {directory}", root.prefix.join("/"))
+        let led = match root.reach.names {
+            ReachedNames::Everything => format!("{prefix}/** -> {directory}"),
+            ReachedNames::Itself => format!("{prefix} -> {directory}"),
+            ReachedNames::Inside => format!("{prefix}/* -> {directory}"),
+            ReachedNames::Nothing => format!("{prefix}/** -> nowhere"),
+        };
+        let whose = if root.reach.own_only {
+            ", for its own files"
+        } else {
+            ""
+        };
+        led + whose
     });
     told.collect()
+}
+
+struct Unlimited;
+
+impl Budget for Unlimited {
+    fn stop(&self) -> Option<StopReason> {
+        None
+    }
+}
+
+/// Where a call of `make` leads in a file that imports it from a module of this name: each target
+/// with how sure it is, or else the reasons why there is none. The other files that hold code each
+/// declare a `make` of their own.
+fn made_in(files: &[(&str, &str)], from: &str, module: &str) -> Vec<String> {
+    let text = format!("import {{ make }} from '{module}';\nmake();\n");
+    let languages = Languages::standard();
+    let code = files
+        .iter()
+        .map(|(file, _)| (*file, "export function make() {}\n"))
+        .chain([(from, text.as_str())]);
+    let facts = code.filter_map(|(file, text)| {
+        let adapter = languages.of(&path(file))?;
+        let facts = adapter.extract(&path(file), text.as_bytes(), &Unlimited);
+        Some((path(file), facts.unwrap()))
+    });
+    let report = npm(files);
+    assert_eq!(gaps(&report), [""; 0]);
+    let graph = MemoryGraph::of(facts.collect()).unwrap();
+    let graph = graph.with_packages(report.packages);
+
+    let at = u32::try_from(text.find("make()").unwrap()).unwrap();
+    let call = graph.reference_at(&path(from), at).unwrap().unwrap();
+    let engine = Engine::new(&graph, &Unlimited);
+    let resolution = engine.target_of(call.id()).unwrap();
+    if resolution.targets.is_empty() {
+        let reasons = resolution.gaps.iter();
+        return reasons.map(|gap| format!("{:?}", gap.reason)).collect();
+    }
+    let targets = resolution.targets.iter().map(|target| {
+        let declared = graph.declaration(target.symbol).unwrap().unwrap();
+        format!("{:?} {}", target.confidence, declared.file.path)
+    });
+    targets.collect()
+}
+
+/// A manifest with the other files beside it, and where each name leads that is imported.
+type Imported<'a> = (&'a str, &'a [&'a str], &'a [(&'a str, &'a str)]);
+
+#[test]
+fn a_name_inside_a_package_leads_to_what_the_package_offers_under_it_and_nowhere_else() {
+    let app = r#"{"name": "app", "dependencies": {"kit": "file:../kit", "bag": "file:../kit"}}"#;
+    let cases: [Imported<'_>; 5] = [
+        (
+            r#"{"name": "kit", "exports": {
+                ".": "./src/index.ts", "./button": "./src/parts/button.ts"}}"#,
+            &[
+                "kit/src/index.ts",
+                "kit/src/button.ts",
+                "kit/src/parts/button.ts",
+                "kit/src/other.ts",
+                "kit/other.ts",
+            ],
+            &[
+                ("kit", "Proven kit/src/index.ts"),
+                ("kit/button", "Proven kit/src/parts/button.ts"),
+                ("kit/other", "UnresolvedName"),
+                // Another name for the package changes nothing of what it offers.
+                ("bag/button", "Proven kit/src/parts/button.ts"),
+                ("bag/other", "UnresolvedName"),
+            ],
+        ),
+        // The most exact name counts, also when it closes a part of what another one opens.
+        (
+            r#"{"name": "kit", "exports": {"./*": "./src/*.ts", "./inner/*": null}}"#,
+            &["kit/src/index.ts", "kit/src/a.ts", "kit/src/inner/a.ts"],
+            &[
+                ("kit", "UnresolvedName"),
+                ("kit/a", "Proven kit/src/a.ts"),
+                ("kit/inner/a", "UnresolvedName"),
+            ],
+        ),
+        // Without `exports` a name is the path of a file.
+        (
+            r#"{"name": "kit", "main": "src/index.js"}"#,
+            &["kit/src/index.js", "kit/src/button.js", "kit/button.js"],
+            &[
+                ("kit", "Proven kit/src/index.js"),
+                ("kit/button.js", "Proven kit/button.js"),
+            ],
+        ),
+        (
+            r#"{"name": "kit", "main": "src/index.js"}"#,
+            &["kit/src/index.js", "kit/src/button.js"],
+            &[("kit/button", "UnresolvedName")],
+        ),
+        // What the configuration of a package says of names holds for its own files.
+        (
+            r#"{"name": "kit"}"#,
+            &["kit/tsconfig.json", "kit/src/button.ts"],
+            &[("kit/button", "UnresolvedName")],
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (manifest, others, names) in cases {
+        // Of these others only a configuration is read as it is written here.
+        let config = r#"{"compilerOptions": {"baseUrl": "src"}}"#;
+        let mut files = vec![("app/package.json", app), ("kit/package.json", manifest)];
+        files.extend(others.iter().map(|file| (*file, config)));
+        for (name, expected) in names {
+            let led = made_in(&files, "app/a.ts", name);
+            if led != [*expected] {
+                wrong.push(format!(
+                    "{name} leads to {led:?}, not {expected}: {manifest}"
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
 
 #[test]
 fn a_package_is_imported_by_its_name_from_the_files_that_its_manifest_names() {
     for (manifest, files, expected, missing) in [
-        (r#"{"name": "post"}"#, vec![], vec!["post -> lib"], None),
+        (r#"{"name": "post"}"#, vec![], vec!["post/** -> lib"], None),
         (
             r#"{"name": "post", "main": "./src/main.js"}"#,
             vec!["lib/src/main.ts"],
-            vec!["post -> lib/src/main", "post -> lib"],
+            vec!["post -> lib/src/main", "post/** -> lib"],
             None,
         ),
         (
             r#"{"name": "@acme/post", "types": "src/index.d.ts"}"#,
             vec!["lib/src/index.d.ts"],
-            vec!["@acme/post -> lib/src", "@acme/post -> lib"],
+            vec!["@acme/post -> lib/src", "@acme/post/** -> lib"],
             None,
         ),
         // What a build writes stands for the source that it is made of.
         (
             r#"{"name": "post", "main": "dist/index.js"}"#,
             vec!["lib/src/index.ts"],
-            vec!["post -> lib/src", "post -> lib"],
+            vec!["post -> lib/src", "post/** -> lib"],
             None,
         ),
         (
             r#"{"name": "post", "exports": "./send.js", "main": "gone.js"}"#,
             vec!["lib/send.js"],
-            vec!["post -> lib/send", "post -> lib"],
+            vec!["post -> lib/send", "post/** -> nowhere"],
             None,
         ),
         (
@@ -103,15 +239,29 @@ fn a_package_is_imported_by_its_name_from_the_files_that_its_manifest_names() {
             vec![
                 "post -> lib/src",
                 "post/send -> lib/src/post/send",
-                "post/parts -> lib/src/parts",
-                "post -> lib",
+                "post/parts/* -> lib/src/parts",
+                "post/package.json/** -> nowhere",
+                "post/closed/** -> nowhere",
+                "post/** -> nowhere",
             ],
             None,
+        ),
+        // What such a pattern stands for is not known, so the names there are not told as closed.
+        (
+            r#"{"name": "post", "exports": {
+                ".": "./send.js", "./icons/*-icon": "./src/*.ts"}}"#,
+            vec!["lib/send.js", "lib/src/home.ts"],
+            vec![
+                "post -> lib/send",
+                "post/icons/* -> lib/icons",
+                "post/** -> nowhere",
+            ],
+            Some("NamesUnread lib/package.json:2 ./icons/*-icon"),
         ),
         (
             r#"{"name": "post", "main": "gone.js"}"#,
             vec![],
-            vec!["post -> lib"],
+            vec!["post/** -> lib"],
             Some("UnresolvedName lib/package.json:1 gone.js"),
         ),
     ] {
@@ -148,18 +298,47 @@ fn an_alias_of_the_configuration_leads_to_the_directory_or_the_file_that_it_stan
     assert_eq!(
         roots(package(&report, "shop")),
         [
-            "shop -> web",
-            "@ -> web/src",
-            "@ -> web/made",
-            "@post -> web/src/post",
-            " -> web/src",
+            "shop/** -> web",
+            "@/* -> web/src, for its own files",
+            "@/* -> web/made, for its own files",
+            "@post -> web/src/post, for its own files",
+            "/** -> web/src, for its own files",
         ]
     );
     assert_eq!(
         gaps(&report),
         [
-            "UnresolvedName web/tsconfig.json:8 *.css",
+            "NamesUnread web/tsconfig.json:8 *.css",
             "UnresolvedName web/tsconfig.json:9 gone/*",
+        ]
+    );
+}
+
+#[test]
+fn an_alias_of_one_name_and_one_of_all_names_behind_it_each_lead_to_their_own_place() {
+    let config = r#"{"compilerOptions": {"paths": {
+        "@lib": ["lib/index.ts"], "@lib/*": ["src/*"], "@one": ["one/index.ts"]}}}"#;
+    let files = [
+        ("package.json", r#"{"name": "shop"}"#),
+        ("tsconfig.json", config),
+        ("lib/index.ts", ""),
+        ("lib/util.ts", ""),
+        ("src/index.ts", ""),
+        ("src/util.ts", ""),
+        ("one/index.ts", ""),
+        ("one/util.ts", ""),
+    ];
+    let led = ["@lib", "@lib/util", "@one", "@one/util"].map(|name| {
+        let led = made_in(&files, "use.ts", name);
+        format!("{name}: {}", led.join(", "))
+    });
+    assert_eq!(
+        led,
+        [
+            "@lib: Proven lib/index.ts",
+            "@lib/util: Proven src/util.ts",
+            "@one: Proven one/index.ts",
+            "@one/util: UnresolvedName",
         ]
     );
 }
@@ -187,17 +366,14 @@ fn the_configuration_of_a_package_is_the_nearest_one_with_what_it_extends() {
     ]);
     let told: Vec<_> = report.packages.iter().map(roots).collect();
     let expected: [&[&str]; 5] = [
-        &["a -> a", "@ -> shared"],
-        &["b -> b", "@ -> shared"],
-        &["c -> c", "@ -> c/own"],
-        &["d -> d"],
-        &["e -> e"],
+        &["a/** -> a", "@/* -> shared, for its own files"],
+        &["b/** -> b", "@/* -> shared, for its own files"],
+        &["c/** -> c", "@/* -> c/own, for its own files"],
+        &["d/** -> d"],
+        &["e/** -> e"],
     ];
     assert_eq!(told, expected);
-    assert_eq!(
-        gaps(&report),
-        ["UnresolvedName e/tsconfig.json:1 ./gone.json"]
-    );
+    assert_eq!(gaps(&report), ["NamesUnread e/tsconfig.json:1 ./gone.json"]);
 }
 
 #[test]
@@ -213,7 +389,11 @@ fn an_alias_that_two_configurations_of_a_package_use_for_other_directories_leads
     ]);
     assert_eq!(
         roots(package(&report, "shop")),
-        ["shop -> .", "post -> page/src"]
+        [
+            "shop/** -> .",
+            "@/** -> nowhere, for its own files",
+            "post/* -> page/src, for its own files",
+        ]
     );
 }
 
@@ -383,6 +563,49 @@ fn a_lock_file_states_the_versions_of_a_dependency() {
             "{text}"
         );
         assert_eq!(gaps, [""; 0], "{text}");
+    }
+}
+
+#[test]
+fn a_mark_of_the_byte_order_before_a_text_hides_nothing_of_it() {
+    let manifest = "\u{feff}{\"name\": \"shop\", \"dependencies\": {\"mail\": \"1\"}}";
+    let config = "\u{feff}{\"compilerOptions\": {\"paths\": {\"@/*\": [\"src/*\"]}}}";
+    let reports = [
+        (
+            "package-lock.json",
+            "\u{feff}{\"lockfileVersion\": 3, \"packages\": {\"node_modules/mail\": {\"version\": \"1.2.0\"}}}",
+        ),
+        (
+            "pnpm-lock.yaml",
+            "\u{feff}lockfileVersion: '9.0'\n\npackages:\n\n  mail@1.2.0:\n    dev: false\n",
+        ),
+        (
+            "yarn.lock",
+            "\u{feff}# yarn lockfile v1\n\n\nmail@1:\n  version \"1.2.0\"\n",
+        ),
+    ]
+    .map(|(lock, text)| {
+        npm(&[
+            ("package.json", manifest),
+            ("tsconfig.json", config),
+            ("src/a.ts", ""),
+            (lock, text),
+        ])
+    });
+    let unread: Vec<_> = reports.iter().flat_map(gaps).collect();
+    assert_eq!(unread, [""; 0]);
+    for report in &reports {
+        let shop = package(report, "shop");
+        assert_eq!(
+            roots(shop),
+            ["shop/** -> .", "@/* -> src, for its own files"]
+        );
+        let mail = dependency(shop, "mail");
+        assert_eq!(mail.locked, ["1.2.0"]);
+        // The places are those in the file, of which the mark is a part.
+        let span = mail.site.unwrap().span;
+        let written = manifest.get(span.start as usize..span.end as usize);
+        assert_eq!(written, Some("\"mail\""));
     }
 }
 

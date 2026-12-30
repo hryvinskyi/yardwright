@@ -8,14 +8,18 @@ use std::cell::Cell;
 use std::collections::BTreeSet;
 
 use support::{
-    Unlimited, declared, facts_of, facts_within, gaps, leads, module, offset, references_at,
+    Unlimited, declared, facts_of, facts_within, gaps, leads, module, offset, path, references_at,
     target, term,
 };
+use yw_code_engine::Engine;
+use yw_code_languages::{Languages, ManifestFiles};
 use yw_code_model::facts::{
     Condition, DeclarationKind, FileModule, MOST_FACTS, ReferenceRole, SupertypeRole, Visibility,
 };
+use yw_code_model::fakes::MemoryGraph;
 use yw_code_model::gaps::{GapReason, StopReason};
-use yw_code_model::reader::Budget;
+use yw_code_model::names::Ecosystem;
+use yw_code_model::reader::{Budget, GraphReader};
 
 /// Where the first reference at a name leads.
 fn leads_from(file: &str, text: &str, mark: &str) -> String {
@@ -81,6 +85,132 @@ fn a_file_is_the_module_its_path_says_and_finds_its_children_beside_it() {
             .collect();
         assert_eq!(told, children, "{file}");
     }
+}
+
+const MAIL: &str = "[package]\nname = \"mail\"\nversion = \"0.1.0\"\n";
+
+/// Where the call of a function leads in a repository of these files: each target with how sure it
+/// is, or else the reasons why there is none.
+fn called_in(files: &[(&str, &str)], from: &str, call: &str) -> Vec<String> {
+    let languages = Languages::standard();
+    let reader = languages
+        .manifests()
+        .find(|reader| reader.ecosystem() == Ecosystem::cargo())
+        .expect("a reader");
+    let mut manifests = ManifestFiles::new(files.iter().map(|(file, _)| path(file)));
+    let mut facts = Vec::new();
+    for (file, text) in files {
+        if reader.reads(path(file).file_name()) {
+            manifests.add(path(file), text.as_bytes().to_vec());
+        } else {
+            facts.push((path(file), facts_of(file, text.as_bytes())));
+        }
+    }
+    let graph = MemoryGraph::of(facts).unwrap();
+    let graph = graph.with_packages(reader.packages(&manifests).packages);
+
+    let (_, text) = files.iter().find(|(file, _)| *file == from).unwrap();
+    let place = graph.reference_at(&path(from), offset(text, call));
+    let engine = Engine::new(&graph, &Unlimited);
+    let resolution = engine.target_of(place.unwrap().unwrap().id()).unwrap();
+    if resolution.targets.is_empty() {
+        let reasons = resolution.gaps.iter();
+        return reasons.map(|gap| format!("{:?}", gap.reason)).collect();
+    }
+    let targets = resolution.targets.iter().map(|target| {
+        let declared = graph.declaration(target.symbol).unwrap().unwrap();
+        format!("{:?} {}", target.confidence, declared.file.path)
+    });
+    targets.collect()
+}
+
+#[test]
+fn a_test_of_a_package_that_stands_below_src_is_a_program_of_its_own() {
+    let program = [
+        ("src/mail/Cargo.toml", MAIL),
+        ("src/mail/src/lib.rs", ""),
+        (
+            "src/mail/tests/smoke.rs",
+            "mod common; fn runs() { common::help(); }",
+        ),
+        ("src/mail/tests/common/mod.rs", "pub fn help() {}"),
+    ];
+    assert_eq!(
+        called_in(&program, "src/mail/tests/smoke.rs", "help"),
+        ["Proven src/mail/tests/common/mod.rs"]
+    );
+}
+
+#[test]
+fn a_file_in_a_directory_tests_deep_below_src_is_a_module_of_the_package_around_it() {
+    let module = [
+        ("Cargo.toml", MAIL),
+        ("src/lib.rs", "mod mail;"),
+        ("src/mail/mod.rs", "mod tests;"),
+        ("src/mail/tests/mod.rs", "mod smoke; fn close() {}"),
+        (
+            "src/mail/tests/smoke.rs",
+            "mod common; fn runs() { common::help(); super::close(); }",
+        ),
+        ("src/mail/tests/smoke/common.rs", "pub fn help() {}"),
+    ];
+    let led = ["help", "close"].map(|call| called_in(&module, "src/mail/tests/smoke.rs", call));
+    assert_eq!(
+        led,
+        [
+            ["Proven src/mail/tests/smoke/common.rs"],
+            ["Proven src/mail/tests/mod.rs"]
+        ]
+    );
+}
+
+#[test]
+fn a_file_that_may_be_a_program_or_a_module_finds_what_it_declares_at_either_place() {
+    let smoke = "src/mail/tests/smoke.rs";
+    let (as_program, as_module) = ("src/mail/tests/common.rs", "src/mail/tests/smoke/common.rs");
+    let plain = "mod common; fn runs() { common::help(); }";
+    let switched = "#[cfg(unix)] mod common; fn runs() { common::help(); }";
+    let whole = "mod common; use common::help; fn runs() { help(); }";
+    let cases: [(&str, &[&str], &[&str]); 7] = [
+        (plain, &[as_program], &["Proven src/mail/tests/common.rs"]),
+        (whole, &[as_program], &["Proven src/mail/tests/common.rs"]),
+        (
+            whole,
+            &[as_module],
+            &["Proven src/mail/tests/smoke/common.rs"],
+        ),
+        // The condition of the declaration holds for the file wherever it stands.
+        (
+            switched,
+            &[as_program],
+            &["Possible src/mail/tests/common.rs"],
+        ),
+        (
+            switched,
+            &[as_module],
+            &["Possible src/mail/tests/smoke/common.rs"],
+        ),
+        (
+            plain,
+            &[as_program, as_module],
+            &[
+                "Possible src/mail/tests/common.rs",
+                "Possible src/mail/tests/smoke/common.rs",
+            ],
+        ),
+        (plain, &[], &["UnresolvedName"]),
+    ];
+    let mut wrong = Vec::new();
+    for (text, others, expected) in cases {
+        let mut files = vec![("src/mail/Cargo.toml", MAIL), (smoke, text)];
+        files.extend(others.iter().map(|file| (*file, "pub fn help() {}")));
+        let mut led = called_in(&files, smoke, "help()");
+        led.sort();
+        if led != expected {
+            wrong.push(format!("{led:?}, not {expected:?}: {text}"));
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
 
 #[test]
@@ -264,12 +394,15 @@ fn f<T: Port>(t: T, pair: Pair) {
         ("MOST@3", ReferenceRole::Value, "class this . MOST"),
         ("one", ReferenceRole::Call, "class (T: src#Port) . one"),
         ("two", ReferenceRole::Call, "class src#Port . two"),
-        ("three", ReferenceRole::Call, "class src#Client . three"),
-        // A method of the type itself would hide the one of the trait, and only its file tells.
+        (
+            "three",
+            ReferenceRole::Call,
+            "class (src#Client as src#Port) . three",
+        ),
         (
             "four",
             ReferenceRole::Call,
-            "class root:other#Client~ . four",
+            "class (root:other#Client as src#Port) . four",
         ),
         ("five", ReferenceRole::Call, "class src#Port . five"),
         ("six", ReferenceRole::Call, "class root:other#Client . six"),
@@ -294,11 +427,11 @@ fn f<T: Port>(t: T, pair: Pair) {
 }
 
 #[test]
-fn a_method_that_a_trait_and_the_type_both_have_is_not_guessed() {
+fn a_path_that_names_a_trait_beside_the_type_keeps_both_where_the_type_has_the_method_too() {
     let text = "trait Port { fn go(); } struct A; impl A { fn go() {} } impl Port for A { fn go() {} } \
                 fn f() { <A as Port>::go(); }";
     let told = leads_from("src/lib.rs", text, "go@4");
-    assert_eq!(told, "?SeveralTargets . go");
+    assert_eq!(told, "class (src#A as src#Port) . go");
 }
 
 #[test]
@@ -938,6 +1071,26 @@ fn what_is_broken_leaves_a_gap_and_the_rest_its_facts() {
     assert_eq!(names, ["a", "A", "c", "e"]);
     assert_eq!(references_at(&facts, text, "b").len(), 1);
     assert!(facts.words.contains(&"d".to_owned()));
+}
+
+#[test]
+fn a_text_that_is_broken_as_a_whole_still_tells_the_items_in_it() {
+    let text = "#[cfg(unix)] fn whole() { go(); } #[cfg(test)] fn a() {{{ struct Late;";
+    let facts = facts_of("src/lib.rs", text.as_bytes());
+    let (gap, _) = facts.gaps.split_first().expect("a gap");
+    assert_eq!(
+        (gap.reason, gap.site.map(|site| site.span.start)),
+        (GapReason::GrammarError, Some(0))
+    );
+    let told: Vec<_> = facts
+        .declarations
+        .iter()
+        .map(|one| (one.name.as_str(), &one.conditions[..], one.test))
+        .collect();
+    // What was said of the function that breaks off is not said of the type behind it.
+    let unix = [Condition::of("unix")];
+    assert_eq!(told, [("whole", &unix[..], false), ("Late", &[], false)]);
+    assert_eq!(references_at(&facts, text, "go").len(), 1);
 }
 
 /// A budget that is over before anything was read.

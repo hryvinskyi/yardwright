@@ -46,8 +46,8 @@ impl ScriptAdapter {
     /// language other facts.
     const fn rules(self) -> u32 {
         match self {
-            Self::TypeScript => 2,
-            Self::JavaScript => 1,
+            Self::TypeScript => 3,
+            Self::JavaScript => 2,
         }
     }
 

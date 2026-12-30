@@ -11,7 +11,7 @@ use yw_code_model::reader::Budget;
 use super::imports::{Leaf, leaves};
 use super::place::FilePlace;
 use super::standing::{Own, Standing};
-use super::written::{Written, plain};
+use super::written::plain;
 use crate::parts::limits::MOST_SEGMENTS;
 use crate::parts::source::Source;
 use crate::parts::walk::{Open, Visitor, Walked, Way, walk};
@@ -42,8 +42,6 @@ pub(super) struct Outline<'t> {
     pub(super) macros: HashMap<&'t str, usize>,
     /// The calls of macros, each with the scope it stands in.
     pub(super) macro_calls: Vec<(Node<'t>, usize)>,
-    /// The members that types have by implementations of their own, by the names of both.
-    pub(super) inherent: HashSet<(&'t str, &'t str)>,
     /// How many items and imports there are of each name.
     pub(super) times: HashMap<&'t str, usize>,
 }
@@ -178,7 +176,6 @@ impl<'t> Outline<'t> {
             imported_by: HashMap::new(),
             macros: HashMap::new(),
             macro_calls: Vec::new(),
-            inherent: HashSet::new(),
             times: HashMap::new(),
         }
     }
@@ -249,17 +246,15 @@ struct Reading<'t, 'o> {
     /// The scopes that the walk is in.
     scopes: Vec<usize>,
     /// What holds the functions here: a type by its name, a trait, or nothing.
-    holders: Vec<Holder<'t>>,
+    holders: Vec<Holder>,
 }
 
 #[derive(Debug, Clone, Copy)]
-enum Holder<'t> {
+enum Holder {
     /// A module or a block, whose functions are items.
     Scope,
-    /// An implementation of a type's own members.
-    Type(&'t str),
-    /// A trait, or an implementation of one.
-    Trait,
+    /// A trait or an implementation, whose functions are members.
+    Members,
 }
 
 impl<'t> Reading<'t, '_> {
@@ -321,10 +316,6 @@ impl<'t> Reading<'t, '_> {
     fn member(&mut self, name: Option<&'t str>, kind: ItemKind<'t>) {
         if self.holds_items() {
             self.item(name, kind);
-        } else if let Some(Holder::Type(holder)) = self.holders.last()
-            && let Some(name) = name
-        {
-            self.outline.inherent.insert((holder, name));
         }
     }
 
@@ -400,20 +391,11 @@ impl<'t> Reading<'t, '_> {
             }
             "trait_item" => {
                 self.item(name, ItemKind::Trait);
-                self.holders.push(Holder::Trait);
+                self.holders.push(Holder::Members);
                 return Way::Into;
             }
             "impl_item" => {
-                let written = node
-                    .child_by_field_name("type")
-                    .and_then(|own| Written::of(own, self.source));
-                let own = written.and_then(|own| own.segments.last().copied());
-                self.holders.push(match own {
-                    Some(own) if node.child_by_field_name("trait").is_none() => {
-                        Holder::Type(own.name)
-                    }
-                    Some(_) | None => Holder::Trait,
-                });
+                self.holders.push(Holder::Members);
                 return Way::Into;
             }
             "function_item" | "function_signature_item" => {

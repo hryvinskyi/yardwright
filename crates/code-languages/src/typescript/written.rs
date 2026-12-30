@@ -237,6 +237,11 @@ pub(super) fn token<'t>(node: Node<'t>, written: &str) -> Option<Node<'t>> {
     first.find(|child| child.kind() == written)
 }
 
+/// Whether a member or a call has a `?.` of its own, for which each grammar has another node.
+pub(super) fn is_optional(node: Node<'_>) -> bool {
+    node.child_by_field_name("optional_chain").is_some() || has_token(node, "?.")
+}
+
 pub(super) fn has_token(node: Node<'_>, written: &str) -> bool {
     token(node, written).is_some()
 }

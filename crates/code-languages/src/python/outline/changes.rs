@@ -117,6 +117,18 @@ impl<'t> Reading<'_, 't> {
             }
         }
         self.targets(left, node);
+        // `Row = models.Row`: what an annotation states is a type of a value and no other name.
+        let names_another = right.is_some_and(|right| {
+            matches!(
+                right.kind(),
+                "identifier" | "attribute" | "subscript" | "binary_operator"
+            )
+        });
+        let written = node.child_by_field_name("type");
+        let is_alias = written.is_none_or(|written| self.text(written).ends_with("TypeAlias"));
+        if names_another && is_alias && left.kind() == "identifier" {
+            self.may_name_type(self.text(left));
+        }
     }
 
     /// The bound of a type variable that a call makes; none for any other value.

@@ -37,7 +37,7 @@ const GRAMMAR: &str = "tree-sitter-php 0.26.0";
 
 /// The version of what is read out of a tree. It changes with every rule that gives a text other
 /// facts.
-const RULES: u32 = 1;
+const RULES: u32 = 2;
 
 /// Reads PHP.
 pub(crate) struct PhpAdapter;

@@ -286,6 +286,12 @@ impl<'t, 'm> Types<'t, 'm> {
         if let Some(dots) = rest.find("...") {
             length = length.min(dots);
         }
+        // Nor is a full stop behind a name; behind a number it may be a part of it.
+        if !rest.starts_with(|letter: char| letter.is_ascii_digit() || letter == '-')
+            && let Some(word) = rest.get(..length)
+        {
+            length = word.trim_end_matches('.').len();
+        }
         let before = self.cursor.at;
         let word = self.cursor.take(length)?;
         self.last = before;

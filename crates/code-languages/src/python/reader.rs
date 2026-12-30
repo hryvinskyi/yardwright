@@ -4,6 +4,7 @@ mod annotations;
 mod binds;
 mod broken;
 mod calls;
+mod changes;
 mod checks;
 mod classes;
 mod flow;
@@ -26,6 +27,7 @@ use yw_code_model::terms::Term;
 
 use super::outline::{Kind, Outline};
 use super::portions::Marks;
+use super::standing::Standing;
 use super::written::File;
 use crate::parts::gathering::Gathering;
 use crate::parts::scopes::Scopes;
@@ -67,6 +69,8 @@ pub(super) struct Reader<'t, 'a> {
     facts: Gathering,
     told: Told,
     scopes: Scopes,
+    /// What of the module around the present node runs only sometimes.
+    standing: Standing,
     /// The nodes of the blocks that the walk is inside of, the module first.
     blocks: Vec<usize>,
     frames: Vec<Frame<'t>>,
@@ -101,6 +105,8 @@ pub(super) struct Reader<'t, 'a> {
     above_definition: Option<Node<'t>>,
     /// The statements whose value is read as a type.
     aliases: HashSet<usize>,
+    /// The parts that were read before the walk came to them.
+    read_ahead: HashSet<usize>,
     /// How many loops are around the present node.
     loops: usize,
     /// Whether the `with` that the walk is in waits for what it enters.
@@ -129,6 +135,7 @@ impl<'t, 'a> Reader<'t, 'a> {
             facts: Gathering::new(),
             told: Told::default(),
             scopes: Scopes::new(),
+            standing: Standing::default(),
             blocks: Vec::new(),
             frames: Vec::new(),
             classes: Vec::new(),
@@ -146,6 +153,7 @@ impl<'t, 'a> Reader<'t, 'a> {
             annotated: HashSet::new(),
             above_definition: None,
             aliases: HashSet::new(),
+            read_ahead: HashSet::new(),
             loops: 0,
             is_async_with: false,
             is_wrapped: false,
@@ -204,7 +212,7 @@ impl<'t, 'a> Reader<'t, 'a> {
     fn is_passed(&mut self, node: Node<'t>, field: Option<&str>, above: Option<Node<'t>>) -> bool {
         let around = above.map_or("", |above| above.kind());
         // What could not be parsed is not read as code.
-        if node.is_error() || node.is_missing() {
+        if node.is_error() || node.is_missing() || self.read_ahead.contains(&node.id()) {
             return true;
         }
         match (around, field) {
@@ -247,6 +255,8 @@ impl<'t> Visitor<'t> for Reader<'t, '_> {
         // A node that is passed is not left, so what waits for that is done here.
         if matches!(way, Way::Past) {
             self.close(node);
+        } else if self.block_kind() == Kind::Module {
+            self.standing.enter(node, above, self.source);
         }
         way
     }
@@ -255,6 +265,7 @@ impl<'t> Visitor<'t> for Reader<'t, '_> {
         let node = left.node;
         let value = self.gives(left, above);
         self.close(node);
+        self.standing.leave(node);
         if above.is_none() {
             self.last = value;
             return None;

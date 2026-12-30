@@ -13,7 +13,7 @@ use yw_code_model::names::Directory;
 use crate::json_stream::Broken;
 use crate::manifests::ManifestFiles;
 use crate::manifests::paths::above;
-use crate::manifests::text;
+use crate::manifests::text::ManifestText;
 
 /// How the lock files of the tools are called, and what reads each.
 const READERS: [(&str, Reader); 3] = [
@@ -50,7 +50,7 @@ impl Locks {
         for (name, read) in READERS {
             for (path, bytes) in files.named(name) {
                 let own = locks.entry(path.directory()).or_default();
-                let found = text::read(path, bytes).and_then(|text| {
+                let found = ManifestText::read(path, bytes).and_then(|text| {
                     read(text.all()).map_err(|unread| {
                         let detail = unread.to_string();
                         let (reason, at) = match unread {

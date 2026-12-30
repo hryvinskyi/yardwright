@@ -276,7 +276,11 @@ impl<'t> Reader<'t, '_> {
                 term: term.clone(),
             });
         }
-        let term = if is_shared { terms::unknown(at) } else { term };
+        let term = if is_shared || self.is_out_of_sight(name) {
+            terms::unknown(at)
+        } else {
+            term
+        };
         self.tell(name, at, &term);
         self.set(name, term);
     }

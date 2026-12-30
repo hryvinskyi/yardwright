@@ -10,6 +10,7 @@ mod exports;
 mod given;
 mod imports;
 mod names;
+mod objects;
 
 pub(super) use classes::{FieldSite, Shape, parameter_name};
 pub(super) use imports::taken;
@@ -24,6 +25,7 @@ use tree_sitter::Node;
 use yw_code_model::facts::ModuleRef;
 use yw_code_model::reader::Budget;
 
+use super::standing::{Standing, Under};
 use super::written::{File, only, parts};
 use crate::parts::source::Source;
 use crate::parts::walk::{Open, Visitor, Walked, Way, walk};
@@ -33,6 +35,8 @@ use crate::parts::walk::{Open, Visitor, Walked, Way, walk};
 pub(super) struct Glob {
     pub(super) at: usize,
     pub(super) module: ModuleRef,
+    /// The parts around it that run only sometimes.
+    pub(super) under: Vec<Under>,
 }
 
 /// What a file binds.
@@ -72,6 +76,7 @@ impl<'t> Outline<'t> {
             file,
             outline: Self::default(),
             open: Vec::new(),
+            standing: Standing::default(),
             depth: 0,
         };
         if walk(root, &mut reading, budget) == Walked::Stopped {
@@ -80,6 +85,7 @@ impl<'t> Outline<'t> {
         let mut outline = reading.outline;
         for block in outline.blocks.values_mut() {
             block.changes.sort_by_key(|(at, _)| *at);
+            block.handed.sort_unstable();
         }
         Some(outline)
     }
@@ -107,6 +113,14 @@ impl<'t> Outline<'t> {
             .collect()
     }
 
+    /// Whether a part of a block hands the object of the method around it to other code.
+    pub(super) fn is_handed_in(&self, block: usize, range: Range<usize>) -> bool {
+        self.blocks.get(&block).is_some_and(|own| {
+            let start = own.handed.partition_point(|at| *at < range.start);
+            own.handed.get(start).is_some_and(|at| *at < range.end)
+        })
+    }
+
     /// The names of the bases of the classes of a name.
     pub(super) fn bases_of(&self, class: &str) -> &[&'t str] {
         self.bases.get(class).map_or(&[], Vec::as_slice)
@@ -124,6 +138,7 @@ struct Reading<'s, 't> {
     outline: Outline<'t>,
     /// The blocks that the walk is inside of, each by its node.
     open: Vec<usize>,
+    standing: Standing,
     /// How many indented blocks are around the present node.
     depth: u32,
 }
@@ -159,6 +174,9 @@ impl<'t> Visitor<'t> for Reading<'_, 't> {
         {
             self.outline.shape.push((node.start_byte(), self.depth));
         }
+        if self.is_at_module() {
+            self.standing.enter(node, above, self.source);
+        }
         match kind {
             "module" => self.open_block(node, Kind::Module, ""),
             "block" => self.depth = self.depth.saturating_add(1),
@@ -192,11 +210,32 @@ impl<'t> Visitor<'t> for Reading<'_, 't> {
                 if matches!(function, "setattr" | "delattr") {
                     self.written_by_name(node);
                 }
+                self.checked_by_call(node, function);
+                self.handed(node);
                 if self.is_at_module() && matches!(function, "__all__.append" | "__all__.extend") {
                     let arguments = node.child_by_field_name("arguments");
                     let first = arguments.and_then(only);
                     self.list_names(first, function == "__all__.append");
                 }
+            }
+            "attribute"
+                if above.is_some_and(|above| {
+                    matches!(
+                        above.kind(),
+                        "if_statement"
+                            | "elif_clause"
+                            | "while_statement"
+                            | "if_clause"
+                            | "assert_statement"
+                            | "conditional_expression"
+                            | "boolean_operator"
+                            | "not_operator"
+                            | "comparison_operator"
+                            | "parenthesized_expression"
+                    )
+                }) =>
+            {
+                self.checked(node);
             }
             "delete_statement" => self.removals(node),
             "for_statement" | "for_in_clause" => {
@@ -237,6 +276,7 @@ impl<'t> Visitor<'t> for Reading<'_, 't> {
         if left.node.kind() == "block" {
             self.depth = self.depth.saturating_sub(1);
         }
+        self.standing.leave(left.node);
         if self.open.last() == Some(&left.node.id()) {
             self.open.pop();
         }

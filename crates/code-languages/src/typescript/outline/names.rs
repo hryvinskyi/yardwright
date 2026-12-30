@@ -205,7 +205,18 @@ impl<'t, 's> Learning<'t, 's> {
             is_shared: false,
             seen: block.range.clone(),
             depth,
+            beside: None,
         };
+        let known = block.names.get(&(false, name)).copied();
+        if let Some(known) = known
+            && let Some(binding) = self.outline.bindings.get_mut(known)
+            && binding.joins(&own)
+        {
+            if binding.is_type() {
+                block.names.entry((true, name)).or_insert(known);
+            }
+            return;
+        }
         let mut is_new = false;
         for is_type in [false, true] {
             if if is_type {
@@ -450,6 +461,30 @@ impl<'t, 's> Learning<'t, 's> {
         });
         self.outline.inner.insert((above, name), own);
         own
+    }
+}
+
+impl Binding<'_> {
+    /// Takes in another declaration of the name when one of the two is a namespace that adds to the
+    /// other one. The name stands for that other one then, whichever is written first.
+    fn joins(&mut self, other: &Self) -> bool {
+        let is_added_to =
+            |own: &Self| matches!(own.kind, Kind::Class | Kind::Function | Kind::Enum);
+        if let Kind::Namespace(space) = other.kind
+            && is_added_to(self)
+        {
+            self.beside = Some(space);
+        } else if let Kind::Namespace(space) = self.kind
+            && is_added_to(other)
+        {
+            self.kind = other.kind.clone();
+            self.node = other.node;
+            self.beside = Some(space);
+        } else {
+            return false;
+        }
+        self.is_exported |= other.is_exported;
+        true
     }
 }
 

@@ -5,15 +5,18 @@ use std::ops::Range;
 
 use yw_code_model::gaps::Gap;
 use yw_code_model::names::{Directory, RelativePath};
-use yw_code_model::packages::SourceRoot;
+use yw_code_model::packages::{Reach, ReachedNames, SourceRoot};
 
 use super::Repository;
 use super::config::Names;
 use super::modules::{all_in, is_code};
-use crate::manifests::json::{Entry, Json};
+use crate::manifests::json::Json;
 use crate::manifests::manifest::Manifest;
-use crate::manifests::paths::child;
+use crate::manifests::paths::{child, resolved};
 use crate::typescript::module_of;
+
+/// The entry that says what a package offers to others, and that nothing else is offered.
+const EXPORTS: &str = "exports";
 
 /// The entries that name the file by which a package is imported, the first one first.
 const ENTRIES: [&str; 3] = ["main", "module", "types"];
@@ -35,39 +38,90 @@ pub(super) fn roots(
     let names = repository
         .configs
         .names(&repository.modules, directory, gaps);
-    let mut found: Vec<(Vec<String>, Directory)> = Vec::new();
+    let mut found = Vec::new();
     if let Some(name) = manifest.name() {
-        let own: Vec<String> = name.split('/').map(str::to_owned).collect();
+        let own = segments(name);
+        let root = |inside: &[String], directory: Directory, names| SourceRoot {
+            directory,
+            prefix: [own.as_slice(), inside].concat(),
+            each_file_alone: false,
+            test: false,
+            reach: Reach {
+                names,
+                own_only: false,
+            },
+        };
         let reading = Reading {
             repository,
             directory,
             names: &names,
         };
-        for entry in reading.entries(manifest) {
-            match entry {
-                Ok((inside, there)) => {
-                    found.push((own.iter().cloned().chain(inside).collect(), there));
+        let mut unread = Vec::new();
+        for offer in reading.offers(manifest) {
+            let there = match offer.leads {
+                Leads::To(there) => Some(there),
+                Leads::Astray(path, at) => {
+                    gaps.push(manifest.missing(path, at));
+                    None
                 }
-                Err((path, at)) => gaps.push(manifest.missing(path, at)),
+                Leads::Unread(pattern, at) => {
+                    gaps.push(manifest.unread_names(pattern, at));
+                    // One that offers nothing opens nothing.
+                    if offer.names != ReachedNames::Nothing {
+                        unread.push(offer.inside);
+                    }
+                    continue;
+                }
+                Leads::Nowhere => None,
+            };
+            match there {
+                Some(there) => found.push(root(&offer.inside, there, offer.names)),
+                // What the name of the package itself leads to is said last.
+                None if offer.inside.is_empty() => {}
+                None => {
+                    let nothing = ReachedNames::Nothing;
+                    found.push(root(&offer.inside, directory.clone(), nothing));
+                }
             }
         }
-        found.push((own, directory.clone()));
+        // Such a name may be one of the pattern or of none, so it is taken for the path of a file.
+        for inside in unread {
+            if let Some(there) = resolved(directory, &inside.join("/")) {
+                found.push(root(&inside, there, ReachedNames::Inside));
+            }
+        }
+        let others = if manifest.root().get(EXPORTS).is_some() {
+            ReachedNames::Nothing
+        } else {
+            // Then a name behind that of the package is the path of a file.
+            ReachedNames::Everything
+        };
+        found.push(root(&[], directory.clone(), others));
     }
     found.extend(names.roots);
     let mut seen = HashSet::new();
     found.retain(|root| seen.insert(root.clone()));
-    let roots = found.into_iter().map(|(prefix, directory)| SourceRoot {
-        directory,
-        prefix,
-        each_file_alone: false,
-        test: false,
-    });
-    roots.collect()
+    found
 }
 
-/// A name inside a package with the module or the directory that it stands for, or a path that leads
-/// to none.
-type Settled<'m> = Result<(Vec<String>, Directory), (&'m str, Range<usize>)>;
+/// What a manifest says of a name inside a package, or of all names behind one.
+struct Offer<'m> {
+    inside: Vec<String>,
+    names: ReachedNames,
+    leads: Leads<'m>,
+}
+
+/// Where the paths of an entry lead.
+enum Leads<'m> {
+    /// To this module, or to the directory of these modules.
+    To(Directory),
+    /// To a path where nothing stands.
+    Astray(&'m str, Range<usize>),
+    /// To what a pattern stands for that takes a name apart in the middle of a part.
+    Unread(&'m str, Range<usize>),
+    /// To no code.
+    Nowhere,
+}
 
 struct Reading<'r> {
     repository: &'r Repository<'r>,
@@ -76,48 +130,61 @@ struct Reading<'r> {
 }
 
 impl Reading<'_> {
-    fn entries<'m>(&self, manifest: &'m Manifest<'_>) -> Vec<Settled<'m>> {
+    fn offers<'m>(&self, manifest: &'m Manifest<'_>) -> Vec<Offer<'m>> {
         let root = manifest.root();
-        let Some(exports) = root.get("exports") else {
-            let named = ENTRIES.iter().filter_map(|entry| root.get(entry));
-            let named = named.flat_map(Json::texts).collect();
-            return self.first(Vec::new(), named).into_iter().collect();
+        let itself = |paths| Offer {
+            inside: Vec::new(),
+            names: ReachedNames::Itself,
+            leads: self.first(paths),
         };
-        let is_by_name = |own: &&Entry<'_>| own.key().starts_with('.');
-        let mut by_name = exports.entries().iter().filter(is_by_name).peekable();
-        if by_name.peek().is_none() {
-            return self
-                .first(Vec::new(), targets(exports))
-                .into_iter()
-                .collect();
+        let Some(exports) = root.get(EXPORTS) else {
+            let named = ENTRIES.iter().filter_map(|entry| root.get(entry));
+            return vec![itself(named.flat_map(Json::texts).collect())];
+        };
+        let entries = exports.entries().iter();
+        let mut by_name: Vec<_> = entries.filter(|own| own.key().starts_with('.')).collect();
+        if by_name.is_empty() {
+            return vec![itself(targets(exports))];
         }
-        let mut itself = Vec::new();
-        let mut inside = Vec::new();
+        // The name of the package itself leads to one module, whatever else it offers.
+        by_name.sort_by_key(|own| own.key() != ".");
+        let mut offers = Vec::new();
         for entry in by_name {
-            let targets = targets(&entry.value);
+            let paths = targets(&entry.value);
             let name = entry.key().trim_start_matches('.').trim_start_matches('/');
-            let own = if name.contains('*') {
-                all_in(name).and_then(|above| self.first_of_all(segments(above), targets))
+            let offer = if name.contains('*') {
+                let is_closed = paths.is_empty();
+                let leads = if all_in(name).is_some() {
+                    self.first_of_all(paths)
+                } else if is_closed || paths.iter().any(|(path, _)| is_code(path)) {
+                    Leads::Unread(entry.key(), entry.key_span())
+                } else {
+                    continue;
+                };
+                let above = name.split('*').next().unwrap_or_default();
+                Offer {
+                    inside: segments(above.rsplit_once('/').map_or("", |(whole, _)| whole)),
+                    names: if is_closed {
+                        ReachedNames::Nothing
+                    } else {
+                        ReachedNames::Inside
+                    },
+                    leads,
+                }
             } else {
-                self.first(module_in(name), targets)
+                Offer {
+                    inside: module_in(name),
+                    names: ReachedNames::Itself,
+                    leads: self.first(paths),
+                }
             };
-            // The name of the package itself leads to one module, whatever else it offers.
-            match own {
-                Some(own) if name.is_empty() => itself.push(own),
-                Some(own) => inside.push(own),
-                None => {}
-            }
+            offers.push(offer);
         }
-        itself.append(&mut inside);
-        itself
+        offers
     }
 
-    /// The first of some paths that leads to a module; none when none of them speaks of code.
-    fn first<'m>(
-        &self,
-        name: Vec<String>,
-        paths: Vec<(&'m str, Range<usize>)>,
-    ) -> Option<Settled<'m>> {
+    /// The first of some paths that leads to a module.
+    fn first<'m>(&self, paths: Vec<(&'m str, Range<usize>)>) -> Leads<'m> {
         let paths: Vec<_> = paths
             .into_iter()
             .filter(|(path, _)| is_code(path))
@@ -127,15 +194,11 @@ impl Reading<'_> {
             let mut sources = self.sources(path).into_iter();
             sources.find_map(|path| modules.module(self.directory, &path))
         });
-        found(name, there, paths)
+        leads(there, paths)
     }
 
     /// The same for paths with a `*`, which lead to a directory.
-    fn first_of_all<'m>(
-        &self,
-        name: Vec<String>,
-        paths: Vec<(&'m str, Range<usize>)>,
-    ) -> Option<Settled<'m>> {
+    fn first_of_all<'m>(&self, paths: Vec<(&'m str, Range<usize>)>) -> Leads<'m> {
         let paths: Vec<_> = paths
             .into_iter()
             .filter(|(path, _)| is_code(path))
@@ -145,7 +208,7 @@ impl Reading<'_> {
             let mut sources = self.sources(path).into_iter();
             sources.find_map(|path| modules.directory_of_all(self.directory, &path))
         });
-        found(name, there, paths)
+        leads(there, paths)
     }
 
     /// The path itself, and those of the code that a build may write it from.
@@ -170,15 +233,14 @@ impl Reading<'_> {
     }
 }
 
-fn found(
-    name: Vec<String>,
-    there: Option<Directory>,
-    mut paths: Vec<(&str, Range<usize>)>,
-) -> Option<Settled<'_>> {
+fn leads(there: Option<Directory>, mut paths: Vec<(&str, Range<usize>)>) -> Leads<'_> {
     match there {
-        Some(there) => Some(Ok((name, there))),
-        None if paths.is_empty() => None,
-        None => Some(Err(paths.swap_remove(0))),
+        Some(there) => Leads::To(there),
+        None if paths.is_empty() => Leads::Nowhere,
+        None => {
+            let (path, at) = paths.swap_remove(0);
+            Leads::Astray(path, at)
+        }
     }
 }
 

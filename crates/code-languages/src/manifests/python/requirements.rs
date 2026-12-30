@@ -1,4 +1,4 @@
-//! Requirements as a line writes them, and the other files that are made of lines.
+//! Requirements as a line writes them, and the files that list them.
 
 use std::ops::Range;
 
@@ -6,7 +6,7 @@ use yw_code_model::gaps::Gap;
 use yw_code_model::names::RelativePath;
 
 use super::pyproject::Declared;
-use crate::manifests::text;
+use crate::manifests::text::ManifestText;
 
 /// Whether a file of this name is one that lists requirements.
 pub(super) fn is_requirements(file_name: &str) -> bool {
@@ -68,7 +68,7 @@ fn lines(text: &str) -> Vec<(String, Range<usize>)> {
 /// What a file of requirements names. A line that is an option, a path or an address names no
 /// distribution.
 pub(super) fn read(path: &RelativePath, bytes: &[u8]) -> Result<Vec<Declared>, Gap> {
-    let text = text::read(path, bytes)?;
+    let text = ManifestText::read(path, bytes)?;
     let development = ["dev", "test"]
         .iter()
         .any(|word| path.file_name().contains(word));
@@ -88,24 +88,4 @@ pub(super) fn read(path: &RelativePath, bytes: &[u8]) -> Result<Vec<Declared>, G
         }
     }
     Ok(found)
-}
-
-/// The name that the `[metadata]` section of a `setup.cfg` gives.
-pub(super) fn setup_name(bytes: &[u8]) -> Option<String> {
-    let text = std::str::from_utf8(bytes).ok()?;
-    let mut section = "";
-    for line in text.lines() {
-        if let Some(named) = line.strip_prefix('[') {
-            section = named.split(']').next().unwrap_or_default();
-        } else if section == "metadata"
-            && let Some((key, value)) = line.split_once(['=', ':'])
-            && key.trim_end() == "name"
-        {
-            let value = value.trim();
-            // What is taken from the code when the package is built is not written here.
-            let is_written = !value.is_empty() && !value.contains(':');
-            return is_written.then(|| value.to_owned());
-        }
-    }
-    None
 }

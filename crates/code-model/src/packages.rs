@@ -49,6 +49,47 @@ pub struct SourceRoot {
     /// Whether the code is there for tests only.
     #[serde(default)]
     pub test: bool,
+    /// Which names lead to it, and for whom.
+    #[serde(default, skip_serializing_if = "Reach::is_default")]
+    pub reach: Reach,
+}
+
+/// Which names that begin with the prefix of a root lead to it, and for whom.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+pub struct Reach {
+    /// The names that the root speaks of.
+    #[serde(default)]
+    pub names: ReachedNames,
+    /// Whether only the files of the package itself name it so, as they do by an alias that their
+    /// configuration gives.
+    #[serde(default)]
+    pub own_only: bool,
+}
+
+/// The names that a root speaks of. Of several roots the one with the longest prefix that speaks of
+/// a name says where it leads.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum ReachedNames {
+    /// The prefix and all names behind it.
+    #[default]
+    Everything,
+    /// The prefix alone. The root is then a module.
+    Itself,
+    /// All names behind the prefix, and not the prefix.
+    Inside,
+    /// The prefix and all names behind it, which lead nowhere: the package does not offer them.
+    Nothing,
+}
+
+impl Reach {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// A package that another one is built from.

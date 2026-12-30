@@ -16,6 +16,8 @@ class Desk {
 send = other;
 Shop = other;
 module.exports = { send, keep, Shop, Desk };
+~ send references lib/letters.js#send
+~ keep references lib/letters.js#keep
 ==> lib/run.cjs
 const { send, keep, Shop, Desk } = require('./letters.js');
 ~ send references lib/letters.js#send

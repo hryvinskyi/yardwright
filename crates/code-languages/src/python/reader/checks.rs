@@ -1,7 +1,7 @@
 //! What conditions say of the variables in them.
 
 use tree_sitter::Node;
-use yw_code_model::terms::{Term, TermKind};
+use yw_code_model::terms::Term;
 
 use super::super::terms;
 use super::super::written::{only, parts};
@@ -44,7 +44,9 @@ impl<'t> Reader<'t, '_> {
                 ) else {
                     return Checks::default();
                 };
-                let left = self.checks_within(left, depth + 1);
+                // What was checked of a value that the right side changes says nothing any more.
+                let changed = self.changed_in(right.byte_range());
+                let left = changed.left_of(self.checks_within(left, depth + 1));
                 let right = self.checks_within(right, depth + 1);
                 let is_or = node
                     .child_by_field_name("operator")
@@ -68,19 +70,9 @@ impl<'t> Reader<'t, '_> {
             "identifier" => Some(self.source.text(node)),
             "attribute" => {
                 let object = node.child_by_field_name("object")?;
-                let attribute = node.child_by_field_name("attribute")?;
-                if !self.is_receiver(object) {
-                    return None;
-                }
                 let place = self.source.text(node);
                 // The attribute is held as a variable is, from the first check of it on.
-                if !self.scopes.knows(place) {
-                    let at = self.source.span(node);
-                    let this = terms::stated(TermKind::This, self.source.span(object));
-                    let name = self.source.text(attribute);
-                    self.scopes.bind(place, Some(terms::member(this, name, at)));
-                }
-                Some(place)
+                (self.is_receiver(object) && self.check_reaches(place)).then_some(place)
             }
             _ => None,
         }

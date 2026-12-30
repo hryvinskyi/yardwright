@@ -103,13 +103,29 @@ impl<'t> Comment<'t> {
         self.said(&["param"], source, meaning)
     }
 
-    /// The variables or the property that the comment states.
+    /// The variables or the property that the comment states. Of a variable the name may stand
+    /// before the type; a name without a type states nothing.
     pub(super) fn variables(
         &self,
         source: &Source<'t>,
         meaning: &Meaning<'_>,
     ) -> Heard<'t, Vec<Said<'t>>> {
-        self.said(&["var"], source, meaning)
+        let mut said = Vec::new();
+        let mut names = Vec::new();
+        for tag in self.named(&["var"]) {
+            let first = tag.text.split_whitespace().next().unwrap_or_default();
+            // `$this` is a type too.
+            if !first.starts_with('$') || first == "$this" {
+                said.push(typed_first(tag, source, meaning, &mut names));
+                continue;
+            }
+            let mut types = Types::new(tag.text, tag.start, source, meaning);
+            let name = types.variable();
+            let term = types.read();
+            names.append(&mut types.names);
+            said.extend(term.map(|term| Said { name, term }));
+        }
+        Heard { said, names }
     }
 
     fn said(
@@ -121,12 +137,7 @@ impl<'t> Comment<'t> {
         let mut said: Vec<Said<'t>> = Vec::new();
         let mut names = Vec::new();
         for tag in self.named(tags) {
-            let mut types = Types::new(tag.text, tag.start, source, meaning);
-            let term = types.read();
-            let name = term.is_some().then(|| types.variable()).flatten();
-            names.append(&mut types.names);
-            let term = term.unwrap_or_else(|| terms::unknown(tag.span(source)));
-            said.push(Said { name, term });
+            said.push(typed_first(tag, source, meaning, &mut names));
         }
         Heard { said, names }
     }
@@ -202,4 +213,19 @@ impl<'t> Comment<'t> {
         }
         Heard { said, names }
     }
+}
+
+/// What a tag states whose type stands before the name.
+fn typed_first<'t>(
+    tag: &Tag<'t>,
+    source: &Source<'t>,
+    meaning: &Meaning<'_>,
+    names: &mut Vec<&'t str>,
+) -> Said<'t> {
+    let mut types = Types::new(tag.text, tag.start, source, meaning);
+    let term = types.read();
+    let name = term.is_some().then(|| types.variable()).flatten();
+    names.append(&mut types.names);
+    let term = term.unwrap_or_else(|| terms::unknown(tag.span(source)));
+    Said { name, term }
 }

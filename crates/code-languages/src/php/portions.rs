@@ -17,7 +17,8 @@ pub(super) fn portion<'t>(
     let kind = node.kind();
     match (kind, field, around) {
         // A comment, and what stands between the parts of a program.
-        ("comment" | "php_tag" | "?>" | ";", _, _) => Portion::Nothing,
+        ("comment" | "php_tag" | "?>", _, _) => Portion::Nothing,
+        (";", _, _) if above.is_none_or(|above| ends_as_any(node, above)) => Portion::Nothing,
         (",", _, _) => Portion::Separator,
         ("string" | "string_content" | "nowdoc_string" | "text", _, _) => Portion::Literal,
         ("name", Some("name"), _) if is_declaration(around) => Portion::Name,
@@ -37,6 +38,29 @@ pub(super) fn portion<'t>(
         (_, None, "const_element") if is_value(node, above) => Portion::Body,
         _ if is_declaration(kind) => Portion::Declaration,
         _ => Portion::Tokens,
+    }
+}
+
+/// Whether a `;` ends a statement that would be the same with whatever followed it. In the head of a
+/// loop it says which part is which, in the place of the body or by itself it says that nothing is
+/// done, and behind a word that may stand alone it says that nothing belongs to that word.
+fn ends_as_any(mark: Node<'_>, statement: Node<'_>) -> bool {
+    let holds_nothing = |node: Node<'_>| {
+        let mut cursor = node.walk();
+        node.named_children(&mut cursor).all(|own| own.is_extra())
+    };
+    match statement.kind() {
+        "for_statement" | "foreach_statement" => mark
+            .prev_sibling()
+            .is_some_and(|before| matches!(before.kind(), "endfor" | "endforeach")),
+        "empty_statement" => false,
+        "return_statement" | "break_statement" | "continue_statement" | "exit_statement" => {
+            !holds_nothing(statement)
+        }
+        "expression_statement" => statement
+            .named_child(0)
+            .is_none_or(|own| own.kind() != "yield_expression" || !holds_nothing(own)),
+        _ => true,
     }
 }
 

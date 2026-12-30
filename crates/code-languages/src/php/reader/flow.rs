@@ -37,6 +37,8 @@ pub(super) enum Opened {
     Generics,
     /// What a comment says of a statement holds no longer.
     Said,
+    /// The arms of a `match` end.
+    Match,
 }
 
 impl<'t> Reader<'t, '_> {
@@ -91,6 +93,9 @@ impl<'t> Reader<'t, '_> {
                     self.generics.pop();
                 }
                 Opened::Said => self.said.clear(),
+                Opened::Match => {
+                    self.matched.pop();
+                }
             }
         }
     }
@@ -210,6 +215,9 @@ impl<'t> Reader<'t, '_> {
                 if !self.scopes.is_deep() {
                     self.doubt(node.byte_range());
                 }
+                let subject = above.gave("condition").and_then(value_of);
+                self.matched.push(subject.and_then(truth_of));
+                self.later(around, Opened::Match);
                 self.scopes.fork();
                 self.later(around, Opened::Fork);
             }
@@ -448,5 +456,17 @@ fn value_of<'g, 't>(gives: &'g Gives<'t>) -> Option<&'g Value<'t>> {
     match gives {
         Gives::Value(value) | Gives::Element(value, _) => Some(value),
         Gives::Type(_) | Gives::Arguments(_) => None,
+    }
+}
+
+/// Whether a value is written out as `true` or as `false`; none for any other.
+fn truth_of(value: &Value<'_>) -> Option<bool> {
+    let is_it = |name: &str| value.term.kind == TermKind::Builtin(name.to_owned());
+    if !value.is_written {
+        None
+    } else if is_it("true") {
+        Some(true)
+    } else {
+        is_it("false").then_some(false)
     }
 }

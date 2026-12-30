@@ -3,7 +3,7 @@
 use yw_code_model::interfaces::{Protocol, Side};
 use yw_code_model::names::RelativePath;
 
-use super::contents::Piece;
+use super::contents::{Description, Piece};
 use super::report::{Found, Report, report};
 use super::tree::NodeId;
 use super::{InterfaceReader, InterfaceReport, is_called};
@@ -16,8 +16,11 @@ const METHODS: [&str; 9] = [
 /// The key of operations whose methods are written out.
 const MORE_METHODS: &str = "additionalOperations";
 
+/// Who may ask, for an operation or, beside the paths, for each that says nothing of it itself.
+const SECURITY: &str = "security";
+
 /// What stands beside the paths and holds for every operation.
-const FOR_ALL: [&str; 2] = ["security", "servers"];
+const FOR_ALL: &str = "servers";
 
 /// Reads documents of OpenAPI 3.
 #[derive(Debug, Clone, Copy)]
@@ -29,7 +32,7 @@ impl InterfaceReader for OpenApiReader {
     }
 
     fn version(&self) -> &'static str {
-        "openapi-1"
+        "openapi-2"
     }
 
     fn operations(&self, path: &RelativePath, text: &[u8]) -> InterfaceReport {
@@ -72,13 +75,15 @@ fn operations(report: &mut Report<'_, '_>, route: &str, item: NodeId) {
         node: item,
         is_apart: |key| METHODS.contains(&key) || key == MORE_METHODS,
     };
-    let for_all = FOR_ALL.iter().filter_map(|key| tree.get(tree.root(), key));
-    let for_all: Vec<_> = for_all.map(|entry| Piece::whole(entry.value)).collect();
+    let for_all = |key| tree.get(tree.root(), key).map(|entry| entry.value);
     for (key, entry) in known {
         let method = key.to_ascii_uppercase();
         let name = tree.text_of(entry.value, "operationId");
+        let own = tree.get(entry.value, SECURITY).map(|entry| entry.value);
+        let shared_security = for_all(SECURITY).filter(|_| own.is_none());
         let mut pieces = vec![Piece::whole(entry.value), shared];
-        pieces.extend(&for_all);
+        pieces.extend(shared_security.map(Piece::whole));
+        pieces.extend(for_all(FOR_ALL).map(Piece::whole));
         report.add(&Found {
             side: Side::Unstated,
             protocol: Protocol::Http,
@@ -87,7 +92,10 @@ fn operations(report: &mut Report<'_, '_>, route: &str, item: NodeId) {
             method: Some(method),
             route,
             at: &entry.at,
-            pieces: &pieces,
+            description: Description {
+                pieces: &pieces,
+                security: own.or(shared_security),
+            },
         });
     }
 }

@@ -306,14 +306,22 @@ impl<'t> Visitor<'t> for Reader<'t, '_> {
         }
         let kind = node.kind();
         let around = above.map_or("", |above| above.node.kind());
+        let is_attribute = matches!(kind, "attribute_item" | "inner_attribute_item");
+        let is_in_broken = above.is_some_and(|above| above.node.is_error());
+        if is_in_broken && !is_attribute && !node.is_extra() && !items::is_item(kind) {
+            // An attribute before it speaks of something that could not be read.
+            self.standing.begin();
+            self.standing.end();
+        }
         if node.is_error() || node.is_missing() {
             self.broken(node);
+            if above.is_some() {
+                return Way::Past;
+            }
             // At the root the error is the file, which may hold items all the same.
-            return if above.is_none() {
-                Way::Into
-            } else {
-                Way::Past
-            };
+            self.standing.begin();
+            self.depth += 1;
+            return Way::Into;
         }
         if !node.is_named() || node.is_extra() || is_passed(kind, field, around) {
             if kind == "visibility_modifier" && around == items::NAMELESS_FIELDS {
@@ -321,12 +329,12 @@ impl<'t> Visitor<'t> for Reader<'t, '_> {
             }
             return Way::Past;
         }
-        if above.is_some_and(|above| above.node.is_error()) && !items::is_item(kind) {
-            return Way::Past;
-        }
-        if matches!(kind, "attribute_item" | "inner_attribute_item") {
+        if is_attribute {
             self.standing.attribute(node, around, self.source);
             self.words(node);
+            return Way::Past;
+        }
+        if is_in_broken && !items::is_item(kind) {
             return Way::Past;
         }
         let own = self.standing.begin();

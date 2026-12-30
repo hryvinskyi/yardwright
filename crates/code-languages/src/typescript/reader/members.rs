@@ -1,6 +1,7 @@
 //! Classes and objects with a name, and their members.
 
 use std::collections::{HashMap, HashSet};
+use std::mem::take;
 
 use tree_sitter::Node;
 use yw_code_model::facts::{DeclarationKind, LocalId, NamePath, SupertypeRole, Visibility};
@@ -10,11 +11,13 @@ use yw_code_model::terms::{Term, TermKind};
 use super::flow::Opened;
 use super::functions::{Frame, Receiver};
 use super::items::New;
+use super::names::nowhere;
 use super::values::{Value, taken};
 use super::{Given, Left, Reader, terms};
 use crate::parts::digests::Portion;
 use crate::parts::scopes::Reach;
 use crate::typescript::comments::Comment;
+use crate::typescript::outline::Kind;
 use crate::typescript::written::{
     Holds, child_of, has_token, holds, inner, member_name, named_children,
 };
@@ -33,6 +36,9 @@ pub(super) enum Shape {
 /// The declaration that holds a member, and what it is.
 pub(super) type Holder = (LocalId, Shape);
 
+/// A member by whether the type itself has it and not each object, and by its name.
+type Own<'t> = (bool, &'t str);
+
 /// A type with members that the walk is in.
 #[derive(Debug)]
 pub(super) struct Class<'t> {
@@ -46,13 +52,15 @@ pub(super) struct Class<'t> {
     /// Whether it extends anything, named or not.
     pub(super) is_extending: bool,
     /// The members that its text declares.
-    pub(super) names: HashSet<&'t str>,
+    pub(super) names: HashSet<Own<'t>>,
     /// Its fields of which nobody states a type.
-    pub(super) untyped: HashMap<&'t str, LocalId>,
+    pub(super) untyped: HashMap<Own<'t>, LocalId>,
     /// What its own code puts into its fields.
-    pub(super) put: HashMap<&'t str, Vec<Term>>,
+    pub(super) put: HashMap<Own<'t>, Vec<Term>>,
     /// The fields that an object may be without, so that it has what stands above its class.
     pub(super) unsure: HashMap<&'t str, LocalId>,
+    /// The members of an object that nothing is spread behind yet.
+    pub(super) members: Vec<LocalId>,
 }
 
 impl<'t> Class<'t> {
@@ -68,6 +76,7 @@ impl<'t> Class<'t> {
             untyped: HashMap::new(),
             put: HashMap::new(),
             unsure: HashMap::new(),
+            members: Vec::new(),
         }
     }
 }
@@ -117,6 +126,11 @@ impl<'t> Reader<'t, '_> {
                 "readonly" | "override_modifier" => found.is_property = true,
                 "static" => found.is_static = true,
                 "get" => found.is_getter = true,
+                // The grammars have a word of its own for the two when a line ends between them.
+                "static get" => {
+                    found.is_static = true;
+                    found.is_getter = true;
+                }
                 "set" => found.is_setter = true,
                 "async" | "*" | "abstract" | "declare" | "accessor" | "decorator" | "comment" => {}
                 // The words end where the declaration begins.
@@ -158,6 +172,10 @@ impl<'t> Reader<'t, '_> {
         };
         let is_decorated = self.rebound.is_decorated(node);
         self.rebound.note(id, is_decorated);
+        self.tell_namespace_beside(named);
+        if named.is_none() {
+            self.keep_own_name(node, given);
+        }
         self.see_names(node, Reach::Block);
         let body = node.child_by_field_name("body");
         let mut class = Class {
@@ -170,7 +188,8 @@ impl<'t> Reader<'t, '_> {
                 .child_by_field_name("name")
                 .or_else(|| member.child_by_field_name("property"));
             let name = name.and_then(|name| member_name(name, self.source));
-            class.names.extend(name.map(|name| name.text));
+            let is_static = self.modifiers(member).is_static;
+            class.names.extend(name.map(|name| (is_static, name.text)));
         }
         self.hold(node, body, class);
         self.tell_heritage(node, id);
@@ -251,15 +270,18 @@ impl<'t> Reader<'t, '_> {
         } else {
             Receiver::Object
         };
-        let Some((container, shape)) = self.holder(around) else {
-            return;
-        };
-        self.receive(node, receiver);
         let own = node
             .child_by_field_name("name")
             .or_else(|| node.child_by_field_name("property"));
-        let Some((own, (name, at))) = own.and_then(|own| Some((own, self.member_name(own)?)))
-        else {
+        let own = own.and_then(|own| Some((own, self.member_name(own)?)));
+        let Some((container, shape)) = self.holder(around) else {
+            if let Some((_, (name, _))) = own {
+                self.facts.word(name);
+            }
+            return;
+        };
+        self.receive(node, receiver);
+        let Some((own, (name, at))) = own else {
             return;
         };
         let native = node.child_by_field_name("type").map(|own| {
@@ -321,7 +343,7 @@ impl<'t> Reader<'t, '_> {
                 self.mark(value, Portion::Body);
             }
             if let (None, Some(id), Some(class)) = (stated, id, self.classes.last_mut()) {
-                class.untyped.insert(name, id);
+                class.untyped.insert((written.is_static, name), id);
             }
         }
         if let Some(id) = id {
@@ -338,24 +360,27 @@ impl<'t> Reader<'t, '_> {
         let Some((name, _)) = own.and_then(|own| self.member_name(own)) else {
             return;
         };
+        let own = (self.modifiers(left.node).is_static, name);
         if let (Some(value), Some(class)) = (taken(left, "value"), self.classes.last_mut()) {
-            class.put.entry(name).or_default().push(value.term);
+            class.put.entry(own).or_default().push(value.term);
         }
     }
 
-    /// Notes what is given to a member. In JavaScript that declares a field of the present object.
+    /// Notes what is given to a member. In JavaScript that declares a field of the present object,
+    /// of which a comment before the assignment may state the type.
     pub(super) fn put(&mut self, target: Node<'t>, term: Term) {
+        let said = self.said.remove(&target.id());
         let name = target.child_by_field_name("property");
         let Some((name, at)) = name.and_then(|name| self.member_name(name)) else {
             return;
         };
         let object = target.child_by_field_name("object");
-        let is_own = object.is_some_and(|object| object.kind() == "this")
-            && self.receivers.last() == Some(&Receiver::Object);
+        let is_own = self.is_member_of_this(target);
         self.replace(object, Some(name));
         if !is_own {
             return;
         }
+        let own = (false, name);
         let is_script = self.file.hears;
         let is_sure = self.is_given_to_every_object();
         let Some(class) = self.classes.last_mut() else {
@@ -364,11 +389,12 @@ impl<'t> Reader<'t, '_> {
         if class.shape != Shape::Class {
             return;
         }
-        class.put.entry(name).or_default().push(term);
+        class.put.entry(own).or_default().push(term);
         if is_sure {
             class.unsure.remove(name);
         }
-        if !is_script || class.id.is_none() || !class.names.insert(name) {
+        if !is_script || class.id.is_none() || !class.names.insert(own) {
+            self.state_field(own, said);
             return;
         }
         let container = class.id;
@@ -382,10 +408,77 @@ impl<'t> Reader<'t, '_> {
             ..New::of(target, name, at, DeclarationKind::Field)
         });
         if let (Some(id), Some(class)) = (id, self.classes.last_mut()) {
-            class.untyped.insert(name, id);
+            class.untyped.insert(own, id);
             if class.is_extending && !is_sure {
                 class.unsure.insert(name, id);
             }
+        }
+        self.state_field(own, said);
+    }
+
+    /// Whether a target is a member of the present object, as `this.x` is.
+    fn is_member_of_this(&self, target: Node<'t>) -> bool {
+        let object = target.child_by_field_name("object");
+        object.is_some_and(|object| object.kind() == "this")
+            && self.receivers.last() == Some(&Receiver::Object)
+    }
+
+    /// Gives a field the type that a comment states, unless one was stated of it before.
+    fn state_field(&mut self, own: Own<'t>, said: Option<Term>) {
+        let Some(said) = said else { return };
+        let id = self.classes.last_mut();
+        let id = id.and_then(|class| class.untyped.remove(&own));
+        if let Some(field) = id.and_then(|id| self.facts.declaration(id)) {
+            field.result = said;
+        }
+    }
+
+    /// Reads what stands before and in an assignment to a member: what a comment says of the value,
+    /// and the name of a function or a class that no declaration holds.
+    pub(super) fn enter_member(&mut self, target: Node<'t>, value: Node<'t>) {
+        let index = target.child_by_field_name("index");
+        // Any other index is a value, which only a run tells.
+        let index = index.filter(|index| index.kind() == "string");
+        let name = target.child_by_field_name("property").or(index);
+        let Some((name, _)) = name.and_then(|name| self.member_name(name)) else {
+            return;
+        };
+        let is_own = target.kind() == "member_expression" && self.is_member_of_this(target);
+        let mut value = inner(value, self.source);
+        let is_function = holds(value) == Some(Holds::Function);
+        if is_own && !is_function && value.kind() != "assignment_expression" {
+            let comment = self.take_comment();
+            let said = self.hear(|source, meaning| comment.stated(source, meaning));
+            self.said.extend(said.map(|said| (target.id(), said)));
+        }
+        self.speak_of(value);
+        // In `a.x = b.y = …` both are given the last one.
+        while value.kind() == "assignment_expression"
+            && let Some(right) = value.child_by_field_name("right")
+        {
+            value = inner(right, self.source);
+        }
+        if !matches!(holds(value), Some(Holds::Function | Holds::Class)) {
+            return;
+        }
+        let is_declared = self.classes.last().is_some_and(|class| {
+            let is_field = self.file.hears || class.names.contains(&(false, name));
+            is_own && is_field && class.shape == Shape::Class && class.id.is_some()
+        });
+        if !is_declared {
+            self.facts.word(name);
+        }
+    }
+
+    /// Gives the comment before an assignment to the function that is assigned.
+    pub(super) fn speak_of(&mut self, value: Node<'t>) {
+        let value = inner(value, self.source);
+        if holds(value) == Some(Holds::Function) {
+            let given = Given {
+                comment: self.take_comment(),
+                ..Given::default()
+            };
+            self.given.insert(value.id(), given);
         }
     }
 
@@ -407,7 +500,7 @@ impl<'t> Reader<'t, '_> {
             self.rebound.note(Some(id), true);
         }
         for (name, id) in class.untyped {
-            let put = class.put.remove(name);
+            let put = class.put.remove(&name);
             let own = self.facts.declaration(id);
             if let (Some(put), Some(own)) = (put, own)
                 && let Some(term) = terms::union(put, own.site.span)
@@ -456,10 +549,14 @@ impl<'t> Reader<'t, '_> {
             }
             return;
         }
+        let known = self.member_name(key);
         let Some((container, _)) = self.holder(around) else {
+            if let Some((name, _)) = known {
+                self.facts.word(name);
+            }
             return;
         };
-        let Some((name, at)) = self.member_name(key) else {
+        let Some((name, at)) = known else {
             self.mark(node, Portion::Body);
             return;
         };
@@ -481,6 +578,7 @@ impl<'t> Reader<'t, '_> {
                 },
             )
         });
+        self.note_member(id);
         if is_function {
             self.rebound.note_loose(id);
             let given = Given {
@@ -507,10 +605,16 @@ impl<'t> Reader<'t, '_> {
 
     /// `name` in an object, which is a member with the value of the variable.
     pub(super) fn enter_shorthand(&mut self, node: Node<'t>, around: Option<Node<'t>>) {
+        let (name, at) = (self.source.text(node), self.source.span(node));
         let Some((container, _)) = self.holder(around) else {
+            // For a variable of a function no reference stands, which would hold the name.
+            let own = self.lookup(name, false);
+            let own = own.and_then(|id| self.outline.binding(id));
+            if own.is_some_and(|own| !own.is_item && matches!(own.kind, Kind::Variable)) {
+                self.facts.word(name);
+            }
             return;
         };
-        let (name, at) = (self.source.text(node), self.source.span(node));
         let id = self.declare(New {
             container: Some(container),
             visibility: Visibility::Public,
@@ -518,7 +622,60 @@ impl<'t> Reader<'t, '_> {
             space: self.space(),
             ..New::of(node, name, at, DeclarationKind::Field)
         });
+        self.note_member(id);
         self.results.extend(id.map(|id| (node.id(), id)));
+    }
+
+    /// Notes a member that an object writes out.
+    pub(super) fn note_member(&mut self, id: Option<LocalId>) {
+        if let Some(class) = self.classes.last_mut()
+            && class.shape == Shape::Object
+        {
+            class.members.extend(id);
+        }
+    }
+
+    /// `...x` in an object that a constant holds. The object has the members of `x`, and those take
+    /// the place of the ones that are written before it.
+    pub(super) fn take_in_members(&mut self, id: LocalId, node: Node<'t>) {
+        if let Some(class) = self.classes.last_mut() {
+            for own in take(&mut class.members) {
+                self.rebound.note(Some(own), true);
+            }
+        }
+        let Some(value) = node.named_child(0) else {
+            return;
+        };
+        let value = inner(value, self.source);
+        let known = self.path_of_supertype(value);
+        let known = known.filter(|_| self.may_hold_members(value));
+        let (path, at) = known.unwrap_or_else(|| (nowhere(self.source.text(value)), value));
+        self.add_supertype(Some(id), SupertypeRole::Mixes, path, at);
+    }
+
+    /// Whether the members of what a name stands for are found where it is declared: another file
+    /// says that itself.
+    fn may_hold_members(&self, value: Node<'t>) -> bool {
+        if value.kind() != "identifier" {
+            return value.kind() == "member_expression";
+        }
+        let own = self.lookup(self.source.text(value), false);
+        let Some(own) = own.and_then(|id| self.outline.binding(id)) else {
+            return false;
+        };
+        match own.kind {
+            Kind::Import(_) => own.is_lasting(),
+            Kind::Enum => true,
+            Kind::Variable => own.is_item && own.holds(self.source) == Some(Holds::Object),
+            Kind::Function
+            | Kind::Class
+            | Kind::Interface
+            | Kind::Alias
+            | Kind::Namespace(_)
+            | Kind::Parameter(_)
+            | Kind::Said
+            | Kind::Hidden => false,
+        }
     }
 
     /// Gives a declaration the type of the value that stands for it.

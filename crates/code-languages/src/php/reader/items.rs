@@ -36,6 +36,13 @@ pub(super) struct Class<'t> {
     put: HashMap<&'t str, Vec<Term>>,
 }
 
+/// A class that is written where it is made, as it was declared.
+#[derive(Debug)]
+pub(super) struct Nameless {
+    id: Option<LocalId>,
+    own: Option<NamePath>,
+}
+
 /// What the properties or the constants of one statement have in common.
 #[derive(Debug, Default)]
 pub(super) struct Members {
@@ -232,11 +239,13 @@ impl<'t> Reader<'t, '_> {
                 ..Class::default()
             },
         );
+        self.read_clauses(node);
         self.tell_members(node, comment);
     }
 
     /// A class that is written where it is made. It is named by its place, as `class@Shop.open` for
-    /// the first one in the method `open` of `Shop`.
+    /// the first one in the method `open` of `Shop`. What it is made with belongs to the code around
+    /// it, so that it is not the present class yet.
     pub(super) fn enter_nameless_class(&mut self, node: Node<'t>) {
         let place = self.place().unwrap_or_default();
         let count = self.nameless.entry(place.clone()).or_default();
@@ -258,8 +267,18 @@ impl<'t> Reader<'t, '_> {
         let own = space
             .map(|space| own_type(space, &name))
             .filter(|_| id.is_some());
+        self.unnamed.push(Nameless { id, own });
+    }
+
+    /// The attributes or the members of a class without a name begin, in which it is the present
+    /// class. `whole` is the class where what it stands under is to be read too.
+    pub(super) fn enter_part_of_nameless_class(&mut self, part: Node<'t>, whole: Option<Node<'t>>) {
+        let Some(Nameless { id, own }) = self.unnamed.last() else {
+            return;
+        };
+        let (id, own) = (*id, own.clone());
         self.hold_class(
-            node,
+            part,
             id,
             Class {
                 own,
@@ -267,6 +286,9 @@ impl<'t> Reader<'t, '_> {
                 ..Class::default()
             },
         );
+        if let Some(whole) = whole {
+            self.read_clauses(whole);
+        }
     }
 
     /// The declaration that this place is in, with the name of its class before its own.
@@ -278,9 +300,9 @@ impl<'t> Reader<'t, '_> {
     }
 
     /// The type of the class that is written where it is made.
-    pub(super) fn nameless_class(&self, node: Node<'t>) -> Option<Term> {
+    pub(super) fn leave_nameless_class(&mut self, node: Node<'t>) -> Option<Term> {
         let at = self.source.span(node);
-        let own = self.classes.last()?.own.clone()?;
+        let own = self.unnamed.pop()?.own?;
         Some(terms::named(own, Vec::new(), at))
     }
 
@@ -291,6 +313,10 @@ impl<'t> Reader<'t, '_> {
             self.held.push(id);
             self.later(node, Opened::Held);
         }
+    }
+
+    /// States what the present class stands under.
+    fn read_clauses(&mut self, node: Node<'t>) {
         let mut cursor = node.walk();
         let clauses: Vec<_> = node
             .named_children(&mut cursor)
@@ -585,7 +611,7 @@ impl<'t> Reader<'t, '_> {
         }
     }
 
-    /// Notes what is given to a property of the present object.
+    /// Notes what is given to a property of the present object or of its class.
     pub(super) fn put(&mut self, target: Node<'t>, term: Term) {
         let mut target = target;
         let mut is_part = false;
@@ -596,26 +622,44 @@ impl<'t> Reader<'t, '_> {
             target = inner;
             is_part = true;
         }
-        if target.kind() != "member_access_expression" {
-            return;
-        }
-        let (Some(object), Some(name)) = (
-            target.child_by_field_name("object"),
-            target.child_by_field_name("name"),
-        ) else {
+        let Some(name) = self.own_property(target) else {
             return;
         };
-        if self.source.text(object) != "$this" || name.kind() != "name" {
-            return;
-        }
         let term = if is_part {
             terms::unknown(self.source.span(target))
         } else {
             term
         };
-        let name = self.source.text(name);
         if let Some(class) = self.classes.last_mut() {
             class.put.entry(name).or_default().push(term);
+        }
+    }
+
+    /// The name of the property of the present object or of its class that an expression stands for.
+    fn own_property(&self, target: Node<'t>) -> Option<&'t str> {
+        let name = target.child_by_field_name("name")?;
+        match target.kind() {
+            "member_access_expression" => {
+                let object = target.child_by_field_name("object")?;
+                let is_own = self.source.text(object) == "$this" && name.kind() == "name";
+                is_own.then(|| self.source.text(name))
+            }
+            "scoped_property_access_expression" => {
+                let scope = self.source.text(target.child_by_field_name("scope")?);
+                let is_own = match Relative::of(scope) {
+                    Some(Relative::Own | Relative::Static) => true,
+                    Some(Relative::Parent) => false,
+                    None => {
+                        let own = self.classes.last()?.own.as_ref();
+                        own.is_some_and(|own| {
+                            let named = self.leads(&Written::of(scope), NameKind::Class);
+                            named.candidates == own.candidates
+                        })
+                    }
+                };
+                variable(name, self.source).filter(|_| is_own)
+            }
+            _ => None,
         }
     }
 

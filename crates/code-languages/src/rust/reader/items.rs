@@ -3,8 +3,8 @@
 use tree_sitter::Node;
 use yw_code_model::digest::Digest;
 use yw_code_model::facts::{
-    ChildModule, Declaration, DeclarationKind, Import, LocalId, ModuleRef, NameGround, NamePath,
-    Parameter, ReferenceRole, Supertype, SupertypeRole, Target, Visibility,
+    ChildModule, Declaration, DeclarationKind, Import, LocalId, NameGround, NamePath, Parameter,
+    ReferenceRole, Supertype, SupertypeRole, Target, Visibility,
 };
 use yw_code_model::gaps::GapReason;
 use yw_code_model::place::Span;
@@ -15,6 +15,7 @@ use crate::parts::paths::NamePathBuilder;
 use crate::parts::scopes::Reach;
 use crate::parts::walk::{Open, Way};
 use crate::rust::library::future_of;
+use crate::rust::lookup::within;
 use crate::rust::standing::Own;
 use crate::rust::written::{Segment, Written, is_type_name};
 
@@ -218,13 +219,12 @@ impl<'t> Reader<'t, '_> {
             self.gap(GapReason::UnresolvedName, name.node, Some(detail));
             return;
         }
-        let ModuleRef::Tree(mut module) = self.lookup.above_children(scope) else {
+        let Some(site) = self.source.site(self.source.span(name.node)) else {
             return;
         };
-        module.push(name.name.to_owned());
-        if let Some(site) = self.source.site(self.source.span(name.node)) {
+        for above in self.lookup.above_children(scope) {
             let child = ChildModule {
-                module: ModuleRef::Tree(module),
+                module: within(&above, name.name),
                 conditions: self.standing.conditions().to_vec(),
             };
             self.facts.child(child, site);

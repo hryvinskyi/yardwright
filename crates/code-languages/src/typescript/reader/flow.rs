@@ -10,9 +10,10 @@ use yw_code_model::terms::{Term, TermKind};
 use super::values::{Tag, Value};
 use super::{Left, Reader, terms};
 use crate::parts::checks::Checks;
+use crate::parts::digests::Portion;
 use crate::parts::scopes::Reach;
 use crate::typescript::outline::{Change, Kind};
-use crate::typescript::written::{Fixed, fixed, has_token, named_children};
+use crate::typescript::written::{Fixed, fixed, has_token, is_optional, named_children};
 
 /// How many loops may lie in each other within a function until what the inner ones change is taken
 /// from the outer ones.
@@ -157,6 +158,16 @@ impl<'t> Reader<'t, '_> {
         self.see_names(node, Reach::Block);
     }
 
+    /// Notes the `;` behind what the head of a loop declares. It parts the head as the others do.
+    pub(super) fn mark_head(&mut self, node: Node<'t>) {
+        let first = node.child_by_field_name("initializer");
+        if let Some(end) = first.and_then(|own| own.child(own.child_count().saturating_sub(1)))
+            && end.kind() == ";"
+        {
+            self.mark(end, Portion::Tokens);
+        }
+    }
+
     pub(super) fn fork(&mut self, node: Node<'t>, opened: Opened, checks: Checks<'t>, holds: bool) {
         self.scopes.fork();
         self.later(node, opened);
@@ -296,8 +307,10 @@ impl<'t> Reader<'t, '_> {
                     self.fork(node, Opened::Maybe, Checks::default(), true);
                 }
             }
+            // Behind a `?.` that gave nothing they are not run.
             ("call_expression", Some("arguments"))
-                if above.gave("function").is_some_and(|of| of.bare.is_some()) =>
+                if is_optional(around)
+                    || above.gave("function").is_some_and(|of| of.bare.is_some()) =>
             {
                 self.fork(node, Opened::Maybe, Checks::default(), true);
             }

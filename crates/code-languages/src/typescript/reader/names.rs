@@ -23,6 +23,20 @@ pub(super) struct Within {
     pub(super) module: ModuleRef,
     /// The namespace, when it is one of the file.
     pub(super) space: Option<usize>,
+    /// Whether a class, a function or an enum has the same name, which has all the members that the
+    /// namespace does not give to others.
+    pub(super) is_beside: bool,
+}
+
+impl Within {
+    /// All of another module.
+    pub(super) const fn of_module(module: ModuleRef) -> Self {
+        Self {
+            module,
+            space: None,
+            is_beside: false,
+        }
+    }
 }
 
 /// A name that leads nowhere.
@@ -209,6 +223,29 @@ impl<'t> Reader<'t, '_> {
         ))
     }
 
+    pub(super) fn within_space(&self, space: usize, is_beside: bool) -> Option<Within> {
+        Some(Within {
+            module: self.module_of_space(space)?,
+            space: Some(space),
+            is_beside,
+        })
+    }
+
+    /// The namespace that a name of the file stands for, alone or beside something else.
+    pub(super) fn within_named(&self, own: &Binding<'t>) -> Option<Within> {
+        if let Kind::Namespace(space) = own.kind {
+            return self.within_space(space, false);
+        }
+        self.within_space(own.beside?, true)
+    }
+
+    /// Whether a member of this name is one of a module or a namespace, and not of what shares its
+    /// name with it.
+    pub(super) fn is_within(&self, within: &Within, name: &str) -> bool {
+        let shared = within.space.filter(|_| within.is_beside);
+        shared.is_none_or(|space| self.outline.gives(space, name))
+    }
+
     /// A name of the file itself.
     pub(super) fn own_path(&self, space: usize, name: &str) -> NamePath {
         self.module_of_space(space).map_or_else(
@@ -348,15 +385,12 @@ impl<'t> Reader<'t, '_> {
             Kind::Function | Kind::Class | Kind::Enum => {
                 let path = self.path_told(id, at);
                 value.is_called_by(&path);
+                value.within = self.within_named(own);
                 self.refer(role, name, Target::Path(path), at);
             }
-            Kind::Namespace(space) => {
-                let path = self.path(id);
-                value.within = self.module_of_space(*space).map(|module| Within {
-                    module,
-                    space: Some(*space),
-                });
-                self.refer(role, name, Target::Path(path), at);
+            Kind::Namespace(_) => {
+                value.within = self.within_named(own);
+                self.refer(role, name, Target::Path(self.path(id)), at);
             }
             Kind::Import(import) => {
                 let default = imported_from(import.module.as_ref(), DEFAULT, name);
@@ -371,10 +405,7 @@ impl<'t> Reader<'t, '_> {
                 value.called = Some(terms::result_of(result, at));
                 value.takes_types = true;
                 if !matches!(import.what, What::Named(_)) {
-                    value.within = import.module.clone().map(|module| Within {
-                        module,
-                        space: None,
-                    });
+                    value.within = import.module.clone().map(Within::of_module);
                 }
                 self.refer(role, name, Target::Path(path), at);
             }
@@ -403,12 +434,7 @@ impl<'t> Reader<'t, '_> {
                 let path = inner.map_or_else(|| nowhere(name), |_| self.own_path(space, name));
                 self.refer(role, name, Target::Path(path), place);
                 return Value {
-                    within: inner.and_then(|inner| {
-                        Some(Within {
-                            module: self.module_of_space(inner)?,
-                            space: Some(inner),
-                        })
-                    }),
+                    within: inner.and_then(|inner| self.within_space(inner, false)),
                     ..Value::unknown(at)
                 };
             };
@@ -427,12 +453,7 @@ impl<'t> Reader<'t, '_> {
             };
             let term = term.unwrap_or_else(|| terms::unknown(at));
             let mut value = Value::of(term, at);
-            if let Kind::Namespace(inner) = own.kind {
-                value.within = self.module_of_space(inner).map(|module| Within {
-                    module,
-                    space: Some(inner),
-                });
-            }
+            value.within = self.within_named(own);
             let path = self.path(id);
             value.is_called_by(&path);
             (path, value)

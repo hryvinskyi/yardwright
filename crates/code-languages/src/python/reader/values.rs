@@ -74,6 +74,12 @@ impl<'t> Reader<'t, '_> {
                 Value::of(terms::builtin("bool", at))
             }
             "none" => Value::of(terms::null(at)),
+            // What it puts in is any of the values that it goes through.
+            "list_splat" => {
+                let of = left.parts.first();
+                let term = of.map(|of| terms::element(&of.gives.term, at));
+                Value::of(term.unwrap_or_else(|| terms::unknown(at)))
+            }
             "list" => self.written_out("list", left, at),
             "set" => self.written_out("set", left, at),
             "tuple" | "expression_list" => self.written_out("tuple", left, at),
@@ -89,7 +95,7 @@ impl<'t> Reader<'t, '_> {
                     ..Value::unknown(at)
                 }
             }
-            "parenthesized_expression" | "keyword_argument" | "with_item" => {
+            "parenthesized_expression" | "keyword_argument" | "with_item" | "dictionary_splat" => {
                 let part = left.parts.into_iter().next_back();
                 part.map_or_else(|| Value::unknown(at), |part| part.gives)
             }
@@ -179,15 +185,20 @@ impl<'t> Reader<'t, '_> {
     }
 
     fn written_out(&mut self, kind: &str, left: Open<'t, Value>, at: Span) -> Value {
+        // How many values a star puts in is not told, nor where those behind it stand.
+        let mut parts = left.parts.iter();
+        let star = parts.position(|part| part.node.kind() == "list_splat");
         let mut items: Vec<Value> = left.parts.into_iter().map(|part| part.gives).collect();
-        let held = items.iter().map(|item| item.term.clone()).collect();
-        let held = if items.is_empty() {
-            Vec::new()
+        let held: Vec<Term> = items.iter().map(|item| item.term.clone()).collect();
+        let term = if star.is_some() && kind == "tuple" {
+            let any = terms::union(held, at);
+            terms::tuple_of_any(any.unwrap_or_else(|| terms::unknown(at)), at)
+        } else if held.is_empty() {
+            terms::collection(kind, Vec::new(), at)
         } else {
-            vec![held]
+            terms::collection(kind, vec![held], at)
         };
-        let term = terms::collection(kind, held, at);
-        items.truncate(MOST_ITEMS);
+        items.truncate(star.unwrap_or(MOST_ITEMS).min(MOST_ITEMS));
         Value {
             items,
             ..Value::of(term)
@@ -202,6 +213,11 @@ impl<'t> Reader<'t, '_> {
     fn dictionary(&mut self, left: Open<'t, Value>, at: Span) -> Value {
         let (mut keys, mut values) = (Vec::new(), Vec::new());
         for pair in left.parts {
+            if pair.node.kind() == "dictionary_splat" {
+                keys.push(terms::element(&pair.gives.term, at));
+                values.push(terms::item(&pair.gives.term, terms::Key::Other, at));
+                continue;
+            }
             let mut items = pair.gives.items.into_iter();
             if let (Some(key), Some(value)) = (items.next(), items.next()) {
                 keys.push(key.term);

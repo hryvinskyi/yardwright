@@ -1,0 +1,51 @@
+What stands at each place of a tuple, also where only the graph knows that a value is one.
+==> package.json
+{"name": "acme-pairs", "version": "1.0.0"}
+==> src/pairs.ts
+export class Foo { hit(): void {} }
+export class Bar { hit(): void {} }
+export function pair(): [Foo, Bar] { return [new Foo(), new Bar()]; }
+export function named(): [first: Foo, second?: Bar] { return [new Foo()]; }
+export function longer(): [Foo, ...Bar[]] { return [new Foo()]; }
+export function listed(): Foo[] { return []; }
+==> src/stated.ts
+import { Bar, Foo } from './pairs';
+export function run(p: [Foo, Bar], q: [Foo, ...Bar[]], n: number): void {
+  const [a, b] = p;
+  a.hit(); b.hit(); p[1].hit(); p[2].hit(); p[n].hit();
+~ hit calls src/pairs.ts#Foo::hit
+~ hit@2 calls src/pairs.ts#Bar::hit
+~ hit@3 calls src/pairs.ts#Bar::hit
+~ hit@4 gap unknown_receiver
+~ hit@5 may_call src/pairs.ts#Foo::hit
+~ hit@5 may_call src/pairs.ts#Bar::hit
+  const [, ...rest] = p;
+  rest[0].hit(); q[1].hit();
+~ hit may_call src/pairs.ts#Foo::hit
+~ hit may_call src/pairs.ts#Bar::hit
+~ hit@2 may_call src/pairs.ts#Foo::hit
+~ hit@2 may_call src/pairs.ts#Bar::hit
+}
+==> src/given.ts
+import { listed, longer, named, pair } from './pairs';
+export function run(): void {
+  const [c, d] = pair();
+  c.hit(); d.hit(); pair()[1].hit(); pair()[2].hit();
+~ hit calls src/pairs.ts#Foo::hit
+~ hit@2 calls src/pairs.ts#Bar::hit
+~ hit@3 calls src/pairs.ts#Bar::hit
+~ hit@4 gap unknown_receiver
+  const [, e] = named(); const [, f] = longer(); const [, g] = listed();
+  e?.hit(); f.hit(); g.hit();
+~ hit calls src/pairs.ts#Bar::hit
+~ hit@2 may_call src/pairs.ts#Foo::hit
+~ hit@2 may_call src/pairs.ts#Bar::hit
+~ hit@3 calls src/pairs.ts#Foo::hit
+  const [, ...rest] = pair();
+  rest[0].hit();
+~ hit may_call src/pairs.ts#Foo::hit
+~ hit may_call src/pairs.ts#Bar::hit
+  for (const one of pair()) one.hit();
+~ hit may_call src/pairs.ts#Foo::hit
+~ hit may_call src/pairs.ts#Bar::hit
+}

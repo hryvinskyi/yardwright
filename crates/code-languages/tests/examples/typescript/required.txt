@@ -1,0 +1,34 @@
+A file that is another module as a whole has the default of that one, unlike a file that passes on its names.
+==> package.json
+{"name": "acme-tools", "version": "1.0.0"}
+==> lib/make.js
+module.exports = function make() {};
+==> lib/index.js
+module.exports = require('./make');
+==> lib/taking.js
+const build = require('./index');
+build();
+~ build calls lib/make.js#default
+==> lib/importing.js
+import build from './index';
+~ build references lib/make.js#default
+build();
+~ build calls lib/make.js#default
+==> lib/running.js
+const run = require('./index');
+run();
+~ run calls lib/make.js#default
+==> lib/compiled.js
+exports.default = function () {};
+==> lib/assigning.js
+Object.assign(exports, require('./compiled'));
+==> lib/spreading.js
+module.exports = { ...require('./compiled') };
+==> lib/copied.js
+import first from './assigning';
+~ first references lib/compiled.js#default
+import second from './spreading';
+~ second references lib/compiled.js#default
+first(); second();
+~ first may_call lib/compiled.js#default
+~ second may_call lib/compiled.js#default

@@ -56,10 +56,12 @@ impl Term {
             TermKind::Class(term)
             | TermKind::Element(term)
             | TermKind::Awaited(term)
+            | TermKind::Place { of: term, .. }
             | TermKind::Function { result: term }
             | TermKind::Member { receiver: term, .. } => vec![term],
             TermKind::Without { term, removed } => vec![term, removed],
             TermKind::Only { term, kept } => vec![term, kept],
+            TermKind::AsContract { of, contract } => vec![of, contract],
         }
     }
 
@@ -127,10 +129,12 @@ impl Term {
             TermKind::Class(term)
             | TermKind::Element(term)
             | TermKind::Awaited(term)
+            | TermKind::Place { of: term, .. }
             | TermKind::Function { result: term }
             | TermKind::Member { receiver: term, .. } => vec![term],
             TermKind::Without { term, removed } => vec![term, removed],
             TermKind::Only { term, kept } => vec![term, kept],
+            TermKind::AsContract { of, contract } => vec![of, contract],
         }
     }
 }

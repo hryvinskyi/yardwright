@@ -53,6 +53,23 @@ const OF_NODE: [&str; 40] = [
     "zlib",
 ];
 
+/// The modules inside those of Node.js. A longer name that is none of them is one of a directory,
+/// which only begins like a module of Node.js.
+const INSIDE_NODE: [&str; 12] = [
+    "assert/strict",
+    "dns/promises",
+    "fs/promises",
+    "inspector/promises",
+    "path/posix",
+    "path/win32",
+    "readline/promises",
+    "stream/consumers",
+    "stream/promises",
+    "stream/web",
+    "timers/promises",
+    "util/types",
+];
+
 /// The module that a file is, counted from the root of the repository.
 pub(crate) fn module_of(path: &RelativePath) -> Vec<String> {
     let parts = path.parts().collect();
@@ -79,14 +96,17 @@ pub(super) fn module_named(directory: &Directory, written: &str) -> Option<Modul
     }
     let first = *parts.first()?;
     let of_node = first.strip_prefix("node:");
-    if let Some(own) = of_node.or_else(|| OF_NODE.contains(&first).then_some(first)) {
+    let is_known = OF_NODE.contains(&written) || INSIDE_NODE.contains(&written);
+    if let Some(own) = of_node.or_else(|| is_known.then_some(first)) {
         let path = [&[own], parts.get(1..).unwrap_or_default()].concat();
         return Some(ModuleRef::Package {
             name: "node".to_owned(),
             path: path.into_iter().map(str::to_owned).collect(),
         });
     }
-    let name = if first.starts_with('@') { 2 } else { 1 };
+    // `@` alone is no scope of packages. Projects give the name to a directory of their own.
+    let is_scope = first.starts_with('@') && first.len() > 1;
+    let name = if is_scope { 2 } else { 1 };
     // The name of a package may end like that of a file.
     let parts = if parts.len() > name {
         without_ending(parts)

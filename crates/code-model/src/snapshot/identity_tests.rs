@@ -19,13 +19,14 @@ fn inputs() -> SnapshotInputs {
         files: Digest::of(b"files"),
         packages: Digest::of(b"packages"),
         interfaces: Digest::of(b"interfaces"),
+        evidence: Digest::of(b"evidence"),
     }
 }
 
 #[test]
 fn another_input_of_any_kind_makes_another_snapshot() {
     type Edit = fn(&mut SnapshotInputs);
-    let edits: [(&str, Edit); 13] = [
+    let edits: [(&str, Edit); 14] = [
         ("repository", |it| {
             it.repository = RepositoryId::parse("gadgets").unwrap();
         }),
@@ -57,6 +58,7 @@ fn another_input_of_any_kind_makes_another_snapshot() {
         ("files", |it| it.files = Digest::of(b"other")),
         ("packages", |it| it.packages = Digest::of(b"other")),
         ("interfaces", |it| it.interfaces = Digest::of(b"other")),
+        ("evidence", |it| it.evidence = Digest::of(b"other")),
     ];
     let mut seen = BTreeMap::from([(inputs().identity(), "nothing")]);
     for (what, edit) in edits {

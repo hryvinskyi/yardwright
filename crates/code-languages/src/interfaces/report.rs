@@ -8,7 +8,7 @@ use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::interfaces::{InterfaceFact, Protocol, Side};
 use yw_code_model::names::RelativePath;
 
-use super::contents::{Contents, Piece};
+use super::contents::{Contents, Description};
 use super::document::{Document, Loose, REFERENCE, is_inside};
 use super::tree::{Entry, Node, NodeId, Tree};
 use super::{Described, InterfaceReport};
@@ -53,8 +53,7 @@ pub(super) struct Found<'p> {
     pub method: Option<String>,
     pub route: &'p str,
     pub at: &'p Range<usize>,
-    /// All that describes it.
-    pub pieces: &'p [Piece],
+    pub description: Description<'p>,
 }
 
 /// Reads a document.
@@ -226,7 +225,7 @@ impl<'d, 'f> Report<'d, 'f> {
                 method: found.method.clone(),
                 route: Some(found.route.to_owned()),
                 handler: None,
-                content: self.contents.digest(found.pieces),
+                content: self.contents.digest(found.description),
                 site: self.document.site(found.at),
             },
         });
@@ -270,17 +269,22 @@ impl<'d, 'f> Report<'d, 'f> {
             let gap = self.document.gap(GapReason::TooManyFacts, None, detail);
             gaps.push(gap);
         };
-        if self.left_operations > 0 {
-            tell(&format!(
-                "{} operations behind the first {MOST_OPERATIONS} are not kept",
-                self.left_operations
-            ));
+        match self.left_operations {
+            0 => {}
+            1 => tell(&format!(
+                "1 operation behind the first {MOST_OPERATIONS} is not kept"
+            )),
+            several => tell(&format!(
+                "{several} operations behind the first {MOST_OPERATIONS} are not kept"
+            )),
         }
         if self.contents.is_cut() {
             tell("a change of the document counts as one of each operation in it");
         }
-        if self.left_gaps > 0 {
-            tell(&format!("{} more things are not known", self.left_gaps));
+        match self.left_gaps {
+            0 => {}
+            1 => tell("1 more thing is not known"),
+            several => tell(&format!("{several} more things are not known")),
         }
         InterfaceReport {
             operations: self.operations,

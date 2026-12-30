@@ -11,11 +11,20 @@ pub(super) use crate::parts::terms::{
 /// What `async def` gives before it is waited for.
 const COROUTINE: &str = "Coroutine";
 
+/// The type of a row of values with a type for each of its places.
+const TUPLE: &str = "tuple";
+
+/// What stands for any number of places more.
+const ANY_NUMBER: &str = "...";
+
+/// How many places of a tuple that the text writes out are told apart.
+const MOST_PLACES: usize = 16;
+
 /// The types of the language and its library that are gone through value by value.
 const COLLECTIONS: [&str; 13] = [
     "list",
     "set",
-    "tuple",
+    TUPLE,
     "dict",
     "Iterable",
     "Iterator",
@@ -46,8 +55,35 @@ fn brought(term: &Term) -> Option<(&str, &[Term])> {
     (path.candidates.is_empty()).then_some((path.written.as_str(), arguments.as_slice()))
 }
 
+/// The types at the places of a tuple, and whether the first of them stands at each of any number of
+/// places; none for any other type.
+fn row(term: &Term) -> Option<(&[Term], bool)> {
+    let (TUPLE, held) = brought(term)? else {
+        return None;
+    };
+    Some(match held {
+        [own, more] if brought(more).is_some_and(|(name, _)| name == ANY_NUMBER) => {
+            (std::slice::from_ref(own), true)
+        }
+        _ => (held, false),
+    })
+}
+
+/// What stands behind the type of a tuple that has any number of values of it.
+pub(super) fn any_number(at: Span) -> Term {
+    nameless(ANY_NUMBER, Vec::new(), at)
+}
+
+/// A tuple of any number of values of one type.
+pub(super) fn tuple_of_any(held: Term, at: Span) -> Term {
+    nameless(TUPLE, vec![held, any_number(at)], at)
+}
+
 /// What going through a value gives.
 pub(super) fn element(term: &Term, at: Span) -> Term {
+    if let Some((held, _)) = row(term) {
+        return union(held.iter().cloned(), at).unwrap_or_else(|| unknown(at));
+    }
     if let Some((name, arguments)) = brought(term) {
         let held = arguments.first().filter(|_| COLLECTIONS.contains(&name));
         return held.cloned().unwrap_or_else(|| unknown(at));
@@ -61,8 +97,65 @@ pub(super) fn element(term: &Term, at: Span) -> Term {
     unknown(at)
 }
 
-/// What a value holds at a key: at a number, or at one that is not told.
-pub(super) fn item(term: &Term, is_numbered: bool, at: Span) -> Term {
+/// What stands at one place of the values that a value gives one after the other.
+pub(super) fn place(term: &Term, place: usize, at: Span) -> Term {
+    if let Some((held, is_any_number)) = row(term) {
+        let place = if is_any_number { 0 } else { place };
+        return held.get(place).cloned().unwrap_or_else(|| unknown(at));
+    }
+    match u32::try_from(place) {
+        Ok(place) if is_deferred(term) => {
+            let of = Box::new(term.clone());
+            stated(TermKind::Place { of, at: place }, at)
+        }
+        Ok(_) | Err(_) => element(term, at),
+    }
+}
+
+/// What stands between the brackets behind a value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Key {
+    /// A place, counted from 0.
+    Place(usize),
+    /// A place counted from the end, of which the last one is 1.
+    FromEnd(usize),
+    /// Anything else: a name, a text, several of them.
+    Other,
+}
+
+impl Key {
+    /// The key that this text is; none stands for one of several parts.
+    pub(super) fn written(text: Option<&str>) -> Self {
+        let text = text.unwrap_or_default();
+        let (from_end, digits) = match text.strip_prefix('-') {
+            Some(digits) => (true, digits.trim_start()),
+            None => (false, text),
+        };
+        match digits.parse::<usize>() {
+            Ok(place) if from_end && place > 0 => Self::FromEnd(place),
+            Ok(place) => Self::Place(place),
+            Err(_) => Self::Other,
+        }
+    }
+}
+
+/// What a value holds at a key.
+pub(super) fn item(term: &Term, key: Key, at: Span) -> Term {
+    if let Some((held, is_any_number)) = row(term) {
+        let from_start = match key {
+            Key::Place(number) => Some(number),
+            Key::FromEnd(number) if !is_any_number => {
+                return held
+                    .len()
+                    .checked_sub(number)
+                    .and_then(|number| held.get(number))
+                    .cloned()
+                    .unwrap_or_else(|| unknown(at));
+            }
+            Key::FromEnd(_) | Key::Other => None,
+        };
+        return from_start.map_or_else(|| element(term, at), |number| place(term, number, at));
+    }
     if let Some((name, arguments)) = brought(term) {
         let position = usize::from(name == "dict");
         let held = arguments
@@ -70,12 +163,13 @@ pub(super) fn item(term: &Term, is_numbered: bool, at: Span) -> Term {
             .filter(|_| COLLECTIONS.contains(&name));
         return held.cloned().unwrap_or_else(|| unknown(at));
     }
-    // Only the graph knows what another file declares, and it takes the first type that one holds:
-    // for a key that is not a number that may be the type of the keys.
-    if is_numbered && is_deferred(term) {
-        return stated(TermKind::Element(Box::new(term.clone())), at);
+    // Only the graph knows what another file declares, and of what is no tuple it takes the first type
+    // that it holds: for a key that is not a number that may be the type of the keys.
+    match key {
+        Key::Place(number) if is_deferred(term) => place(term, number, at),
+        Key::FromEnd(_) if is_deferred(term) => element(term, at),
+        Key::Place(_) | Key::FromEnd(_) | Key::Other => unknown(at),
     }
-    unknown(at)
 }
 
 /// What waiting for a value gives.
@@ -92,9 +186,20 @@ pub(super) fn awaited(term: &Term, at: Span) -> Term {
     unknown(at)
 }
 
-/// A collection that the text writes out, with what its values are.
+/// A collection that the text writes out, with what its values are. What stands at each place of a
+/// tuple is kept, unless there are too many of them.
 pub(super) fn collection(name: &str, held: Vec<Vec<Term>>, at: Span) -> Term {
+    if name == TUPLE
+        && let [places] = held.as_slice()
+        && places.len() <= MOST_PLACES
+    {
+        return nameless(TUPLE, places.clone(), at);
+    }
     let held = held.into_iter().map(|values| union(values, at));
     let held: Option<Vec<Term>> = held.collect();
-    nameless(name, held.unwrap_or_default(), at)
+    let mut held = held.unwrap_or_default();
+    if name == TUPLE && !held.is_empty() {
+        held.push(any_number(at));
+    }
+    nameless(name, held, at)
 }

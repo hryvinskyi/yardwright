@@ -1,7 +1,7 @@
 //! What a path of names means: a local variable, an item, or a member of a type.
 
 use tree_sitter::Node;
-use yw_code_model::facts::{Local, NameGround, NamePath, ReferenceRole, Target};
+use yw_code_model::facts::{Local, NamePath, ReferenceRole, Target};
 use yw_code_model::gaps::GapReason;
 use yw_code_model::place::{Site, Span};
 use yw_code_model::terms::{Origin, Term, TermKind};
@@ -125,8 +125,7 @@ impl<'t, 'r> Reader<'t, 'r> {
     fn qualifier(&mut self, path: &PathSoFar<'t>) -> Option<Term> {
         let before = path.path.segments.len().checked_sub(1)?;
         let (mut owner, read) = if let Some(start) = &path.start {
-            let member = path.path.segments.first()?.name;
-            (self.started(start, member), 0)
+            (started(start), 0)
         } else {
             let own = (0..before).find(|at| self.is_type(path, *at))?;
             let owner = self.plain_type(path, own + 1, ReferenceRole::Type, false);
@@ -139,29 +138,6 @@ impl<'t, 'r> Reader<'t, 'r> {
             self.refer_to_member(ReferenceRole::Type, *segment, receiver);
         }
         Some(owner)
-    }
-
-    /// The type whose member is meant by `<Client as Port>::send`.
-    fn started(&self, start: &Start, member: &str) -> Term {
-        let Some(of_trait) = &start.of_trait else {
-            return start.own.clone();
-        };
-        let TermKind::Named { path, .. } = &start.own.kind else {
-            return of_trait.clone();
-        };
-        let is_here = path
-            .candidates
-            .first()
-            .is_some_and(|own| own.ground == NameGround::SameFile);
-        if !is_here {
-            // A member of the type itself would be found first, and only its file tells of one.
-            return terms::assumed(start.own.clone());
-        }
-        let members = &self.lookup.outline().inherent;
-        if members.contains(&(path.name(), member)) {
-            return Term::unknown(GapReason::SeveralTargets, start.own.at);
-        }
-        start.own.clone()
     }
 
     /// Whether a segment of a path is a type and not a module.
@@ -471,6 +447,25 @@ impl<'t, 'r> Reader<'t, 'r> {
         let item = leads.item()?;
         self.lookup.outline().items.get(item).map(|item| &item.kind)
     }
+}
+
+/// The type whose member is meant by `<Client as Port>::send`: the client as a port, so that no method
+/// of its own is. Of a type that the text leaves open only the trait is known.
+fn started(start: &Start) -> Term {
+    let Some(contract) = &start.of_trait else {
+        return start.own.clone();
+    };
+    if matches!(
+        start.own.kind,
+        TermKind::Parameter { .. } | TermKind::Unknown(_)
+    ) {
+        return contract.clone();
+    }
+    let kind = TermKind::AsContract {
+        of: Box::new(start.own.clone()),
+        contract: Box::new(contract.clone()),
+    };
+    Term::new(kind, start.own.at, Origin::Declared)
 }
 
 /// Whether a name is that of a type of the language itself.

@@ -9,6 +9,7 @@ use yw_code_model::place::Span;
 
 use super::flow::Opened;
 use super::items::New;
+use super::members::Shape;
 use super::names::{Within, imported_from, nowhere, path_of_import, whole_module};
 use super::values::Value;
 use super::{Given, Left, Reader};
@@ -20,8 +21,8 @@ use crate::typescript::modules::module_named;
 use crate::typescript::outline::{Kind, What, imported, taken_names};
 use crate::typescript::passing::{Gift, MARK, Passed, gifts_to_any, passed, says_new, through};
 use crate::typescript::written::{
-    DEFAULT, Holds, child_of, holds, inner, literal, member_name, module_taken, named_children,
-    plain, token,
+    DEFAULT, Holds, child_of, has_token, holds, inner, literal, member_name, module_taken,
+    named_children, plain, token,
 };
 
 /// A name that a file passes on, with its place and its node.
@@ -88,7 +89,14 @@ impl<'t> Reader<'t, '_> {
         };
         let target = Target::Path(path.clone());
         self.refer(ReferenceRole::Import, text, target, at);
-        self.import(Some(self.source.text(own)), path, (false, everything), at);
+        let own = self.source.text(own);
+        self.import(Some(own), path, (false, everything), at);
+        if what == What::Required {
+            // The name stands for the one thing too that the module may consist of. A search for the
+            // uses of that thing finds the file by this name.
+            let path = imported_from(module, DEFAULT, text);
+            self.import(Some(own), path, (false, false), at);
+        }
     }
 
     /// `const x = require('./y')` and `const { x } = require('./y')`.
@@ -137,10 +145,7 @@ impl<'t> Reader<'t, '_> {
         let path = whole_module(module.as_ref(), self.source.text(first));
         self.import(None, path, (false, false), self.source.span(first));
         Value {
-            within: module.map(|module| Within {
-                module,
-                space: None,
-            }),
+            within: module.map(Within::of_module),
             ..Value::unknown(at)
         }
     }
@@ -154,6 +159,8 @@ impl<'t> Reader<'t, '_> {
             for own in named_children(clause) {
                 if let Some(name) = own.child_by_field_name("name") {
                     let alias = own.child_by_field_name("alias").unwrap_or(name);
+                    let is_type = has_token(node, "type") || has_token(own, "type");
+                    self.refer_to_passed(name, is_type);
                     self.pass_own(name, plain(alias, self.source));
                 }
             }
@@ -218,11 +225,28 @@ impl<'t> Reader<'t, '_> {
         self.import(Some(inner), path, (true, true), at);
     }
 
+    /// States where a name leads in a list of those that are passed on. It may be one of a value or,
+    /// when there is no such value or the list says so, one of a type.
+    pub(super) fn refer_to_passed(&mut self, node: Node<'t>, is_type: bool) {
+        let (name, at) = (self.source.text(node), self.source.span(node));
+        let value = self.lookup(name, false);
+        let of_type = self.lookup(name, true);
+        if let Some(id) = of_type.filter(|_| is_type || value.is_none()) {
+            let target = Target::Path(self.path(id));
+            self.refer(ReferenceRole::Type, name, target, at);
+            return;
+        }
+        let own = value.and_then(|id| self.outline.binding(id));
+        if own.is_some_and(|own| !own.is_item && matches!(own.kind, Kind::Variable)) {
+            // For a variable of a block no reference stands, which would hold the name.
+            self.facts.word(name);
+        }
+        self.read_name(name, at, ReferenceRole::Value, false);
+    }
+
     /// Passes a name of the file on, under its own name or another one.
     pub(super) fn pass_own(&mut self, node: Node<'t>, outer: &'t str) {
-        let name = self.source.text(node);
-        self.facts.word(name);
-        let at = self.source.span(node);
+        let (name, at) = (self.source.text(node), self.source.span(node));
         let known = self.lookup(name, false).or_else(|| self.lookup(name, true));
         let outline = self.outline;
         let Some((id, own)) = known.and_then(|id| Some((id, outline.binding(id)?))) else {
@@ -248,8 +272,12 @@ impl<'t> Reader<'t, '_> {
         self.offer(outer, path, everything, at);
     }
 
-    /// States one value of a name that is passed on. Other files find each of them.
+    /// States one value of a name that is passed on. Other files find each of them. A name whose
+    /// value cannot be told is kept, so that a search for it does not claim that it is not there.
     fn offer(&mut self, outer: &'t str, path: NamePath, everything: bool, at: Span) {
+        if path.candidates.is_empty() {
+            self.facts.word(outer);
+        }
         let is_unsure = self.outline.is_unsure(outer);
         let unsure = is_unsure.then(|| (nowhere(outer), false));
         for (path, everything) in [Some((path, everything)), unsure].into_iter().flatten() {
@@ -329,7 +357,7 @@ impl<'t> Reader<'t, '_> {
                         }
                     }
                 }
-                Gift::Module(text) if is_top && !is_lost => self.pass_all(text),
+                Gift::Module(text) if is_top && !is_lost => self.pass_copy(text),
                 Gift::Module(_) => {}
                 Gift::Any(place) => self.gap(GapReason::DynamicName, self.source.span(place)),
             }
@@ -382,6 +410,7 @@ impl<'t> Reader<'t, '_> {
             return Way::Into;
         };
         let Some(own) = self.passed_by(left) else {
+            self.enter_member(left, right);
             return Way::Into;
         };
         let outline = self.outline;
@@ -389,12 +418,14 @@ impl<'t> Reader<'t, '_> {
             if let Passed::One(name) = own {
                 self.offer_nothing(name);
             }
+            self.speak_of(right);
             self.passed.insert(left.id());
             return Way::Into;
         }
         let value = outline.value_of(node, self.source).unwrap_or(right);
         if self.functions.len() > 1 {
             self.offer_later(own, left, value);
+            self.speak_of(right);
             return Way::Into;
         }
         if !matches!(own, Passed::Any(_)) {
@@ -415,6 +446,8 @@ impl<'t> Reader<'t, '_> {
                 let at = self.source.span(left);
                 if let Some(text) = module_taken(value, self.source) {
                     self.pass_all(text);
+                    let path = self.default_of(text);
+                    self.offer(DEFAULT, path, false, self.source.span(text));
                 } else {
                     self.export_value(node, (DEFAULT, at, None), value, comment);
                 }
@@ -458,15 +491,37 @@ impl<'t> Reader<'t, '_> {
         self.import(None, path, (true, true), self.source.span(text));
     }
 
-    /// `...require('./x')` in what a file passes on.
+    /// The one thing that another module consists of, or what it passes on as its default.
+    fn default_of(&self, text: Node<'t>) -> NamePath {
+        let module = self.module(text);
+        imported_from(module.as_ref(), DEFAULT, self.source.text(text))
+    }
+
+    /// Passes on a copy of what another module does. A copy has a default only when that is one of
+    /// the names there: what the module consists of is nothing that is copied.
+    fn pass_copy(&mut self, text: Node<'t>) {
+        self.pass_all(text);
+        if self.outline.is_given(DEFAULT) && !self.outline.is_open(DEFAULT) {
+            return;
+        }
+        let at = self.source.span(text);
+        for path in [self.default_of(text), nowhere(DEFAULT)] {
+            self.offer(DEFAULT, path, false, at);
+        }
+    }
+
+    /// `...x` in an object: what a file passes on, or one that a constant holds.
     pub(super) fn enter_spread(&mut self, node: Node<'t>, around: Option<Node<'t>>) {
         if !around.is_some_and(|around| self.passes_on.contains(&around.id())) {
+            if let Some((id, Shape::Object)) = self.holder(around) {
+                self.take_in_members(id, node);
+            }
             return;
         }
         let value = node.named_child(0);
         let Some(value) = value else { return };
         if let Some(text) = module_taken(value, self.source) {
-            self.pass_all(text);
+            self.pass_copy(text);
         } else {
             self.gap(GapReason::DynamicName, self.source.span(value));
         }

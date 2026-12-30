@@ -129,10 +129,12 @@ pub fn called_with(call: Term, arguments: Vec<Term>) -> Term {
         | TermKind::ValueOf(_)
         | TermKind::Member { .. }
         | TermKind::Element(_)
+        | TermKind::Place { .. }
         | TermKind::Awaited(_)
         | TermKind::Union(_)
         | TermKind::Without { .. }
-        | TermKind::Only { .. }) => other,
+        | TermKind::Only { .. }
+        | TermKind::AsContract { .. }) => other,
     };
     Term::new(kind, at, origin)
 }
@@ -202,6 +204,7 @@ pub const fn is_deferred(term: &Term) -> bool {
         | TermKind::ValueOf(_)
         | TermKind::Member { .. }
         | TermKind::Element(_)
+        | TermKind::Place { .. }
         | TermKind::Awaited(_)
         | TermKind::Union(_)
         | TermKind::Without { .. }
@@ -214,7 +217,8 @@ pub const fn is_deferred(term: &Term) -> bool {
         | TermKind::This
         | TermKind::Parent
         | TermKind::Class(_)
-        | TermKind::Function { .. } => false,
+        | TermKind::Function { .. }
+        | TermKind::AsContract { .. } => false,
     }
 }
 
@@ -224,6 +228,7 @@ fn collapsed(term: Term) -> Term {
         match &inner.kind {
             TermKind::Class(of)
             | TermKind::Element(of)
+            | TermKind::Place { of, .. }
             | TermKind::Awaited(of)
             | TermKind::Member { receiver: of, .. }
             | TermKind::ResultOf(Call {
@@ -245,7 +250,8 @@ fn collapsed(term: Term) -> Term {
             | TermKind::ValueOf(_)
             | TermKind::Union(_)
             | TermKind::Without { .. }
-            | TermKind::Only { .. } => return term,
+            | TermKind::Only { .. }
+            | TermKind::AsContract { .. } => return term,
         }
     }
 }
@@ -290,6 +296,10 @@ pub fn without_places(term: &Term) -> Term {
             name: name.clone(),
         },
         TermKind::Element(of) => TermKind::Element(boxed(of)),
+        TermKind::Place { of, at } => TermKind::Place {
+            of: boxed(of),
+            at: *at,
+        },
         TermKind::Awaited(of) => TermKind::Awaited(boxed(of)),
         TermKind::Union(terms) => TermKind::Union(all(terms)),
         TermKind::Without { term, removed } => TermKind::Without {
@@ -299,6 +309,10 @@ pub fn without_places(term: &Term) -> Term {
         TermKind::Only { term, kept } => TermKind::Only {
             term: boxed(term),
             kept: boxed(kept),
+        },
+        TermKind::AsContract { of, contract } => TermKind::AsContract {
+            of: boxed(of),
+            contract: boxed(contract),
         },
         TermKind::Unknown(_)
         | TermKind::Null

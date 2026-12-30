@@ -124,6 +124,9 @@ pub(super) struct Reader<'t, 'r> {
     defaults: HashMap<usize, Term>,
     /// The types that comments give to values.
     casts: HashMap<usize, Term>,
+    /// The types that comments state of members, by the node that names each where it is given a
+    /// value.
+    said: HashMap<usize, Term>,
     /// The declarations whose signatures are written apart from their code.
     by_signature: HashSet<LocalId>,
     /// How many classes without a name each place holds.
@@ -177,6 +180,7 @@ impl<'t, 'r> Reader<'t, 'r> {
             changed: HashMap::new(),
             defaults: HashMap::new(),
             casts: HashMap::new(),
+            said: HashMap::new(),
             by_signature: HashSet::new(),
             nameless: HashMap::new(),
             shapes: Shapes::default(),
@@ -222,6 +226,11 @@ impl<'t, 'r> Reader<'t, 'r> {
     /// one of them does not claim that it is not there.
     fn pass_broken(&mut self, node: Node<'t>) {
         self.gap(GapReason::GrammarError, self.source.span(node));
+        self.keep_words(node);
+    }
+
+    /// Keeps the names in a part of the text that states nothing.
+    fn keep_words(&mut self, node: Node<'t>) {
         let text = self.source.text(node);
         for word in text.split(|letter: char| {
             letter.is_ascii() && !letter.is_ascii_alphanumeric() && !matches!(letter, '_' | '$')
@@ -324,13 +333,14 @@ impl<'t> Reader<'t, '_> {
             "export_statement" => return self.enter_export(node),
             "import_alias"
             | "namespace_export"
-            | "jsx_closing_element"
             | "statement_identifier"
             | "jsx_namespace_name"
             | "nested_identifier" => {
                 self.keep_words(node);
                 return Way::Past;
             }
+            // The element that it ends says what its name stands for.
+            "jsx_closing_element" => return Way::Past,
             "variable_declarator" => return self.enter_variable(node, around, comment),
             "function_declaration" | "generator_function_declaration" | "function_signature" => {
                 self.enter_function(node, &comment);
@@ -402,9 +412,12 @@ impl<'t> Reader<'t, '_> {
                 self.spaces.extend(self.outline.space_of(node));
                 self.later(node, Opened::Space);
             }
+            "for_statement" => {
+                self.mark_head(node);
+                self.enter_block(node);
+            }
             "program"
             | "statement_block"
-            | "for_statement"
             | "for_in_statement"
             | "catch_clause"
             | "switch_body"
@@ -504,17 +517,11 @@ impl<'t> Reader<'t, '_> {
     /// Goes to a name in an object that stands for a member and its value.
     fn meet_shorthand(&mut self, node: Node<'t>, around: Option<Node<'t>>) -> Way<'t> {
         if around.is_some_and(|around| self.passes_on.contains(&around.id())) {
+            self.refer_to_passed(node, false);
             self.pass_own(node, self.source.text(node));
             return Way::Past;
         }
         self.enter_shorthand(node, around);
         Way::Into
-    }
-
-    /// Keeps the names in a part of the text that states nothing.
-    fn keep_words(&mut self, node: Node<'t>) {
-        for word in self.source.text(node).split(['.', ':', ' ', '=']) {
-            self.facts.word(word.trim());
-        }
     }
 }

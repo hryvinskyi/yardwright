@@ -1,0 +1,66 @@
+Star imports that run only sometimes, and definitions that do so behind one.
+==> pyproject.toml
+[project]
+name = "acme-stars"
+version = "1.0.0"
+==> fast.py
+def send() -> None:
+    pass
+
+
+def star() -> None:
+    pass
+==> slow.py
+def send() -> None:
+    pass
+==> pick.py
+try:
+    from fast import *
+except ImportError:
+    from slow import *
+
+
+def go() -> None:
+    send()
+~ send may_call fast.py#send
+~ send may_call slow.py#send
+==> fallback.py
+try:
+    from fast import *
+except ImportError:
+    def star() -> None:
+        pass
+
+
+def go() -> None:
+    star()
+~ star may_call fast.py#star
+~ star may_call fallback.py#star
+==> alone.py
+try:
+    import json
+except ImportError:
+    json = None
+else:
+    def load() -> None:
+        pass
+
+
+def go() -> None:
+    load()
+~ load calls alone.py#load
+==> users.py
+import alone
+import fallback
+import pick
+
+
+def run() -> None:
+    pick.send()
+~ send may_call fast.py#send
+~ send may_call slow.py#send
+    fallback.star()
+~ star may_call fast.py#star
+~ star may_call fallback.py#star
+    alone.load()
+~ load calls alone.py#load

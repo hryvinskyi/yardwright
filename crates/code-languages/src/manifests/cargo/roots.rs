@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::names::{Directory, RelativePath};
-use yw_code_model::packages::SourceRoot;
+use yw_code_model::packages::{Reach, SourceRoot};
 
 use crate::manifests::ManifestFiles;
 use crate::manifests::paths::{child, resolved};
@@ -124,6 +124,7 @@ impl Roots {
                 prefix,
                 each_file_alone,
                 test,
+                reach: Reach::default(),
             });
         }
     }

@@ -635,13 +635,17 @@ impl GraphReader for MemoryGraph {
     }
 
     fn observations(&self, target: SymbolId, most: usize) -> Result<Vec<Observation>, ReadError> {
-        Ok(self
+        let of_target = |observation: &&Observation| observation.target == target;
+        let mut runs: Vec<Observation> = self
             .observations
             .iter()
-            .filter(|observation| observation.target == target)
-            .take(most)
+            .filter(of_target)
             .cloned()
-            .collect())
+            .collect();
+        // Those of one report stay in the order in which it gives them.
+        runs.sort_by_key(|observation| observation.report);
+        runs.truncate(most);
+        Ok(runs)
     }
 
     fn resolved(&self, reference: ReferenceId) -> Result<Option<Resolution>, ReadError> {

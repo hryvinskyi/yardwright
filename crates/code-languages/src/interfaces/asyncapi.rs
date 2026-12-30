@@ -6,7 +6,7 @@ use yw_code_model::gaps::GapReason;
 use yw_code_model::interfaces::{Protocol, Side};
 use yw_code_model::names::RelativePath;
 
-use super::contents::Piece;
+use super::contents::{Description, Piece};
 use super::report::{Found, Report, report};
 use super::tree::NodeId;
 use super::{InterfaceReader, InterfaceReport, is_called};
@@ -36,7 +36,7 @@ impl InterfaceReader for AsyncApiReader {
     }
 
     fn version(&self) -> &'static str {
-        "asyncapi-1"
+        "asyncapi-2"
     }
 
     fn operations(&self, path: &RelativePath, text: &[u8]) -> InterfaceReport {
@@ -152,6 +152,7 @@ fn events<'d>(
     messages: impl Iterator<Item = (Option<&'d str>, NodeId)>,
 ) {
     let tree = report.tree();
+    let security = tree.get(operation.node, "security");
     let mut is_empty = true;
     for (key, message) in messages {
         is_empty = false;
@@ -176,17 +177,20 @@ fn events<'d>(
             method: None,
             route: operation.address,
             at: operation.at,
-            pieces: &[
-                Piece::whole(node),
-                Piece {
-                    node: operation.node,
-                    is_apart,
-                },
-                Piece {
-                    node: operation.channel,
-                    is_apart,
-                },
-            ],
+            description: Description {
+                pieces: &[
+                    Piece::whole(node),
+                    Piece {
+                        node: operation.node,
+                        is_apart,
+                    },
+                    Piece {
+                        node: operation.channel,
+                        is_apart,
+                    },
+                ],
+                security: security.map(|entry| entry.value),
+            },
         });
     }
     if is_empty {

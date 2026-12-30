@@ -89,6 +89,7 @@ fn at_hand(term: &Term) -> AtHand<'_> {
         | TermKind::ValueOf(_)
         | TermKind::Member { .. }
         | TermKind::Element(_)
+        | TermKind::Place { .. }
         | TermKind::Awaited(_)
         | TermKind::Union(_)
         | TermKind::Without { .. }
@@ -99,7 +100,8 @@ fn at_hand(term: &Term) -> AtHand<'_> {
         | TermKind::This
         | TermKind::Parent
         | TermKind::Class(_)
-        | TermKind::Function { .. } => AtHand::Other,
+        | TermKind::Function { .. }
+        | TermKind::AsContract { .. } => AtHand::Other,
     }
 }
 

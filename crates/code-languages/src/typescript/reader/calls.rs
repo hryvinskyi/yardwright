@@ -8,7 +8,7 @@ use yw_code_model::terms::Term;
 
 use super::values::{Tag, Value, taken};
 use super::{Left, Reader, terms};
-use crate::typescript::written::{Fixed, has_token};
+use crate::typescript::written::{Fixed, is_optional};
 
 /// How a member is taken.
 #[derive(Debug, Clone, Copy)]
@@ -75,7 +75,7 @@ impl<'t> Reader<'t, '_> {
             name,
             place,
             at,
-            is_optional: node.child_by_field_name("optional_chain").is_some(),
+            is_optional: is_optional(node),
             role,
         };
         self.member_of(of, way)
@@ -88,7 +88,7 @@ impl<'t> Reader<'t, '_> {
         let role = self.role_of(node);
         let of = self.taken_value(left, "object");
         let index = self.taken_value(left, "index");
-        let is_optional = node.child_by_field_name("optional_chain").is_some();
+        let is_optional = is_optional(node);
         if let Some(Fixed::Text(_)) = index.fixed
             && let Some((name, place)) = node
                 .child_by_field_name("index")
@@ -119,7 +119,8 @@ impl<'t> Reader<'t, '_> {
 
     fn member_of(&mut self, of: Value<'t>, way: Way<'t>) -> Value<'t> {
         let Way { name, at, .. } = way;
-        if let Some(within) = &of.within {
+        let within = of.within.as_ref();
+        if let Some(within) = within.filter(|within| self.is_within(within, name)) {
             return self.read_from(within, name, (at, way.place), way.role, None);
         }
         // Behind a `?.` that gave nothing the rest of the chain does not run.
@@ -175,7 +176,7 @@ impl<'t> Reader<'t, '_> {
             Some("Function") => self.gap(GapReason::DynamicRegistration, at),
             _ => {}
         }
-        let is_chained = of.bare.is_some() || has_token(node, "?.");
+        let is_chained = of.bare.is_some() || is_optional(node);
         let term = self.result_of_call(of, at);
         let value = Value::of(term, at);
         if is_chained { chained(value) } else { value }

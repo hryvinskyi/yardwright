@@ -131,7 +131,9 @@ impl<'t> Reader<'t, '_> {
                         self.put(node, term);
                     }
                 }
-                "member_access_expression" => self.put(node, term),
+                "member_access_expression" | "scoped_property_access_expression" => {
+                    self.put(node, term);
+                }
                 "list_literal" => {
                     let at = self.source.span(node);
                     let element = terms::element(&term, at);

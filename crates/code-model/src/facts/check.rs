@@ -233,10 +233,12 @@ impl FileFacts {
                 | TermKind::Class(_)
                 | TermKind::Function { .. }
                 | TermKind::Element(_)
+                | TermKind::Place { .. }
                 | TermKind::Awaited(_)
                 | TermKind::Union(_)
                 | TermKind::Without { .. }
-                | TermKind::Only { .. } => {}
+                | TermKind::Only { .. }
+                | TermKind::AsContract { .. } => {}
                 TermKind::Builtin(own)
                 | TermKind::Member { name: own, .. }
                 | TermKind::ResultOf(Call {

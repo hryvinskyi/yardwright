@@ -4,6 +4,8 @@
 #[path = "support/facts.rs"]
 mod support;
 
+use std::fmt::Debug;
+
 use support::{declared, facts_of, facts_within, gaps, leads, offset, references_at, target, term};
 use yw_code_model::facts::DeclarationKind::{
     Alias, Constant, Enum, Field, Function, Interface, Method, Module, Type, Variant,
@@ -32,6 +34,13 @@ fn leads_from(file: &str, text: &str, mark: &str) -> String {
     target(&first.target)
 }
 
+/// What a name is used for, and where each use leads.
+fn uses_at(file: &str, text: &str, mark: &str) -> Vec<(ReferenceRole, String)> {
+    let facts = facts_of(file, text.as_bytes());
+    let found = references_at(&facts, text, mark).into_iter();
+    found.map(|one| (one.role, target(&one.target))).collect()
+}
+
 /// The type of a variable at a place of a text, which stands behind another one.
 fn local(file: &str, before: &str, text: &str, mark: &str) -> String {
     let whole = format!("{before}{text}");
@@ -50,6 +59,16 @@ fn result(file: &str, text: &str, qualified: &str) -> String {
 fn names(facts: &FileFacts) -> Vec<String> {
     let all = facts.declarations.iter();
     all.filter_map(|one| facts.qualified(one.id)).collect()
+}
+
+/// Tells every row of a table that does not hold, and not only the first one. A row is what is read,
+/// what is told of it and what is right.
+fn hold<T: Debug + PartialEq>(rows: impl IntoIterator<Item = (String, T, T)>) {
+    let wrong = rows.into_iter().filter(|(_, told, right)| told != right);
+    let wrong: Vec<_> = wrong
+        .map(|(read, told, right)| format!("{read}\n  told  {told:?}\n  right {right:?}"))
+        .collect();
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
 
 #[test]
@@ -78,7 +97,7 @@ fn a_file_has_its_language_by_its_extension_and_its_module_by_its_path() {
 
 #[test]
 fn an_import_leads_to_the_file_or_the_package_that_it_names() {
-    for (file, text, mark, expected) in [
+    let rows = [
         (TS, "import { a } from './b';", "a", "import src/b#a"),
         (TS, "import { a } from '../b.js';", "a", "import b#a"),
         (
@@ -110,6 +129,32 @@ fn an_import_leads_to_the_file_or_the_package_that_it_names() {
         ),
         (TS, "import { a } from 'node:fs';", "a", "import node:fs#a"),
         (TS, "import { a } from 'fs';", "a", "import node:fs#a"),
+        (
+            TS,
+            "import { a } from 'fs/promises';",
+            "a",
+            "import node:fs/promises#a",
+        ),
+        // Node.js has no such module, so it is a directory that only begins like one.
+        (
+            TS,
+            "import { a } from 'domain/user';",
+            "a",
+            "import abs:domain/user#a",
+        ),
+        // The name of a package may end like that of a file, and `@` alone is no part of a name.
+        (
+            TS,
+            "import { a } from '@acme/post.js';",
+            "a",
+            "import abs:@acme/post.js#a",
+        ),
+        (
+            TS,
+            "import { a } from '@/post.js';",
+            "a",
+            "import abs:@/post#a",
+        ),
         (TS, "import a from './b';", "a", "import src/b#default"),
         (TS, "import * as a from './b';", "a", "import src#b"),
         (TS, "import * as a from 'post';", "a", "import abs:#post"),
@@ -136,19 +181,11 @@ fn an_import_leads_to_the_file_or_the_package_that_it_names() {
             "a",
             "import src/b#a",
         ),
-    ] {
-        let facts = facts_of(file, text.as_bytes());
-        let found = references_at(&facts, text, mark);
-        let told: Vec<_> = found
-            .iter()
-            .map(|one| (one.role, target(&one.target)))
-            .collect();
-        assert_eq!(
-            told,
-            [(ReferenceRole::Import, expected.to_owned())],
-            "{text}"
-        );
-    }
+    ];
+    hold(rows.map(|(file, text, mark, expected)| {
+        let expected = vec![(ReferenceRole::Import, expected.to_owned())];
+        (text.to_owned(), uses_at(file, text, mark), expected)
+    }));
 }
 
 #[test]
@@ -235,6 +272,122 @@ fn a_name_that_is_used_leads_through_the_import_to_what_was_imported() {
     }
 }
 
+#[test]
+fn a_name_that_a_file_passes_on_is_used_there() {
+    let rows = [
+        (
+            JS,
+            "function go() {} module.exports = { go };",
+            "go",
+            (ReferenceRole::Value, "file src/file#go"),
+        ),
+        (
+            TS,
+            "function go() {} export { go };",
+            "go",
+            (ReferenceRole::Value, "file src/file#go"),
+        ),
+        (
+            TS,
+            "import { go } from './c'; export { go };",
+            "go",
+            (ReferenceRole::Value, "import src/c#go"),
+        ),
+        (
+            TS,
+            "interface Go {} export type { Go };",
+            "Go",
+            (ReferenceRole::Type, "file src/file#Go"),
+        ),
+        // It is read here as any other value is, and that is one use.
+        (
+            JS,
+            "function go() {} exports.run = go;",
+            "go",
+            (ReferenceRole::Value, "file src/file#go"),
+        ),
+    ];
+    hold(rows.map(|(file, text, name, (role, expected))| {
+        let used = uses_at(file, text, &format!("{name}@2"));
+        // A word would say that nobody knows what the name means there.
+        let is_word = facts_of(file, text.as_bytes())
+            .words
+            .contains(&name.to_owned());
+        let right = (vec![(role, expected.to_owned())], false);
+        (text.to_owned(), (used, is_word), right)
+    }));
+}
+
+#[test]
+fn a_namespace_adds_what_it_exports_to_whatever_else_has_its_name() {
+    let class = "class Panel { static make() {} } namespace Panel { export class Edge {} \
+                 export function build() {} function make() {} }";
+    let rows = [
+        (
+            class,
+            "Panel.build();",
+            "build@2",
+            "file src/file/Panel#build",
+        ),
+        (
+            class,
+            "new Panel.Edge();",
+            "Edge@2",
+            "file src/file/Panel#Edge",
+        ),
+        (
+            class,
+            "let a: Panel.Edge;",
+            "Edge@2",
+            "file src/file/Panel#Edge",
+        ),
+        // Nobody outside sees what a namespace keeps for itself.
+        (
+            class,
+            "Panel.make();",
+            "make@3",
+            "value src/file#Panel . make",
+        ),
+        (
+            "enum Tone { Low } namespace Tone { export function parse() {} }",
+            "Tone.parse();",
+            "parse@2",
+            "file src/file/Tone#parse",
+        ),
+        (
+            "function call() {} namespace call { export function later() {} }",
+            "call.later();",
+            "later@2",
+            "file src/file/call#later",
+        ),
+        (
+            "namespace Panel { export interface Edge {} } class Panel { static make() {} }",
+            "Panel.make();",
+            "make@2",
+            "value src/file#Panel . make",
+        ),
+        // A namespace is no type, so the name stands for the other one where a type stands.
+        (
+            "interface Tone { go(): void } namespace Tone { export function parse() {} }",
+            "function f(a: Tone) { a.go(); }",
+            "go@2",
+            "src/file#Tone . go",
+        ),
+        (
+            "namespace Tone { export function parse() {} } interface Tone { go(): void }",
+            "function f(a: Tone) { a.go(); }",
+            "go@2",
+            "src/file#Tone . go",
+        ),
+    ];
+    hold(rows.map(|(declared, used, mark, expected)| {
+        let text = format!("{declared} {used}");
+        let told = uses_at(TS, &text, mark);
+        let told: Vec<_> = told.into_iter().map(|(_, target)| target).collect();
+        (text, told, vec![expected.to_owned()])
+    }));
+}
+
 /// What a file takes in and passes on: `name` for a name of its own, `+` before what others can take
 /// from it, and `*` for all of a module.
 fn imports(file: &str, text: &str) -> Vec<String> {
@@ -250,7 +403,7 @@ fn imports(file: &str, text: &str) -> Vec<String> {
 
 #[test]
 fn a_file_says_what_others_can_take_from_it_and_where_that_comes_from() {
-    let cases: [(&str, &str, &[&str]); 27] = [
+    let cases: [(&str, &str, &[&str]); 31] = [
         (TS, "import { a as b } from './c';", &["b import src/c#a"]),
         (TS, "import * as a from './c';", &["a* import src#c"]),
         (TS, "import './c';", &[" import src#c"]),
@@ -303,6 +456,36 @@ fn a_file_says_what_others_can_take_from_it_and_where_that_comes_from() {
             JS,
             "const { a } = require('./c'); module.exports.b = a;",
             &["a import src/c#a", "+b import src/c#a"],
+        ),
+        // It is all names of the module, or the one thing that the module consists of.
+        (
+            JS,
+            "const a = require('./c');",
+            &["a* import src#c", "a import src/c#default"],
+        ),
+        (
+            TS,
+            "import a = require('./c');",
+            &["a* import src#c", "a import src/c#default"],
+        ),
+        // Unlike a file with `export *`, this one is whatever the other one is.
+        (
+            JS,
+            "module.exports = require('./c');",
+            &[
+                "+* import src#c",
+                "+default import src/c#default",
+                " import src#c",
+            ],
+        ),
+        (
+            JS,
+            "function a() {} module.exports = { ...require('./c'), default: a };",
+            &[
+                "+* import src#c",
+                " import src#c",
+                "+default file src/file#a",
+            ],
         ),
         // Which value a name has that is given several depends on when it is asked.
         (
@@ -400,7 +583,15 @@ fn a_name_that_code_may_put_another_value_under_stands_for_one_more() {
         ),
         (
             "exports.a = a; Object.assign(exports, require('./b'));",
-            &[known, unknown, "+* import src#b", " import src#b"],
+            // It copies the default, which is none where that is what the module is itself.
+            &[
+                known,
+                unknown,
+                "+* import src#b",
+                "+default import src/b#default",
+                "+default nowhere (default)",
+                " import src#b",
+            ],
         ),
         ("module.exports = { a, ...b };", &[known, unknown]),
         (
@@ -441,7 +632,12 @@ fn a_name_that_code_may_put_another_value_under_stands_for_one_more() {
              exports.a = a; const c = require('./c'); Object.defineProperty(exports, 'd', \
              { enumerable: true, get: function () { return c.d; } }); \
              __exportStar(require('./e'), exports);",
-            &["c* import src#c", "+d import src/c#d", " import src#e"],
+            &[
+                "c* import src#c",
+                "c import src/c#default",
+                "+d import src/c#d",
+                " import src#e",
+            ],
         ),
     ] {
         let text = format!("function a() {{}} {text}");
@@ -483,6 +679,11 @@ fn only_what_a_file_exports_is_there_for_others() {
                 ("h", Field, Public),
                 ("g", Function, Public),
             ],
+        ),
+        (
+            TS,
+            "export class A {} export namespace A {}",
+            vec![("A", Type, Public), ("A", Module, Public)],
         ),
     ];
     for (file, text, expected) in cases {
@@ -586,6 +787,8 @@ declare function outside(): void;
     // An object is the only one that has its members, so there is no value of its type.
     let own = [
         "Store::MOST",
+        "Kind::Big",
+        "Kind::Small",
         "table::a",
         "table::hide",
         "table::show",
@@ -724,6 +927,98 @@ fn a_class_of_javascript_has_the_fields_that_its_code_puts_into_it() {
     assert_eq!(leads_from(JS, text, "open"), "this.store . open");
 }
 
+#[test]
+fn a_static_field_and_one_of_the_objects_have_the_same_name_and_types_of_their_own() {
+    let rows = [
+        (
+            TS,
+            "class Tool {} class Two { box = new Tool(); static box = 1; }",
+            [(false, "Tool()^"), (true, "number^")],
+        ),
+        (
+            JS,
+            "class Tool {} class Two { static box = 1; constructor() { this.box = new Tool(); } }",
+            [(true, "number^"), (false, "Tool()^")],
+        ),
+    ];
+    hold(rows.map(|(file, text, expected)| {
+        let facts = facts_of(file, text.as_bytes());
+        let own = facts.declarations.iter().filter(|one| one.name == "box");
+        let told: Vec<_> = own
+            .map(|one| (one.on_type, short(&term(&one.result))))
+            .collect();
+        let expected = expected.map(|(on_type, own)| (on_type, own.to_owned()));
+        (text.to_owned(), told, expected.to_vec())
+    }));
+}
+
+#[test]
+fn an_object_stands_under_what_is_spread_in_it() {
+    let start = "import { far } from './far'; const near = { go() {} };";
+    let rows = [
+        ("{ ...near }", "file src/file#near"),
+        ("{ go() {}, ...far }", "import src/far#far"),
+        // What it brings is not known, and a gap says so.
+        ("{ ...make() }", "nowhere (make())"),
+    ];
+    hold(rows.map(|(written, expected)| {
+        let text = format!("{start} const own = {written};");
+        let facts = facts_of(TS, text.as_bytes());
+        let above = declared(&facts, "own").supertypes.iter();
+        let told: Vec<_> = above.map(|one| leads(&one.path)).collect();
+        (written.to_owned(), told, vec![expected.to_owned()])
+    }));
+}
+
+/// Without the word a search for the name would say that there is no such definition.
+#[test]
+fn a_name_that_is_defined_and_that_no_declaration_holds_is_kept_as_a_word() {
+    let rows = [
+        (JS, "register({ ringIt() {} });", true),
+        (JS, "register({ 'ringIt': 1 });", true),
+        (TS, "type Own = Base & { ringIt(): void };", true),
+        (TS, "interface Own { inner: { ringIt: string } }", true),
+        // Two things of one name that only their blocks see are not told apart.
+        (TS, "{ class ringIt {} } { class ringIt {} }", true),
+        (TS, "{ enum Own { ringIt } } { enum Own {} }", true),
+        (JS, "module.exports = function ringIt() {};", true),
+        (JS, "module.exports = class ringIt {};", true),
+        (JS, "const app = {}; app.ringIt = function () {};", true),
+        (JS, "const app = {}; app['ringIt'] = function () {};", true),
+        (
+            JS,
+            "function f() { exports.ringIt = function () {}; }",
+            true,
+        ),
+        (JS, "function f() { const ringIt = () => {}; }", true),
+        (JS, "function f(ringIt) { register({ ringIt }); }", true),
+        (
+            JS,
+            "Object.defineProperty(app, 'ringIt', { value: function () {} });",
+            true,
+        ),
+        (
+            JS,
+            "Object.defineProperty(exports, 'ringIt', { value: function () {} });",
+            true,
+        ),
+        (
+            TS,
+            "import { Mail } from './mail'; import send = Mail.ringIt;",
+            true,
+        ),
+        // It defines nothing to give a member a value, and the reference says where that leads.
+        (JS, "const app = {}; app.ringIt = 1;", false),
+        // The name at the end of an element is the one that it began with.
+        (TSX, "const own = <ui.ringIt></ui.ringIt>;", false),
+    ];
+    hold(rows.map(|(file, text, expected)| {
+        let facts = facts_of(file, text.as_bytes());
+        let is_word = facts.words.contains(&"ringIt".to_owned());
+        (text.to_owned(), is_word, expected)
+    }));
+}
+
 const WORLD: &str = "\
 class Store { id: string; open(): Store { return this; } }
 class Shop { open(): void {} }
@@ -768,7 +1063,7 @@ fn a_value_has_the_type_that_its_expression_gives() {
         ("await load()", "await load()"),
         ("await store", "Store"),
         ("stores[0]", "Store"),
-        ("make()[0]", "each make()"),
+        ("make()[0]", "make()[0]"),
         ("[store, make()]", "Array<(Store | make())>"),
         ("[...stores]", "Array<Store>"),
         ("key ? store : null", "(Store | null)"),
@@ -804,6 +1099,25 @@ fn a_value_has_the_type_that_its_expression_gives() {
     }
 }
 
+/// The two grammars give other nodes for the same text here.
+#[test]
+fn what_both_languages_write_alike_says_the_same_in_both() {
+    let made = "function make() {} function f() { ";
+    let getters = [
+        (TS, "class Shop { static get size() { return 1; } }"),
+        // Only this grammar has a word for the two when a line ends between them.
+        (JS, "class Shop { static get\n size() { return 1; } }"),
+    ];
+    hold(getters.map(|(file, class)| {
+        let given = local(file, made, "const got = make?.(); }", "got");
+        let facts = facts_of(file, class.as_bytes());
+        let size = declared(&facts, "Shop::size");
+        let told = (given, size.kind, size.on_type);
+        let right = ("(make() | null)".to_owned(), Field, true);
+        (file.to_owned(), told, right)
+    }));
+}
+
 #[test]
 fn a_type_is_read_as_the_text_states_it() {
     for (written, expected) in [
@@ -816,6 +1130,10 @@ fn a_type_is_read_as_the_text_states_it() {
         ("Array<Store>", "Array<Store>"),
         ("Promise<Store>", "Promise<Store>"),
         ("[Store, Shop]", "[_, _]<Store, Shop>"),
+        ("[one: Store, other?: Shop]", "[_, _]<Store, (Shop | null)>"),
+        // How many values stand before a place behind the rest is not known.
+        ("[Store, ...Shop[]]", "Array<(Store | Shop)>"),
+        ("[Store, ...rest: Shop[]]", "Array<(Store | Shop)>"),
         ("() => Store", "fn -> Store"),
         ("(Store)", "Store"),
         ("'a' | 'b'", "string"),
@@ -1002,6 +1320,30 @@ function f(options, last) { /** @type {Store} */ let own; own; /** @type {Store}
     assert_eq!(declared(&facts, "Maybe").kind, Alias);
     // A comment is searched for names, though none of them is a reference.
     assert!(facts.words.contains(&"Maybe".to_owned()));
+}
+
+#[test]
+fn a_comment_states_the_type_of_a_field_where_it_is_given_a_value() {
+    let text = "class Store {} class Shop { constructor(store) { \
+                /** @type {Store} */ this.one = store; \
+                /** @type {Store|null} */ this.two = null; \
+                this.three = null; /** @type {Store} */ this.three = store; } }";
+    let rows = [
+        ("Shop::one", "Store~"),
+        ("Shop::two", "(Store~ | null~)~"),
+        ("Shop::three", "Store~"),
+    ];
+    hold(rows.map(|(name, expected)| {
+        let told = result(JS, text, name);
+        (name.to_owned(), told, expected.to_owned())
+    }));
+}
+
+#[test]
+fn a_comment_speaks_of_the_function_that_a_member_is_given() {
+    let text = "class Store { open() {} } const app = {}; \
+                /** @param {Store} s */ app.go = function (s) { s.open(); };";
+    assert_eq!(short(&leads_from(JS, text, "open@2")), "Store~ . open");
 }
 
 #[test]
@@ -1194,6 +1536,8 @@ fn a_variable_has_what_every_way_to_the_place_gives_it() {
         // It is the variable of the block, which has no value yet.
         ("const x = b; { x; const x = a; }", "x@2", unknown),
         ("if (u) { var x = b; } x;", "x@2", "B"),
+        // Without a function nothing between the brackets runs.
+        ("let x = b; u?.(x = a); x;", "x@3", "(A | null | B)"),
         ("const { id, next: x } = a; id; x;", "id", "(A | null).id"),
         (
             "const { id, next: x } = a; id; x;",
@@ -1426,7 +1770,8 @@ Object.assign(B.prototype, other);
 A.prototype['four'] = other;
 class C { any() {} }
 C.prototype[a] = other;
-const box = { go() {}, set() { const self = this; self.go = other; } };";
+const box = { go() {}, set() { const self = this; self.go = other; } };
+const all = { first: () => 1, second() {}, ...table, last() {} };";
     let facts = facts_of(JS, text.as_bytes());
     for (name, is_rebound) in [
         ("A::run", true),
@@ -1446,6 +1791,10 @@ const box = { go() {}, set() { const self = this; self.go = other; } };";
         ("table::run", true),
         ("box::go", true),
         ("table::kept", false),
+        // What is spread behind it may have the same name.
+        ("all::first", true),
+        ("all::second", true),
+        ("all::last", false),
     ] {
         let own = declared(&facts, name);
         assert_eq!((own.kind, own.rebound), (Method, is_rebound), "{name}");
@@ -1575,7 +1924,7 @@ export const App = () => <Card size={make()}><Item /><ui.Button /><Later /><div 
 
 #[test]
 fn what_only_a_run_can_tell_leaves_a_gap() {
-    let cases: [(&str, &str, &[&str]); 17] = [
+    let cases: [(&str, &str, &[&str]); 19] = [
         (
             TS,
             "const table = {}; function f(name) { table[name](); table[name]; }",
@@ -1612,6 +1961,17 @@ fn what_only_a_run_can_tell_leaves_a_gap() {
             JS,
             "class A { @log go() {} }",
             &["DynamicRegistration @log"],
+        ),
+        // Another file cannot tell that the class has what the namespace gives it.
+        (
+            TS,
+            "export class Panel {} export namespace Panel { export function build() {} }",
+            &["DynamicRegistration Panel"],
+        ),
+        (
+            TS,
+            "export class Panel {} export namespace Panel { export interface Edge {} }",
+            &[],
         ),
         // Others may ask for a name that is made here.
         (JS, "exports[name] = 1;", &["DynamicName name"]),
@@ -1662,8 +2022,9 @@ fn a_digest_changes_with_what_its_part_says_and_with_nothing_else() {
     let object = "const table = { a: 1, go() { run(); }, ...rest };";
     let several = "function f(a: string): A; function f(a: any) { go(); }";
     let inner = "function f() { const table = { a: 1 }; }";
+    let decorated = "@At('users') export class Users { @Get('/list') list() {} }";
     // Whether the signature and whether the body becomes another one.
-    for (file, before, after, name, expected) in [
+    let rows = [
         (
             TS,
             base,
@@ -1765,11 +2126,63 @@ fn a_digest_changes_with_what_its_part_says_and_with_nothing_else() {
             "f",
             (true, false),
         ),
-    ] {
-        let (before, after) = (digests(file, before, name), digests(file, after, name));
-        let changed = (before.0 != after.0, before.1 != after.1);
-        assert_eq!(changed, expected, "{name}");
-    }
+        // What ends a statement says nothing. What is one, or parts the head of a loop, does.
+        (
+            TS,
+            "function f(a) { a(); a() }",
+            "function f(a) { a()\n a(); }",
+            "f",
+            (false, false),
+        ),
+        (
+            TS,
+            "function f(a) { for (; a;); a(a); }",
+            "function f(a) { for (; a;) a(a); }",
+            "f",
+            (false, true),
+        ),
+        (
+            TS,
+            "function f(a, b) { for (a; (b); a) { b(); } }",
+            "function f(a, b) { for (a(b); a;) { b(); } }",
+            "f",
+            (false, true),
+        ),
+        (
+            TS,
+            "function f(a, b) { for (let c = a; (b); a) { b(); } }",
+            "function f(a, b) { for (let c = a(b);; a) { b(); } }",
+            "f",
+            (false, true),
+        ),
+        // A decorator stands before what it says something of, and not in it.
+        (
+            TS,
+            decorated,
+            "@At('people') export class Users { @Get('/list') list() {} }",
+            "Users",
+            (true, false),
+        ),
+        (
+            TS,
+            decorated,
+            "@At('users') export class Users { @Get('/all') list() {} }",
+            "Users::list",
+            (true, false),
+        ),
+        (
+            TS,
+            decorated,
+            "@At('users') export class Users { @Get('/all') list() {} }",
+            "Users",
+            (false, false),
+        ),
+    ];
+    hold(rows.map(|(file, before, after, name, expected)| {
+        let (one, other) = (digests(file, before, name), digests(file, after, name));
+        let changed = (one.0 != other.0, one.1 != other.1);
+        (format!("{name} in {after}"), changed, expected)
+    }));
 }
 
 /// A budget that is over before anything was read.

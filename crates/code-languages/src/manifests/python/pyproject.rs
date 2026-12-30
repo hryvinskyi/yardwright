@@ -31,7 +31,7 @@ pub(super) enum Source {
 
 /// What a `pyproject.toml` says of a package.
 pub(super) struct Project {
-    /// None for a file that only configures tools.
+    /// None for a file that only configures tools, and for code that is no distribution.
     pub(super) name: Option<String>,
     pub(super) version: Option<String>,
     pub(super) dependencies: Vec<Declared>,

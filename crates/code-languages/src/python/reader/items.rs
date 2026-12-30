@@ -14,6 +14,7 @@ use super::super::outline::{Kind, parameter_name};
 use super::super::terms;
 use super::super::written::{is_builtin, is_dunder, keeps, only, parts, standard};
 use super::annotations::Depth;
+use super::changes::Held;
 use super::classes::{Attribute, MOST_WRITES};
 use super::flow::Closer;
 use super::{Declared, Reader};
@@ -32,6 +33,8 @@ pub(super) struct Frame<'t> {
     /// Whether it is the method that makes its object.
     pub(super) is_constructor: bool,
     annotated: Option<Term>,
+    /// The attributes of its object that it checks.
+    pub(super) held: Vec<Held<'t>>,
     /// The types that annotations state of its variables.
     pub(super) annotations: HashMap<&'t str, Term>,
 }
@@ -62,6 +65,11 @@ impl<'t> Reader<'t, '_> {
         let is_held = self.block_kind() == Kind::Class;
         let at_module = self.holder().is_none();
         let is_held_name = !(name.starts_with("__") && !name.ends_with("__")) && name != "__init__";
+        let conditions = if at_module {
+            self.conditions_behind_star(name_node.start_byte())
+        } else {
+            Vec::new()
+        };
         let can_be_replaced = matches!(kind, DeclarationKind::Method | DeclarationKind::Field);
         let id = self.facts.declare(Declaration {
             id: LocalId(0),
@@ -75,7 +83,7 @@ impl<'t> Reader<'t, '_> {
             replaceable: is_held && can_be_replaced && is_held_name,
             rebound: false,
             on_type: false,
-            conditions: Vec::new(),
+            conditions,
             site,
             extent,
             signature: Digest::of(&[]),
@@ -295,6 +303,10 @@ impl<'t> Reader<'t, '_> {
         let kept_generics = self.generics.len();
         self.generics.append(&mut generics);
         self.defaults(node);
+        // Annotations too are read around the function: its own names mean nothing in them.
+        let stated = self.stated_by_parameters(node);
+        let annotated = node.child_by_field_name("return_type");
+        let annotated = annotated.map(|written| self.annotation(written, Depth::TOLD));
         self.blocks.push(node.id());
         if is_nested {
             self.scopes.fork();
@@ -304,9 +316,7 @@ impl<'t> Reader<'t, '_> {
             self.scopes.open(Reach::Function);
         }
         self.bind_names(node.id());
-        let parameters = self.parameters(node, receiver, decorated.is_class_method);
-        let annotated = node.child_by_field_name("return_type");
-        let annotated = annotated.map(|written| self.annotation(written, Depth::TOLD));
+        let parameters = self.parameters(node, receiver, decorated.is_class_method, stated);
         if is_signature {
             let more = self.overloads.entry((block_id, name)).or_default();
             more.extend(parameters.iter().map(|parameter| parameter.term.clone()));
@@ -328,8 +338,10 @@ impl<'t> Reader<'t, '_> {
             is_property: decorated.is_property,
             is_constructor: is_method && name == "__init__",
             annotated,
+            held: Vec::new(),
             annotations: HashMap::new(),
         });
+        self.hold_checked(node.id());
         self.closers.push((
             node.id(),
             Closer::Function {
@@ -350,6 +362,17 @@ impl<'t> Reader<'t, '_> {
         }
     }
 
+    /// The types that annotations state of the parameters, one for each of them.
+    fn stated_by_parameters(&mut self, function: Node<'t>) -> Vec<Option<Term>> {
+        let list = function.child_by_field_name("parameters");
+        let mut stated = Vec::new();
+        for parameter in list.map(parts).unwrap_or_default() {
+            let written = parameter.child_by_field_name("type");
+            stated.push(written.map(|written| self.annotation(written, Depth::TOLD)));
+        }
+        stated
+    }
+
     /// Declares every name that a block of code binds, before it has a value.
     pub(super) fn bind_names(&mut self, node: usize) {
         let Some(block) = self.outline.block(node) else {
@@ -367,24 +390,25 @@ impl<'t> Reader<'t, '_> {
         }
     }
 
-    /// The parameters of a function, without the one for the object of a method.
+    /// The parameters of a function with the types that are stated of them, without the one for the
+    /// object of a method.
     fn parameters(
         &mut self,
         function: Node<'t>,
         receiver: Option<&str>,
         is_class_method: bool,
+        stated: Vec<Option<Term>>,
     ) -> Vec<Parameter> {
         let list = function.child_by_field_name("parameters");
         let mut found = Vec::new();
-        for (position, parameter) in list.map(parts).unwrap_or_default().into_iter().enumerate() {
+        let list = list.map(parts).unwrap_or_default().into_iter().zip(stated);
+        for (position, (parameter, annotation)) in list.enumerate() {
             let Some(name_node) = parameter_name(parameter) else {
                 continue;
             };
             let name = self.source.text(name_node);
             let at = self.source.span(name_node);
             let is_receiver = position == 0 && receiver == Some(name);
-            let annotation = parameter.child_by_field_name("type");
-            let annotation = annotation.map(|written| self.annotation(written, Depth::TOLD));
             let splat = match parameter.kind() {
                 "typed_parameter" => only(parameter).map_or("", |inner| inner.kind()),
                 kind => kind,
@@ -399,7 +423,7 @@ impl<'t> Reader<'t, '_> {
             } else {
                 let term = annotation.clone().unwrap_or_else(|| terms::unknown(at));
                 match splat {
-                    "list_splat_pattern" => terms::nameless("tuple", vec![term], at),
+                    "list_splat_pattern" => terms::tuple_of_any(term, at),
                     "dictionary_splat_pattern" => {
                         let key = terms::builtin("str", at);
                         terms::nameless("dict", vec![key, term], at)

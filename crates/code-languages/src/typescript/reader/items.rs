@@ -3,6 +3,7 @@
 use tree_sitter::Node;
 use yw_code_model::digest::Digest;
 use yw_code_model::facts::{Declaration, DeclarationKind, LocalId, SupertypeRole, Visibility};
+use yw_code_model::gaps::GapReason;
 use yw_code_model::place::Span;
 use yw_code_model::terms::Term;
 
@@ -147,8 +148,22 @@ impl<'t> Reader<'t, '_> {
         Some(id)
     }
 
-    /// Declares what a name of the block around a node stands for.
+    /// Declares what a name of the block around a node stands for. A name that nothing is declared
+    /// under is kept, so that a search for it does not claim that it is not there.
     pub(super) fn declare_named(
+        &mut self,
+        node: Node<'t>,
+        named: Node<'t>,
+        kind: DeclarationKind,
+    ) -> Option<LocalId> {
+        let id = self.declare_in_block(node, named, kind);
+        if id.is_none() {
+            self.facts.word(self.source.text(named));
+        }
+        id
+    }
+
+    fn declare_in_block(
         &mut self,
         node: Node<'t>,
         named: Node<'t>,
@@ -233,6 +248,7 @@ impl<'t> Reader<'t, '_> {
         let body = node.child_by_field_name("body");
         let own = name.and_then(|name| self.lookup(self.source.text(name), false));
         let path = own.map(|own| self.path(own));
+        self.tell_namespace_beside(name);
         self.hold(
             node,
             body,
@@ -243,32 +259,46 @@ impl<'t> Reader<'t, '_> {
         );
     }
 
+    /// Leaves a gap at the name of a class or an enum to which a namespace beside it gives more
+    /// members. Another file that takes the name in cannot tell which of the two holds one.
+    pub(super) fn tell_namespace_beside(&mut self, name: Option<Node<'t>>) {
+        let own = name.and_then(|name| self.lookup(self.source.text(name), false));
+        let own = own.and_then(|id| self.outline.binding(id));
+        let space = own.and_then(|own| own.beside);
+        if let Some(name) = name.filter(|_| space.is_some_and(|own| self.outline.gives_values(own)))
+        {
+            self.gap(GapReason::DynamicRegistration, self.source.span(name));
+        }
+    }
+
     pub(super) fn enter_variant(&mut self, node: Node<'t>) {
         let named = node.child_by_field_name("name").unwrap_or(node);
         let Some((name, at)) = self.member_name(named) else {
             return;
         };
-        let Some(class) = self.classes.last() else {
-            return;
-        };
-        let (Some(container), Some(path)) = (class.id, class.path.clone()) else {
-            return;
-        };
-        let id = self.declare(New {
-            named: Some(named),
-            container: Some(container),
-            visibility: Visibility::Public,
-            result: Some(terms::named(path, Vec::new(), at)),
-            space: self.space(),
-            ..New::of(node, name, at, DeclarationKind::Variant)
+        let own = self.classes.last();
+        let own = own.and_then(|class| Some((class.id?, class.path.clone()?)));
+        let id = own.and_then(|(container, path)| {
+            self.declare(New {
+                named: Some(named),
+                container: Some(container),
+                visibility: Visibility::Public,
+                result: Some(terms::named(path, Vec::new(), at)),
+                // It is taken from the enum itself, and not from a value of it.
+                is_static: true,
+                space: self.space(),
+                ..New::of(node, name, at, DeclarationKind::Variant)
+            })
         });
+        let Some(id) = id else {
+            self.facts.word(name);
+            return;
+        };
         if let Some(value) = node.child_by_field_name("value") {
             self.mark(value, Portion::Body);
         }
-        if let Some(id) = id {
-            self.held.push(id);
-            self.later(node, Opened::Held);
-        }
+        self.held.push(id);
+        self.later(node, Opened::Held);
     }
 
     /// Declares a namespace, and with `A.B` both.
@@ -291,7 +321,9 @@ impl<'t> Reader<'t, '_> {
         let first = self.lookup(parts.first().map_or("", |own| own.trim()), false);
         let first = first.and_then(|id| outline.binding(id));
         let mut visibility = match first {
-            Some(own) if matches!(own.kind, Kind::Namespace(_)) => seen(own),
+            Some(own) if own.beside.is_some() || matches!(own.kind, Kind::Namespace(_)) => {
+                seen(own)
+            }
             _ => Visibility::Private,
         };
         let mut space = self.space();
