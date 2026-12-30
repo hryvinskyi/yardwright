@@ -3,7 +3,7 @@
 use yw_code_model::answer::{Found, FoundBy};
 use yw_code_model::gaps::{Gap, GapReason, StopReason};
 
-use super::programs::{explored, limits, place, program, roots, wide, with_reader};
+use super::programs::{explored, limits, place, program, repository, roots, wide, with_reader};
 use super::support::Graph;
 use crate::{EngineError, Question};
 
@@ -175,6 +175,28 @@ fn a_name_that_is_not_found_is_none_only_where_all_was_read() {
     let hidden = program(&[("a", "fn send\ntop !missing")]);
     let answer = explored(&hidden, "Store::missing", wide()).unwrap();
     assert_eq!(answer.found(), Found::Incomplete);
+
+    // A file that nothing reads hides the names that stand in it, and no others.
+    let beside = |word: &str| {
+        let files = repository(&[("a", "fn send")]);
+        let files = files.file("conf/app.yaml", "conf::app", word, |file| file.word(word));
+        files.graph()
+    };
+    let answer = explored(&beside("other"), "Store::missing", wide()).unwrap();
+    assert_eq!((answer.found(), answer.gaps().len()), (Found::No, 0));
+    for (word, question, found) in [
+        ("missing", "Store::missing", Found::Incomplete),
+        ("send", "send()", Found::Yes),
+    ] {
+        let answer = explored(&beside(word), question, wide()).unwrap();
+        assert_eq!(answer.found(), found, "{word}");
+        let [gap] = answer.gaps() else {
+            panic!("one gap and not {:?}", answer.gaps());
+        };
+        assert_eq!(gap.reason, GapReason::UnknownLanguage);
+        assert_eq!(gap.path, Some(super::support::path("conf/app.yaml")));
+        assert!(gap.detail.as_ref().unwrap().starts_with(word));
+    }
 
     // Beside a name that is found, one that is not is told.
     let answer = explored(&clean, "`send` or Store::missing", wide()).unwrap();

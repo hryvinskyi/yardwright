@@ -10,7 +10,9 @@ use super::support::{
     tree, under,
 };
 
-const STORE: &str = "class Store { open() { 1 } } function make() { 2 }";
+const STORE: &str =
+    "class Store { open() { 1 } } function make() { 2 }const shelf = { open() { 3 } };
+";
 const VALUES: &str = "\
 const stated = 1;
 const made = 2;
@@ -36,6 +38,8 @@ fn declare_store(file: &mut FactsBuilder) {
     use DeclarationKind::{Function, Method, Type};
     file.declare(Type, "class Store { open() { 1 } }", "Store");
     file.declare(Method, "open() { 1 }", "open");
+    file.declare(Type, "const shelf = { open() { 3 } }", "shelf");
+    file.declare(Method, "open() { 3 }", "open").on_type = true;
     file.declare(Function, "function make() { 2 }", "make")
         .result = named(store("Store"));
 }
@@ -88,7 +92,10 @@ fn a_name_that_is_read_stands_for_the_type_that_its_declaration_states() {
         (value("far"), told(&[], &[GapReason::ExternalPackage])),
         (value("gone"), told(&[], &[GapReason::UnresolvedName])),
         // A type stands for itself, with its own members.
-        (store("Store"), told(&[&proven], &[])),
+        (
+            store("shelf"),
+            told(&["proven src/store.ts#shelf::open()"], &[]),
+        ),
         // A function stands for itself and not for what it gives.
         (store("make"), told(&[], &[GapReason::UnresolvedName])),
     ] {

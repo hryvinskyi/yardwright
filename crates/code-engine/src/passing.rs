@@ -11,10 +11,9 @@ use yw_code_model::terms::Origin;
 
 use crate::error::EngineError;
 use crate::evaluation::{Evaluation, Spot};
-use crate::modules::{
-    Followed, ITSELF, Passage, Room, Sees, Sought, declared_here, innermost, innermost_module,
-    whole_module,
-};
+use crate::inside::{innermost, innermost_module};
+use crate::modules::{Followed, ITSELF, Passage, Room, Sees, Sought, declared_here, whole_module};
+use crate::shadows::{Member, Side};
 use crate::trail::{Leads, Missing, Trail};
 use crate::values::DeclaredType;
 use crate::wanted::Wanted;
@@ -164,7 +163,8 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 Sees::ByGlob | Sees::Offered => self.values_of(&lead.row, sought)?,
                 Sees::Everything | Sees::OfferedFirst | Sees::OfferedOnly => {
                     let of = DeclaredType::bare(Arc::clone(&lead.row));
-                    let nearest = self.deeper(|| self.nearest(&of, sought.name, sought.wanted, at));
+                    let nearest =
+                        self.deeper(|| self.nearest_of(&of, member_of(sought, Side::Class), at));
                     nearest.unwrap_or_else(|| Ok(too_far(at, sought.name)))?
                 }
             };
@@ -178,7 +178,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
 
     /// What a glob brings in of a type: the values of an enumeration.
     fn values_of(&self, row: &DeclarationRow, sought: Sought<'_>) -> Result<Leads, EngineError> {
-        let members = self.members_named(row, sought.name, sought.wanted)?;
+        let members = self.members_named(row, member_of(sought, Side::Object))?;
         let values = members
             .into_iter()
             .filter(|member| member.declaration.kind == DeclarationKind::Variant);
@@ -446,6 +446,15 @@ fn deeper<T>(followed: &mut Followed, work: impl FnOnce(&mut Followed) -> T) -> 
     let done = work(followed);
     followed.depth -= 1;
     Some(done)
+}
+
+/// A name that is looked for in a type as one of a module is.
+const fn member_of(sought: Sought<'_>, of: Side) -> Member<'_> {
+    Member {
+        name: sought.name,
+        wanted: sought.wanted,
+        of,
+    }
 }
 
 fn too_far(at: &Spot, name: &str) -> Leads {

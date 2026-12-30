@@ -180,3 +180,21 @@ fn a_declaration_may_be_replaced_unless_its_facts_say_otherwise() {
         assert_eq!(read.declarations[0].replaceable, replaceable);
     }
 }
+
+#[test]
+fn what_a_declaration_does_not_say_is_not_written() {
+    let kept = |rebound: bool, on_type: bool| {
+        let mut file = builder("a");
+        let declaration = file.declare(DeclarationKind::Method, "a", "a");
+        declaration.rebound = rebound;
+        declaration.on_type = on_type;
+        file.build().unwrap().canonical().unwrap()
+    };
+    let silent = kept(false, false);
+    assert!(!silent.text().contains("rebound") && !silent.text().contains("on_type"));
+    for (rebound, on_type) in [(true, false), (false, true), (false, false)] {
+        let read = kept(rebound, on_type).facts().unwrap();
+        let own = &read.declarations[0];
+        assert_eq!((own.rebound, own.on_type), (rebound, on_type));
+    }
+}

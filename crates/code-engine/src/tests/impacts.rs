@@ -9,7 +9,9 @@ use yw_code_model::gaps::{Gap, GapReason, StopReason};
 use yw_code_model::reader::Observation;
 use yw_code_model::snapshot::Revision;
 
-use super::programs::{begins, changes, consumers, limits, program, tests, wide, with_reader};
+use super::programs::{
+    begins, changes, consumers, limits, program, repository, tests, wide, with_reader,
+};
 use super::support::{Ends, Graph, path};
 use crate::{Delta, Engine, Limits, impact};
 
@@ -328,6 +330,21 @@ fn a_changed_file_that_was_not_read_whole_leaves_the_answer_open() {
     let answer = reached(&broken(b"one"), &broken(b"two"), wide());
     assert_eq!(answer.found(), Found::Incomplete);
     assert_eq!(answer.gaps()[0].reason, GapReason::GrammarError);
+}
+
+#[test]
+fn a_changed_file_that_nothing_reads_leaves_the_answer_open() {
+    let with = |word: &str| {
+        let files = repository(&[("a", "fn send")]);
+        files
+            .file("conf/app.yaml", "conf::app", word, |file| file.word(word))
+            .graph()
+    };
+    let answer = reached(&with("one"), &with("two"), wide());
+    assert_eq!(answer.found(), Found::Incomplete);
+    let told: Vec<_> = answer.gaps().iter().map(|gap| gap.reason).collect();
+    assert_eq!(told, [GapReason::UnknownLanguage]);
+    assert_eq!(answer.gaps()[0].path, Some(path("conf/app.yaml")));
 }
 
 #[test]

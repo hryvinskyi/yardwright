@@ -98,6 +98,8 @@ impl FactsBuilder {
             visibility: Visibility::Public,
             test: false,
             replaceable: true,
+            rebound: false,
+            on_type: false,
             conditions: Vec::new(),
             site,
             extent,

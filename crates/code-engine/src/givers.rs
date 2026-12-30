@@ -13,8 +13,9 @@ use yw_code_model::terms::{Origin, TermKind};
 use crate::error::EngineError;
 use crate::evaluation::{Evaluation, Spot};
 use crate::modules::declared_here;
+use crate::shadows::{Member, Side};
 use crate::trail::{Lead, Leads, Missing, Trail};
-use crate::types::Taken;
+use crate::using::Taken;
 use crate::values::{Foreign, ValueKind};
 use crate::wanted::{Wanted, is_contract, is_type};
 
@@ -32,9 +33,9 @@ struct Holders {
 }
 
 impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
-    fn holders_of(&self, name: &str, wanted: Wanted) -> Result<Holders, EngineError> {
-        let members = self.lookups.named(name, |row| {
-            row.declaration.container.is_some() && wanted.admits(row.declaration.kind)
+    fn holders_of(&self, sought: Member<'_>) -> Result<Holders, EngineError> {
+        let members = self.lookups.named(sought.name, |row| {
+            row.declaration.container.is_some() && sought.wanted.may_mean(row)
         })?;
         let mut rows = Vec::new();
         for member in members.rows {
@@ -59,13 +60,12 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     pub fn blocks_by_alias(
         &self,
         row: &DeclarationRow,
-        name: &str,
-        wanted: Wanted,
+        sought: Member<'_>,
         fulfils: bool,
     ) -> Result<Vec<Arc<DeclarationRow>>, EngineError> {
         let own = self.names_of(row)?;
         let mut blocks: Vec<Arc<DeclarationRow>> = Vec::new();
-        for (_, holder) in self.holders_of(name, wanted)?.rows {
+        for (_, holder) in self.holders_of(sought)?.rows {
             let is_one = holder.declaration.contract.is_some() == fulfils
                 && blocks.iter().all(|known| known.id() != holder.id());
             let Some(target) = holder.declaration.target.as_ref().filter(|_| is_one) else {
@@ -107,19 +107,14 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     }
 
     /// What blocks give to every type that fits them. Whether the type does is not looked at.
-    pub fn given_to_every(
-        &self,
-        name: &str,
-        wanted: Wanted,
-        at: &Spot,
-    ) -> Result<Leads, EngineError> {
+    pub fn given_to_every(&self, sought: Member<'_>, at: &Spot) -> Result<Leads, EngineError> {
         let mut leads = Leads::default();
-        for (member, holder) in self.holders_of(name, wanted)?.rows {
+        for (member, holder) in self.holders_of(sought)?.rows {
             if is_for_every(&holder) {
                 leads.found.push(self.by_block(&holder, member, at));
             } else if is_contract(holder.declaration.kind) {
                 for block in self.blocks_for_every(&holder)? {
-                    if self.members_named(&block, name, wanted)?.is_empty() {
+                    if self.members_named(&block, sought)?.is_empty() {
                         let member = Arc::clone(&member);
                         leads.found.push(self.by_block(&block, member, at));
                     }
@@ -184,17 +179,22 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         at: &Spot,
     ) -> Result<Leads, EngineError> {
         let Taken { name, wanted, .. } = taken;
+        let sought = Member {
+            name,
+            wanted,
+            of: Side::Object,
+        };
         let is_outside = |missing: &Missing| missing.gap.reason == GapReason::ExternalPackage;
         if let Some(missing) = of.missing.as_ref().filter(|one| !is_outside(one)) {
             return Ok(Leads::lacking(missing.clone().with_member(name)));
         }
-        let mut leads = self.given_by_blocks(of, name, wanted, at)?;
-        leads.join(self.given_to_every(name, wanted, at)?);
+        let mut leads = self.given_by_blocks(of, sought, at)?;
+        leads.join(self.given_to_every(sought, at)?);
         let is_silent = leads.found.is_empty() && leads.missing.is_empty();
         let is_told = of.missing.as_ref().is_some_and(|one| one.outside.is_some());
         let hands_on = is_silent && self.may_hand_on(of, taken, at)?;
         let is_closed = is_silent && is_certain && !hands_on;
-        if is_closed && !is_told && !self.may_be_ours(of, name, wanted)? {
+        if is_closed && !is_told && !self.may_be_ours(of, sought)? {
             let detail = Some(format!("{}::{name}", of.written));
             let gap = at.gap(GapReason::MemberNotHere, detail);
             return Ok(Leads::lacking(Missing::of(gap)));
@@ -242,8 +242,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     fn given_by_blocks(
         &self,
         of: &Foreign,
-        name: &str,
-        wanted: Wanted,
+        sought: Member<'_>,
         at: &Spot,
     ) -> Result<Leads, EngineError> {
         let blocks = self.lookups.implementations(&of.written, |block| {
@@ -255,7 +254,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             if is_for_every(&block) || !self.is_block_of(&block, of)? {
                 continue;
             }
-            let members = self.members_named(&block, name, wanted)?;
+            let members = self.members_named(&block, sought)?;
             let has_it = !members.is_empty();
             let own = members.into_iter();
             leads
@@ -263,7 +262,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 .extend(own.map(|member| self.by_block(&block, member, at)));
             if let Some(contract) = block.declaration.contract.as_ref().filter(|_| !has_it) {
                 let contracts = self.lead(contract, &Spot::of_declaration(&block), Wanted::Type)?;
-                let promised = self.promised_by(contracts, name, wanted, at)?;
+                let promised = self.promised_by(contracts, sought, at)?;
                 let promised = promised.found.into_iter();
                 leads
                     .found
@@ -295,7 +294,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     }
 
     /// Whether a value of a type that is not here may have a member that something here declares.
-    fn may_be_ours(&self, of: &Foreign, name: &str, wanted: Wanted) -> Result<bool, EngineError> {
+    fn may_be_ours(&self, of: &Foreign, sought: Member<'_>) -> Result<bool, EngineError> {
         let is_declared = |row: &DeclarationRow| {
             is_type(row.declaration.kind) || row.declaration.kind == DeclarationKind::Alias
         };
@@ -311,7 +310,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         {
             return Ok(true);
         }
-        let holders = self.holders_of(name, wanted)?;
+        let holders = self.holders_of(sought)?;
         Ok(holders.may_be_promised()
             || (!holders.rows.is_empty() && !self.lookups.subtypes(&of.written)?.is_empty()))
     }
@@ -322,18 +321,17 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         &self,
         row: &Arc<DeclarationRow>,
         passed: &[Lead],
-        name: &str,
-        wanted: Wanted,
+        sought: Member<'_>,
         at: &Spot,
     ) -> Result<Missing, EngineError> {
-        let detail = Some(format!("{}::{name}", row.qualified));
+        let detail = Some(format!("{}::{}", row.qualified, sought.name));
         for lead in passed {
             let module = &lead.row.declaration.module;
             if let Some(gap) = self.lookups.hides(&lead.row.file, module)? {
                 return Ok(Missing::of(Gap { detail, ..gap }));
             }
         }
-        let holders = self.holders_of(name, wanted)?;
+        let holders = self.holders_of(sought)?;
         let is_of_a_variant = |holder: &DeclarationRow| {
             holder.file.id == row.file.id
                 && holder.declaration.container == Some(row.declaration.id)
@@ -343,7 +341,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 .rows
                 .iter()
                 .any(|(_, holder)| is_of_a_variant(holder))
-            || (!holders.rows.is_empty() && self.is_given_below(row, name, wanted)?);
+            || (!holders.rows.is_empty() && self.is_given_below(row, sought)?);
         let reason = if may_have_it {
             GapReason::UnresolvedName
         } else {
@@ -357,8 +355,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     fn is_given_below(
         &self,
         row: &Arc<DeclarationRow>,
-        name: &str,
-        wanted: Wanted,
+        sought: Member<'_>,
     ) -> Result<bool, EngineError> {
         let mut seen = BTreeSet::from([row.id()]);
         let mut waiting = VecDeque::from([Arc::clone(row)]);
@@ -370,7 +367,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 if !seen.insert(below.id()) {
                     continue;
                 }
-                if !self.takes_a_step() || self.may_have_itself(&below, name, wanted)? {
+                if !self.takes_a_step() || self.may_have_itself(&below, sought)? {
                     return Ok(true);
                 }
                 waiting.push_back(below);

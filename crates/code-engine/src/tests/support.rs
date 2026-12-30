@@ -222,6 +222,7 @@ impl Repository {
             "ts" => (Language::typescript(), true),
             "js" => (Language::javascript(), true),
             "py" => (Language::python(), true),
+            "yaml" => (Language::text(), true),
             other => panic!("no language for {other}"),
         };
         let module = if tree {

@@ -21,6 +21,7 @@ use yw_code_model::terms::Origin;
 use crate::engine::{Engine, Implementation, Use};
 use crate::error::EngineError;
 use crate::evaluation::Spot;
+use crate::hidden::{uncovered, unread};
 use crate::packages::{package_of, stands_among_tests};
 use crate::places::{leads_out, relation};
 use crate::uses::Judged;
@@ -275,12 +276,9 @@ impl<'v, R: GraphReader + ?Sized> View<'v, R> {
         let mut gaps: Vec<Gap> = hidden
             .files
             .into_iter()
-            .map(|path| Gap {
-                path: Some(path),
-                detail: Some(format!("{name} stands here where no reference covers it")),
-                ..Gap::new(GapReason::UnresolvedName)
-            })
+            .map(|path| uncovered(name, path))
             .collect();
+        gaps.extend(hidden.unread.into_iter().map(|path| unread(name, path)));
         if hidden.more {
             gaps.push(Gap {
                 detail: Some(format!(

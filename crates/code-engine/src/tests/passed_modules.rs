@@ -10,8 +10,8 @@ use yw_code_model::names::Ecosystem;
 use yw_code_model::terms::{Term, TermKind};
 
 use super::support::{
-    Graph, Repository, Told, a_dependency, a_package, a_root, absolute, caller, declared,
-    directory, imported, member, named, path, root, steps_of, told, tree, under,
+    Graph, Repository, Told, a_dependency, a_package, a_root, absolute, caller, candidate,
+    declared, directory, imported, member, named, one_of, path, root, steps_of, told, tree, under,
 };
 
 const PUSH: &str = "fn push() {}";
@@ -441,4 +441,62 @@ fn what_a_file_offers_is_offered_wherever_in_the_file_that_stands() {
         told_in("lib/boxes.rs", "lib/ask.rs", "late"),
         told(&["proven lib/boxes.rs#keep()"], &[])
     );
+}
+
+#[test]
+fn a_module_in_two_languages_is_looked_through_for_each_that_asks() {
+    let send = "export function send() {}";
+    let all = "export * from './a'";
+    let ask = "import { send } from './barrel'; send()";
+    let asked = |order: [&str; 2]| {
+        let text = order.map(|of| format!("export * from './{of}'")).join("; ");
+        Repository::default()
+            .file("src/a.ts", "src::a", "const none = 1", |_| {})
+            .file("src/a.js", "src::a", send, |file| {
+                file.declare(DeclarationKind::Function, send, "send");
+            })
+            .file("src/old.js", "src::old", all, |file| {
+                let import = file.import(all, None, imported(tree("src::a"), "*"));
+                import.everything = true;
+                import.exported = true;
+            })
+            .file("src/barrel.ts", "src::barrel", &text, |file| {
+                for of in order {
+                    let piece = format!("export * from './{of}'");
+                    let module = tree(&format!("src::{of}"));
+                    let import = file.import(&piece, None, imported(module, "*"));
+                    import.everything = true;
+                    import.exported = true;
+                }
+            })
+            .file("src/ask.ts", "src::ask", ask, |file| {
+                let target = Target::Path(imported(tree("src::barrel"), "send"));
+                file.refer(ReferenceRole::Call, "send()", "send", target);
+            })
+            .graph()
+            .told("src/ask.ts", "send()", "send")
+    };
+    let expected = told(&["proven src/a.js#send()"], &[]);
+    assert_eq!(asked(["old", "a"]), expected);
+    assert_eq!(asked(["a", "old"]), expected);
+}
+
+#[test]
+fn a_name_of_its_own_language_that_is_not_there_leaves_the_import_from_another_one() {
+    let send = "export function send() {}";
+    let own = |ground, rank| candidate(tree("src::a"), "send", ground, rank);
+    let path = one_of(vec![
+        own(NameGround::Ambient, 0),
+        own(NameGround::Import, 1),
+    ]);
+    let asked = Repository::default()
+        .file("src/a.js", "src::a", send, |file| {
+            file.declare(DeclarationKind::Function, send, "send");
+        })
+        .file("src/ask.ts", "src::ask", "send()", |file| {
+            file.refer(ReferenceRole::Call, "send()", "send", Target::Path(path));
+        })
+        .graph()
+        .told("src/ask.ts", "send()", "send");
+    assert_eq!(asked, told(&["proven src/a.js#send()"], &[]));
 }

@@ -1,13 +1,17 @@
 //! Which kinds of declarations a use of a name can mean.
 
 use yw_code_model::facts::{DeclarationKind, ReferenceRole, Target};
+use yw_code_model::reader::DeclarationRow;
+
+use crate::modules::share_names;
 
 /// What a name is looked for as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Wanted {
     /// Something that is called by its name.
     Called,
-    /// A member that is called. A field that holds a function is not what the name of a method means.
+    /// A member that is called. Where fields have a space of their own, one that holds a function is
+    /// not what the name of a method means.
     CalledMember,
     /// A type.
     Type,
@@ -65,6 +69,27 @@ impl Wanted {
         }
     }
 
+    /// The same where fields and methods share one space of names, so that whoever takes one of them
+    /// takes the other just so.
+    #[must_use]
+    pub const fn in_one_space(self) -> Self {
+        match self {
+            Self::Called | Self::CalledMember | Self::Field | Self::Value => Self::Value,
+            Self::Type | Self::Holder | Self::Macro | Self::Anything => self,
+        }
+    }
+
+    /// Whether a declaration can be meant, by its kind and its language.
+    pub fn may_mean(self, row: &DeclarationRow) -> bool {
+        let is_member = row.declaration.container.is_some();
+        let wanted = if is_member && share_names(&row.file.language) {
+            self.in_one_space()
+        } else {
+            self
+        };
+        wanted.admits(row.declaration.kind)
+    }
+
     /// The same where the name is taken of a module, which has no members of its own.
     #[must_use]
     pub const fn in_module(self) -> Self {
@@ -98,4 +123,9 @@ pub(crate) const fn is_type(kind: DeclarationKind) -> bool {
 /// Whether a declaration only promises members to those that fulfil it.
 pub(crate) const fn is_contract(kind: DeclarationKind) -> bool {
     matches!(kind, DeclarationKind::Interface | DeclarationKind::Trait)
+}
+
+/// Whether a declaration holds a value that is stated, and is none itself.
+pub(crate) const fn holds_a_value(kind: DeclarationKind) -> bool {
+    matches!(kind, DeclarationKind::Field | DeclarationKind::Constant)
 }

@@ -20,11 +20,12 @@ use yw_code_model::terms::Origin;
 
 use crate::error::EngineError;
 use crate::evaluation::{Evaluation, Spot};
-use crate::modules::{declared_here, innermost};
+use crate::inside::innermost;
+use crate::modules::declared_here;
 use crate::packages::{name_of, package_of, stands_among_tests};
 use crate::proof::{conditions_of, confidence, each_once};
 use crate::trail::{Lead, Trail};
-use crate::types::Using;
+use crate::using::Using;
 use crate::values::{DeclaredType, Setting, Value, ValueKind, merge, merge_by};
 use crate::wanted::is_contract;
 

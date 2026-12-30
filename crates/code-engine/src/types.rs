@@ -4,41 +4,20 @@ use std::sync::Arc;
 
 use yw_code_model::evidence::StepKind;
 use yw_code_model::facts::{DeclarationKind, NamePath, SupertypeRole};
-use yw_code_model::gaps::{Gap, GapReason};
+use yw_code_model::gaps::GapReason;
 use yw_code_model::reader::{DeclarationRow, GraphReader, SymbolId};
 use yw_code_model::terms::{Callee, Origin, Term, TermKind};
 
+use crate::blocks::arguments_of_block;
 use crate::error::EngineError;
 use crate::evaluation::{Evaluation, Spot};
-use crate::trail::{Lead, Leads, Missing, Trail};
+use crate::trail::Trail;
+use crate::using::{Taken, Using};
 use crate::values::{DeclaredType, Foreign, Given, Key, Setting, Value, ValueKind, merge};
 use crate::wanted::{Wanted, is_type};
 
 /// A declaration whose type was asked for, and for which object.
 pub(crate) type Asked = (SymbolId, Option<Key>);
-
-/// What is done with a declaration.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Using {
-    Calling,
-    Reading,
-}
-
-/// A member that is taken of a value.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Taken<'q> {
-    pub receiver: &'q Term,
-    pub name: &'q str,
-    pub wanted: Wanted,
-    /// How firmly the text says that it is taken.
-    pub origin: Origin,
-}
-
-/// Where a member leads that is taken of one of the types of a value.
-pub(crate) struct MemberOf {
-    pub receiver: ValueKind,
-    pub leads: Leads,
-}
 
 impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     /// The types that a stated type stands for, each once. There is always one, and be it that it is
@@ -419,7 +398,10 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     }
 
     /// The type or the implementation that holds a declaration, or that is it.
-    fn holder(&self, inside: Option<SymbolId>) -> Result<Option<Arc<DeclarationRow>>, EngineError> {
+    pub fn holder(
+        &self,
+        inside: Option<SymbolId>,
+    ) -> Result<Option<Arc<DeclarationRow>>, EngineError> {
         let mut next = inside;
         while let Some(id) = next {
             let Some(row) = self.lookups.declaration(id)? else {
@@ -433,371 +415,16 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         }
         Ok(None)
     }
-
-    /// Where a member of a value leads, for each type that the value may have. The absence of a
-    /// value has no members, and says nothing of them.
-    pub fn member_of(
-        &self,
-        taken: Taken<'_>,
-        setting: &Setting,
-        at: &Spot,
-    ) -> Result<Vec<MemberOf>, EngineError> {
-        let mut all = Vec::new();
-        for value in self.evaluate(taken.receiver, setting)? {
-            if matches!(value.kind, ValueKind::Null) {
-                continue;
-            }
-            let leads = self.member(&value, taken, at)?;
-            all.push(MemberOf {
-                receiver: value.kind,
-                leads,
-            });
-        }
-        if all.is_empty() {
-            let detail = Some(format!("null::{}", taken.name));
-            let missing = Missing::of(at.gap(GapReason::UnresolvedName, detail));
-            all.push(MemberOf {
-                receiver: ValueKind::Null,
-                leads: Leads::lacking(missing),
-            });
-        }
-        Ok(all)
-    }
-
-    fn use_member(
-        &self,
-        taken: Taken<'_>,
-        using: Using,
-        setting: &Setting,
-        at: &Spot,
-    ) -> Result<Vec<Value>, EngineError> {
-        // What a type extends is named to run its member for the same object.
-        let same_object = if matches!(taken.receiver.kind, TermKind::Parent) {
-            let this = self.this(setting, at, taken.origin)?;
-            this.into_iter().next().map(|value| value.kind)
-        } else {
-            None
-        };
-        let mut values = Vec::new();
-        for member in self.member_of(taken, setting, at)? {
-            let this = same_object
-                .clone()
-                .unwrap_or_else(|| member.receiver.as_this());
-            values.extend(self.use_all(member.leads, using, Some(this), at, taken.origin)?);
-        }
-        Ok(values)
-    }
-
-    /// What using each of the finds gives, and what is not known beside them.
-    fn use_all(
-        &self,
-        leads: Leads,
-        using: Using,
-        this: Option<ValueKind>,
-        at: &Spot,
-        origin: Origin,
-    ) -> Result<Vec<Value>, EngineError> {
-        let leads = leads.in_doubt(at);
-        let mut values = Vec::new();
-        for lead in leads.modules {
-            let module = ValueKind::Module(lead.module);
-            values.push(match using {
-                Using::Reading => Value::new(module, lead.trail),
-                Using::Calling => {
-                    Value::unknown(at.gap(GapReason::UnknownReceiver, Some(module.name())))
-                }
-            });
-        }
-        for lead in leads.found {
-            values.extend(self.used(lead, using, this.clone(), at, origin)?);
-        }
-        for missing in leads.missing {
-            let mut gap = missing.gap;
-            // That no code here gives the member says nothing of what the member gives.
-            if gap.reason == GapReason::MemberNotHere {
-                gap.reason = GapReason::UnknownReceiver;
-            }
-            values.push(Value::unknown(gap));
-        }
-        Ok(values)
-    }
-
-    /// The type that a variant belongs to.
-    fn of_variant(
-        &self,
-        variant: Arc<DeclarationRow>,
-        way: Trail,
-        at: &Spot,
-        origin: Origin,
-    ) -> Result<Value, EngineError> {
-        let Some(row) = self.holder(Some(variant.id()))? else {
-            return Ok(Value::unknown(at.gap(GapReason::UnknownReceiver, None)));
-        };
-        let step = self.step(at, StepKind::Result, Some(&row), origin);
-        let of = DeclaredType {
-            variant: Some(variant),
-            ..DeclaredType::bare(row)
-        };
-        Ok(Value::new(
-            ValueKind::Instance(of),
-            way.then(Trail::of(step)),
-        ))
-    }
-
-    /// The types that using a declaration gives.
-    pub fn used(
-        &self,
-        lead: Lead,
-        using: Using,
-        this: Option<ValueKind>,
-        at: &Spot,
-        origin: Origin,
-    ) -> Result<Vec<Value>, EngineError> {
-        use DeclarationKind::{
-            Alias, Constant, Enum, Field, Function, Implementation, Interface, Method, Module,
-            Other, Trait, Type, Variant,
-        };
-        let Lead { row, trail } = lead;
-        let given = |to: &Arc<DeclarationRow>| {
-            trail
-                .clone()
-                .then(Trail::of(self.step(at, StepKind::Result, Some(to), origin)))
-        };
-        match row.declaration.kind {
-            Type | Interface | Trait | Enum => Ok(vec![match using {
-                Using::Calling => {
-                    let way = given(&row);
-                    Value::new(ValueKind::Instance(DeclaredType::bare(row)), way)
-                }
-                Using::Reading => Value::new(ValueKind::Itself(DeclaredType::bare(row)), trail),
-            }]),
-            Alias => {
-                let named = self.named_by(&row, None, at)?;
-                let way = given(&row);
-                Ok(named
-                    .into_iter()
-                    .map(|value| match using {
-                        Using::Calling => value,
-                        Using::Reading => as_type(value),
-                    })
-                    .map(|value| value.behind(&way))
-                    .collect())
-            }
-            Variant => Ok(vec![self.of_variant(row, trail, at, origin)?]),
-            Function | Method | Other => match using {
-                Using::Calling => {
-                    if let Some(gap) = self.circle(&row, this.as_ref(), at) {
-                        return Ok(vec![Value::unknown(gap).behind(&trail)]);
-                    }
-                    let results = self.stated_by(&row, this, false, at)?;
-                    let way = given(&row);
-                    Ok(results
-                        .into_iter()
-                        .map(|value| value.behind(&way))
-                        .collect())
-                }
-                Using::Reading => Ok(vec![Value::new(
-                    ValueKind::Function {
-                        result: row.declaration.result.clone(),
-                        setting: Setting {
-                            at: Spot::of_declaration(&row),
-                            inside: Some(row.id()),
-                            this: this.map(Arc::new),
-                            given: None,
-                            own: false,
-                        },
-                    },
-                    trail,
-                )]),
-            },
-            Field | Constant => {
-                let mut values = Vec::new();
-                for value in self.stated_by(&row, this, false, at)? {
-                    let value = value.behind(&trail);
-                    match using {
-                        Using::Reading => values.push(value),
-                        Using::Calling => values.extend(self.call(value, at, origin)?),
-                    }
-                }
-                Ok(values)
-            }
-            Module | Implementation => Ok(vec![Value::unknown(
-                at.gap(GapReason::UnknownReceiver, Some(row.qualified.clone())),
-            )]),
-        }
-    }
-
-    /// What calling a value gives.
-    fn call(&self, value: Value, at: &Spot, origin: Origin) -> Result<Vec<Value>, EngineError> {
-        let Value { kind, trail } = value;
-        match kind {
-            ValueKind::Function { result, setting } => {
-                let way = trail.then(Trail::of(self.step(at, StepKind::Result, None, origin)));
-                let results = self.evaluate(&result, &setting)?;
-                Ok(results
-                    .into_iter()
-                    .map(|value| value.behind(&way))
-                    .collect())
-            }
-            ValueKind::Unknown(_) => Ok(vec![Value::new(kind, trail)]),
-            ValueKind::Null
-            | ValueKind::Builtin(_)
-            | ValueKind::Instance(_)
-            | ValueKind::Itself(_)
-            | ValueKind::Module(_)
-            | ValueKind::All(_)
-            | ValueKind::Foreign(_) => Ok(vec![Value::unknown(
-                at.gap(GapReason::UnknownReceiver, Some(kind.name())),
-            )]),
-        }
-    }
-
-    /// What is told where a declaration is asked for its type while that is still being found.
-    fn circle(&self, row: &DeclarationRow, this: Option<&ValueKind>, at: &Spot) -> Option<Gap> {
-        let asked = (row.id(), this.map(ValueKind::key));
-        self.asked
-            .borrow()
-            .contains(&asked)
-            .then(|| at.gap(GapReason::TypeCycle, Some(row.qualified.clone())))
-    }
-
-    /// The type that a declaration states.
-    pub fn stated_by(
-        &self,
-        row: &Arc<DeclarationRow>,
-        this: Option<ValueKind>,
-        own: bool,
-        at: &Spot,
-    ) -> Result<Vec<Value>, EngineError> {
-        let setting = Setting {
-            at: Spot::of_declaration(row),
-            inside: Some(row.id()),
-            this: this.map(Arc::new),
-            given: None,
-            own,
-        };
-        self.stated_in(row, &setting, at)
-    }
-
-    /// The type that another name of a type stands for.
-    pub fn named_by(
-        &self,
-        alias: &Arc<DeclarationRow>,
-        given: Option<Arc<Given>>,
-        at: &Spot,
-    ) -> Result<Vec<Value>, EngineError> {
-        let setting = Setting {
-            at: Spot::of_declaration(alias),
-            inside: Some(alias.id()),
-            this: None,
-            given,
-            own: false,
-        };
-        self.stated_in(alias, &setting, at)
-    }
-
-    fn stated_in(
-        &self,
-        row: &Arc<DeclarationRow>,
-        setting: &Setting,
-        at: &Spot,
-    ) -> Result<Vec<Value>, EngineError> {
-        let this = setting.this.as_deref();
-        if let Some(gap) = self.circle(row, this, at) {
-            return Ok(vec![Value::unknown(gap)]);
-        }
-        let asked = (row.id(), this.map(ValueKind::key));
-        self.asked.borrow_mut().push(asked);
-        let values = self.evaluate(&row.declaration.result, setting);
-        self.asked.borrow_mut().pop();
-        values
-    }
-
-    /// What a collection holds: what it is given as its argument. Which argument that is, and that
-    /// the type is a collection at all, is certain only of a type of the language with one.
-    fn element(&self, value: Value, origin: Origin, at: &Spot) -> Result<Vec<Value>, EngineError> {
-        match &value.kind {
-            ValueKind::Null => Ok(Vec::new()),
-            ValueKind::Foreign(Foreign {
-                given: Some(given),
-                missing,
-                ..
-            }) => {
-                let of_language = missing.is_none();
-                let way = &value.trail;
-                self.argument(given, of_language, way, StepKind::Element, origin, at)
-            }
-            ValueKind::Unknown(_) => Ok(vec![value]),
-            ValueKind::Foreign(_)
-            | ValueKind::Builtin(_)
-            | ValueKind::Instance(_)
-            | ValueKind::Itself(_)
-            | ValueKind::Module(_)
-            | ValueKind::Function { .. }
-            | ValueKind::All(_) => {
-                let detail = Some(value.kind.name());
-                let gap = at.gap(GapReason::UnknownReceiver, detail);
-                Ok(vec![Value::unknown(gap)])
-            }
-        }
-    }
-
-    /// What waiting for a value gives. A value that is no promise as far as is known may still be
-    /// one of a type that says so elsewhere.
-    fn awaited(&self, value: Value, origin: Origin, at: &Spot) -> Result<Vec<Value>, EngineError> {
-        match &value.kind {
-            ValueKind::Foreign(Foreign {
-                given: Some(given),
-                missing,
-                ..
-            }) => {
-                let of_language = missing.is_none();
-                let way = &value.trail;
-                self.argument(given, of_language, way, StepKind::Awaited, origin, at)
-            }
-            ValueKind::Null | ValueKind::Unknown(_) => Ok(vec![value]),
-            ValueKind::Foreign(_)
-            | ValueKind::Builtin(_)
-            | ValueKind::Instance(_)
-            | ValueKind::Itself(_)
-            | ValueKind::Module(_)
-            | ValueKind::Function { .. }
-            | ValueKind::All(_) => {
-                let step = self.step(at, StepKind::Awaited, None, Origin::Assumed);
-                let trail = value.trail.then(Trail::of(step));
-                Ok(vec![Value::new(value.kind, trail)])
-            }
-        }
-    }
-
-    fn argument(
-        &self,
-        given: &Given,
-        of_language: bool,
-        way: &Trail,
-        what: StepKind,
-        origin: Origin,
-        at: &Spot,
-    ) -> Result<Vec<Value>, EngineError> {
-        let is_certain = of_language && given.arguments.len() == 1;
-        let origin = if is_certain { origin } else { Origin::Assumed };
-        let way = way
-            .clone()
-            .then(Trail::of(self.step(at, what, None, origin)));
-        let mut values = Vec::new();
-        if let Some(argument) = given.arguments.first() {
-            for value in self.evaluate(argument, &given.setting)? {
-                values.push(value.behind(&way));
-            }
-        }
-        Ok(values)
-    }
 }
 
 /// The type of an object as a value of its own.
-fn as_type(value: Value) -> Value {
+pub(crate) fn as_type(value: Value) -> Value {
+    let mut trail = value.trail;
     let kind = match value.kind {
-        ValueKind::Instance(of) => ValueKind::Itself(of),
+        ValueKind::Instance(of) => {
+            trail.by_name_of(&of.row);
+            ValueKind::Itself(of)
+        }
         ValueKind::Null
         | ValueKind::Builtin(_)
         | ValueKind::Itself(_)
@@ -807,11 +434,11 @@ fn as_type(value: Value) -> Value {
         | ValueKind::Foreign(_)
         | ValueKind::Unknown(_) => value.kind,
     };
-    Value::new(kind, value.trail)
+    Value::new(kind, trail)
 }
 
 /// The declaration that holds another one in the same file.
-fn container_of(row: &DeclarationRow) -> Option<SymbolId> {
+pub(crate) fn container_of(row: &DeclarationRow) -> Option<SymbolId> {
     let id = row.id();
     // What holds a declaration stands before it, so that going on ends for facts nobody checked.
     let above = row.declaration.container.filter(|above| *above < id.local);
@@ -829,13 +456,4 @@ fn argument_of(
     }
     let argument = given.arguments.get(position)?;
     Some((argument.clone(), Arc::clone(given)))
-}
-
-/// What a block gives for the parameters of the type whose members it holds.
-pub(crate) fn arguments_of_block(block: &DeclarationRow) -> &[Term] {
-    if let TermKind::Named { arguments, .. } = &block.declaration.result.kind {
-        arguments
-    } else {
-        &[]
-    }
 }

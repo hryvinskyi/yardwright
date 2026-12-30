@@ -13,6 +13,7 @@ use yw_code_model::reader::{
 use crate::engine::{Engine, Hidden, Unresolved, Use, Uses};
 use crate::error::EngineError;
 use crate::evaluation::Spot;
+use crate::hidden::is_unread;
 use crate::modules::share_modules;
 use crate::places::relation;
 use crate::wanted::Wanted;
@@ -223,11 +224,17 @@ impl<R: GraphReader + ?Sized> Engine<'_, R> {
             .mentions(&target.declaration.name, MOST_HIDDEN)?;
         let mut hidden = Hidden {
             files: Vec::new(),
+            unread: Vec::new(),
             more: page.more,
         };
         for path in page.rows {
             let file = question.lookups.file(&path)?;
-            if file.is_some_and(|row| share_modules(&row.file.language, &target.file.language)) {
+            let Some(row) = file else {
+                continue;
+            };
+            if is_unread(&row.file) {
+                hidden.unread.push(path);
+            } else if share_modules(&row.file.language, &target.file.language) {
                 hidden.files.push(path);
             }
         }
@@ -256,7 +263,7 @@ impl Place {
         let reference = &self.row.reference;
         self.is_bound
             || (share_modules(&self.row.file.language, &target.file.language)
-                && Wanted::by(reference.role, &reference.target).admits(target.declaration.kind))
+                && Wanted::by(reference.role, &reference.target).may_mean(target))
     }
 }
 

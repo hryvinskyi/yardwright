@@ -17,7 +17,7 @@ use crate::evaluation::{Evaluation, Spot};
 use crate::modules::Followed;
 use crate::packages::name_of;
 use crate::trail::{Lead, Leads, Missing, Trail};
-use crate::types::Taken;
+use crate::using::Taken;
 use crate::values::Setting;
 use crate::wanted::Wanted;
 
@@ -55,8 +55,26 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         })
     }
 
-    /// Where a reference leads by the text.
+    /// Where a reference leads by the text. What is called, and what a class extends, is what the
+    /// name stands for at that moment; whoever only names a declaration means the declaration.
     pub fn leads_of(&self, row: &ReferenceRow) -> Result<Leads, EngineError> {
+        let mut leads = self.leads_by_name(row)?;
+        match row.reference.role {
+            ReferenceRole::Call | ReferenceRole::Supertype => {
+                for lead in &mut leads.found {
+                    lead.trail.by_name_of(&lead.row);
+                }
+            }
+            ReferenceRole::Type
+            | ReferenceRole::Value
+            | ReferenceRole::Field
+            | ReferenceRole::Import
+            | ReferenceRole::Macro => {}
+        }
+        Ok(leads)
+    }
+
+    fn leads_by_name(&self, row: &ReferenceRow) -> Result<Leads, EngineError> {
         let at = Spot::of_reference(row);
         let wanted = Wanted::by(row.reference.role, &row.reference.target);
         if row.reference.role == ReferenceRole::Import {

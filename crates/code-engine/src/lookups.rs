@@ -20,7 +20,7 @@ use yw_code_model::reader::{
 use yw_code_model::snapshot::Version;
 
 use crate::error::EngineError;
-use crate::modules::modules_around;
+use crate::inside::modules_around;
 
 /// The most declarations of one name that are looked at. A name that has more is settled by none of
 /// them.

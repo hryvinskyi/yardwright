@@ -11,8 +11,9 @@ use yw_code_model::terms::Origin;
 use crate::engine::{Engine, Implementation};
 use crate::error::EngineError;
 use crate::evaluation::{Evaluation, Spot};
-use crate::modules::declared_here;
+use crate::modules::{declared_here, share_names};
 use crate::proof::confidence;
+use crate::shadows::{Member, Side};
 use crate::trail::{Lead, Leads, Trail, is_firm};
 use crate::values::DeclaredType;
 use crate::wanted::{Wanted, is_contract, is_type};
@@ -24,8 +25,8 @@ const MOST_TOLD: usize = 3;
 struct Replaceable {
     /// The type itself, or the one that holds the member.
     holder: Arc<DeclarationRow>,
-    /// The name of the member; none when the type is what is replaced.
-    member: Option<String>,
+    /// The name of the member and what has it; none when the type is what is replaced.
+    member: Option<(String, Side)>,
 }
 
 /// A type that stands under another one.
@@ -69,6 +70,11 @@ impl<R: GraphReader + ?Sized> Engine<'_, R> {
             .cloned()
             .collect();
 
+        let sought = member.as_ref().map(|(name, of)| Member {
+            name,
+            wanted: Wanted::CalledMember,
+            of: *of,
+        });
         let mut choices: BTreeMap<SymbolId, Choice> = BTreeMap::new();
         let mut seen = BTreeSet::from([holder.id()]);
         let mut waiting = VecDeque::from([(holder, Trail::default())]);
@@ -76,7 +82,7 @@ impl<R: GraphReader + ?Sized> Engine<'_, R> {
             // Each type is a question of its own, so that many of them do not use up one.
             for below in self.question().directly_below(&above)? {
                 let up = below.way.clone().then(way.clone());
-                for lead in self.question().chosen(&below, member.as_deref())? {
+                for lead in self.question().chosen(&below, sought)? {
                     if lead.row.id() == symbol {
                         continue;
                     }
@@ -128,7 +134,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 member: None,
             }));
         }
-        if row.declaration.kind != DeclarationKind::Method {
+        if !is_member_to_fulfil(row) {
             return Ok(None);
         }
         let Some(container) = row.declaration.container else {
@@ -146,7 +152,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             })
             .map(|holder| Replaceable {
                 holder,
-                member: Some(row.declaration.name.clone()),
+                member: Some((row.declaration.name.clone(), Side::of(&row.declaration))),
             }))
     }
 
@@ -170,6 +176,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                     let step = self.step(&at, StepKind::Supertype, Some(above), Origin::Declared);
                     let mut trail = Trail::of(step);
                     trail.through(&row);
+                    trail.by_name_of(above);
                     all.push(Below {
                         row: Some(Arc::clone(&row)),
                         block: None,
@@ -240,9 +247,9 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     }
 
     /// What a type puts in the place of a member of the type above it, or the type itself.
-    fn chosen(&self, below: &Below, member: Option<&str>) -> Result<Vec<Lead>, EngineError> {
+    fn chosen(&self, below: &Below, member: Option<Member<'_>>) -> Result<Vec<Lead>, EngineError> {
         let is_abstract = |row: &DeclarationRow| is_contract(row.declaration.kind);
-        let Some(name) = member else {
+        let Some(sought) = member else {
             let row = below.row.iter().filter(|row| !is_abstract(row));
             return Ok(row
                 .map(|row| Lead {
@@ -253,17 +260,27 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         };
         let mut leads = Vec::new();
         if let Some(block) = &below.block {
-            let members = self.members_named(block, name, Wanted::CalledMember)?;
+            let members = self.members_named(block, sought)?;
             leads.extend(members.into_iter().map(declared_here));
         } else if let Some(row) = below.row.as_ref().filter(|row| !is_abstract(row)) {
             let at = Spot::of_declaration(row);
             let of = DeclaredType::bare(Arc::clone(row));
-            let held = self.held(&of, name, Wanted::CalledMember, &at)?;
-            let doubt = held.leads.missing.iter().map(|missing| missing.gap.clone());
+            // An object fulfils its contracts by what it has itself.
+            let sought = if self.is_an_object(row)? {
+                Member {
+                    of: Side::Class,
+                    ..sought
+                }
+            } else {
+                sought
+            };
+            let mut held = self.held(&of, sought, &at)?.leads;
+            self.beside_what_is_given(&mut held, &of, sought, &at)?;
+            let doubt = held.missing.iter().map(|missing| missing.gap.clone());
             let doubt: Vec<_> = doubt
-                .chain(held.leads.choice().map(|reason| at.gap(reason, None)))
+                .chain(held.choice().map(|reason| at.gap(reason, None)))
                 .collect();
-            leads.extend(held.leads.found);
+            leads.extend(held.found);
             for lead in &mut leads {
                 lead.trail.gaps.extend(doubt.iter().cloned());
             }
@@ -272,8 +289,29 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             let at = Spot::of_declaration(&lead.row);
             let step = self.step(&at, StepKind::Member, Some(&lead.row), Origin::Declared);
             lead.trail.steps.push(step);
+            lead.trail.by_name_of(&lead.row);
         }
         Ok(leads)
+    }
+}
+
+/// Whether a declaration is a member that one of a type below can stand in the place of.
+pub(crate) fn is_member_to_fulfil(row: &DeclarationRow) -> bool {
+    match row.declaration.kind {
+        DeclarationKind::Method => true,
+        // A field and a method of one space fulfil each other.
+        DeclarationKind::Field => share_names(&row.file.language),
+        DeclarationKind::Type
+        | DeclarationKind::Interface
+        | DeclarationKind::Trait
+        | DeclarationKind::Enum
+        | DeclarationKind::Alias
+        | DeclarationKind::Variant
+        | DeclarationKind::Function
+        | DeclarationKind::Constant
+        | DeclarationKind::Module
+        | DeclarationKind::Implementation
+        | DeclarationKind::Other => false,
     }
 }
 

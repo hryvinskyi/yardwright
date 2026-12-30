@@ -4,12 +4,14 @@
 use std::cell::Cell;
 use std::collections::BTreeSet;
 
-use yw_code_model::evidence::Confidence;
+use yw_code_model::answer::Address;
+use yw_code_model::evidence::{Confidence, Evidence, StepKind};
 use yw_code_model::facts::{
     Declaration, DeclarationKind, FileFacts, ModuleRef, NameGround, NamePath, ReferenceRole,
     SupertypeRole, Target,
 };
 use yw_code_model::fakes::{FactsBuilder, leads_to};
+use yw_code_model::names::Language;
 use yw_code_model::reader::{
     GraphReader, ModuleDigest, ReferenceId, Resolution, ResolvedTarget, SymbolAddressDigest, Used,
 };
@@ -134,12 +136,12 @@ fn rename(declaration: &mut Declaration, name: &str) {
     name.clone_into(&mut declaration.name);
 }
 
-fn facts(numbers: &mut Numbers, own: &str) -> FileFacts {
+fn facts(numbers: &mut Numbers, language: &Language, own: &str) -> FileFacts {
     use DeclarationKind::{Alias, Field, Function, Implementation, Interface, Method, Trait, Type};
     let text = text();
     let own_names = names_of(own);
     let mut file = FactsBuilder::new(
-        yw_code_model::names::Language::rust(),
+        language.clone(),
         yw_code_model::facts::FileModule::Tree(vec!["src".to_owned(), own.to_owned()]),
         &text,
     );
@@ -149,6 +151,7 @@ fn facts(numbers: &mut Numbers, own: &str) -> FileFacts {
         let declaration = file.declare(kind, &piece, &format!("type{n}"));
         rename(declaration, numbers.of(&own_names));
         declaration.result = term(numbers, 2);
+        declaration.rebound = numbers.one_in(6);
         if kind == Implementation {
             declaration.target = Some(name_path(numbers));
             declaration.contract = (!numbers.one_in(3)).then(|| name_path(numbers));
@@ -173,12 +176,15 @@ fn facts(numbers: &mut Numbers, own: &str) -> FileFacts {
             let member = file.declare(kind, &format!("{order}{n}"), &format!("{order}{n}"));
             rename(member, numbers.of(&MEMBERS));
             member.result = term(numbers, 0);
+            member.rebound = numbers.one_in(6);
+            member.on_type = *language == Language::typescript() && numbers.one_in(3);
         }
     }
     for piece in ["make0", "make1"] {
         let function = file.declare(Function, piece, piece);
         rename(function, numbers.of(&own_names));
         function.result = term(numbers, 0);
+        function.rebound = numbers.one_in(6);
     }
     for piece in ["take0", "take1"] {
         let name = numbers.of(&own_names);
@@ -223,11 +229,29 @@ fn facts(numbers: &mut Numbers, own: &str) -> FileFacts {
     file.build().unwrap()
 }
 
+/// Some files of one language, others for every seed.
+fn program(seed: u64) -> (Numbers, Vec<(&'static str, FileFacts)>) {
+    let mut numbers = Numbers(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+    let language = match seed % 3 {
+        0 => Language::python(),
+        1 => Language::typescript(),
+        _ => Language::rust(),
+    };
+    let files = FILES.iter();
+    let files = files.map(|own| (*own, facts(&mut numbers, &language, own)));
+    let files = files.collect();
+    (numbers, files)
+}
+
+fn at(own: &str, facts: &FileFacts) -> String {
+    format!("src/{own}.{}", facts.language.as_str())
+}
+
 fn graph(files: &[(&str, FileFacts)]) -> Graph {
     files
         .iter()
         .fold(Repository::default(), |all, (own, facts)| {
-            all.facts(&format!("src/{own}.rs"), &text(), facts.clone())
+            all.facts(&at(own, facts), &text(), facts.clone())
         })
         .graph()
 }
@@ -298,11 +322,7 @@ fn conditions_changed(before: &Graph, after: &Graph) -> BTreeSet<Used> {
 fn a_target_is_proven_or_something_says_why_it_is_not() {
     let (mut proven, mut possible) = (0, 0);
     for seed in 1..=500_u64 {
-        let mut numbers = Numbers(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
-        let files: Vec<(&str, FileFacts)> = FILES
-            .iter()
-            .map(|own| (*own, facts(&mut numbers, own)))
-            .collect();
+        let (_, files) = program(seed);
         let graph = graph(&files);
         for id in references(&graph) {
             let told = graph.engine().target_of(id).unwrap();
@@ -324,14 +344,50 @@ fn a_target_is_proven_or_something_says_why_it_is_not() {
 }
 
 #[test]
+fn nothing_that_rests_on_a_name_that_may_be_bound_anew_is_proven() {
+    let mut met = 0;
+    for seed in 1..=500_u64 {
+        let (_, files) = program(seed);
+        let graph = graph(&files);
+        // Two declarations of one file never begin at one place.
+        let anew: BTreeSet<_> = files
+            .iter()
+            .flat_map(|(own, facts)| {
+                let rebound = facts.declarations.iter().filter(|one| one.rebound);
+                rebound.map(move |one| (path(&at(own, facts)), one.site))
+            })
+            .collect();
+        let is_anew = |address: &Address| anew.contains(&(address.path.clone(), address.site));
+        for id in references(&graph) {
+            let row = graph.reader.reference(id).unwrap().unwrap();
+            let is_call = row.reference.role == ReferenceRole::Call;
+            for target in graph.engine().target_of(id).unwrap().targets {
+                let called = graph.reader.declaration(target.symbol).unwrap().unwrap();
+                let mut rests_on_it = is_call && called.declaration.rebound;
+                for evidence in &target.evidence {
+                    let Evidence::Declared { steps } = evidence else {
+                        continue;
+                    };
+                    rests_on_it |= steps.iter().any(|step| {
+                        matches!(step.what, StepKind::Result | StepKind::Supertype)
+                            && step.address.as_ref().is_some_and(is_anew)
+                    });
+                }
+                if rests_on_it {
+                    met += 1;
+                    assert_eq!(target.confidence, Confidence::Possible, "seed {seed}");
+                }
+            }
+        }
+    }
+    assert!(met > 200, "{met}");
+}
+
+#[test]
 fn a_kept_answer_holds_until_something_changes_that_it_rests_on() {
     let mut kept_and_true = 0;
     for seed in 1..=500_u64 {
-        let mut numbers = Numbers(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
-        let mut files: Vec<(&str, FileFacts)> = FILES
-            .iter()
-            .map(|own| (*own, facts(&mut numbers, own)))
-            .collect();
+        let (mut numbers, mut files) = program(seed);
         let before = graph(&files);
         let answer = |graph: &Graph, id| graph.engine().target_of(id).unwrap();
         let first: Vec<Resolution> = references(&before)
@@ -344,8 +400,8 @@ fn a_kept_answer_holds_until_something_changes_that_it_rests_on() {
 
         let changed = usize::try_from(numbers.below(8)).unwrap();
         let (own, old) = files[changed].clone();
-        let new = facts(&mut numbers, own);
-        let at = format!("src/{own}.rs");
+        let new = facts(&mut numbers, &old.language, own);
+        let at = at(own, &new);
         let mut touched = touched_by(&at, &old);
         touched.extend(touched_by(&at, &new));
         files[changed].1 = new;
@@ -398,11 +454,7 @@ fn a_question_rests_on_the_names_the_modules_and_the_members_it_did_not_find() {
 
 #[test]
 fn an_evaluation_that_the_budget_stopped_is_not_kept() {
-    let mut numbers = Numbers(77);
-    let files: Vec<(&str, FileFacts)> = FILES
-        .iter()
-        .map(|own| (*own, facts(&mut numbers, own)))
-        .collect();
+    let (_, files) = program(77);
     let graph = graph(&files);
     let mut stopped = 0;
     for id in references(&graph) {

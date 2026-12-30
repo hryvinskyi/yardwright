@@ -79,6 +79,8 @@ pub struct Unresolved {
 pub struct Hidden {
     /// The files, in the order of their paths.
     pub files: Vec<RelativePath>,
+    /// The files that hold it and that nothing reads, in the order of their paths.
+    pub unread: Vec<RelativePath>,
     /// Whether there are more.
     pub more: bool,
 }

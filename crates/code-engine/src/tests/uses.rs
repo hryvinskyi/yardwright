@@ -67,6 +67,9 @@ fn world() -> Graph {
         .file("src/hides.py", "src::hides", "twice(open)", |file| {
             file.word("open")
         })
+        .file("conf/app.yaml", "conf::app", "run: open", |file| {
+            file.word("open")
+        })
         .file("src/other.py", "src::other", "thing.open()", |file| {
             let missing = Term::unknown(GapReason::UnknownReceiver, None);
             file.refer(
@@ -108,6 +111,7 @@ fn each_place_of_the_name_is_a_use_a_possible_one_an_unknown_one_or_none() {
         .collect();
     assert_eq!(unknown, [(5, GapReason::UnknownReceiver)]);
     assert_eq!(uses.hidden.files, [path("src/hides.rs")]);
+    assert_eq!(uses.hidden.unread, [path("conf/app.yaml")]);
     assert_eq!(uses.next, None);
 
     let field = graph.symbol("src/a.rs#Store::open");
@@ -132,6 +136,7 @@ fn parts_of_any_size_together_hold_the_uses_that_one_part_holds() {
             joined.possible.extend(part.possible);
             joined.unresolved.extend(part.unresolved);
             joined.hidden.files.extend(part.hidden.files);
+            joined.hidden.unread.extend(part.hidden.unread);
             if part.next.is_none() {
                 break;
             }

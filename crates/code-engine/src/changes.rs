@@ -15,6 +15,7 @@ use crate::delta::Delta;
 use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::evaluation::Evaluation;
+use crate::hidden::{is_unread, unread_file};
 use crate::lookups::go_on;
 use crate::pairing::{Pairing, Partners, State};
 use crate::passages::{Closed, Offered, Pair};
@@ -196,7 +197,11 @@ fn row_of<R: GraphReader + ?Sized>(
         return Ok(None);
     };
     gaps.extend(state.lookups.hiding_gaps(Some(path))?);
-    state.lookups.file(path)
+    let row = state.lookups.file(path)?;
+    if row.as_ref().is_some_and(|row| is_unread(&row.file)) {
+        gaps.push(unread_file(path.clone()));
+    }
+    Ok(row)
 }
 
 /// Tells the definitions that fit equally well, and how many more of them there are.

@@ -4,12 +4,14 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
 use yw_code_model::answer::Address;
-use yw_code_model::facts::{DeclarationKind, SupertypeRole};
+use yw_code_model::facts::SupertypeRole;
 use yw_code_model::reader::{DeclarationRow, GraphReader, SymbolId};
 
 use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::evaluation::Spot;
+use crate::implementations::is_member_to_fulfil;
+use crate::shadows::{Member, Side};
 use crate::wanted::{Wanted, is_contract, is_type};
 
 /// Every way in which one type can stand under another.
@@ -21,7 +23,7 @@ const ALL_ROLES: [SupertypeRole; 3] = [
 
 impl<R: GraphReader + ?Sized> Engine<'_, R> {
     /// The definitions above a definition in whose place it may stand, in the order of their
-    /// addresses: for a method, those of its name in the types above the ones that have it; for a
+    /// addresses: for a member, those of its name in the types above the ones that have it; for a
     /// type, the contracts that blocks fulfil for it. Whether it does stand in the place of one is
     /// for what goes down from that one to say.
     pub(crate) fn contracts_above(
@@ -35,22 +37,33 @@ impl<R: GraphReader + ?Sized> Engine<'_, R> {
             }
             return Ok(found.into_values().collect());
         }
-        if row.declaration.kind != DeclarationKind::Method {
+        if !is_member_to_fulfil(row) {
             return Ok(Vec::new());
         }
-        let name = &row.declaration.name;
+        // An object fulfils by its own members what a contract says of its values.
+        let sides: &[Side] = match Side::of(&row.declaration) {
+            Side::Object => &[Side::Object],
+            Side::Class => &[Side::Class, Side::Object],
+        };
         for above in self.types_above(row)? {
             let question = self.question();
-            for member in question.members_named(&above, name, Wanted::CalledMember)? {
-                if member.id() != row.id() {
-                    found.insert(question.address(&member), member);
+            for &of in sides {
+                let sought = Member {
+                    name: &row.declaration.name,
+                    wanted: Wanted::CalledMember,
+                    of,
+                };
+                for member in question.members_named(&above, sought)? {
+                    if member.id() != row.id() {
+                        found.insert(question.address(&member), member);
+                    }
                 }
             }
         }
         Ok(found.into_values().collect())
     }
 
-    /// The types above those that have a method.
+    /// The types above those that have a member.
     fn types_above(
         &self,
         method: &DeclarationRow,

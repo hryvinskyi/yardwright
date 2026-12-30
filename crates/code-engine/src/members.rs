@@ -7,15 +7,16 @@ use yw_code_model::evidence::StepKind;
 use yw_code_model::facts::{Declaration, SupertypeRole};
 use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::reader::{DeclarationRow, GraphReader, SymbolId};
-use yw_code_model::terms::{Origin, TermKind};
+use yw_code_model::terms::Origin;
 
 use crate::error::EngineError;
 use crate::evaluation::{Evaluation, Spot};
 use crate::linear::Order;
-use crate::modules::{Followed, Sees, Sought, declared_here};
+use crate::modules::{Followed, Sees, Sought, declared_here, share_names};
+use crate::shadows::{Member, Side};
 use crate::trail::{Lead, Leads, Missing, Trail};
-use crate::types::{Taken, arguments_of_block};
-use crate::values::{DeclaredType, Foreign, Given, Setting, Value, ValueKind};
+use crate::using::Taken;
+use crate::values::{DeclaredType, Foreign, Given, Value, ValueKind};
 use crate::wanted::Wanted;
 
 /// What a type holds of a name by itself and by what it extends, without what it only promises.
@@ -23,15 +24,16 @@ pub(crate) struct Held {
     pub leads: Leads,
     /// The types that were looked at and do not surely have it, each with the way to it.
     passed: Vec<Lead>,
-    /// Whether a type has some of the finds only for arguments that may be others than its own, so
-    /// that what comes later may be meant.
+    /// Whether a type has some of the finds only for arguments that may be others than its own, or
+    /// only when its code gave them, so that what comes later may be meant.
     is_open: bool,
 }
 
 /// What a type has of a name by itself.
 struct Own {
     leads: Leads,
-    /// Whether it has them only for arguments that may be others than its own.
+    /// Whether it has them only for arguments that may be others than its own, or when its code
+    /// gave them.
     is_open: bool,
 }
 
@@ -43,11 +45,11 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             Leads::lacking(Missing::of(at.gap(GapReason::UnresolvedName, Some(detail))))
         };
         let Taken { name, wanted, .. } = taken;
+        let of_side = |of: Side| Member { name, wanted, of };
         let is_certain = value.trail.is_certain();
         let mut leads = match &value.kind {
-            ValueKind::Instance(of) | ValueKind::Itself(of) => {
-                self.nearest(of, name, wanted, at)?
-            }
+            ValueKind::Instance(of) => self.nearest_of(of, of_side(Side::Object), at)?,
+            ValueKind::Itself(of) => self.nearest_of(of, of_side(Side::Class), at)?,
             ValueKind::Module(module) => {
                 let sought = Sought {
                     name,
@@ -120,12 +122,11 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     pub fn nearest(
         &self,
         of: &DeclaredType,
-        name: &str,
-        wanted: Wanted,
+        sought: Member<'_>,
         at: &Spot,
     ) -> Result<Leads, EngineError> {
         if let Some(variant) = &of.variant {
-            let own = self.members_named(variant, name, wanted)?;
+            let own = self.members_named(variant, sought)?;
             if !own.is_empty() {
                 return Ok(Leads {
                     found: own.into_iter().map(declared_here).collect(),
@@ -133,13 +134,13 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 });
             }
         }
-        let held = self.held(of, name, wanted, at)?;
+        let held = self.held(of, sought, at)?;
         let mut leads = held.leads;
         if !leads.found.is_empty() && !held.is_open {
             return Ok(leads);
         }
         // A base that is not known could have it, and would come before every contract.
-        let mut promised = self.promised(&held.passed, name, wanted, at)?;
+        let mut promised = self.promised(&held.passed, sought, at)?;
         if held.is_open {
             leads.join(promised);
             return Ok(leads);
@@ -152,14 +153,14 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         }
         for lead in &held.passed {
             if self.lookups.registers_members(&lead.row)? {
-                let detail = Some(format!("{}::{name}", of.row.qualified));
+                let detail = Some(format!("{}::{}", of.row.qualified, sought.name));
                 let gap = at.gap(GapReason::DynamicRegistration, detail);
                 return Ok(Leads::lacking(Missing::of(gap)));
             }
         }
-        leads.found = self.given_to_every(name, wanted, at)?.found;
+        leads.found = self.given_to_every(sought, at)?.found;
         if leads.is_silent() {
-            let missing = self.why_it_lacks(&of.row, &held.passed, name, wanted, at)?;
+            let missing = self.why_it_lacks(&of.row, &held.passed, sought, at)?;
             leads.missing.push(missing);
         }
         Ok(leads)
@@ -172,8 +173,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     pub fn held(
         &self,
         of: &DeclaredType,
-        name: &str,
-        wanted: Wanted,
+        sought: Member<'_>,
         at: &Spot,
     ) -> Result<Held, EngineError> {
         let mut held = Held {
@@ -204,7 +204,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             }
             // What a type below gives to one that it extends is not known.
             let given = of.given.as_ref().filter(|_| branch.row.id() == of.row.id());
-            let own = self.own_member(&branch.row, given, name, wanted)?;
+            let own = self.own_member(&branch.row, given, sought)?;
             let is_settled = !own.leads.found.is_empty() && !own.is_open;
             held.is_open |= own.is_open;
             held.leads.join(own.leads.behind(&branch.trail));
@@ -218,7 +218,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 held.passed.push(branch);
                 continue;
             }
-            let mixed = self.mixed_in(&branch, name, wanted, &mut seen, &mut held, at)?;
+            let mixed = self.mixed_in(&branch, sought, &mut seen, &mut held, at)?;
             let is_mixed_in = !mixed.found.is_empty();
             held.leads.join(mixed);
             if is_mixed_in {
@@ -238,8 +238,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     fn mixed_in(
         &self,
         into: &Lead,
-        name: &str,
-        wanted: Wanted,
+        sought: Member<'_>,
         seen: &mut BTreeSet<SymbolId>,
         held: &mut Held,
         at: &Spot,
@@ -261,7 +260,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 leads.missing.push(too_large(at));
                 break;
             }
-            let own = self.own_member(&mixin.row, None, name, wanted)?;
+            let own = self.own_member(&mixin.row, None, sought)?;
             let is_settled = !own.leads.found.is_empty() && !own.is_open;
             held.is_open |= own.is_open;
             leads.join(own.leads.behind(&mixin.trail));
@@ -280,8 +279,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     fn promised(
         &self,
         types: &[Lead],
-        name: &str,
-        wanted: Wanted,
+        sought: Member<'_>,
         at: &Spot,
     ) -> Result<Leads, EngineError> {
         let mut all = Leads::default();
@@ -290,15 +288,21 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             contracts.join(self.contracts_given(&lead.row)?);
             all.join(contracts.behind(&lead.trail));
         }
-        self.promised_by(all, name, wanted, at)
+        let mut sought = sought;
+        if let [only] = types
+            && self.is_an_object(&only.row)?
+        {
+            // What a contract says of its values, an object that fulfils it says of itself.
+            sought.of = Side::Object;
+        }
+        self.promised_by(all, sought, at)
     }
 
     /// What some contracts, and those above them, promise under a name.
     pub fn promised_by(
         &self,
         contracts: Leads,
-        name: &str,
-        wanted: Wanted,
+        sought: Member<'_>,
         at: &Spot,
     ) -> Result<Leads, EngineError> {
         let mut leads = Leads {
@@ -315,7 +319,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 leads.missing.push(too_large(at));
                 break;
             }
-            let own = self.members_named(&contract.row, name, wanted)?;
+            let own = self.members_named(&contract.row, sought)?;
             if !own.is_empty() {
                 leads.found.extend(own.into_iter().map(|row| {
                     let lead = declared_here(row);
@@ -346,23 +350,23 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         &self,
         row: &Arc<DeclarationRow>,
         given: Option<&Arc<Given>>,
-        name: &str,
-        wanted: Wanted,
+        sought: Member<'_>,
     ) -> Result<Own, EngineError> {
         let mut leads = Leads {
             found: self
-                .members_named(row, name, wanted)?
+                .members_named(row, sought)?
                 .into_iter()
                 .map(declared_here)
                 .collect(),
             ..Leads::default()
         };
-        let mut is_settled = !leads.found.is_empty();
+        let mut is_settled =
+            !leads.found.is_empty() && !self.may_not_be_there(&leads.found, sought.wanted)?;
         let unseen = |holder: &DeclarationRow| -> Result<Option<Missing>, EngineError> {
             let expanded = self.lookups.macro_in(holder)?;
             Ok(expanded.map(|gap| {
                 Missing::of(Gap {
-                    detail: Some(name.to_owned()),
+                    detail: Some(sought.name.to_owned()),
                     ..gap
                 })
             }))
@@ -375,13 +379,13 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 break;
             }
             let blocks = if by_alias {
-                self.blocks_by_alias(row, name, wanted, fulfils)?
+                self.blocks_by_alias(row, sought, fulfils)?
             } else {
                 self.blocks_of(row, fulfils)?
             };
             let mut hidden = Vec::new();
             for block in blocks {
-                let members = self.members_named(&block, name, wanted)?;
+                let members = self.members_named(&block, sought)?;
                 if members.is_empty() {
                     if let Some(missing) = unseen(&block)?
                         && self.way_from_block(row, &block)?.is_some()
@@ -413,61 +417,17 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         })
     }
 
-    /// Whether a block of a type is surely one for the arguments that the type was given.
-    fn is_for(
-        &self,
-        block: &DeclarationRow,
-        row: &DeclarationRow,
-        given: Option<&Arc<Given>>,
-    ) -> Result<bool, EngineError> {
-        let arguments = arguments_of_block(block);
-        let parameters = &row.declaration.generics;
-        // Without names it is not known how many there are.
-        if parameters.is_empty() {
-            return Ok(true);
-        }
-        if arguments.len() != parameters.len() {
-            let says_nothing = matches!(block.declaration.result.kind, TermKind::Unknown(_));
-            return Ok(says_nothing);
-        }
-        let setting = Setting {
-            at: Spot::of_declaration(block),
-            inside: Some(block.id()),
-            this: None,
-            given: None,
-            own: true,
-        };
-        let mut names = BTreeSet::new();
-        for (position, argument) in arguments.iter().enumerate() {
-            if let TermKind::Parameter { name, .. } = &argument.kind {
-                if names.insert(name) {
-                    continue;
-                }
-                return Ok(false);
-            }
-            let Some(given) = given else {
-                return Ok(false);
-            };
-            let Some(own) = given.arguments.get(position) else {
-                return Ok(false);
-            };
-            let own = self.evaluate(own, &given.setting)?;
-            let wanted = self.evaluate(argument, &setting)?;
-            if !self.are_the_same(&own, &wanted)? {
-                return Ok(false);
-            }
-        }
-        Ok(true)
-    }
-
     /// The members of this name that a declaration holds directly. A name that is read and not
     /// called is that of a field when there is one.
     pub fn members_named(
         &self,
         holder: &DeclarationRow,
-        name: &str,
-        wanted: Wanted,
+        sought: Member<'_>,
     ) -> Result<Vec<Arc<DeclarationRow>>, EngineError> {
+        if share_names(&holder.file.language) {
+            return self.in_one_space(holder, sought);
+        }
+        let Member { name, wanted, .. } = sought;
         let fits = |wanted: Wanted| {
             move |member: &Declaration| member.name == name && wanted.admits(member.kind)
         };
@@ -478,30 +438,6 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             }
         }
         self.lookups.members(holder, fits(wanted))
-    }
-
-    /// The blocks that may give a type its members, with a contract that they fulfil or without.
-    pub fn blocks_of(
-        &self,
-        row: &DeclarationRow,
-        fulfils: bool,
-    ) -> Result<Vec<Arc<DeclarationRow>>, EngineError> {
-        let mut blocks: Vec<Arc<DeclarationRow>> = Vec::new();
-        for name in self.names_of(row)? {
-            let found = self.lookups.implementations(&name, |block| {
-                block.contract.is_some() == fulfils
-                    && block
-                        .target
-                        .as_ref()
-                        .is_some_and(|target| target.may_lead_to(&name))
-            })?;
-            for block in found {
-                if blocks.iter().all(|known| known.id() != block.id()) {
-                    blocks.push(block);
-                }
-            }
-        }
-        Ok(blocks)
     }
 
     /// Everything that a type holds, that of its blocks too, in no order.
@@ -524,10 +460,9 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     pub fn may_have_itself(
         &self,
         row: &Arc<DeclarationRow>,
-        name: &str,
-        wanted: Wanted,
+        sought: Member<'_>,
     ) -> Result<bool, EngineError> {
-        Ok(!self.own_member(row, None, name, wanted)?.leads.is_silent())
+        Ok(!self.own_member(row, None, sought)?.leads.is_silent())
     }
 
     /// The name of a declaration, and those under which modules may pass it on, each of the names
@@ -550,40 +485,6 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         Ok(names)
     }
 
-    /// The way from a block to the type it gives members to; none when it is a block of another
-    /// type.
-    pub fn way_from_block(
-        &self,
-        row: &DeclarationRow,
-        block: &DeclarationRow,
-    ) -> Result<Option<Trail>, EngineError> {
-        let Some(target) = &block.declaration.target else {
-            return Ok(None);
-        };
-        let at = Spot::of_declaration(block);
-        let leads = self.types_behind(self.lead(target, &at, Wanted::Type)?, &at)?;
-        let Some(way) = leads.way_to(row.id(), &at) else {
-            return Ok(None);
-        };
-        let step = self.step(&at, StepKind::Implementation, Some(block), Origin::Declared);
-        let mut trail = Trail::of(step);
-        trail.through(block);
-        Ok(Some(trail.then(way)))
-    }
-
-    /// Why it is not known to which type a block gives its members; nothing when it is known.
-    fn whose(&self, block: &DeclarationRow) -> Result<Vec<Missing>, EngineError> {
-        let Some(target) = &block.declaration.target else {
-            return Ok(Vec::new());
-        };
-        let leads = self.lead(target, &Spot::of_declaration(block), Wanted::Type)?;
-        if !leads.found.is_empty() {
-            return Ok(Vec::new());
-        }
-        let is_unknown = |one: &Missing| one.gap.reason != GapReason::ExternalPackage;
-        Ok(leads.missing.into_iter().filter(is_unknown).collect())
-    }
-
     /// The types that a declaration names as those it stands under in one of these roles.
     pub fn above(
         &self,
@@ -599,27 +500,11 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 file: Arc::clone(&row.file),
                 site: supertype.site,
             };
-            let leads = self.lead(&supertype.path, &at, Wanted::Type)?;
+            let mut leads = self.lead(&supertype.path, &at, Wanted::Type)?;
+            for lead in &mut leads.found {
+                lead.trail.by_name_of(&lead.row);
+            }
             all.join(self.by_step(leads, StepKind::Supertype, &at));
-        }
-        Ok(all)
-    }
-
-    /// The contracts that blocks fulfil for a type.
-    pub fn contracts_given(&self, row: &DeclarationRow) -> Result<Leads, EngineError> {
-        let mut all = Leads::default();
-        for block in self.blocks_of(row, true)? {
-            let (Some(contract), Some(way)) = (
-                &block.declaration.contract,
-                self.way_from_block(row, &block)?,
-            ) else {
-                continue;
-            };
-            let at = Spot::of_declaration(&block);
-            let leads = self.lead(contract, &at, Wanted::Type)?;
-            let leads = leads.in_doubt(&at).behind(&way);
-            all.found.extend(leads.found);
-            all.missing.extend(leads.missing);
         }
         Ok(all)
     }
@@ -635,13 +520,13 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     }
 }
 
-fn start(row: &Arc<DeclarationRow>) -> Lead {
+pub(crate) fn start(row: &Arc<DeclarationRow>) -> Lead {
     Lead {
         row: Arc::clone(row),
         trail: Trail::default(),
     }
 }
 
-fn too_large(at: &Spot) -> Missing {
+pub(crate) fn too_large(at: &Spot) -> Missing {
     Missing::of(at.gap(GapReason::TermTooLarge, None))
 }

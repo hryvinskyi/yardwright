@@ -15,8 +15,10 @@
     )
 )]
 
+mod blocks;
 mod chains;
 mod changes;
+mod contents;
 mod contracts;
 mod delta;
 mod engine;
@@ -25,8 +27,10 @@ mod evaluation;
 mod explore;
 mod fates;
 mod givers;
+mod hidden;
 mod impact;
 mod implementations;
+mod inside;
 mod limits;
 mod linear;
 mod lookups;
@@ -43,10 +47,12 @@ mod proof;
 mod question;
 mod roots;
 mod route;
+mod shadows;
 mod telling;
 mod trail;
 mod types;
 mod uses;
+mod using;
 mod values;
 mod view;
 mod walk;

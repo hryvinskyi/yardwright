@@ -52,6 +52,15 @@ impl Trail {
             .extend(row.declaration.conditions.iter().cloned());
     }
 
+    /// Relies on what the name of a declaration stands for while the program runs.
+    pub fn by_name_of(&mut self, row: &DeclarationRow) {
+        if row.declaration.rebound {
+            let detail = Some(row.qualified.clone());
+            let gap = Spot::of_declaration(row).gap(GapReason::DynamicRegistration, detail);
+            self.gaps.push(gap);
+        }
+    }
+
     /// Whether every step is stated, and nothing was unknown.
     pub fn is_firm(&self) -> bool {
         self.gaps.is_empty() && self.steps.iter().all(is_firm)

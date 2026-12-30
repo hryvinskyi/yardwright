@@ -4,16 +4,15 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use yw_code_model::facts::{
-    Candidate, ChildModule, Condition, Declaration, DeclarationKind, FileFacts, FileModule,
-    LocalId, ModuleRef, Visibility,
+    Candidate, ChildModule, Condition, DeclarationKind, FileModule, LocalId, ModuleRef, Visibility,
 };
 use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::names::Language;
-use yw_code_model::place::Span;
 use yw_code_model::reader::{DeclarationRow, FileRow, GraphReader, ModuleDigest, SourceFile};
 
 use crate::error::EngineError;
 use crate::evaluation::{Evaluation, Spot};
+use crate::inside::{modules_around, with_own_name};
 use crate::lookups::Namesakes;
 use crate::packages::{Led, joined};
 use crate::passing::Holder;
@@ -56,6 +55,9 @@ struct Key {
     module: ModuleDigest,
     name: String,
     wanted: Wanted,
+    /// The language of the place that asks, which chooses among files of several that are one module,
+    /// and whether it takes one of another language.
+    asks: (Language, bool),
     /// What the question sees, and what that comes to for this module.
     sees: (Sees, Sees),
 }
@@ -336,6 +338,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             module: ModuleDigest::of(module),
             name: sought.name.to_owned(),
             wanted: sought.wanted,
+            asks: (at.file.language.clone(), sought.across_languages),
             sees: (sought.sees, sees),
         };
         if let Some(known) = followed.rooms.get(&key) {
@@ -591,31 +594,6 @@ fn passages(files: &[FileRow], inner: &[Arc<DeclarationRow>]) -> Vec<Passage> {
     files.chain(inner).collect()
 }
 
-/// Where a module stands inside its file, down to its own name.
-fn with_own_name(module: &Declaration) -> Vec<String> {
-    let names = module.module.iter().chain([&module.name]);
-    names.cloned().collect()
-}
-
-/// The modules inside a file that hold some bytes of it, the outermost first.
-pub(crate) fn modules_around(facts: &FileFacts, span: Span) -> Vec<String> {
-    module_holding(facts, span)
-        .map(with_own_name)
-        .unwrap_or_default()
-}
-
-fn module_holding(facts: &FileFacts, span: Span) -> Option<&Declaration> {
-    let modules = facts.declarations.iter().filter(|declaration| {
-        declaration.kind == DeclarationKind::Module && declaration.extent.holds(span)
-    });
-    modules.min_by_key(|module| module.extent.len())
-}
-
-/// The innermost module inside a file that holds some bytes of it; none for the file itself.
-pub(crate) fn innermost_module(facts: &FileFacts, span: Span) -> Option<LocalId> {
-    module_holding(facts, span).map(|module| module.id)
-}
-
 /// Whether a module begins with so many segments of another one.
 fn is_within(module: &FileModule, other: &FileModule, many: usize) -> bool {
     let is_one_kind = matches!(
@@ -624,16 +602,6 @@ fn is_within(module: &FileModule, other: &FileModule, many: usize) -> bool {
     );
     let beginning = segments(other).get(..many).unwrap_or_default();
     is_one_kind && segments(module).starts_with(beginning)
-}
-
-/// The innermost declaration around some bytes of a file.
-pub(crate) fn innermost(facts: &FileFacts, span: Span) -> Option<LocalId> {
-    facts
-        .declarations
-        .iter()
-        .filter(|declaration| declaration.extent.holds(span))
-        .min_by_key(|declaration| declaration.extent.len())
-        .map(|declaration| declaration.id)
 }
 
 /// The module that an import takes everything of. It is named by its own name in the one that holds
@@ -667,6 +635,11 @@ pub(crate) fn stands_in(row: &DeclarationRow, module: &FileModule) -> bool {
 /// Whether code of one language imports files of the other as its own.
 pub(crate) fn share_modules(one: &Language, other: &Language) -> bool {
     one == other || (offers_by_code(one) && offers_by_code(other))
+}
+
+/// Whether the fields and the methods of a type share one space of names, so that one hides the other.
+pub(crate) fn share_names(language: &Language) -> bool {
+    offers_by_code(language) || *language == Language::python()
 }
 
 /// Whether a file of the language gives others nothing but what its code passes on, which may be

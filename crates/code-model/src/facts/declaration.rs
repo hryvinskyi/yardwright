@@ -134,6 +134,14 @@ pub struct Declaration {
     /// one in its place.
     #[serde(default = "yes", skip_serializing_if = "is_yes")]
     pub replaceable: bool,
+    /// Whether its own file may bind its name to something else while the program runs: the file
+    /// gives the name another value, or what stands on the declaration may put another one there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub rebound: bool,
+    /// Whether only the type itself has it and no value of the type, where a language keeps the
+    /// members of the two apart in one type, as `static` does in JavaScript.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub on_type: bool,
     /// The conditions of compilation it stands under: its own, and those of what holds it in the
     /// file.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

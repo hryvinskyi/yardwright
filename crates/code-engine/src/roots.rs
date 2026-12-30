@@ -10,6 +10,7 @@ use yw_code_model::reader::{DeclarationRow, GraphReader, SymbolId};
 
 use crate::error::EngineError;
 use crate::evaluation::Evaluation;
+use crate::hidden::{is_unread, uncovered, unread};
 use crate::modules::segments;
 use crate::question::{Name, Question, Term};
 use crate::wanted::Wanted;
@@ -251,11 +252,15 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         let mut gaps = Vec::new();
         for name in lacking.iter().filter_map(|term| term.own_name()) {
             let files = self.lookups.mentions(name, MOST_HIDING)?;
-            gaps.extend(files.rows.into_iter().map(|path| Gap {
-                path: Some(path),
-                detail: Some(format!("{name} stands here where no reference covers it")),
-                ..Gap::new(GapReason::UnresolvedName)
-            }));
+            for path in files.rows {
+                let file = self.lookups.file(&path)?;
+                let nothing_reads_it = file.is_some_and(|row| is_unread(&row.file));
+                gaps.push(if nothing_reads_it {
+                    unread(name, path)
+                } else {
+                    uncovered(name, path)
+                });
+            }
         }
         let hiding = self.lookups.hiding_gaps(None)?;
         let rest = hiding.len().saturating_sub(MOST_HIDING);
