@@ -2,7 +2,6 @@
 
 use std::fs;
 use std::io;
-use std::ops::RangeInclusive;
 use std::path::Path;
 use std::process::ExitStatus;
 
@@ -11,16 +10,10 @@ use yw_run::output::OutputEnd;
 use yw_run::{Check, Expect};
 
 use super::{CheckedOutcome, Judge, Said, Sitting, last_lines};
-use crate::commands::{Commands, NOT_THE_WORK, ShellCommand, Unfinished};
+use crate::commands::{Commands, Exit, NOT_THE_WORK, ShellCommand, Unfinished};
 
 /// What the names of the files begin with that hold what a check printed.
 const OUTPUT: &str = "check";
-
-/// The exit statuses by which a shell says that a command could not be started, was not found, or was
-/// ended by a signal, which it adds to 128.
-const NOT_RUN: i32 = 126;
-const NOT_FOUND: i32 = 127;
-const BY_A_SIGNAL: RangeInclusive<i32> = 129..=192;
 
 /// A command, and what it has to do for the work to pass.
 pub(super) struct ByCommand<'c> {
@@ -108,13 +101,12 @@ enum Verdict {
 /// What `status` says of the work where the command had to end as `expect` says. A command that is not
 /// there or crashes fails too, and that confirms no failure that the work was to show.
 fn verdict(status: ExitStatus, expect: Expect) -> Verdict {
-    match (expect, status.code()) {
-        (_, Some(NOT_THE_WORK)) => Verdict::NotTheWork,
-        (Expect::Pass, Some(0)) => Verdict::Passed,
-        (Expect::Pass, _) | (Expect::Fail, Some(0)) => Verdict::Failed,
-        (Expect::Fail, None | Some(NOT_RUN | NOT_FOUND)) => Verdict::Nothing,
-        (Expect::Fail, Some(code)) if BY_A_SIGNAL.contains(&code) => Verdict::Nothing,
-        (Expect::Fail, Some(_)) => Verdict::Passed,
+    match (expect, Exit::of(status)) {
+        (_, Exit::NotTheWork) => Verdict::NotTheWork,
+        (Expect::Pass, Exit::Succeeded) | (Expect::Fail, Exit::Failed) => Verdict::Passed,
+        (Expect::Pass, Exit::Failed | Exit::NotStarted | Exit::Killed)
+        | (Expect::Fail, Exit::Succeeded) => Verdict::Failed,
+        (Expect::Fail, Exit::NotStarted | Exit::Killed) => Verdict::Nothing,
     }
 }
 

@@ -3,6 +3,7 @@
 
 use std::ffi::OsStr;
 use std::io;
+use std::ops::RangeInclusive;
 use std::path::PathBuf;
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::Arc;
@@ -20,6 +21,39 @@ use crate::trees::TreeError;
 /// The exit status by which a command says that something other than the work made it fail:
 /// `EX_TEMPFAIL` of sysexits.h, a failure that may be gone when the command runs again.
 pub(crate) const NOT_THE_WORK: i32 = 75;
+
+/// The exit statuses by which a shell says that a command could not be started or was not found.
+const NOT_STARTED: [i32; 2] = [126, 127];
+
+/// The exit statuses by which a shell says that a signal ended a command: it adds the signal to 128.
+const BY_A_SIGNAL: RangeInclusive<i32> = 129..=192;
+
+/// What the exit status of a command says of it, whatever the command is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Exit {
+    /// It did what it was to do.
+    Succeeded,
+    /// It says that it did not.
+    Failed,
+    /// It says that something other than the work made it fail.
+    NotTheWork,
+    /// It could not be started or was not found.
+    NotStarted,
+    /// A signal ended it.
+    Killed,
+}
+
+impl Exit {
+    pub(crate) fn of(status: ExitStatus) -> Self {
+        match status.code() {
+            Some(0) => Self::Succeeded,
+            Some(NOT_THE_WORK) => Self::NotTheWork,
+            Some(code) if NOT_STARTED.contains(&code) => Self::NotStarted,
+            Some(code) if !BY_A_SIGNAL.contains(&code) => Self::Failed,
+            Some(_) | None => Self::Killed,
+        }
+    }
+}
 
 /// The variable that names the commit whose evidence a command looks for outside the tree.
 const CHECKED: &str = "YW_CHECKED_SHA";

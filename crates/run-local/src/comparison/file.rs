@@ -21,7 +21,7 @@ use yw_domain::run::pipeline::PipelineName;
 use yw_domain::settings::parse_duration;
 
 use super::configured::{ConfigurationFault, ConfiguredRun, Laid, Said};
-use crate::settings::{CheckCommand, RunFile, SettingsError};
+use crate::settings::{CheckCommand, RunFile, RunSettings, SettingsError};
 
 /// Why nothing is compared by a file.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -172,6 +172,13 @@ struct AcceptTable {
 #[serde(try_from = "String")]
 struct Place(PathBuf);
 
+impl Place {
+    /// The path, which goes from `folder`.
+    fn within(&self, folder: &Path) -> PathBuf {
+        folder.join(&self.0)
+    }
+}
+
 impl TryFrom<String> for Place {
     type Error = &'static str;
 
@@ -250,8 +257,7 @@ pub struct Acceptance {
     pub checks: Vec<CheckCommand>,
 }
 
-/// The file, whose configurations are laid over the settings they share by [`Self::over`]. Its
-/// paths are those that it names, from its own folder.
+/// The file, whose configurations are laid over the settings they share by [`Self::over`].
 pub struct ComparisonFile {
     title: Title,
     settings: PathBuf,
@@ -268,6 +274,8 @@ pub struct Compared {
     pub title: Title,
     /// What is done, how often and for how much.
     pub plan: Plan,
+    /// The run settings that all configurations share.
+    pub shared: RunSettings,
     /// The configurations, in the order of the plan.
     pub configurations: Vec<ConfiguredRun>,
     /// The tasks, in the order of the plan.
@@ -281,12 +289,12 @@ impl ComparisonFile {
     /// The rules by which it is written.
     pub const CONTRACT: i64 = 1;
 
-    /// Reads the text of the file.
+    /// Reads the text of the file that lies in `folder`. The paths that it names go from there.
     ///
     /// # Errors
     /// [`ComparisonError`] naming the first rule broken. That a file is written for other rules
     /// comes before everything else that is wrong with it.
-    pub fn parse(text: &str) -> Result<Self, ComparisonError> {
+    pub fn parse(text: &str, folder: &Path) -> Result<Self, ComparisonError> {
         let mut file = DeTable::parse(text).map_err(|error| placed(text, None, &error))?;
         let whole = file.span();
         let contract = file.get_mut().remove("contract");
@@ -302,13 +310,15 @@ impl ComparisonFile {
         if !file.budget_usd.is_finite() || budget.micros() == 0 {
             return Err(ComparisonError::Budget);
         }
-        let tasks = file.tasks.into_iter().map(KnownTask::try_from);
+        let configurations = file.configurations.into_iter();
+        let configurations = configurations.map(|table| table.read(folder));
+        let tasks = file.tasks.into_iter().map(|table| table.read(folder));
         Ok(Self {
             title: file.title,
-            settings: file.settings.0,
+            settings: file.settings.within(folder),
             turns: file.attempts,
             budget: Money::from_micros(budget.micros()),
-            configurations: file.configurations.into_iter().map(Said::from).collect(),
+            configurations: configurations.collect(),
             tasks: tasks.collect::<Result<_, _>>()?,
         })
     }
@@ -325,7 +335,9 @@ impl ComparisonFile {
     /// [`ComparisonError`] naming the first configuration that cannot work so, or what is wrong
     /// with the whole.
     pub fn over(self, shared: &str) -> Result<Compared, ComparisonError> {
-        RunFile::parse(shared).map_err(ComparisonError::Shared)?;
+        let settings = RunFile::parse(shared)
+            .map_err(ComparisonError::Shared)?
+            .settings;
         let form = |error: toml::de::Error| {
             ComparisonError::Shared(SettingsError::Form(error.message().to_owned()))
         };
@@ -358,6 +370,7 @@ impl ComparisonFile {
         Ok(Compared {
             title: self.title,
             plan,
+            shared: settings,
             configurations: configurations
                 .map(|(one, unlike)| one.with(unlike))
                 .collect(),
@@ -372,25 +385,24 @@ struct Shared {
     run: Table,
 }
 
-impl From<ConfigurationTable> for Said {
-    fn from(table: ConfigurationTable) -> Self {
-        Self {
-            name: table.name,
-            run: table.run,
-            pipeline: table.pipeline,
-            files: table.files.map(|files| files.0),
-            allow_outside: table.allow_outside,
-            unpriced: table.unpriced,
+impl ConfigurationTable {
+    /// What it says, with its paths going from `folder`.
+    fn read(self, folder: &Path) -> Said {
+        Said {
+            name: self.name,
+            run: self.run,
+            pipeline: self.pipeline,
+            files: self.files.map(|files| files.within(folder)),
+            allow_outside: self.allow_outside,
+            unpriced: self.unpriced,
         }
     }
 }
 
-impl TryFrom<TaskTable> for KnownTask {
-    type Error = ComparisonError;
-
-    fn try_from(table: TaskTable) -> Result<Self, Self::Error> {
-        let name = table.name;
-        let accept = table.accept;
+impl TaskTable {
+    /// The task, with its paths going from `folder`.
+    fn read(self, folder: &Path) -> Result<KnownTask, ComparisonError> {
+        let Self { name, accept, .. } = self;
         if accept.checks.is_empty() {
             return Err(ComparisonError::NoCheck(name));
         }
@@ -404,15 +416,15 @@ impl TryFrom<TaskTable> for KnownTask {
                 return Err(ComparisonError::CheckTwice { task: name, check });
             }
         }
-        Ok(Self {
+        Ok(KnownTask {
             name,
-            at: table.at.0,
-            title: table.title,
-            text: table.text.0,
-            known: table.known.map(|known| known.0),
-            solved_by: table.solved_by.map(|commit| commit.0),
+            at: self.at.0,
+            title: self.title,
+            text: self.text.within(folder),
+            known: self.known.map(|known| known.within(folder)),
+            solved_by: self.solved_by.map(|commit| commit.0),
             accept: Acceptance {
-                files: accept.files.map(|files| files.0),
+                files: accept.files.map(|files| files.within(folder)),
                 keep: accept.keep,
                 time: accept.time.0,
                 checks: accept.checks,

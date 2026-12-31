@@ -65,8 +65,9 @@ pub use checks::{Checked, CheckedOutcome, Checker};
 pub use cleaning::{NotCleaned, WhyNotCleaned};
 pub use commands_file::CommandsFile;
 pub use comparison::{
-    Acceptance, Compared, ComparisonError, ComparisonFile, ConfigurationFault, ConfiguredRun, Difference,
-    KnownTask,
+    Acceptance, Beginning, Compared, ComparisonError, ComparisonFile, ConfigurationFault,
+    ConfiguredRun, Difference, Judge, Judged, KnownTask, Looked, NotLaid, ProjectFile,
+    RepositoryError, Room, TaskSource, ToJudge,
 };
 pub use environment::{Environment, Owner, RUN_VAR};
 pub use extensions::{ExtensionRefused, Extensions};

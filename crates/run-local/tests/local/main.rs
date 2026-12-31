@@ -20,6 +20,12 @@ mod checks;
 mod cleaning;
 #[cfg(test)]
 #[cfg(unix)]
+mod comparison_judge;
+#[cfg(test)]
+#[cfg(unix)]
+mod comparison_repositories;
+#[cfg(test)]
+#[cfg(unix)]
 mod conflicting_trees;
 #[cfg(test)]
 #[cfg(unix)]

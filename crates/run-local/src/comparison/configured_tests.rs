@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use yw_run::{AgentKind, PipelineStep};
 
 use super::super::file::{Compared, ComparisonError, ComparisonFile};
@@ -21,7 +23,7 @@ fn compared(shared: &str, second: &str) -> Result<Compared, ComparisonError> {
          [tasks.accept]\nchecks = [{{ name = \"hidden\", command = \"make hidden\" }}]\n",
         "4f0c".repeat(10)
     );
-    ComparisonFile::parse(&text).and_then(|file| file.over(shared))
+    ComparisonFile::parse(&text, Path::new("/comparisons/quick")).and_then(|file| file.over(shared))
 }
 
 /// The second configuration with these lines.

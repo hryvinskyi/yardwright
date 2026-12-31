@@ -18,19 +18,27 @@ fn least() -> String {
     )
 }
 
+/// The file with this `text`, which lies in a folder of its own.
+fn read(text: &str) -> Result<ComparisonFile, ComparisonError> {
+    ComparisonFile::parse(text, Path::new("/comparisons/quick"))
+}
+
 /// Why the file is refused in which `one` text stands in the place of another.
 fn refused(one: &str, other: &str) -> String {
     let file = least();
     assert_eq!(file.matches(one).count(), 1, "{one}");
-    let read = ComparisonFile::parse(&file.replace(one, other));
-    let compared = read.and_then(|file| file.over(SHARED));
+    let compared = read(&file.replace(one, other));
+    let compared = compared.and_then(|file| file.over(SHARED));
     compared.unwrap_err().to_string()
 }
 
 #[test]
 fn a_comparison_has_what_the_file_says_and_the_usual_where_it_says_nothing() {
-    let least = ComparisonFile::parse(&least()).ok().unwrap();
-    assert_eq!(least.settings(), Path::new("../../run.toml"));
+    let least = read(&least()).ok().unwrap();
+    assert_eq!(
+        least.settings(),
+        Path::new("/comparisons/quick/../../run.toml")
+    );
     let compared = least.over(SHARED).unwrap();
     assert_eq!(compared.title.as_str(), "A quicker model");
     assert_eq!(compared.plan.turns(), 3);
@@ -51,7 +59,7 @@ fn a_comparison_has_what_the_file_says_and_the_usual_where_it_says_nothing() {
         name: Name::parse("round").unwrap(),
         at: CommitSha::parse(BEGUN).unwrap(),
         title: Title::parse("Round each line").unwrap(),
-        text: "round.md".into(),
+        text: "/comparisons/quick/round.md".into(),
         known: None,
         solved_by: None,
         accept: Acceptance {
@@ -70,10 +78,10 @@ fn a_comparison_has_what_the_file_says_and_the_usual_where_it_says_nothing() {
              keep = [\"Makefile\"]\ntime = \"3m\"\n"
         ),
     );
-    let compared = ComparisonFile::parse(&whole).and_then(|file| file.over(SHARED));
-    task.known = Some("round/known".into());
+    let compared = read(&whole).and_then(|file| file.over(SHARED));
+    task.known = Some("/comparisons/quick/round/known".into());
     task.solved_by = Some(CommitSha::parse(SOLVED).unwrap());
-    task.accept.files = Some("round/accept".into());
+    task.accept.files = Some("/comparisons/quick/round/accept".into());
     task.accept.keep = CopiedPaths::try_from(vec!["Makefile".to_owned()]).unwrap();
     task.accept.time = Duration::from_secs(3 * 60);
     assert_eq!(compared.unwrap().tasks, [task]);
@@ -179,7 +187,7 @@ fn a_file_that_nothing_can_be_compared_by_is_refused_with_the_place_and_the_reas
     }
     let twice = least();
     let (_, task) = twice.split_once("[[tasks]]").unwrap();
-    let twice = ComparisonFile::parse(&format!("{twice}[[tasks]]{task}"));
+    let twice = read(&format!("{twice}[[tasks]]{task}"));
     let twice = twice.and_then(|file| file.over(SHARED));
     assert_eq!(
         twice.unwrap_err().to_string(),
@@ -190,7 +198,7 @@ fn a_file_that_nothing_can_be_compared_by_is_refused_with_the_place_and_the_reas
 #[test]
 fn shared_settings_that_no_run_could_follow_are_told_apart_from_those_of_a_configuration() {
     let shared = |text: &str| {
-        let file = ComparisonFile::parse(&least()).ok().unwrap();
+        let file = read(&least()).ok().unwrap();
         file.over(text).unwrap_err().to_string()
     };
     let said = shared("[run]\nrounds = 1\n");
