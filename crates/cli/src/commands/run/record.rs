@@ -134,6 +134,9 @@ pub struct Record {
     /// The normalized repository and base selected before the run began work.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub destination: Option<Destination>,
+    /// The name of the branch that the run is based on, where its work goes nowhere from its checkout.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_here: Option<String>,
     /// The last durable mutation boundary and immutable checked target.
     #[serde(default)]
     pub publication: Option<PublicationAttempt>,
@@ -394,6 +397,15 @@ impl Destination {
     pub fn matches(&self, repository: &str, base: &str) -> bool {
         self.repository == repository && self.base == base
     }
+}
+
+/// The branch that a run is based on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BaseBranch {
+    /// The repository that has it; none where nobody knows which one that is.
+    pub repository: Option<String>,
+    /// Its name.
+    pub name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

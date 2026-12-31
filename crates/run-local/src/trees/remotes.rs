@@ -274,11 +274,18 @@ impl Trees {
         first_in_the_way(Wanted::AllBeneath(prefix.as_str()), &kept)
     }
 
-    /// Proves that a branch of just the name `wanted` can be made, in the checkout and at the remote that
-    /// work against `base` goes to, as that is now.
-    pub(super) fn require_free(&self, wanted: &BranchName, base: &str) -> Result<(), TreeError> {
+    /// Proves that a branch of just the name `wanted` can be made in the checkout and, where it `goes_to` the
+    /// remote that work against a base goes to, at that one too, as it is now.
+    pub(super) fn require_free(
+        &self,
+        wanted: &BranchName,
+        goes_to: Option<&str>,
+    ) -> Result<(), TreeError> {
         let here = self.kept_under("refs/heads/")?;
         Self::require_unhindered(wanted, &here, BranchPlace::Here)?;
+        let Some(base) = goes_to else {
+            return Ok(());
+        };
         let there = self.remote_branches(&self.push_destination(base)?)?;
         let remote = BranchPlace::Remote(self.remote_of(base)?);
         Self::require_unhindered(wanted, &there, remote)

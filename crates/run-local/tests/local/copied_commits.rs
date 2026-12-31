@@ -209,6 +209,7 @@ fn what_the_commit_a_run_began_from_holds_is_no_copy_under_another_name_either()
             name: &name,
             from: Some(&StartCommit::Shown(shown)),
         },
+        is_pushed: true,
     };
     let place = bench.trees.reserve(&key("r-1"), &start).unwrap();
     bench.trees.materialize(&place, &start).unwrap();
@@ -248,6 +249,7 @@ fn a_copy_in_a_commit_that_a_run_began_from_is_pushed_only_where_others_have_tha
                 name: &name,
                 from: Some(&from),
             },
+            is_pushed: true,
         };
         let place = bench.trees.reserve(&key(run), &start).unwrap();
         bench.trees.materialize(&place, &start).unwrap();

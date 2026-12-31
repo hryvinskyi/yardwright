@@ -10,10 +10,10 @@ use yw_run::Run;
 use yw_run_local::Progress;
 
 use super::super::super::journal::record::{
-    AgreedCode, Beginning, Destination, LinkedClaim, Policy, Record, SeenApart,
+    AgreedCode, Beginning, LinkedClaim, Policy, Record, SeenApart,
 };
+use super::super::destination::Goes;
 
-// A new run always has a destination. Only a journal from an older client can lack one.
 pub(in crate::commands::run::work) struct InitialRun {
     pub(super) title: String,
     pub(super) text: String,
@@ -23,7 +23,7 @@ pub(in crate::commands::run::work) struct InitialRun {
     pub(super) run: Run,
     pub(super) policy: Policy,
     pub(super) related: Vec<LinkedClaim>,
-    pub(super) destination: Destination,
+    pub(super) goes: Goes,
     pub(super) beginning: Option<Beginning>,
     pub(super) agreed_fork_code: Option<AgreedCode>,
     pub(super) branch: Option<NewBranchName>,
@@ -35,6 +35,10 @@ impl InitialRun {
         self,
         write: impl FnOnce(&Record) -> std::io::Result<()>,
     ) -> std::io::Result<Record> {
+        let (destination, base_here) = match self.goes {
+            Goes::To(to) => (Some(to), None),
+            Goes::Nowhere { base, .. } => (None, Some(base)),
+        };
         let record = Record {
             title: self.title,
             text: self.text,
@@ -64,7 +68,8 @@ impl InitialRun {
             claim_session: None,
             claim_in_flight: false,
             primary_ownership: None,
-            destination: Some(self.destination),
+            destination,
+            base_here,
             publication: None,
             standing: None,
             shown: None,
@@ -92,6 +97,7 @@ impl InitialRun {
 
 #[cfg(test)]
 pub(in crate::commands::run::work) mod initial_journal {
+    use super::super::super::super::journal::record::Destination;
     use super::super::super::super::sample::asked_for_in_a_pull;
     use super::*;
     use yw_run::RunKey;
@@ -119,7 +125,7 @@ pub(in crate::commands::run::work) mod initial_journal {
                 isolations: Default::default(),
             },
             related: Vec::new(),
-            destination: Destination::new("acme/api", "release"),
+            goes: Goes::To(Destination::new("acme/api", "release")),
             beginning: None,
             agreed_fork_code: None,
             branch: None,

@@ -1,6 +1,7 @@
 //! What the person who starts a run chooses for that run alone: the name of its branch, and whether its
 //! pull request is a draft.
 
+use super::super::pipelines::answered::researching;
 use super::*;
 
 #[test]
@@ -26,8 +27,9 @@ fn a_run_works_on_the_branch_its_person_named_and_begins_on_no_other_once_that_i
 }
 
 #[test]
-fn a_protected_name_is_refused_before_the_run_has_a_branch_or_a_tree() {
-    let lab = lab(true);
+fn a_protected_name_is_refused_before_the_run_has_a_branch_or_a_tree_unless_nothing_is_to_be_pushed()
+ {
+    let lab = researching();
     let mut settings = two_repositories();
     settings["repos"][0]["protected_refs"] =
         json!([{"ref": "refs/heads/release/*", "pushers": ["bob"]}]);
@@ -52,6 +54,11 @@ fn a_protected_name_is_refused_before_the_run_has_a_branch_or_a_tree() {
     assert!(said.contains("its branch cannot be pushed"), "{said}");
     assert_eq!(fs::read_to_string(&made).unwrap(), trees);
     assert_eq!(lab.item_json(&reference)["claim"], Value::Null);
+
+    let answers = ["--pipeline", "research", "--branch", "release/rates"];
+    let ran = lab.yw(&[&["run", &reference][..], &answers].concat());
+    let said = text(&ran.stdout);
+    assert!(said.contains("answered in a note on its item"), "{said}");
 }
 
 #[test]

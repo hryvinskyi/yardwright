@@ -2691,7 +2691,18 @@ instructions = "Answer the question of the item. Name the files that show it."
 ```
 
 Add an `approval` after it when you want to send the answer back until it says what you need. The run opens no pull
-request and pushes nothing. It checks the remote, the base and `gh` at its start, as every run does.
+request and pushes nothing. So you can start it with `yw run` in a checkout that has no remote, and without `gh`. Three
+things still count:
+
+- **The base.** `base` is `origin/main` unless you set it. Without that remote, name a branch of the checkout, with
+  `yw run <item> --base main` or with `base = "main"` under `[run]`. The refusal that asks for it is
+  `base_is_no_branch`.
+- **Labels on GitHub.** When `[[run.pipelines]]` chooses by label and the item is a GitHub issue, yw reads its labels
+  through `gh`. Name the pipeline yourself then, with `--pipeline`.
+- **The project's repositories.** When the settings of the project list any under `[[repos]]`, yw knows a checkout by
+  its `origin`. Without that remote no item can be claimed there, and the run ends with `the item could not be claimed`.
+
+`yw run listen` and the board still need the remote and `gh`, whatever the run is for.
 
 When it has answered, the run puts the answer on the item, holds the item for a person, gives back the claim it took and
 removes its tree. `yw run status` says `answered in a note on its item, without a pull request`. The card stands in
@@ -3452,7 +3463,7 @@ commits it is about. Unless a row, or what stands below the table, says otherwis
 | `run_branch_taken` | Git cannot make the branch: one of this name is there, here or at the remote, or one that stands in its way, as `bob` does for `bob/42-work`. | Choose another name with `--branch`, or rename the other branch. |
 | `run_branch_open_elsewhere` | The branch of the pull request is open in another worktree or in your checkout. | Switch to another branch there and start again. |
 | `run_branch_has_own_commits` | The branch on this machine has commits that the pull request does not show. | Push them or take them off the branch, then start again. |
-| `base_is_no_branch`, `base_of_another_remote` | The base is no branch, or not one of the remote that `base` in `run.toml` names. | Choose another base, or put `base` right. |
+| `base_is_no_branch`, `base_of_another_remote` | The base is no branch, or not one of the remote that `base` in `run.toml` names. Or `base` names a branch that the checkout does not have, of no remote it knows. | Choose another base with `--base`, or put `base` right. |
 | `run_from_at_work` | The run you named has not ended and shows no pull request yet. | Wait for its pull request, or stop it. |
 | `run_from_gone` | Its branch or its checkout is not there any more, its work was deleted, it ended before it had a branch, or the branch holds no commit that its base does not have. | Start from the base. |
 | `run_from_elsewhere` | Its work goes to another repository than the one of this checkout, or is only in another clone of it. | Start in the checkout of that repository, or in the clone that the sentence names. |

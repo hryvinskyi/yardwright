@@ -185,7 +185,7 @@ impl Machine {
         let place = Place {
             checkout: &self.checkout,
             settings: &self.settings,
-            repository: REPOSITORY,
+            repository: Some(REPOSITORY),
             names: &names,
         };
         let (runs, are_all) = offered_runs(

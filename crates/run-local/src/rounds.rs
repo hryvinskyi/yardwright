@@ -62,8 +62,8 @@ pub struct Rounds<'a> {
     pub checker: &'a Checker<'a>,
     /// Commits and compares the tree.
     pub trees: &'a Trees,
-    /// Publishes the approved work.
-    pub publisher: &'a Publisher<'a>,
+    /// Publishes the approved work; none for a run whose pipeline has no work.
+    pub publisher: Option<&'a Publisher<'a>>,
     /// Who does the work, and answers in words.
     pub implementer: Agent<'a>,
     /// Who reviews it.

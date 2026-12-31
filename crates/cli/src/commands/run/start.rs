@@ -126,7 +126,7 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
         None => (from.map(StartsFrom::Run), pull),
     };
     fit_together(base.as_ref(), from.as_ref(), branch.as_ref(), opens)?;
-    let means = Means::here(ctx, base.as_ref(), profile.as_ref(), pipeline.as_ref())?;
+    let (means, follows) = Means::here(ctx, base.as_ref(), profile.as_ref(), pipeline.as_ref())?;
     let means = means.opening(opens);
     let connection = ctx.connect().await?;
     if wait_for_answers {
@@ -141,6 +141,9 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
     if let Some(order) = order {
         order.unchanged(detail.digest.as_ref())?;
     }
+    let followed = follows.of(&detail, &means.checkout, &means.settings, ctx);
+    let Followed { pipeline, programs } = followed.await?;
+    let means = means.following(&pipeline)?;
     let runs_here = Journal::on_this_machine(ctx.locations()?.state_dir(), &principal(ctx));
     let fork_runs = ForkRuns::of(&runs_here);
     let asking = Asking {
@@ -156,11 +159,13 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
         means,
         told: works_beside,
     } = Source::of(from, pull).read(means, &asking).await?;
+    // The place that it begins from can have another base.
+    let means = means.following(&pipeline)?;
     if let Some(beginning) = &beginning {
         agreed_to(beginning, agrees_to_fork_code, item)?;
     }
     let agreed_fork_code = agreed_beside(
-        &means.destination,
+        &means.goes.base_branch(),
         &fork_runs,
         beginning.as_ref(),
         agrees_to_fork_code,
@@ -175,8 +180,7 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
     let Means {
         checkout,
         settings,
-        destination,
-        follows,
+        goes,
     } = means;
     let related = claims_on(related, item, &connection).await?;
     let declared: BTreeSet<String> = detail
@@ -203,7 +207,6 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
         }
         None => new_key()?,
     };
-    let Followed { pipeline, programs } = follows.of(&detail, &checkout, &settings, ctx).await?;
     let by = if pipeline.is_feature() {
         String::new()
     } else {
@@ -222,7 +225,7 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
         run: Run::new(key.clone(), item, settings.limits).following(pipeline),
         policy: policy(&settings, &programs, base.is_some() || beginning.is_some()),
         related,
-        destination,
+        goes,
         beginning,
         agreed_fork_code,
         branch,

@@ -8,7 +8,7 @@ use yw_domain::run::drift::{PullDrift, ToldDrift};
 use yw_run::{PublicationPhase, State};
 use yw_run_local::RunSettings;
 
-use super::{Destination, Record};
+use super::{BaseBranch, Destination, Record};
 
 /// Another base that the pull request of a run gets once its work was accepted with that base in it. Until
 /// then the pull request, and what is written down of it, keep the one they have.
@@ -120,6 +120,20 @@ impl Record {
             &kept.repository,
             base.unwrap_or(&kept.base),
         ))
+    }
+
+    /// The branch that it is based on now; none in a journal that does not say.
+    pub fn base_branch(&self) -> Option<BaseBranch> {
+        let goes_to = self.goes_to().map(|to| BaseBranch {
+            repository: Some(to.repository),
+            name: to.base,
+        });
+        goes_to.or_else(|| {
+            Some(BaseBranch {
+                repository: None,
+                name: self.base_here.clone()?,
+            })
+        })
     }
 
     /// Ends the change of its base: everything that is written down says the new one where the pull request

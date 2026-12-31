@@ -1,11 +1,12 @@
-//! What a run of a checkout works with: its settings, where its pull requests go, the pipeline it
-//! follows and the programs of its agents. All of it that is known before the item is, is checked
+//! What a run of a checkout works with: its settings, where its work goes, the pipeline it follows and
+//! the programs of its agents. All of it that is known before the item is, is checked
 //! before anything is asked of the server.
 
 use std::path::{Path, PathBuf};
 
 use yw_client::api::{Item, ItemDetail};
 use yw_client::git_dirs::GitDirs;
+use yw_domain::ids::ItemId;
 use yw_domain::radar::BranchName;
 use yw_domain::run::agents::ProfileName;
 use yw_domain::run::copied::CopiedPaths;
@@ -17,11 +18,10 @@ use yw_run_local::{
 };
 
 use super::super::agents::{Proofs, Unusable, begins_by, programs};
-use super::super::journal::record::Destination;
 use super::super::pipelines::{Descriptions, Offer, Rows};
 use super::super::reconcile::named_issue;
 use super::super::settings::{chosen, own_template, pipelines, require_pool, usable_file};
-use super::destination::{GH, destination};
+use super::destination::{GH, Goes, destination};
 use super::layout::runs_root;
 use crate::context::Context;
 use crate::failure::{Failure, sentence};
@@ -47,8 +47,7 @@ pub(in crate::commands::run) fn checkout_here(
 pub(super) struct Means {
     pub(super) checkout: PathBuf,
     pub(super) settings: RunSettings,
-    pub(super) destination: Destination,
-    pub(super) follows: Follows,
+    pub(super) goes: Goes,
 }
 
 /// The pipeline of a run, and the programs that its steps need.
@@ -69,15 +68,15 @@ pub(super) enum Follows {
 }
 
 impl Means {
-    /// What a run started here works with: from the branch `base` when one is given, else from the
-    /// one the settings name, with the agents of `profile` when one is named, and by `pipeline` when
-    /// one is.
+    /// What a run started here works with, and which pipeline it follows: from the branch `base` when one
+    /// is given, else from the one the settings name, with the agents of `profile` when one is named, and
+    /// by `pipeline` when one is.
     pub(super) fn here(
         ctx: &Context,
         base: Option<&BranchName>,
         profile: Option<&ProfileName>,
         pipeline: Option<&PipelineName>,
-    ) -> Result<Self, Failure> {
+    ) -> Result<(Self, Follows), Failure> {
         let (dirs, checkout) = checkout_here(ctx)?;
         let file = usable_file(&dirs)?;
         let pipelines = pipelines(&dirs, &file)?.clone();
@@ -103,13 +102,49 @@ impl Means {
         if let Some(base) = base {
             settings.base = beside(&trees, &settings, base)?;
         }
-        let destination = destination(&trees, &settings)?;
-        Ok(Self {
+        let goes = Goes::of(&trees, &settings)?;
+        let means = Self {
             checkout,
             settings,
-            destination,
-            follows,
-        })
+            goes,
+        };
+        let means = match &follows {
+            Follows::Known(followed) => means.following(&followed.pipeline)?,
+            Follows::ByLabels { .. } => means,
+        };
+        Ok((means, follows))
+    }
+
+    /// The same for a run by this `pipeline`, whose work is published where it does any.
+    ///
+    /// # Errors
+    /// Why nothing can be published from here.
+    pub(super) fn following(mut self, pipeline: &Pipeline) -> Result<Self, Failure> {
+        if pipeline.has_work() {
+            self.goes = self.goes.required()?;
+        }
+        Ok(self)
+    }
+
+    /// Proves that the checkout has the base for a run of `item`, unless it is a branch of a remote, which can
+    /// have got it since it was last asked.
+    ///
+    /// # Errors
+    /// The refusal that names the base, and how to name another.
+    pub(super) fn have_a_base(&self, item: ItemId) -> Result<(), Failure> {
+        let base = &self.settings.base;
+        let trees = Trees::new(&self.checkout, &runs_root(&self.checkout));
+        if trees.remotes().map_err(not_beside)?.split(base).0.is_some() {
+            return Ok(());
+        }
+        let Err(error) = trees.base_now(base) else {
+            return Ok(());
+        };
+        tracing::debug!(%error, "the base of the run settings could not be read");
+        let why = format!(
+            "No run was started: the run settings name {base} as the base, and this checkout has no such branch and no remote for it. Name one that it has: yw run {item} --base <BRANCH>. Or set base under [run] in the run settings."
+        );
+        Err(Failure::config("base_is_no_branch", why))
     }
 
     /// The same with the branch `base` as the one the run works towards.
@@ -123,7 +158,7 @@ impl Means {
     pub(super) fn towards(mut self, base: String) -> Result<Self, Failure> {
         self.settings.base = base;
         let trees = Trees::new(&self.checkout, &runs_root(&self.checkout));
-        self.destination = destination(&trees, &self.settings)?;
+        self.goes = Goes::of(&trees, &self.settings)?;
         Ok(self)
     }
 
@@ -167,7 +202,7 @@ pub(super) fn beside_as_published(
 }
 
 /// Why no branch can stand in place of the base of the settings.
-fn not_beside(error: TreeError) -> Failure {
+pub(super) fn not_beside(error: TreeError) -> Failure {
     let why = sentence(&error.to_string());
     let TreeError::NotBeside(not_beside) = &error else {
         let unreadable = Failure::config("unreadable_remotes", why);

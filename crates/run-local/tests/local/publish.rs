@@ -142,6 +142,7 @@ impl Publishing {
                     name: &name,
                     from: Some(&StartCommit::Shown(shown)),
                 },
+                is_pushed: true,
             };
             let place = bench.trees.reserve(&key("r-1"), &start).unwrap();
             bench.trees.materialize(&place, &start).unwrap();
@@ -766,6 +767,7 @@ fn a_run_answers_for_the_messages_of_commits_that_it_began_from_and_only_this_ma
                 name: &name,
                 from: Some(&from),
             },
+            is_pushed: true,
         };
         let place = bench.trees.reserve(&key("r-1"), &start).unwrap();
         bench.trees.materialize(&place, &start).unwrap();

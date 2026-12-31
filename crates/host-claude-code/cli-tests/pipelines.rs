@@ -2,6 +2,7 @@
 
 use super::checks::append;
 use super::*;
+use approvals::succeeded;
 
 #[path = "answered.rs"]
 pub(super) mod answered;
@@ -307,6 +308,43 @@ fn a_label_in_yw_leads_a_run_too_and_github_is_asked_only_while_its_answer_can_c
     let local = created["item"]["id"].to_string();
     published_unreviewed(&lab, &lab.yw(&["run", &local]));
     assert_eq!(asked_for_labels(&lab).len(), 2, "neither had to be asked");
+}
+
+#[test]
+fn where_nothing_can_be_published_a_run_begins_only_to_answer_and_from_a_base_that_is_there() {
+    let lab = answered::without_a_remote();
+    describe(&lab, "quick", QUICK);
+    append(&lab, BUGS_ARE_QUICK);
+    append(
+        &lab,
+        "[[run.pipelines]]\nlabel = 'question'\nuse = 'research'\n",
+    );
+    let new = |label: &str| {
+        succeeded(&lab.yw(&["label", label]));
+        let title = "Why is the bill a cent off?";
+        let created = succeeded(&lab.yw(&["new", title, "--label", label, "--json"]));
+        let created: Value = serde_json::from_str(&created).unwrap();
+        created["item"]["id"].to_string()
+    };
+    let (bug, question) = (new("bug"), new("question"));
+    for asked in [
+        &["run", &bug][..],
+        &["run", &question, "--pipeline", "quick"],
+    ] {
+        let why = refused(&lab, asked[1], &lab.yw(asked));
+        assert!(why.contains("one GitHub push URL"), "{asked:?}: {why}");
+    }
+
+    let path = lab.api.join(".git/yw/run.toml");
+    let settings = fs::read_to_string(&path).unwrap();
+    let elsewhere = settings.replacen("base = \"main\"", "base = \"origin/main\"", 1);
+    fs::write(path, elsewhere).unwrap();
+    let why = refused(&lab, &question, &lab.yw(&["run", &question]));
+    for part in ["origin/main", &format!("yw run {question} --base")] {
+        assert!(why.contains(part), "{why}");
+    }
+    let ran = succeeded(&lab.yw(&["run", &question, "--base", "main"]));
+    assert!(ran.contains("answered in a note on its item"), "{ran}");
 }
 
 #[test]

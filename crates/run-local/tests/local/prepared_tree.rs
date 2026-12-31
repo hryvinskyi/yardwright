@@ -14,6 +14,7 @@ fn a_managed_worktree_branches_from_the_refreshed_base_and_keeps_local_work_safe
             name: &name,
             from: None,
         },
+        is_pushed: true,
     };
     let prepared = bench.dir.path().join("prepared");
     git(

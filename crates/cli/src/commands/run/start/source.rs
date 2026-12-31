@@ -67,11 +67,14 @@ impl Source {
     /// The refusal that says why no run begins there.
     pub async fn read(&self, means: Means, asking: &Asking<'_>) -> Result<Found, Failure> {
         match self {
-            Self::Base => Ok(Found {
-                beginning: None,
-                means,
-                told: None,
-            }),
+            Self::Base => {
+                means.have_a_base(asking.item)?;
+                Ok(Found {
+                    beginning: None,
+                    means,
+                    told: None,
+                })
+            }
             Self::Run(run) => {
                 let runs = asking.connection.state.runs();
                 let journal = Journal::of(runs, run, principal(asking.ctx));

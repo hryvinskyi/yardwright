@@ -124,8 +124,10 @@ pub(super) async fn answer_record(
         return drive(connection, journal, record, team, ctx, caller).await;
     }
     if !ends {
-        let trees = run_trees(&record);
-        checked_work_forge(&trees, &settings, &record)?;
+        if record.progress.run.pipeline().has_work() {
+            let trees = run_trees(&record);
+            checked_work_forge(&trees, &settings, &record)?;
+        }
         confirm_slot(connection, ctx, &record).await?;
     }
     if record.progress.run.waits_for_approval() {

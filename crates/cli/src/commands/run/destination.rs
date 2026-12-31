@@ -5,12 +5,68 @@ use std::path::Path;
 use yw_run::RunKey;
 use yw_run_local::{GhForge, RunSettings, Trees};
 
-use super::super::journal::record::{Destination, Record};
+use super::super::journal::record::{BaseBranch, Destination, Record};
+use super::means::not_beside;
 use super::publication;
 use crate::failure::{Failure, sentence};
 
 /// The program a run reaches GitHub through, as the person signed in to it.
 pub(super) const GH: &str = "gh";
+
+/// Where the work of a run goes from its checkout.
+#[derive(Debug)]
+pub(super) enum Goes {
+    /// To this repository.
+    To(Destination),
+    /// Nowhere.
+    Nowhere {
+        /// The name of the branch that it is based on.
+        base: String,
+        /// Why nothing can be published from there.
+        why: Box<Failure>,
+    },
+}
+
+impl Goes {
+    /// Where the work of runs with `settings` goes.
+    ///
+    /// # Errors
+    /// A [`Failure`] when git cannot tell what the base of the settings is called.
+    pub fn of(trees: &Trees, settings: &RunSettings) -> Result<Self, Failure> {
+        let why = match destination(trees, settings) {
+            Ok(to) => return Ok(Self::To(to)),
+            Err(why) => Box::new(why),
+        };
+        let base = trees.forge_branch(&settings.base).map_err(not_beside)?;
+        let base = base.to_owned();
+        Ok(Self::Nowhere { base, why })
+    }
+
+    /// The branch that a run is based on whose work goes there.
+    pub fn base_branch(&self) -> BaseBranch {
+        match self {
+            Self::To(Destination { repository, base }) => BaseBranch {
+                repository: Some(repository.clone()),
+                name: base.clone(),
+            },
+            Self::Nowhere { base, .. } => BaseBranch {
+                repository: None,
+                name: base.clone(),
+            },
+        }
+    }
+
+    /// The same for a run that publishes its work.
+    ///
+    /// # Errors
+    /// Why nothing can be published from there.
+    pub fn required(self) -> Result<Self, Failure> {
+        match self {
+            Self::To(_) => Ok(self),
+            Self::Nowhere { why, .. } => Err(*why),
+        }
+    }
+}
 
 /// Where the pull requests of runs with `settings` go.
 pub(super) fn destination(trees: &Trees, settings: &RunSettings) -> Result<Destination, Failure> {

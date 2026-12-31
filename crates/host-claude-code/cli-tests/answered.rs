@@ -26,6 +26,32 @@ pub(in super::super) fn researching() -> Lab {
     lab
 }
 
+/// The same lab in a checkout that has no remote, of a project that lists no repositories. Git is the real one
+/// there, and every call of `gh` fails.
+pub(in super::super) fn without_a_remote() -> Lab {
+    let lab = researching();
+    let settings = json!({"stale_after": "1h", "repos": []});
+    lab.server.settings(&lab.alice, settings).unwrap();
+    let config = fs::read_to_string(lab.api.join(".yw.toml")).unwrap();
+    write(
+        &lab.api,
+        ".yw.toml",
+        &config.replace("repo = \"api\"\n", ""),
+    );
+    git(&lab.api, &["commit", "-q", "-a", "-m", "one repository"]);
+    git(&lab.api, &["remote", "remove", "origin"]);
+    for (name, script) in [
+        ("git", r#"exec /usr/bin/git "$@""#),
+        (
+            "gh",
+            r#"echo "$*" >> "$(dirname "$0")/forge-calls"; exit 1"#,
+        ),
+    ] {
+        fs::write(lab.bin.join(name), format!("#!/bin/sh\n{script}\n")).unwrap();
+    }
+    lab
+}
+
 /// Runs the item by the pipeline `research`, and sends the run's process `signal` once the server did
 /// what `route` asks of it and before the process hears so.
 fn signalled(lab: &Lab, item: &str, route: &str, signal: &'static str) -> Output {
@@ -118,6 +144,43 @@ fn a_run_that_answers_leaves_its_item_to_a_person_and_nothing_on_the_forge() {
         assert!(said.contains(&why.to_lowercase()), "{said}");
     }
     assert_eq!(holds(&lab, &item), 0);
+}
+
+#[test]
+fn a_run_that_answers_needs_no_remote_and_no_forge_also_when_it_is_cut_short_or_asks_its_person() {
+    let lab = without_a_remote();
+    let item = lab.item(461, "Why is the bill a cent off?");
+    let ran = lab.yw(&[
+        "run",
+        &item,
+        "--pipeline",
+        "research",
+        "--branch",
+        "alice/cents",
+    ]);
+    succeeded(&ran);
+    is_handed_over(&lab, &item, &Lab::key(&ran));
+
+    let item = lab.item(462, "Why is the bill a cent off?");
+    fs::write(lab.bin.join("crash-answer"), "").unwrap();
+    let ran = lab.yw(&["run", &item, "--pipeline", "research"]);
+    assert!(!ran.status.success(), "{}", text(&ran.stdout));
+    let key = Lab::key(&ran);
+    assert_eq!(notes(&lab, &item), [""; 0]);
+    succeeded(&lab.yw(&["run", "resume", &key]));
+    is_handed_over(&lab, &item, &key);
+
+    let item = lab.item(463, "Why is the bill a cent off?");
+    let ran = lab.yw(&["run", &item, "--pipeline", "studied"]);
+    succeeded(&ran);
+    let key = Lab::key(&ran);
+    let answered = lab.calls("answer");
+    for says in ["Not the total: each line.", "Approve"] {
+        succeeded(&lab.yw(&["run", "answer", &key, says]));
+        assert_eq!(lab.calls("answer"), answered + 1, "{says}");
+    }
+    is_left_to_a_person(&lab, &item, &key);
+    assert_eq!(lab.calls_of("forge"), "");
 }
 
 #[test]

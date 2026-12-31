@@ -323,6 +323,9 @@ mod tests {
         record.profile = Some("quick".parse().unwrap());
         let chosen = json!({"base": "release/2", "profile": "quick"});
         assert_eq!(began(&record), chosen);
+        let mut nowhere = record.clone();
+        nowhere.base_here = nowhere.destination.take().map(|to| to.base);
+        assert_eq!(began(&nowhere), chosen, "its work goes nowhere");
 
         record.beginning = Some(asked_for_in_a_pull());
         let from = json!({"pull": {"pr": "acme/widgets#7", "way": "go_on"}});

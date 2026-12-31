@@ -42,8 +42,13 @@ const SESSIONS: u64 = 2;
 /// yw would make one by another name.
 const FROM_OTHER_WORK: u64 = 3;
 
+/// The contract of a run that makes no change and whose checkout has nowhere to publish one, for as long as it is
+/// not over, whatever else it is. A yw that has every run publish would ask where the work of this one goes, and
+/// send its person to start another.
+const GOES_NOWHERE: u64 = 4;
+
 /// The highest contract this yw knows. It reads the records of all up to it.
-pub(in crate::commands::run) const CONTRACT: u64 = FROM_OTHER_WORK;
+pub(in crate::commands::run) const CONTRACT: u64 = GOES_NOWHERE;
 
 /// The stable code of a run that this yw cannot do anything with.
 pub(in crate::commands::run) const NEWER_YW_NEEDED: &str = "newer_yw_needed";
@@ -81,7 +86,10 @@ impl<'a> Written<'a> {
             || !run.turns().returns().is_empty()
             || sessions.is_some_and(|sessions| sessions.all().len() > 1)
             || policy.is_some_and(|policy| policy.settings.chosen.is_some());
-        let contract = if began_as_chosen(record) {
+        let goes_nowhere = record.destination.is_none() && !pipeline.has_work();
+        let contract = if goes_nowhere && !record.known_state().is_over() {
+            GOES_NOWHERE
+        } else if began_as_chosen(record) {
             FROM_OTHER_WORK
         } else if is_more_than_its_pipeline {
             SESSIONS

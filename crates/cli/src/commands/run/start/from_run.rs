@@ -57,8 +57,8 @@ pub(super) struct Place<'a> {
     pub(super) checkout: &'a Path,
     /// Its run settings.
     pub(super) settings: &'a RunSettings,
-    /// The repository that work by those goes to.
-    pub(super) repository: &'a str,
+    /// The repository that work by those goes to; none where it goes nowhere from there.
+    pub(super) repository: Option<&'a str>,
     /// The names that the branches of this machine's runs have.
     pub(super) names: &'a BranchNames,
 }
@@ -143,10 +143,11 @@ pub(super) async fn read(journal: &Journal, means: Means) -> Result<(RunThen, Me
     let run = journal.key();
     let record = saved::read(journal, run)?;
     let names = BranchNames::of(&journal.beside());
+    let goes_to = means.goes.base_branch();
     let place = Place {
         checkout: &means.checkout,
         settings: &means.settings,
-        repository: &means.destination.repository,
+        repository: goes_to.repository.as_deref(),
         names: &names,
     };
     let (from, base) = match left(&record, place.repository, place.names)? {
@@ -172,27 +173,27 @@ pub(super) async fn read(journal: &Journal, means: Means) -> Result<(RunThen, Me
     Ok((then, means.towards(base)?))
 }
 
-/// Where the work of the run in `record` is, for a run that works for `repository`. The `names` are those that
-/// the branches of this machine's runs have.
+/// Where the work of the run in `record` is, for a run that works for `repository`, where the work of either goes
+/// to one. The `names` are those that the branches of this machine's runs have.
 ///
 /// # Errors
 /// The refusal that says why no other run begins from it.
 pub(super) fn left<'a>(
     record: &'a Record,
-    repository: &str,
+    repository: Option<&str>,
     names: &BranchNames,
 ) -> Result<Left<'a>, Failure> {
     let run = &record.progress.run;
     let key = run.key();
     let to = record.destination.as_ref();
-    let to = to
-        .filter(|to| to.repository == repository)
-        .ok_or_else(|| {
-            let why = format!(
-                "No run was started from run {key}: by its journal its work does not go to {repository}."
-            );
-            Failure::refused(ELSEWHERE, why)
-        })?;
+    let to = to.filter(|to| repository.is_none_or(|here| to.repository == here));
+    let to = to.ok_or_else(|| {
+        let here = repository.unwrap_or("the repository of this checkout");
+        let why = format!(
+            "No run was started from run {key}: by its journal its work does not go to {here}."
+        );
+        Failure::refused(ELSEWHERE, why)
+    })?;
     if let Some(pull) = run.published() {
         return Ok(Left::Shown(pull));
     }

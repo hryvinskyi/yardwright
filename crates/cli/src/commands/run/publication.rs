@@ -65,6 +65,7 @@ pub(super) async fn intent(
     record: &mut Record,
     rounds: &Rounds<'_>,
     forge: &GhForge,
+    publisher: &Publisher<'_>,
     issues: &[u64],
 ) -> Result<(), Failure> {
     let clock = PublicationClock::start(record);
@@ -113,7 +114,7 @@ pub(super) async fn intent(
     // Work that was judged as it is can be what the pull request shows already.
     let is_as_it_was = run.as_it_is().is_some() || record.new_base.is_some();
     let prepared = clock.account(
-        rounds.publisher.prepare_checked(
+        publisher.prepare_checked(
             place,
             &rounds.settings.base,
             &target,

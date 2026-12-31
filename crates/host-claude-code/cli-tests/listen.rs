@@ -899,7 +899,7 @@ fn an_item_whose_run_a_newer_yw_wrote_down_here_gets_no_second_run() {
     let state = StateDir::new(&lab.root.path().join("alice/state"), &project);
     let run = "r-0123456789ab";
     let newer = json!({
-        "contract": 4, "run": run, "item": item, "state": "stopped", "pipeline": "bug",
+        "contract": 5, "run": run, "item": item, "state": "stopped", "pipeline": "bug",
     });
     let journal = state.runs().join(run).join("run.json");
     private_file::write(

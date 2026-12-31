@@ -54,7 +54,8 @@ pub(super) async fn prepare(
     }
     let begins_at = beginning.as_ref().and_then(begins_at);
     let begins_at = begins_at.as_ref();
-    if let Some(name) = &record.branch {
+    let is_pushed = record.progress.run.pipeline().has_work();
+    if is_pushed && let Some(name) = &record.branch {
         let from = begins_at.map(StartCommit::commit);
         if let Some(ended) =
             kept_from_push(trees, settings, name.branch(), from, refused, ctx).await
@@ -90,13 +91,12 @@ pub(super) async fn prepare(
         };
         let start = |name: &BranchName| {
             let beginning = beginning.as_ref();
-            planned(&start_on(
-                settings,
-                beginning,
-                begins_at,
-                has_chosen_name,
-                name,
-            ))
+            let branch = start_on(beginning, begins_at, has_chosen_name, name);
+            planned(&TreeStart {
+                base: &settings.base,
+                branch,
+                is_pushed,
+            })
         };
         let name = match (&then, &record.branch) {
             (Some(then), _) => Ok(then.branch.clone()),
@@ -134,13 +134,11 @@ pub(super) async fn prepare(
     if record.lease.is_none() {
         standalone_tree(record, &place.tree)?;
         let beginning = beginning.as_ref();
-        let start = start_on(
-            settings,
-            beginning,
-            begins_at,
-            has_chosen_name,
-            &place.branch,
-        );
+        let start = TreeStart {
+            base: &settings.base,
+            branch: start_on(beginning, begins_at, has_chosen_name, &place.branch),
+            is_pushed,
+        };
         if let Err(error) = trees.materialize(&place, &start) {
             tracing::debug!(%error, "the planned worktree could not be verified");
             if let Some(failure) = not_had(&error) {
@@ -155,7 +153,7 @@ pub(super) async fn prepare(
     // Until here the branch was only planned, and another run could get its name meanwhile.
     record.named_at = Some(OffsetDateTime::now_utc());
     checkpoint(journal, record)?;
-    if !has_chosen_name {
+    if is_pushed && !has_chosen_name {
         let from = place.from.as_ref().map(StartCommit::commit);
         if let Some(ended) =
             kept_from_push(trees, settings, &place.branch, from, refused, ctx).await
@@ -248,24 +246,19 @@ fn begins_at(beginning: &Beginning) -> Option<StartCommit> {
     }
 }
 
-/// The start of a run of this `beginning` on the branch `name`, which is new unless the run goes on in that
-/// of a pull request, `from` a commit when that is not its base. A name that its person chose is had as it is
-/// or not at all.
+/// The branch `name` for a run of this `beginning`, which is new unless the run goes on in that of a pull
+/// request, `from` a commit when that is not its base. A name that its person chose is had as it is or not at
+/// all.
 fn start_on<'a>(
-    settings: &'a RunSettings,
     beginning: Option<&'a Beginning>,
     from: Option<&'a StartCommit>,
     is_chosen: bool,
     name: &'a BranchName,
-) -> TreeStart<'a> {
-    let branch = match beginning.and_then(Beginning::goes_on_in) {
+) -> StartBranch<'a> {
+    match beginning.and_then(Beginning::goes_on_in) {
         Some(then) => then.start(),
         None if is_chosen => StartBranch::Exact { name, from },
         None => StartBranch::Free { name, from },
-    };
-    TreeStart {
-        base: &settings.base,
-        branch,
     }
 }
 

@@ -188,7 +188,8 @@ impl Record {
             .policy
             .as_ref()
             .is_some_and(|policy| policy.base_chosen);
-        let base = self.destination.as_ref().map(|to| to.base.as_str());
+        let base = self.destination.as_ref().map(|to| &to.base);
+        let base = base.or(self.base_here.as_ref());
         Began {
             // The base of a run that begins elsewhere comes with that place.
             base: base

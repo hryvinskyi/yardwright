@@ -34,8 +34,8 @@ use crate::failure::Failure;
 pub(super) struct AtWork<'a> {
     pub stretch: &'a Stretch<'a>,
     pub crew: &'a Crew<'a>,
-    /// Where the change goes, and whose issues its commits name.
-    pub forge: GhForge,
+    /// Where the change goes, and whose issues its commits name; none for a run that makes no change.
+    pub forge: Option<GhForge>,
     pub words: &'a SaidOnServer<'a>,
 }
 
@@ -134,12 +134,10 @@ impl AtWork<'_> {
             caller,
             ..
         } = *self.stretch;
-        let (stop, forge) = (&caller.stop, &self.forge);
-        // Commits name the issues, and a pipeline without work makes none.
-        let named = if record.progress.run.pipeline().has_work() {
-            account::issues_for_run(record, settings, forge)
-        } else {
-            Ok(Vec::new())
+        let stop = &caller.stop;
+        let named = match &self.forge {
+            Some(forge) => account::issues_for_run(record, settings, forge),
+            None => Ok(Vec::new()),
         };
         match named {
             Ok(issues) => Ok(issues),
@@ -177,7 +175,6 @@ impl AtWork<'_> {
             programs,
             environments,
         } = self.crew;
-        let forge = &self.forge;
         let key = record.progress.run.key().clone();
         let locations = ctx.locations().ok();
         let own = |name: &str| run_variable(ctx, locations.as_ref(), name);
@@ -197,7 +194,10 @@ impl AtWork<'_> {
         let pinned = policy(settings, programs, is_base_chosen(record));
         let reviewed = is_reviewed(record);
         let policy_check = || verify_active_policy(&checkout, &pinned, reviewed, ctx);
-        let publisher = Publisher::new(trees, forge).with_policy_check(&policy_check);
+        let publisher = self.forge.as_ref().map(|forge| {
+            let publisher = Publisher::new(trees, forge).with_policy_check(&policy_check);
+            (forge, publisher)
+        });
         let records = journal.records();
         let kept = record.kept.as_ref().filter(|kept| kept.stays_off());
         let shown = publication::replaced(record);
@@ -210,7 +210,7 @@ impl AtWork<'_> {
             agents: &agents,
             checker: &checker,
             trees,
-            publisher: &publisher,
+            publisher: publisher.as_ref().map(|(_, publisher)| publisher),
             implementer: Agent {
                 program: programs.implementer,
                 environment: &environments.implementer,
@@ -277,11 +277,16 @@ impl AtWork<'_> {
                     },
                 )
                 .map_err(|error| unwritable(&key, &error))?;
-            if *record.progress.run.state() != State::Publishing {
+            let (Some((forge, publisher)), State::Publishing) =
+                (&publisher, record.progress.run.state())
+            else {
                 break;
-            }
+            };
             confirm_slot(connection, ctx, record).await?;
-            publication::intent(connection, journal, record, &rounds, forge, issues).await?;
+            publication::intent(
+                connection, journal, record, &rounds, forge, publisher, issues,
+            )
+            .await?;
             if record.publication.is_some() || *record.progress.run.state() == State::Publishing {
                 break;
             }

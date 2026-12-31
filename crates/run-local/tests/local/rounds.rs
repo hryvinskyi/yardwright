@@ -444,7 +444,7 @@ impl Factory {
             agents: &agents,
             checker: &checker,
             trees: &self.bench.trees,
-            publisher: &publisher,
+            publisher: Some(&publisher),
             implementer: Agent {
                 program: &self.implementer,
                 environment: &self.given.implementer,

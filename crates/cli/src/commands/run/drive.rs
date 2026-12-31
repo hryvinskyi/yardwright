@@ -142,7 +142,8 @@ async fn drive_once(
         deadline,
     };
     let trees = &stretch.trees;
-    let working_forge = if crew.is_some() && record.progress.run.state().is_working() {
+    let at_work = crew.filter(|_| record.progress.run.state().is_working());
+    let forge = if at_work.is_some() && record.progress.run.pipeline().has_work() {
         Some(checked_work_forge(trees, settings, &record)?.with_budget(deadline, Arc::clone(stop)))
     } else {
         None
@@ -153,7 +154,7 @@ async fn drive_once(
     let takeovers = Takeovers::of(&record, &team.proofs, ctx);
     let words = SaidOnServer::to(connection, journal, &record.progress.run, &takeovers, trees);
     let watch = ready::watch_the_slot(&stretch, &record).await?;
-    if let (Some(crew), Some(forge)) = (crew, working_forge) {
+    if let Some(crew) = at_work {
         let agents = AtWork {
             stretch: &stretch,
             crew,

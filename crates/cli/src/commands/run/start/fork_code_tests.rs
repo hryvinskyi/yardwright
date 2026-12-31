@@ -5,7 +5,7 @@ use std::fs;
 use tempfile::TempDir;
 use yw_run::StartCommit;
 
-use super::super::super::super::journal::record::{CiOutcome, RunThen};
+use super::super::super::super::journal::record::{CiOutcome, Destination, RunThen};
 use super::super::super::super::sample::{
     asked_for_in_a_pull, begun_in_a_pull, clones, has_branch, published,
 };
@@ -18,7 +18,7 @@ pub(in super::super) fn that_left(branch: &str, pull: Option<&str>, run: &str) -
         run: run.parse().unwrap(),
         from: None,
         pull: pull.map(|pull| pull.parse().unwrap()),
-        branch: Some(("acme/widgets".to_owned(), branch.parse().unwrap())),
+        branch: Some((Some("acme/widgets".to_owned()), branch.parse().unwrap())),
         got_it_with: Vec::new(),
     }])
 }
@@ -257,10 +257,14 @@ fn a_branch_has_fork_code_when_a_run_left_it_there_until_a_later_run_published_t
         ),
     ] {
         let runs = ForkRuns::among(&runs);
-        let by = runs.on("Acme/Widgets", "alice/1-work").map(RunKey::as_str);
-        assert_eq!(by, known, "{case}");
-        assert_eq!(runs.on("acme/gadgets", "alice/1-work"), None, "{case}");
-        assert_eq!(runs.on("acme/widgets", "main"), None, "{case}");
+        // Where nobody knows which repository it is, it can be that one.
+        for repository in [Some("Acme/Widgets"), None] {
+            let by = runs.on(repository, "alice/1-work").map(RunKey::as_str);
+            assert_eq!(by, known, "{case}");
+        }
+        let elsewhere = Some("acme/gadgets");
+        assert_eq!(runs.on(elsewhere, "alice/1-work"), None, "{case}");
+        assert_eq!(runs.on(Some("acme/widgets"), "main"), None, "{case}");
     }
 }
 
@@ -340,6 +344,45 @@ fn a_run_takes_from_its_base_the_code_of_no_fork_that_its_person_did_not_agree_t
     takes("alice/1-work", Some(&from_a_run(true)), None).unwrap();
 }
 
+/// A run that publishes nothing can have no repository. Its base is told by the name alone then, as is the
+/// branch that it leaves such code on.
+#[test]
+fn a_run_whose_work_goes_nowhere_gets_the_code_of_a_fork_by_its_consent_too_and_so_does_who_begins_from_it()
+ {
+    let first = "r-00000000000a";
+    let nowhere = |record: Record, base: &str| Record {
+        destination: None,
+        base_here: Some(base.to_owned()),
+        ..record
+    };
+    let left_by = |record: Record| ForkRuns::among(&[(record, None)]);
+    let of_a_fork = from_a_pull(|then| then.from_fork = true);
+    let with_a_repository = of_widgets(first, Some(of_a_fork));
+    let without = nowhere(with_a_repository.clone(), "main");
+    for runs in [left_by(with_a_repository), left_by(without.clone())] {
+        let base = BaseBranch {
+            repository: None,
+            name: "alice/1-work".to_owned(),
+        };
+        let begins = |is_agreed| agreed_beside(&base, &runs, None, is_agreed, ItemId(42));
+        assert_eq!(begins(false).unwrap_err().code, OF_A_FORK);
+        let written = begins(true).unwrap();
+        assert_eq!(written, agreed("alice/1-work", Some(first)));
+
+        let next = |base, agreed_fork_code| Record {
+            agreed_fork_code,
+            ..nowhere(of_widgets("r-00000000000c", None), base)
+        };
+        let refused = gets_what_is_agreed(&next("alice/1-work", None), &runs);
+        assert_eq!(refused.unwrap_err().code, OF_A_FORK);
+        gets_what_is_agreed(&next("alice/1-work", written), &runs).unwrap();
+        gets_what_is_agreed(&next("main", None), &runs).unwrap();
+    }
+    let runs = left_by(without);
+    let by = runs.on(Some("acme/widgets"), "alice/1-work");
+    assert_eq!(by.map(RunKey::as_str), Some(first));
+}
+
 /// The command does what was asked for before, with the consent beside it.
 #[test]
 fn a_run_begins_from_work_with_fork_code_only_once_its_person_agreed_to_that_for_this_run() {
@@ -385,8 +428,11 @@ fn what_a_person_agrees_to_beside_the_place_a_run_begins_from_is_written_down_wi
     let first = "r-00000000000a";
     let runs = that_left("alice/1-work", None, first);
     let towards = |base: &str, beginning: Option<&Beginning>, is_agreed| {
-        let to = Destination::new("acme/widgets", base);
-        agreed_beside(&to, &runs, beginning, is_agreed, ItemId(42))
+        let base = BaseBranch {
+            repository: Some("acme/widgets".to_owned()),
+            name: base.to_owned(),
+        };
+        agreed_beside(&base, &runs, beginning, is_agreed, ItemId(42))
     };
     let from_a_run_without = from_a_run(false);
     for (beginning, options) in [

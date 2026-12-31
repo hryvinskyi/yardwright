@@ -61,6 +61,7 @@ pub(crate) fn going_on<'a>(name: &'a BranchName, shown: &'a CommitSha) -> TreeSt
     TreeStart {
         base: "origin/main",
         branch: StartBranch::OfPull { name, shown },
+        is_pushed: true,
     }
 }
 
@@ -68,6 +69,7 @@ fn by_the_exact_name(name: &BranchName) -> TreeStart<'_> {
     TreeStart {
         base: "origin/main",
         branch: StartBranch::Exact { name, from: None },
+        is_pushed: true,
     }
 }
 
@@ -205,6 +207,47 @@ fn a_name_that_a_person_chose_is_refused_where_it_is_taken_and_gets_no_number() 
     }
 }
 
+#[test]
+fn only_a_branch_that_is_pushed_needs_a_remote_that_answers() {
+    let bench = Bench::new();
+    let gone = bench.dir.path().join("gone");
+    let gone = ["remote", "set-url", "origin", gone.to_str().unwrap()];
+    git(&bench.checkout, &gone);
+    let name = branch();
+    let free = StartBranch::Free {
+        name: &name,
+        from: None,
+    };
+    let exact = StartBranch::Exact {
+        name: &name,
+        from: None,
+    };
+    let had = |branch, is_pushed| {
+        let base = "main";
+        let start = TreeStart {
+            base,
+            branch,
+            is_pushed,
+        };
+        let place = bench.trees.reserve(&key("r-1"), &start);
+        place.map(|place| place.branch.to_string())
+    };
+    for branch in [free, exact] {
+        assert_eq!(had(branch, false).unwrap(), name.as_str());
+        assert!(had(branch, true).is_err(), "{branch:?}");
+    }
+
+    // What the checkout has stands in the way of either.
+    git(&bench.checkout, &["branch", name.as_str()]);
+    assert_eq!(had(free, false).unwrap(), format!("{name}-2"));
+    let taken = had(exact, false);
+    let is_here = |at: &BranchPlace| *at == BranchPlace::Here;
+    assert!(
+        matches!(&taken, Err(TreeError::NameTaken { at, .. }) if is_here(at)),
+        "{taken:?}"
+    );
+}
+
 /// Git makes the branch before its tree, and a run writes down where it works after both.
 #[test]
 fn a_start_that_was_cut_off_goes_on_with_the_branch_it_made() {
@@ -219,6 +262,7 @@ fn a_start_that_was_cut_off_goes_on_with_the_branch_it_made() {
             name: &name,
             from: Some(&StartCommit::Shown(shown.clone())),
         },
+        is_pushed: true,
     };
     let place = bench.trees.reserve(&key("r-1"), &start).unwrap();
     git(&bench.checkout, &["branch", name.as_str(), shown.as_str()]);

@@ -85,7 +85,7 @@ pub(in crate::commands::run) fn offered_here(
         let place = Place {
             checkout: &here.checkout,
             settings: &here.settings,
-            repository: &here.repository,
+            repository: Some(&here.repository),
             names: &names,
         };
         let open = open.as_ref().ok().and_then(|open| open.as_ref().ok());
@@ -191,7 +191,7 @@ fn offered_branches(
     let Some(Bases { mut names, are_all }) = bases else {
         return (Vec::new(), false);
     };
-    names.retain(|name| fork_runs.on(repository, name.as_str()).is_none());
+    names.retain(|name| fork_runs.on(Some(repository), name.as_str()).is_none());
     let are_all = are_all && names.len() <= Starts::MAX_BRANCHES;
     names.truncate(Starts::MAX_BRANCHES);
     (names, are_all)

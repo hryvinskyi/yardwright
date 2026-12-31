@@ -82,6 +82,7 @@ pub(super) fn begun_from(factory: &Factory, bobs: &BranchName, shown: &CommitSha
             name: &name,
             from: Some(&StartCommit::Shown(shown.clone())),
         },
+        is_pushed: true,
     };
     let place = trees.reserve(&key("r-1"), &start).unwrap();
     trees.materialize(&place, &start).unwrap();

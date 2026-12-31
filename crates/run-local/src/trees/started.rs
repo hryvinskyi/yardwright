@@ -23,6 +23,8 @@ pub struct TreeStart<'a> {
     pub base: &'a str,
     /// The branch, and the commit on it.
     pub branch: StartBranch<'a>,
+    /// Whether the branch is to be pushed, so that its name must be free at the remote as well.
+    pub is_pushed: bool,
 }
 
 /// The branch a run works on, and the commit it starts from there.
@@ -95,7 +97,11 @@ impl Trees {
             name: &name,
             from: None,
         };
-        let start = TreeStart { base, branch };
+        let start = TreeStart {
+            base,
+            branch,
+            is_pushed: false,
+        };
         let place = self.plan(tree, name.clone(), &start)?;
         self.materialize(&place, &start)?;
         Ok(place)
@@ -255,11 +261,12 @@ impl Trees {
             }
             Ok(())
         };
+        let goes_to = start.is_pushed.then_some(start.base);
         match start.branch {
-            StartBranch::Free { name, .. } => self.free(name, Some(start.base)),
+            StartBranch::Free { name, .. } => self.free(name, goes_to),
             StartBranch::Exact { name, .. } => {
                 is_named(name)?;
-                self.require_free(name, start.base)?;
+                self.require_free(name, goes_to)?;
                 Ok(name.clone())
             }
             StartBranch::OfPull { name, shown } => {
