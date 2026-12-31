@@ -414,7 +414,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 && one.declaration.container.is_none()
                 && one.declaration.module == inside
                 && one.declaration.visibility != Visibility::Private
-                && sought.wanted.admits(one.declaration.kind)
+                && sought.wanted.means(&one.declaration)
         })?;
         let gap = || at.gap(GapReason::SeveralTargets, Some(sought.name.to_owned()));
         Ok(Leads {

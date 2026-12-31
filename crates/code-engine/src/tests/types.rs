@@ -650,6 +650,76 @@ fn a_type_of_python_that_a_field_or_a_variable_holds_is_a_type_and_a_base_like_a
     );
 }
 
+const PASSED_OVER: &str = "\
+class Store { def save() }
+class Other { def run() }
+def typed() -> type[Store]
+Late = Store
+Made = typed()
+Told: type[Store] = pick()
+class ByLate(Late, Other) { }
+class ByMade(Made, Other) { }
+class ByTold(Told, Other) { }
+class Alone(Made) { }
+";
+
+/// A function may give a class below the one that it states, and a variable another one than the text
+/// gives it first.
+#[test]
+fn a_base_that_a_variable_holds_leaves_a_doubt_where_it_is_passed_over() {
+    use DeclarationKind::{Constant, Function, Method, Type};
+    let local = |name: &str| leads_to(tree("names"), name, NameGround::SameFile);
+    let ask = "def ask(it): it.run()";
+    let told_of = ["ByLate", "ByMade", "ByTold", "Alone"].map(|name| {
+        let graph = Repository::default()
+            .file("names.py", "names", PASSED_OVER, |file| {
+                let line = |start: &str| {
+                    let mut lines = PASSED_OVER.lines();
+                    lines.find(|line| line.starts_with(start)).unwrap()
+                };
+                file.declare(Type, line("class Store"), "Store");
+                file.declare(Method, "def save()", "save");
+                file.declare(Type, line("class Other"), "Other");
+                file.declare(Method, "def run()", "run");
+                let stated = || declared(TermKind::Class(Box::new(named(local("Store")))));
+                file.declare(Function, line("def typed"), "typed").result = stated();
+                file.declare(Constant, line("Told"), "Told").result = stated();
+                file.declare(Constant, line("Late"), "Late").result =
+                    with_origin(Origin::Inferred, TermKind::ValueOf(local("Store")));
+                file.declare(Constant, line("Made"), "Made").result =
+                    with_origin(Origin::Inferred, result_of(local("typed")).kind);
+                for (start, bases) in [
+                    ("ByLate", &["Late", "Other"][..]),
+                    ("ByMade", &["Made", "Other"]),
+                    ("ByTold", &["Told", "Other"]),
+                    ("Alone", &["Made"]),
+                ] {
+                    let class = file.declare(Type, line(&format!("class {start}")), start);
+                    for base in bases {
+                        stands_under(class, SupertypeRole::Extends, local(base));
+                    }
+                }
+            })
+            .file("ask.py", "ask", ask, |file| {
+                file.declare(Function, ask, "ask");
+                let run = member(named(imported(tree("names"), name)), "run");
+                file.refer(ReferenceRole::Call, "it.run()", "run", run);
+            })
+            .graph();
+        (name, graph.told("ask.py", "it.run()", "run"))
+    });
+    let other = || told(&["possible names.py#Other::run()"], &[GapReason::NotStated]);
+    assert_eq!(
+        told_of,
+        [
+            ("ByLate", other()),
+            ("ByMade", other()),
+            ("ByTold", other()),
+            ("Alone", told(&[], &[GapReason::NotStated])),
+        ]
+    );
+}
+
 #[test]
 fn a_type_taken_of_a_name_is_that_of_the_namespace_before_that_of_the_declaration() {
     use DeclarationKind::{Enum, Module, Type, Variant};

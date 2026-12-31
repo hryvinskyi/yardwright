@@ -5,6 +5,8 @@ use yw_code_model::facts::{
     DeclarationKind, NameGround, NamePath, ReferenceRole, SupertypeRole, Target,
 };
 use yw_code_model::fakes::leads_to;
+use yw_code_model::gaps::GapReason;
+use yw_code_model::terms::Term;
 
 use super::support::{Graph, Repository, label_of, namespace, stands_under, tree};
 
@@ -14,7 +16,8 @@ fn a_macro_is_named_where_it_is_expanded_and_nothing_is_called_there() {
     let own = |name: &str| Target::Path(leads_to(tree("src"), name, NameGround::SameFile));
     let graph = Repository::default()
         .file("src/lib.rs", "src", text, |file| {
-            file.declare(DeclarationKind::Function, "macro twice {}", "twice");
+            file.declare(DeclarationKind::Function, "macro twice {}", "twice")
+                .result = Term::unknown(GapReason::MacroCall, None);
             file.declare(DeclarationKind::Function, "fn send() {}", "send");
             let ask = "fn ask() { twice!(); send(); }";
             file.declare(DeclarationKind::Function, ask, "ask");

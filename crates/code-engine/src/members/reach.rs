@@ -3,7 +3,7 @@
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::Arc;
 
-use yw_code_model::facts::{Declaration, DeclarationKind, FileModule, SupertypeRole, Visibility};
+use yw_code_model::facts::{Declaration, DeclarationKind, SupertypeRole, Visibility};
 use yw_code_model::gaps::GapReason;
 use yw_code_model::names::Language;
 use yw_code_model::reader::{DeclarationRow, GraphReader, SymbolId};
@@ -11,7 +11,7 @@ use yw_code_model::reader::{DeclarationRow, GraphReader, SymbolId};
 use crate::error::EngineError;
 use crate::evaluation::{Evaluation, Spot};
 use crate::members::too_large;
-use crate::modules::{declared_here, segments};
+use crate::modules::declared_here;
 use crate::packages::joined;
 use crate::shadows::Member;
 use crate::trail::{Lead, Leads, Missing};
@@ -40,9 +40,10 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         if *language == Language::rust() {
             // Of what is wider than a module it is not told how far it reaches, and whoever sees a
             // contract sees all of it.
+            let kept_in = joined(&member.file.module, &member.declaration.module);
             return Ok(visibility == Visibility::Package
                 || is_contract(owner.declaration.kind)
-                || self.stands_in_module_of(member, at)?);
+                || self.stands_below(at, &kept_in)?);
         }
         if *language == Language::php() {
             let Some(place) = self.class_around(at)? else {
@@ -53,18 +54,6 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                     && self.stands_under_the_first(&place, member, owner)?));
         }
         Ok(true)
-    }
-
-    /// Whether a place stands in the module of a declaration or in one inside it.
-    fn stands_in_module_of(&self, member: &DeclarationRow, at: &Spot) -> Result<bool, EngineError> {
-        let own = joined(&at.file.module, &self.modules_inside(at)?);
-        let kept_in = joined(&member.file.module, &member.declaration.module);
-        let is_one_kind = matches!(
-            (&own, &kept_in),
-            (FileModule::Tree(_), FileModule::Tree(_))
-                | (FileModule::Named(_), FileModule::Named(_))
-        );
-        Ok(is_one_kind && segments(&own).starts_with(segments(&kept_in)))
     }
 
     /// Whether a class has what this type keeps: the class itself, one that takes it in or is taken in

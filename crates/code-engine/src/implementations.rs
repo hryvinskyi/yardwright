@@ -8,9 +8,10 @@ use yw_code_model::facts::{
     Condition, DeclarationKind, NamePath, ReferenceRole, Target, Visibility,
 };
 use yw_code_model::gaps::Gap;
+use yw_code_model::names::Language;
 use yw_code_model::place::Site;
 use yw_code_model::reader::{DeclarationRow, GraphReader, ReferenceRow, SourceFile, SymbolId};
-use yw_code_model::terms::Origin;
+use yw_code_model::terms::{Origin, TermKind};
 
 use crate::engine::{Engine, Implementation};
 use crate::error::EngineError;
@@ -19,11 +20,15 @@ use crate::modules::{declared_here, share_names};
 use crate::proof::confidence;
 use crate::shadows::{Member, Side};
 use crate::trail::{Lead, Leads, Trail, is_firm};
-use crate::values::DeclaredType;
+use crate::using::Using;
+use crate::values::{DeclaredType, ValueKind};
 use crate::wanted::{Wanted, is_contract, is_type};
 
 /// How many of the types that choose one definition are told.
 const MOST_TOLD: usize = 3;
+
+/// How many references of one name are read at once.
+const REFERENCES_AT_ONCE: usize = 1000;
 
 /// A definition in whose place another one may be used.
 pub(crate) struct Replaceable {
@@ -201,19 +206,32 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     /// The types that name a type as one they stand under, or for which a block fulfils it.
     pub fn directly_below(&self, above: &DeclarationRow) -> Result<Vec<Below>, EngineError> {
         let mut all = Vec::new();
-        for name in self.names_of(above)? {
-            for row in self.lookups.subtypes(&name)? {
+        let own = self.names_of(above)?;
+        let held = self.names_that_hold(above, &own)?;
+        for name in own.union(&held) {
+            for row in self.lookups.subtypes(name)? {
                 for supertype in &row.declaration.supertypes {
-                    if !supertype.path.may_lead_to(&name) {
+                    if !supertype.path.may_lead_to(name) {
                         continue;
                     }
                     let at = Spot {
                         file: Arc::clone(&row.file),
                         site: supertype.site,
                     };
-                    let leads = self.lead(&supertype.path, &at, Wanted::Type)?;
-                    let Some(way) = leads.way_to(above.id(), &at) else {
-                        continue;
+                    let leads = self.type_named(&supertype.path, &at, Wanted::Type)?;
+                    let way = match leads.way_to(above.id(), &at) {
+                        Some(way) => way,
+                        // What the variable holds is made of the type, and nothing says what it is.
+                        None if held.contains(name)
+                            && leads.leads_nowhere()
+                            && !leads.is_silent() =>
+                        {
+                            Trail {
+                                gaps: leads.missing.into_iter().map(|one| one.gap).collect(),
+                                ..Trail::default()
+                            }
+                        }
+                        None => continue,
                     };
                     let mut trail = self.stands_under(&row, supertype.site, Some(above));
                     trail.by_name_of(above);
@@ -226,9 +244,117 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                     break;
                 }
             }
-            all.extend(self.blocks_below(above, &name)?);
+            all.extend(self.blocks_below(above, name)?);
         }
         Ok(all)
+    }
+
+    /// The names of the variables, the fields and the functions of Python that give a type as a value,
+    /// so that a class may name one of them as its base. Those that hold what one of them gives are
+    /// among them, and so are those of which nobody knows what they make of the type.
+    fn names_that_hold(
+        &self,
+        of: &DeclarationRow,
+        own: &BTreeSet<String>,
+    ) -> Result<BTreeSet<String>, EngineError> {
+        let mut held = BTreeSet::new();
+        if of.file.language != Language::python() {
+            return Ok(held);
+        }
+        let mut followed = own.clone();
+        let mut waiting: Vec<String> = own.iter().cloned().collect();
+        while let Some(name) = waiting.pop() {
+            for holder in self.whose_value_names(&name)? {
+                let Some(is_known) = self.holds_the_type(&holder, of)? else {
+                    continue;
+                };
+                for other in self.names_of(&holder)? {
+                    if is_known && followed.insert(other.clone()) {
+                        waiting.push(other.clone());
+                    }
+                    held.insert(other);
+                }
+            }
+        }
+        Ok(held)
+    }
+
+    /// The variables, the fields and the functions whose own text names something so.
+    fn whose_value_names(&self, name: &str) -> Result<Vec<Arc<DeclarationRow>>, EngineError> {
+        let mut sources = BTreeSet::new();
+        let mut after = None;
+        loop {
+            let page = self
+                .lookups
+                .references_named(name, after, REFERENCES_AT_ONCE)?;
+            after = page.rows.last().map(ReferenceRow::id);
+            let of_python = page.rows.iter();
+            let of_python = of_python.filter(|row| row.file.language == Language::python());
+            sources.extend(of_python.filter_map(|row| {
+                let source = row.reference.source?;
+                Some(SymbolId {
+                    file: row.file.id,
+                    local: source,
+                })
+            }));
+            if !page.more || after.is_none() {
+                break;
+            }
+        }
+        let mut holders = Vec::new();
+        for source in sources {
+            holders.extend(self.lookups.declaration(source)?);
+        }
+        Ok(holders)
+    }
+
+    /// Whether a declaration gives this type as its value; none when it surely gives something else.
+    fn holds_the_type(
+        &self,
+        holder: &Arc<DeclarationRow>,
+        of: &DeclarationRow,
+    ) -> Result<Option<bool>, EngineError> {
+        use DeclarationKind::{
+            Alias, Constant, Enum, Field, Function, Implementation, Interface, Method, Module,
+            Other, Trait, Type, Variant,
+        };
+        let using = match holder.declaration.kind {
+            Constant | Field => Using::Reading,
+            // Only one that says so gives a type. What any other one gives is no base.
+            Function | Method
+                if matches!(
+                    holder.declaration.result.kind,
+                    TermKind::Class(_) | TermKind::ValueOf(_) | TermKind::Union(_)
+                ) =>
+            {
+                Using::Calling(None)
+            }
+            Function | Method | Type | Interface | Trait | Enum | Variant | Alias | Module
+            | Implementation | Other => return Ok(None),
+        };
+        let at = Spot::of_declaration(holder);
+        let values = self.used(
+            declared_here(Arc::clone(holder)),
+            using,
+            None,
+            &at,
+            Origin::Declared,
+        )?;
+        let mut is_unknown = false;
+        for value in &values {
+            match &value.kind {
+                ValueKind::Itself(one) if one.row.id() == of.id() => return Ok(Some(true)),
+                ValueKind::Unknown(_) | ValueKind::Foreign(_) => is_unknown = true,
+                ValueKind::Itself(_)
+                | ValueKind::Null
+                | ValueKind::Builtin(_)
+                | ValueKind::Module(_)
+                | ValueKind::Instance(_)
+                | ValueKind::Function { .. }
+                | ValueKind::All(_) => {}
+            }
+        }
+        Ok(is_unknown.then_some(false))
     }
 
     fn blocks_below(&self, above: &DeclarationRow, name: &str) -> Result<Vec<Below>, EngineError> {

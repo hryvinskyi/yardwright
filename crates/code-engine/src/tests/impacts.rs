@@ -7,19 +7,26 @@ use yw_code_model::answer::{
 };
 use yw_code_model::digest::Digest;
 use yw_code_model::evidence::TestResult;
-use yw_code_model::facts::{DeclarationKind, FileModule, ReferenceRole, Target, Visibility};
+use yw_code_model::facts::{
+    Candidate, Declaration, DeclarationKind, FileModule, ModuleRef, NameGround, NamePath,
+    Parameter, ReferenceRole, SupertypeRole, Target, Visibility,
+};
 use yw_code_model::fakes::FactsBuilder;
 use yw_code_model::gaps::{Gap, GapReason, StopReason};
 use yw_code_model::interfaces::Side;
-use yw_code_model::names::{Language, RelativePath};
+use yw_code_model::names::{Ecosystem, Language, RelativePath};
 use yw_code_model::reader::{Budget, Observation};
 use yw_code_model::snapshot::Revision;
+use yw_code_model::terms::{Origin, Term, TermKind};
 
 use super::programs::{
     an_operation, begins, changes, consumers, describing, limits, program, repository, tests, wide,
     with_reader,
 };
-use super::support::{Endless, Ends, Graph, Repository, caller, imported, path, tree};
+use super::support::{
+    Endless, Ends, Graph, Repository, a_dependency, a_package, a_root, absolute, caller, declared,
+    imported, member, named, namespace, path, result_of, stands_under, tree,
+};
 use crate::{Delta, Engine, Limits, impact};
 
 fn reached(before: &Graph, after: &Graph, limits: Limits) -> Answer<Impact> {
@@ -325,6 +332,308 @@ fn a_change_of_no_definition_is_told_by_its_file() {
 
     let answer = reached(&runs("send"), &runs("send"), wide());
     assert_eq!((answer.found(), answer.gaps().len()), (Found::No, 0));
+
+    // It stands elsewhere now, and so does what says the type of its receiver.
+    let stands = |text: &str| {
+        Repository::default()
+            .file("src/a.rs", "src::a", text, |file| {
+                let queue = TermKind::ValueOf(imported(tree("src::queue"), "queue"));
+                let queue = Term::new(queue, Some(file.span("queue")), Origin::Declared);
+                let run = member(queue, "run");
+                file.refer(ReferenceRole::Call, "queue.run()", "run", run);
+            })
+            .graph()
+    };
+    let (before, after) = (stands("queue.run()"), stands("// one\nqueue.run()"));
+    let answer = reached(&before, &after, wide());
+    assert_eq!(changes(&answer.result), Vec::<String>::new());
+}
+
+/// A file whose definitions have the same text in every state: `f` takes an `At` and calls what is named
+/// here, each name with the module that the file has it from, and `g` calls `f`.
+fn with_names_from(own: &str, at: &str, called: &[(&str, &str)], before: &str) -> Graph {
+    let text = format!("{before}fn f(one: At) {{ go(); stop() }} fn g() {{ f() }}");
+    let module = own.replace('/', "::");
+    Repository::default()
+        .file(&format!("{own}.rs"), &module, &text, |file| {
+            let at = imported(tree(at), "At");
+            let term = TermKind::Named {
+                path: at.clone(),
+                arguments: Vec::new(),
+            };
+            let term = Term::new(term, Some(file.span("At")), Origin::Declared);
+            let f = file.declare(
+                DeclarationKind::Function,
+                "fn f(one: At) { go(); stop() }",
+                "f",
+            );
+            f.result = declared(TermKind::Null);
+            f.parameters = vec![Parameter {
+                name: "one".to_owned(),
+                term,
+            }];
+            file.refer(ReferenceRole::Type, "one: At", "At", Target::Path(at));
+            for (name, from) in called {
+                let to = Target::Path(imported(tree(from), name));
+                file.refer(ReferenceRole::Call, &format!("{name}()"), name, to);
+            }
+            let f = Target::Path(imported(tree(&module), "f"));
+            caller(file, "fn g() { f() }", "g", "f", f);
+        })
+        .graph()
+}
+
+#[test]
+fn a_definition_has_changed_when_a_name_in_it_leads_elsewhere_though_its_text_is_the_same() {
+    let from = |at: &str, go: &str| {
+        let called = [("go", go), ("stop", "src::a")];
+        with_names_from("src/f", at, &called, "")
+    };
+    let answer = |before: &Graph, after: &Graph| {
+        let answer = reached(before, after, wide());
+        (changes(&answer.result), consumers(&answer.result))
+    };
+    let told = [
+        answer(&from("src::a", "src::a"), &from("src::b", "src::a")),
+        answer(&from("src::a", "src::a"), &from("src::a", "src::b")),
+        answer(&from("src::a", "src::a"), &from("src::b", "src::b")),
+        // Only the places are others, and the order in which the names stand.
+        answer(
+            &from("src::a", "src::a"),
+            &with_names_from(
+                "src/f",
+                "src::a",
+                &[("stop", "src::a"), ("go", "src::a")],
+                "// one\n",
+            ),
+        ),
+    ];
+    let signature = "signature changed f#f -> f#f; At leads elsewhere now";
+    let body = "body changed f#f -> f#f; go leads elsewhere now";
+    let used = || vec!["before 1 f#g calls f#f".to_owned()];
+    assert_eq!(
+        told,
+        [
+            (vec![signature.to_owned()], used()),
+            (vec![body.to_owned()], used()),
+            (vec![signature.to_owned()], used()),
+            (Vec::new(), Vec::new()),
+        ]
+    );
+}
+
+#[test]
+fn a_definition_is_the_same_while_its_names_lead_by_another_path_to_what_they_did() {
+    // `f` takes an `At`, which one module has, others pass on, and a package has too.
+    let state = |home: &str, at: ModuleRef| {
+        let mut app = a_package("acme-app", Ecosystem::cargo(), "");
+        app.roots = vec![a_root("src", "acme_app")];
+        app.dependencies = vec![a_dependency("wire", &[])];
+        let passes_on = |file: &mut FactsBuilder, piece: &str, from: ModuleRef| {
+            file.import(piece, Some("At"), imported(from, "At"))
+                .exported = true;
+        };
+        let own = "fn f(one: At) {}";
+        Repository::default()
+            .package(app)
+            .file("src/f.rs", "src::f", own, |file| {
+                let at = imported(at, "At");
+                file.declare(DeclarationKind::Function, own, "f").parameters = vec![Parameter {
+                    name: "one".to_owned(),
+                    term: named(at.clone()),
+                }];
+                file.refer(ReferenceRole::Type, own, "At", Target::Path(at));
+            })
+            .file(
+                &format!("{}.rs", home.replace("::", "/")),
+                home,
+                "struct At {}",
+                |file| {
+                    file.declare(DeclarationKind::Type, "struct At {}", "At");
+                },
+            )
+            .file("src/other.rs", "src::other", "struct At { on }", |file| {
+                file.declare(DeclarationKind::Type, "struct At { on }", "At");
+            })
+            .file("src/api.rs", "src::api", "pub use home::At;", |file| {
+                passes_on(file, "pub use home::At;", tree(home));
+            })
+            .file("src/far.rs", "src::far", "pub use wire::At;", |file| {
+                passes_on(file, "pub use wire::At;", absolute("wire"));
+            })
+            .file(
+                "src/two.rs",
+                "src::two",
+                "pub use home::At; pub use other::At;",
+                |file| {
+                    passes_on(file, "pub use home::At;", tree(home));
+                    passes_on(file, "pub use other::At;", tree("src::other"));
+                },
+            )
+            .graph()
+    };
+    let became = |before: &Graph, after: &Graph| {
+        let delta = Delta::between(&before.reader, &after.reader).unwrap();
+        let delta = delta.with_renamed(&path("src/model.rs"), &path("src/stock.rs"));
+        let answer = impact(&before.engine(), &after.engine(), &delta, &wide(), None).unwrap();
+        let mut told = changes(&answer.result);
+        told.retain(|one| one.contains("f#f"));
+        told
+    };
+    let from_model = |at: ModuleRef| {
+        let before = state("src::model", tree("src::model"));
+        became(&before, &state("src::model", at))
+    };
+    let from_wire = |at: ModuleRef| {
+        let before = state("src::model", absolute("wire"));
+        became(&before, &state("src::model", at))
+    };
+    let moved = became(
+        &state("src::model", tree("src::model")),
+        &state("src::stock", tree("src::stock")),
+    );
+    let same = [
+        from_model(tree("src::api")),
+        moved,
+        from_wire(tree("src::far")),
+    ];
+    assert_eq!(same, [const { Vec::<String>::new() }; 3]);
+
+    // Another definition, none, one of two, and the same name in another module of the package.
+    let elsewhere = [
+        from_model(tree("src::other")),
+        from_model(tree("src::gone")),
+        from_model(tree("src::two")),
+        from_wire(absolute("wire::other")),
+    ];
+    let told = vec!["signature changed f#f -> f#f; At leads elsewhere now".to_owned()];
+    assert_eq!(elsewhere, [(); 4].map(|()| told.clone()));
+}
+
+#[test]
+fn a_module_that_is_taken_in_as_a_whole_now_may_have_any_name_but_those_of_the_language() {
+    let taking_in = |stars: &[&str], is_of_the_language: bool| {
+        let from = |(module, ground): (&str, NameGround)| Candidate {
+            module: tree(module),
+            name: "go".to_owned(),
+            ground,
+            rank: u8::from(ground == NameGround::Ambient),
+            conditions: Vec::new(),
+        };
+        let ambient = is_of_the_language.then_some(("lib", NameGround::Ambient));
+        let stars = stars.iter().map(|star| (*star, NameGround::Glob));
+        let go = NamePath {
+            candidates: stars.chain(ambient).map(from).collect(),
+            written: "go".to_owned(),
+        };
+        Repository::default()
+            .file("src/f.rs", "src::f", "fn f() { go() }", |file| {
+                caller(file, "fn f() { go() }", "f", "go", Target::Path(go));
+            })
+            .graph()
+    };
+    let told = [false, true].map(|is_of_the_language| {
+        let before = taking_in(&["src::a"], is_of_the_language);
+        let after = taking_in(&["src::a", "src::b"], is_of_the_language);
+        changes(&reached(&before, &after, wide()).result)
+    });
+    assert_eq!(
+        told,
+        [
+            vec!["body changed f#f -> f#f; go leads elsewhere now".to_owned()],
+            Vec::new(),
+        ]
+    );
+}
+
+#[test]
+fn a_file_that_moved_names_what_moved_with_it_as_it_did_before() {
+    let moved = |go: &str| {
+        let called = |go| [("go", go), ("stop", "src::a")];
+        let before = with_names_from("src/old/f", "src::old::near", &called("src::a"), "");
+        let after = with_names_from("src/new/f", "src::new::near", &called(go), "");
+        let delta = Delta::between(&before.reader, &after.reader).unwrap();
+        let delta = delta.with_renamed(&path("src/old/f.rs"), &path("src/new/f.rs"));
+        let answer = impact(&before.engine(), &after.engine(), &delta, &wide(), None).unwrap();
+        let told = answer.result.changes.into_iter();
+        let told = told.map(|one| (one.after.unwrap().qualified, one.kind, one.detail));
+        told.collect::<Vec<_>>()
+    };
+    let g = || ("g".to_owned(), ChangeKind::Moved, None);
+    let elsewhere = Some("go leads elsewhere now".to_owned());
+    assert_eq!(
+        [moved("src::a"), moved("src::b")],
+        [
+            vec![("f".to_owned(), ChangeKind::Moved, None), g()],
+            vec![("f".to_owned(), ChangeKind::Body, elsewhere), g()],
+        ]
+    );
+
+    // The same where the text says in which namespace the file is.
+    let in_namespace = |own: &str| {
+        let text = "function f() { near(); }";
+        Repository::default()
+            .file(&format!("{own}/f.php"), own, text, |file| {
+                let near = Target::Path(imported(namespace(own), "near"));
+                caller(file, text, "f", "near", near);
+            })
+            .graph()
+    };
+    let (before, after) = (in_namespace("old"), in_namespace("new"));
+    let delta = Delta::between(&before.reader, &after.reader).unwrap();
+    let delta = delta.with_renamed(&path("old/f.php"), &path("new/f.php"));
+    let answer = impact(&before.engine(), &after.engine(), &delta, &wide(), None).unwrap();
+    let told = answer.result.changes.into_iter();
+    let told = told.map(|one| (one.kind, one.detail));
+    assert_eq!(told.collect::<Vec<_>>(), [(ChangeKind::Moved, None)]);
+}
+
+#[test]
+fn every_type_that_a_declaration_states_is_a_part_of_its_signature() {
+    /// Writes a type into one of the places that a declaration has for them.
+    type State = fn(&mut Declaration, NamePath);
+
+    let of_a_type: [(&str, State); 3] = [
+        ("a parameter", |one, at| {
+            one.parameters = vec![Parameter {
+                name: "one".to_owned(),
+                term: named(at),
+            }];
+        }),
+        ("the result", |one, at| one.result = result_of(at)),
+        ("what it stands under", |one, at| {
+            stands_under(one, SupertypeRole::Extends, at);
+        }),
+    ];
+    let of_a_block: [(&str, State); 2] = [
+        ("the type of a block", |one, at| one.target = Some(at)),
+        ("the contract of a block", |one, at| {
+            one.target = Some(imported(tree("src::a"), "Own"));
+            one.contract = Some(at);
+        }),
+    ];
+    let of_a_type = of_a_type.map(|(what, state)| (what, DeclarationKind::Type, state));
+    let of_a_block = of_a_block.map(|(what, state)| (what, DeclarationKind::Implementation, state));
+    let rows: Vec<_> = of_a_type.into_iter().chain(of_a_block).collect();
+    let told = rows.iter().map(|(what, kind, state)| {
+        let from = |module: &str| {
+            Repository::default()
+                .file("src/own.rs", "src::own", "Own", |file| {
+                    let own = file.declare(*kind, "Own", "Own");
+                    own.result = declared(TermKind::Null);
+                    state(own, imported(tree(module), "At"));
+                })
+                .graph()
+        };
+        let answer = reached(&from("src::a"), &from("src::b"), wide());
+        let told = answer.result.changes.into_iter();
+        (*what, told.map(|one| (one.kind, one.detail)).collect())
+    });
+    let expected = rows.iter().map(|(what, _, _)| {
+        let detail = Some("At leads elsewhere now".to_owned());
+        (*what, vec![(ChangeKind::Signature, detail)])
+    });
+    assert_eq!(told.collect::<Vec<_>>(), expected.collect::<Vec<_>>());
 }
 
 #[test]
@@ -637,9 +946,27 @@ fn a_use_is_not_broken_where_a_macro_elsewhere_is_given_the_name_of_its_target_o
             file.word("Queue");
         })
     }
+    // The file calls the type by a name of its own.
+    fn calling_by_an_alias(all: Repository, of: &str) -> Repository {
+        let text = "use Q; make!(Q)";
+        all.file("src/ways.rs", "src::ways", text, |file| {
+            file.import("use Q", Some("Q"), imported(tree("src::queue"), of));
+            let make = Target::Path(imported(tree("src::macros"), "make"));
+            file.refer(ReferenceRole::Macro, "make!(Q)", "make", make);
+            file.word("Q");
+        })
+    }
     let told = [
         (before(|all| all), after(|all| calling(all, "Queue"))),
         (before(|all| all), after(|all| calling(all, "run"))),
+        (
+            before(|all| all),
+            after(|all| calling_by_an_alias(all, "Queue")),
+        ),
+        (
+            before(|all| all),
+            after(|all| calling_by_an_alias(all, "Other")),
+        ),
         (before(|all| all), after(|all| calling(all, "Other"))),
         // Inside a function it stands for what that function does.
         (before(|all| all), after(calling_inside)),
@@ -662,8 +989,168 @@ fn a_use_is_not_broken_where_a_macro_elsewhere_is_given_the_name_of_its_target_o
     let broken = (vec![format!("broken {used}")], false);
     assert_eq!(
         told,
-        [open.clone(), open, broken.clone(), broken.clone(), broken]
+        [
+            open.clone(),
+            open.clone(),
+            open,
+            broken.clone(),
+            broken.clone(),
+            broken.clone(),
+            broken
+        ]
     );
+}
+
+#[test]
+fn a_use_is_not_broken_where_a_macro_that_is_called_as_before_stands_for_something_else_now() {
+    /// The words in the text of a macro.
+    type Text = &'static str;
+
+    // `make` is called outside every function, and what it writes there is said by its definition. That
+    // may call another macro in turn.
+    let state = |queue: &str, given: &str, (make, inner, other): (Text, Text, Text)| {
+        let defined = |name: &'static str, word: Text| {
+            move |file: &mut FactsBuilder| {
+                let own = file.declare(DeclarationKind::Function, name, name);
+                own.result = Term::unknown(GapReason::MacroCall, None);
+                own.body = Digest::of(word.as_bytes());
+                file.word(word);
+            }
+        };
+        let text = format!("make!({given})");
+        repository(&[("relay", "fn relay { queue::Queue.run }"), ("queue", queue)])
+            .file("src/make.rs", "src::make", "make", defined("make", make))
+            .file(
+                "src/inner.rs",
+                "src::inner",
+                "inner",
+                defined("inner", inner),
+            )
+            .file(
+                "src/other.rs",
+                "src::other",
+                "other",
+                defined("other", other),
+            )
+            .file("src/ways.rs", "src::ways", &text, |file| {
+                let make = Target::Path(imported(tree("src::make"), "make"));
+                file.refer(ReferenceRole::Macro, &text, "make", make);
+                file.word(given);
+            })
+            .graph()
+    };
+    let as_it_was = ("inner", "stay", "stay");
+    let told = [
+        ("Queue", ("run", "stay", "stay")),
+        ("Queue", ("inner", "run", "stay")),
+        // Nobody calls the one that changed.
+        ("Queue", ("inner", "stay", "run")),
+        // It is given another type.
+        ("Other", ("run", "stay", "stay")),
+    ]
+    .map(|(given, now)| {
+        let before = state("type Queue\n  fn run\nend", given, as_it_was);
+        let after = state("type Queue\nend", given, now);
+        let answer = reached(&before, &after, wide());
+        let the_call = (GapReason::MacroCall, Some(path("src/ways.rs")));
+        let mut used = consumers(&answer.result);
+        used.retain(|one| one.ends_with("Queue::run"));
+        let is_broken = used.iter().any(|one| one.starts_with("broken"));
+        (used, is_broken || doubts(&answer).contains(&the_call))
+    });
+    let used = "before 1 relay#relay calls queue#Queue::run".to_owned();
+    let open = (vec![used.clone()], true);
+    let broken = (vec![format!("broken {used}")], true);
+    assert_eq!(told, [open.clone(), open, broken.clone(), broken]);
+}
+
+#[test]
+fn a_use_is_not_broken_where_a_file_that_changed_may_give_the_type_its_member_from_outside() {
+    type Beside = fn(Repository) -> Repository;
+
+    /// A file that names the type, and has the name of the member where no reference covers it.
+    fn giving(all: Repository) -> Repository {
+        all.file("ways.ts", "ways", "Queue run", |file| {
+            let queue = Target::Path(imported(tree("queue"), "Queue"));
+            file.refer(ReferenceRole::Value, "Queue", "Queue", queue);
+            file.word("run");
+        })
+    }
+    /// One that declares a type with the member.
+    fn declaring(all: Repository, name: &str) -> Repository {
+        let text = format!("type {name} {{ run }}");
+        all.file("ways.ts", "ways", &text, |file| {
+            file.declare(DeclarationKind::Interface, &text, name);
+            file.declare(DeclarationKind::Method, "run", "run");
+        })
+    }
+    let nothing: Beside = |all| all;
+    let rows: [(&str, Beside, Beside, bool); 6] = [
+        ("a new file with the names of both", nothing, giving, false),
+        ("one that is as it was", giving, giving, true),
+        (
+            "one that does not name the type",
+            nothing,
+            |all| all.file("ways.ts", "ways", "run", |file| file.word("run")),
+            true,
+        ),
+        (
+            "one that only uses the member",
+            nothing,
+            |all| {
+                all.file("ways.ts", "ways", "own: Queue; own.run()", |file| {
+                    let queue = imported(tree("queue"), "Queue");
+                    let own = Target::Path(queue.clone());
+                    file.refer(ReferenceRole::Type, "own: Queue", "Queue", own);
+                    let run = member(named(queue), "run");
+                    file.refer(ReferenceRole::Call, "own.run()", "run", run);
+                })
+            },
+            true,
+        ),
+        (
+            "one that declares a type of the name with the member",
+            nothing,
+            |all| declaring(all, "Queue"),
+            false,
+        ),
+        (
+            "one that declares another type with the member",
+            nothing,
+            |all| declaring(all, "Other"),
+            true,
+        ),
+    ];
+    let told = rows.map(|(what, before, after, _)| {
+        let state = |queue: &str, beside: Beside| {
+            let all = Repository::default()
+                .file("queue.ts", "queue", queue, |file| {
+                    file.declare(DeclarationKind::Type, queue, "Queue");
+                    if queue.contains("run") {
+                        file.declare(DeclarationKind::Method, "run", "run");
+                    }
+                })
+                .file("use.ts", "use", "go() { run() }", |file| {
+                    let run = member(named(imported(tree("queue"), "Queue")), "run");
+                    caller(file, "go() { run() }", "go", "run", run);
+                });
+            beside(all).graph()
+        };
+        let before = state("Queue { run }", before);
+        let after = state("Queue { }", after);
+        let answer = reached(&before, &after, wide());
+        let mut used = consumers(&answer.result);
+        used.retain(|one| one.ends_with("Queue::run"));
+        let said = doubts(&answer);
+        let said = said.contains(&(GapReason::DynamicRegistration, Some(path("ways.ts"))));
+        (what, used, said)
+    });
+    let expected = rows.map(|(what, _, _, is_broken)| {
+        let broken = if is_broken { "broken " } else { "" };
+        let used = format!("{broken}before 1 use.ts#go calls queue.ts#Queue::run");
+        (what, vec![used], !is_broken)
+    });
+    assert_eq!(told, expected);
 }
 
 #[test]
@@ -682,6 +1169,7 @@ fn a_use_is_broken_unless_the_file_that_it_is_led_to_now_was_not_read() {
     let to_deep = [("relay", "fn relay { deep::start }"), ("queue", "")];
     let used = "before 1 relay#relay calls queue#start".to_owned();
     let open = (vec![used.clone()], true);
+    let broken = (vec![format!("broken {used}")], false);
     assert_eq!(
         [
             told(&to_deep, "src/deep.rs"),
@@ -692,13 +1180,10 @@ fn a_use_is_broken_unless_the_file_that_it_is_led_to_now_was_not_read() {
             told(&[relay, ("queue", "pass * = deep")], "src/deep.rs"),
             // Nothing leads to this one, and it is as it was.
             told(&to_deep, "src/other.rs"),
+            // The name leads to its place, where no loader looks for code in such a format.
+            told(&[relay, ("queue", "")], "src/queue.sql"),
         ],
-        [
-            open.clone(),
-            open.clone(),
-            open,
-            (vec![format!("broken {used}")], false),
-        ]
+        [open.clone(), open.clone(), open, broken.clone(), broken,]
     );
 }
 

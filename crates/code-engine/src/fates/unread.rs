@@ -14,7 +14,7 @@ use yw_code_model::facts::{
     Declaration, FileFacts, FileModule, LocalId, ModuleRef, NamePath, Target,
 };
 use yw_code_model::gaps::{Gap, GapReason};
-use yw_code_model::names::{Directory, RelativePath};
+use yw_code_model::names::{Directory, Language, RelativePath};
 use yw_code_model::packages::{Dependency, Package, SourceRoot};
 use yw_code_model::reader::{GapScope, GraphReader, OutsideTarget, ReferenceRow, SourceFile};
 use yw_code_model::terms::{Call, Callee, Term, TermKind};
@@ -334,7 +334,7 @@ impl<'u, 'v, R: GraphReader + ?Sized> Unread<'u, 'v, R> {
         self.of_manifests(self.before, &was, &mut gaps)?;
         let is = Way::of(self.after, new)?;
         self.of_manifests(self.after, &is, &mut gaps)?;
-        self.of_files(&is, &mut gaps)?;
+        self.of_files(&is, &new.at.file.language, &mut gaps)?;
         Ok(gaps.into_iter().collect())
     }
 
@@ -384,7 +384,7 @@ impl<'u, 'v, R: GraphReader + ?Sized> Unread<'u, 'v, R> {
         }
         way.go()?;
         self.of_manifests(self.after, &way, &mut gaps)?;
-        self.of_files(&way, &mut gaps)?;
+        self.of_files(&way, &at.file.language, &mut gaps)?;
         Ok(gaps.into_iter().collect())
     }
 
@@ -512,10 +512,17 @@ impl<'u, 'v, R: GraphReader + ?Sized> Unread<'u, 'v, R> {
         Ok(())
     }
 
-    /// The files that were not read and stand where a way looks for a module.
-    fn of_files(&self, way: &Way<'_, '_, R>, gaps: &mut BTreeSet<Gap>) -> Result<(), EngineError> {
+    /// The files that were not read, stand where a way looks for a module, and may hold code for a file of
+    /// this language.
+    fn of_files(
+        &self,
+        way: &Way<'_, '_, R>,
+        by: &Language,
+        gaps: &mut BTreeSet<Gap>,
+    ) -> Result<(), EngineError> {
         for (path, gap) in self.files()? {
-            if way.held.iter().any(|held| stands_at(path, held)) {
+            let is_there = way.held.iter().any(|held| stands_at(path, held));
+            if is_there && self.changed.may_hide_code(path, by)? {
                 gaps.insert(gap.clone());
             }
         }

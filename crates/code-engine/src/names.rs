@@ -141,13 +141,18 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             sees,
         };
         let mut is_nowhere = false;
+        // The import may bring in only a function of the name of a macro, which hides no macro.
+        let mut hides_nothing = false;
         let mut leads = match candidate.ground {
             NameGround::SameFile => self.in_own_file(candidate, at, wanted)?,
             NameGround::Glob => self.brought_in(candidate, at, sought, followed)?,
             NameGround::Import | NameGround::SameModule | NameGround::Ambient => {
                 let room = self.enter(&candidate.module, at, sought, followed)?;
                 is_nowhere = room.is_nowhere;
-                let has_to_be_there = candidate.ground == NameGround::Import && !is_nowhere;
+                hides_nothing =
+                    wanted == Wanted::Macro && room.is_there && room.leads.leads_nowhere();
+                let has_to_be_there =
+                    candidate.ground == NameGround::Import && !is_nowhere && !hides_nothing;
                 if room.leads.is_silent() && (has_to_be_there || room.hides.is_some()) {
                     Leads::lacking(room.lacking(at, &candidate.name))
                 } else {
@@ -174,7 +179,8 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         }
         Ok(Outcome {
             leads,
-            ends: was_cut || (candidate.ground == NameGround::Import && !is_nowhere),
+            ends: was_cut
+                || (candidate.ground == NameGround::Import && !is_nowhere && !hides_nothing),
             doubt,
         })
     }
@@ -240,7 +246,8 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             };
             let row = self.lookups.declaration(id)?;
             leads.found.extend(
-                row.filter(|row| is_meant(row, &candidate.module, &modules))
+                row.filter(|row| wanted.means(&row.declaration))
+                    .filter(|row| is_meant(row, &candidate.module, &modules))
                     .map(declared_here),
             );
         }

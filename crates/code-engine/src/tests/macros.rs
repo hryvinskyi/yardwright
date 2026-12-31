@@ -3,9 +3,11 @@
 use yw_code_model::facts::{DeclarationKind, NameGround, ReferenceRole, Target};
 use yw_code_model::fakes::FactsBuilder;
 use yw_code_model::gaps::GapReason;
+use yw_code_model::terms::{Origin, TermKind};
 
 use super::support::{
-    Graph, Repository, Told, caller, candidate, imported, member, named, one_of, path, told, tree,
+    Graph, Repository, Told, caller, candidate, declared, imported, member, named, one_of,
+    package_module, path, told, tree, with_origin,
 };
 
 const ASK: &str = "fn ask() { send() }";
@@ -207,4 +209,43 @@ fn ask() { it.go(); it.own(); it.gone(); wide.gone(); }";
     ] {
         assert_eq!(graph.told("src/a.rs", piece, name), expected, "{piece}");
     }
+}
+
+#[test]
+fn a_called_macro_is_never_a_function_of_its_name() {
+    let text = "fn write() {} macro many {}";
+    let from_support = |name| candidate(tree("src::support"), name, NameGround::Import, 0);
+    let of_the_language = candidate(package_module("std", ""), "write", NameGround::Ambient, 1);
+    let told_of = [
+        ("write", vec![from_support("write")]),
+        ("write", vec![from_support("write"), of_the_language]),
+        ("many", vec![from_support("many")]),
+    ]
+    .map(|(name, candidates)| {
+        let ask = format!("{name}!()");
+        Repository::default()
+            .file("src/support.rs", "src::support", text, |file| {
+                let nothing = declared(TermKind::Builtin("()".to_owned()));
+                file.declare(DeclarationKind::Function, "fn write() {}", "write")
+                    .result = nothing;
+                let hidden = TermKind::Unknown(GapReason::MacroCall);
+                file.declare(DeclarationKind::Function, "macro many {}", "many")
+                    .result = with_origin(Origin::Inferred, hidden);
+            })
+            .file("src/ask.rs", "src::ask", &ask, |file| {
+                let target = Target::Path(one_of(candidates));
+                file.refer(ReferenceRole::Macro, &ask, name, target);
+            })
+            .graph()
+            .told("src/ask.rs", &ask, name)
+    });
+    assert_eq!(
+        told_of,
+        [
+            told(&[], &[GapReason::UnresolvedName]),
+            // The function does not hide what the language has under the name.
+            told(&[], &[GapReason::ExternalPackage]),
+            told(&["proven src/support.rs#many()"], &[]),
+        ]
+    );
 }

@@ -1,7 +1,8 @@
 //! Which files a change of a package or of its manifest reaches.
 
 use yw_code_model::evidence::Evidence;
-use yw_code_model::facts::DeclarationKind;
+use yw_code_model::facts::{DeclarationKind, ReferenceRole, Target};
+use yw_code_model::fakes::FactsBuilder;
 use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::names::{Ecosystem, RepositoryId};
 use yw_code_model::packages::Package;
@@ -200,17 +201,26 @@ fn shop_at(root: &str) -> Package {
 /// `stock` with a file that imports `shop::mail::Letter`, and two directories with a module `mail`
 /// for `shop`, which has no manifest when it is none.
 fn built_from_shop(stock: Package, shop: Option<Package>) -> Graph {
+    naming_a_letter(stock, shop, |file| {
+        file.import("use", None, imported(absolute("shop::mail"), "Letter"));
+    })
+}
+
+/// The same with a file that names the letter in this way, and with any packages beside `stock`.
+fn naming_a_letter(
+    stock: Package,
+    others: impl IntoIterator<Item = Package>,
+    state: impl FnOnce(&mut FactsBuilder),
+) -> Graph {
     let all = ["old", "new"]
         .into_iter()
         .fold(Repository::default(), |all, own| {
             let at = format!("shop/{own}/mail.rs");
             all.file(&at, &format!("shop::{own}::mail"), "", |_| {})
         })
-        .file("stock/src/b.rs", "stock::src::b", "use", |file| {
-            file.import("use", None, imported(absolute("shop::mail"), "Letter"));
-        })
+        .file("stock/src/b.rs", "stock::src::b", "use; Letter", state)
         .package(stock);
-    shop.into_iter().fold(all, Repository::package).graph()
+    others.into_iter().fold(all, Repository::package).graph()
 }
 
 #[test]
@@ -245,6 +255,65 @@ fn of_two_manifests_that_changed_the_one_is_told_that_leads_a_name_elsewhere() {
             [format!("broken {link} shop/manifest#shop")],
             [format!("broken {link} stock/manifest#stock")],
             [format!("{link} stock/manifest#stock")],
+        ]
+    );
+}
+
+#[test]
+fn a_name_that_its_own_manifest_leads_elsewhere_is_told_once_and_not_of_a_package_that_was_renamed()
+{
+    fn used(file: &mut FactsBuilder) {
+        let letter = Target::Path(imported(absolute("shop::mail"), "Letter"));
+        file.refer(ReferenceRole::Type, "Letter", "Letter", letter);
+    }
+    fn imported_and_used(file: &mut FactsBuilder) {
+        file.import("use", None, imported(absolute("shop::mail"), "Letter"));
+        used(file);
+    }
+    // `stock` takes a package from a directory, under a name of its own.
+    let stock = |package: &str, at: &str, name: &str| {
+        let mut stock = stock_with(&[(at, name)]);
+        package.clone_into(&mut stock.dependencies[0].name);
+        stock
+    };
+    let pen = || {
+        let mut pen = a_package("pen", Ecosystem::cargo(), "pen");
+        pen.roots = vec![a_root("pen/src", "pen")];
+        pen
+    };
+    let mut store = shop_at("shop/old");
+    store.name = "store".to_owned();
+    store.roots = vec![a_root("shop/old", "store")];
+    let renamed = || store.clone();
+    let as_it_was = || shop_at("shop/old");
+    let told = |stock_now: Package, shop: Package, state: fn(&mut FactsBuilder)| {
+        let before = naming_a_letter(stock("shop", "shop", "shop"), [as_it_was(), pen()], state);
+        let after = naming_a_letter(stock_now, [shop, pen()], state);
+        told(&before.reader, &after.reader).1
+    };
+    // The letter is not in its module, so that nothing but the module says where the import led.
+    let of_the_entry = "broken before 1 stock/src/b#<file> perhaps depends on stock/manifest#shop";
+    let of_the_user = "broken before 1 stock/src/b#<file> depends on stock/manifest#stock";
+    let of_the_package = "broken before 1 stock/src/b#<file> depends on shop/manifest#shop";
+    assert_eq!(
+        [
+            told(
+                stock("store", "shop", "store"),
+                renamed(),
+                imported_and_used
+            ),
+            told(stock("pen", "pen", "shop"), renamed(), imported_and_used),
+            told(stock("pen", "pen", "shop"), as_it_was(), imported_and_used),
+            // A use without an import is told of the manifest that gives its name another meaning.
+            told(stock("store", "shop", "store"), renamed(), used),
+            told(stock("pen", "pen", "shop"), renamed(), used),
+        ],
+        [
+            [of_the_entry],
+            [of_the_entry],
+            [of_the_entry],
+            [of_the_package],
+            [of_the_user],
         ]
     );
 }

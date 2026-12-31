@@ -2,7 +2,8 @@
 
 use yw_code_model::evidence::StepKind;
 use yw_code_model::facts::{
-    DeclarationKind, ModuleRef, NameGround, NamePath, ReferenceRole, Target, Visibility,
+    DeclarationKind, ModuleRef, NameGround, NamePath, ReferenceRole, SupertypeRole, Target,
+    Visibility,
 };
 use yw_code_model::fakes::{FactsBuilder, leads_to};
 use yw_code_model::gaps::GapReason;
@@ -11,7 +12,8 @@ use yw_code_model::terms::{Term, TermKind};
 
 use super::support::{
     Graph, Repository, Told, a_dependency, a_package, a_root, absolute, caller, candidate,
-    declared, directory, imported, member, named, one_of, path, root, steps_of, told, tree, under,
+    declared, directory, imported, member, named, one_of, path, root, stands_under, steps_of, told,
+    tree, under,
 };
 
 const PUSH: &str = "fn push() {}";
@@ -276,6 +278,41 @@ fn a_package_passes_on_the_module_inside_it_that_has_the_name_itself() {
         graph.told("ask.py", text, "push"),
         told(&["proven acme/queue.py#push()"], &[])
     );
+}
+
+#[test]
+fn a_type_that_a_package_takes_out_of_a_module_of_the_same_name_is_found_behind_the_module() {
+    let store = "class Store: def save(): pass";
+    let text = "class Kid(Store): pass; kid.save(); store.save()";
+    let graph = Repository::default()
+        .file("acme/__init__.py", "acme", "from .Store import *", |file| {
+            let all = imported(tree("acme"), "Store");
+            let import = file.import("from .Store import *", None, all);
+            import.everything = true;
+            import.exported = true;
+        })
+        .file("acme/Store.py", "acme::Store", store, |file| {
+            file.declare(DeclarationKind::Type, store, "Store");
+            file.declare(DeclarationKind::Method, "def save(): pass", "save");
+        })
+        .file("ask.py", "ask", text, |file| {
+            let taken = || imported(tree("acme"), "Store");
+            let kid = file.declare(DeclarationKind::Type, "class Kid(Store): pass;", "Kid");
+            stands_under(kid, SupertypeRole::Extends, taken());
+            let kid = leads_to(tree("ask"), "Kid", NameGround::SameFile);
+            for (piece, of) in [("kid.save()", kid), ("store.save()", taken())] {
+                file.refer(
+                    ReferenceRole::Call,
+                    piece,
+                    "save",
+                    member(named(of), "save"),
+                );
+            }
+        })
+        .graph();
+    let told_of = ["kid.save()", "store.save()"].map(|piece| graph.told("ask.py", piece, "save"));
+    let saved = || told(&["proven acme/Store.py#Store::save()"], &[]);
+    assert_eq!(told_of, [saved(), saved()]);
 }
 
 #[test]

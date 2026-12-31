@@ -7,11 +7,12 @@ use yw_code_model::facts::{
 use yw_code_model::fakes::{FactsBuilder, leads_to};
 use yw_code_model::gaps::GapReason;
 use yw_code_model::names::Ecosystem;
+use yw_code_model::packages::{Reach, ReachedNames, SourceRoot};
 use yw_code_model::terms::{Origin, Term, TermKind};
 
 use super::support::{
-    Graph, Repository, Told, a_dependency, a_package, calling, declared, imported, member, named,
-    namespace, null, result_of, stands_under, told, tree, union, with_origin,
+    Graph, Repository, Told, a_dependency, a_package, a_root, calling, declared, imported, member,
+    named, namespace, null, result_of, stands_under, told, tree, union, with_origin,
 };
 
 const ZOO: &str = "\
@@ -232,6 +233,75 @@ fn a_member_read_as_a_value_is_a_method_where_no_field_has_the_name() {
     );
 }
 
+const REVIEW: &str = "\
+struct Shelf;
+impl Shelf { fn count() { 1 } }
+struct Review { prs: Shelf }
+impl Review { const LIMIT; fn prs() { 2 } }
+fn ask() { map(Review::prs) Review::LIMIT one.prs.count() }";
+
+#[test]
+fn a_name_behind_the_path_of_a_type_of_rust_is_never_a_field() {
+    use DeclarationKind::{Constant, Field, Function, Implementation, Method, Type};
+    let own = |name: &str| leads_to(tree("src::review"), name, NameGround::SameFile);
+    let review = || named(own("Review"));
+    let graph = Repository::default()
+        .file("src/review.rs", "src::review", REVIEW, |file| {
+            let line = |start: &str| {
+                let mut lines = REVIEW.lines();
+                lines.find(|line| line.starts_with(start)).unwrap()
+            };
+            file.declare(Type, "struct Shelf;", "Shelf");
+            file.declare(Implementation, line("impl Shelf"), "Shelf")
+                .target = Some(own("Shelf"));
+            file.declare(Method, "fn count() { 1 }", "count");
+            file.declare(Type, line("struct Review"), "Review");
+            file.declare(Field, "prs: Shelf", "prs").result = named(own("Shelf"));
+            file.declare(Implementation, line("impl Review"), "Review")
+                .target = Some(own("Review"));
+            file.declare(Constant, "const LIMIT;", "LIMIT");
+            file.declare(Method, "fn prs() { 2 }", "prs");
+            file.declare(Function, line("fn ask"), "ask");
+            for (piece, name) in [("Review::prs", "prs"), ("Review::LIMIT", "LIMIT")] {
+                let class = declared(TermKind::Class(Box::new(review())));
+                file.refer(ReferenceRole::Value, piece, name, member(class, name));
+            }
+            let read = declared(TermKind::Member {
+                receiver: Box::new(review()),
+                name: "prs".to_owned(),
+            });
+            let count = member(read, "count");
+            file.refer(ReferenceRole::Call, "one.prs.count()", "count", count);
+        })
+        .graph();
+    let told_of = [
+        ("Review::prs", "prs"),
+        ("Review::LIMIT", "LIMIT"),
+        ("one.prs.count()", "count"),
+    ]
+    .map(|(piece, name)| (piece, graph.told("src/review.rs", piece, name)));
+    let proven = |target: &str| told(&[&format!("proven src/review.rs#{target}")], &[]);
+    assert_eq!(
+        told_of,
+        [
+            ("Review::prs", proven("Review::prs()")),
+            ("Review::LIMIT", proven("Review::LIMIT")),
+            // What an object has under the name is the field.
+            ("one.prs.count()", proven("Shelf::count()")),
+        ]
+    );
+}
+
+#[test]
+fn a_name_behind_a_class_of_php_may_be_a_field_of_the_class() {
+    let class = declared(TermKind::Class(Box::new(of("Store"))));
+    let size = declared(TermKind::Member {
+        receiver: Box::new(class),
+        name: "size".to_owned(),
+    });
+    assert_eq!(called(size, "close"), proven("Shop::close()"));
+}
+
 #[test]
 fn every_type_the_receiver_may_have_gives_a_target_and_the_absence_of_a_value_gives_none() {
     let both = &["Shop::open()", "Store::open()"];
@@ -416,11 +486,17 @@ trait Lock { fn lock(); fn push(); fn wave() { 6 } }
 impl Lock for Shed { fn lock() { 7 } fn push() { 8 } }
 ";
 
+/// The module of the shed when a manifest names its file as a program, which declares this module and
+/// that of the lock. The files of both stand beside it, and both name the shed by the directory.
+const OF_THE_PROGRAM: &str = "src::cfg";
+
 /// Where a member leads that code of a module takes of a shed. `lock`, `count` and `deep` are
 /// private, and a trait of another module has a `lock`, a `push` and a `wave` for the shed too.
 fn of_a_shed(module: &str, receiver: Term, name: &str) -> Told {
     use DeclarationKind::{Implementation, Method, Module, Trait, Type};
+    let is_program = module == OF_THE_PROGRAM;
     let shed = || imported(tree("src::shed"), "Shed");
+    let beside = || imported(tree(if is_program { "src" } else { "src::shed" }), "Shed");
     let ask = format!("fn ask() {{ it.{name}() }}");
     let piece = format!("it.{name}()");
     let used = |file: &mut FactsBuilder| {
@@ -429,12 +505,28 @@ fn of_a_shed(module: &str, receiver: Term, name: &str) -> Told {
         file.refer(ReferenceRole::Call, &piece, name, taken);
     };
     let is_beside = module == "src::shed";
-    let (at, apart) = if is_beside {
-        ("src/shed.rs", "src::apart")
+    let (at, own, apart) = if is_beside {
+        ("src/shed.rs", "src/ask.rs", "src::apart")
+    } else if is_program {
+        ("src/cfg.rs", "src/cfg.rs", module)
     } else {
-        ("src/ask.rs", module)
+        ("src/ask.rs", "src/ask.rs", module)
     };
-    Repository::default()
+    let mut repository = Repository::default();
+    if is_program {
+        let mut package = a_package("own", Ecosystem::cargo(), "");
+        let program = SourceRoot {
+            each_file_alone: true,
+            reach: Reach {
+                names: ReachedNames::Itself,
+                own_only: false,
+            },
+            ..a_root("src/shed", "")
+        };
+        package.roots = vec![a_root("src", "own"), program];
+        repository = repository.package(package);
+    }
+    repository
         .file(
             "src/shed.rs",
             "src::shed",
@@ -460,6 +552,11 @@ fn of_a_shed(module: &str, receiver: Term, name: &str) -> Told {
                 let deep = file.declare(Method, "fn deep() { 5 }", "deep");
                 deep.visibility = Visibility::Private;
                 deep.module = vec!["inner".to_owned()];
+                if is_program {
+                    for child in ["src::shed::cfg", "src::shed::lock"] {
+                        file.child(tree(child), Vec::new());
+                    }
+                }
                 if is_beside {
                     used(file);
                 }
@@ -472,12 +569,12 @@ fn of_a_shed(module: &str, receiver: Term, name: &str) -> Told {
             file.declare(Method, "fn push();", "push");
             file.declare(Method, "fn wave() { 6 }", "wave");
             let block = file.declare(Implementation, line("impl Lock"), "Shed");
-            block.target = Some(shed());
+            block.target = Some(beside());
             block.contract = Some(leads_to(tree("src::lock"), "Lock", NameGround::SameModule));
             file.declare(Method, "fn lock() { 7 }", "lock");
             file.declare(Method, "fn push() { 8 }", "push");
         })
-        .file("src/ask.rs", apart, &ask, |file| {
+        .file(own, apart, &ask, |file| {
             if !is_beside {
                 used(file);
             }
@@ -497,6 +594,7 @@ fn a_private_member_is_passed_over_where_its_module_does_not_reach() {
         ("src::shed", "deep"),
     ]
     .map(|(module, name)| (module, name, of_a_shed(module, shed(), name)));
+    let of_the_program = named(imported(tree("src"), "Shed"));
     let proven = |target: &str| told(&[&format!("proven src/{target}")], &[]);
     // Nothing else has it, so that the code is broken or not all of it is seen.
     let perhaps = |target: &str| {
@@ -513,6 +611,11 @@ fn a_private_member_is_passed_over_where_its_module_does_not_reach() {
             ("src::shed", "deep", perhaps("shed.rs#inner::Shed::deep()")),
         ]
     );
+    // A module that the program declares is below it, wherever its file stands.
+    assert_eq!(
+        of_a_shed(OF_THE_PROGRAM, of_the_program, "count"),
+        proven("shed.rs#Shed::count()")
+    );
 }
 
 /// The text does not tell how a method takes its object, and one that takes it as a value comes
@@ -521,8 +624,14 @@ fn a_private_member_is_passed_over_where_its_module_does_not_reach() {
 fn a_method_of_a_value_may_be_that_of_a_trait_where_the_type_has_one_of_the_name() {
     let shed = || named(imported(tree("src::shed"), "Shed"));
     let class = || declared(TermKind::Class(Box::new(shed())));
-    let told_of = [("push", shed()), ("wave", shed()), ("push", class())]
-        .map(|(name, receiver)| of_a_shed("src::ask", receiver, name));
+    let of_the_program = named(imported(tree("src"), "Shed"));
+    let told_of = [
+        ("src::ask", "push", shed()),
+        ("src::ask", "wave", shed()),
+        ("src::ask", "push", class()),
+        (OF_THE_PROGRAM, "lock", of_the_program),
+    ]
+    .map(|(module, name, receiver)| of_a_shed(module, receiver, name));
     let either = |of_trait: &str, own: &str| {
         let (of_trait, own) = (format!("possible {of_trait}"), format!("possible {own}"));
         told(&[&of_trait, &own], &[GapReason::SeveralTargets])
@@ -537,6 +646,11 @@ fn a_method_of_a_value_may_be_that_of_a_trait_where_the_type_has_one_of_the_name
             either("src/lock.rs#Lock::wave()", "src/shed.rs#Shed::wave()"),
             // A path through the type means what the type has itself.
             told(&["proven src/shed.rs#Shed::push()"], &[]),
+            // The place may name the private one of the type.
+            either(
+                "src/lock.rs#<Shed as Lock>::lock()",
+                "src/shed.rs#Shed::lock()"
+            ),
         ]
     );
 }

@@ -1,12 +1,15 @@
 //! What became of the uses of a definition when the code changed.
 
+mod attributed;
 mod changed;
 mod unread;
 
+use attributed::Attributed;
+use changed::Holder;
 pub(crate) use changed::Lost;
 pub(crate) use unread::{Names, Unread, needed_by, segments};
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -58,6 +61,7 @@ pub(crate) struct Fates<'f, 'v, R: GraphReader + ?Sized> {
     all: &'f Views<'v, R>,
     comparison: &'f Comparison,
     unread: Unread<'f, 'v, R>,
+    attributed: OnceCell<Vec<Attributed>>,
     counted: RefCell<BTreeMap<FileOfState, Option<Arc<Counted>>>>,
 }
 
@@ -103,6 +107,7 @@ impl<'f, 'v, R: GraphReader + ?Sized> Fates<'f, 'v, R> {
             all: after,
             comparison,
             unread: Unread::between((before.home(), after.home()), delta),
+            attributed: OnceCell::new(),
             counted: RefCell::new(BTreeMap::new()),
         }
     }
@@ -164,7 +169,7 @@ impl<'f, 'v, R: GraphReader + ?Sized> Fates<'f, 'v, R> {
             None => {
                 let names = (Names::of_reference(reference), Names::of_reference(&now));
                 let mut open = self.unread.on_the_way(&names.0, &names.1)?;
-                open.extend(self.unread.changed.may_hold(&self.lost(target)?)?);
+                open.extend(self.may_hold(&self.lost(target)?)?);
                 each_once(open)
             }
         };
@@ -175,17 +180,38 @@ impl<'f, 'v, R: GraphReader + ?Sized> Fates<'f, 'v, R> {
         }))
     }
 
+    /// What changed and may hold what is lost, though it was not seen there.
+    fn may_hold(&self, lost: &Lost) -> Result<Vec<Gap>, EngineError> {
+        let changed = &self.unread.changed;
+        let attributed = match self.attributed.get() {
+            Some(known) => known,
+            None => {
+                let after = self.after.engine.question();
+                let pairing = &self.comparison.pairing;
+                let all = attributed::in_changed_files(&after, changed, pairing)?;
+                self.attributed.get_or_init(|| all)
+            }
+        };
+        let mut gaps = changed.may_hold(lost)?;
+        gaps.extend(attributed::may_give(attributed, lost, changed)?);
+        Ok(gaps)
+    }
+
     /// What a use loses that led to a definition of the old state.
     fn lost(&self, target: &DeclarationRow) -> Result<Lost, EngineError> {
-        let mut holders = Vec::new();
+        let mut own = Holder::default();
         if let Some(id) = container_of(target) {
             let holder = self.before.engine.question().lookups.declaration(id)?;
-            holders.extend(holder.map(|holder| holder.declaration.name.clone()));
+            let holder = holder.as_ref().map(|holder| &holder.declaration);
+            own.names.extend(holder.map(|holder| holder.name.clone()));
+            own.contract = holder.and_then(|holder| holder.contract.clone());
             // What gives the type its members now may call it by its new name.
-            let renamed = self.comparison.pairing.pairs.get(&id);
-            holders.extend(renamed.map(|(_, new)| new.declaration.name.clone()));
+            let new = self.comparison.pairing.pairs.get(&id).map(|(_, new)| new);
+            own.names
+                .extend(new.map(|new| new.declaration.name.clone()));
+            own.now = new.map(|new| new.id());
         }
-        Ok(Lost::of(target, holders))
+        Ok(Lost::of(target, own))
     }
 
     /// What became of a use by another repository, whose own code is the same before and after.
@@ -210,7 +236,7 @@ impl<'f, 'v, R: GraphReader + ?Sized> Fates<'f, 'v, R> {
             abroad.lacking.retain(|gap| may_hide_a_target(gap.reason));
             if abroad.lacking.is_empty() {
                 let mut unread = self.unread_for_another(user, joint, reference, &resolution)?;
-                unread.extend(self.unread.changed.may_hold(&self.lost(target)?)?);
+                unread.extend(self.may_hold(&self.lost(target)?)?);
                 abroad.lacking = self.after.all_signed(each_once(unread));
             }
             if abroad.lacking.is_empty() {

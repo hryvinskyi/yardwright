@@ -1,12 +1,13 @@
 //! What a change does to definitions, files and packages.
 
+mod ends;
+mod names;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use yw_code_model::answer::{Change, ChangeKind, PairGround};
-use yw_code_model::facts::{
-    ChildModule, Condition, DeclarationKind, FileFacts, ReferenceRole, Target, Visibility,
-};
+use yw_code_model::facts::{ChildModule, Condition, DeclarationKind, FileFacts, Visibility};
 use yw_code_model::gaps::Gap;
 use yw_code_model::interfaces::InterfaceFact;
 use yw_code_model::names::RelativePath;
@@ -21,6 +22,8 @@ use crate::lookups::go_on;
 use crate::pairing::{Pairing, Partners, State};
 use crate::passages::{Closed, Offered, Pair};
 use crate::wires::name_of;
+use ends::Ends;
+use names::Texts;
 
 /// Everything that changed between two states.
 pub(crate) struct Comparison {
@@ -156,11 +159,19 @@ impl Comparison {
         let new = State::of(&after.lookups, &new)?;
         let pairing = Pairing::of(&old, &new, paths.collect(), budgets.0)?;
 
+        let texts = (
+            Texts::of(before, files.iter().filter_map(|(old, _)| old.as_deref()))?,
+            Texts::of(after, files.iter().filter_map(|(_, new)| new.as_deref()))?,
+        );
+
+        let ends = Ends::between((before_engine, after_engine), &pairing, delta);
         let mut all = Vec::new();
         for row in &old.rows {
             go_on(budgets.0)?;
             all.extend(match pairing.pairs.get(&row.id()) {
-                Some((old, new)) => changed(before, after, &pairing, old, new),
+                Some((old, new)) => {
+                    changed((before, after), (&texts, &ends), &pairing, (old, new))?
+                }
                 None => Some(Altered {
                     change: with_partners(
                         Change {
@@ -199,7 +210,7 @@ impl Comparison {
         }
         all.sort_by_cached_key(Altered::position);
         for pair in &files {
-            all.extend(outside_definitions(before, after, pair)?);
+            all.extend(outside_definitions((before, after), (&texts, &ends), pair)?);
         }
         for (manifest, dependency) in &delta.dependencies {
             let mut altered = Altered::of_file(ChangeKind::Dependency, manifest.clone());
@@ -403,31 +414,43 @@ fn with_partners<R: GraphReader + ?Sized>(
 
 /// What became of a definition that is there in both states; none when nothing did, or nothing but
 /// what became of the definition or the block that holds it.
-fn changed<R: GraphReader + ?Sized>(
-    before: &Evaluation<'_, R>,
-    after: &Evaluation<'_, R>,
+fn changed<'c, R: GraphReader + ?Sized>(
+    (before, after): (&Evaluation<'_, R>, &Evaluation<'_, R>),
+    (texts, ends): (&'c (Texts, Texts), &Ends<'c, '_, R>),
     pairing: &Pairing,
-    old: &Arc<DeclarationRow>,
-    new: &Arc<DeclarationRow>,
-) -> Option<Altered> {
+    (old, new): (&'c Arc<DeclarationRow>, &'c Arc<DeclarationRow>),
+) -> Result<Option<Altered>, EngineError> {
     let (one, other) = (&old.declaration, &new.declaration);
     let has_moved = old.file.path != new.file.path;
     let is_held_the_same = one.container.is_some() && pairing.share_home(old, new);
-    let kind = if one.name != other.name {
+    let stated = || {
+        let others = ends.others(&texts.0.stated(old), &texts.1.stated(new));
+        others.map(|others| names::detail(&others))
+    };
+    let used = || {
+        let others = ends.others(&texts.0.used(old), &texts.1.used(new));
+        others.map(|others| names::detail(&others))
+    };
+    let (kind, detail) = if one.name != other.name {
         // A block has no name of its own: it is that of its type.
         if one.kind == DeclarationKind::Implementation {
-            return None;
+            return Ok(None);
         }
-        ChangeKind::Renamed
+        (ChangeKind::Renamed, None)
     } else if one.signature != other.signature || one.visibility != other.visibility {
         // Who may name it is what its users depend on too, and no digest holds it.
-        ChangeKind::Signature
+        (ChangeKind::Signature, None)
+    } else if let Some(detail) = stated()? {
+        // An import can give a type of the same text another meaning, and its users depend on that.
+        (ChangeKind::Signature, Some(detail))
     } else if one.body != other.body {
-        ChangeKind::Body
+        (ChangeKind::Body, None)
+    } else if let Some(detail) = used()? {
+        (ChangeKind::Body, Some(detail))
     } else if is_held_the_same || (!has_moved && old.qualified == new.qualified) {
-        return None;
+        return Ok(None);
     } else {
-        ChangeKind::Moved
+        (ChangeKind::Moved, None)
     };
     let mut grounds = Vec::new();
     if has_moved || old.qualified != new.qualified {
@@ -442,16 +465,17 @@ fn changed<R: GraphReader + ?Sized>(
             grounds.push(PairGround::FileRenamed);
         }
     }
-    Some(Altered {
+    Ok(Some(Altered {
         change: Change {
             before: Some(before.address(old)),
             after: Some(after.address(new)),
             grounds,
+            detail,
             ..change(kind)
         },
         before: Some(Arc::clone(old)),
         after: Some(Arc::clone(new)),
-    })
+    }))
 }
 
 /// What a file says to others apart from what it declares: its names for them and its place among
@@ -465,10 +489,10 @@ struct Offers<'f> {
 
 /// The changes of a file that are of no definition it has. One that only passes names on is told of
 /// by this alone, also when it is new, gone or another module now.
-fn outside_definitions<R: GraphReader + ?Sized>(
-    before: &Evaluation<'_, R>,
-    after: &Evaluation<'_, R>,
-    (old, new): &Pair,
+fn outside_definitions<'c, R: GraphReader + ?Sized>(
+    (before, after): (&Evaluation<'_, R>, &Evaluation<'_, R>),
+    (texts, ends): (&'c (Texts, Texts), &Ends<'c, '_, R>),
+    (old, new): &'c Pair,
 ) -> Result<Vec<Altered>, EngineError> {
     let Some(path) = new.as_ref().or(old.as_ref()).map(|row| &row.file.path) else {
         return Ok(Vec::new());
@@ -492,8 +516,10 @@ fn outside_definitions<R: GraphReader + ?Sized>(
     if is_offered_otherwise {
         changes.push(Altered::of_file(ChangeKind::Configuration, path.clone()));
     }
-    if let (Some((old, _)), Some((new, _))) = (one, other)
-        && runs(old) != runs(new)
+    if let (Some((_, old)), Some((_, new))) = (one, other)
+        && !ends
+            .others(&texts.0.outside(old), &texts.1.outside(new))?
+            .is_empty()
     {
         changes.push(Altered::of_file(ChangeKind::Body, path.clone()));
     }
@@ -522,14 +548,4 @@ impl Offers<'_> {
     const fn is_nothing(&self) -> bool {
         self.imports.is_empty() && self.children.is_empty()
     }
-}
-
-/// What the code of a file outside every definition uses. An import is no use by itself.
-fn runs(facts: &FileFacts) -> Vec<(&str, ReferenceRole, &Target)> {
-    facts
-        .references
-        .iter()
-        .filter(|one| one.source.is_none() && one.role != ReferenceRole::Import)
-        .map(|one| (one.name.as_str(), one.role, &one.target))
-        .collect()
 }

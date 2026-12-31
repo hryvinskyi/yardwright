@@ -249,7 +249,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             row.declaration.container.is_none()
                 && row.file.language == *language
                 && is_of_it(&row.file)
-                && sought.wanted.admits(row.declaration.kind)
+                && sought.wanted.means(&row.declaration)
                 && stands_in(row, module)
         })?;
         let cut = |is_cut: bool| {
@@ -449,7 +449,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     }
 
     /// Whether a place stands in a module or in one inside it, and sees what is private there.
-    fn stands_below(&self, at: &Spot, module: &FileModule) -> Result<bool, EngineError> {
+    pub fn stands_below(&self, at: &Spot, module: &FileModule) -> Result<bool, EngineError> {
         if at.file.language != Language::rust() {
             return Ok(false);
         }

@@ -7,7 +7,7 @@ use std::collections::{BTreeSet, VecDeque};
 use std::sync::Arc;
 
 use yw_code_model::evidence::StepKind;
-use yw_code_model::facts::{Declaration, FileModule, SupertypeRole};
+use yw_code_model::facts::{Declaration, DeclarationKind, FileModule, SupertypeRole};
 use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::names::Language;
 use yw_code_model::reader::{DeclarationRow, GraphReader, SymbolId};
@@ -370,6 +370,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             branches.extend(above.found);
             held.passed.push(branch);
         }
+        held.doubt_what_was_passed();
         Ok(held)
     }
 
@@ -661,7 +662,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     }
 
     /// The members of this name that a declaration holds directly. A name that is read and not
-    /// called is that of a field when there is one.
+    /// called is that of a field when there is one. Behind the path of a type Rust has no fields.
     pub fn members_named(
         &self,
         holder: &DeclarationRow,
@@ -670,9 +671,16 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         if share_names(&holder.file.language) {
             return self.in_one_space(holder, sought);
         }
-        let Member { name, wanted, .. } = sought;
+        let Member { name, wanted, of } = sought;
+        let has_no_fields = wanted == Wanted::Value
+            && of == Side::Class
+            && holder.file.language == Language::rust();
         let fits = |wanted: Wanted| {
-            move |member: &Declaration| member.name == name && wanted.admits(member.kind)
+            move |member: &Declaration| {
+                member.name == name
+                    && wanted.admits(member.kind)
+                    && !(has_no_fields && member.kind == DeclarationKind::Field)
+            }
         };
         if wanted == Wanted::Value {
             let fields = self.lookups.members(holder, fits(Wanted::Field))?;
@@ -776,6 +784,18 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             lead.trail = Trail::of(step).then(std::mem::take(&mut lead.trail));
         }
         leads
+    }
+}
+
+impl Held {
+    /// Says of each type that was passed over what leaves a doubt whether it is the one that stands
+    /// there: another one could have the member, and would come before what is found further on.
+    fn doubt_what_was_passed(&mut self) {
+        for gap in self.passed.iter().flat_map(|lead| lead.trail.doubts()) {
+            if self.leads.missing.iter().all(|known| known.gap != gap) {
+                self.leads.missing.push(Missing::of(gap));
+            }
+        }
     }
 }
 

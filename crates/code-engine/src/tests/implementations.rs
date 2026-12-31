@@ -2,15 +2,17 @@
 
 use yw_code_model::evidence::Confidence;
 use yw_code_model::facts::{
-    DeclarationKind, NameGround, NamePath, ReferenceRole, SupertypeRole, Visibility,
+    DeclarationKind, NameGround, NamePath, ReferenceRole, SupertypeRole, Target, Visibility,
 };
 use yw_code_model::fakes::leads_to;
+use yw_code_model::gaps::GapReason;
 use yw_code_model::names::Ecosystem;
 use yw_code_model::packages::SourceRoot;
+use yw_code_model::terms::{Origin, TermKind};
 
 use super::support::{
-    Graph, Repository, a_package, a_root, candidate, imported, label_of, member, named, namespace,
-    one_of, stands_under, told, tree, under,
+    Graph, Repository, a_package, a_root, candidate, declared, imported, label_of, member, named,
+    namespace, one_of, result_of, stands_under, told, tree, under, with_origin,
 };
 
 fn listed(graph: &Graph, symbol: &str) -> Vec<String> {
@@ -237,4 +239,117 @@ fn a_block_for_another_name_of_a_type_is_one_of_the_type() {
         })
         .graph();
     assert_eq!(listed(&graph, "src/a.rs#Go"), ["src/a.rs#Client"]);
+}
+
+const HELD: &str = "\
+class Store { def save() { 1 } }
+Late = Store
+Later = Late
+class Holder { Kind = Store }
+def typed() -> type[Store]
+Made = typed()
+Open = pick(Store)
+class Plain(Store) { def save() { 2 } }
+class ByLate(Late) { def save() { 3 } }
+class ByLater(Later) { def save() { 4 } }
+class ByKind(Holder.Kind) { def save() { 5 } }
+class ByMade(Made) { def save() { 6 } }
+class ByOpen(Open) { def save() { 7 } }
+class Apart { def save() { 8 } }
+";
+
+#[test]
+fn a_class_whose_base_a_variable_or_a_field_holds_may_run_in_the_place_of_the_base() {
+    use DeclarationKind::{Constant, Field, Function, Method, Type};
+    let local = |name: &str| leads_to(tree("shapes"), name, NameGround::SameFile);
+    let far = "class Far(Late) { def save() { 10 } }";
+    let graph = Repository::default()
+        .file("shapes.py", "shapes", HELD, |file| {
+            let line = |start: &str| HELD.lines().find(|line| line.starts_with(start)).unwrap();
+            file.declare(Type, line("class Store"), "Store");
+            file.declare(Method, "def save() { 1 }", "save");
+            file.declare(Type, line("class Holder"), "Holder");
+            for (kind, piece, name, value, held) in [
+                (Constant, "Late = Store", "Late", "Late = Store", "Store"),
+                (Constant, "Later = Late", "Later", "= Late", "Late"),
+                (Field, "Kind = Store", "Kind", "Kind = Store", "Store"),
+            ] {
+                file.declare(kind, piece, name).result =
+                    with_origin(Origin::Inferred, TermKind::ValueOf(local(held)));
+                file.refer(ReferenceRole::Value, value, held, Target::Path(local(held)));
+            }
+            let typed = declared(TermKind::Class(Box::new(named(local("Store")))));
+            let made = with_origin(Origin::Inferred, result_of(local("typed")).kind);
+            let open = with_origin(
+                Origin::Inferred,
+                TermKind::Unknown(GapReason::UnknownReceiver),
+            );
+            for (kind, piece, name, result, role, value, of) in [
+                (
+                    Function,
+                    line("def typed"),
+                    "typed",
+                    typed,
+                    ReferenceRole::Type,
+                    "type[Store]",
+                    "Store",
+                ),
+                (
+                    Constant,
+                    "Made = typed()",
+                    "Made",
+                    made,
+                    ReferenceRole::Call,
+                    "= typed()",
+                    "typed",
+                ),
+                (
+                    Constant,
+                    "Open = pick(Store)",
+                    "Open",
+                    open,
+                    ReferenceRole::Value,
+                    "pick(Store)",
+                    "Store",
+                ),
+            ] {
+                file.declare(kind, piece, name).result = result;
+                file.refer(role, value, of, Target::Path(local(of)));
+            }
+            let kind = imported(tree("shapes::Holder"), "Kind");
+            for (name, base, body) in [
+                ("Plain", local("Store"), 2),
+                ("ByLate", local("Late"), 3),
+                ("ByLater", local("Later"), 4),
+                ("ByKind", kind, 5),
+                ("ByMade", local("Made"), 6),
+                ("ByOpen", local("Open"), 7),
+            ] {
+                let class = file.declare(Type, line(&format!("class {name}(")), name);
+                stands_under(class, SupertypeRole::Extends, base);
+                file.declare(Method, &format!("def save() {{ {body} }}"), "save");
+            }
+            file.declare(Type, line("class Apart"), "Apart");
+            file.declare(Method, "def save() { 8 }", "save");
+        })
+        .file("far.py", "far", far, |file| {
+            let late = || imported(tree("shapes"), "Late");
+            let class = file.declare(Type, far, "Far");
+            stands_under(class, SupertypeRole::Extends, late());
+            file.declare(Method, "def save() { 10 }", "save");
+        })
+        .graph();
+    assert_eq!(
+        listed(&graph, "shapes.py#Store::save()"),
+        [
+            "perhaps far.py#Far::save()",
+            "shapes.py#Plain::save()",
+            "perhaps shapes.py#ByLate::save()",
+            "perhaps shapes.py#ByLater::save()",
+            "perhaps shapes.py#ByKind::save()",
+            "perhaps shapes.py#ByMade::save()",
+            // Nothing says what is made of the type.
+            "perhaps shapes.py#ByOpen::save()",
+        ]
+    );
 }

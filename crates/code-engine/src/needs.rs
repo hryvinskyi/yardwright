@@ -38,6 +38,7 @@ pub(crate) fn tell<R: GraphReader + ?Sized>(
     telling: &mut Telling<'_>,
 ) -> Result<(), EngineError> {
     let unread = Unread::between((before, after), delta);
+    let mut of_entries = OfEntries::new();
     for (manifest, change) in &delta.dependencies {
         let (view, other) = if change.before.is_some() {
             (before, after)
@@ -52,7 +53,14 @@ pub(crate) fn tell<R: GraphReader + ?Sized>(
             let is_gone = change.after.is_none();
             for (beginning, needed) in by_beginning(needed) {
                 let needed = (beginning.as_str(), needed.as_slice());
-                importers((view, other, &unread), (package, needed), is_gone, telling)?;
+                let told = importers((view, other, &unread), (package, needed), is_gone, telling)?;
+                if change.before.is_none() {
+                    continue;
+                }
+                for (path, weight) in told {
+                    let known = of_entries.entry((path, beginning.clone())).or_default();
+                    *known = weight.max(*known);
+                }
             }
         }
     }
@@ -76,12 +84,17 @@ pub(crate) fn tell<R: GraphReader + ?Sized>(
     for by in [Named::Itself, Named::ByOthers] {
         for one in &restated {
             let packages = (one, by, restated.as_slice());
-            renamed((before, after, &unread), packages, &mut told, telling)?;
+            let told = (&of_entries, &mut told);
+            renamed((before, after, &unread), packages, told, telling)?;
         }
     }
     telling.finish();
     Ok(())
 }
+
+/// The files of the old state that the change of an entry of a manifest was told for, each with the
+/// first part of the names that rest on the entry, and with how much was said of them.
+type OfEntries = BTreeMap<(RelativePath, String), u8>;
 
 /// The entries of a manifest for one package, by how the names begin with which code imports it. An
 /// import begins with one of them, so that the entries behind it are all that it rests on.
@@ -126,15 +139,17 @@ fn joined(needed: &[&Dependency]) -> Option<Dependency> {
 }
 
 /// Tells each import in a package that leads to another one that it is built from: those that begin
-/// with a name that entries of its manifest give to the other one.
+/// with a name that entries of its manifest give to the other one. Gives the files with how much was
+/// said of each import.
 fn importers<R: GraphReader + ?Sized>(
     (view, other, unread): (&View<'_, R>, &View<'_, R>, &Unread<'_, '_, R>),
     (package, (beginning, entries)): (&Package, (&str, &[&Dependency])),
     is_gone: bool,
     telling: &mut Telling<'_>,
-) -> Result<(), EngineError> {
+) -> Result<Vec<(RelativePath, u8)>, EngineError> {
+    let mut told = Vec::new();
     let Some(needed) = joined(entries) else {
-        return Ok(());
+        return Ok(told);
     };
     let to = node_of(view, &needed);
     let provided = entries
@@ -201,6 +216,7 @@ fn importers<R: GraphReader + ?Sized>(
         } else {
             End::Somewhere
         };
+        told.push((row.file.path.clone(), end.weight()));
         tell_one(
             view,
             &at,
@@ -220,7 +236,7 @@ fn importers<R: GraphReader + ?Sized>(
             telling,
         )?;
     }
-    Ok(())
+    Ok(told)
 }
 
 /// A package whose manifest changed.
@@ -234,15 +250,14 @@ struct Restated<'p> {
 
 impl Restated<'_> {
     /// Whether it is this package that gives a name in a file of another one, whose manifest changed too,
-    /// its new meaning. The other one has then the same entry for it, or one that only follows the new
-    /// name of this package.
+    /// its new meaning. The other one has then the same entry for it, or one that takes this package under
+    /// its new name.
     fn leads_elsewhere(&self, path: &NamePath, (was, is): (&[&Package], &[&Package])) -> bool {
         let has_another_name = self.new.is_some_and(|new| new.name != self.old.name);
         // Where a package itself says what a name means, its entries for others say nothing of it.
         let is_own = has_a_root_for(was, path) || has_a_root_for(is, path);
-        !is_own
-            && leads_into(was, path, self.old)
-            && (has_another_name || leads_into(is, path, self.old))
+        let follows = has_another_name && is.iter().any(|user| leads_from(user, self.old));
+        !is_own && leads_into(was, path, self.old) && (follows || leads_into(is, path, self.old))
     }
 }
 
@@ -256,12 +271,12 @@ enum Named {
 }
 
 /// Tells each file in which a name means another module by the new manifest of a package, and those
-/// of the package in which something stands under a part that is switched on otherwise. `told` are the
-/// places that were told already.
+/// of the package in which something stands under a part that is switched on otherwise. A name of which
+/// the change of an entry says as much is left out, and so are the places that were told already.
 fn renamed<R: GraphReader + ?Sized>(
     (before, after, unread): (&View<'_, R>, &View<'_, R>, &Unread<'_, '_, R>),
     (package, by, restated): (&Restated<'_>, Named, &[Restated<'_>]),
-    told: &mut BTreeSet<(RelativePath, Site)>,
+    (of_entries, told): (&OfEntries, &mut BTreeSet<(RelativePath, Site)>),
     telling: &mut Telling<'_>,
 ) -> Result<(), EngineError> {
     let Restated { old, new, hidden } = package;
@@ -327,6 +342,12 @@ fn renamed<R: GraphReader + ?Sized>(
             let end = end_after((before, after), (&row.file, (path, is_whole), site))?;
             let named = (path, is_whole);
             let end = unless_unread(end, (before, unread, hidden), named, (at, at_now))?;
+            let mut said = path.beginnings().filter_map(|beginning| {
+                of_entries.get(&(row.file.path.clone(), beginning.to_owned()))
+            });
+            if said.any(|known| *known >= end.weight()) {
+                continue;
+            }
             // One place is told of a file, and one that leads nowhere says the most.
             if reached
                 .as_ref()

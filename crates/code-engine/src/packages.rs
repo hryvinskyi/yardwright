@@ -19,6 +19,9 @@ const ENDINGS: [&str; 8] = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"
 /// The file by which they mean its directory.
 const ENTRY: &str = "index";
 
+/// The first file of a library of Rust where its manifest names no other one.
+const LIBRARY: &str = "lib.rs";
+
 /// The crates that take a file in, where it may be of several.
 struct Crates {
     /// The files of the programs that stand alone, among them the file itself when it is one.
@@ -40,8 +43,8 @@ pub(crate) enum Led {
 impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     /// The crates that take a file in. A program of which a manifest names the file, and one that stands
     /// in a directory where each file is a program, take in what they declare, and so does a source root
-    /// with its first file. A file that no program declares is of the source root around it, whether the
-    /// root declares it or not.
+    /// with its first file, whatever that is called. A file that no program declares is of the source
+    /// root around it, whether the root declares it or not.
     fn crates_of(&self, file: &Arc<SourceFile>) -> Result<Crates, EngineError> {
         let packages = self.lookups.packages()?;
         let roots = own_packages(&packages, &file.path).into_iter();
@@ -59,14 +62,27 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         programs.extend(self.programs_beside(&named, around, file)?);
         let mut root = None;
         if let Some(around) = around {
-            if around.each_file_alone {
-                for program in self.programs_in(&around.directory, file)? {
-                    if programs.iter().all(|known| known.id != program.id) {
-                        programs.push(program);
-                    }
+            let beside = if around.each_file_alone {
+                self.programs_in(&around.directory, file)?
+            } else {
+                self.libraries_in(&around.directory, file)?
+            };
+            for program in beside {
+                if programs.iter().all(|known| known.id != program.id) {
+                    programs.push(program);
                 }
-            } else if programs.is_empty() || self.is_of_root(around, file)? {
+            }
+            if !around.each_file_alone && (programs.is_empty() || self.is_of_root(around, file)?) {
                 root = Some(around.directory.clone());
+            }
+            // One that nothing takes in may be the library itself.
+            if programs.is_empty()
+                && file.path.directory() == around.directory
+                && file.module != below(&around.directory, &[])
+                && self.may_have_another_library(&around.directory, file)?
+                && !self.is_of_root(around, file)?
+            {
+                programs.push(Arc::clone(file));
             }
         }
         Ok(Crates { programs, root })
@@ -171,6 +187,56 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             }
         }
         Ok(false)
+    }
+
+    /// Whether a source root has no file whose name says that it is the library.
+    fn may_have_another_library(
+        &self,
+        directory: &Directory,
+        file: &SourceFile,
+    ) -> Result<bool, EngineError> {
+        let firsts = self.lookups.files_of(&below(directory, &[]))?;
+        let mut names = firsts.iter().map(|row| row.file.path.file_name());
+        Ok(file.language == Language::rust() && names.all(|name| name != LIBRARY))
+    }
+
+    /// The files that may be the library of a source root, where none has the name that says so, and
+    /// that take a file in. By its place such a file is a module, so that what it declares is told
+    /// below it. Where a file does stand there, the one above it is a module indeed.
+    fn libraries_in(
+        &self,
+        directory: &Directory,
+        file: &SourceFile,
+    ) -> Result<Vec<Arc<SourceFile>>, EngineError> {
+        let Some(way) = way_below(directory, file).filter(|way| !way.is_empty()) else {
+            return Ok(Vec::new());
+        };
+        if !self.may_have_another_library(directory, file)? {
+            return Ok(Vec::new());
+        }
+        let mut libraries = Vec::new();
+        for beside in self.lookups.files_in(directory)?.iter() {
+            let library = &beside.file;
+            if library.id == file.id || library.language != file.language {
+                continue;
+            }
+            let mut takes_it_in = false;
+            let mut is_module = false;
+            for many in 1..=way.len() {
+                let module = joined(&library.module, way.get(..many).unwrap_or_default());
+                is_module |= !self.lookups.files_of(&module)?.is_empty();
+                let children = beside.children.as_ref();
+                takes_it_in |= children.is_none_or(|children| children.contains(&module));
+            }
+            if beside.children.is_none() {
+                // It may declare the file as soon as something is known of it.
+                self.lookups.skeleton(library)?;
+            }
+            if takes_it_in && !is_module {
+                libraries.push(Arc::clone(library));
+            }
+        }
+        Ok(libraries)
     }
 
     /// The programs of a directory where each file is one that take a file in: the file itself when it

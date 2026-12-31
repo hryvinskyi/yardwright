@@ -1,8 +1,10 @@
 //! Which kinds of declarations a use of a name can mean.
 
-use yw_code_model::facts::{DeclarationKind, ReferenceRole, Target};
+use yw_code_model::facts::{Declaration, DeclarationKind, ReferenceRole, Target};
+use yw_code_model::gaps::GapReason;
 use yw_code_model::names::Language;
 use yw_code_model::reader::{DeclarationRow, ReferenceRow};
+use yw_code_model::terms::{Origin, TermKind};
 
 use crate::modules::share_names;
 
@@ -76,6 +78,12 @@ impl Wanted {
         }
     }
 
+    /// Whether a declaration can be meant. A function and a macro of one name stand apart, and only
+    /// the macro is called as one.
+    pub fn means(self, declaration: &Declaration) -> bool {
+        self.admits(declaration.kind) && (self != Self::Macro || may_be_a_macro(declaration))
+    }
+
     /// The same where fields and methods share one space of names, so that whoever takes one of them
     /// takes the other just so.
     #[must_use]
@@ -94,7 +102,7 @@ impl Wanted {
         } else {
             self
         };
-        wanted.admits(row.declaration.kind)
+        wanted.means(&row.declaration)
     }
 
     /// The same where the name is taken of a module, which has no members of its own.
@@ -119,6 +127,15 @@ impl Wanted {
             Self::Called | Self::CalledMember | Self::Type | Self::Field | Self::Macro => false,
         }
     }
+}
+
+/// Whether a declaration is a macro, or of a kind that is not known. A macro is stated as a function of
+/// which no text says what it gives, only that this is hidden.
+fn may_be_a_macro(declaration: &Declaration) -> bool {
+    let result = &declaration.result;
+    declaration.kind != DeclarationKind::Function
+        || (result.origin == Origin::Inferred
+            && result.kind == TermKind::Unknown(GapReason::MacroCall))
 }
 
 /// Whether a declaration has members and can be the type of a value.

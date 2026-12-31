@@ -283,7 +283,15 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         if at.file.language != Language::python() {
             return self.lead(path, at, wanted);
         }
-        let named = self.lead(path, at, Wanted::Anything)?;
+        let mut named = self.lead(path, at, Wanted::Anything)?;
+        if named.found.is_empty() && !named.modules.is_empty() {
+            // A module stands before what the one around it takes in with everything of another, and
+            // it is no type.
+            let typed = self.lead(path, at, Wanted::Type)?;
+            if !typed.found.is_empty() {
+                named = typed;
+            }
+        }
         let mut leads = Leads {
             missing: named.missing,
             modules: named.modules,
@@ -293,12 +301,20 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         for lead in named.found {
             match lead.row.declaration.kind {
                 Field | Constant => {
-                    for value in self.used(lead, Using::Reading, None, at, Origin::Declared)? {
+                    for mut value in self.used(lead, Using::Reading, None, at, Origin::Declared)? {
                         match value.kind {
-                            ValueKind::Itself(of) => leads.found.push(Lead {
-                                row: of.row,
-                                trail: value.trail,
-                            }),
+                            ValueKind::Itself(of) => {
+                                // Of a stated type it may hold every class that stands under it.
+                                if value.trail.is_firm() {
+                                    let detail = Some(path.written.clone());
+                                    let gap = at.gap(GapReason::NotStated, detail);
+                                    value.trail.gaps.push(gap);
+                                }
+                                leads.found.push(Lead {
+                                    row: of.row,
+                                    trail: value.trail,
+                                });
+                            }
                             ValueKind::Module(module) => leads.modules.push(ModuleLead {
                                 module,
                                 trail: value.trail,

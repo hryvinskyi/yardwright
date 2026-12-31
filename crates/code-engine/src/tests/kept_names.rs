@@ -8,10 +8,11 @@ use yw_code_model::fakes::{FactsBuilder, leads_to};
 use yw_code_model::gaps::GapReason;
 use yw_code_model::names::{Ecosystem, Language};
 use yw_code_model::packages::{Dependency, Reach, ReachedNames, SourceRoot};
+use yw_code_model::terms::{Origin, TermKind};
 
 use super::support::{
     Endless, Repository, Told, a_dependency, a_package, a_root, absolute, caller, directory,
-    imported, label_of, path, root, told, tree,
+    imported, label_of, path, root, told, tree, with_origin,
 };
 use crate::offers::Wish;
 use crate::view::View;
@@ -95,8 +96,10 @@ fn a_private_macro_of_rust_is_seen_by_what_stands_behind_it() {
     let text = "macro many {}";
     let graph = Repository::default()
         .file("a/b.rs", "a::b", text, |file| {
-            file.declare(DeclarationKind::Other, text, "many")
-                .visibility = Visibility::Private;
+            let many = file.declare(DeclarationKind::Function, text, "many");
+            many.visibility = Visibility::Private;
+            let hidden = TermKind::Unknown(GapReason::MacroCall);
+            many.result = with_origin(Origin::Inferred, hidden);
         })
         .file("ask.rs", "ask", "many!()", |file| {
             let many = Target::Path(imported(tree("a::b"), "many"));
@@ -105,7 +108,7 @@ fn a_private_macro_of_rust_is_seen_by_what_stands_behind_it() {
         .graph();
     assert_eq!(
         graph.told("ask.rs", "many!()", "many"),
-        told(&["proven a/b.rs#many"], &[])
+        told(&["proven a/b.rs#many()"], &[])
     );
 }
 
@@ -395,6 +398,16 @@ fn a_program_and_a_library_of_one_directory_are_two_roots_each_with_its_own_modu
 /// Every program has a private `half`, and the library a public one. `holders` says which file
 /// declares which module.
 fn among_programs(holders: &[(&str, &str)], asker: &str, asked: &NamePath) -> Told {
+    beside_a_library(("src/lib.rs", "src"), holders, asker, asked)
+}
+
+/// The same with the library in this file, which is this module by its place.
+fn beside_a_library(
+    (library, module): (&str, &str),
+    holders: &[(&str, &str)],
+    asker: &str,
+    asked: &NamePath,
+) -> Told {
     let mut own = a_package("own", Ecosystem::cargo(), "");
     own.roots = vec![
         a_root("src", "own"),
@@ -415,7 +428,7 @@ fn among_programs(holders: &[(&str, &str)], asker: &str, asked: &NamePath) -> To
     let half = "fn half() {}";
     let inner = "mod inner { fn cut() {} }";
     let files = [
-        ("src/lib.rs", "src", "fn half() {} fn only() {}"),
+        (library, module, "fn half() {} fn only() {}"),
         (
             "src/tool.rs",
             "src::tool",
@@ -435,7 +448,7 @@ fn among_programs(holders: &[(&str, &str)], asker: &str, asked: &NamePath) -> To
         let text = format!("{holds} {IT}");
         all = all.file(at, module, &text, |file| {
             if holds.contains(half) {
-                let is_library = at == "src/lib.rs";
+                let is_library = at == library;
                 file.declare(DeclarationKind::Function, half, "half")
                     .visibility = if is_library {
                     Visibility::Public
@@ -549,6 +562,19 @@ fn a_path_to_the_root_or_to_the_module_above_leads_to_each_program_that_takes_th
             from_root("", "half"),
             either("tests/a.rs#half()", "tests/b.rs#half()"),
         ),
+        // A file beside the programs is one by its place, and a module of another that declares it.
+        (
+            &[("tests/a.rs", "tests::flat")],
+            "tests/flat.rs",
+            above("tests", "half"),
+            of_a(),
+        ),
+        (
+            &[],
+            "tests/flat.rs",
+            above("tests", "half"),
+            nothing(GapReason::UnresolvedName),
+        ),
     ] {
         let told = among_programs(holders, asker, &asked);
         if told != expected {
@@ -559,6 +585,46 @@ fn a_path_to_the_root_or_to_the_module_above_leads_to_each_program_that_takes_th
         }
     }
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_library_in_a_file_of_any_name_is_a_root_like_every_other_one() {
+    const CFG: &str = "src/cfg.rs";
+    const LIBRARY: (&str, &str) = ("src/mylib.rs", "src::mylib");
+    const TOOL: (&str, &str) = ("src/tool.rs", "src::tool::cfg");
+    // By its path alone the file is no library, and its modules are told below it.
+    const OWN: (&str, &str) = ("src/mylib.rs", "src::mylib::cfg");
+    let from_root = || imported(root(""), "half");
+    let above = || imported(tree("src"), "half");
+    let told_of = [
+        (&[OWN, TOOL][..], CFG, from_root()),
+        (&[OWN, TOOL], CFG, above()),
+        (&[OWN], CFG, from_root()),
+        (&[TOOL], CFG, from_root()),
+        (&[OWN], "src/mylib.rs", from_root()),
+    ]
+    .map(|(holders, asker, asked)| beside_a_library(LIBRARY, holders, asker, &asked));
+    let proven = |label: &str| told(&[&format!("proven {label}")], &[]);
+    let either = || {
+        told(
+            &[
+                "possible src/mylib.rs#half()",
+                "possible src/tool.rs#half()",
+            ],
+            &[GapReason::SeveralTargets],
+        )
+    };
+    assert_eq!(
+        told_of,
+        [
+            either(),
+            either(),
+            proven("src/mylib.rs#half()"),
+            proven("src/tool.rs#half()"),
+            // The library itself, which nothing takes in.
+            proven("src/mylib.rs#half()"),
+        ]
+    );
 }
 
 #[test]
