@@ -551,13 +551,25 @@ fn a_program_that_is_missing_is_the_machines_fault_unless_a_change_took_it_away(
 
 #[test]
 fn a_program_that_was_missing_is_looked_for_again_once_a_person_could_install_it() {
-    // Whether the base lacked it too was known, or not yet.
-    for most in [100, 2] {
-        let mut without = Played::new(|_, _| all_but("tests", StepEnd::NotStarted));
+    let lacks_it = || all_but("tests", StepEnd::NotStarted);
+    // The base lacked it too, or ended before that could show; it had no answer; it was not tried.
+    for (base, most) in [
+        (lacks_it(), 100),
+        (install_fails(), 100),
+        (silent(), 100),
+        (lacks_it(), 2),
+    ] {
+        let mut without = Played::new(|changes, _| {
+            if changes.is_empty() {
+                base.clone()
+            } else {
+                lacks_it()
+            }
+        });
         examine(&many(2), &mut without, Vec::new(), most).unwrap();
         let mut with = Played::new(|_, _| passes());
         let all = examine(&many(2), &mut with, without.kept, 100).unwrap();
-        assert_eq!(all.verdict, Verdict::Passed);
+        assert_eq!(all.verdict, Verdict::Passed, "{base:?}, {most}");
     }
 }
 

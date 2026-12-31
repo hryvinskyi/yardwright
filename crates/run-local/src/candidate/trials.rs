@@ -21,14 +21,11 @@ use yw_domain::settings::format_duration;
 use yw_run::output::{OutputEnd, OutputStage};
 
 use crate::checks::WAITS;
-use crate::commands::{Commands, NOT_THE_WORK, ShellCommand, Unfinished};
+use crate::commands::{Commands, Exit, NOT_THE_WORK, ShellCommand, Unfinished};
 use crate::environment::{Environment, Owner};
 use crate::launch::{Agents, Place};
 use crate::outputs::StageRecords;
 use crate::trees::{Assembled, Assembly, Parts, TreeError, Trees};
-
-/// The exit statuses by which a shell says that a program could not be started or was not found.
-const NOT_STARTED: [i32; 2] = [126, 127];
 
 /// Hears of the trials while they go on.
 pub trait Follows {
@@ -386,17 +383,18 @@ impl Trials for TreeTrials<'_> {
 
 /// What a command says that ended with `status`.
 fn said_by(status: ExitStatus) -> Said {
-    let how = match status.code() {
-        Some(0) => return Said::Ended(StepEnd::Passed),
-        Some(NOT_THE_WORK) => return Said::NotTheChanges,
-        Some(code) if NOT_STARTED.contains(&code) => return Said::Ended(StepEnd::NotStarted),
-        Some(code) => format!("exit status {code}"),
-        None => status.signal().map_or_else(
-            || status.to_string(),
-            |signal| format!("it was ended by signal {signal}"),
-        ),
-    };
-    Said::Ended(StepEnd::Failed { how })
+    Said::Ended(match Exit::of(status) {
+        Exit::Succeeded => StepEnd::Passed,
+        Exit::NotTheWork => return Said::NotTheChanges,
+        Exit::NotStarted => StepEnd::NotStarted,
+        Exit::Failed | Exit::Killed => StepEnd::Failed {
+            how: match (status.code(), status.signal()) {
+                (Some(code), _) => format!("exit status {code}"),
+                (None, Some(signal)) => format!("it was ended by signal {signal}"),
+                (None, None) => status.to_string(),
+            },
+        },
+    })
 }
 
 /// The same commit as the trees name it.

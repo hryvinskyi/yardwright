@@ -158,10 +158,10 @@ impl<'a> Report<'a> {
                 failure: Failure::Step { step, .. },
                 found,
                 ..
-            }) => (step, [self.first(step), self.last_of(&found.changes)]),
+            }) => (step, [self.first(step), self.last(step, &found.changes)]),
             Some(Verdict::BaseFails {
                 failure: Failure::Step { step, .. },
-            }) => (step, [self.first(step), self.last_of(&[])]),
+            }) => (step, [self.first(step), self.last(step, &[])]),
             Some(Verdict::Unsteady {
                 failure: Failure::Step { step, .. },
                 ..
@@ -200,12 +200,13 @@ impl<'a> Report<'a> {
     /// The first trial in which the command `step` failed.
     fn first(&self, step: &str) -> Option<&Trial> {
         let mut trials = self.trials.iter();
-        trials.find(|trial| failing(trial).any(|ran| ran.step == step))
+        trials.find(|trial| has_failed(trial, step))
     }
 
-    fn last_of(&self, changes: &[ChangeName]) -> Option<&Trial> {
+    /// The last trial of just `changes` in which the command `step` failed.
+    fn last(&self, step: &str, changes: &[ChangeName]) -> Option<&Trial> {
         let mut trials = self.trials.iter().rev();
-        trials.find(|trial| trial.changes == changes)
+        trials.find(|trial| trial.changes == changes && has_failed(trial, step))
     }
 
     fn verdict(&self, text: &mut String) {
@@ -324,6 +325,10 @@ fn failing(trial: &Trial) -> impl Iterator<Item = &StepRan> {
         Outcome::Joined { .. } | Outcome::Conflict { .. } | Outcome::NoAnswer { .. } => &[],
     };
     steps.iter().filter(|step| step.end != StepEnd::Passed)
+}
+
+fn has_failed(trial: &Trial, step: &str) -> bool {
+    failing(trial).any(|ran| ran.step == step)
 }
 
 /// What happened, where nobody asks who caused it.

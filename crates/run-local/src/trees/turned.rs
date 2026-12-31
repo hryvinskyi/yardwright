@@ -70,7 +70,8 @@ impl Trees {
     /// # Errors
     /// [`TreeError`] when git cannot.
     pub fn turn_to(&self, tree: &Path, at: &CommitSha) -> Result<(), TreeError> {
-        self.check_out(tree, at)?;
+        self.registered(tree)?;
+        check_out(tree, at)?;
         // Once more forced, it removes a repository too that was made within the tree.
         git(tree, ["clean", "--quiet", "-ffd"])?;
         for submodule in Checkout::of(tree)?.put_submodules_back()? {
@@ -80,8 +81,8 @@ impl Trees {
     }
 
     /// Has `tree` be at the commit `at` as it was `before` a command changed it, so that the next one finds
-    /// what was made ready for it. What the command added is gone, but for what git ignores and what lies in a
-    /// submodule. A new file that it changed or deleted itself stays so.
+    /// what was made ready for it. What the command added is gone, but for what git ignores, what lies in a
+    /// submodule and a directory with nothing in it. A new file that it changed or deleted itself stays so.
     ///
     /// # Errors
     /// [`TreeError`] when git cannot.
@@ -91,7 +92,10 @@ impl Trees {
         at: &CommitSha,
         before: &NewFiles,
     ) -> Result<(), TreeError> {
-        self.check_out(tree, at)?;
+        self.registered(tree)?;
+        // Of a file that the index has and the commit has not, a forced checkout deletes the file too.
+        git(tree, ["read-tree", "--reset", at.as_str()])?;
+        check_out(tree, at)?;
         let now = self.new_in(tree)?;
         let added: Vec<&OsString> = now.0.difference(&before.0).collect();
         let clean = ["--literal-pathspecs", "clean", "--quiet", "-ffd", "--"];
@@ -100,12 +104,6 @@ impl Trees {
             git(tree, clean.iter().map(OsStr::new).chain(files))?;
         }
         Checkout::of(tree)?.put_submodules_back().map(drop)
-    }
-
-    fn check_out(&self, tree: &Path, at: &CommitSha) -> Result<(), TreeError> {
-        self.registered(tree)?;
-        let to = ["checkout", "--quiet", "--force", "--detach", at.as_str()];
-        git(tree, to).map(drop)
     }
 
     /// Clears away `tree`, where whoever opened it ended before that, with whatever git left of it.
@@ -130,4 +128,9 @@ impl Trees {
             Ok(()) | Err(_) => Ok(()),
         }
     }
+}
+
+fn check_out(tree: &Path, at: &CommitSha) -> Result<(), TreeError> {
+    let to = ["checkout", "--quiet", "--force", "--detach", at.as_str()];
+    git(tree, to).map(drop)
 }

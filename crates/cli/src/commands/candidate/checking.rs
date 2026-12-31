@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use time::OffsetDateTime;
 
-use yw_candidate::{CandidateId, Examined, Revision, Trial, Verdict, examine};
+use yw_candidate::{CandidateId, Examined, Revision, Trial, Verdict, examine, still_telling};
 use yw_client::git_dirs::GitDirs;
 use yw_domain::commit::CommitSha;
 use yw_run_local::{
@@ -101,13 +101,14 @@ pub(super) async fn check(args: CheckCandidateArgs, ctx: &Context) -> Result<(),
     keeping.record.verdict.as_ref().map_or(Ok(()), ended)
 }
 
-/// The check `new`, with what an earlier one of the same candidate, `kept`, tried.
+/// The check `new`, with those trials of an earlier one of the same candidate, `kept`, that still tell
+/// something.
 fn going_on(new: Record, kept: Record) -> Record {
     Record {
         outputs: kept.outputs,
         began_at: kept.began_at,
         tried_at: kept.tried_at,
-        trials: kept.trials,
+        trials: still_telling(kept.trials),
         ..new
     }
 }

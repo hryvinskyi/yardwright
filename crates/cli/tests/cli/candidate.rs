@@ -388,6 +388,20 @@ fn a_check_names_the_changes_that_fail_only_together_and_how_to_see_it_and_go_on
         told.contains("totals, taxes make 'tests' fail together. None of them can be left out")
     );
     assert!(told.contains("   | totals differ\n"), "{told}");
+    let excerpts = |told: &str| {
+        told.matches("The end of what 'tests' printed in trial")
+            .count()
+    };
+    assert_eq!(excerpts(&told), 2, "{told}");
+    let record = outputs.with_file_name("candidate.json");
+    let kept = fs::read_to_string(&record).unwrap();
+    let mut silent: Value = serde_json::from_str(&kept).unwrap();
+    let last = silent["trials"].as_array_mut().unwrap().last_mut().unwrap();
+    last["outcome"] = json!({"kind": "no_answer", "why": "the time was up"});
+    fs::write(&record, silent.to_string()).unwrap();
+    let told = text(&bench.yw(&["candidate", "report", &short]).stdout);
+    assert_eq!(excerpts(&told), 2, "{told}");
+    fs::write(&record, kept).unwrap();
     let notes = bench.yw(&["candidate", "report", &short, "--notes"]);
     let warned = text(&notes.stderr);
     assert!(
@@ -505,6 +519,42 @@ fn a_check_that_was_broken_off_leaves_no_tree_and_goes_on_where_it_was() {
     assert_eq!(trees(), 1);
     assert_eq!(git(dir, &["for-each-ref", "refs/heads"]), branches);
     assert_eq!(git(dir, &["status", "--porcelain"]), "");
+}
+
+#[test]
+fn a_check_that_goes_on_once_a_program_is_there_forgets_the_trials_without_it() {
+    let bench = Bench::new();
+    let dir = &bench.checkout;
+    let place = bench.place.path();
+    let at = place.display();
+    check_by(
+        dir,
+        &format!(
+            "test -e {at}/installed || exit 127\n\
+             while test -e {at}/hold && test -e {at}/begun; do touch {at}/held; sleep 0.05; done\n\
+             touch {at}/begun\n{NOT_BOTH}"
+        ),
+    );
+    three_changes(dir);
+    let without = bench.yw(&["candidate", "check", "test", "--json"]);
+    assert_eq!(answer(&without)["verdict"]["kind"], "no_answer");
+
+    fs::write(place.join("installed"), "").unwrap();
+    fs::write(place.join("hold"), "").unwrap();
+    let go_on = ["candidate", "check", "test", "--continue", "--json"];
+    let mut going_on = bench.command(&go_on);
+    let quiet = going_on.stdout(Stdio::null()).stderr(Stdio::null());
+    let mut stopped = quiet.spawn().unwrap();
+    // The first trial with it ended by then, and the second did not.
+    assert!(appears(&place.join("held")));
+    let ask = ["-TERM", &stopped.id().to_string()].map(str::to_owned);
+    assert!(Command::new("kill").args(ask).status().unwrap().success());
+    assert_eq!(stopped.wait().unwrap().code(), Some(3));
+    fs::remove_file(place.join("hold")).unwrap();
+
+    let report = answer(&bench.yw(&go_on));
+    assert_eq!(report["verdict"]["kind"], "broken", "{report}");
+    assert_eq!(report["is_minimal"], true);
 }
 
 #[test]

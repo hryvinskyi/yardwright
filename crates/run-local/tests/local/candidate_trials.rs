@@ -192,6 +192,11 @@ fn every_check_judges_what_the_changes_make_together_however_the_one_before_it_e
         ),
         (step("holds after that", still), StepEnd::Passed),
         (
+            step("stages", "echo > new/one.bak; git add --all"),
+            failed(CHANGED),
+        ),
+        (step("holds after that as well", still), StepEnd::Passed),
+        (
             step("goes elsewhere", "git checkout -q mine"),
             failed(CHANGED),
         ),

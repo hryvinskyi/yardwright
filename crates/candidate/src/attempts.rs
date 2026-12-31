@@ -23,15 +23,17 @@ impl<E> From<E> for Halt<E> {
 }
 
 /// Those of `known` that tell something of the changes. One that had no answer does not. Nor does one that
-/// ended with a program missing whose cause is looked for, unless the base is known to have had it: by now
-/// the machine may have it too.
+/// ended with a program missing whose cause is looked for, unless a trial of the base started that program: by
+/// now the machine may have it too. Do not keep the others beside a newer trial, which may have found the
+/// program there: together they would tell of two machines.
 pub fn still_telling(known: Vec<Trial>) -> Vec<Trial> {
     let mut whole = known.iter().filter(|trial| trial.purpose == Purpose::Whole);
     let failure = whole.find_map(|trial| Failure::first_of(&trial.outcome));
     let missing = failure.filter(Failure::is_a_missing_program);
-    let base = known.iter().find(|trial| trial.changes.is_empty());
-    let missing = missing
-        .filter(|missing| base.is_none_or(|trial| missing.judge(&trial.outcome) == Judged::There));
+    let missing = missing.filter(|missing| {
+        let mut of_the_base = known.iter().filter(|trial| trial.changes.is_empty());
+        !of_the_base.any(|trial| missing.is_started_in(&trial.outcome))
+    });
     let is_telling = |trial: &Trial| match &trial.outcome {
         Outcome::NoAnswer { .. } => false,
         Outcome::Ran { .. } | Outcome::Joined { .. } | Outcome::Conflict { .. } => {

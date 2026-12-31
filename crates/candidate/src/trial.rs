@@ -206,6 +206,15 @@ impl Failure {
         }
     }
 
+    /// Whether the command that fails was started in `outcome`, however it ended.
+    pub(crate) fn is_started_in(&self, outcome: &Outcome) -> bool {
+        let (Self::Step { step, .. }, Outcome::Ran { steps, .. }) = (self, outcome) else {
+            return false;
+        };
+        let mut ran = steps.iter().filter(|ran| ran.step == *step);
+        ran.any(|ran| ran.end != StepEnd::NotStarted)
+    }
+
     /// The first failure of `outcome`.
     pub(crate) fn first_of(outcome: &Outcome) -> Option<Self> {
         match outcome {
