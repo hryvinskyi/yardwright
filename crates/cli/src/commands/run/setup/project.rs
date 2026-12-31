@@ -130,7 +130,7 @@ impl Setups {
             Err(NotPut::InTheWay(runs)) => return Err(ProjectRefusal::RunsAtWork(runs).into()),
             Err(NotPut::Failed(why)) => return Err(Unchanged::NotWritten(why)),
         };
-        let news = news(&decided, surveyed.file.is_none(), &in_the_way);
+        let news = news(&decided, standing.base.as_ref(), &in_the_way);
         let (_, standing) = self.shown(&surveyed.after(decided), path)?;
         Ok(Told {
             answer: stands(standing),
@@ -226,19 +226,28 @@ fn not_decided(why: ChoiceRefused) -> Unchanged<ProjectAnswer> {
 }
 
 /// What the terminal says of what was `decided`, once it is written although it is in the way of the runs
-/// `in_the_way`; `None` when the settings stay as they are. A command can hold what is not for a terminal's
-/// history, so the parts are named alone.
-fn news(decided: &Decided, is_first: bool, in_the_way: &BTreeSet<RunKey>) -> Option<String> {
+/// `in_the_way`; `None` when the settings stay as they are. New settings have a `base`. A command can hold what
+/// is not for a terminal's history, so the parts are named alone.
+fn news(
+    decided: &Decided,
+    base: Option<&NewBase>,
+    in_the_way: &BTreeSet<RunKey>,
+) -> Option<String> {
     decided.settings.as_ref()?;
     let parts: BTreeSet<CommandsPart> = decided.lines.iter().map(|line| line.part).collect();
     let parts: Vec<_> = parts.iter().map(|part| part.as_str()).collect();
-    let done = if is_first {
+    let done = if base.is_some() {
         "The run settings of this checkout were made in the browser, of what the project proposes"
     } else {
         "What runs execute here was changed from the browser, by what the project proposes"
     };
+    let then = if base.is_none_or(NewBase::lets_runs_begin) {
+        "Every run that starts from now on works so, from this terminal too."
+    } else {
+        "No run can begin until they name the branch that work begins from: base under [run]."
+    };
     Some(format!(
-        "{done}: {}. Every run that starts from now on works so, from this terminal too.{}",
+        "{done}: {}. {then}{}",
         parts.join(", "),
         price_for(in_the_way, COMPARES)
     ))

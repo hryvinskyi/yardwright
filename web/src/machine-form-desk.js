@@ -148,8 +148,8 @@ export function formDesk({ ask, rules, newKey, onChange, onSaved, onSignedOut })
 
   /** What is open, by the checkout; a machine is named as it was when it was opened. @type {Map<string, { machine: Machine, card: OneCard, asking: AbortController }>} */
   const opened = new Map();
-  /** The machines whose form was saved last, until something is opened for them again. @type {Set<string>} */
-  const saved = new Set();
+  /** The form that was saved last for a machine, until something is opened for it again. @type {Map<string, F>} */
+  const saved = new Map();
 
   /** @param {string} listener @param {OneCard} card */
   const set = (listener, card) => {
@@ -294,13 +294,13 @@ export function formDesk({ ask, rules, newKey, onChange, onSaved, onSignedOut })
     }
   };
 
-  /** Shows what a change came to. @param {string} listener @param {Came | null} came @param {AbortSignal} signal */
-  const settle = (listener, came, signal) => {
+  /** Shows what the change of a form came to. @param {string} listener @param {F} form @param {Came | null} came @param {AbortSignal} signal */
+  const settle = (listener, form, came, signal) => {
     if (came === null || signal.aborted) {
       return;
     }
     if (came === 'saved') {
-      saved.add(listener);
+      saved.set(listener, form);
       close(listener);
       onSaved();
       return;
@@ -314,6 +314,9 @@ export function formDesk({ ask, rules, newKey, onChange, onSaved, onSignedOut })
 
     /** Whether what was typed for a machine was saved, and nothing was opened for it since. @param {string} listener */
     isSaved: (listener) => saved.has(listener),
+
+    /** The form that was saved so. @param {string} listener */
+    savedForm: (listener) => saved.get(listener) ?? null,
 
     /** Says no more that what was typed for a machine was saved. @param {string} listener */
     unsay: (listener) => {
@@ -382,7 +385,7 @@ export function formDesk({ ask, rules, newKey, onChange, onSaved, onSignedOut })
       const { form, unsaved } = open.card;
       const { signal } = open.asking;
       if (isUnknown(unsaved)) {
-        settle(listener, await lookAfter(listener, { form, key: unsaved.key }, signal), signal);
+        settle(listener, form, await lookAfter(listener, { form, key: unsaved.key }, signal), signal);
         return;
       }
       if (rules.asksNothing(form)) {
@@ -395,7 +398,7 @@ export function formDesk({ ask, rules, newKey, onChange, onSaved, onSignedOut })
         return;
       }
       set(listener, { kind: 'form', form, busy: 'saving', unsaved: null });
-      settle(listener, await change(listener, { form, key: newKey() }, beside, signal), signal);
+      settle(listener, form, await change(listener, { form, key: newKey() }, beside, signal), signal);
     },
 
     /** Asks nothing more. */

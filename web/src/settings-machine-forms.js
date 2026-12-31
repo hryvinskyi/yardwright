@@ -5,6 +5,7 @@ import { MachineCheck } from './machine-check-view.js';
 import { MachineCommands } from './machine-commands-view.js';
 import { MachineEnd } from './machine-end-view.js';
 import { MachinePool } from './machine-pool-view.js';
+import { ProjectSaved } from './machine-project-fields.js';
 import { MachineProject } from './machine-project-view.js';
 import { MachineSetup } from './machine-setup-view.js';
 import { MachineTools } from './machine-tools-view.js';
@@ -32,17 +33,16 @@ import { tr } from './translate.js';
 
 /**
  * What a button of the card opens there: what it says, and says that it does on a machine; which machines it is
- * offered for; and what the card does with it. `saved` is what is said once a form was saved.
+ * offered for; and what the card does with it. `saved` is what is said while a form was saved last.
  * @typedef {{
  *   button: string,
  *   does: string,
- *   saved: string | null,
  *   isOffered: (machine: Machine) => boolean,
  *   machines: (desks: Desks) => readonly Machine[],
  *   isOpen: (desks: Desks, listener: string) => boolean,
  *   open: (desks: Desks, machine: Machine) => Promise<void>,
  *   unsay: (desks: Desks, listener: string) => void,
- *   isSaved: (desks: Desks, listener: string) => boolean,
+ *   saved: (desks: Desks, listener: string) => import('./preact.js').ComponentChildren,
  *   draw: (desks: Desks, machine: Machine) => import('./preact.js').ComponentChildren,
  * }} Form
  */
@@ -74,12 +74,11 @@ const opens = ({ id, deskIn, view, ...words }) => {
   const cardOf = (desks, listener) => deskIn(desks).opened().find(({ machine }) => machine.listener === listener)?.card ?? null;
   return Object.freeze({
     ...words,
-    saved: null,
     machines: (desks) => deskIn(desks).opened().map(({ machine }) => machine),
     isOpen: (desks, listener) => cardOf(desks, listener) !== null,
     open: (desks, machine) => deskIn(desks).open(machine),
     unsay: () => {},
-    isSaved: () => false,
+    saved: () => null,
     draw: (desks, machine) => {
       const { listener } = machine;
       const card = cardOf(desks, listener);
@@ -92,14 +91,16 @@ const opens = ({ id, deskIn, view, ...words }) => {
  * One that saves something.
  * @template C
  * @template {Desk<C> & Saving} D
- * @param {Parameters<typeof opens<C, D>>[0] & { saved: string }} props
+ * @param {Parameters<typeof opens<C, D>>[0] & { saved: (desk: D, listener: string) => import('./preact.js').ComponentChildren }} props
  * @returns {Form}
  */
 const form = ({ saved, ...props }) => Object.freeze({
   ...opens(props),
-  saved,
   unsay: (/** @type {Desks} */ desks, /** @type {string} */ listener) => props.deskIn(desks).unsay(listener),
-  isSaved: (/** @type {Desks} */ desks, /** @type {string} */ listener) => props.deskIn(desks).isSaved(listener),
+  saved: (/** @type {Desks} */ desks, /** @type {string} */ listener) => {
+    const desk = props.deskIn(desks);
+    return desk.isSaved(listener) ? saved(desk, listener) : null;
+  },
 });
 
 /** Whether only the code of its terminal stands before what a machine executes. @param {Machine} machine */
@@ -111,19 +112,20 @@ export const isChecked = ({ takesCommands, endsAndChecks }) => takesCommands && 
 /** What opens, in the order of the buttons. @type {Readonly<Record<FormName, Form>>} */
 export const FORMS = Object.freeze({
   setups: form({
-    id: 'setup', button: tr('Change…'), does: tr('Change how runs work'), saved: tr('Saved. The runs that begin next work so.'), isOffered: () => true, deskIn: ({ setups }) => setups, view: (props, machine) => h(MachineSetup, { ...props, hasTools: isSealed(machine) }),
+    id: 'setup', button: tr('Change…'), does: tr('Change how runs work'), saved: () => tr('Saved. The runs that begin next work so.'), isOffered: () => true, deskIn: ({ setups }) => setups, view: (props, machine) => h(MachineSetup, { ...props, hasTools: isSealed(machine) }),
   }),
   commands: form({
-    id: 'commands', button: tr('Commands…'), does: tr('Change the commands'), saved: tr('Saved. The runs that begin next use these commands.'), isOffered: isSealed, deskIn: ({ commands }) => commands, view: (props) => h(MachineCommands, props),
+    id: 'commands', button: tr('Commands…'), does: tr('Change the commands'), saved: () => tr('Saved. The runs that begin next use these commands.'), isOffered: isSealed, deskIn: ({ commands }) => commands, view: (props) => h(MachineCommands, props),
   }),
   pools: form({
-    id: 'pool', button: tr('Worktrees…'), does: tr('Change the worktrees'), saved: tr('Saved. The runs that begin next work in this pool.'), isOffered: isSealed, deskIn: ({ pools }) => pools, view: (props) => h(MachinePool, props),
+    id: 'pool', button: tr('Worktrees…'), does: tr('Change the worktrees'), saved: () => tr('Saved. The runs that begin next work in this pool.'), isOffered: isSealed, deskIn: ({ pools }) => pools, view: (props) => h(MachinePool, props),
   }),
   tools: form({
-    id: 'tools', button: tr('Agent tools…'), does: tr('Change what the agents get'), saved: tr('Saved. The runs that begin next give their agents this.'), isOffered: isSealed, deskIn: ({ tools }) => tools, view: (props) => h(MachineTools, props),
+    id: 'tools', button: tr('Agent tools…'), does: tr('Change what the agents get'), saved: () => tr('Saved. The runs that begin next give their agents this.'), isOffered: isSealed, deskIn: ({ tools }) => tools, view: (props) => h(MachineTools, props),
   }),
   projects: form({
-    id: 'project', button: tr('Look at the project…'), does: tr('Look at the project'), saved: tr('Saved. The runs that begin next use what .git/yw/run.toml says now.'), isOffered: isSealed, deskIn: ({ projects }) => projects, view: (props) => h(MachineProject, props),
+    id: 'project', button: tr('Look at the project…'), does: tr('Look at the project'), isOffered: isSealed, deskIn: ({ projects }) => projects, view: (props) => h(MachineProject, props),
+    saved: (desk, listener) => h(ProjectSaved, { before: desk.savedForm(listener)?.standing ?? { hasSettings: true, base: null } }),
   }),
   checks: opens({
     id: 'check', button: tr('Check this machine…'), does: tr('Check what a run needs'), isOffered: isChecked, deskIn: ({ checks }) => checks, view: (props) => h(MachineCheck, props),
@@ -143,7 +145,4 @@ export const NAMES = /** @type {readonly FormName[]} */ (Object.keys(FORMS));
 export const offeredBy = (machine) => NAMES.filter((name) => FORMS[name].isOffered(machine));
 
 /** What was saved last. @param {Desks} desks @param {string} listener */
-export const savedWords = (desks, listener) => {
-  const saved = NAMES.find((name) => FORMS[name].isSaved(desks, listener));
-  return saved === undefined ? null : FORMS[saved].saved;
-};
+export const savedWords = (desks, listener) => NAMES.map((name) => FORMS[name].saved(desks, listener)).find((words) => words !== null) ?? null;

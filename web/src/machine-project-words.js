@@ -10,6 +10,7 @@ import { tr, trCount, trList } from './translate.js';
 /** @typedef {import('./machine-project.js').LeftAside} LeftAside */
 /** @typedef {import('./machine-project.js').NewBase} NewBase */
 /** @typedef {import('./machine-project.js').Proposal} Proposal */
+/** @typedef {import('./machine-project.js').Standing} Standing */
 
 /** A folder of the project. @param {string} root */
 export const folderSaid = (root) => (root === '' ? tr('the top') : withSignsShown(root));
@@ -100,4 +101,13 @@ export const baseSaid = (base) => {
     says: `${reason} ${tr('No run can begin until .git/yw/run.toml names the branch. Save this first, then write there, under [run]:')}`,
     write: `base = "${remote}<branch>"`,
   };
+};
+
+/** What is said once something of a project was saved, and the line that is missing still. @param {Pick<Standing, 'hasSettings' | 'base'>} before how it stood before @returns {{ says: string, write: string | null }} */
+export const savedSaid = ({ hasSettings, base }) => {
+  const write = hasSettings || base === null ? null : baseSaid(base).write;
+  const says = write === null
+    ? tr('Saved. The runs that begin next use what .git/yw/run.toml says now.')
+    : tr('Saved. No run can begin until .git/yw/run.toml names the branch. Write there, under [run]:');
+  return { says, write };
 };

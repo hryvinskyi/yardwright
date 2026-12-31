@@ -291,6 +291,14 @@ impl NewBase {
             Self::Unsaid { .. } => None,
         }
     }
+
+    /// Whether a run can begin before somebody writes a branch into the settings.
+    pub const fn lets_runs_begin(&self) -> bool {
+        match self {
+            Self::Named(_) => true,
+            Self::Unsaid { begins, .. } => begins.is_some(),
+        }
+    }
 }
 
 /// What was found of a project, with what a person needs to take something of it.

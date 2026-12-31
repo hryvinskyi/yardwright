@@ -492,6 +492,7 @@ export const TEXTS = Object.freeze({
   'Look at the project': 'Подивитися на проєкт',
   'Look at the project…': 'Проєкт…',
   'Saved. The runs that begin next use what .git/yw/run.toml says now.': 'Збережено. Наступні прогони виконуватимуть те, що тепер стоїть у .git/yw/run.toml.',
+  'Saved. No run can begin until .git/yw/run.toml names the branch. Write there, under [run]:': 'Збережено. Жоден прогон не почнеться, доки в .git/yw/run.toml не буде вказано гілку. Впишіть туди, у розділ [run]:',
   'Having the machine look at its project…': 'Машина дивиться на свій проєкт…',
   'yw looked at {count} files in {folder}.': { one: 'yw переглянув {count} файл у {folder}.', few: 'yw переглянув {count} файли в {folder}.', many: 'yw переглянув {count} файлів у {folder}.', other: 'yw переглянув {count} файлу в {folder}.' },
   'What you tick is written into .git/yw/run.toml there, and the runs that begin next execute it as you.': 'Позначене буде записано там у .git/yw/run.toml, і наступні прогони виконуватимуть це від вашого імені.',

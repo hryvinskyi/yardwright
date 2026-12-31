@@ -52,7 +52,7 @@ test('a checkout without run settings gets them from what is ticked and what is 
   await form.getByRole('textbox', { name: 'Command of your check 1' }).fill('./check types');
   await expect(becomes(form)).toHaveText(['Checks · test npm test -- --ci', 'Before the work · install npm ci', 'Checks · types ./check types']);
   await form.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('Saved. The runs that begin next use what .git/yw/run.toml says now.')).toBeVisible();
+  await expect(page.getByText('Saved. No run can begin until .git/yw/run.toml names the branch. Write there, under [run]: base = "upstream/<branch>"')).toBeVisible();
   await expect(look(page)).toBeFocused();
   expect(machine.project.asked.map(({ seen, wanted }) => ({ seen, wanted }))).toEqual([{
     seen: '1'.repeat(64),

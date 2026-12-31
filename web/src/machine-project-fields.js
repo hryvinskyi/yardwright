@@ -6,7 +6,7 @@ import { BOUNDS } from './machine-commands-form.js';
 import { WORDS } from './machine-commands-words.js';
 import { Fold } from './machine-fold.js';
 import { asked, isAsked, isLeftOut, isOpen, linesOf, unmetOf, withCheck, withCheckWords, withCommand, withTick, withoutCheck } from './machine-project-form.js';
-import { baseSaid, componentSaid, folderSaid, leftSaid, missingIn, questionSaid, saidBy, scriptSaid } from './machine-project-words.js';
+import { baseSaid, componentSaid, folderSaid, leftSaid, missingIn, questionSaid, savedSaid, saidBy, scriptSaid } from './machine-project-words.js';
 import { AddRow, RowButton, afterRow, useNextFocus } from './machine-rows-view.js';
 import { Group, Notes, TextBox, idAt, told } from './machine-setup-fields.js';
 import { h } from './preact.js';
@@ -206,6 +206,12 @@ const BaseSaid = ({ base }) => {
   return write === null
     ? h('p', { class: 'hint' }, says)
     : h('div', { class: 'setup__says' }, h('p', {}, says), h('p', {}, h(Code, { text: write })));
+};
+
+/** What is said once something was saved. @param {{ before: Parameters<typeof savedSaid>[0] }} props */
+export const ProjectSaved = ({ before }) => {
+  const { says, write } = savedSaid(before);
+  return write === null ? says : [`${says} `, h(Code, { text: write })];
 };
 
 /** What becomes of the file. @param {{ form: import('./machine-project-form.js').ProjectForm }} props */

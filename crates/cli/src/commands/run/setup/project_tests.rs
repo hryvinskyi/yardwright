@@ -67,6 +67,13 @@ fn a_project_with_more_than_an_answer_holds_is_told_in_part_and_only_that_part_i
         "{:?}",
         taken.answer
     );
+    let news = taken.news.unwrap();
+    assert!(
+        news.ends_with(
+            "No run can begin until they name the branch that work begins from: base under [run]."
+        ),
+        "{news}"
+    );
     let answers = fs::read_to_string(dir.path().join(".git/yw/init.toml")).unwrap();
     assert_eq!(answers.matches("[[answers]]").count(), shown.len());
 }
