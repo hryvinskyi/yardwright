@@ -20,7 +20,7 @@ One way to join changes and check them.
 |---|---|---|
 | `name` | a text, required | What a person calls it. No two candidates have the same name. |
 | `base` | a text | What the changes are joined to, like `origin/main`. Either this or `base_tag`. |
-| `base_tag` | a text | A pattern for tags, like `v*`: the changes are joined to the nearest tag of that kind that all of them come from. |
+| `base_tag` | a text | A pattern for tags, like `v*`: the changes are joined to the last release, which is the tag of that kind with the highest version. |
 | `recipient` | a text, required | Who gets the result, in a word of the project's own: a shared test build, a release. |
 | `trials` | a whole number | How many trials with commands one check may make. 25 when not set. |
 | `timeout` | a text | How long all trials of one check may take together, like `6h`. `2h` when not set. |

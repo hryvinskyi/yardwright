@@ -129,8 +129,8 @@ struct CandidateTable {
     name: String,
     /// What the changes are joined to, like `origin/main`. Either this or `base_tag`.
     base: Option<String>,
-    /// A pattern for tags, like `v*`: the changes are joined to the nearest tag of that kind that all of
-    /// them come from.
+    /// A pattern for tags, like `v*`: the changes are joined to the last release, which is the tag of that
+    /// kind with the highest version.
     base_tag: Option<String>,
     /// Who gets the result, in a word of the project's own: a shared test build, a release.
     recipient: String,

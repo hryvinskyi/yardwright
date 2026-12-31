@@ -61,8 +61,13 @@ pub enum Misplaced {
     #[error("the base {0} is no commit here")]
     NoBase(String),
     /// No tag fits.
-    #[error("no tag like {0} stands before all of the changes; fetch the tags, or name a base")]
+    #[error("no tag is like {0}; correct base_tag, or name a base")]
     NoTag(String),
+    /// Which release is the last one is not known.
+    #[error(
+        "the tags like {0} could not be read: the remote does not answer, or does not let you read it"
+    )]
+    TagsNotRead(String),
     /// A change has nothing in common with the base.
     #[error(
         "{change} and {base} have no commit in common here; a shallow clone may not show the one they have"
@@ -151,7 +156,7 @@ pub fn place_changes(
         commits.push(commit);
     }
     let commits = unless(wrong, commits)?;
-    let (name, base) = found(trees, base, &commits)?;
+    let (name, base) = found(trees, base)?;
     let mut wrong = Vec::new();
     for (change, commit) in listed.iter().zip(&commits) {
         if !trees.are_related(&base, commit)? {
@@ -192,12 +197,8 @@ pub fn place_changes(
     })
 }
 
-/// The name and the commit of `base` for changes at `commits`.
-fn found(
-    trees: &Trees,
-    base: &ReleaseBase,
-    commits: &[CommitSha],
-) -> Result<(String, CommitSha), PlacingError> {
+/// The name and the commit of `base`.
+fn found(trees: &Trees, base: &ReleaseBase) -> Result<(String, CommitSha), PlacingError> {
     let (found, wrong) = match base {
         ReleaseBase::Ref(name) => {
             let at = match commit_by(trees, name)? {
@@ -207,10 +208,11 @@ fn found(
             let found = at.map(|at| (name.clone(), at));
             (found, Misplaced::NoBase(name.clone()))
         }
-        ReleaseBase::Tag(pattern) => {
-            let found = trees.tag_before(commits, pattern)?;
-            (found, Misplaced::NoTag(pattern.clone()))
-        }
+        ReleaseBase::Tag(pattern) => match trees.last_release(pattern) {
+            Ok(found) => (found, Misplaced::NoTag(pattern.clone())),
+            Err(TreeError::Refused { .. }) => (None, Misplaced::TagsNotRead(pattern.clone())),
+            Err(error) => return Err(error.into()),
+        },
     };
     found.ok_or_else(|| PlacingError::Misplaced(vec![wrong]))
 }

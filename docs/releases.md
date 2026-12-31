@@ -181,10 +181,12 @@ title, item: (.closingIssuesReferences[0] | if . then "gh:\(.repository.owner.lo
 ### Choose what the changes are joined to
 
 - `base = "origin/main"` joins them to a branch: a shared test build, or a release from what is merged and what is not.
-- `base_tag = "v*"` joins them to the last release: the nearest tag of that kind that all of them come from. yw looks at
-  the tags of your checkout, so run `git fetch --tags` first. When one of the branches began before the last release,
-  the base is an older one; `yw candidate show` names it. What was merged after the tag and before a branch began comes
-  in with that branch, and counts among what it adds. A change that is merged already may be named too, by its commit.
+- `base_tag = "v*"` joins them to the last release: the tag of that kind with the highest version. `v1.10` is higher
+  than `v1.9`, and `v2.0-rc.1` lower than `v2.0`. yw asks the remote `origin` for its tags, and counts those that only
+  your checkout has too: when a tag was deleted at the remote, delete it here with `git tag -d`. `yw candidate show`
+  names the tag. For an older line of versions, write its own pattern, like `v1.*`. What was merged after the tag and
+  before a branch began comes in with that branch, and counts among what it adds. A change that is merged already may be
+  named too, by its commit.
 
 A change that the base holds already is listed as such and not joined.
 
@@ -301,7 +303,8 @@ the directory of their `outputs`, the commands that `reproduce` the failure, and
 | `#42 needs #41, which is left out (…); leave #42 out as well, or neither` | Do one of the two. |
 | `#42 needs item …, which none of the changes brings (…)` | The work item of the change waits for another. Add the change that brings it, or correct the item when it does not wait. |
 | `#42 is listed for the item gh:acme/widgets#12, which the project does not have.` | Have the list leave `item` out for such a change, or bring the issue into the project with `yw new gh:acme/widgets#12`. |
-| `no tag like v* stands before all of the changes; fetch the tags, or name a base` | Run `git fetch --tags`. |
+| `no tag is like v*; correct base_tag, or name a base` | Nothing was released under such a tag yet. Write the pattern of your tags, or `base` with a branch or a commit. |
+| `the tags like v* could not be read: …` | Try `git ls-remote --tags origin` in the same terminal. |
 | `… have no commit in common here; a shallow clone may not show the one they have` | Run `git fetch --unshallow`. |
 | `Another candidate of this repository is being checked. Wait for it, or stop it.` | Wait, or press Ctrl+C where it runs. |
 | `Joining changes without the settings of this machine takes Git 2.41 or newer, and this is …` | Update Git. |

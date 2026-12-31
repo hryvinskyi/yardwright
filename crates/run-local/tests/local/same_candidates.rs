@@ -169,7 +169,7 @@ fn what_other_changes_do_to_the_list_does_not_make_a_checked_candidate_another_o
             ]),
         ),
         (
-            "a new change was begun before the tag",
+            "a new change was begun before the last release",
             &scenario("base_tag = \"v*\""),
             lab.list_with([listed("#7", older.as_str(), &[])]),
         ),
@@ -288,7 +288,7 @@ fn a_candidate_that_would_be_another_one_now_is_told_with_what_changed() {
             lab.list(),
             None,
             one,
-            "no tag like v*".to_owned(),
+            "no tag is like v*".to_owned(),
         ),
     ] {
         match lab.compared(scenario, &list, waits_for, whole) {
@@ -319,7 +319,19 @@ fn a_base_that_moved_makes_it_another_one_and_a_remote_that_is_silent_leaves_it_
     );
     assert_eq!(moved, Sameness::Changed { what: vec![told] });
 
+    git(remote, &["update-ref", "refs/tags/v1", lab.base.as_str()]);
+    let onto_a_release = scenario("base_tag = \"v*\"");
+    let released = || lab.compared(&onto_a_release, &lab.list(), None, lab.at("#1"));
+    assert_eq!(released(), Sameness::Same);
+    git(remote, &["update-ref", "refs/tags/v2", "main"]);
+    let after = released();
+    let Sameness::Changed { what } = &after else {
+        panic!("{after:?}");
+    };
+    assert!(what[0].contains("and v2 is at "), "{what:?}");
+
     fs::rename(remote, lab.bench.dir.path().join("away")).unwrap();
-    let silent = compared();
-    assert!(matches!(silent, Sameness::Unknown { .. }), "{silent:?}");
+    for silent in [compared(), released()] {
+        assert!(matches!(silent, Sameness::Unknown { .. }), "{silent:?}");
+    }
 }

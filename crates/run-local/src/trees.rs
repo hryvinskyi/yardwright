@@ -36,6 +36,7 @@ mod obstacles;
 mod opened;
 mod placed;
 mod published;
+mod released;
 mod remade_merges;
 #[cfg(test)]
 mod remade_merges_tests;

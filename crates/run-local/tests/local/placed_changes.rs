@@ -1,5 +1,8 @@
 //! Where changes stand in the history, with real git.
 
+use std::fs;
+use std::path::Path;
+
 use yw_candidate::{ChangeName, Need, Needed, Revision};
 use yw_domain::commit::CommitSha;
 use yw_run_local::{
@@ -91,27 +94,29 @@ fn a_change_needs_those_whose_commits_it_holds_and_those_the_project_names() {
 }
 
 #[test]
-fn the_base_is_the_nearest_tag_that_all_changes_come_from() {
+fn a_change_that_began_before_the_last_release_goes_onto_that_release() {
     let bench = bench();
-    let one = change(&bench, "one", "main", "one.txt", "one\n");
-    let dir = &bench.checkout;
-    git(dir, &["update-ref", "refs/tags/v1", "origin/main~1"]);
-    git(dir, &["update-ref", "refs/tags/v2", "origin/main"]);
-    git(dir, &["update-ref", "refs/tags/v3", one.as_str()]);
-    let from_old = change(&bench, "old", "main~1", "old.txt", "old\n");
-    let of_one = listed("#1", one.as_str(), &[]);
-    let of_old = listed("#2", from_old.as_str(), &[]);
-    let base = |list: &[ListedChange]| place(&bench, "tag v*", list).unwrap().base;
-    // A tag of the change itself leaves nothing to join.
-    assert_eq!(base(std::slice::from_ref(&of_one)).name, "v3");
-    let both = base(&[of_one.clone(), of_old]);
-    assert_eq!(both.name, "v1");
-    assert_eq!(
-        both.revision.as_str(),
-        commit(dir, "origin/main~1").as_str()
-    );
-    let none = place(&bench, "tag w*", &[of_one]).unwrap_err();
+    let old = change(&bench, "old", "main~1", "old.txt", "old\n");
+    let list = [listed("#1", old.as_str(), &[])];
+    let tag = |dir: &Path, name: &str, at: &str| {
+        git(dir, &["update-ref", &format!("refs/tags/{name}"), at]);
+    };
+    tag(&bench.checkout, "v9", "origin/main~1");
+    let base = || place(&bench, "tag v*", &list).unwrap().base;
+    assert_eq!(base().name, "v9");
+
+    // The checkout has not fetched this one.
+    tag(&bench.remote, "v10", "main");
+    let placed = base();
+    assert_eq!(placed.name, "v10");
+    let released = commit(&bench.remote, "main");
+    assert_eq!(placed.revision.as_str(), released.as_str());
+
+    let none = place(&bench, "tag w*", &list).unwrap_err();
     assert_eq!(none, [Misplaced::NoTag("w*".to_owned())]);
+    fs::rename(&bench.remote, bench.dir.path().join("away")).unwrap();
+    let silent = place(&bench, "tag v*", &list).unwrap_err();
+    assert_eq!(silent, [Misplaced::TagsNotRead("v*".to_owned())]);
 }
 
 #[test]

@@ -100,32 +100,6 @@ impl Trees {
         Ok(has_commit(self.checkout(), commit)?)
     }
 
-    /// The nearest tag that matches `pattern` and that all of `commits` come after, with its commit.
-    ///
-    /// # Errors
-    /// [`TreeError`] when git could not be run.
-    pub fn tag_before(
-        &self,
-        commits: &[CommitSha],
-        pattern: &str,
-    ) -> Result<Option<(String, CommitSha)>, TreeError> {
-        let shared = ["merge-base", "--octopus"].into_iter();
-        let shared = shared.chain(commits.iter().map(CommitSha::as_str));
-        let shared = run(self.checkout(), shared)?;
-        if !shared.status.success() {
-            return Ok(None);
-        }
-        let shared = String::from_utf8_lossy(&shared.stdout);
-        let look = ["describe", "--tags", "--abbrev=0", "--match", pattern];
-        let found = run(self.checkout(), look.into_iter().chain([shared.trim_end()]))?;
-        if !found.status.success() {
-            return Ok(None);
-        }
-        let tag = String::from_utf8_lossy(&found.stdout).trim_end().to_owned();
-        let at = self.commit_named(&format!("refs/tags/{tag}"))?;
-        Ok(at.map(|at| (tag, at)))
-    }
-
     /// Whether the two commits have one in common that both come after. In a shallow clone it may not be
     /// known.
     ///

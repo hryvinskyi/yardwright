@@ -204,30 +204,6 @@ fn a_commit_that_only_the_remote_has_is_brought_and_no_ref_changes() {
 }
 
 #[test]
-fn the_tag_to_start_from_is_the_nearest_that_all_come_after() {
-    let bench = bench();
-    let dir = &bench.checkout;
-    let of = |commits: &[&CommitSha], pattern: &str| {
-        let commits: Vec<CommitSha> = commits.iter().copied().cloned().collect();
-        bench.trees.tag_before(&commits, pattern).unwrap()
-    };
-    let old = commit(dir, "main~1");
-    let new = commit(dir, "main");
-    let one = change(&bench, "one", "main", "one.txt", "one\n");
-    let two = change(&bench, "two", "main", "two.txt", "two\n");
-    let early = change(&bench, "early", "main~1", "early.txt", "early\n");
-    for (tag, at) in [("v1", &old), ("v2", &new), ("v3", &one), ("nightly", &new)] {
-        git(
-            dir,
-            &["update-ref", &format!("refs/tags/{tag}"), at.as_str()],
-        );
-    }
-    assert_eq!(of(&[&one, &two], "v*"), Some(("v2".to_owned(), new)));
-    assert_eq!(of(&[&two, &early], "v*"), Some(("v1".to_owned(), old)));
-    assert_eq!(of(&[&two], "w*"), None);
-}
-
-#[test]
 fn what_a_commit_brings_beyond_the_base_is_known() {
     let bench = bench();
     let base = commit(&bench.checkout, "main");
