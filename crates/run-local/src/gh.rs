@@ -19,7 +19,7 @@ mod publication;
 mod pulls;
 mod transport;
 
-pub use ci::CiJob;
+pub use ci::{CiJob, Rerun};
 pub use publication::{CheckedPrStatus, ObservedPull};
 
 #[cfg(test)]

@@ -52,6 +52,9 @@ mod opened_trees;
 mod prepared_tree;
 #[cfg(test)]
 #[cfg(unix)]
+mod programs;
+#[cfg(test)]
+#[cfg(unix)]
 mod publish;
 #[cfg(test)]
 #[cfg(unix)]

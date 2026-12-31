@@ -45,6 +45,12 @@ fn said(lab: &Lab) -> Vec<String> {
         .collect()
 }
 
+/// How often the forge was asked to run the refused job again.
+fn asked_to_run_again(lab: &Lab) -> usize {
+    let calls = fs::read_to_string(lab.bin.join("forge-calls")).unwrap();
+    calls.matches("/rerun-failed-jobs").count()
+}
+
 fn published(lab: &Lab, item: &str) -> String {
     git(&lab.remote(), &["rev-parse", &lab.branch(item)])
         .trim()
@@ -123,13 +129,47 @@ fn work_the_forges_checks_refuse_is_fixed_on_the_same_pull_request_and_then_appr
 
 #[test]
 fn a_refusal_that_a_second_run_of_the_job_takes_back_never_reaches_the_agent() {
-    let lab = watched("", "reruns = 1");
+    for is_answered in [true, false] {
+        let lab = watched("", "reruns = 1");
+        fs::write(lab.bin.join("ci-flaky"), "failure").unwrap();
+        if !is_answered {
+            fs::write(lab.bin.join("rerun-unanswered"), "").unwrap();
+        }
+        let item = lab.item(52, "Skip refunds of zero");
+        let ran = lab.yw(&["run", &item]);
+        assert!(ran.status.success(), "{}", text(&ran.stderr));
+        assert_eq!(lab.calls("implement"), 1, "answered: {is_answered}");
+        assert_eq!(said(&lab), [format!("/deploy {}", published(&lab, &item))]);
+    }
+}
+
+/// The forge may have started the job again all the same, so its old answer counts only once nothing shows that.
+#[test]
+fn a_refusal_stands_once_it_is_plain_that_the_job_does_not_run_again() {
+    let lab = watched("", "reruns = 1\nperson = [\"tests\"]");
     fs::write(lab.bin.join("ci-flaky"), "failure").unwrap();
-    let item = lab.item(52, "Skip refunds of zero");
+    fs::write(lab.bin.join("rerun-lost"), "").unwrap();
+    let item = lab.item(54, "Skip refunds of zero");
     let ran = lab.yw(&["run", &item]);
-    assert!(ran.status.success(), "{}", text(&ran.stderr));
-    assert_eq!(lab.calls("implement"), 1);
-    assert_eq!(said(&lab), [format!("/deploy {}", published(&lab, &item))]);
+    let out = text(&ran.stdout);
+    assert!(out.contains("its checks refuse the commit"), "{out}");
+    assert_eq!(asked_to_run_again(&lab), 1);
+}
+
+#[test]
+fn a_run_cut_off_as_it_had_a_job_run_again_neither_asks_twice_nor_acts_on_the_old_refusal() {
+    let lab = watched("", "reruns = 1\ntimeout = \"3s\"");
+    for file in ["rerun-lost", "crash-rerun"] {
+        fs::write(lab.bin.join(file), "").unwrap();
+    }
+    fs::write(lab.bin.join("ci-flaky"), "failure").unwrap();
+    let item = lab.item(55, "Skip refunds of zero");
+    let cut_off = lab.yw(&["run", &item]);
+    assert!(!cut_off.status.success(), "{}", text(&cut_off.stdout));
+    let resumed = lab.yw(&["run", "resume", &key_of_the_run(&lab)]);
+    let out = text(&resumed.stdout);
+    assert!(out.contains("its checks gave no answer in time"), "{out}");
+    assert_eq!((asked_to_run_again(&lab), lab.calls("implement")), (1, 1));
 }
 
 #[test]

@@ -256,6 +256,16 @@ impl FakeGitHub {
         });
     }
 
+    /// The next `PATCH` of `path` (the path alone, no query) is answered with `status` and changes
+    /// nothing; each call queues one more such answer.
+    pub fn fail_next_patch(&self, path: &str, status: u16) {
+        lock(&self.state).failures.push(Failure {
+            method: "PATCH".to_owned(),
+            path: path.to_owned(),
+            status,
+        });
+    }
+
     /// The next `GET` of `path` (the path alone, no query) is answered with `status`; each call
     /// queues one more such answer.
     pub fn fail_next_get(&self, path: &str, status: u16) {

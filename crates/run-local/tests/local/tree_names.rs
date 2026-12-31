@@ -1,8 +1,7 @@
 //! The names of the files of a tree, listed with real git.
 
-use std::fs::{self, File, Permissions};
+use std::fs::{self, File};
 use std::io::Write as _;
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime};
@@ -14,6 +13,7 @@ use yw_domain::run::tree_files::{SoughtName, TreeFiles};
 use yw_run_local::{Unfit, named_files};
 
 use crate::copied_files::copy;
+use crate::programs::write_program;
 use crate::trees::{Bench, branch, git, key};
 
 /// The names a list tells, and whether it says that these are all.
@@ -236,12 +236,7 @@ fn there_is_no_list_once_the_time_is_over_or_where_no_repository_is() {
 fn program(dir: &Path, name: &str, then: &str) -> PathBuf {
     let path = dir.join(name);
     let ran = dir.join(format!("{name}-ran"));
-    fs::write(
-        &path,
-        format!("#!/bin/sh\necho >> {}\n{then}\n", ran.display()),
-    )
-    .unwrap();
-    fs::set_permissions(&path, Permissions::from_mode(0o755)).unwrap();
+    write_program(&path, &format!("echo >> {}\n{then}", ran.display()));
     path
 }
 

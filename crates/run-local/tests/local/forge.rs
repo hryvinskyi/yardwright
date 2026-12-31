@@ -1,7 +1,6 @@
 //! The local process boundary of the REST forge.
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -17,7 +16,9 @@ use yw_run::{
     Forge, ForgeBranch, ForgeError, HeadRepository, NamedPullError, NewPullRequest, PrState,
     PublicationTarget, PullRequests, RetargetError, RunKey,
 };
-use yw_run_local::GhForge;
+use yw_run_local::{GhForge, Rerun};
+
+use crate::programs::write_program;
 
 struct Fake {
     directory: tempfile::TempDir,
@@ -34,12 +35,12 @@ impl Fake {
     fn taking(pattern: &str, script: &str) -> Self {
         let directory = tempfile::tempdir().unwrap();
         let program = directory.path().join("gh");
-        fs::write(&program, format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> calls\ncase \"$1 $2 $3\" in {pattern}) ;; *) exit 2 ;; esac\n{script}"
-        )).unwrap();
-        let mut permissions = fs::metadata(&program).unwrap().permissions();
-        permissions.set_mode(0o700);
-        fs::set_permissions(&program, permissions).unwrap();
+        write_program(
+            &program,
+            &format!(
+                "printf '%s\\n' \"$*\" >> calls\ncase \"$1 $2 $3\" in {pattern}) ;; *) exit 2 ;; esac\n{script}"
+            ),
+        );
         Self { directory, program }
     }
 
@@ -427,10 +428,9 @@ fn a_pull_request_that_github_tells_in_place_of_the_named_one_is_not_taken_for_i
     );
 }
 
-/// Only a base that is another one is told as one: a pull request of another branch is not the run's.
-#[test]
-fn a_pull_request_that_goes_elsewhere_now_is_refused_with_the_branch_it_goes_into() {
-    let target = PublicationTarget {
+/// The commit that a run has published to `acme/widgets`.
+fn published() -> PublicationTarget {
+    PublicationTarget {
         run: RunKey::parse("r-1").unwrap(),
         repository: "acme/widgets".to_owned(),
         base: BranchName::parse("main").unwrap(),
@@ -442,7 +442,13 @@ fn a_pull_request_that_goes_elsewhere_now_is_refused_with_the_branch_it_goes_int
         unreviewed: false,
         account: None,
         story: None,
-    };
+    }
+}
+
+/// Only a base that is another one is told as one: a pull request of another branch is not the run's.
+#[test]
+fn a_pull_request_that_goes_elsewhere_now_is_refused_with_the_branch_it_goes_into() {
+    let target = published();
     for (base, head, told) in [
         ("release/2", "alice/7-work", Some("release/2")),
         ("release/2", "bob/other", None),
@@ -465,6 +471,44 @@ fn a_pull_request_that_goes_elsewhere_now_is_refused_with_the_branch_it_goes_int
         };
         let goes_into = goes_into.map(|base| base.to_string());
         assert_eq!(goes_into.as_deref(), told, "{base} {head}");
+    }
+}
+
+/// An agent must not mend what may already run again.
+#[test]
+fn a_request_to_run_jobs_again_is_refused_only_where_github_surely_did_not_take_it() {
+    let answered = |status: &str| format!("printf 'HTTP/2.0 {status}\\r\\n\\r\\n{{}}'; exit 1");
+    let again = |script: &str, is_stopped: bool| {
+        let fake = Fake::taking("'api --method POST'", script);
+        let stop = Arc::new(AtomicBool::new(is_stopped));
+        let forge = fake
+            .forge()
+            .with_budget(Instant::now() + Duration::from_secs(20), stop);
+        forge.rerun_failed(&published(), 31)
+    };
+    let taken = "printf 'HTTP/2.0 201 Created\\r\\n\\r\\n{}'";
+    assert_eq!(again(taken, false), Rerun::Taken);
+    assert_eq!(again(taken, true), Rerun::Refused, "gh was never started");
+    for (script, answer) in [
+        (answered("403 Forbidden"), Rerun::Refused),
+        (answered("408 Request Timeout"), Rerun::Unknown),
+        (answered("502 Bad Gateway"), Rerun::Unknown),
+        (
+            "echo 'unexpected EOF' >&2; exit 1".to_owned(),
+            Rerun::Unknown,
+        ),
+    ] {
+        assert_eq!(again(&script, false), answer, "{script}");
+    }
+}
+
+#[test]
+fn the_jobs_of_a_workflow_are_over_only_once_github_says_that_it_is_completed() {
+    for (status, is_over) in [("completed", true), ("queued", false)] {
+        let fake = Fake::new("cat GET");
+        fake.keep("GET", "200 OK", &serde_json::json!({ "status": status }));
+        assert_eq!(fake.forge().is_over(&published(), 31).unwrap(), is_over);
+        assert!(fake.calls()[0].ends_with(" repos/acme/widgets/actions/runs/31"));
     }
 }
 

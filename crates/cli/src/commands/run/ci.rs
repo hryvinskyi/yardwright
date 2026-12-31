@@ -1,7 +1,6 @@
 //! The forge's checks on a run's open pull request: waited for, returned to the agent when they
 //! refuse the commit, and answered with the repository's comment when they accept it.
 
-use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -22,6 +21,7 @@ use yw_run_local::{
 use super::super::journal::Journal;
 use super::super::journal::record::{CiOutcome, CiRecord, Record};
 use super::super::way_back::request_in;
+use super::ci_again::Reruns;
 use super::publication::by_its_base_now;
 use super::reviewed::reconcile_review;
 use super::saved::{begin_stage, checkpoint};
@@ -196,6 +196,7 @@ async fn answer(
     // Once for each wait: work that the checks refuse with the base in is refused with the next one too.
     let mut base_is_in = false;
     let mut turned_down = false;
+    let mut reruns = Reruns::default();
     loop {
         if watch.stop.load(Ordering::Relaxed) {
             return Ok(Answer::Stopped);
@@ -228,6 +229,7 @@ async fn answer(
                     started = Instant::now();
                 }
                 (accepted_before, base_comes, base_is_in) = (false, false, true);
+                reruns = Reruns::default();
                 if let Some(ci) = &mut record.ci {
                     ci.go_on_with(head);
                 }
@@ -237,6 +239,14 @@ async fn answer(
             }
             Ok(Look::Jobs(mut jobs)) => {
                 unread = false;
+                let is_over = |workflow| {
+                    let read = watch.forge.is_over(target, workflow);
+                    let unread = |error: &yw_run::ForgeError| {
+                        tracing::debug!(%error, "whether the jobs run again could not be read");
+                    };
+                    read.inspect_err(unread).ok()
+                };
+                reruns.settle(&jobs, journal, record, is_over)?;
                 let ci = record
                     .ci
                     .get_or_insert_with(|| CiRecord::of(target.head.clone()));
@@ -248,32 +258,30 @@ async fn answer(
                 }
                 let checks = checks_of(&jobs);
                 let standing = judge_ci(&checks, &watch.settings.required);
+                let is_fixed_here = watch.fixable && ci.with_base.is_none();
+                let may_run_again = matches!(standing, CiStanding::Cancelled | CiStanding::Refused)
+                    && !base_comes
+                    && ci.reruns < watch.settings.reruns;
+                let run_again = may_run_again
+                    && reruns.start(&jobs, journal, record, |workflow| {
+                        watch.forge.rerun_failed(target, workflow)
+                    })?;
+                if watch.stop.load(Ordering::Relaxed) {
+                    return Ok(Answer::Stopped);
+                }
                 match standing {
                     // The old commit keeps its refusal until the branch shows the new one.
                     _ if base_comes => {}
+                    _ if run_again => journal.note("ci_jobs_asked_to_run_again"),
                     CiStanding::Running | CiStanding::Skipped => {}
                     // A workflow that starts after another has ended appears a moment later.
                     CiStanding::Passed if !accepted_before => {}
                     CiStanding::Passed => return Ok(judged(watch, target, &jobs, watch.fixable)),
-                    CiStanding::Interrupted => {
+                    CiStanding::Interrupted | CiStanding::Cancelled => {
                         return Ok(Answer::Left(CiOutcome::Interrupted));
                     }
-                    CiStanding::Cancelled => {
-                        if ci.reruns >= watch.settings.reruns
-                            || !started_again(watch, target, &jobs, ci)
-                        {
-                            return Ok(Answer::Left(CiOutcome::Interrupted));
-                        }
-                        journal.note("ci_cancelled_jobs_started_again");
-                        checkpoint(journal, record)?;
-                    }
                     CiStanding::Refused => {
-                        if ci.reruns < watch.settings.reruns
-                            && started_again(watch, target, &jobs, ci)
-                        {
-                            journal.note("ci_refused_jobs_started_again");
-                            checkpoint(journal, record)?;
-                        } else if !base_is_in && mended(watch, target, &checks) {
+                        if !base_is_in && mended(watch, target, &checks) {
                             if let Err(refused) = may_take_its_base(record, journal) {
                                 journal.note("ci_base_not_brought_in");
                                 journal.note(&refused.message);
@@ -297,8 +305,7 @@ async fn answer(
                                 }
                             }
                         } else {
-                            let fixable = watch.fixable && ci.with_base.is_none();
-                            return Ok(judged(watch, target, &jobs, fixable));
+                            return Ok(judged(watch, target, &jobs, is_fixed_here));
                         }
                     }
                 }
@@ -440,62 +447,6 @@ fn mended(watch: &Watch<'_>, target: &PublicationTarget, checks: &[CiCheck]) -> 
     })
 }
 
-/// Starts the refused jobs again by `rerun`, which says whether the forge took a workflow, and then
-/// those that were cut off. Whether every refused one could be; where none refused, whether every one
-/// that was cut off could.
-fn restart(jobs: &[CiJob], ci: &mut CiRecord, rerun: impl Fn(u64) -> bool) -> bool {
-    let of = |standing: CiStanding| {
-        jobs.iter()
-            .filter(move |job| job.check.standing == standing)
-    };
-    let Some(refused) = of(CiStanding::Refused)
-        .map(|job| job.workflow)
-        .collect::<Option<BTreeSet<_>>>()
-    else {
-        return false;
-    };
-    let cut_off: BTreeSet<_> = of(CiStanding::Cancelled)
-        .filter_map(|job| job.workflow)
-        .filter(|workflow| !refused.contains(workflow))
-        .collect();
-    if refused.is_empty() && cut_off.is_empty() {
-        return false;
-    }
-    ci.reruns += 1;
-    let mut again = |workflow: &u64| {
-        let taken = rerun(*workflow);
-        if taken {
-            ci.restarted.extend(
-                of(CiStanding::Refused)
-                    .chain(of(CiStanding::Cancelled))
-                    .filter(|job| job.workflow == Some(*workflow))
-                    .filter_map(|job| job.job),
-            );
-        }
-        taken
-    };
-    if !refused.iter().all(&mut again) {
-        return false;
-    }
-    let every_other = cut_off.iter().all(again);
-    every_other || !refused.is_empty()
-}
-
-fn started_again(
-    watch: &Watch<'_>,
-    target: &PublicationTarget,
-    jobs: &[CiJob],
-    ci: &mut CiRecord,
-) -> bool {
-    restart(jobs, ci, |workflow| {
-        watch
-            .forge
-            .rerun_failed(target, workflow)
-            .inspect_err(|error| tracing::debug!(%error, "the jobs could not be started again"))
-            .is_ok()
-    })
-}
-
 /// What the checks say once all have answered. A refusal is an agent's to answer where the commit
 /// is `fixable`: the run has the tree that made it.
 fn judged(watch: &Watch<'_>, target: &PublicationTarget, jobs: &[CiJob], fixable: bool) -> Answer {
@@ -573,56 +524,5 @@ async fn pause(time: Duration, stop: &AtomicBool) {
     let until = Instant::now() + time;
     while Instant::now() < until && !stop.load(Ordering::Relaxed) {
         tokio::time::sleep(Duration::from_millis(100).min(time)).await;
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn job(id: u64, workflow: Option<u64>, standing: CiStanding) -> CiJob {
-        CiJob {
-            check: CiCheck {
-                name: format!("job {id}"),
-                standing,
-            },
-            job: Some(id),
-            workflow,
-        }
-    }
-
-    #[test]
-    fn a_job_that_was_cut_off_never_keeps_a_refused_one_from_running_again() {
-        use CiStanding::{Cancelled, Refused};
-        let refused = || job(1, Some(31), Refused);
-        let cut_off = || job(2, Some(30), Cancelled);
-        for (jobs, taken, went_on, restarted) in [
-            (vec![cut_off(), refused()], vec![30, 31], true, vec![1, 2]),
-            (vec![cut_off(), refused()], vec![31], true, vec![1]),
-            (vec![cut_off(), refused()], vec![30], false, vec![]),
-            (vec![cut_off()], vec![30], true, vec![2]),
-            (vec![cut_off()], vec![], false, vec![]),
-            (
-                vec![refused(), job(3, None, Refused)],
-                vec![31],
-                false,
-                vec![],
-            ),
-            (
-                vec![refused(), job(3, None, Cancelled)],
-                vec![31],
-                true,
-                vec![1],
-            ),
-        ] {
-            let head = CommitSha::parse("0000000000000000000000000000000000000001").unwrap();
-            let mut ci = CiRecord::of(head);
-            let answer = restart(&jobs, &mut ci, |workflow| taken.contains(&workflow));
-            assert_eq!(
-                (answer, ci.restarted.into_iter().collect::<Vec<_>>()),
-                (went_on, restarted),
-                "{jobs:?} where the forge takes {taken:?}"
-            );
-        }
     }
 }

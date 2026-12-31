@@ -20,6 +20,8 @@ mod branch_names;
 mod caller;
 #[path = "ci.rs"]
 mod ci;
+#[path = "ci_again.rs"]
+mod ci_again;
 #[path = "ci_told.rs"]
 mod ci_told;
 #[path = "claims.rs"]

@@ -298,6 +298,9 @@ fn what_is_asked_of_a_pull_request_and_refused_is_told_before_any_wait_for_its_c
     assert_eq!(looks(), before);
 
     fs::remove_file(lab.bin.join("ci-slow")).unwrap();
+    let path = lab.api.join(".git/yw/run.toml");
+    let settings = fs::read_to_string(&path).unwrap();
+    fs::write(&path, settings.replace("timeout = \"1s\"", "")).unwrap();
     resume(&lab, &key);
     let head = published(&lab, &item);
     assert_eq!(said(&lab), [format!("/deploy {head}")]);

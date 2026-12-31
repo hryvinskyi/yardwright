@@ -321,8 +321,7 @@ fn an_actions_author_settles_it_and_an_admin_settles_anyones() {
 }
 
 #[test]
-fn an_admin_retries_a_blocked_or_failed_action_afresh_and_a_removed_members_under_the_admins_token()
-{
+fn a_blocked_or_failed_action_is_retried_afresh_and_a_removed_members_under_the_admins_token() {
     let mut removed = Action {
         last_error: Some(MEMBER_REMOVED.to_owned()),
         not_before: Some(at(2)),
@@ -333,7 +332,10 @@ fn an_admin_retries_a_blocked_or_failed_action_afresh_and_a_removed_members_unde
     assert_eq!(removed.author, Some(BOB));
     assert_eq!(removed.attempts, 0);
     assert_eq!(removed.not_before, None);
-    assert_eq!(removed.last_error, None);
+    assert!(
+        removed.may_have_landed(removed.state),
+        "nobody says whether it was sent"
+    );
 
     let mut failed = Action {
         last_error: Some("GitHub answered 502".to_owned()),
@@ -343,6 +345,10 @@ fn an_admin_retries_a_blocked_or_failed_action_afresh_and_a_removed_members_unde
     assert_eq!(failed.state, ActionState::Queued);
     assert_eq!(failed.author, Some(ALICE), "its author's token writes it");
     assert_eq!(failed.attempts, 0);
+    assert!(
+        failed.may_have_landed(failed.state),
+        "its last answer may have been lost"
+    );
 
     for state in [
         ActionState::Queued,
@@ -420,6 +426,8 @@ fn a_write_that_waited_for_a_token_goes_back_to_being_looked_for_when_it_may_hav
         ..action(ActionState::Held)
     };
     unasked.lose_unasked(at(1)).unwrap();
+    let mut retried = action(ActionState::Failed);
+    retried.retry(at(1), ALICE).unwrap();
     let rows = [
         // nobody knew whether it landed before it waited
         (
@@ -434,6 +442,8 @@ fn a_write_that_waited_for_a_token_goes_back_to_being_looked_for_when_it_may_hav
         (fresh, ActionState::Queued, false),
         // lost for a refused request: still withdrawn when it never landed
         (unasked, ActionState::Unknown, true),
+        // tried again by its author after its attempts ran out
+        (retried, ActionState::Unknown, true),
     ];
     for (before, state, unknown) in rows {
         let unasked = before.was_unasked();

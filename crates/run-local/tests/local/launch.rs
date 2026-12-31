@@ -22,6 +22,8 @@ use yw_run_local::{
     StageRecords,
 };
 
+use crate::programs::write_program;
+
 #[path = "profile_timeout.rs"]
 mod profile_timeout;
 
@@ -358,12 +360,9 @@ struct Installed {
 impl Installed {
     /// Puts a program in `tree` whose help is `help` and which works as `works`.
     fn in_tree(tree: &Path, help: &str, works: &str) -> Self {
-        use std::os::unix::fs::PermissionsExt as _;
         let program = tree.join("agent");
-        let script =
-            format!("#!/bin/sh\nif [ \"$1\" = --help ]; then echo '{help}'; exit; fi\n{works}\n");
-        fs::write(&program, script).unwrap();
-        fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+        let script = format!("if [ \"$1\" = --help ]; then echo '{help}'; exit; fi\n{works}");
+        write_program(&program, &script);
         Self {
             program: Box::leak(program.display().to_string().into_boxed_str()),
         }

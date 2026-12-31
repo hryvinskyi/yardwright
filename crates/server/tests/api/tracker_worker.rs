@@ -693,6 +693,59 @@ async fn a_comment_whose_first_post_landed_but_lost_its_answer_is_found_on_the_r
 }
 
 #[tokio::test]
+async fn a_comment_that_landed_as_its_attempts_ran_out_is_found_when_its_author_tries_it_again() {
+    let hub = Hub::new(&claimed_or_severity()).await;
+    let item = hub.published("Refund rounding").await;
+    hub.note(&hub.bob, item, "Seen again in production.").await;
+    for _ in 0..4 {
+        hub.github
+            .fail_next_post("/repos/acme/widgets/issues/1/comments", 502);
+    }
+    for wait in [30, 60, 120, 240] {
+        hub.pass().await;
+        hub.world.fakes.clock.advance(Duration::seconds(wait));
+    }
+    hub.github.lose_next_write_answer();
+    hub.pass().await;
+    let failed = hub.of_kind(item, ActionKind::Comment).await.remove(0);
+    assert_eq!(failed.state, ActionState::Failed, "{failed:?}");
+    assert_eq!(hub.github.comments("acme/widgets", 1).len(), 1);
+
+    let retry = format!("/v1/admin/tracker/actions/{}/retry", failed.id);
+    hub.ok(&hub.bob, &retry, json!({})).await;
+    hub.pass().await;
+
+    assert_eq!(hub.github.comments("acme/widgets", 1).len(), 1);
+    let done = hub.of_kind(item, ActionKind::Comment).await.remove(0);
+    assert_eq!(done.state, ActionState::Done);
+}
+
+#[tokio::test]
+async fn the_comment_of_a_close_that_github_put_off_is_not_posted_again_with_the_close() {
+    let hub = Hub::new(&claimed_or_severity()).await;
+    let kept = hub
+        .create(&hub.alice, "Rounding of totals", json!({}))
+        .await;
+    let item = hub.published("Refund rounding").await;
+    let links = format!("/v1/items/{item}/links");
+    let linked = hub
+        .ok(&hub.alice, &links, json!({"to": kept, "kind": "same"}))
+        .await;
+    assert_eq!(linked["dropped"], item);
+    hub.github
+        .fail_next_patch("/repos/acme/widgets/issues/1", 429);
+    hub.pass().await;
+    assert_eq!(hub.github.comments("acme/widgets", 1).len(), 1);
+    assert_eq!(hub.github.issues("acme/widgets")[0].state, "open");
+
+    hub.world.fakes.clock.advance(Duration::minutes(10));
+    hub.pass().await;
+
+    assert_eq!(hub.github.issues("acme/widgets")[0].state, "closed");
+    assert_eq!(hub.github.comments("acme/widgets", 1).len(), 1);
+}
+
+#[tokio::test]
 async fn a_claim_whose_issue_was_opened_without_an_answer_gets_that_issue_from_the_worker_and_no_second()
  {
     let hub = Hub::new(&claimed_or_severity()).await;

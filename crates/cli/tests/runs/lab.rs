@@ -41,7 +41,9 @@ pub const API_REMOTE: &str = "https://github.com/acme/api.git";
 /// Alice opened every pull request, or whoever the file `author-<number>` names. The branch of one is in the
 /// repository that a file `fork-<number>` names, where there is one.
 /// A file `crash-base` ends the run's process once the forge has taken its request, once. The merge
-/// does not land while a file `base-waits` is there. An issue has the labels in the file
+/// does not land while a file `base-waits` is there. No answer comes to the request to run a refused job again
+/// with a file `rerun-unanswered`, and with `rerun-lost` the forge never got it either; `crash-rerun` ends the
+/// run's process once it is sent, once. An issue has the labels in the file
 /// `labels-<number>`, a line each, whatever repository it is of; GitHub knows none without that file.
 const GH: &str = r#"#!/bin/sh
 here=$(cd "$(dirname "$0")" && pwd)
@@ -176,7 +178,12 @@ case "$method $endpoint" in
   if [ -f "$here/stop-in-log" ]; then rm "$here/stop-in-log"; kill -TERM $PPID; fi
   answer '200 OK' "2026-01-02T03:04:05.1234567Z the refund leaves no $(cat "$here/ci-wants" 2>/dev/null)
 2026-01-02T03:04:06.1234567Z ##[error]Process completed with exit code 1." ;;
-"POST repos/acme/api/actions/runs/31/rerun-failed-jobs") echo again >> "$here/reruns"; answer '201 Created' '{}' ;;
+"POST repos/acme/api/actions/runs/31/rerun-failed-jobs")
+  [ -f "$here/rerun-lost" ] || echo again >> "$here/reruns"
+  if [ -f "$here/crash-rerun" ]; then rm "$here/crash-rerun"; kill -9 $PPID; exit 1; fi
+  if [ -f "$here/rerun-lost" ] || [ -f "$here/rerun-unanswered" ]; then exit 1; fi
+  answer '201 Created' '{}' ;;
+"GET repos/acme/api/actions/runs/31") answer '200 OK' '{"status":"completed"}' ;;
 "GET repos/acme/api/compare/"*)
   range=${endpoint#*/compare/}; range=${range%%\?*}
   if at_remote merge-base --is-ancestor "${range%%...*}" "${range##*...}"; then answer '200 OK' '{"status":"ahead"}'

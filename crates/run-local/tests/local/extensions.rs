@@ -2,11 +2,11 @@
 
 use std::ffi::OsString;
 use std::fs;
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
 use yw_run_local::{Extensions, RunFile, RunSettings};
 
+use crate::programs::write_program;
 use crate::trees::{Bench, branch, git, key};
 
 /// What a manifest holds beside the operations, the variables and the settings.
@@ -18,8 +18,7 @@ const LICENCES: &str = "contract = 1\nid = \"example.licences\"\nversion = \"1.4
 pub(crate) fn plugged_in(folder: &Path, more: &str, script: &str) -> PathBuf {
     fs::create_dir_all(folder).unwrap();
     let program = folder.join("judge");
-    fs::write(&program, format!("#!/bin/sh\n{script}\n")).unwrap();
-    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(&program, script);
     let manifest = folder.join("extension.toml");
     fs::write(
         &manifest,

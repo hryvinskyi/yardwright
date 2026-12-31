@@ -403,7 +403,9 @@ step of the reader's passes. What has already begun ends under the old token: th
 the step being run. The writes left wait for a token, or are made under the new one at the next pass.
 
 Removing a member deletes their token; their writes still waiting end `blocked` (`member_removed`), and an admin's
-`yw tracker retry` makes one under the admin's own token. An issue label attestation stays with its author.
+`yw tracker retry` makes one under the admin's own token. An issue label attestation stays with its author. A comment
+is looked for under the login that would write it now. So look at the issue before you retry a comment of somebody who
+left: it can be there already, under their login.
 
 ### The key file
 
@@ -628,6 +630,9 @@ board, access given to the token), and an admin answers anyone's:
 yw tracker retry 17    # queue it again, every attempt back
 yw tracker cancel 17   # drop it; it is never made
 ```
+
+GitHub can have made a write whose answer never came. So a comment or an issue that is tried again is looked for on
+GitHub first, and it is written only when it is not there.
 
 An admin can retry a departed member's writes under the admin's own token except for issue label attestations. A write
 `waiting_for_token` needs no admin: it is made at the first pass after its member stores a token GitHub takes
@@ -2495,6 +2500,8 @@ when the commit has no check, or only skipped ones.
 | One was cancelled, and none refuses it | Starts the cancelled jobs again, within the same `reruns`: GitHub also cancels a job that runs past its time limit. A job that you cancel is started again too. After that, leaves the pull request to you. Let the check run, then use `yw run resume <run>`. |
 | One needs a person | Leaves the pull request to you. Let the check run, then use `yw run resume <run>`. |
 | No answer within `timeout` | Leaves the pull request to you. Resume to wait again. |
+| A refused job was to start again, and GitHub's answer to that was lost | Looks whether the job started. While that is not known, the old refusal does not count. When the job is still over after at least 10 seconds and three looks, it counts again. |
+| The run was cut off just after it asked GitHub to start a job again | `yw run resume <run>` does not ask again. It waits for the new answer, and for `timeout` at most. |
 | The branch holds a commit the run did not push | Leaves the pull request to you, without a comment. |
 
 A check can refuse a commit for a cause outside the work, such as a security advisory for a library that the base

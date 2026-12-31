@@ -67,7 +67,7 @@ impl CallFor<'_> {
         issue: &IssueAt,
         marker: &CommentMarker,
     ) -> Result<bool, TrackerError> {
-        let Some(author) = self.creator.filter(|_| self.may_have_landed()) else {
+        let Some(author) = self.creator else {
             return Ok(false);
         };
         self.tracker
@@ -314,7 +314,7 @@ impl KindCall for PostComment {
             return Err(foreign());
         };
         let issue = call.issue()?;
-        if call.posted_before(&issue, &comment.marker).await? {
+        if call.may_have_landed() && call.posted_before(&issue, &comment.marker).await? {
             return Ok(read_only(Landed::Found));
         }
         let Some(writer) = call.writer else {
@@ -346,6 +346,7 @@ impl KindCall for CloseIssue {
             return Ok(read_only(Landed::NeedsToken));
         };
         if let Some(comment) = &close.comment {
+            // It lands before the close does, so a close that was only put off has it already.
             let marker = CommentMarker::close(call.item()?.id);
             if !call.posted_before(&issue, &marker).await? {
                 call.tracker

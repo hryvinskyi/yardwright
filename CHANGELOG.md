@@ -69,6 +69,10 @@ takes its description from here.
   is stored.
 - With `bring_in_base` a run goes on after GitHub merged the base also where a merge program of your own is set up in
   `.git/info/attributes` or by `merge.default`. It took that merge for a commit of somebody else.
+- `yw tracker retry` no longer writes a second time a comment or an issue that GitHub made without yw getting its
+  answer. A closing comment is not written twice when GitHub puts the close off.
+- A run that starts a refused check again waits for its new result also when GitHub's answer to that request is lost.
+  It sent the agent to work on the old one.
 
 ### Upgrading
 

@@ -64,7 +64,7 @@ pub use cleaning::{NotCleaned, WhyNotCleaned};
 pub use commands_file::CommandsFile;
 pub use environment::{Environment, Owner, RUN_VAR};
 pub use extensions::{ExtensionRefused, Extensions};
-pub use gh::{CheckedPrStatus, CiJob, GhForge, ObservedPull};
+pub use gh::{CheckedPrStatus, CiJob, GhForge, ObservedPull, Rerun};
 pub use given::{AgentEnvironments, NoValue, NotGiven};
 pub use item_files::ItemFiles;
 pub use launch::{Agent, Agents, Launched, Outcome, Place};
