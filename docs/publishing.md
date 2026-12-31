@@ -4,9 +4,11 @@ A [candidate](releases.md) that passed its checks can go out in a way that nobod
 it, another one approves exactly these commits, and `yw candidate publish` has your project's own program publish them.
 Then it waits until the version works. yw itself deploys nothing: what reaches production is what your program does.
 
-This page is for whoever puts a release out, and for whoever approves it. Both need macOS or Linux, a yw newer than
-0.9.1, a server of the same version or a newer one, and a [sign-in](../README.md#configuring-a-client). The one who
-publishes also needs the checkout in which the candidate was checked.
+This page is for whoever puts a release out, and for whoever approves it. Whoever puts it out needs macOS or Linux, a
+yw newer than 0.9.1, a server of the same version or a newer one, a [sign-in](../README.md#configuring-a-client), and
+the checkout in which the candidate was checked. Whoever approves it needs a browser: the page **Candidates** shows what
+the commands show, and [the help of the pages](guide/candidates.md) tells how to decide there. The commands work too,
+with the same yw and a sign-in.
 
 ## Set it up
 
@@ -99,7 +101,8 @@ Whoever publishes works in the checkout, on the machine where the candidate pass
 
    Nothing is published. Those who may approve it get a message in yw.
 
-3. Wait for the approval. The answer comes as a message too; `yw candidate proposal <id>` shows how far it is.
+3. Wait for the approval. The answer comes as a message too; the page **Candidates** and `yw candidate proposal <id>`
+   show how far it is.
 
 4. Publish it:
 
@@ -134,8 +137,11 @@ wait, and give it again.
 
 ## Approve a candidate
 
-You need no checkout, unless you are signed in to several projects: then work in a checkout of this one. The message in
-your inbox names the candidate, and `yw candidate proposals` lists all that wait.
+In the browser, open **Candidates**, or press the card **Approve** on **Now**. The message in your inbox names the
+candidate, and leads to its page when the server knows its own address (`YW_PUBLIC_URL`).
+
+In a terminal, `yw candidate proposals` lists all that wait. You need no checkout, unless you are signed in to several
+projects: then work in a checkout of this one.
 
 1. Look at it, and look at the changes where you review them. The commits that are named are the ones that go out.
 
@@ -174,7 +180,7 @@ your inbox names the candidate, and `yw candidate proposals` lists all that wait
 
 An approval holds for this candidate, this recipient and this way to publish: the same commits, the same program, its
 settings and the names of its variables. Before the publication begins, `yw candidate withdraw <id>` closes the
-proposal. Whoever proposed it, or may approve it, can do that.
+proposal, and so does **Take it back** on its page. Whoever proposed it, or may approve it, can do that.
 
 An approval is a decision of a person. An agent may prepare a release, propose it and publish what was approved. It
 approves only when its person said so of this very candidate. In a run and in the commands of a check, `approve` is
@@ -245,6 +251,8 @@ taken. Look at the recipient yourself. Then somebody who may approve the candida
 ```sh
 yw candidate withdraw <id> "The deploy server was replaced; 1.4.1 works there."
 ```
+
+The page of the candidate has the form **Give the publication up** for this.
 
 yw refuses this while a process leads the publication or a program may still work. A new proposal of the candidate gets
 a new key, so your program does not recognise what was begun under the old one, and can do it a second time.

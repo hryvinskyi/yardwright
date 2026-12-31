@@ -154,6 +154,7 @@ pub const TEXTS: &[(&str, &str)] = &[
         "Ніхто: налаштування проєкту називають одержувачів, а цього серед них немає.",
     ),
     ("Nobody in the project.", "Ніхто в проєкті."),
+    ("How to approve a release", "Як схвалити випуск"),
     ("Go to your decision", "До вашого рішення"),
     ("Your decision", "Ваше рішення"),
     (

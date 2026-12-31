@@ -9,6 +9,7 @@ If you are new here, open **Now** and take the steps of **Get started**. Then re
 - [Start and stop a run](runs.md): give an item to your agents, follow their work and stop it.
 - [Answer and direct an agent](questions.md): answer what it asks, and tell it what to do.
 - [Review the work of a run](review.md): read what it changed, ask for changes and hand it on.
+- [Approve a release](candidates.md): read what goes out, decide on it and take it back.
 - [Set up your machines and yw](machines.md): have a machine listen, choose its agents, your editor and how
   you sign in.
 - [When something does not work](trouble.md): what a message means, and what to do.

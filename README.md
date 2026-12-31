@@ -1905,6 +1905,10 @@ drawn in one frame:
 - **Areas** (`/ui/areas`): the project's areas as a map by repository, the held ones first, each marked with its
   holder, and set apart when it is held for a finished ticket or for more than a week. The inspector shows an area's
   paths, the claims that hold it and the tickets that will probably touch it.
+- **Candidates** (`/ui/candidates`): the sets of changes that were [proposed for a release](docs/publishing.md), those
+  that wait for your approval first. The inspector shows the commits that would go out, the program that publishes them,
+  the way back and what of the last version is missing, and there you approve, decline or take back. The rail names the
+  screen once the project has a proposal or its settings name a recipient.
 - **Inbox** (`/ui/inbox`): the conversations, and the news of the items you follow. *People* lists what members wrote,
   *Grants* the requests waiting for your agent's decision (every one of them, and a grant request is never counted as a
   conversation), *From yw* what yw reported, one row per ticket, and *News* what others did to the items you follow,

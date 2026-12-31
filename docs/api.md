@@ -4316,7 +4316,7 @@ whole address is visible ASCII, at most 2000 bytes. For anything else a sign-in 
 
 Every page of a signed-in browser is drawn in one frame: a rail (the project, the search box, the screens with their
 counts, the people with their claims, the slots and the worktrees held, and the sign-out form) and a main area holding
-the screen's list and, on four screens, an inspector for the object the address selects. On every page of a project that
+the screen's list and, on five screens, an inspector for the object the address selects. On every page of a project that
 moved to another server, a notice above the list says so and links to its address when that is known; a form posted
 there is refused. On every page of a project to be deleted, the notice says when it is erased and who asked for it, and
 gives an admin the form that keeps it.
@@ -4347,6 +4347,8 @@ gives an admin the form that keeps it.
 | `GET /ui/runs/{run}/words/pictures/{key}` | A picture that the viewer sent to the agent of their run, as `GET /v1/runs/{run}/words/pictures/{key}` serves it. It needs a live session and does not prolong it. |
 | `GET /ui/areas` | Areas: the project's areas by repository. |
 | `GET /ui/areas/{repo}:{area}` | Areas, with that area, written as yw writes it (`api:billing`), in the inspector. |
+| `GET /ui/candidates` | Candidates: the [proposals](#proposals-of-candidates), those that wait for the viewer's approval first, then the other open ones and the last 25 that closed. |
+| `GET /ui/candidates/{number}` | Candidates, with that proposal in the inspector, by the `id` that the API gives it: what goes out, how it is published, the way back, what it lacks of the last version, and the forms of what the viewer may decide now. |
 | `GET /ui/inbox` | Inbox: the conversations. People lists those from people: holding a message a member wrote, or one waiting for your acknowledgement; Grants, the grant requests waiting for your decision; From yw, every other one, one row per item with how many messages yw wrote and how many are unread; News, what others did to the items you follow, which holds no conversation. People's count is the conversations with unread messages from people, and the rail's adds the unread news to it. |
 | `GET /ui/inbox/{thread}` | Inbox, with that conversation and its reply form in the inspector; reading it marks it read. |
 | `GET /ui/project` | The project: its name and colour, its people and integrations, the download of its items and, for an admin, the invitations and the forms that change all of it, make another project and delete this one. It is drawn from `GET /ui/api/project`. |
@@ -4368,6 +4370,10 @@ gives an admin the form that keeps it.
 | `POST /ui/threads/{thread}/messages/{message}/ack` | Acknowledges a message. |
 | `POST /ui/questions/{item}/{run}/{turn}/answer` | Answers what a run of the viewer asked in that turn. |
 | `POST /ui/questions/alerts/{kind}` | Turns the alerts of a channel, `telegram` or `email`, on or off for the viewer. |
+| `POST /ui/candidates/{number}/approve` | Approves the proposal. |
+| `POST /ui/candidates/{number}/decline` | Declines the proposal, which closes it. |
+| `POST /ui/candidates/{number}/withdraw` | Takes the proposal back while its publication did not begin. |
+| `POST /ui/candidates/{number}/give-up` | Gives up a publication of which nobody knows how it ended, which closes the proposal as failed. |
 | `GET /ui/events/stream` | The project's log as server-sent events, as `GET /v1/events/stream` sends it to the signed-in member. When it opens, and every 10 seconds while nothing happens, it sends an event named `alive` in place of the comment. |
 | `GET /ui/session` | `204` while the session lives, `401` once it ended. |
 | `/ui/api/…` | What the scripts of the pages read and change the project through, described below. |
@@ -4389,7 +4395,7 @@ nothing is left:
 | `who` | Claims, Kanban | A member's handle: only that member's claims, and on Kanban the items they completed too. Kanban takes several with a comma between them (`alice,bob`), and `nobody` among them for what nobody holds. It also reads `me` (your claims) and `needs` (what waits for you), each of them alone: beside a name they are left out. |
 | `q` | Claims, Queue, Areas, Inbox, Search | Words, each of which must occur in a row's text, whatever the case and the order; a leading `#` on a word is dropped. On Search, one number (`42` or `#42`) also brings the entries of that number first. |
 | `q` | Kanban | A phrase that must occur, whatever the case, in a card's number, ticket, title or areas, or in the name of its holder or of who completed it. |
-| `all` | Queue, Areas | `1` lists every row. By default Queue lists the first 25 rows of each group, and Areas leaves out the free areas of a repository that declares more than 80; a `q` lists every match. |
+| `all` | Queue, Areas, Candidates | `1` lists every row. By default Queue lists the first 25 rows of each group, and Areas leaves out the free areas of a repository that declares more than 80; a `q` lists every match. Candidates lists the last 25 that closed by default, and the last 200 with `1`. |
 | `kept_by` | Queue | A work item's local id: only the tickets that wait for an area the claim on that item holds. A narrowed list shows every row. |
 | `area` | Queue, Kanban | An area as yw writes it (`api:billing`): on Queue, only the tickets whose area hints name it, and with `kept_by` a ticket must match both. On Kanban, only the cards that show it: the areas a claim holds, or the item's area hints when no claim holds any. |
 | `pri` | Kanban | Priorities, `0` to `4`, with a comma between them (`0,1`): only the items of these. |
@@ -4403,9 +4409,9 @@ nothing is left:
 
 An address whose object is gone, or whose segment does not read as one, answers `404` with the whole page: the rail, the
 list and an inspector that says what is gone. That covers a claim that ended, a ticket that is not in the queue, an area
-the project does not declare, and a conversation that does not exist or that the viewer may not read, which read the
-same. A claim that ended links to its ticket's place in the queue when it waits there, and a ticket a claim holds to
-that claim.
+the project does not declare, a proposal that is not kept any more, and a conversation that does not exist or that the
+viewer may not read, which read the same. A claim that ended links to its ticket's place in the queue when it waits
+there, and a ticket a claim holds to that claim.
 
 **Forms.** A form posts the token of the session it was rendered for as `csrf`; one without it, or with another
 session's, is answered `403` with a page that says the form expired. The sign-in form's `csrf` is the secret of its own
@@ -4417,6 +4423,10 @@ session's, is answered `403` with a page that says the form expired. The sign-in
 | Reply (Inbox) | `body`, `require_ack` (`1` asks every recipient to acknowledge) | `303` to the message in its conversation (`/ui/inbox/{thread}#m-{message}`). A text the rules refuse, an empty one, one over 16 KiB or one holding a NUL, answers `422` with the conversation and the reply kept in its form. |
 | Send answer (Questions) | `choice-<n>` for each question that offers answers: the number of the one taken, or empty for the viewer's own words; `answer`: those words, left out only when every question has an answer taken | `303` to `/ui/questions`. |
 | Save alerts (Questions) | `enabled` (`true`, or left out to turn them off) | `303` to `/ui/questions`. |
+| Approve (Candidates) | none | `303` to the proposal (`/ui/candidates/{number}`), as for the three below. A refusal is that of the [API](#proposals-of-candidates). |
+| Decline (Candidates) | `why`: 1 to 2000 characters | |
+| Withdraw (Candidates) | `why` (optional) | When the publication began after the page was read, `409` and nothing is changed. |
+| Give it up (Candidates) | `why`: 1 to 2000 characters | |
 | Mark all as read (Inbox, above the conversations of *People* and of *From yw*) | `tab` (`people` or `dibs`), `threads` (the conversations the list showed unread, their ids with commas between them), `through` (the last message to mark), `q` | `303` to `/ui/inbox` with that `tab` and `q`. Another tab, no `threads`, or a `through` that is no message id, is `422` `invalid_request`. |
 | Acknowledge (Inbox, on a message that asks for it) | none | `303` to the message in its conversation; one given already changes nothing. |
 | Keep the project (the notice of a project to be deleted) | `back` | `303` to `back`, one of the pages, and to `/ui/project` for anything else. |

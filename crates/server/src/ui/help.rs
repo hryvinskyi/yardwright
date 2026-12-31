@@ -23,7 +23,7 @@ use crate::ui::signed_page;
 const CONTENTS: &str = include_str!("../../../../docs/guide/README.md");
 
 /// The other pages, in the order they are offered: the name of the file without its ending, and its text.
-const TEXTS: [(&str, &str); 6] = [
+const TEXTS: [(&str, &str); 7] = [
     ("board", include_str!("../../../../docs/guide/board.md")),
     ("runs", include_str!("../../../../docs/guide/runs.md")),
     (
@@ -31,6 +31,10 @@ const TEXTS: [(&str, &str); 6] = [
         include_str!("../../../../docs/guide/questions.md"),
     ),
     ("review", include_str!("../../../../docs/guide/review.md")),
+    (
+        "candidates",
+        include_str!("../../../../docs/guide/candidates.md"),
+    ),
     (
         "machines",
         include_str!("../../../../docs/guide/machines.md"),
