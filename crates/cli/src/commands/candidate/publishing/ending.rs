@@ -8,7 +8,8 @@ use crate::failure::{Failure, sentence};
 /// How much of a commit's name a person is shown.
 const SHORT: usize = 12;
 
-/// Whether the version of the `proposal` works, and that is recorded.
+/// Whether the version of the `proposal` works, and that is recorded. What the program said is told elsewhere
+/// only where the server has it.
 ///
 /// # Errors
 /// A [`Failure`] that says what is known instead, and what to do next.
@@ -19,6 +20,9 @@ pub(super) fn ended(
     let id = proposal.candidate.short();
     let recipient = &proposal.recipient;
     let unknown = |code: &str, message: String| Err(Failure::unreachable(code, message));
+    let unknown_but = |code: &str, message: String, told: String| {
+        Err(Failure::unreachable(code, message).telling(told))
+    };
     match publication {
         Publication::Ended(End::Live { .. }) => Ok(()),
         Publication::Ended(end @ End::Failed(_)) => Err(Failure::refused(
@@ -32,13 +36,17 @@ pub(super) fn ended(
             "publication_refused",
             format!("{} It stays approved.", how(&end, proposal)),
         )),
-        Publication::Unrecorded { end, error } => unknown(
+        Publication::Unrecorded { end, error } => unknown_but(
             "outcome_not_recorded",
             format!(
                 "{} The server did not record that: {} Give the same command again; it looks first, and nothing \
                  is done twice.",
                 how(&end, proposal),
                 error.message
+            ),
+            format!(
+                "The program told how the publication of candidate {id} ended, and the server did not record \
+                 that. The same command looks first, and nothing is done twice."
             ),
         ),
         Publication::Outdated { what } => Err(Failure::refused(
@@ -50,36 +58,47 @@ pub(super) fn ended(
                 proposal.name
             ),
         )),
-        Publication::NotCompared { why } => unknown(
-            "candidate_not_compared",
-            format!(
+        Publication::NotCompared { why } => {
+            let told = format!(
                 "Whether candidate {id} is still what the project would let out is not known, so it is not \
-                 published. {}",
-                sentence(&why)
-            ),
-        ),
-        Publication::NotKnown(doubt) => unknown(
-            "publication_not_known",
-            format!(
-                "Whether candidate {id} reached {recipient} is not known. {} The same command looks again first.",
-                left_open(&doubt)
-            ),
-        ),
+                 published."
+            );
+            let message = format!("{told} {}", sentence(&why));
+            unknown_but("candidate_not_compared", message, told)
+        }
+        Publication::NotKnown(doubt) => {
+            let whether = format!("Whether candidate {id} reached {recipient} is not known");
+            let again = "The same command looks again first.";
+            let message = format!("{whether}. {} {again}", left_open(&doubt));
+            let of_it = match doubt {
+                Doubt::Absent => return unknown("publication_not_known", message),
+                Doubt::NoAnswer { .. } => {
+                    "the program that publishes gave no answer that can be used"
+                }
+                Doubt::Begun { .. } => "it was begun and not finished",
+            };
+            let told = format!("{whether}: {of_it}. {again}");
+            unknown_but("publication_not_known", message, told)
+        }
         Publication::NotLive {
             reference,
             is_recorded,
         } => {
-            let more = if is_recorded {
-                ""
-            } else {
-                " The server could not be told of that."
-            };
-            unknown(
-                "not_live_yet",
+            let accepted = |known_as: &str, more: &str| {
                 format!(
-                    "The request to publish candidate {id} was accepted as {reference}, and its version does \
-                     not work yet.{more} The same command goes on waiting."
-                ),
+                    "The request to publish candidate {id} was accepted{known_as}, and its version does not \
+                     work yet.{more} The same command goes on waiting."
+                )
+            };
+            let known_as = format!(" as {reference}");
+            if is_recorded {
+                return unknown("not_live_yet", accepted(&known_as, ""));
+            }
+            let more = " The server could not be told of that.";
+            unknown_but(
+                "not_live_yet",
+                accepted(&known_as, more),
+                accepted("", more),
             )
         }
         Publication::Stopped => unknown(
@@ -133,6 +152,15 @@ fn left_open(doubt: &Doubt) -> String {
 /// Each of the texts on a line of its own.
 fn lines(texts: &[String]) -> String {
     texts.iter().map(|text| format!("\n  {text}")).collect()
+}
+
+/// The `failure`, which is told elsewhere with as much of its reason `why` as that may be told itself.
+pub(super) fn for_a_reason(mut failure: Failure, why: &Failure) -> Failure {
+    let told = failure.told.take();
+    failure.told = told
+        .zip(why.told.as_ref())
+        .map(|(told, why)| format!("{told} {why}"));
+    failure
 }
 
 #[cfg(test)]

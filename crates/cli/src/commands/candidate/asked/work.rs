@@ -93,6 +93,13 @@ pub(super) enum Work {
         /// The candidate.
         candidate: CandidateDigest,
     },
+    /// Publish an approved candidate.
+    Publish {
+        /// The candidate.
+        candidate: CandidateDigest,
+        /// The proposal that was approved.
+        proposal: ProposalId,
+    },
     /// Delete all that is kept of a candidate.
     Remove {
         /// The candidate.
@@ -108,6 +115,7 @@ impl Work {
             Self::Again { .. } => ProcessKind::Again,
             Self::Propose { .. } => ProcessKind::Propose,
             Self::Tell { .. } => ProcessKind::Tell,
+            Self::Publish { .. } => ProcessKind::Publish,
             Self::Remove { .. } => ProcessKind::Remove,
         }
     }
@@ -117,9 +125,22 @@ impl Work {
         match self {
             Self::Check { .. } => None,
             Self::Again { candidate, .. } => candidate.as_ref(),
-            Self::Propose { candidate } | Self::Tell { candidate } | Self::Remove { candidate } => {
-                Some(candidate)
-            }
+            Self::Propose { candidate }
+            | Self::Tell { candidate }
+            | Self::Publish { candidate, .. }
+            | Self::Remove { candidate } => Some(candidate),
+        }
+    }
+
+    /// The proposal, where it is known before anything is done.
+    pub(super) const fn proposal(&self) -> Option<ProposalId> {
+        match self {
+            Self::Publish { proposal, .. } => Some(*proposal),
+            Self::Check { .. }
+            | Self::Again { .. }
+            | Self::Propose { .. }
+            | Self::Tell { .. }
+            | Self::Remove { .. } => None,
         }
     }
 
@@ -127,7 +148,10 @@ impl Work {
     pub(super) fn checks(&self) -> Option<&str> {
         match self {
             Self::Check { scenario, .. } | Self::Again { scenario, .. } => Some(scenario),
-            Self::Propose { .. } | Self::Tell { .. } | Self::Remove { .. } => None,
+            Self::Propose { .. }
+            | Self::Tell { .. }
+            | Self::Publish { .. }
+            | Self::Remove { .. } => None,
         }
     }
 
@@ -135,7 +159,7 @@ impl Work {
     pub(super) const fn takes_records(&self) -> bool {
         match self {
             Self::Check { .. } | Self::Again { .. } | Self::Remove { .. } => true,
-            Self::Propose { .. } | Self::Tell { .. } => false,
+            Self::Propose { .. } | Self::Tell { .. } | Self::Publish { .. } => false,
         }
     }
 
@@ -148,21 +172,23 @@ impl Work {
             Self::Propose { .. } | Self::Tell { .. } => {
                 is_of_the_same && other.kind() == self.kind()
             }
+            Self::Publish { .. } => other == self,
             Self::Remove { .. } => is_of_the_same || other.takes_records(),
         }
     }
 
-    /// Whether the server does it, so that nobody here knows what came of it when no answer arrived.
-    pub(super) const fn is_done_by_the_server(&self) -> bool {
+    /// Whether it is done outside this machine, by the server or by what a program asks, so that nobody here
+    /// knows what came of it when no answer arrived.
+    pub(super) const fn is_done_elsewhere(&self) -> bool {
         match self {
-            Self::Propose { .. } | Self::Tell { .. } => true,
+            Self::Propose { .. } | Self::Tell { .. } | Self::Publish { .. } => true,
             Self::Check { .. } | Self::Again { .. } | Self::Remove { .. } => false,
         }
     }
 
     /// What yw is given to do it.
     pub(super) fn arguments(&self) -> Vec<String> {
-        let with = |command: &str, candidate: &CandidateDigest| {
+        let with = |command: &str, candidate: &CandidateDigest| -> Vec<String> {
             ["candidate", command, candidate.as_str()]
                 .map(str::to_owned)
                 .into()
@@ -178,6 +204,14 @@ impl Work {
             } => check(scenario, changes, without, *goes_on),
             Self::Propose { candidate } => with("propose", candidate),
             Self::Tell { candidate } => with("tell", candidate),
+            Self::Publish {
+                candidate,
+                proposal,
+            } => {
+                let mut arguments = with("publish", candidate);
+                arguments.push(format!("--proposal={proposal}"));
+                arguments
+            }
             Self::Remove { candidate } => with("remove", candidate),
         }
     }
@@ -194,6 +228,9 @@ impl fmt::Display for Work {
             }
             Self::Tell { candidate } => {
                 write!(f, "notes on the items of candidate {}", candidate.short())
+            }
+            Self::Publish { candidate, .. } => {
+                write!(f, "the publication of candidate {}", candidate.short())
             }
             Self::Remove { candidate } => {
                 write!(f, "the removal of candidate {}", candidate.short())

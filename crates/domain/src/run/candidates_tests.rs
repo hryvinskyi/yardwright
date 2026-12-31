@@ -157,7 +157,10 @@ fn each_answer_is_one_to_the_kinds_of_asks_that_it_fits_and_reads_the_same_on_bo
             refused(json!("no_record")),
             &["report", "again", "propose", "publish", "tell", "remove"],
         ),
-        (refused(json!("no_scenario")), &["check", "again"]),
+        (
+            refused(json!("no_scenario")),
+            &["check", "again", "publish"],
+        ),
         (refused(json!("not_among_them")), &["again"]),
         (refused(json!("runs")), &begun),
         (refused(json!("too_late")), &begun),

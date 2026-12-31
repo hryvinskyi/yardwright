@@ -70,6 +70,11 @@ impl Journals {
         Alone::is_held(&self.dir)
     }
 
+    /// The id of the process that has them for itself now; none when no process does.
+    pub(super) fn holder(&self) -> Option<i32> {
+        Alone::holder(&self.dir)
+    }
+
     /// Has this process be the only one that checks a candidate here.
     ///
     /// # Errors

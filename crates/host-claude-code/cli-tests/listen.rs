@@ -34,6 +34,8 @@ mod asked_to_end;
 mod candidates;
 #[path = "candidates_checked.rs"]
 mod candidates_checked;
+#[path = "candidates_published.rs"]
+mod candidates_published;
 #[path = "named_files.rs"]
 mod named_files;
 #[path = "opened_trees.rs"]

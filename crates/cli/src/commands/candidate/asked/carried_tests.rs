@@ -93,6 +93,13 @@ async fn without_an_answer_nobody_knows_what_the_server_did() {
             },
             "unsure",
         ),
+        (
+            Work::Publish {
+                candidate: candidate(),
+                proposal: ProposalId(7),
+            },
+            "unsure",
+        ),
         // What it asks the server comes before it deletes anything.
         (
             Work::Remove {

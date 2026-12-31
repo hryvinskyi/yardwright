@@ -24,7 +24,7 @@ pub(in super::super) struct Carrying {
     dir: AskedDir,
     /// What it says for as long as it is at work.
     word: RefCell<Word>,
-    /// Whether nobody knows what came of it when the server gave no answer.
+    /// Whether nobody knows what came of it when no answer arrived.
     is_open_without_answer: bool,
     _alone: Alone,
 }
@@ -49,7 +49,7 @@ impl Carrying {
         Ok(alone.filter(|_| !has_ended()).map(|alone| Self {
             dir,
             word: RefCell::default(),
-            is_open_without_answer: kept.work.is_done_by_the_server(),
+            is_open_without_answer: kept.work.is_done_elsewhere(),
             _alone: alone,
         }))
     }

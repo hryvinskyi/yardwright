@@ -2310,15 +2310,16 @@ The answer is `{ "answer": { "candidates": … } }` with one of these:
 A list that can be longer than what is told of it is `{ "first": […], "more": 3 }`: its beginning, and how many follow.
 `place` tells the folder of the records from others on the same machine: two checkouts with the same `place` share all
 of this. `scenarios` is `{ "told": … }` with 50 at most, `"no_file"`, or `{ "unusable": "…" }` with the reason. Of a
-scenario, `base` is a `ref` or the pattern of a `tag`, `publication` is `none`, `terminal` or `browser`, `minutes` is
-rounded up, and `lacks` names the variables that the scenario needs and the listener does not have. What a scenario
-executes is not told. `kept` holds 21 candidates at most: the 20 whose records were written last, and the one that was
-asked about. The last begun is the first of them, and behind them come those whose record cannot be read, as
-`{ "kind": "unreadable", "candidate": "…", "why": "…" }`. `standing` is `checking`, `open` (the check stopped before
-anything was known), `passed`, `no_answer`, `unsteady`, `base_fails` or `broken`. `processes` holds the last 50 things
-at most that were begun from the browser. The `state` of one is `runs`, `done`, `refused` with a `code` and `words`, or
-`unsure`, with what it `said` last or `null`. `is_busy_in_terminal` says that a command nobody began from the browser is
-at work.
+scenario, `base` is a `ref` or the pattern of a `tag`, `publication` is `none`, `terminal` (its file does not let it be
+published from the browser) or `browser`, `minutes` is rounded up, and `lacks` names the variables that the scenario
+needs and the listener does not have. What a scenario executes is not told. `kept` holds 21 candidates at most: the 20
+whose records were written last, and the one that was asked about. The last begun is the first of them, and behind them
+come those whose record cannot be read, as `{ "kind": "unreadable", "candidate": "…", "why": "…" }`. `standing` is
+`checking`, `open` (the check stopped before anything was known), `passed`, `no_answer`, `unsteady`, `base_fails` or
+`broken`. `processes` holds the last 50 things at most that were begun from the browser. The `state` of one is `runs`,
+`done`, `refused` with a `code` and `words`, or `unsure`, with what it `said` last or `null`. After a `publish` that
+ended `unsure`, the same ask under another `key` goes on with the same publication. `is_busy_in_terminal` says that a
+command nobody began from the browser is at work.
 
 ```json
 { "answer": { "candidates": { "report": {
@@ -2358,7 +2359,7 @@ and other lines have 300 characters at most. The body holds 2 MiB at most.
 | `refused` | To | Means |
 |---|---|---|
 | `"no_record"` | those that name a `candidate`, but not `look` | Nothing is kept of it. |
-| `"no_scenario"` | `check`, `again` | The file of the checkout names no such scenario. |
+| `"no_scenario"` | `check`, `again`, `publish` | The file of the checkout names no such scenario. |
 | `"not_among_them"` | `again` | A place in `without` is not one of its changes. |
 | `"runs"` | those answered with `began` | Something is at work that this would disturb, or that does the same already. |
 | `"too_late"` | those answered with `began` | The ask came too late to begin it. |

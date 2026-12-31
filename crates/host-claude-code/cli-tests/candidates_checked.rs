@@ -1,8 +1,8 @@
 //! What a member asks for in the browser to be done with candidates, and their machine carries out.
 
-use std::fs::Permissions;
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
+
+use yw_test_server::Publisher;
 
 use super::candidates::{NOT_BOTH, asked, change};
 use super::*;
@@ -41,7 +41,7 @@ impl Signs<'_> {
 }
 
 /// Writes down the scenario `release`: `lists` names its changes, and `checks` judges what they make.
-fn scenario(lab: &Lab, lists: &str, checks: &str) {
+pub(super) fn scenario(lab: &Lab, lists: &str, checks: &str) {
     let file = format!(
         "[[candidates]]\nname = \"release\"\nbase = \"main\"\nrecipient = \"production\"\n\
          [candidates.changes]\ncommand = \"\"\"{lists}\"\"\"\n\
@@ -66,12 +66,12 @@ fn check(key: &str) -> Value {
     json!({"do": "check", "key": key, "scenario": "release", "changes": changes})
 }
 
-fn look(browser: &Browser) -> Value {
+pub(super) fn look(browser: &Browser) -> Value {
     asked(browser, &json!({"do": "look"}))["here"].take()
 }
 
 /// How the process that was begun last stands once it is at work no more, and all that is there then.
-fn ended(browser: &Browser) -> (Value, Value) {
+pub(super) fn ended(browser: &Browser) -> (Value, Value) {
     let mut here = Value::Null;
     until("the process ends", || {
         here = look(browser);
@@ -226,32 +226,27 @@ fn nobody_knows_what_came_of_a_check_that_was_killed() {
     assert_eq!(state, json!({"kind": "unsure", "said": null}), "{here}");
 }
 
-/// Has what passes the check of the scenario be published by a program that is never asked to.
-fn published_by_a_program(lab: &Lab) {
-    let place = lab.root.path().join("deploy");
-    let program = "#!/bin/sh\nexit 1\n";
-    write(&place, "deploy", program);
-    fs::set_permissions(place.join("deploy"), Permissions::from_mode(0o755)).unwrap();
-    let manifest = "contract = 1\nid = \"example.deploy\"\nversion = \"2.1.0\"\nprotocols = [1]\n\
-                    program = \"deploy\"\noperations = [\"publish\", \"published\"]\n";
-    write(&place, "extension.toml", manifest);
+/// Has what passes the check of the scenario be published by the program of the `publisher`, which can do
+/// nothing yet. `more` is said of it in the file.
+pub(super) fn published_by(lab: &Lab, publisher: &Publisher, more: &str) {
+    let manifest = publisher.install(Publisher::BOTH).unwrap();
     let file = lab.api.join(".git/yw/release.toml");
     let scenario = fs::read_to_string(&file).unwrap();
     let publication = format!(
-        "[candidates.publication]\nmanifest = \"{}\"\nway_back = \"Run ./rollback on the server.\"\n",
-        place.join("extension.toml").display()
+        "[candidates.publication]\nmanifest = \"{}\"\nway_back = \"Run ./rollback on the server.\"\n{more}",
+        manifest.display()
     );
     fs::write(&file, scenario + &publication).unwrap();
 }
 
 /// What yw answers in the terminal with `--json`.
-fn told(lab: &Lab, args: &[&str]) -> Value {
+pub(super) fn told(lab: &Lab, args: &[&str]) -> Value {
     let told = lab.yw(&[args, &["--json"]].concat());
     serde_json::from_slice(&told.stdout).unwrap_or_else(|_| panic!("{}", text(&told.stderr)))
 }
 
 /// Checks the candidate `release` in the terminal, and answers its name.
-fn checked(lab: &Lab, changes: &[&str]) -> String {
+pub(super) fn checked(lab: &Lab, changes: &[&str]) -> String {
     let report = told(lab, &[&["candidate", "check", "release"], changes].concat());
     let id = report["candidate"]["id"].as_str();
     id.unwrap_or_else(|| panic!("{report}")).to_owned()
@@ -273,7 +268,7 @@ fn a_candidate_that_passed_is_proposed_and_the_number_of_its_proposal_is_told() 
     let _ends = Ends(&lab);
     change(&lab, "totals");
     scenario(&lab, "exit 1", "true");
-    published_by_a_program(&lab);
+    published_by(&lab, &Publisher::new(&lab.root.path().join("deploy")), "");
     let id = checked(&lab, &["--change=totals"]);
     let mut listener = Listener::start(&lab, &[]);
     let browser = browser(&lab);

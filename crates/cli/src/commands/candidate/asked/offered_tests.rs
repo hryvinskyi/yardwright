@@ -95,10 +95,15 @@ fn a_scenario_is_offered_with_the_names_of_the_variables_that_the_listener_lacks
         [[candidates.prepare]]\nname = \"install\"\ncommand = \"make deps\"\n\
         [[candidates.checks]]\nname = \"tests\"\ncommand = \"make test\"\n\
         [candidates.publication]\nmanifest = \"/opt/deploy.toml\"\n\
-        variables = [\"SHOP_TOKEN\", \"SET\"]\n";
+        variables = [\"SHOP_TOKEN\", \"SET\"]\nfrom_browser = false\n";
     // Nobody could see in the browser which of two it is.
     let hides = LEAST.replacen("\"release\"", "\"rel\u{200b}ease\"", 1);
-    fs::write(bench.release_file(), format!("{file}{hides}{LEAST}")).unwrap();
+    let published = format!(
+        "{}[candidates.publication]\nmanifest = \"/opt/deploy.toml\"\n",
+        LEAST.replacen("\"release\"", "\"hotfix\"", 1)
+    );
+    let whole = format!("{file}{hides}{LEAST}{published}");
+    fs::write(bench.release_file(), whole).unwrap();
     let ctx = bench.listener(bench.checkout(), &[("SET", "example-value")]);
     let told = answer(json!({"do": "look"}), &ctx);
     let list = |names: &[&str]| json!({"first": names, "more": 0});
@@ -117,6 +122,9 @@ fn a_scenario_is_offered_with_the_names_of_the_variables_that_the_listener_lacks
         "lists_changes": false, "checks": list(&["tests"]), "trials": 25, "minutes": 120,
         "publication": "none", "lacks": lacks(&[], &[], &[]),
     });
-    let both = json!({"told": {"first": [test, release], "more": 0}});
-    assert_eq!(told["here"]["scenarios"], both);
+    let mut hotfix = release.clone();
+    hotfix["name"] = json!("hotfix");
+    hotfix["publication"] = json!("browser");
+    let all = json!({"told": {"first": [test, release, hotfix], "more": 0}});
+    assert_eq!(told["here"]["scenarios"], all);
 }

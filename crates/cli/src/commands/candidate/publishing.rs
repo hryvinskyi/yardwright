@@ -11,7 +11,7 @@ use std::cell::RefCell;
 use std::ffi::OsString;
 use std::panic::resume_unwind;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::SystemTime;
 
@@ -21,31 +21,48 @@ use tokio::runtime::{Builder, Runtime};
 use yw_candidate::{CandidateId, Publication, Revision};
 use yw_client::api::{LeadRequest, ProposalStage, ShownProposal};
 use yw_client::git_dirs::GitDirs;
-use yw_domain::proposal::{
-    CandidateStart, Hand, ProposalEnd, ProposedCandidate, ProposedPart, PublicationFault,
-};
+use yw_domain::ids::ProposalId;
+use yw_domain::proposal::{Hand, ProposalEnd, ProposedCandidate, ProposedPart, PublicationFault};
 use yw_run_local::{CANDIDATE_VAR, Calling, Leave, ReleaseCalls, Trees};
 
 use self::comparing::Comparing;
-use self::ending::ended;
+use self::ending::{ended, for_a_reason};
 use self::ledger::ServerLedger;
 use self::waiting::Waiting;
+use super::asked::carried::carry_out;
 use super::checkout::{checkout_around, git_failed};
 use super::deciding::{found, not_within};
 use super::journal::{Journal, Journals};
 use super::proposed::{stands, with_way_back};
 use super::proposing::{joined, passed, publishable};
 use super::record::Record;
+use crate::cli::PublishCandidateArgs;
 use crate::commands::stop_signals::signals;
 use crate::commands::trees_root::runs_root;
 use crate::context::{Connection, Context, host_name};
 use crate::failure::Failure;
 
-/// Publishes the candidate whose name begins with `start`, and waits until its version works.
+/// Publishes the candidate that `args` name, and waits until its version works.
 ///
 /// # Errors
 /// A [`Failure`] when it may not be published, did not go out, or that is not known yet.
-pub(super) fn publish(start: &CandidateStart, ctx: &Context) -> Result<(), Failure> {
+pub(super) async fn publish(args: &PublishCandidateArgs, ctx: &Context) -> Result<(), Failure> {
+    let Some(asked) = &args.from.asked else {
+        return publish_until(None, args, ctx);
+    };
+    carry_out(asked, ctx, async |stop, _| {
+        publish_until(Some(stop), args, ctx)
+    })
+    .await
+}
+
+/// As [`publish`], until the flag `stop` is set. Without one, the signals that ask this process to end are heard
+/// from when the publication is led; before that they end it at once.
+fn publish_until(
+    stop: Option<&Arc<AtomicBool>>,
+    args: &PublishCandidateArgs,
+    ctx: &Context,
+) -> Result<(), Failure> {
     not_within(&[CANDIDATE_VAR], ctx)?;
     // The program holds up the thread that calls it, and what it is told in between waits for the server: a
     // runtime does not wait for itself, so this thread has one of its own.
@@ -56,19 +73,27 @@ pub(super) fn publish(start: &CandidateStart, ctx: &Context) -> Result<(), Failu
                 let message = format!("The command could not start its runtime: {error}.");
                 Failure::config("no_runtime", message)
             })?;
-            from_here(&runtime, start, ctx)
+            from_here(&runtime, stop, args, ctx)
         });
         leads.join().unwrap_or_else(|panic| resume_unwind(panic))
     })
 }
 
 /// Goes on with the publication from wherever it is.
-fn from_here(runtime: &Runtime, start: &CandidateStart, ctx: &Context) -> Result<(), Failure> {
+fn from_here(
+    runtime: &Runtime,
+    stop: Option<&Arc<AtomicBool>>,
+    args: &PublishCandidateArgs,
+    ctx: &Context,
+) -> Result<(), Failure> {
     let dirs = checkout_around(ctx)?;
     let journals = Journals::of(&dirs, ctx)?;
     // One that is asked again and again and does not answer would keep the hooks from asking it.
     let connection = runtime.block_on(ctx.connect())?.forgetful();
-    let shown = runtime.block_on(found(&connection, start))?;
+    let shown = runtime.block_on(found(&connection, &args.candidate.id))?;
+    if let Some(named) = args.proposal.filter(|named| *named != shown.proposal.id) {
+        return Err(replaced(named, &shown));
+    }
     if matches!(shown.proposal.state, ProposalStage::Closed) {
         return is_over(&shown, ctx);
     }
@@ -84,7 +109,7 @@ fn from_here(runtime: &Runtime, start: &CandidateStart, ctx: &Context) -> Result
         journal: &journal,
         ctx,
     };
-    let published = publication.lead(&shown, &record)?;
+    let published = publication.lead(&shown, &record, stop)?;
     ctx.printer.show(&published, || with_way_back(&published));
     Ok(())
 }
@@ -101,8 +126,13 @@ struct Leads<'a> {
 
 impl Leads<'_> {
     /// Leads the publication of what is `shown`, which is the candidate of the `record`, and answers the
-    /// proposal when its version works.
-    fn lead(&self, shown: &ShownProposal, record: &Record) -> Result<ShownProposal, Failure> {
+    /// proposal when its version works. It is told to stop by the flag `told`, or else by a signal.
+    fn lead(
+        &self,
+        shown: &ShownProposal,
+        record: &Record,
+        told: Option<&Arc<AtomicBool>>,
+    ) -> Result<ShownProposal, Failure> {
         let ctx = self.ctx;
         let checkout = self.dirs.work_tree();
         let trees = Trees::new(checkout, &runs_root(checkout));
@@ -118,9 +148,16 @@ impl Leads<'_> {
         let approved = Revision::parse(shown.proposed.commit.as_str());
         let approved = approved.map_err(|why| unusable(&why.to_string()))?;
 
-        let (stop, _heard) = signals();
+        let (stop, _heard) = match told {
+            Some(stop) => (Arc::clone(stop), None),
+            None => {
+                let (stop, heard) = signals();
+                (stop, Some(heard))
+            }
+        };
         let leave = Leave::default();
         let only = RefCell::new(None);
+        let unknown = RefCell::new(None);
         let terminal = |name: &str| ctx.var(name).map(OsString::from);
         let calling = Calling {
             trees: &trees,
@@ -142,6 +179,7 @@ impl Leads<'_> {
             ctx,
             stop: &stop,
             only: &only,
+            unknown: &unknown,
         };
         let mut ledger = ServerLedger {
             runtime: self.runtime,
@@ -175,7 +213,10 @@ impl Leads<'_> {
         } else {
             publication
         };
-        ended(publication, &shown.proposal)?;
+        ended(publication, &shown.proposal).map_err(|failure| match unknown.take() {
+            Some(why) if !is_broken_off => for_a_reason(failure, &why),
+            Some(_) | None => failure,
+        })?;
         Ok(ShownProposal {
             proposal: recorded.unwrap_or_else(|| shown.proposal.clone()),
             refused: None,
@@ -183,6 +224,19 @@ impl Leads<'_> {
             ..shown.clone()
         })
     }
+}
+
+/// That the candidate has the proposal that is `shown`, and not the one that was `named`.
+fn replaced(named: ProposalId, shown: &ShownProposal) -> Failure {
+    let id = shown.proposal.candidate.short();
+    Failure::refused(
+        "proposal_replaced",
+        format!(
+            "Candidate {id} has another proposal by now: {} took the place of {named}. Look at it first: \
+             yw candidate proposal {id}",
+            shown.proposal.id
+        ),
+    )
 }
 
 /// What a closed proposal says to whoever wants to publish it: that is done, or it cannot be.

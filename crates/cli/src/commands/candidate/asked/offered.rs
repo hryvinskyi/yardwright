@@ -52,6 +52,7 @@ fn offered(scenario: &ReleaseScenario, ctx: &Context) -> Option<OfferedScenario>
         trials: scenario.trials,
         minutes: u32::try_from(minutes).unwrap_or(u32::MAX),
         publication: match publication {
+            Some(publication) if publication.from_browser => OfferedPublication::Browser,
             Some(_) => OfferedPublication::Terminal,
             None => OfferedPublication::None,
         },

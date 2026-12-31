@@ -16,13 +16,15 @@ use yw_run_local::{
     Trees, named_changes, still_same,
 };
 
-use super::super::composing::PATIENCE;
+use super::super::checkout::git_failed;
+use super::super::composing::{PATIENCE, not_listed};
 use super::super::items::needs_of_items;
 use super::super::journal::{Journal, Journals};
 use super::super::release_file::scenario_called;
 use crate::commands::kept::Alone;
 use crate::commands::trees_root::runs_root;
 use crate::context::Context;
+use crate::failure::Failure;
 
 /// Compares a candidate that was checked here with what the project says.
 pub(super) struct Comparing<'a> {
@@ -40,23 +42,27 @@ pub(super) struct Comparing<'a> {
     pub(super) stop: &'a Arc<AtomicBool>,
     /// Where it is held from a comparison on that nobody else checks a candidate here.
     pub(super) only: &'a RefCell<Option<Alone>>,
+    /// Why the last comparison could not be made; nothing when it was.
+    pub(super) unknown: &'a RefCell<Option<Failure>>,
 }
 
 impl Same for Comparing<'_> {
     fn compare(&mut self) -> Sameness {
-        self.compared()
-            .unwrap_or_else(|why| Sameness::Unknown { why })
+        self.unknown.take();
+        self.compared().unwrap_or_else(|failure| {
+            let why = failure.message.clone();
+            self.unknown.replace(Some(failure));
+            Sameness::Unknown { why }
+        })
     }
 }
 
 impl Comparing<'_> {
     /// What the comparison came to, or why it could not be made.
-    fn compared(&self) -> Result<Sameness, String> {
+    fn compared(&self) -> Result<Sameness, Failure> {
         drop(self.only.take());
-        let only = self.journals.only_check();
-        self.only
-            .replace(Some(only.map_err(|failure| failure.message)?));
-        let record = self.journal.record().map_err(|failure| failure.message)?;
+        self.only.replace(Some(self.journals.only_check()?));
+        let record = self.journal.record()?;
         let candidate = &record.candidate;
         let passed = record
             .whole()
@@ -64,8 +70,7 @@ impl Comparing<'_> {
         let Some(commit) = passed else {
             return Ok(changed("it did not pass its last check on this machine"));
         };
-        let scenario = scenario_called(&candidate.name, self.dirs);
-        let scenario = scenario.map_err(|failure| failure.message)?;
+        let scenario = scenario_called(&candidate.name, self.dirs)?;
         let checkout = self.dirs.work_tree();
         let trees = Trees::new(checkout, &runs_root(checkout))
             .with_budget(Instant::now() + PATIENCE, Arc::clone(self.stop));
@@ -91,7 +96,7 @@ impl Comparing<'_> {
         let now = SaidNow {
             scenario: &scenario,
             listing: &listing,
-            needs: &needs.map_err(|failure| failure.message)?.of,
+            needs: &needs?.of,
         };
         Ok(still_same(&trees, &checked, &now))
     }
@@ -103,14 +108,14 @@ impl Comparing<'_> {
         scenario: &ReleaseScenario,
         named: &[ChangeName],
         trees: &Trees,
-    ) -> Result<Result<Listing, Sameness>, String> {
+    ) -> Result<Result<Listing, Sameness>, Failure> {
         if !named.is_empty() {
             return match named_changes(trees, named.to_vec()) {
                 Ok(listed) => Ok(Ok(Listing::from(listed))),
                 Err(PlacingError::Misplaced(wrong)) => Ok(Err(Sameness::Changed {
                     what: wrong.iter().map(ToString::to_string).collect(),
                 })),
-                Err(PlacingError::Git(error)) => Err(error.to_string()),
+                Err(PlacingError::Git(error)) => Err(git_failed(&error)),
             };
         }
         let Some(changes) = &scenario.changes else {
@@ -119,7 +124,7 @@ impl Comparing<'_> {
         let own = |name: &str| self.ctx.var(name).map(OsString::from);
         let environment = Environment::new(&own, &changes.variables);
         let listing = changes.list(self.dirs.work_tree(), &environment, self.stop);
-        listing.map(Ok).map_err(|error| error.to_string())
+        listing.map(Ok).map_err(|error| not_listed(&error))
     }
 }
 

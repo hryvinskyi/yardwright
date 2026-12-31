@@ -1,10 +1,12 @@
 //! The arguments of `yw candidate`.
 
+use std::num::ParseIntError;
 use std::path::{Path, PathBuf};
 
 use clap::{Args, Subcommand};
 
 use yw_candidate::ChangeName;
+use yw_domain::ids::ProposalId;
 use yw_domain::proposal::{CandidateStart, ProposalWords};
 
 /// `yw candidate`.
@@ -47,7 +49,7 @@ pub enum CandidateCommand {
     /// wait until its version works. A publication that was broken off is gone on with: the program is
     /// asked what became of it before anything else. Exits 0 when the version works, 1 when the candidate
     /// may not go out or did not, and 3 when that is not known yet: give the command again then.
-    Publish(ProposedCandidateArgs),
+    Publish(PublishCandidateArgs),
 }
 
 /// A candidate that was proposed.
@@ -100,6 +102,21 @@ pub struct WithdrawArgs {
     /// Do not ask when the publication began: the person gives it up.
     #[arg(long)]
     pub yes: bool,
+}
+
+/// `yw candidate publish`.
+#[derive(Debug, Args)]
+pub struct PublishCandidateArgs {
+    /// Which candidate it is.
+    #[command(flatten)]
+    pub candidate: ProposedCandidateArgs,
+    /// Publish only this proposal of the candidate, by its number. Refused when the candidate has another
+    /// one by now. The number stands at the end of the key that `yw candidate proposal` shows.
+    #[arg(long, value_name = "NUMBER", value_parser = proposal_number)]
+    pub proposal: Option<ProposalId>,
+    /// Where it was asked for.
+    #[command(flatten)]
+    pub from: AskedArgs,
 }
 
 /// A candidate that was checked on this machine.
@@ -178,4 +195,8 @@ pub struct ComposeArgs {
 
 fn change_name(text: &str) -> Result<ChangeName, String> {
     ChangeName::parse(text).map_err(|why| why.to_string())
+}
+
+fn proposal_number(text: &str) -> Result<ProposalId, ParseIntError> {
+    text.parse().map(ProposalId)
 }

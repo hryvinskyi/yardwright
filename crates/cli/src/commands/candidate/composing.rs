@@ -214,7 +214,7 @@ fn listed_by(
 }
 
 /// That it is not known which changes are to go out. What the command printed is told here alone.
-fn not_listed(error: &SourceError) -> Failure {
+pub(super) fn not_listed(error: &SourceError) -> Failure {
     let told = match error {
         SourceError::NoAnswer(why) => {
             format!("The command that lists the changes did not answer: {why}.")

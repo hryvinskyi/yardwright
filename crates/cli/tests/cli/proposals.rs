@@ -9,31 +9,18 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use yw_test_server::two_repositories;
+use yw_test_server::{Publisher, two_repositories};
 
 use crate::candidate::{appears, change, list};
-use crate::support::{API_REMOTE, Setup, git, json as answer, status, text, write, write_program};
+use crate::support::{API_REMOTE, Setup, git, json as answer, status, text, write};
 
-const BOTH: &str = "\"publish\", \"published\"";
-
-/// What the program begins with. It writes down each call, and what it did for which key.
-const ASKED: &str = r#"request=$(cat)
-of() { printf %s "$request" | sed "s/.*\"$1\":\"\([^\"]*\)\".*/\1/"; }
-answer() { printf '{"jsonrpc":"2.0","id":"%s","result":%s}\n' "$(of id)" "$1"; }
-cd "$(dirname "$0")" || exit 9
-until_there() { tries=0; until [ -e "$1" ] || [ $tries -gt 600 ]; do tries=$((tries+1)); sleep 0.05; done; }
-does() { of key >> deploys; echo >> deploys; }
-is_done() { [ -e deploys ] && grep -q "$(of key)" deploys; }
-is_live() { answer "{\"outcome\":\"live\",\"version\":\"1.4.2\",\"commit\":\"$(of commit)\"}"; }
-taken() { answer '{"outcome":"taken","reference":"deploys/41"}'; }
-absent() { answer '{"outcome":"absent"}'; }
-of method >> calls; echo >> calls
-"#;
+const BOTH: &str = Publisher::BOTH;
 
 /// The project of `Setup`, where `bob` checks candidates in a checkout and `alice`, an admin, has none.
 struct Shop {
     setup: Setup,
     checkout: PathBuf,
+    publisher: Publisher,
 }
 
 impl Shop {
@@ -41,7 +28,12 @@ impl Shop {
     fn new(operations: &str) -> Self {
         let setup = Setup::new();
         let checkout = setup.checkout("api", Some("api"), API_REMOTE);
-        let shop = Self { setup, checkout };
+        let publisher = Publisher::new(&setup.elsewhere());
+        let shop = Self {
+            setup,
+            checkout,
+            publisher,
+        };
         let manifest = shop.program(operations);
         shop.release_by(&manifest, "true");
         shop
@@ -51,7 +43,7 @@ impl Shop {
     /// change. That candidate passed, and it is proposed.
     fn proposing(script: &str) -> (Self, String) {
         let shop = Self::new(BOTH);
-        write_program(&shop.beside("deploy"), &format!("{ASKED}{script}"));
+        shop.publisher.does(script).unwrap();
         let rates = change(&shop.checkout, "rates", "main");
         list(&shop.checkout, &json!([{"id": "#12", "revision": rates}]));
         let id = shop.checked();
@@ -87,25 +79,22 @@ impl Shop {
 
     /// The file `name` beside the program.
     fn beside(&self, name: &str) -> PathBuf {
-        self.setup.elsewhere().join(name)
+        self.publisher.beside(name)
     }
 
     /// Lets the program go on, or do something else, that looks for this file.
     fn put(&self, name: &str) {
-        fs::write(self.beside(name), "").unwrap();
+        self.publisher.put(name).unwrap();
     }
 
     /// How many times the program was asked to do this.
     fn calls(&self, method: &str) -> usize {
-        let calls = fs::read_to_string(self.beside("calls")).unwrap_or_default();
-        calls.lines().filter(|line| *line == method).count()
+        self.publisher.calls(method)
     }
 
     /// For which keys the program did something, once for each time.
     fn deploys(&self) -> Vec<String> {
-        let deploys = fs::read_to_string(self.beside("deploys")).unwrap_or_default();
-        let keys = deploys.lines().filter(|line| !line.is_empty());
-        keys.map(str::to_owned).collect()
+        self.publisher.deploys()
     }
 
     /// The proposal of the candidate as the server tells it.
@@ -115,14 +104,7 @@ impl Shop {
 
     /// Puts a program beside the checkouts, and answers its manifest.
     fn program(&self, operations: &str) -> PathBuf {
-        write_program(&self.beside("deploy"), "exit 1");
-        let manifest = self.beside("extension.toml");
-        let known = format!(
-            "contract = 1\nid = \"example.deploy\"\nversion = \"2.1.0\"\nprotocols = [1]\n\
-             program = \"deploy\"\noperations = [{operations}]\n"
-        );
-        fs::write(&manifest, known).unwrap();
-        manifest
+        self.publisher.install(operations).unwrap()
     }
 
     /// Has the candidate `release` be checked by the command `tests` and published by the program of the
@@ -400,13 +382,47 @@ esac"#,
 }
 
 #[test]
+fn only_the_proposal_that_was_named_is_published_and_none_that_took_its_place() {
+    let (shop, id) = Shop::approving(
+        r#"case $(of method) in
+publish) does; taken ;;
+published) if is_done; then is_live; else absent; fi ;;
+esac"#,
+    );
+    let number = || shop.proposal(&id)["proposal"]["id"].to_string();
+    let first = number();
+    assert_eq!(status(&shop.bob(&["candidate", "withdraw", &id])), 0);
+    assert_eq!(status(&shop.bob(&["candidate", "propose", &id])), 0);
+    shop.approve(&id);
+    let second = number();
+    let publish =
+        |number: &str| shop.bob(&["candidate", "publish", &id, "--proposal", number, "--json"]);
+    let replaced = |output: &Output| {
+        assert_eq!(refusal(output), (1, "proposal_replaced".to_owned()));
+        let told = format!(
+            "Candidate {id} has another proposal by now: {second} took the place of {first}. \
+             Look at it first: yw candidate proposal {id}"
+        );
+        assert_eq!(answer(output)["error"]["message"], told);
+    };
+    replaced(&publish(&first));
+    assert_eq!((shop.calls("published"), shop.calls("publish")), (0, 0));
+    assert_eq!(shop.proposal(&id)["proposal"]["state"], "approved");
+
+    let published = publish(&second);
+    assert_eq!(status(&published), 0, "{}", text(&published.stdout));
+    // That the other one was published is no answer to who asks for the first.
+    replaced(&publish(&first));
+}
+
+#[test]
 fn whoever_approves_is_told_what_the_version_that_works_there_would_lose() {
     let live = r#"case $(of method) in
 publish) does; taken ;;
 published) if is_done; then is_live; else absent; fi ;;
 esac"#;
     let shop = Shop::new(BOTH);
-    write_program(&shop.beside("deploy"), &format!("{ASKED}{live}"));
+    shop.publisher.does(live).unwrap();
     let [rates, totals, prices] =
         ["rates", "totals", "prices"].map(|name| change(&shop.checkout, name, "main"));
     let passed = |changes: Value| {

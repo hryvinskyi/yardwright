@@ -64,6 +64,7 @@ The program that publishes a candidate once it is approved, and what a person is
 | `variables` | a list of texts | The names of the variables of your terminal that the program gets: the same ones that its manifest asks for. Whoever proposes the candidate or publishes it has them in the terminal. |
 | `timeout` | a text | How long yw waits for the version to work after the request to publish it was accepted, like `1h`. `30m` when not set. The same command waits on after that. |
 | `way_back` | a text | How the version before it is brought back, in up to 2000 characters. Whoever approves the candidate reads it, and yw runs none of it. |
+| `from_browser` | `true` or `false` | Whether an approved candidate may also be published from the browser, by a checkout that listens (`yw run listen`). With `false` it is published in a terminal only. `true` when not set. |
 | `by_hand` | tables, each `[[candidates.publication.by_hand]]` | What does not come back with the version before it. |
 
 ## `[[candidates.publication.by_hand]]`

@@ -4,8 +4,11 @@ use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
 
+use yw_domain::item::SendingKey;
+
 use super::super::journal::Journal;
 use super::testing::{Bench, answer, here, record};
+use super::work::AskedDir;
 use crate::commands::kept::Alone;
 
 /// Has the record of the candidate be written `minutes` after a certain moment.
@@ -251,6 +254,29 @@ fn only_a_check_from_the_browser_is_taken_for_the_one_that_has_the_records() {
 }
 
 #[test]
+fn a_publication_from_the_browser_that_compares_is_not_taken_for_a_command_of_the_terminal() {
+    let bench = Bench::new();
+    let scenario = "[[candidates]]\nname = \"release\"\nbase = \"main\"\nrecipient = \"production\"\n\
+                    [[candidates.checks]]\nname = \"tests\"\ncommand = \"make test\"\n";
+    fs::write(bench.release_file(), scenario).unwrap();
+    let journal = bench.keep(record('a', &json!({"tree": "/srv/bob/candidate-a"})));
+    let candidate = "a".repeat(64);
+    let want = json!({"do": "publish", "key": "one-key", "candidate": candidate, "proposal": 7});
+    assert_eq!(bench.answer(want), "began");
+    let _records = Alone::in_dir(journal.dir().parent().unwrap()).unwrap();
+    let stands = |is_busy: bool, standing: &str| {
+        let told = bench.look();
+        assert_eq!(told["is_busy_in_terminal"], is_busy);
+        assert_eq!(said(&told, "standing"), [('a', json!(standing))]);
+    };
+    // Whoever has the records is another process, for all that is known.
+    stands(true, "checking");
+    let key = SendingKey::parse("one-key").unwrap();
+    let _same = Alone::in_dir(AskedDir::of(&bench.journals(), &key).path()).unwrap();
+    stands(false, "open");
+}
+
+#[test]
 fn a_worktree_shares_the_place_of_the_records_with_its_repository_and_a_clone_does_not() {
     let bench = Bench::new();
     bench.keep(record('a', &json!({})));
@@ -288,17 +314,6 @@ fn where_there_is_no_checkout_it_is_said_that_nothing_can_be_read() {
         let words = json!({"refused": {"unreadable": "No git checkout was found."}});
         assert_eq!(told, words);
     }
-}
-
-#[test]
-fn what_is_only_done_in_the_terminal_is_answered_with_the_way_to_do_it() {
-    let publish = json!({
-        "do": "publish", "key": "one-key", "candidate": "a".repeat(64), "proposal": 7,
-    });
-    let why = "The yw of this machine does not do that when it is asked from the browser. Give the \
-               command in its terminal.";
-    let refused = json!({"refused": {"not_started": why}});
-    assert_eq!(Bench::new().answer(publish), refused);
 }
 
 #[test]

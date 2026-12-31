@@ -28,6 +28,8 @@
 
 mod browser;
 mod programs;
+#[cfg(unix)]
+mod publisher;
 
 use std::collections::BTreeSet;
 use std::io::{self, Read, Write};
@@ -88,6 +90,10 @@ use yw_token_cipher::{OsNonces, TokenKey, XChaChaSealer};
 
 pub use browser::{Browser, Entered};
 pub use programs::copy_program;
+#[cfg(unix)]
+pub use programs::write_program;
+#[cfg(unix)]
+pub use publisher::Publisher;
 pub use yw_fake_endpoints::Mail;
 
 /// When every test server's clock starts.

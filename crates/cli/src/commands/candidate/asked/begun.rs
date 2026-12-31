@@ -15,7 +15,7 @@ use yw_domain::run::candidates::{CandidateAnswer, CandidateRefusal, Said, WhyCod
 use yw_domain::run::story::plain_line;
 
 use super::processes::Process;
-use super::sought::{Sought, Unbegun};
+use super::sought::{Ready, Sought, Unbegun};
 use super::work::{AskedDir, End, Kept, Word};
 use super::{Heard, Outcome, checkout, unreadable};
 use crate::commands::fresh::is_fresh;
@@ -33,8 +33,8 @@ pub(super) fn begin(
 ) -> Outcome {
     let (answer, news, begun) = match begun(key, sought, heard, ctx) {
         Ok(None) => (CandidateAnswer::Began, None, None),
-        Ok(Some(child)) => {
-            let news = format!("You asked in the browser to {}.", sought.to_do());
+        Ok(Some((child, to_do))) => {
+            let news = format!("You asked in the browser to {to_do}.");
             (CandidateAnswer::Began, Some(news), Some(child))
         }
         Err(Unbegun { refusal, why }) => {
@@ -49,13 +49,13 @@ pub(super) fn begin(
     }
 }
 
-/// The process; none when one was begun under `key` before.
+/// The process, and what the person asked for as something to do; none when one was begun under `key` before.
 fn begun(
     key: &SendingKey,
     sought: &Sought<'_>,
     heard: &Heard,
     ctx: &Context,
-) -> Result<Option<Child>, Unbegun> {
+) -> Result<Option<(Child, String)>, Unbegun> {
     let (dirs, journals) = checkout(ctx)
         .map_err(|failure| Unbegun::new(unreadable(&failure.message), failure.message))?;
     let dir = AskedDir::of(&journals, key);
@@ -68,15 +68,17 @@ fn begun(
             "this machine came to it more than a minute after it asked for what there is to do. Ask again.",
         ));
     }
-    let work = sought.work(&dirs, &journals, ctx)?;
+    let Ready { work, to_do } = sought.work(&dirs, &journals, ctx)?;
     clear_old(&journals.asked(), SystemTime::now());
     let kept = Kept::now(key.clone(), work);
-    started(&dir, &kept, &heard.program, dirs.work_tree()).map_err(|error| {
+    let started = started(&dir, &kept, &heard.program, dirs.work_tree());
+    let started = started.map_err(|error| {
         let why = format!("Its process could not be started: {error}.");
         let unbegun = Unbegun::not_started(Failure::config("not_started", why), ctx);
         say_unbegun(&dir, &unbegun);
         unbegun
-    })
+    })?;
+    Ok(started.map(|child| (child, to_do)))
 }
 
 /// Writes `kept` down in `dir` and begins its process, by `program` in `checkout`; none when another listener

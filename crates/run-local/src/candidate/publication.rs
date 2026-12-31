@@ -33,6 +33,9 @@ pub(super) struct PublicationTable {
     /// How the version before it is brought back, in up to 2000 characters. Whoever approves the candidate
     /// reads it, and yw runs none of it.
     way_back: Option<String>,
+    /// Whether an approved candidate may also be published from the browser, by a checkout that listens
+    /// (`yw run listen`). With `false` it is published in a terminal only. `true` when not set.
+    from_browser: Option<bool>,
     /// What does not come back with the version before it.
     #[serde(default)]
     by_hand: Vec<ByHandTable>,
@@ -65,6 +68,8 @@ pub struct ReleasePublication {
     pub way_back: Option<ProposalWords>,
     /// What does not come back with it.
     pub by_hand: Vec<DoneByHand>,
+    /// Whether a checkout that listens publishes it when its member asks for that in the browser.
+    pub from_browser: bool,
 }
 
 /// Work that is left to a person when a version is taken back.
@@ -95,6 +100,7 @@ impl PublicationTable {
             time: waits.transpose()?.unwrap_or(Self::TIME),
             way_back: way_back.transpose()?,
             by_hand: by_hand.collect::<Result<_, _>>()?,
+            from_browser: self.from_browser.unwrap_or(true),
         })
     }
 }

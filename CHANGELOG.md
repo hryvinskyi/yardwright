@@ -10,12 +10,20 @@ takes its description from here.
 - **Run settings made in the browser.** *Look at the project…* in the settings shows which commands of the project would
   judge the work of a run on that machine, and writes those you take, as `yw init` does in the terminal. It works also
   where a machine has no run settings yet, and asks for the code of its terminal.
+- **Publish exactly the proposal you looked at.** `yw candidate publish <id> --proposal <number>` publishes nothing when
+  the candidate has another proposal by now. `from_browser = false` under `[candidates.publication]` in `release.toml`
+  keeps publishing to the terminal; without it, a checkout that listens also publishes when its member asks for that
+  from the browser.
 
 ### Fixed
 
 - `yw init` names the unfinished runs in the way of the first run settings of a checkout too, and writes nothing until
   you agree with `--despite-runs`.
 - When `yw init` cannot tell which branch work begins from, the new `run.toml` holds the place where you write it.
+
+### Upgrading
+
+- An older `yw` refuses a `release.toml` with `from_browser`. Update every machine that has the file before you add it.
 
 ## 0.10.0 (2026-12-31)
 

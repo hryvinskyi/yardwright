@@ -126,6 +126,7 @@ candidates[].publication
 candidates[].publication.by_hand[]
 candidates[].publication.by_hand[].files[] (required)
 candidates[].publication.by_hand[].what (required)
+candidates[].publication.from_browser
 candidates[].publication.manifest (required)
 candidates[].publication.settings
 candidates[].publication.timeout

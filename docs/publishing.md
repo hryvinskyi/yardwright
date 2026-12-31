@@ -43,6 +43,10 @@ with the same yw and a sign-in.
    are for the person who approves: yw shows them and does none of it.
    [`[candidates.publication]`](release-settings.md#candidatespublication) has every key.
 
+   A checkout that listens (`yw run listen`) also publishes an approved candidate when its member asks for that from
+   the browser. To have it published in a terminal only, add `from_browser = false` to the table. A yw that does not
+   know this key refuses the whole file: update yw on each machine that has the file before you add it.
+
 3. Say who decides. An admin adds this to the file with all of the [project's
    settings](../README.md#configuring-a-client) and gives `yw admin settings apply settings.toml`, which replaces the
    settings by the file:
@@ -118,6 +122,10 @@ Whoever publishes works in the checkout, on the machine where the candidate pass
 
    The way back follows, as above. Exit status 0 means that the version works at the recipient, and that the server
    wrote that down.
+
+   A candidate can be proposed again after you looked at it. To publish only the proposal that you saw, name its
+   number, which stands at the end of its key: `yw candidate publish <id> --proposal 1772442720222406`. When the
+   candidate has another proposal by now, nothing is published.
 
 5. For a candidate with `base_tag`, tag what went out with its version, unless your deployment does that. The commit is
    the one after `together`:
@@ -264,7 +272,7 @@ a new key, so your program does not recognise what was begun under the old one, 
 | Status | `yw candidate publish` |
 |---|---|
 | 0 | The version works, and the server wrote that down. |
-| 1 | It ended without that. The candidate is not approved, may not go out as it is, was refused by the program, or its publication failed. Or another process publishes to this recipient. |
+| 1 | It ended without that. The candidate is not approved, may not go out as it is, was refused by the program, or its publication failed. Or it has another proposal than the one you named. Or another process publishes to this recipient. |
 | 2 | Nothing was done: there is no such proposal, no record of the candidate on this machine, or the file or the program cannot be used. |
 | 3 | It is not known yet. The version does not work yet, the server or a remote did not answer, or you stopped the command. Give it again. |
 
@@ -279,6 +287,7 @@ when the server cannot be reached. With `--json` each prints its answer as JSON,
 | `Candidate … did not pass its last check here. …` | See what broke with the command that it names. Only what passed is proposed. |
 | `No candidate that was proposed begins with …` | Propose it first: `yw candidate propose <id>`. |
 | `The project's settings name no recipient 'Production'; they name 'production'.` | Write `recipient` in `release.toml` as the settings do and check the candidate again, or ask an admin to add the recipient. |
+| `Candidate … has another proposal by now: … took the place of …` | Look at the new one with `yw candidate proposal <id>`. When it is right, name its number, or leave `--proposal` out. |
 | `It is not approved; who may: alice.` | Ask one of those it names. |
 | `The proposal of candidate … is over: …` | It was declined, taken back or its publication failed. `yw candidate proposal <id>` shows why. When it is right after all, propose it again. |
 | `Candidate … is not what the project would let out now, …` | A line for each thing that moved stands below. Check the changes again, and propose what they make. |

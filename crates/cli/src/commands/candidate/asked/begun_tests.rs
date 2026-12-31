@@ -49,6 +49,13 @@ fn with_candidate(key: &str, what: &str, digit: char) -> Value {
     json!({"do": what, "key": key, "candidate": digit.to_string().repeat(64)})
 }
 
+/// An ask to publish the candidate called by `digit` as the `proposal` has it, under `key`.
+fn publish(key: &str, digit: char, proposal: u64) -> Value {
+    let mut want = with_candidate(key, "publish", digit);
+    want["proposal"] = json!(proposal);
+    want
+}
+
 fn dir_of(bench: &Bench, key: &str) -> AskedDir {
     AskedDir::of(&bench.journals(), &SendingKey::parse(key).unwrap())
 }
@@ -111,6 +118,7 @@ fn what_is_asked_for_is_the_command_that_a_person_would_give() {
     let left_out = json!([{"name": "rates", "commits": 1, "still_in": 0, "brought_by": []}]);
     let of_a = |what: &str| format!("{what} {}", "a".repeat(64));
     let (propose, tell, remove) = (of_a("propose"), of_a("tell"), of_a("remove"));
+    let publishes = format!("{} --proposal=7", of_a("publish"));
     for (want, named, command) in [
         (listed("one-key"), json!([]), "check release"),
         (
@@ -140,6 +148,7 @@ fn what_is_asked_for_is_the_command_that_a_person_would_give() {
         ),
         (with_candidate("one-key", "tell", 'a'), json!([]), &tell),
         (with_candidate("one-key", "remove", 'a'), json!([]), &remove),
+        (publish("one-key", 'a', 7), json!([]), &publishes),
     ] {
         let bench = bench("base = \"main\"");
         bench.with_remotes(&["origin"]);
@@ -221,8 +230,17 @@ fn the_first_thing_in_the_way_is_told_and_nothing_is_written_down() {
     refused(&check, 0, json!("no_scenario"));
 
     refused(&again('a', &json!("go_on")), 0, json!("no_record"));
+    refused(&publish("one-key", 'a', 7), 0, json!("no_record"));
     bench.keep(record('a', &json!({})));
     refused(&again('a', &json!("go_on")), 0, json!("no_scenario"));
+    refused(&publish("one-key", 'a', 7), 0, json!("no_scenario"));
+    let publication = "[candidates.publication]\nmanifest = \"/opt/deploy.toml\"\n";
+    let in_the_terminal = format!(
+        "{}{publication}from_browser = false\n",
+        scenario("base = \"main\"")
+    );
+    fs::write(bench.release_file(), in_the_terminal).unwrap();
+    refused(&publish("one-key", 'a', 7), 0, json!("not_from_browser"));
     fs::write(bench.release_file(), scenario("base = \"main\"")).unwrap();
     refused(
         &again('a', &json!({"without": [2]})),
@@ -237,6 +255,7 @@ fn the_first_thing_in_the_way_is_told_and_nothing_is_written_down() {
     .unwrap();
     let lost = "What is kept of candidate bbbbbbbbbbbb cannot be read. yw candidate report bbbbbbbbbbbb says why.";
     refused(&again('b', &json!("go_on")), 0, json!({"unreadable": lost}));
+    refused(&publish("one-key", 'b', 7), 0, json!({"unreadable": lost}));
     for what in ["propose", "tell"] {
         let want = |digit| with_candidate("one-key", what, digit);
         refused(&want('c'), 0, json!("no_record"));
@@ -280,12 +299,27 @@ fn what_is_at_work_is_in_the_way_of_the_same_and_of_what_it_would_disturb() {
             json!({"refused": "runs"}),
         ),
         (of("remove", 'a'), check, json!({"refused": "runs"})),
+        (
+            of("publish 7", 'a'),
+            of("publish 7", 'a'),
+            json!({"refused": "runs"}),
+        ),
+        (of("publish 7", 'a'), of("publish 8", 'a'), json!("began")),
+        (of("publish 7", 'a'), check, json!("began")),
+        (
+            of("publish 7", 'a'),
+            of("remove", 'a'),
+            json!({"refused": "runs"}),
+        ),
+        (check, of("publish 7", 'a'), json!("began")),
     ] {
         let bench = bench("base = \"main\"");
         bench.keep(record('a', &json!({})));
         bench.keep(record('b', &json!({})));
         let want = |key: &str, (what, digit): (&str, char)| match what {
             "check" => listed(key),
+            "publish 7" => publish(key, digit, 7),
+            "publish 8" => publish(key, digit, 8),
             _ => with_candidate(key, what, digit),
         };
         assert_eq!(asked(&bench, want("one-key", at_work), 0), "began");
@@ -297,11 +331,12 @@ fn what_is_at_work_is_in_the_way_of_the_same_and_of_what_it_would_disturb() {
 }
 
 /// An ask for each kind of work, on the candidate `a`, under one key.
-fn of_each_kind() -> [Value; 5] {
+fn of_each_kind() -> [Value; 6] {
     let of_a = |what| with_candidate("one-key", what, 'a');
     let again = again('a', &json!("go_on"));
     let [propose, tell, remove] = ["propose", "tell", "remove"].map(of_a);
-    [listed("one-key"), again, propose, tell, remove]
+    let publish = publish("one-key", 'a', 7);
+    [listed("one-key"), again, propose, tell, remove, publish]
 }
 
 #[test]
@@ -312,6 +347,7 @@ fn what_lives_is_named_until_its_end_is_said() {
         "a proposal of candidate aaaaaaaaaaaa",
         "notes on the items of candidate aaaaaaaaaaaa",
         "the removal of candidate aaaaaaaaaaaa",
+        "the publication of candidate aaaaaaaaaaaa",
     ];
     for (want, named) in of_each_kind().into_iter().zip(named) {
         let bench = bench("base = \"main\"");
@@ -348,6 +384,10 @@ fn the_terminal_says_what_was_asked_for_and_what_was_not_begun() {
             "remove candidate aaaaaaaaaaaa",
             "The removal of candidate aaaaaaaaaaaa",
         ),
+        (
+            "publish candidate aaaaaaaaaaaa to production",
+            "The publication of candidate aaaaaaaaaaaa",
+        ),
     ];
     for (want, (asked_to, not_begun)) in of_each_kind().into_iter().zip(said) {
         let news = |bench: &Bench| {
@@ -369,14 +409,28 @@ fn the_terminal_says_what_was_asked_for_and_what_was_not_begun() {
 
 #[test]
 fn only_a_check_is_asked_to_stop() {
+    for want in [
+        with_candidate("one-key", "tell", 'a'),
+        publish("one-key", 'a', 7),
+    ] {
+        let bench = bench("base = \"main\"");
+        bench.keep(record('a', &json!({})));
+        assert_eq!(asked(&bench, want.clone(), 0), "began");
+        let state = &bench.look()["processes"][0]["state"]["kind"];
+        assert_eq!(*state, "runs");
+        let stop = json!({"do": "stop", "key": "one-key"});
+        assert_eq!(bench.answer(stop), "over", "{want}");
+    }
+}
+
+#[test]
+fn the_proposal_that_is_published_is_told_before_the_process_said_anything() {
     let bench = bench("base = \"main\"");
     bench.keep(record('a', &json!({})));
-    let tell = with_candidate("one-key", "tell", 'a');
-    assert_eq!(asked(&bench, tell, 0), "began");
-    let state = &bench.look()["processes"][0]["state"]["kind"];
-    assert_eq!(*state, "runs");
-    let stop = json!({"do": "stop", "key": "one-key"});
-    assert_eq!(bench.answer(stop), "over");
+    assert_eq!(asked(&bench, publish("one-key", 'a', 7), 0), "began");
+    let process = bench.look()["processes"][0].take();
+    let told = json!([process["kind"], process["candidate"], process["proposal"]]);
+    assert_eq!(told, json!(["publish", "a".repeat(64), 7]));
 }
 
 #[test]

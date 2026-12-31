@@ -128,9 +128,10 @@ impl CandidateWant {
                 | Self::Remove { .. } => true,
                 Self::Look { .. } | Self::Check { .. } | Self::Stop { .. } => false,
             },
-            CandidateRefusal::NoScenario => {
-                matches!(self, Self::Check { .. } | Self::Again { .. })
-            }
+            CandidateRefusal::NoScenario => matches!(
+                self,
+                Self::Check { .. } | Self::Again { .. } | Self::Publish { .. }
+            ),
             CandidateRefusal::NotAmongThem => matches!(self, Self::Again { .. }),
             CandidateRefusal::NotFromBrowser => matches!(self, Self::Publish { .. }),
             CandidateRefusal::Runs

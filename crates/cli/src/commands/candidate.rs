@@ -99,7 +99,7 @@ pub async fn run(command: CandidateCommand, ctx: &Context) -> Result<(), Failure
         CandidateCommand::Withdraw(args) => {
             deciding::withdraw(&args.candidate.id, args.why.as_ref(), args.yes, ctx).await
         }
-        CandidateCommand::Publish(args) => publishing::publish(&args.id, ctx),
+        CandidateCommand::Publish(args) => publishing::publish(&args, ctx).await,
     }
 }
 

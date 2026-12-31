@@ -25,6 +25,8 @@ pub(super) struct Process {
     candidate: Option<CandidateDigest>,
     proposal: Option<ProposalId>,
     state: ProcessState,
+    /// Its id on this machine, while it is at work.
+    id: Option<i32>,
 }
 
 impl Process {
@@ -40,11 +42,13 @@ impl Process {
         }
         let word = word.unwrap_or_default();
         let candidate = word.candidate.or_else(|| kept.work.candidate().cloned());
+        let proposal = word.proposal.or_else(|| kept.work.proposal());
         let ago = OffsetDateTime::now_utc() - kept.began_at;
         Some(Self {
             state: state(is_at_work, word.end, ago),
+            id: Alone::holder(dir.path()),
             candidate,
-            proposal: word.proposal,
+            proposal,
             kept,
         })
     }
@@ -62,6 +66,12 @@ impl Process {
     /// Whether it is at work, or on its way to be.
     pub(super) fn runs(&self) -> bool {
         self.state == ProcessState::Runs
+    }
+
+    /// Whether it has the records of all candidates for itself, which the process `holder` has now. A
+    /// publication takes them only while it compares.
+    pub(super) fn has_records(&self, holder: Option<i32>) -> bool {
+        self.runs() && (self.work().takes_records() || (holder.is_some() && self.id == holder))
     }
 
     /// The candidate, once it is known.

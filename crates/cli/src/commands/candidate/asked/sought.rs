@@ -5,9 +5,10 @@ use std::fmt;
 
 use yw_candidate::ChangeName;
 use yw_client::git_dirs::GitDirs;
+use yw_domain::ids::ProposalId;
 use yw_domain::proposal::{CandidateDigest, ProposedName};
 use yw_domain::run::candidates::{CandidateRefusal, ChosenChanges, Retry};
-use yw_run_local::{ReleaseBase, ReleaseScenario, Trees};
+use yw_run_local::{ReleaseBase, ReleaseFile, ReleaseScenario, Trees};
 
 use super::super::checkout::git_failed;
 use super::super::journal::{Journal, Journals, id_of};
@@ -45,6 +46,11 @@ pub(super) enum Sought<'a> {
     Propose(&'a CandidateDigest),
     /// To tell the items of the changes that break it.
     Tell(&'a CandidateDigest),
+    /// To publish it, as the proposal has it that the person saw.
+    Publish {
+        candidate: &'a CandidateDigest,
+        proposal: ProposalId,
+    },
     /// To delete all that is kept of it.
     Remove(&'a CandidateDigest),
 }
@@ -57,10 +63,19 @@ impl fmt::Display for Sought<'_> {
             Self::Again { candidate, .. } => ("The check of", candidate),
             Self::Propose(candidate) => ("The proposal of", candidate),
             Self::Tell(candidate) => ("Telling the items of", candidate),
+            Self::Publish { candidate, .. } => ("The publication of", candidate),
             Self::Remove(candidate) => ("The removal of", candidate),
         };
         write!(f, "{what} candidate {}", candidate.short())
     }
+}
+
+/// Work that can be begun.
+pub(super) struct Ready {
+    /// The work.
+    pub(super) work: Work,
+    /// What the person asked for, as something to do.
+    pub(super) to_do: String,
 }
 
 /// Why nothing was begun.
@@ -86,7 +101,7 @@ impl Unbegun {
 
 impl Sought<'_> {
     /// What the person asked for, as something to do.
-    pub(super) fn to_do(&self) -> String {
+    fn to_do(&self) -> String {
         match self {
             Self::Check { scenario, .. } => format!("check {scenario}"),
             Self::Again { candidate, .. } => {
@@ -95,6 +110,9 @@ impl Sought<'_> {
             Self::Propose(candidate) => format!("propose candidate {}", candidate.short()),
             Self::Tell(candidate) => {
                 format!("tell the items of candidate {}", candidate.short())
+            }
+            Self::Publish { candidate, .. } => {
+                format!("publish candidate {}", candidate.short())
             }
             Self::Remove(candidate) => format!("remove candidate {}", candidate.short()),
         }
@@ -106,7 +124,8 @@ impl Sought<'_> {
         dirs: &GitDirs,
         journals: &Journals,
         ctx: &Context,
-    ) -> Result<Work, Unbegun> {
+    ) -> Result<Ready, Unbegun> {
+        let mut to_do = self.to_do();
         let work = match *self {
             Self::Check { scenario, changes } => {
                 let scenario = scenario_called(scenario.as_str(), dirs)?;
@@ -133,6 +152,30 @@ impl Sought<'_> {
                 let candidate = candidate.clone();
                 Work::Tell { candidate }
             }
+            Self::Publish {
+                candidate,
+                proposal,
+            } => {
+                let shown = record_of(candidate, journals)?.candidate;
+                let scenario = scenario_called(&shown.name, dirs)?;
+                if scenario.publication.is_some_and(|one| !one.from_browser) {
+                    return Err(Unbegun::new(
+                        CandidateRefusal::NotFromBrowser,
+                        format!(
+                            "{} has {} published in a terminal only. There it is: yw candidate publish {}",
+                            ReleaseFile::NAME,
+                            shown.name,
+                            candidate.short()
+                        ),
+                    ));
+                }
+                to_do.push_str(&format!(" to {}", shown.recipient));
+                let candidate = candidate.clone();
+                Work::Publish {
+                    candidate,
+                    proposal,
+                }
+            }
             Self::Remove(candidate) => {
                 // One that cannot be read is deleted all the same.
                 kept_of(candidate, journals).map(drop)?;
@@ -141,7 +184,7 @@ impl Sought<'_> {
             }
         };
         nothing_in_the_way(&work, journals)?;
-        Ok(work)
+        Ok(Ready { work, to_do })
     }
 }
 

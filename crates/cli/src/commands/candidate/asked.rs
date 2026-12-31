@@ -51,10 +51,6 @@ use kept::Checked;
 use processes::Process;
 use sought::Sought;
 
-/// What is said of what only the terminal does.
-const IN_THE_TERMINAL: &str = "The yw of this machine does not do that when it is asked from the browser. \
-                               Give the command in its terminal.";
-
 /// Something that is asked, as a listener heard it.
 pub(in crate::commands) struct Heard {
     /// What is asked.
@@ -105,9 +101,17 @@ pub(in crate::commands) fn answered(heard: &Heard, ctx: &Context) -> Outcome {
         CandidateWant::Remove { key, candidate } => {
             return begin(key, &Sought::Remove(candidate), heard, ctx);
         }
-        CandidateWant::Publish { .. } => Err(CandidateRefusal::NotStarted(
-            ProposalWords::of_reason(IN_THE_TERMINAL),
-        )),
+        CandidateWant::Publish {
+            key,
+            candidate,
+            proposal,
+        } => {
+            let sought = Sought::Publish {
+                candidate,
+                proposal: *proposal,
+            };
+            return begin(key, &sought, heard, ctx);
+        }
     };
     Outcome {
         answer: Some(told.unwrap_or_else(CandidateAnswer::Refused)),
@@ -137,8 +141,8 @@ fn here(
     // was checked until a moment ago has its verdict in them.
     let mut processes = Process::all(&journals);
     let is_in_use = journals.are_in_use();
-    let mut at_work = processes.iter().filter(|process| process.runs());
-    let has_records = at_work.find(|process| process.work().takes_records());
+    let holder = journals.holder();
+    let has_records = processes.iter().find(|one| one.has_records(holder));
     let checked = match has_records {
         Some(process) if process.work().checks().is_some() => Checked::Named(process.candidate()),
         Some(_) => Checked::Nothing,

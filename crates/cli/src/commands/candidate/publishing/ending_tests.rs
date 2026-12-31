@@ -155,3 +155,75 @@ fn only_what_is_recorded_is_an_end_and_everything_else_says_what_is_known() {
         assert!(failure.message.contains(words), "{}", failure.message);
     }
 }
+
+#[test]
+fn what_the_program_said_and_the_server_does_not_have_is_told_on_this_machine_alone() {
+    let quoted = || "deploy --token".to_owned();
+    let failed = End::Failed(Fault::Said { reason: quoted() });
+    let id = "aaaaaaaaaaaa";
+    for (publication, told) in [
+        (
+            Publication::Unrecorded {
+                end: failed,
+                error: silent(),
+            },
+            format!(
+                "The program told how the publication of candidate {id} ended, and the server did not record \
+                 that. The same command looks first, and nothing is done twice."
+            ),
+        ),
+        (
+            Publication::NotCompared { why: quoted() },
+            format!(
+                "Whether candidate {id} is still what the project would let out is not known, so it is not \
+                 published."
+            ),
+        ),
+        (
+            Publication::NotKnown(Doubt::NoAnswer { why: quoted() }),
+            format!(
+                "Whether candidate {id} reached production is not known: the program that publishes gave no \
+                 answer that can be used. The same command looks again first."
+            ),
+        ),
+        (
+            Publication::NotKnown(Doubt::Begun { reason: quoted() }),
+            format!(
+                "Whether candidate {id} reached production is not known: it was begun and not finished. The \
+                 same command looks again first."
+            ),
+        ),
+        (
+            Publication::NotLive {
+                reference: quoted(),
+                is_recorded: false,
+            },
+            format!(
+                "The request to publish candidate {id} was accepted, and its version does not work yet. The \
+                 server could not be told of that. The same command goes on waiting."
+            ),
+        ),
+    ] {
+        let failure = ended(publication, &proposal()).unwrap_err();
+        assert!(failure.message.contains("eploy --token"), "{failure:?}");
+        assert_eq!(failure.told.as_deref(), Some(told.as_str()));
+    }
+}
+
+#[test]
+fn a_reason_is_told_elsewhere_as_far_as_it_may_be_told_itself() {
+    let uncompared = |why: &Failure| {
+        let why = why.message.clone();
+        ended(Publication::NotCompared { why }, &proposal()).unwrap_err()
+    };
+    let head = "Whether candidate aaaaaaaaaaaa is still what the project would let out is not known, so it is \
+                not published.";
+    let open = Failure::config("busy", "Another candidate is being checked.");
+    let failure = for_a_reason(uncompared(&open), &open);
+    let whole = format!("{head} Another candidate is being checked.");
+    assert_eq!((failure.message, failure.told), (whole, None));
+
+    let quoting = Failure::config("not_listed", "It printed --token.").telling("It failed.");
+    let failure = for_a_reason(uncompared(&quoting), &quoting);
+    assert_eq!(failure.told, Some(format!("{head} It failed.")));
+}
