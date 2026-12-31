@@ -10,10 +10,10 @@
  * short for the rail, the rail scrolls and its search box keeps its height.
  */
 
+import { proposeCandidate } from './candidates-api.js';
 import { expect, test } from './fixtures.js';
 import { seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
-import { proposeCandidate } from './yw-api.js';
 
 /**
  * A screen as a case looks at it: where it is, the address of its list in the navigation (none on

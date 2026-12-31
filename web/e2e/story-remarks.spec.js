@@ -8,10 +8,10 @@
 
 import { expect, test } from './fixtures.js';
 import { part } from './item-window.js';
+import { sendPicture, sendSteps, startRun, takeWords, tellChanges } from './machine-api.js';
 import { pageShot } from './pictures.js';
 import { seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
-import { sendPicture, sendSteps, startRun, takeWords, tellChanges } from './yw-api.js';
 
 const RUN = 'r-0123456789ab';
 const HEAD = `4ead${'0'.repeat(36)}`;
@@ -19,7 +19,7 @@ const SHOWN = `c0de${'0'.repeat(36)}`;
 
 const AFTER = pageShot(320, 480, [40, 90, 160], SHOWN);
 
-/** @type {import('./yw-api.js').RunStory} */
+/** @type {import('./machine-api.js').RunStory} */
 const STORY = {
   title: 'Late fees are rounded once',
   why: 'Cents got lost on long invoices.',

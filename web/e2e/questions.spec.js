@@ -1,11 +1,11 @@
 // @ts-check
 
 import { DatabaseSync } from 'node:sqlite';
-import { SENDS_MAIL, startServer } from './server-process.js';
 import { expect, serverBinary, test } from './fixtures.js';
+import { askFromRun } from './machine-api.js';
 import { TITLES, seedWidgets } from './seed.js';
+import { SENDS_MAIL, startServer } from './server-process.js';
 import { signIn } from './sign-in.js';
-import { askFromRun } from './yw-api.js';
 
 /**
  * @param {import('./server-process.js').RunningServer} yw

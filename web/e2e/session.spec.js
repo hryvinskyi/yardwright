@@ -16,15 +16,27 @@
 
 import { expect, test } from './fixtures.js';
 import { DOT, give } from './give-files.js';
+import {
+  endOrder,
+  hearAll,
+  heardWords,
+  oldYwComes,
+  runOn,
+  sayToRun,
+  seeWords,
+  sendSteps,
+  sendWordPicture,
+  startRun,
+  takeOrder,
+  takeWords,
+  tellChanges,
+} from './machine-api.js';
 import { CHECKOUT, MACHINE, keepsAsking } from './run-machine.js';
 import { expectSameDocument, markDocument } from './same-document.js';
 import { takesCommands } from './sealed-machine.js';
 import { TITLES, seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
-import {
-  claimFrom, endOrder, hearAll, heardWords, oldYwComes, releaseItem, runOn, sayToRun, seeWords, sendSteps, sendWordPicture, startRun, takeOrder, takeWords,
-  tellChanges,
-} from './yw-api.js';
+import { claimFrom, releaseItem } from './yw-api.js';
 
 const RUN = 'r-0123456789ab';
 

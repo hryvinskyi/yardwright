@@ -11,10 +11,10 @@
  */
 
 import { expect, test } from './fixtures.js';
+import { runOn, sendSteps, startRun, tellChanges } from './machine-api.js';
 import { MACHINE, listening, printed } from './run-machine.js';
 import { seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
-import { runOn, sendSteps, startRun, tellChanges } from './yw-api.js';
 
 const RUN = 'r-0123456789ab';
 

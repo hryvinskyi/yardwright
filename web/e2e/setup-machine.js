@@ -5,8 +5,8 @@
  * is asked for that, until a case has it listen again.
  */
 
+import { answerSetupAsk, hearAll, leaves } from './machine-api.js';
 import { CHECKOUT, MACHINE, keepsAsking } from './run-machine.js';
-import { answerSetupAsk, hearAll, leaves } from './yw-api.js';
 
 /** An agent as the machine tells it. @param {string | null} program @param {Record<string, unknown>} [over] */
 export const agent = (program, over = {}) => ({ program: program === null ? 'any' : { named: program }, model: null, effort: null, is_timed: false, ...over });
@@ -41,9 +41,9 @@ export const stands = (says, over = {}) => ({
  * @typedef {object} SetupMachine
  * @property {Record<string, unknown>} says what it says of itself when it asks what is wanted
  * @property {unknown} read what it answers whoever asks how its runs work
- * @property {(ask: Extract<import('./yw-api.js').SetupAsk, { want: 'change' }>) => unknown} change what it answers to a
+ * @property {(ask: Extract<import('./machine-api.js').SetupAsk, { want: 'change' }>) => unknown} change what it answers to a
  *   change; `undefined` for nothing
- * @property {Extract<import('./yw-api.js').SetupAsk, { want: 'change' }>[]} asked the changes, in order
+ * @property {Extract<import('./machine-api.js').SetupAsk, { want: 'change' }>[]} asked the changes, in order
  * @property {string | null} program the yw that listens, as it names itself
  * @property {boolean} isEnded whether it was asked to listen no more, and does not
  * @property {() => Promise<void>} stop

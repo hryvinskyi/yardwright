@@ -7,10 +7,10 @@
 
 import { expect, test } from './fixtures.js';
 import { windowOf } from './item-window.js';
+import { hearAll, seeWords, sendSteps, startRun } from './machine-api.js';
 import { CHECKOUT, MACHINE, keepsAsking } from './run-machine.js';
 import { seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
-import { hearAll, seeWords, sendSteps, startRun } from './yw-api.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
 

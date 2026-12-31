@@ -11,12 +11,11 @@
  */
 
 import { expect, test } from './fixtures.js';
+import { endOrder, listenForRuns, startRun, takeOrder } from './machine-api.js';
 import { CHECKOUT, MACHINE } from './run-machine.js';
 import { signIn } from './sign-in.js';
 import { HEAD, offeringStarts, pullOf } from './starts-machine.js';
-import {
-  applySettings, claimItem, endOrder, importItems, listenForRuns, openSession, releaseItem, startReview, startRun, takeOrder, widgetsSettings,
-} from './yw-api.js';
+import { applySettings, claimItem, importItems, openSession, releaseItem, startReview, widgetsSettings } from './yw-api.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
 /** @typedef {import('./server-process.js').RunningServer} RunningServer */

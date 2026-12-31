@@ -9,10 +9,11 @@
  */
 
 import { expect, test } from './fixtures.js';
-import { TITLES, seedWidgets } from './seed.js';
+import { listenForRuns } from './machine-api.js';
 import { expectSameDocument, markDocument } from './same-document.js';
+import { TITLES, seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
-import { CHECKOUTS, ackMessage, addMember, claimFrom, importItems, listenForRuns, postMessage, startThread } from './yw-api.js';
+import { CHECKOUTS, ackMessage, addMember, claimFrom, importItems, postMessage, startThread } from './yw-api.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
 

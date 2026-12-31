@@ -7,8 +7,8 @@
  */
 
 import { sealing } from '../src/machine-seal.js';
+import { answerSetupAsk, hearAll } from './machine-api.js';
 import { CHECKOUT, MACHINE, keepsAsking } from './run-machine.js';
-import { answerSetupAsk, hearAll } from './yw-api.js';
 
 /** The code its terminal shows. */
 export const CODE = 'ABCD-EFGH-JKLM-NPQR';

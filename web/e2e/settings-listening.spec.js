@@ -7,12 +7,13 @@
  */
 
 import { expect, serverBinary, test } from './fixtures.js';
+import { startRun } from './machine-api.js';
 import { MACHINE } from './run-machine.js';
 import { CODE, takesCommands } from './sealed-machine.js';
 import { startServer } from './server-process.js';
 import { setUp } from './setup-machine.js';
 import { signIn } from './sign-in.js';
-import { applySettings, importItems, startRun, widgetsSettings } from './yw-api.js';
+import { applySettings, importItems, widgetsSettings } from './yw-api.js';
 
 /** The machine as each button names it. */
 const NAMED = `${MACHINE.host} · api`;

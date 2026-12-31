@@ -8,10 +8,11 @@
  */
 
 import { expect, test } from './fixtures.js';
+import { sendSteps, startRun } from './machine-api.js';
 import { expectSameDocument, markDocument } from './same-document.js';
 import { TITLES, seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
-import { completeItem, handToQa, holdForDecision, importItems, sendSteps, startRun, tellQa } from './yw-api.js';
+import { completeItem, handToQa, holdForDecision, importItems, tellQa } from './yw-api.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
 

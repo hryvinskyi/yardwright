@@ -5,7 +5,7 @@
  * work once that is deleted. A case changes what it holds as it goes.
  */
 
-import { answerAsk, hearAll } from './yw-api.js';
+import { answerAsk, hearAll } from './machine-api.js';
 
 /** How often the machine asks what is wanted of it, in milliseconds. */
 const EVERY_MS = 150;
@@ -57,7 +57,7 @@ function partOf({ number, text }, place) {
  * @property {Record<string, unknown>} conflicts
  * @property {(loses: string | undefined) => Record<string, unknown>} onDelete what comes of the work when it is to be
  *   deleted, with the commits up to `loses` where the member agreed to that
- * @property {import('./yw-api.js').Order[]} orders what the board asks it to do, as it was last told
+ * @property {import('./machine-api.js').Order[]} orders what the board asks it to do, as it was last told
  * @property {string[]} asked what was asked, in order
  * @property {(want: string) => void} onAsk what a case does when a tree is to be opened or removed
  * @property {() => Promise<void>} stop

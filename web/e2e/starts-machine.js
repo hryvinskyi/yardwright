@@ -4,8 +4,8 @@
  * says what there is, and when the machine answers.
  */
 
+import { answerSetupAsk, hearAll } from './machine-api.js';
 import { CHECKOUT, MACHINE, keepsAsking } from './run-machine.js';
-import { answerSetupAsk, hearAll } from './yw-api.js';
 
 /** The commit that the pull requests show. */
 export const HEAD = 'c0ffee00'.repeat(5);
@@ -26,7 +26,7 @@ export const pullOf = (number, title, over = {}) => ({
  * @property {boolean} allRuns whether those are all it has
  * @property {boolean} answers whether it answers now; what it was asked waits for it
  * @property {string[]} asked the word of each question it answered, `''` for everything
- * @property {import('./yw-api.js').Order[]} orders what the board asks it to do, as it was last told
+ * @property {import('./machine-api.js').Order[]} orders what the board asks it to do, as it was last told
  * @property {() => Promise<void>} stop
  */
 
@@ -44,7 +44,7 @@ function found(pulls, word) {
  * Has a machine listen until it is stopped.
  * @param {string} baseUrl
  * @param {string} token the member's token
- * @param {{ checkout?: string, machine?: import('./yw-api.js').Machine, says?: Parameters<typeof hearAll>[4] }} [where] `says` is
+ * @param {{ checkout?: string, machine?: import('./machine-api.js').Machine, says?: Parameters<typeof hearAll>[4] }} [where] `says` is
  *   what else it says of itself
  * @returns {Promise<StartsMachine>}
  */

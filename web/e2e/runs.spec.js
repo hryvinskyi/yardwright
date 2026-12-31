@@ -7,10 +7,11 @@
 
 import { expect, test } from './fixtures.js';
 import { openItem, part, windowOf } from './item-window.js';
+import { listenForRuns, runOn, startRun } from './machine-api.js';
 import { moveProjects } from './move-project.js';
 import { TITLES, seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
-import { CHECKOUTS, claimItem, importItems, listenForRuns, openSession, runOn, startRun } from './yw-api.js';
+import { CHECKOUTS, claimItem, importItems, openSession } from './yw-api.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
 /** @typedef {import('./server-process.js').RunningServer} RunningServer */

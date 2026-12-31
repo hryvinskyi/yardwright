@@ -16,11 +16,22 @@
 
 import { expect, test } from './fixtures.js';
 import { holdBack } from './hold-back.js';
+import { endOrder, listenForRuns, runOn, startRun, takeOrder } from './machine-api.js';
 import { expectSameDocument, markDocument } from './same-document.js';
 import { signIn } from './sign-in.js';
 import {
-  CHECKOUTS, applySettings, attachFile, claimItem, describeItem, endOrder, heartbeatOn, holdItem, importItems, listenForRuns, openSession, reportFootprint, runOn,
-  startReview, startRun, takeOrder, widgetsSettings,
+  CHECKOUTS,
+  applySettings,
+  attachFile,
+  claimItem,
+  describeItem,
+  heartbeatOn,
+  holdItem,
+  importItems,
+  openSession,
+  reportFootprint,
+  startReview,
+  widgetsSettings,
 } from './yw-api.js';
 
 /** @typedef {import('@playwright/test').Page} Page */

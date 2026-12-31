@@ -7,9 +7,10 @@
  */
 
 import { expect, test } from './fixtures.js';
+import { startRun } from './machine-api.js';
 import { TITLES, seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
-import { importItems, putUnder, startRun, writeNote } from './yw-api.js';
+import { importItems, putUnder, writeNote } from './yw-api.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
 

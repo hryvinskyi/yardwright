@@ -4,8 +4,8 @@
  * says which there are and how many of them it tells at once.
  */
 
+import { answerAsk, answerSetupAsk, hearAll } from './machine-api.js';
 import { CHECKOUT, MACHINE, keepsAsking } from './run-machine.js';
-import { answerAsk, answerSetupAsk, hearAll } from './yw-api.js';
 
 /**
  * @typedef {object} FilesMachine
@@ -21,7 +21,7 @@ import { answerAsk, answerSetupAsk, hearAll } from './yw-api.js';
  * @param {string} baseUrl
  * @param {string} token the member's token
  * @param {readonly string[]} names
- * @param {{ checkout?: string, machine?: import('./yw-api.js').Machine, repository?: string }} [where]
+ * @param {{ checkout?: string, machine?: import('./machine-api.js').Machine, repository?: string }} [where]
  * @returns {Promise<FilesMachine>}
  */
 export async function namingFiles(baseUrl, token, names, { checkout = CHECKOUT, machine: as = MACHINE, repository = 'api' } = {}) {

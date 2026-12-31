@@ -13,9 +13,10 @@
 import { expect, test } from './fixtures.js';
 import { holdBack } from './hold-back.js';
 import { openItem, part, windowOf } from './item-window.js';
+import { startRun } from './machine-api.js';
 import { TITLES, seedWidgets } from './seed.js';
 import { signIn, signOut } from './sign-in.js';
-import { postMessage, startRun, startThread } from './yw-api.js';
+import { postMessage, startThread } from './yw-api.js';
 
 /** The colour the page is drawn on. @param {import('@playwright/test').Page} page */
 const ground = (page) => page.evaluate(() => getComputedStyle(document.body).backgroundColor);

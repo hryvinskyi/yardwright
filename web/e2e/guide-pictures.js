@@ -10,24 +10,11 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 import { expect, test } from './fixtures.js';
+import { askFromRun, listenForRuns, startRun, sendSteps, tellChanges } from './machine-api.js';
 import { CHECKOUT, MACHINE } from './run-machine.js';
 import { setUp } from './setup-machine.js';
 import { signIn } from './sign-in.js';
-import {
-  applySettings,
-  askFromRun,
-  claimFrom,
-  describeItem,
-  handToQa,
-  holdForDecision,
-  importItems,
-  listenForRuns,
-  startReview,
-  startRun,
-  sendSteps,
-  tellChanges,
-  widgetsSettings,
-} from './yw-api.js';
+import { applySettings, claimFrom, describeItem, handToQa, holdForDecision, importItems, startReview, widgetsSettings } from './yw-api.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
 /** @typedef {import('@playwright/test').Locator} Locator */

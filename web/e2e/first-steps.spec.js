@@ -6,9 +6,10 @@
  */
 
 import { expect, test } from './fixtures.js';
+import { hearAll, runOn } from './machine-api.js';
 import { CHECKOUT, MACHINE } from './run-machine.js';
 import { signIn } from './sign-in.js';
-import { hearAll, importItems, runOn } from './yw-api.js';
+import { importItems } from './yw-api.js';
 
 /** How long the card lets pass between two reads, in milliseconds. */
 const BETWEEN_READS = 15_000;

@@ -9,9 +9,10 @@
 
 import { expect, test } from './fixtures.js';
 import { part, windowOf } from './item-window.js';
+import { listenForRuns, sayToRun, sendSteps, startRun } from './machine-api.js';
 import { seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
-import { CHECKOUTS, describeItem, listenForRuns, sayToRun, sendSteps, startRun, writeNote } from './yw-api.js';
+import { CHECKOUTS, describeItem, writeNote } from './yw-api.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
 /** @typedef {import('./server-process.js').RunningServer} RunningServer */

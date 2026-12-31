@@ -7,9 +7,9 @@
  */
 
 import { expect, test } from './fixtures.js';
+import { startRun } from './machine-api.js';
 import { TITLES, seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
-import { startRun } from './yw-api.js';
 
 const RUN = 'r-0123456789ab';
 

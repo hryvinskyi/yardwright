@@ -11,11 +11,20 @@
 
 import { expect, test } from './fixtures.js';
 import { part } from './item-window.js';
+import { endOrder, runOn, startRun, takeOrder } from './machine-api.js';
 import { CHECKOUT, MACHINE, listening } from './run-machine.js';
 import { signIn } from './sign-in.js';
 import { HEAD, offeringStarts, pullOf } from './starts-machine.js';
 import {
-  CHECKOUTS, applySettings, claimItem, endOrder, heartbeatOn, importItems, openSession, releaseItem, reportFootprint, runOn, startReview, startRun, takeOrder,
+  CHECKOUTS,
+  applySettings,
+  claimItem,
+  heartbeatOn,
+  importItems,
+  openSession,
+  releaseItem,
+  reportFootprint,
+  startReview,
   widgetsSettings,
 } from './yw-api.js';
 
@@ -65,7 +74,7 @@ async function inReview({ url, adminToken: token }, item) {
 /** A run of alice's that left its pull request to her. @param {RunningServer} yw @param {number} item */
 async function waitingRun(yw, item) {
   const report = runOn(yw.url, yw.adminToken, item, RUN, await inReview(yw, item));
-  /** @param {import('./yw-api.js').RunStanding['drift']} [drift] */
+  /** @param {import('./machine-api.js').RunStanding['drift']} [drift] */
   const waits = (drift) => report({ state: 'waiting_for_person', machine: MACHINE, ...(drift === undefined ? {} : { drift }) });
   await waits();
   return waits;

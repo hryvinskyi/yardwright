@@ -5,13 +5,12 @@
  */
 
 import { expect, test } from './fixtures.js';
+import { askFromRun, hearAll, startRun, takeOrder } from './machine-api.js';
 import { CHECKOUT, MACHINE } from './run-machine.js';
 import { TITLES, seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
 import { offeringStarts } from './starts-machine.js';
-import {
-  applySettings, askFromRun, claimFrom, hearAll, importItems, postMessage, startRun, startThread, takeOrder, widgetsSettings,
-} from './yw-api.js';
+import { applySettings, claimFrom, importItems, postMessage, startThread, widgetsSettings } from './yw-api.js';
 
 /** Signs bob in, whose pages are in Ukrainian from then on. @param {import('@playwright/test').Page} page @param {import('./server-process.js').RunningServer} yw */
 async function signInUkrainian(page, yw) {
