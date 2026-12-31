@@ -69,7 +69,7 @@ fn end(end: &End) -> String {
         End::Undetermined { why } => {
             format!("has no verdict, undetermined: {}", plain_line(why))
         }
-        End::Stopped => "does not count, and is made again".to_owned(),
+        End::Stopped => "does not count".to_owned(),
     }
 }
 

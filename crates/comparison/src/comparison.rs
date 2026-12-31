@@ -130,7 +130,7 @@ impl Comparison {
         self.plan.budget().less(taken)
     }
 
-    /// What is to be done now. An attempt that a person stopped, or whose maker was cut off, comes
+    /// What is to be done now. An attempt that does not count, or whose maker was cut off, comes
     /// again. The first one that the money does not reach for ends the comparison, also where a
     /// later one would cost less: the cheaper configuration would else have more attempts than the
     /// others.

@@ -132,19 +132,21 @@ fn resume(args: &OneComparisonArgs, ctx: &Context) -> Result<(), Failure> {
     let (stop, _heard) = signals();
     let maker = Maker::new(&prepared, begun.key.as_str(), stop, &there);
     // Whatever becomes of the comparison, what its last process left goes away.
-    maker.clear_away(&journal)?;
+    maker
+        .clear_away(&journal)
+        .map_err(|failure| with_what_stands(failure, &begun))?;
     same(&begun.inputs, &prepared.inputs()?)?;
     go_on(&maker, &begun, &journal, &journals)
 }
 
-/// `failure`, by which nobody knows how to clean up after the comparison that was `begun`, with
-/// where its work stands when there is any.
+/// `failure`, which keeps yw from cleaning up after the comparison that was `begun`, with where its
+/// work stands when there is any.
 fn with_what_stands(mut failure: Failure, begun: &Begun) -> Failure {
     let rooms = Rooms::of(&begun.checkout, begun.key.as_str());
     if rooms.dir().is_dir() {
         failure.message = format!(
-            "{} The work that was cut off still stands in {}, with whatever was started for it: yw cleans up \
-             after it once this is mended.",
+            "{} The work that was cut off still stands in {}, with whatever was started for it, and yw compare \
+             delete runs no clean_up.",
             failure.message,
             rooms.dir().display()
         );

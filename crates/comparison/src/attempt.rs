@@ -79,8 +79,7 @@ pub enum End {
         /// What is known.
         why: String,
     },
-    /// It does not count, and is made again: a person stopped it, or what it was made from changed
-    /// meanwhile.
+    /// It does not count, and is made again when the money reaches for it.
     Stopped,
 }
 

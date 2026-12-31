@@ -238,7 +238,7 @@ has `unpriced = true` and a limit in `run.tokens`.
 | `possible regression on …` | The same, but attempts without a verdict could explain it. | See why they have no verdict, and compare again with more `attempts`. |
 | `under other conditions than …` | The configuration had another limit, other checks or the like, and not only another agent. | Do not read the difference as one of the agents. |
 | `not made: the budget does not reach for it` | What was left did not cover the limit of the next attempt. | Compare again with a larger `budget_usd`. |
-| `does not count, and is made again` | You stopped the attempt, or it could not begin, or something that the comparison is made from changed meanwhile. In the last two cases the line below says what. | Mend what the line names, and go on with `resume`. |
+| `does not count` | You stopped the attempt, or it could not begin, or something that the comparison is made from changed meanwhile. In the last two cases the line below says what. | Mend what the line names, and go on with `resume`. It makes the attempt again when the budget still reaches for it. |
 
 `improvement` and `possible improvement` say the same the other way round. yw does not say which configuration is
 better: with a handful of attempts that is for you to judge. When the configurations do not have the same number of
@@ -265,9 +265,9 @@ Every comparison that was begun stays on your computer. `yw compare list` names 
 
 A comparison goes on only from what it began with. When a task, a configuration, the settings, or the version of yw, Git
 or an agent's program is another one, yw names that and stops. It looks after it has tried the tasks, before and after
-each attempt, and at `resume`. An attempt during which something changed does not count: what it cost is spent, and
-`resume` makes it again. So leave the files of the comparison alone while it runs, and switch off the updates of your
-agents' programs.
+each attempt, and at `resume`. An attempt during which something changed does not count. What it cost is spent, and
+`resume` makes it again when the budget still reaches for it. So leave the files of the comparison alone while it runs,
+and switch off the updates of your agents' programs.
 
 yw notices a change in `comparison.toml`, in the shared settings or in a file of `pipelines` only at `resume`. One in
 the files of `copy`, in a tool server or in the program of an extension it does not notice at all.
@@ -286,8 +286,8 @@ names of variables and no values, but a program can print a value, and an agent 
   answer can go above.
 - **The checks run the code that an agent wrote**, on your computer, as any test run does.
 - **A comparison that yw could not end by itself**, because of `kill -9` or a power cut, leaves its repositories behind.
-  `resume` cleans up after them and goes on. For that it has to read the files of the comparison. When it cannot, it
-  says where the repositories are and leaves them there.
+  `resume` cleans up after them and goes on. For that it has to read the files of the comparison and what is kept of it.
+  When it cannot, it says where the repositories are and leaves them there.
 
 ## Exit status and JSON
 

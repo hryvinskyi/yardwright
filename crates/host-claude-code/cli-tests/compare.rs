@@ -31,7 +31,7 @@ struct Project<'a> {
 }
 
 const REFUNDS: Project<'static> = Project {
-    begins: &[],
+    begins: &[("web/.yw.toml", "project = 'acme'\n")],
     solved: (
         "refund.rs",
         "fn refund() { if zero() { skip_zero() } charge() }\n",
@@ -163,7 +163,7 @@ command = '{}'
             "copy = ['config/local.toml', 'config/.yw.toml']
 [[run.prepare]]
 name = 'stack'
-command = '''test -f config/local.toml && ! test -e config/.yw.toml && pwd >> '{at}/prepared' || exit 1
+command = '''test -f config/local.toml && ! test -e config/.yw.toml && ! test -e web/.yw.toml && pwd >> '{at}/prepared' || exit 1
 if [ -f '{at}/cut-off' ]; then rm '{at}/cut-off'; kill -9 $PPID; fi'''
 [[run.clean_up]]
 name = 'stack'
@@ -283,6 +283,7 @@ fn work_that_passes_its_own_checks_and_breaks_something_else_is_a_regression_by_
             // Git sets these for a hook.
             .env("GIT_DIR", lab.remote())
             .env("GIT_INDEX_FILE", lab.root.path().join("index"))
+            .env("GIT_LITERAL_PATHSPECS", "1")
             .env("GIT_EXTERNAL_DIFF", "true");
         let out = run.output().unwrap();
         assert!(out.status.success(), "{}", text(&out.stderr));
@@ -429,6 +430,7 @@ fn a_comparison_that_was_cut_off_goes_on_within_its_money_from_what_it_began_wit
         "zero by careful, turn 1: has no end on record, and counts as $1.00",
         "zero by careful, turn 1: is under way, and counts as $1.00 until it ends",
         "zero by careful, turn 1: it is under way",
+        "zero by quick, turn 1: not made yet",
     ] {
         assert!(beside.contains(told), "{told}: {beside}");
     }
@@ -590,8 +592,22 @@ fn every_tree_is_cleaned_up_after_whatever_cut_the_comparison_off() {
     let broken = bench.yw("resume");
     assert!(!broken.status.success(), "{}", text(&broken.stdout));
     assert!(lab.root.path().join("api-runs").exists());
-    let writable = Command::new("chmod").args(["-R", "u+w"]).arg(kept).status();
+    let writable = Command::new("chmod")
+        .args(["-R", "u+w"])
+        .arg(&kept)
+        .status();
     assert!(writable.unwrap().success());
+
+    // Nobody knows either what a record that cannot be read tells of.
+    let record = kept.join(&bench.keys()[0]).join("attempts/1.json");
+    let whole = fs::read_to_string(&record).unwrap();
+    fs::write(&record, "{").unwrap();
+    let unread = bench.yw("resume");
+    assert_eq!(unread.status.code(), Some(2), "{}", text(&unread.stderr));
+    let why = text(&unread.stderr);
+    assert!(why.contains(stands.to_str().unwrap()), "{why}");
+    fs::write(&record, whole).unwrap();
+
     fs::write(lab.bin.join("as-example-model"), GOOD).unwrap();
     let resumed = bench.yw("resume");
     assert!(resumed.status.success(), "{}", text(&resumed.stderr));
@@ -645,10 +661,7 @@ command = '''if [ -f '{0}' ]; then rm '{0}'; echo false > '{1}'; fi'''
     let (_, attempt) = told.split_once("1 zero by careful").unwrap();
     let mut lines = attempt.lines();
     let ended = lines.next().unwrap();
-    assert!(
-        ended.contains("does not count, and is made again"),
-        "{told}"
-    );
+    assert!(ended.contains(", turn 1: does not count ("), "{told}");
     let why = lines.next().unwrap();
     assert!(why.contains("has changed since it began"), "{told}");
 

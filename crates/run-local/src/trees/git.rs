@@ -140,6 +140,15 @@ const LEADS_ELSEWHERE: [&str; 12] = [
     "GIT_WORK_TREE",
 ];
 
+/// What of the caller's environment has git take a pattern of paths for another one than was meant. An
+/// option of the git command that started yw is handed down so.
+const CHANGES_PATTERNS: [&str; 4] = [
+    "GIT_GLOB_PATHSPECS",
+    "GIT_ICASE_PATHSPECS",
+    "GIT_LITERAL_PATHSPECS",
+    "GIT_NOGLOB_PATHSPECS",
+];
+
 /// Git in `dir`, which asks nobody anything. It starts no upkeep of its own behind a fetch, a commit
 /// or a rebase: that would clear away the record of a worktree that is still being added. No hook
 /// runs unless the command names where its hooks are: a repository may keep them among the files of
@@ -152,7 +161,7 @@ pub(crate) fn git_command(dir: &Path) -> Command {
         .arg("-C")
         .arg(dir)
         .env("GIT_TERMINAL_PROMPT", "0");
-    for variable in LEADS_ELSEWHERE {
+    for variable in LEADS_ELSEWHERE.into_iter().chain(CHANGES_PATTERNS) {
         command.env_remove(variable);
     }
     command
