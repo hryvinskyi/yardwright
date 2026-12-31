@@ -3,12 +3,19 @@ use yw_code_model::adapter::Operation;
 
 use super::parse;
 
+/// An absolute path, which begins with the letter of a disk on Windows.
+const PROGRAM: &str = if cfg!(windows) {
+    "program = \"C:/opt/reader\""
+} else {
+    "program = \"/opt/reader\""
+};
+
 /// An entry that is right, with these lines beside it. A line replaces the one with the same key.
 fn entry(lines: &[&str]) -> String {
     let digest = format!("sha256 = \"{}\"", "a".repeat(64));
     let right = [
         "id = \"reader\"",
-        "program = \"/opt/reader\"",
+        PROGRAM,
         &digest,
         "version = \"1.2\"",
         "languages = [\"php\"]",
